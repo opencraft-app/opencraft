@@ -76,15 +76,19 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private let onSourceSettings: () -> Void
     private let onScanQR: () -> Void
 
+    private let valdiOverlay = ValdiOverlayView(frame: .zero)
     private var webView: WKWebView?
     private var runtimeId: String = ""
     private var isActiveRuntime = false
     private var isReady = false
+    private var isDarkAppearance = false
     private var packagedManifest: PackagedBundleManifest?
     private var startupTimer: Timer?
     private var processRecoveryTimestamps: [Date] = []
     private var notificationTokens: [NSObjectProtocol] = []
     private var pendingPairingURL: String?
+    private var activeValdiConfirmId: String?
+    private var activeValdiSheetId: String?
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
     var backgroundColor: UIColor = .systemBackground {
@@ -119,8 +123,55 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = backgroundColor
+        setupValdiOverlay()
         observeAppLifecycle()
         startFreshRuntime()
+    }
+
+    private func setupValdiOverlay() {
+        valdiOverlay.frame = view.bounds
+        valdiOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        valdiOverlay.onOpenSourceSettings = { [weak self] in
+            self?.onSourceSettings()
+        }
+        valdiOverlay.onCloseOverlay = { [weak self] in
+            guard let self else { return }
+            if let requestId = self.activeValdiConfirmId {
+                self.activeValdiConfirmId = nil
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: false))
+            } else if let requestId = self.activeValdiSheetId {
+                self.activeValdiSheetId = nil
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.publishEvent(.actionSheetResult(requestId: requestId, actionId: nil))
+            }
+        }
+        valdiOverlay.onConfirmResult = { [weak self] confirmed in
+            guard let self, let requestId = self.activeValdiConfirmId else { return }
+            self.activeValdiConfirmId = nil
+            self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+            self.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: confirmed))
+        }
+        valdiOverlay.onActionSheetResult = { [weak self] actionId in
+            guard let self, let requestId = self.activeValdiSheetId else { return }
+            self.activeValdiSheetId = nil
+            self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+            self.publishEvent(.actionSheetResult(requestId: requestId, actionId: actionId))
+        }
+        valdiOverlay.onWelcomeConnect = { [weak self] in
+            self?.publishEvent(.navigateSettings(section: "mobile-connection"))
+        }
+        valdiOverlay.onWelcomeExplore = { [weak self] in
+            self?.publishEvent(.navigateSettings(section: "appearance"))
+        }
+        valdiOverlay.onWelcomeStyleLab = { [weak self] in
+            self?.publishEvent(.navigateSettings(section: "valdi-ui-kit"))
+        }
+        valdiOverlay.onWelcomeThemePref = { [weak self] pref in
+            guard ["light", "dark", "system"].contains(pref) else { return }
+            self?.publishEvent(.themePreference(preference: pref))
+        }
+        view.addSubview(valdiOverlay)
     }
 
     deinit {
@@ -212,9 +263,11 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             controller.add(WeakBridgeHandler(target: self), name: Self.bridgeHandlerName)
             controller.addScriptMessageHandler(WeakResourceReplyHandler(target: self), contentWorld: .page, name: Self.resourceHandlerName)
 
+            let hasValdiNativeOverlay = ValdiOverlayView.isRuntimeLinked()
+            let valdiNativeOverlayLiteral = hasValdiNativeOverlay ? "true" : "false"
             let bridgeBootstrap = """
             (() => {
-              const capabilities = Object.freeze({ qrScanner: true });
+              const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: \(valdiNativeOverlayLiteral), qrScanner: true });
               const identity = Object.freeze({ version: \(MobileContainerConstants.version), runtimeId: "\(nextRuntimeId)", capabilities });
               const bridge = Object.freeze({
                 postMessage(raw) {
@@ -224,8 +277,15 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
               Object.defineProperty(window, "opencraftMobile", { value: identity, configurable: false, enumerable: true, writable: false });
               Object.defineProperty(window, "opencraftMobileHost", { value: bridge, configurable: false, enumerable: false, writable: false });
               Object.defineProperty(window, "ReactNativeWebView", { value: bridge, configurable: false, enumerable: false, writable: false });
+              const readResource = (reqRuntimeId, resourceId) => window.webkit.messageHandlers.\(Self.resourceHandlerName).postMessage({ runtimeId: String(reqRuntimeId), resourceId: String(resourceId) });
               Object.defineProperty(window, "__opencraftNativeReadResource", {
-                value: (reqRuntimeId, resourceId) => window.webkit.messageHandlers.\(Self.resourceHandlerName).postMessage({ runtimeId: String(reqRuntimeId), resourceId: String(resourceId) }),
+                value: readResource,
+                configurable: false,
+                enumerable: false,
+                writable: false
+              });
+              Object.defineProperty(window, "__opencraftNativeReadAsset", {
+                value: (resourceId) => readResource(identity.runtimeId, resourceId),
                 configurable: false,
                 enumerable: false,
                 writable: false
@@ -236,7 +296,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             config.userContentController = controller
 
             let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: false)
-            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"qrScanner\":true}};"
+            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":\(valdiNativeOverlayLiteral),\"qrScanner\":true}};"
             let hydratedHTML = manifest.html.replacingOccurrences(of: "/*OPENCRAFT_MOBILE_IDENTITY*/", with: identityScript)
             wv.loadHTMLString(hydratedHTML, baseURL: URL(string: "\(MobileContainerConstants.origin)/"))
 
@@ -271,7 +331,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             wv.isInspectable = true
         }
         #endif
-        view.addSubview(wv)
+        view.insertSubview(wv, belowSubview: valdiOverlay)
         NSLayoutConstraint.activate([
             wv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             wv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -333,7 +393,29 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         case .navigation:
             break
         case .appearance(let appearance):
+            isDarkAppearance = (appearance.resolvedTheme == .dark)
             onAppearance(appearance)
+        case .haptic(let style):
+            valdiOverlay.triggerHapticStyle(style)
+        case .surfaceState:
+            break
+        case .confirmDialog(let requestId, let title, let message, let confirmLabel, let cancelLabel, let destructive):
+            presentConfirmDialog(
+                requestId: requestId,
+                title: title,
+                message: message,
+                confirmLabel: confirmLabel,
+                cancelLabel: cancelLabel,
+                destructive: destructive
+            )
+        case .actionSheet(let requestId, let title, let message, let cancelLabel, let actions):
+            presentActionSheet(
+                requestId: requestId,
+                title: title,
+                message: message,
+                cancelLabel: cancelLabel,
+                actions: actions
+            )
         case .sourceSettings:
             onSourceSettings()
         case .scanQR:
@@ -632,6 +714,95 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             popover.permittedArrowDirections = []
         }
         presenter.present(activityVC, animated: true)
+    }
+
+    private func presentConfirmDialog(
+        requestId: String,
+        title: String,
+        message: String?,
+        confirmLabel: String,
+        cancelLabel: String,
+        destructive: Bool
+    ) {
+        valdiOverlay.triggerHapticStyle("light")
+        if ValdiOverlayView.isRuntimeLinked() {
+            activeValdiConfirmId = requestId
+            var state: [String: Any] = [
+                "mode": "confirm-dialog",
+                "dark": isDarkAppearance,
+                "dialogTitle": title,
+                "dialogConfirmLabel": confirmLabel,
+                "dialogCancelLabel": cancelLabel,
+                "dialogDestructive": destructive,
+            ]
+            if let message { state["dialogMessage"] = message }
+            valdiOverlay.applyState(state, interactiveModal: true, floatingControlVisible: false)
+            return
+        }
+
+        var presenter: UIViewController = self
+        while let next = presenter.presentedViewController, !next.isBeingDismissed {
+            presenter = next
+        }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: cancelLabel, style: .cancel) { [weak self] _ in
+            self?.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: false))
+        })
+        alert.addAction(UIAlertAction(title: confirmLabel, style: destructive ? .destructive : .default) { [weak self] _ in
+            self?.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: true))
+        })
+        presenter.present(alert, animated: true)
+    }
+
+    private func presentActionSheet(
+        requestId: String,
+        title: String?,
+        message: String?,
+        cancelLabel: String,
+        actions: [MobileActionSheetItem]
+    ) {
+        valdiOverlay.triggerHapticStyle("light")
+        if ValdiOverlayView.isRuntimeLinked() {
+            activeValdiSheetId = requestId
+            let rawActions: [[String: Any]] = actions.map { item in
+                [
+                    "id": item.id,
+                    "label": item.label,
+                    "destructive": item.destructive,
+                    "disabled": item.disabled,
+                ]
+            }
+            var state: [String: Any] = [
+                "mode": "action-sheet",
+                "dark": isDarkAppearance,
+                "sheetCancelLabel": cancelLabel,
+                "sheetActions": rawActions,
+            ]
+            if let title { state["sheetTitle"] = title }
+            if let message { state["sheetMessage"] = message }
+            valdiOverlay.applyState(state, interactiveModal: true, floatingControlVisible: false)
+            return
+        }
+
+        var presenter: UIViewController = self
+        while let next = presenter.presentedViewController, !next.isBeingDismissed {
+            presenter = next
+        }
+        let sheet = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
+        for item in actions where !item.disabled {
+            sheet.addAction(UIAlertAction(title: item.label, style: item.destructive ? .destructive : .default) { [weak self] _ in
+                self?.publishEvent(.actionSheetResult(requestId: requestId, actionId: item.id))
+            })
+        }
+        sheet.addAction(UIAlertAction(title: cancelLabel, style: .cancel) { [weak self] _ in
+            self?.publishEvent(.actionSheetResult(requestId: requestId, actionId: nil))
+        })
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        presenter.present(sheet, animated: true)
     }
 
     func webView(

@@ -23,8 +23,19 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   assert.match(pbxproj, /PRODUCT_BUNDLE_IDENTIFIER = dev\.opencraft\.workbench;/u);
   assert.match(pbxproj, /TARGETED_DEVICE_FAMILY = "1,2";/u);
   assert.match(pbxproj, /QRScannerSheet\.swift/u);
+  assert.match(pbxproj, /ValdiOverlayView\.m/u);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-simulator.sh")), true);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-ipa.sh")), true);
+  assert.equal(existsSync(path.join(iosRoot, "scripts/build-valdi-ios.mjs")), true);
+  assert.equal(existsSync(path.join(repoRoot, "apps/mobile-native")), false, "duplicate mobile-native prototype must stay unified into apps/ios");
+});
+
+test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurface, and SidebarThreadsSurface", async () => {
+  const valdi = await import("@opencraft/design-system-web/valdi");
+  assert.equal(typeof valdi.ModelPickerSurface, "function");
+  assert.equal(typeof valdi.MachinesSettingsSurface, "function");
+  assert.equal(typeof valdi.SidebarThreadsSurface, "function");
+  assert.equal(typeof valdi.ServerConnectionSurface, "function");
 });
 
 test("packaged module runtime prefers direct WKScriptMessageHandlerWithReply promise reader when provided", () => {

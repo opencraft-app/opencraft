@@ -66,7 +66,41 @@ export interface SidebarCatalogItem {
   readonly action?: ReactNode;
   readonly content: ReactNode;
 }
-import { createContext, useContext, memo, useCallback, useEffect, useId, useMemo, useSyncExternalStore, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { createContext, lazy, Suspense, useContext, memo, useCallback, useEffect, useId, useMemo, useSyncExternalStore, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useAppearanceTheme } from "../appearance-theme";
+import { mobileContainerSupportsValdi } from "../runtime/mobile-container";
+import { requestMobileActionSheet, requestMobileConfirmDialog, requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
+import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
+import "./valdi-surfaces.scss";
+
+const LazyValdiSidebarThreads = lazy(async () => {
+  const mod = await import("@opencraft/design-system-web/valdi");
+  function SidebarThreadsMount({
+    viewModel,
+  }: {
+    readonly viewModel: import("@opencraft/design-system-web/valdi").SidebarThreadsSurfaceProps;
+  }) {
+    return (
+      <mod.ValdiSurface
+        component={mod.SidebarThreadsSurface}
+        viewModel={viewModel}
+        className="valdi-sidebar-threads-surface"
+        data-testid="valdi-sidebar-threads-surface"
+      />
+    );
+  }
+  return { default: SidebarThreadsMount };
+});
+
+function SidebarValdiThreadsSection({
+  buildViewModel,
+}: {
+  readonly buildViewModel: (calendarDay: number) => import("@opencraft/design-system-web/valdi").SidebarThreadsSurfaceProps;
+}) {
+  const calendarDay = useSidebarCalendarDay();
+  const viewModel = useMemo(() => buildViewModel(calendarDay), [buildViewModel, calendarDay]);
+  return <LazyValdiSidebarThreads viewModel={viewModel} />;
+}
 
 interface SidebarProps {
   threads: readonly SidebarThread[];
@@ -91,6 +125,7 @@ interface SidebarProps {
   showStart?: boolean;
   searchInDialog?: boolean;
   showNewChat?: boolean;
+  showScheduled?: boolean;
   threadActions?: ThreadActionCallbacks;
   threadBadge?: ThreadBadgeContribution | null;
   threadListGrouping?: ThreadListGroupingContribution | null;
@@ -243,7 +278,7 @@ const SidebarThreadContent = memo(function SidebarThreadContent({ thread, attent
 
 interface SidebarThreadPresentationProps {
   thread: SidebarThread; attention: boolean; pending: boolean; active: boolean; selected: boolean;
-  title: string; unread: boolean; activityId: string; disabled: boolean; projectGrouped: boolean;
+  title: string; unread: boolean; activityId: string; disabled: boolean; projectGrouped: boolean; showScheduled: boolean;
   rename: boolean; archive: boolean; fork: boolean; delete: boolean; pin?: boolean; reference?: boolean;
   threadBadge: ThreadBadgeContribution | null; threadListGrouping: ThreadListGroupingContribution | null;
   grouping: ThreadListGroupingSnapshot; menus: SidebarThreadMenuStore; actionOwner: ThreadActionOwner;
@@ -283,7 +318,7 @@ const SidebarThreadPresentation = memo(function SidebarThreadPresentation(props:
       icon={<ConversationAppearanceIcon hostId={thread.connectionHostId} threadId={thread.id} size={workbenchIconMetrics.core.settings} />}
       tooltip={[title, metadata, thread.connectionHostLabel].filter(Boolean).join(" · ")}
       status={thread.status} unread={unread} goalActive={thread.goalActive}
-      schedule={thread.schedule} twoLine={attention} resources={<SidebarBrowserResources store={menus} rowId={activityId} hostId={thread.connectionHostId} threadId={thread.id} unavailable={disabled}
+      schedule={props.showScheduled ? thread.schedule : undefined} twoLine={attention} resources={<SidebarBrowserResources store={menus} rowId={activityId} hostId={thread.connectionHostId} threadId={thread.id} unavailable={disabled}
         onOpenConversation={() => { openConversation(thread.connectionHostId, thread.id); }} />} badge={badge} badgePlacement={threadBadge?.placement}
       onInvoke={() => { menus.close(); openConversation(thread.connectionHostId, thread.id); }} />
   </SidebarThreadRowMenu>;
@@ -294,11 +329,14 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     threads, activeHostId, activeThreadId, sidebarLayout, onSelectThread, onNewTask, onOpenSettings,
     pendingHostId = null, pendingThreadId = null, primaryActions = [], footerActions = [], footerAccessory,
     managementNavigation = null, catalogs = [], bots = [], botCreation = null,
-    showFooter = true, showStart = true, showNewChat = false, searchInDialog = false,
+    showFooter = true, showStart = true, showNewChat = false, showScheduled = true, searchInDialog = false,
     threadActions, threadBadge = null, threadListGrouping = null, threadCapabilities, pendingTitle, pendingDraftRows = [],
     threadCatalogs = [], threadCatalogDiscovery = null, onRetryThreadCatalog, onRetryThreadCatalogDiscovery,
   } = props;
   const intl = useIntl();
+  const appearance = useAppearanceTheme();
+  const valdiTouch = useValdiTouchDensity();
+  const useValdiThreads = mobileContainerSupportsValdi();
   const presentationRoot = useWorkbenchPresentationRoot();
   const dismiss = useDismissSidebarAfterSelection();
   const preferences = useUiPreferencesRuntime();
@@ -413,9 +451,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     const roots = sharedTree.roots.map(node => node.thread);
     const rootIds = new Set(roots.map(identity));
     const matchingReferences = references.filter(ref => rootIds.has(JSON.stringify([ref.hostId, ref.threadId])));
-    const taskFlow = { ...groupThreadsByTaskFlow(roots), scheduled: sharedMatching.filter(thread => thread.schedule && thread.schedule.status !== "deleted").sort((a, b) => b.updatedAt - a.updatedAt), mine: mineTree.roots.map(node => node.thread) };
+    const taskFlow = { ...groupThreadsByTaskFlow(roots), scheduled: showScheduled ? sharedMatching.filter(thread => thread.schedule && thread.schedule.status !== "deleted").sort((a, b) => b.updatedAt - a.updatedAt) : [], mine: mineTree.roots.map(node => node.thread) };
     return { matching, sharedMatching, matchingById, tree, matchingReferences, taskFlow };
-  }, [threads, references, allowedKeys, needle, serverFilter.serverId]);
+  }, [threads, references, allowedKeys, needle, serverFilter.serverId, showScheduled]);
   const selection = pendingHostId !== null && pendingThreadId !== null
     ? identity({ connectionHostId: pendingHostId, id: pendingThreadId })
     : identity({ connectionHostId: activeHostId, id: activeThreadId });
@@ -541,7 +579,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
       ?? { rename: !!threadActions, archive: !!threadActions, fork: !!threadActions, delete: !!threadActions, pin: !!threadActions?.onSetPinned };
     const unread = sidebarUnread(thread, threadListGrouping);
     return <SidebarParentRenderContext.Provider value={props}>
-      <SidebarThreadPresentation projectGrouped={projectGrouped} thread={thread} attention={attention} pending={pending} active={active}
+      <SidebarThreadPresentation projectGrouped={projectGrouped} showScheduled={showScheduled} thread={thread} attention={attention} pending={pending} active={active}
         selected={selected} title={title} unread={unread} activityId={activityId} disabled={disabled}
         rename={capabilities.rename} archive={capabilities.archive} fork={capabilities.fork}
         delete={capabilities.delete} pin={capabilities.pin} reference={capabilities.reference}
@@ -550,7 +588,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     </SidebarParentRenderContext.Provider>;
   // Parent commits always reevaluate dynamic readers. Scalar row presentation
   // can reuse menu chrome while the badge still observes parent props updates.
-  }, [props, actionOwner, grouping, presentationRoot, dismiss, menus, rowIdPrefix, openRowConversation]);
+  }, [props, actionOwner, grouping, presentationRoot, dismiss, menus, rowIdPrefix, openRowConversation, showScheduled]);
   const renderThread = (thread: SidebarThread, attention = false, projectGrouped = false) => <SidebarThreadContent
     key={identity(thread)} thread={thread} attention={attention} projectGrouped={projectGrouped} render={renderThreadContent} />;
   const renderTreeNode = (node: SidebarThreadTreeNode<SidebarThread>, attention: boolean, projectGrouped = false): ReactNode => (
@@ -731,6 +769,371 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     {retry ? <button type="button" className="sidebar-catalog-feedback__retry" onClick={retry}>{retryLabel}</button> : null}
   </div>;
 
+  const openValdiThreadActions = useStableEvent((rowKey: string) => {
+    const thread = matchingById.get(rowKey);
+    if (!thread || thread.interactionAvailable === false) return;
+    const title = pendingTitle?.(thread.connectionHostId, thread.id) ?? thread.title;
+    const target = { hostId: thread.connectionHostId, threadId: thread.id, title, pinned: thread.pinned };
+    const caps = threadCapabilities?.(thread.connectionHostId, thread.id)
+      ?? { rename: !!threadActions, archive: !!threadActions, fork: !!threadActions, delete: !!threadActions, pin: !!threadActions?.onSetPinned };
+    const actions: Array<{ id: string; label: string; destructive?: boolean }> = [];
+    if (caps.pin && actionOwner.callbacks.onSetPinned) {
+      actions.push({
+        id: "pin",
+        label: intl.formatMessage(target.pinned ? { id: "sidebar.thread.unpin", defaultMessage: "Unpin" } : { id: "sidebar.thread.pin", defaultMessage: "Pin" }),
+      });
+    }
+    if (caps.rename) {
+      actions.push({ id: "rename", label: intl.formatMessage({ id: "sidebar.thread.rename", defaultMessage: "Rename" }) });
+    }
+    if (caps.fork) {
+      actions.push({ id: "fork", label: intl.formatMessage({ id: "sidebar.thread.fork", defaultMessage: "Create branch" }) });
+    }
+    if (caps.archive) {
+      actions.push({ id: "archive", label: intl.formatMessage({ id: "sidebar.thread.archive", defaultMessage: "Archive" }) });
+    }
+    if (caps.delete) {
+      actions.push({ id: "delete", label: intl.formatMessage({ id: "sidebar.thread.delete", defaultMessage: "Delete" }), destructive: true });
+    }
+    if (!actions.length) return;
+    const sheetPromise = requestMobileActionSheet({
+      title,
+      cancelLabel: intl.formatMessage({ id: "mobile.cancel", defaultMessage: "Cancel" }),
+      actions,
+    });
+    if (!sheetPromise) return;
+    void sheetPromise.then(async chosen => {
+      if (!chosen) return;
+      if (chosen === "pin" && actionOwner.callbacks.onSetPinned) {
+        await actionOwner.run(target, () => actionOwner.callbacks.onSetPinned!(target, target.pinned !== true), "pin");
+      } else if (chosen === "rename") {
+        actionOwner.beginRename(target);
+      } else if (chosen === "fork") {
+        await actionOwner.run(target, () => actionOwner.callbacks.onFork(target), "fork");
+      } else if (chosen === "archive") {
+        await actionOwner.run(target, () => actionOwner.callbacks.onArchive(target), "archive");
+      } else if (chosen === "delete") {
+        const confirmPromise = requestMobileConfirmDialog({
+          title: intl.formatMessage({ id: "sidebar.thread.deleteQuestion", defaultMessage: "Delete “{title}”?" }, { title: target.title }),
+          message: intl.formatMessage({ id: "sidebar.thread.deleteDescription", defaultMessage: "This conversation will be permanently removed and cannot be recovered." }),
+          confirmLabel: intl.formatMessage({ id: "sidebar.thread.delete", defaultMessage: "Delete" }),
+          cancelLabel: intl.formatMessage({ id: "mobile.cancel", defaultMessage: "Cancel" }),
+          destructive: true,
+        });
+        if (confirmPromise) {
+          if (await confirmPromise) {
+            await actionOwner.run(target, () => actionOwner.callbacks.onDelete(target), "delete");
+          }
+        } else {
+          actionOwner.beginDelete(target);
+        }
+      }
+    });
+  });
+
+  const openValdiServerFilter = useStableEvent(() => {
+    const actions = [["", allServersLabel], ...serverOptions].map(([id, name]) => ({
+      id: id ? `server:${id}` : "server:__all__",
+      label: id === serverFilter.serverId ? `✓ ${name}` : name!,
+    }));
+    const sheetPromise = requestMobileActionSheet({
+      title: text("sidebar.serverFilter", "Filter by server"),
+      cancelLabel: intl.formatMessage({ id: "mobile.cancel", defaultMessage: "Cancel" }),
+      actions,
+    });
+    if (!sheetPromise) return;
+    void sheetPromise.then(chosen => {
+      if (!chosen) return;
+      writeServerFilter(chosen === "server:__all__" ? "" : chosen.slice("server:".length));
+    });
+  });
+
+  const buildValdiThreadsViewModel = useCallback((calendarDay: number): import("@opencraft/design-system-web/valdi").SidebarThreadsSurfaceProps => {
+    const toValdiRow = (
+      thread: SidebarThread,
+      options?: { projectGrouped?: boolean; dateHeading?: string; depth?: number },
+    ): import("@opencraft/design-system-web/valdi").SidebarValdiThreadRow => {
+      const pending = pendingHostId === thread.connectionHostId && pendingThreadId === thread.id;
+      const active = activeHostId === thread.connectionHostId && activeThreadId === thread.id;
+      const selected = pendingHostId !== null && pendingThreadId !== null ? pending : active;
+      const title = pendingTitle?.(thread.connectionHostId, thread.id) ?? thread.title;
+      const caps = threadCapabilities?.(thread.connectionHostId, thread.id)
+        ?? { rename: !!threadActions, archive: !!threadActions, fork: !!threadActions, delete: !!threadActions, pin: !!threadActions?.onSetPinned };
+      const hasActions = Boolean(caps.rename || caps.archive || caps.fork || caps.delete || caps.pin);
+      const tone: "running" | "attention" | "error" | "idle" =
+        thread.status === "running"
+          ? "running"
+          : thread.status === "error"
+            ? "error"
+            : thread.status === "review"
+              ? "attention"
+              : "idle";
+      return {
+        key: identity(thread),
+        hostId: thread.connectionHostId,
+        threadId: thread.id,
+        title,
+        subtitle: options?.projectGrouped ? undefined : sidebarThreadMetadata(thread) || undefined,
+        dateHeading: options?.dateHeading,
+        selected,
+        unread: sidebarUnread(thread, threadListGrouping),
+        statusTone: tone,
+        pinned: thread.pinned,
+        scheduled: Boolean(thread.schedule),
+        depth: options?.depth ?? 0,
+        disabled: thread.interactionAvailable === false,
+        hasActions,
+      };
+    };
+
+    const flattenTreeRows = (
+      thread: SidebarThread,
+      options?: { projectGrouped?: boolean; dateHeading?: string },
+    ): import("@opencraft/design-system-web/valdi").SidebarValdiThreadRow[] => {
+      const out: import("@opencraft/design-system-web/valdi").SidebarValdiThreadRow[] = [];
+      const walk = (node: SidebarThreadTreeNode<SidebarThread>, depth: number, heading?: string) => {
+        out.push(toValdiRow(node.thread, { projectGrouped: options?.projectGrouped, dateHeading: heading, depth }));
+        const shouldExpandChildren = Boolean(needle) || selectedPath.has(identity(node.thread));
+        if (shouldExpandChildren && node.children.length > 0) {
+          for (const child of node.children) walk(child, depth + 1, undefined);
+        }
+      };
+      const rootNode = tree.nodes.get(identity(thread));
+      if (rootNode) walk(rootNode, 0, options?.dateHeading);
+      else out.push(toValdiRow(thread, options));
+      return out;
+    };
+
+    const buildFlowRows = (
+      key: string,
+      rows: readonly SidebarThread[],
+      limit?: number,
+      projectGrouped = false,
+    ): import("@opencraft/design-system-web/valdi").SidebarValdiThreadRow[] => {
+      const draftItems: import("@opencraft/design-system-web/valdi").SidebarValdiThreadRow[] =
+        key === "recent"
+          ? matchingDraftRows.map((draft, idx) => ({
+              key: `draft:${draft.key}`,
+              hostId: "",
+              threadId: draft.key,
+              title: draft.title || intl.formatMessage({ id: "onboard.history.untitled", defaultMessage: "Untitled conversation" }),
+              dateHeading: idx === 0 ? intl.formatMessage({ id: "sidebar.activity.inProgress", defaultMessage: "In progress" }) : undefined,
+              selected: draft.active,
+              isDraft: true,
+              statusTone: "idle",
+            }))
+          : [];
+      const visible = limit === undefined ? rows : rows.slice(0, limit);
+      const headings = key === "recent" ? sidebarRecentHeadings(visible) : null;
+      const threadItems: import("@opencraft/design-system-web/valdi").SidebarValdiThreadRow[] = [];
+      for (const thread of visible) {
+        const h = headings?.get(thread);
+        const dateHeading =
+          h === "running" && draftItems.length === 0
+            ? intl.formatMessage({ id: "sidebar.activity.inProgress", defaultMessage: "In progress" })
+            : h === "date"
+              ? sidebarActivityDateLabel(thread.updatedAt * 1_000, calendarDay, intl.locale)
+              : undefined;
+        if (key === "scheduled") {
+          threadItems.push(toValdiRow(thread, { projectGrouped, dateHeading }));
+        } else {
+          threadItems.push(...flattenTreeRows(thread, { projectGrouped, dateHeading }));
+        }
+      }
+      return [...draftItems, ...threadItems];
+    };
+
+    const sections: import("@opencraft/design-system-web/valdi").SidebarValdiSection[] = [];
+    if (accessScope === "private") {
+      if (taskFlow.mine.length > 0) {
+        sections.push({
+          id: "mine",
+          title: intl.formatMessage({ id: "sidebar.access.mine", defaultMessage: "Private" }),
+          flat: true,
+          rows: buildFlowRows("mine", taskFlow.mine, mineLimit),
+          hasMore: mineLimit < taskFlow.mine.length,
+          canShowLess: mineLimit > RECENT_PAGE_SIZE,
+        });
+      }
+    } else {
+      const addFlow = (
+        id: string,
+        title: string,
+        rows: readonly SidebarThread[],
+        icon: import("@opencraft/design-system-web/valdi").IconName,
+        limit?: number,
+        initialCount = PINNED_PAGE_SIZE,
+        projectGrouped = false,
+        flat = false,
+      ) => {
+        const hasDrafts = id === "recent" && matchingDraftRows.length > 0;
+        if (!rows.length && !hasDrafts) return;
+        const collapsed = flat ? false : sectionCollapsed(id);
+        sections.push({
+          id,
+          title,
+          icon,
+          collapsed,
+          flat,
+          badgeCount: rows.length + (hasDrafts ? matchingDraftRows.length : 0),
+          rows: collapsed ? [] : buildFlowRows(id, rows, limit, projectGrouped),
+          hasMore: limit !== undefined && limit < rows.length,
+          canShowLess: limit !== undefined && limit > initialCount,
+        });
+      };
+
+      addFlow("scheduled", intl.formatMessage({ id: "schedules.catalog.title", defaultMessage: "Scheduled tasks" }), taskFlow.scheduled, "bell", scheduledLimit, PINNED_PAGE_SIZE);
+      if (groupedSections) {
+        for (const group of groupedSections) {
+          const gKey = groupKey(group.id);
+          const collapsed = accordion.collapsed(gKey);
+          const gThreads = group.threads.flatMap(ref => {
+            const found = matchingById.get(JSON.stringify([ref.hostId, ref.threadId]));
+            return found ? [found] : [];
+          });
+          sections.push({
+            id: gKey,
+            title: label(group.label),
+            icon: "user",
+            collapsed,
+            badgeCount: gThreads.length,
+            rows: collapsed ? [] : gThreads.flatMap(t => flattenTreeRows(t)),
+          });
+        }
+      } else {
+        addFlow("attention", intl.formatMessage({ id: "sidebar.flow.attention", defaultMessage: "Needs your attention" }), taskFlow.attention, "warning");
+        addFlow("pinned", intl.formatMessage({ id: "sidebar.flow.pinned", defaultMessage: "Pinned" }), taskFlow.pinned, "sparkle", pinnedLimit, PINNED_PAGE_SIZE);
+        for (const proj of nativeProjects) {
+          const pLimit = projectLimits[proj.key] ?? 6;
+          addFlow(`native-project:${proj.key}`, proj.label, proj.threads, "grid", pLimit, 6, true);
+        }
+      }
+      if ((!groupedSections || matchingDraftRows.length > 0) && (recentWithoutProjects.length > 0 || matchingDraftRows.length > 0)) {
+        addFlow(
+          "recent",
+          intl.formatMessage({ id: "sidebar.flow.recent", defaultMessage: "Recent" }),
+          groupedSections ? [] : recentWithoutProjects,
+          "chat",
+          recentLimit,
+          recentPage.initial,
+          false,
+          flatRecent,
+        );
+      }
+    }
+
+    return {
+      dark: appearance.resolvedTheme === "dark",
+      touch: valdiTouch || true,
+      headerTitle: intl.formatMessage({ id: "sidebar.conversations", defaultMessage: "Conversations" }),
+      searchPlaceholder: intl.formatMessage({ id: "sidebar.search", defaultMessage: "Search conversations" }),
+      clearSearchLabel: intl.formatMessage({ id: "mobile.connection.clear", defaultMessage: "Clear" }),
+      query,
+      showSearch: !searchInDialog,
+      scopeValue: accessScope,
+      recentScopeLabel: intl.formatMessage({ id: "sidebar.flow.recent", defaultMessage: "Recent" }),
+      privateScopeLabel: taskFlow.mine.length > 0
+        ? `${intl.formatMessage({ id: "sidebar.access.mine", defaultMessage: "Private" })} (${taskFlow.mine.length})`
+        : intl.formatMessage({ id: "sidebar.access.mine", defaultMessage: "Private" }),
+      filterActive: serverFilter.serverId !== "" || Boolean(grouping.filter?.enabled),
+      filterLabel: filtersLabel,
+      emptyTitle: accessScope === "private"
+        ? intl.formatMessage({ id: "sidebar.access.empty", defaultMessage: "No private conversations yet" })
+        : intl.formatMessage({ id: "sidebar.empty", defaultMessage: "No tasks yet" }),
+      showMoreLabel: intl.formatMessage({ id: "sidebar.catalog.showMore", defaultMessage: "Show more" }),
+      showLessLabel: intl.formatMessage({ id: "sidebar.catalog.less", defaultMessage: "Show less" }),
+      moreActionsLabel: intl.formatMessage({ id: "sidebar.filters", defaultMessage: "Filters" }),
+      busy: busyCatalog,
+      noticeText: grouping.notice ? label(grouping.notice) : undefined,
+      errorBanners: [
+        ...catalogErrors.map(cat => ({
+          id: cat.hostId,
+          message: intl.formatMessage(
+            cat.cachedAt !== undefined
+              ? { id: "sidebar.catalog.cached", defaultMessage: "Showing saved {server} conversations; refresh failed" }
+              : { id: "sidebar.catalog.error", defaultMessage: "Couldn't load {server} conversations" },
+            { server: cat.label },
+          ),
+          retryLabel: onRetryThreadCatalog ? retryLabel : undefined,
+        })),
+        ...(threadCatalogDiscovery === "error"
+          ? [{
+              id: "__discovery__",
+              message: intl.formatMessage({ id: "sidebar.catalog.discoveryError", defaultMessage: "Couldn't load remote connections" }),
+              retryLabel: onRetryThreadCatalogDiscovery ? retryLabel : undefined,
+            }]
+          : []),
+      ],
+      sections,
+      onQueryChange: next => setQuery(next),
+      onScopeChange: next => {
+        menus.close();
+        setAccessScope(next);
+      },
+      onOpenFilterMenu: serverOptions.length > 0 ? openValdiServerFilter : undefined,
+      onToggleSection: sectionId => {
+        if (sectionId.startsWith("group:")) {
+          const next = accordion.toggle(sectionId, null);
+          const rawGroupId = sectionId.slice("group:".length);
+          const grp = groupedSections?.find(g => g.id === rawGroupId);
+          if (grp && (next !== sectionId) !== grp.collapsed) threadListGrouping?.toggleGroup(grp.id);
+        } else {
+          const next = accordion.toggle(flowKey(sectionId), null);
+          if (sectionId === "scheduled" || accordion.openKey === flowKey("scheduled")) {
+            void preferences.set("sidebar.scheduledCollapsed", next !== flowKey("scheduled"));
+          }
+        }
+      },
+      onSelectRow: rowKey => {
+        if (rowKey.startsWith("draft:")) {
+          const draftKey = rowKey.slice("draft:".length);
+          const draft = matchingDraftRows.find(d => d.key === draftKey);
+          if (draft) dismissAfter(() => { void draft.onSelect(); });
+          return;
+        }
+        const targetThread = matchingById.get(rowKey);
+        if (targetThread) selectThread(targetThread.connectionHostId, targetThread.id);
+      },
+      onOpenRowActions: openValdiThreadActions,
+      onShowMore: sectionId => {
+        if (sectionId === "mine") setMineLimit(mineLimit + RECENT_PAGE_SIZE);
+        else if (sectionId === "pinned") setPinnedLimit(pinnedLimit + PINNED_PAGE_SIZE);
+        else if (sectionId === "scheduled") setScheduledLimit(scheduledLimit + PINNED_PAGE_SIZE);
+        else if (sectionId === "recent") setRecentLimit(recentLimit + RECENT_PAGE_SIZE);
+        else if (sectionId.startsWith("native-project:")) {
+          const pKey = sectionId.slice("native-project:".length);
+          setProjectLimits(cur => ({ ...cur, [pKey]: (cur[pKey] ?? 6) + 6 }));
+        }
+      },
+      onShowLess: sectionId => {
+        if (sectionId === "mine") setMineLimit(RECENT_PAGE_SIZE);
+        else if (sectionId === "pinned") setPinnedLimit(PINNED_PAGE_SIZE);
+        else if (sectionId === "scheduled") setScheduledLimit(PINNED_PAGE_SIZE);
+        else if (sectionId === "recent") setRecentLimit(recentPage.initial);
+        else if (sectionId.startsWith("native-project:")) {
+          const pKey = sectionId.slice("native-project:".length);
+          setProjectLimits(cur => ({ ...cur, [pKey]: 6 }));
+        }
+      },
+      onRetryCatalog: id => {
+        if (id === "__discovery__") onRetryThreadCatalogDiscovery?.();
+        else onRetryThreadCatalog?.(id);
+      },
+      onHaptic: (style: string) => {
+        requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
+      },
+    };
+  }, [
+    accessScope, accordion, activeHostId, activeThreadId, appearance.resolvedTheme, busyCatalog,
+    catalogErrors, filtersLabel, flatRecent, groupedSections, grouping.filter?.enabled, grouping.notice, intl,
+    matchingById, matchingDraftRows, menus, mineLimit, nativeProjects, needle, onRetryThreadCatalog,
+    onRetryThreadCatalogDiscovery, openValdiServerFilter, openValdiThreadActions, pendingHostId, pendingThreadId,
+    pendingTitle, pinnedLimit, preferences, projectLimits, query, recentLimit, recentPage.initial,
+    recentWithoutProjects, retryLabel, scheduledLimit, searchInDialog, selectThread, selectedPath, serverFilter.serverId,
+    serverOptions.length, taskFlow.attention, taskFlow.mine, taskFlow.pinned, taskFlow.scheduled, threadActions,
+    threadCapabilities, threadCatalogDiscovery, threadListGrouping, tree.nodes, valdiTouch,
+  ]);
+
   return <SidebarCalendarDayProvider><SidebarEntityDndCoordinator items={bots} layout={sidebarLayout}>
     <div className="sidebar-panel">
       <nav className="sidebar-navigation" aria-label="Primary">
@@ -743,6 +1146,13 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         {catalogs.filter(catalog => catalog.presentation !== "entry").map(catalog => <ExtensionCatalog key={catalog.id} catalog={catalog} />)}
         <SidebarBots items={bots} creation={botCreation} />
         {showNewChat ? <SidebarNewChatButton onNewTask={onNewTask} /> : null}
+        {useValdiThreads ? (
+          <section className="sidebar-tasks" aria-label={text("sidebar.conversations", "Conversations")} aria-busy={busyCatalog}>
+            <Suspense fallback={<div className="sidebar-list-toolbar"><span>{text("sidebar.conversations", "Conversations")}</span></div>}>
+              <SidebarValdiThreadsSection buildViewModel={buildValdiThreadsViewModel} />
+            </Suspense>
+          </section>
+        ) : (
         <SidebarListContextMenu store={menus}>
         <ContextMenu.Trigger asChild><section className="sidebar-tasks" aria-label="Tasks" aria-busy={busyCatalog}>
           <div className="sidebar-list-toolbar"><span>{text("sidebar.conversations", "Conversations")}</span>
@@ -862,6 +1272,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           {modeItems("context")}
         </ContextMenu.Content></ContextMenu.Portal>
         </SidebarListContextMenu>
+        )}
       </div>
       {footerAccessory}
       {showFooter ? <div className="sidebar-panel__footer">

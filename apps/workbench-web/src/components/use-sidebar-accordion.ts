@@ -29,13 +29,13 @@ export function useSidebarAccordion(scope: string, initialKey: string | null,
   const reveal = useCallback((key: string) => {
     setIntent(current => current?.scope === scope && current.key === key ? current : { scope, key });
   }, [scope]);
-  const toggle = (key: string, button: HTMLElement): string | null => {
-    const heading = button.closest<HTMLElement>(".sidebar-thread-group-heading") ?? button;
-    const top = heading.getBoundingClientRect().top;
+  const toggle = (key: string, button?: HTMLElement | null): string | null => {
+    const heading = button?.closest<HTMLElement>(".sidebar-thread-group-heading") ?? button ?? null;
+    const top = heading ? heading.getBoundingClientRect().top : 0;
     animation.current?.cancel(); animation.current = null;
     const next = live.current.scope === scope && live.current.key === key ? null : key;
     const viewport = sidebarScrollViewport(content.current, list.current);
-    pending.current = viewport ? { scope, key: next, heading, viewport, top } : null;
+    pending.current = viewport && heading ? { scope, key: next, heading, viewport, top } : null;
     // Consecutive native activations before React commits still toggle the same owner.
     live.current = { scope, key: next };
     setIntent(live.current);

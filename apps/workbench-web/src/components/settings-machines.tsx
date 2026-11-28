@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowLeftIcon as ArrowLeft, CloudIcon as Cloud, LaptopIcon as Laptop, ServerIcon as Server } from "@opencraft/design-system-web/action-icons";
 import { useIntl } from "@opencraft/i18n/react";
 import {
@@ -14,13 +14,41 @@ import {
 import type { SettingsPageContribution } from "@opencraft/extension-contract";
 import type { PersonalMachine, PersonalMachinesDirectory } from "@opencraft/appserver-protocol";
 import type { WorkInMachine } from "@opencraft/workbench-runtime";
+import { useAppearanceTheme } from "../appearance-theme";
+import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import { machineName, machineRole } from "../runtime/work-in-presentation";
 import { useHostConnectionPhase, useMachineConnectionPhase } from "../runtime/appserver-runtime-context";
 import type { PersonalMachinesController } from "../runtime/personal-machine-environment-source";
 import type { OperationNotice } from "./notice-history";
 import { ConnectionLabel, ConnectionStatus, TargetConnectionStatus } from "./target-connection-status";
 import { executionEndpoint } from "./execution-endpoint";
+import { mobileConnectionMessages } from "./mobile-connection-messages";
 import { machineSettingsSection } from "../runtime/settings-machine-route";
+import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
+import "./valdi-surfaces.scss";
+
+const LazyAddMachineModal = lazy(() =>
+  import("./add-machine-modal").then((module) => ({ default: module.AddMachineModal })),
+);
+
+const LazyValdiMachinesSettings = lazy(async () => {
+  const mod = await import("@opencraft/design-system-web/valdi");
+  function MachinesSettingsMount({
+    viewModel,
+  }: {
+    readonly viewModel: import("@opencraft/design-system-web/valdi").MachinesSettingsProps;
+  }) {
+    return (
+      <mod.ValdiSurface
+        component={mod.MachinesSettingsSurface}
+        viewModel={viewModel}
+        className="valdi-machines-settings-surface"
+        data-testid="valdi-machines-settings-surface"
+      />
+    );
+  }
+  return { default: MachinesSettingsMount };
+});
 
 export const MachineConnectionsAvailable = createContext(true);
 
@@ -240,6 +268,54 @@ export function SettingsMachineIdentity({
   );
 }
 
+function formatMachineDescriptionText(
+  machine: WorkInMachine,
+  platform: "web" | "electron",
+  personalEntry: PersonalMachine | null,
+  intl: ReturnType<typeof useIntl>,
+): string {
+  const role = machineRole(machine, platform);
+  const system = machine.identity?.platform;
+  const osLabel = system === "macos"
+    ? "macOS"
+    : system === "linux"
+      ? "Linux"
+      : system === "windows"
+        ? "Windows"
+        : intl.formatMessage({ id: "workIn.unknownSystem", defaultMessage: "Unknown system" });
+  const roleLabel = role === "local"
+    ? intl.formatMessage({ id: "settings.machines.local", defaultMessage: "Local" })
+    : role === "cloud"
+      ? intl.formatMessage({ id: "workIn.cloud", defaultMessage: "Cloud" })
+      : intl.formatMessage({ id: "settings.machines.server", defaultMessage: "Server" });
+  const parts = [`${osLabel} · ${roleLabel}`];
+  if (machine.resource) {
+    parts.push(intl.formatMessage(resourceMessages[machine.resource.phase]));
+  }
+  if (personalEntry?.updating) {
+    parts.push(intl.formatMessage({ id: "settings.machines.personal.updating", defaultMessage: "Updating…" }));
+  } else if (personalEntry?.connected && personalEntry.updateAvailable) {
+    parts.push(intl.formatMessage({ id: "settings.machines.personal.updateAvailable", defaultMessage: "Update available" }));
+  }
+  return parts.join(" · ");
+}
+
+function MachinePhaseSync({
+  machineId,
+  hostIds,
+  onPhase,
+}: {
+  readonly machineId: string;
+  readonly hostIds: readonly string[];
+  readonly onPhase: (machineId: string, phase: string) => void;
+}) {
+  const phase = useMachineConnectionPhase(hostIds);
+  useEffect(() => {
+    onPhase(machineId, phase);
+  }, [machineId, onPhase, phase]);
+  return null;
+}
+
 export function SettingsMachines({
   machines,
   platform,
@@ -254,31 +330,158 @@ export function SettingsMachines({
   reportError?: (notice: OperationNotice) => void;
 }) {
   const intl = useIntl();
+  const appearance = useAppearanceTheme();
+  const touch = useValdiTouchDensity();
+  const available = useContext(MachineConnectionsAvailable);
   const directory = usePersonalMachinesDirectory(personalMachines);
-  const [command, setCommand] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [observedPhases, setObservedPhases] = useState<Record<string, string>>({});
+  const addButtonRef = useRef<HTMLButtonElement>(null);
 
-  const runAction = async (key: string, operation: () => Promise<void>) => {
-    if (busyKey !== null) return;
-    setBusyKey(key);
-    try {
-      await operation();
-    } catch {
-      reportError?.({
-        key: `personal-machines:${key}`,
-        message: intl.formatMessage({ id: "loginAdmission.error.generic", defaultMessage: "Couldn't complete the request. Try again." }),
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  const handlePhase = useCallback((machineId: string, phase: string) => {
+    setObservedPhases((prev) => (prev[machineId] === phase ? prev : { ...prev, [machineId]: phase }));
+  }, []);
+
+  const runAction = useCallback(
+    async (key: string, operation: () => Promise<void>) => {
+      if (busyKey !== null) return;
+      setBusyKey(key);
+      try {
+        await operation();
+      } catch {
+        reportError?.({
+          key: `personal-machines:${key}`,
+          message: intl.formatMessage({ id: "loginAdmission.error.generic", defaultMessage: "Couldn't complete the request. Try again." }),
+        });
+      } finally {
+        setBusyKey(null);
+      }
+    },
+    [busyKey, intl, reportError],
+  );
 
   const pendingMachines = directory?.machines.filter((item) => item.phase === "pending") ?? [];
 
-  return (
+  const valdiViewModel = useMemo(
+    (): import("@opencraft/design-system-web/valdi").MachinesSettingsProps => {
+      const resolvePhase = (machine: WorkInMachine): string => {
+        const presence = machine.hosts.map((host) => host.machinePresence).filter((v) => v !== undefined);
+        if (presence.includes("online")) return "ready";
+        if (presence.length > 0 && presence.length === machine.hosts.length && presence.every((v) => v === "offline")) {
+          return "offline";
+        }
+        if (!available) return "idle";
+        return observedPhases[machine.id] ?? "ready";
+      };
+
+      const phaseLabel = (phase: string): string =>
+        intl.formatMessage(
+          phase === "ready"
+            ? { id: "workIn.online", defaultMessage: "Online" }
+            : phase === "idle"
+              ? { id: "settings.connection.notStarted", defaultMessage: "Not started" }
+              : { id: "workIn.offline", defaultMessage: "Offline" },
+        );
+
+      const phaseTone = (phase: string): "active" | "inactive" | "warning" | "danger" =>
+        phase === "ready" ? "active" : phase === "error" ? "danger" : phase === "reconnecting" ? "warning" : "inactive";
+
+      return {
+        dark: appearance.resolvedTheme === "dark",
+        touch,
+        title: intl.formatMessage({ id: "settings.machines.title", defaultMessage: "Machines" }),
+        connectServerLabel: intl.formatMessage(mobileConnectionMessages.title),
+        openLabel: intl.formatMessage({ id: "settings.machines.open", defaultMessage: "Open" }),
+        updateLabel: intl.formatMessage({ id: "settings.machines.personal.updateNow", defaultMessage: "Update" }),
+        updatingLabel: intl.formatMessage({ id: "settings.machines.personal.updating", defaultMessage: "Updating…" }),
+        cloudSectionTitle: intl.formatMessage({ id: "workIn.cloud", defaultMessage: "Cloud" }),
+        emptyTitle: intl.formatMessage({ id: "settings.machines.empty", defaultMessage: "No machines" }),
+        personalSectionTitle: personalMachines && directory
+          ? intl.formatMessage({ id: "settings.machines.personal.sectionTitle", defaultMessage: "Personal machines" })
+          : undefined,
+        personalSectionDescription: personalMachines && directory
+          ? intl.formatMessage({
+              id: "settings.machines.personal.sectionDescription",
+              defaultMessage: "Connect your own Mac or Linux machines over a reverse relay without opening inbound ports.",
+            })
+          : undefined,
+        addMachineLabel: personalMachines && directory
+          ? intl.formatMessage({ id: "settings.machines.personal.add", defaultMessage: "Add machine" })
+          : undefined,
+        noEntranceWarning: personalMachines && directory && !directory.enrollmentOrigin
+          ? intl.formatMessage({
+              id: "settings.machines.personal.noEntrance",
+              defaultMessage: "Remote enrollment entrance is not configured on this server yet.",
+            })
+          : undefined,
+        revokeLabel: personalMachines && directory
+          ? intl.formatMessage({ id: "settings.machines.personal.revoke", defaultMessage: "Revoke" })
+          : undefined,
+        busy: busyKey !== null,
+        machines: machines.map((machine) => {
+          const entry = findPersonalMachineEntry(directory, machine);
+          const role = machineRole(machine, platform);
+          const phase = resolvePhase(machine);
+          return {
+            id: machine.id,
+            title: machineName(machine, platform, intl),
+            description: formatMachineDescriptionText(machine, platform, entry, intl),
+            statusLabel: phaseLabel(phase),
+            statusTone: phaseTone(phase),
+            icon: role === "local" ? "laptop" : role === "cloud" ? "grid" : "server",
+            cloud: machine.cloud,
+            canUpdate: Boolean(personalMachines && entry?.connected && (entry.updateAvailable || entry.updating)),
+            updating: Boolean(entry?.updating) || busyKey === `update:${entry?.id ?? ""}`,
+          };
+        }),
+        pendingMachines: pendingMachines.map((pending) => ({
+          id: pending.id,
+          title: pending.name || intl.formatMessage({ id: "settings.machines.personal.pending", defaultMessage: "Waiting for connection" }),
+          description: intl.formatMessage({ id: "settings.machines.personal.pending", defaultMessage: "Waiting for connection" }),
+          statusLabel: intl.formatMessage({ id: "settings.connection.notStarted", defaultMessage: "Not started" }),
+          revoking: busyKey === `revoke:${pending.id}`,
+        })),
+        onConnectServer: () => onSectionChange("mobile-connection"),
+        onOpenMachine: (machineId) => {
+          const target = machines.find((m) => m.id === machineId);
+          if (target) onSectionChange(machineSettingsSection(target));
+        },
+        onUpdateMachine: personalMachines
+          ? (machineId) => {
+              const target = machines.find((m) => m.id === machineId);
+              const entry = target ? findPersonalMachineEntry(directory, target) : null;
+              if (entry) {
+                void runAction(`update:${entry.id}`, async () => {
+                  await personalMachines.command({ action: "update", id: entry.id });
+                });
+              }
+            }
+          : undefined,
+        onAddPersonalMachine: personalMachines && directory ? () => setAddModalOpen(true) : undefined,
+        onRevokePending: personalMachines
+          ? (pendingId) => {
+              void runAction(`revoke:${pendingId}`, async () => {
+                await personalMachines.command({ action: "revoke", id: pendingId });
+              });
+            }
+          : undefined,
+        onHaptic: (style: string) => {
+          requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
+        },
+      };
+    },
+    [appearance.resolvedTheme, available, busyKey, directory, intl, machines, observedPhases, onSectionChange, pendingMachines, personalMachines, platform, runAction, touch],
+  );
+
+  const legacyFallback = (
     <>
       <SettingsPageHeader title={intl.formatMessage({ id: "settings.machines.title", defaultMessage: "Machines" })} />
+      <SettingsActions>
+        <SettingsButton variant="secondary" onClick={() => onSectionChange("mobile-connection")}>
+          {intl.formatMessage(mobileConnectionMessages.title)}
+        </SettingsButton>
+      </SettingsActions>
       {[false, true].map((cloud) => {
         const group = machines.filter((machine) => machine.cloud === cloud);
         const rows = (
@@ -339,22 +542,16 @@ export function SettingsMachines({
             defaultMessage: "Connect your own Mac or Linux machines over a reverse relay without opening inbound ports.",
           })}
           action={
-            directory.enrollmentOrigin ? (
-              <SettingsButton
-                variant="secondary"
-                loading={busyKey === "create"}
-                disabled={busyKey !== null}
-                onClick={() =>
-                  void runAction("create", async () => {
-                    const result = await personalMachines.command({ action: "create" });
-                    setCommand(result.command ?? "");
-                    setCopied(false);
-                  })
-                }
-              >
-                {intl.formatMessage({ id: "settings.machines.personal.add", defaultMessage: "Add machine" })}
-              </SettingsButton>
-            ) : undefined
+            <SettingsButton
+              variant="secondary"
+              disabled={busyKey !== null}
+              onClick={(event) => {
+                addButtonRef.current = event.currentTarget;
+                setAddModalOpen(true);
+              }}
+            >
+              {intl.formatMessage({ id: "settings.machines.personal.add", defaultMessage: "Add machine" })}
+            </SettingsButton>
           }
         >
           {!directory.enrollmentOrigin ? (
@@ -364,41 +561,6 @@ export function SettingsMachines({
                 defaultMessage: "Remote enrollment entrance is not configured on this server yet.",
               })}
             </SettingsNotice>
-          ) : null}
-          {command ? (
-            <SettingsGroup>
-              <SettingsRow
-                layout="stacked"
-                controlWidth="wide"
-                label={intl.formatMessage({ id: "settings.machines.personal.add", defaultMessage: "Add machine" })}
-                description={intl.formatMessage({
-                  id: "settings.machines.personal.commandHint",
-                  defaultMessage: "Run this private command on the remote machine within 15 minutes. Do not share it.",
-                })}
-              >
-                <pre className="settings-laboratory-code">
-                  <code>{command}</code>
-                </pre>
-                <SettingsActions align="start">
-                  <SettingsButton
-                    variant="secondary"
-                    disabled={busyKey !== null}
-                    onClick={() =>
-                      void runAction("copy", async () => {
-                        await navigator.clipboard.writeText(command);
-                        setCopied(true);
-                      })
-                    }
-                  >
-                    {intl.formatMessage(
-                      copied
-                        ? { id: "settings.machines.personal.copied", defaultMessage: "Copied" }
-                        : { id: "settings.machines.personal.copy", defaultMessage: "Copy command" },
-                    )}
-                  </SettingsButton>
-                </SettingsActions>
-              </SettingsRow>
-            </SettingsGroup>
           ) : null}
           {pendingMachines.length > 0 ? (
             <SettingsGroup>
@@ -423,7 +585,6 @@ export function SettingsMachines({
                       onClick={() =>
                         void runAction(`revoke:${pending.id}`, async () => {
                           await personalMachines.command({ action: "revoke", id: pending.id });
-                          setCommand("");
                         })
                       }
                     >
@@ -435,6 +596,34 @@ export function SettingsMachines({
             </SettingsGroup>
           ) : null}
         </SettingsSection>
+      ) : null}
+    </>
+  );
+
+  return (
+    <>
+      {available
+        ? machines.map((machine) => (
+            <MachinePhaseSync
+              key={machine.id}
+              machineId={machine.id}
+              hostIds={machine.hosts.map((host) => host.hostId)}
+              onPhase={handlePhase}
+            />
+          ))
+        : null}
+      <Suspense fallback={legacyFallback}>
+        <LazyValdiMachinesSettings viewModel={valdiViewModel} />
+      </Suspense>
+      {addModalOpen && personalMachines ? (
+        <Suspense fallback={null}>
+          <LazyAddMachineModal
+            personalMachines={personalMachines}
+            returnFocus={() => addButtonRef.current}
+            reportError={reportError}
+            onClose={() => setAddModalOpen(false)}
+          />
+        </Suspense>
       ) : null}
     </>
   );

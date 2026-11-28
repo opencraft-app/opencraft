@@ -31,6 +31,20 @@ public struct MobileAppearance: Equatable, Sendable {
     }
 }
 
+public struct MobileActionSheetItem: Equatable, Sendable {
+    public let id: String
+    public let label: String
+    public let destructive: Bool
+    public let disabled: Bool
+
+    public init(id: String, label: String, destructive: Bool = false, disabled: Bool = false) {
+        self.id = id
+        self.label = label
+        self.destructive = destructive
+        self.disabled = disabled
+    }
+}
+
 public enum MobileContainerRequest: Equatable, Sendable {
     case ready
     case sourceSettings
@@ -41,6 +55,10 @@ public enum MobileContainerRequest: Equatable, Sendable {
     case navigation(canGoBack: Bool)
     case external(url: URL)
     case appearance(MobileAppearance)
+    case haptic(style: String)
+    case surfaceState(surface: String)
+    case confirmDialog(requestId: String, title: String, message: String?, confirmLabel: String, cancelLabel: String, destructive: Bool)
+    case actionSheet(requestId: String, title: String?, message: String?, cancelLabel: String, actions: [MobileActionSheetItem])
 }
 
 public enum MobileInboundLink: Equatable, Sendable {
@@ -52,11 +70,19 @@ public enum MobileContainerEvent: Equatable, Sendable {
     case back
     case visibility(active: Bool)
     case pair(url: String)
+    case navigateSettings(section: String)
+    case themePreference(preference: String)
+    case confirmDialogResult(requestId: String, confirmed: Bool)
+    case actionSheetResult(requestId: String, actionId: String?)
 
     public func serializedPayload(runtimeId: String) -> String? {
         var dict: [String: Any] = [
             "version": MobileContainerConstants.version,
             "runtimeId": runtimeId,
+            "capabilities": [
+                "valdi": true,
+                "qrScanner": true,
+            ],
         ]
         switch self {
         case .back:
@@ -67,6 +93,20 @@ public enum MobileContainerEvent: Equatable, Sendable {
         case .pair(let url):
             dict["type"] = "pair"
             dict["url"] = url
+        case .navigateSettings(let section):
+            dict["type"] = "navigate-settings"
+            dict["section"] = section
+        case .themePreference(let preference):
+            dict["type"] = "theme-preference"
+            dict["preference"] = preference
+        case .confirmDialogResult(let requestId, let confirmed):
+            dict["type"] = "confirm-dialog-result"
+            dict["requestId"] = requestId
+            dict["confirmed"] = confirmed
+        case .actionSheetResult(let requestId, let actionId):
+            dict["type"] = "action-sheet-result"
+            dict["requestId"] = requestId
+            dict["actionId"] = actionId as Any? ?? NSNull()
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else {
             return nil
@@ -301,6 +341,79 @@ public enum MobileContainerProtocol {
                 return nil
             }
             return .appearance(MobileAppearance(resolvedTheme: theme, edgeBackgroundColor: edgeColor))
+        case "haptic":
+            guard let style = object["style"] as? String,
+                  ["selection", "light", "warning"].contains(style)
+            else {
+                return nil
+            }
+            return .haptic(style: style)
+        case "surface-state":
+            guard let surface = object["surface"] as? String,
+                  ["welcome", "workbench"].contains(surface)
+            else {
+                return nil
+            }
+            return .surfaceState(surface: surface)
+        case "confirm-dialog":
+            guard let requestId = object["requestId"] as? String,
+                  requestId.range(of: requestIdPattern, options: .regularExpression) != nil,
+                  let title = object["title"] as? String, !title.isEmpty, title.count <= 240,
+                  let confirmLabel = object["confirmLabel"] as? String, !confirmLabel.isEmpty, confirmLabel.count <= 80,
+                  let cancelLabel = object["cancelLabel"] as? String, !cancelLabel.isEmpty, cancelLabel.count <= 80
+            else {
+                return nil
+            }
+            let message = object["message"] as? String
+            if let message, message.count > 600 { return nil }
+            var destructive = false
+            if let destructiveRaw = object["destructive"] {
+                guard CFGetTypeID(destructiveRaw as CFTypeRef) == CFBooleanGetTypeID(),
+                      let flag = destructiveRaw as? Bool else { return nil }
+                destructive = flag
+            }
+            return .confirmDialog(
+                requestId: requestId,
+                title: title,
+                message: message,
+                confirmLabel: confirmLabel,
+                cancelLabel: cancelLabel,
+                destructive: destructive
+            )
+        case "action-sheet":
+            guard let requestId = object["requestId"] as? String,
+                  requestId.range(of: requestIdPattern, options: .regularExpression) != nil,
+                  let cancelLabel = object["cancelLabel"] as? String, !cancelLabel.isEmpty, cancelLabel.count <= 80,
+                  let rawActions = object["actions"] as? [[String: Any]],
+                  !rawActions.isEmpty, rawActions.count <= 16
+            else {
+                return nil
+            }
+            let title = object["title"] as? String
+            if let title, title.count > 240 { return nil }
+            let message = object["message"] as? String
+            if let message, message.count > 600 { return nil }
+            var parsedActions: [MobileActionSheetItem] = []
+            parsedActions.reserveCapacity(rawActions.count)
+            for item in rawActions {
+                guard let id = item["id"] as? String, !id.isEmpty, id.count <= 80,
+                      let label = item["label"] as? String, !label.isEmpty, label.count <= 120
+                else {
+                    return nil
+                }
+                var destructive = false
+                if let d = item["destructive"] {
+                    guard CFGetTypeID(d as CFTypeRef) == CFBooleanGetTypeID(), let flag = d as? Bool else { return nil }
+                    destructive = flag
+                }
+                var disabled = false
+                if let dis = item["disabled"] {
+                    guard CFGetTypeID(dis as CFTypeRef) == CFBooleanGetTypeID(), let flag = dis as? Bool else { return nil }
+                    disabled = flag
+                }
+                parsedActions.append(MobileActionSheetItem(id: id, label: label, destructive: destructive, disabled: disabled))
+            }
+            return .actionSheet(requestId: requestId, title: title, message: message, cancelLabel: cancelLabel, actions: parsedActions)
         default:
             return nil
         }

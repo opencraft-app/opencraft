@@ -18,6 +18,7 @@
 		AA0000000000000000000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000009 /* Assets.xcassets */; };
 		AA000000000000000000000A /* WebBundle in Resources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000A /* WebBundle */; };
 		AA000000000000000000000D /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000D /* QRScannerSheet.swift */; };
+		AA000000000000000000000E /* ValdiOverlayView.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000F /* ValdiOverlayView.m */; };
 		AA0000000000000000000011 /* OpenCraftContainerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000011 /* OpenCraftContainerTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -45,6 +46,9 @@
 		BB000000000000000000000B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB000000000000000000000C /* OpenCraft.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenCraft.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB000000000000000000000D /* QRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerSheet.swift; sourceTree = "<group>"; };
+		BB000000000000000000000E /* ValdiOverlayView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiOverlayView.h; sourceTree = "<group>"; };
+		BB000000000000000000000F /* ValdiOverlayView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiOverlayView.m; sourceTree = "<group>"; };
+		BB0000000000000000000010 /* OpenCraft-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "OpenCraft-Bridging-Header.h"; sourceTree = "<group>"; };
 		BB0000000000000000000011 /* OpenCraftContainerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCraftContainerTests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000012 /* OpenCraftTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenCraftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -84,6 +88,9 @@
 				BB0000000000000000000002 /* MobileShellView.swift */,
 				BB0000000000000000000003 /* SourceSettingsSheet.swift */,
 				BB000000000000000000000D /* QRScannerSheet.swift */,
+				BB000000000000000000000E /* ValdiOverlayView.h */,
+				BB000000000000000000000F /* ValdiOverlayView.m */,
+				BB0000000000000000000010 /* OpenCraft-Bridging-Header.h */,
 				BB0000000000000000000004 /* WorkbenchWebView.swift */,
 				BB0000000000000000000005 /* ContentSource.swift */,
 				BB0000000000000000000006 /* MobileContainerProtocol.swift */,
@@ -208,6 +215,7 @@
 				AA0000000000000000000002 /* MobileShellView.swift in Sources */,
 				AA0000000000000000000003 /* SourceSettingsSheet.swift in Sources */,
 				AA000000000000000000000D /* QRScannerSheet.swift in Sources */,
+				AA000000000000000000000E /* ValdiOverlayView.m in Sources */,
 				AA0000000000000000000004 /* WorkbenchWebView.swift in Sources */,
 				AA0000000000000000000005 /* ContentSource.swift in Sources */,
 				AA0000000000000000000006 /* MobileContainerProtocol.swift in Sources */,
@@ -288,6 +296,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OpenCraft/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -301,6 +313,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "OpenCraft/OpenCraft-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -311,6 +324,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OpenCraft/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -324,6 +341,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "OpenCraft/OpenCraft-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -334,11 +352,16 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OBJC_BRIDGING_HEADER = "OpenCraft/OpenCraft-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenCraft.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OpenCraft";
 			};
@@ -350,11 +373,16 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OBJC_BRIDGING_HEADER = "OpenCraft/OpenCraft-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenCraft.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OpenCraft";
 			};

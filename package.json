@@ -72,6 +72,7 @@
     "dev:ios:ipad": "bash apps/ios/scripts/run-ipad-simulator.sh",
     "build:ios:simulator": "bash apps/ios/scripts/build-simulator.sh",
     "build:ios:ipa": "bash apps/ios/scripts/build-ipa.sh",
+    "build:valdi:ios": "node apps/ios/scripts/build-valdi-ios.mjs",
     "lab": "tsx apps/appserver-lab/src/main.ts",
     "build": "npm run build:web",
     "build:preview-bridge": "npm run build --workspace @opencraft/browser-preview-bridge",

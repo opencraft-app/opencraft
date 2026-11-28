@@ -67,6 +67,21 @@ final class OpenCraftContainerTests: XCTestCase {
         let validScan = ##"{"version":1,"runtimeId":"current-document","type":"scan-qr"}"##
         XCTAssertEqual(MobileContainerProtocol.parseRequest(validScan, expectedRuntimeId: activeRuntime), .scanQR)
 
+        let validHaptic = ##"{"version":1,"runtimeId":"current-document","type":"haptic","style":"selection"}"##
+        XCTAssertEqual(MobileContainerProtocol.parseRequest(validHaptic, expectedRuntimeId: activeRuntime), .haptic(style: "selection"))
+
+        let validConfirm = ##"{"version":1,"runtimeId":"current-document","type":"confirm-dialog","requestId":"12","title":"Delete?","message":"Permanent","confirmLabel":"Delete","cancelLabel":"Cancel","destructive":true}"##
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(validConfirm, expectedRuntimeId: activeRuntime),
+            .confirmDialog(requestId: "12", title: "Delete?", message: "Permanent", confirmLabel: "Delete", cancelLabel: "Cancel", destructive: true)
+        )
+
+        let validSheet = ##"{"version":1,"runtimeId":"current-document","type":"action-sheet","requestId":"13","title":"Actions","cancelLabel":"Cancel","actions":[{"id":"pin","label":"Pin"}]}"##
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(validSheet, expectedRuntimeId: activeRuntime),
+            .actionSheet(requestId: "13", title: "Actions", message: nil, cancelLabel: "Cancel", actions: [MobileActionSheetItem(id: "pin", label: "Pin", destructive: false, disabled: false)])
+        )
+
         let pairPayload = MobileContainerEvent.pair(url: "wss://server.example.org/appserver").serializedPayload(runtimeId: activeRuntime)
         XCTAssertNotNil(pairPayload)
         XCTAssertTrue(pairPayload?.contains("wss:\\/\\/server.example.org\\/appserver") == true || pairPayload?.contains("wss://server.example.org/appserver") == true)
@@ -209,8 +224,30 @@ final class OpenCraftContainerTests: XCTestCase {
         if let webView = hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first {
             let qrCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.qrScanner === true") as? Bool
             XCTAssertEqual(qrCapability, true, "Swift container should advertise QR scanner capability to bundled Web Workbench")
-            let bodyText = (try? await webView.evaluateJavaScript("document.body?.innerText ?? ''") as? String) ?? ""
-            XCTAssertTrue(bodyText.contains("OpenCraft") || bodyText.contains("工作台"), "Expected visible Workbench copy, got: \(bodyText)")
+            let valdiCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.valdi === true") as? Bool
+            XCTAssertEqual(valdiCapability, true, "Swift container should advertise Valdi capability to bundled Web Workbench")
+
+            let readRenderedCopyScript = """
+            (() => {
+              const parts = [document.body?.innerText ?? ''];
+              for (const host of document.querySelectorAll('[data-valdi-surface]')) {
+                const shadow = host.firstElementChild?.shadowRoot;
+                if (shadow?.textContent) parts.push(shadow.textContent);
+              }
+              return parts.join('\\n');
+            })()
+            """
+            var renderedCopy = ""
+            for _ in 0..<25 {
+                renderedCopy = (try? await webView.evaluateJavaScript(readRenderedCopyScript) as? String) ?? ""
+                if renderedCopy.contains("OpenCraft") || renderedCopy.contains("工作台") {
+                    break
+                }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            XCTAssertTrue(renderedCopy.contains("OpenCraft") || renderedCopy.contains("工作台"), "Expected visible Workbench & Valdi Shadow DOM copy, got: \(renderedCopy)")
+            let hasValdiSidebar = (try? await webView.evaluateJavaScript("Boolean(document.querySelector('[data-testid=\"valdi-sidebar-threads-surface\"]')?.firstElementChild?.shadowRoot)") as? Bool) ?? false
+            XCTAssertEqual(hasValdiSidebar, true, "Expected Valdi SidebarThreadsSurface shadow root to mount on iPad")
             let image = try await webView.takeSnapshot(configuration: nil)
             XCTAssertGreaterThan(image.size.width, 700)
             if let png = image.pngData(),
