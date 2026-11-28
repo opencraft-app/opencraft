@@ -2694,5 +2694,12 @@
   "settings.machines.personal.copyUpdate": "คัดลอกคำสั่งอัปเดต",
   "settings.machines.personal.accessTitle": "การเข้าถึง",
   "settings.machines.personal.accessDescription": "การเพิกถอนจะตัดการเชื่อมต่อเครื่องนี้ทันทีโดยไม่ลบไฟล์และการสนทนาในเครื่อง",
-  "settings.machines.personal.revoke": "เพิกถอน"
+  "settings.machines.personal.revoke": "เพิกถอน",
+  "chat.changes.reviewTitle": "ตรวจสอบไฟล์ที่เปลี่ยนแปลง",
+  "chat.changes.filesChanged": "{count, plural, one {เปลี่ยนแปลง # ไฟล์} other {เปลี่ยนแปลง # ไฟล์}}",
+  "chat.changes.readOnly": "การตรวจสอบแบบอ่านอย่างเดียว",
+  "chat.changes.filesNav": "ไฟล์ที่เปลี่ยนแปลง",
+  "chat.changes.allFiles": "ไฟล์ทั้งหมด",
+  "mobile.connection.scanQr": "สแกนคิวอาร์โค้ด",
+  "mobile.connection.connected": "เชื่อมต่อกับ {host} แล้ว"
 }

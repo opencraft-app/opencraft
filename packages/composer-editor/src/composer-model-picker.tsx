@@ -1,5 +1,6 @@
 import { DisclosureButton } from "@opencraft/design-system-web/button";
 import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
+import { isTouchInteraction, isTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { ModelIcon, LightningIcon } from "@opencraft/design-system-web/action-icons";
 import { useIntl } from "@opencraft/i18n/react";
 import { useRef, type ReactNode } from "react";
@@ -25,7 +26,13 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
   const contentFocus = { ...focus.contentProps, onOpenAutoFocus(event: Event) {
     focus.contentProps.onOpenAutoFocus(event);
     if (!event.defaultPrevented) {
-      event.preventDefault(); content.current?.querySelector<HTMLElement>('[role="slider"], input[type="search"], [role="menuitem"]:not([data-disabled])')?.focus({ preventScroll: true });
+      event.preventDefault();
+      const doc = content.current?.ownerDocument;
+      const touchMode = Boolean(doc && (isTouchInteraction(doc) || isTouchPresentation(doc)));
+      const selector = touchMode
+        ? '[role="slider"], [role="menuitem"][data-selected], [role="menuitem"]:not([data-disabled])'
+        : '[role="slider"], input[type="search"], [role="menuitem"]:not([data-disabled])';
+      (content.current?.querySelector<HTMLElement>(selector) ?? content.current)?.focus({ preventScroll: true });
     }
   } };
   return <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>

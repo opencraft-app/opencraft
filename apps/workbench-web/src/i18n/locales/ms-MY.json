@@ -2694,5 +2694,12 @@
   "settings.machines.personal.copyUpdate": "Salin arahan kemas kini",
   "settings.machines.personal.accessTitle": "Akses",
   "settings.machines.personal.accessDescription": "Pembatalan memutuskan sambungan mesin ini serta-merta dan membiarkan fail serta perbualan tempatannya tidak disentuh.",
-  "settings.machines.personal.revoke": "Batalkan"
+  "settings.machines.personal.revoke": "Batalkan",
+  "chat.changes.reviewTitle": "Semak fail yang diubah",
+  "chat.changes.filesChanged": "{count, plural, one {# fail diubah} other {# fail diubah}}",
+  "chat.changes.readOnly": "Semakan baca sahaja",
+  "chat.changes.filesNav": "Fail yang diubah",
+  "chat.changes.allFiles": "Semua fail",
+  "mobile.connection.scanQr": "Imbas kod QR",
+  "mobile.connection.connected": "Disambungkan ke {host}"
 }

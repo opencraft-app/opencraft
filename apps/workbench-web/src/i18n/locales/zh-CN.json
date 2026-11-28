@@ -2825,5 +2825,12 @@
   "settings.machines.personal.copyUpdate": "复制更新命令",
   "settings.machines.personal.accessTitle": "访问与吊销",
   "settings.machines.personal.accessDescription": "撤销接入会立即断开该机器的反向通道，并保留机器本地已有的代码与会话文件。",
-  "settings.machines.personal.revoke": "撤销接入"
+  "settings.machines.personal.revoke": "撤销接入",
+  "chat.changes.reviewTitle": "查看变更文件",
+  "chat.changes.filesChanged": "已修改 {count} 个文件",
+  "chat.changes.readOnly": "只读预览",
+  "chat.changes.filesNav": "变更文件",
+  "chat.changes.allFiles": "全部文件",
+  "mobile.connection.scanQr": "扫码连接",
+  "mobile.connection.connected": "已连接到 {host}"
 }

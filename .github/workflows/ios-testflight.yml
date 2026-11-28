@@ -134,13 +134,13 @@ jobs:
           OPENCRAFT_IOS_RELEASE: '1'
           OPENCRAFT_IOS_BUILD_NUMBER: ${{ steps.plan.outputs.number }}
           OPENCRAFT_IOS_EXPORT_METHOD: app-store-connect
-        run: npm run build:expo:ios:ipa
+        run: npm run build:ios:ipa
       - name: Verify exported iOS application
         env:
           IOS_VERSION: ${{ steps.plan.outputs.version }}
           IOS_BUILD_NUMBER: ${{ steps.plan.outputs.number }}
         run: |
-          ipa="$PWD/apps/mobile/release/OpenCraft-ios-testflight.ipa"
+          ipa="$PWD/apps/ios/release/OpenCraft-ios-testflight.ipa"
           inspection="$(mktemp -d "$RUNNER_TEMP/opencraft-ios-verify.XXXXXX")"
           unzip -q "$ipa" -d "$inspection"
           application="$(find "$inspection/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
@@ -153,7 +153,9 @@ jobs:
           # Export compliance is declared in the app (only exempt encryption), so TestFlight
           # does not hold each build for a manual answer.
           test "$(plist_value ITSAppUsesNonExemptEncryption)" = "false"
-          test -s "$application/main.jsbundle"
+          test -s "$application/WebBundle/mobile-workbench.html"
+          test -s "$application/WebBundle/mobile-resources.json"
+          test -d "$application/WebBundle/mobile-resources"
           codesign --verify --deep --strict "$application"
       - name: Seal the verified IPA for retention
         env:
@@ -162,7 +164,7 @@ jobs:
           ARCHIVE_CERTIFICATE_BASE64: ${{ vars.OPENCRAFT_IOS_IPA_ARCHIVE_CERTIFICATE_BASE64 }}
         run: |
           umask 077
-          ipa="$PWD/apps/mobile/release/OpenCraft-ios-testflight.ipa"
+          ipa="$PWD/apps/ios/release/OpenCraft-ios-testflight.ipa"
           archive="$RUNNER_TEMP/opencraft-testflight-archive"
           mkdir "$archive"
           cert="$(mktemp "$RUNNER_TEMP/opencraft-ipa-recipient.XXXXXX")"
@@ -203,7 +205,7 @@ jobs:
           trap 'rm -f "$api_key"; rmdir "$api_dir"' EXIT
           printf '%s' "$ASC_API_PRIVATE_KEY_BASE64" | /usr/bin/base64 -D > "$api_key"
           test -s "$api_key"
-          xcrun altool --upload-package apps/mobile/release/OpenCraft-ios-testflight.ipa \
+          xcrun altool --upload-package apps/ios/release/OpenCraft-ios-testflight.ipa \
             --platform ios --apple-id "$APP_STORE_APP_ID" --bundle-id "$BUNDLE_ID" \
             --bundle-short-version-string "$IOS_VERSION" --bundle-version "$IOS_BUILD_NUMBER" \
             --api-key "$ASC_API_KEY_ID" --api-issuer "$ASC_API_ISSUER_ID" --p8-file-path "$api_key" \

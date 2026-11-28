@@ -1,0 +1,388 @@
+import Foundation
+import UIKit
+
+public enum MobileContainerConstants {
+    public static let version = 1
+    public static let origin = "https://opencraft.invalid"
+}
+
+public enum MobileNavigationDisposition: Equatable, Sendable {
+    case allow
+    case external
+    case reject
+}
+
+public struct MobileAppearance: Equatable, Sendable {
+    public enum Theme: String, Equatable, Sendable {
+        case light
+        case dark
+    }
+
+    public let resolvedTheme: Theme
+    public let edgeBackgroundColor: String
+
+    public init(resolvedTheme: Theme, edgeBackgroundColor: String) {
+        self.resolvedTheme = resolvedTheme
+        self.edgeBackgroundColor = edgeBackgroundColor
+    }
+
+    public var uiColor: UIColor? {
+        CSSColorParser.parse(edgeBackgroundColor)
+    }
+}
+
+public enum MobileContainerRequest: Equatable, Sendable {
+    case ready
+    case sourceSettings
+    case scanQR
+    case startupError
+    case reload
+    case resource(requestId: String, resourceId: String)
+    case navigation(canGoBack: Bool)
+    case external(url: URL)
+    case appearance(MobileAppearance)
+}
+
+public enum MobileInboundLink: Equatable, Sendable {
+    case pairServer(url: String)
+    case prefillSelfHostedSource(url: String)
+}
+
+public enum MobileContainerEvent: Equatable, Sendable {
+    case back
+    case visibility(active: Bool)
+    case pair(url: String)
+
+    public func serializedPayload(runtimeId: String) -> String? {
+        var dict: [String: Any] = [
+            "version": MobileContainerConstants.version,
+            "runtimeId": runtimeId,
+        ]
+        switch self {
+        case .back:
+            dict["type"] = "back"
+        case .visibility(let active):
+            dict["type"] = "visibility"
+            dict["active"] = active
+        case .pair(let url):
+            dict["type"] = "pair"
+            dict["url"] = url
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+public enum MobileContainerProtocol {
+    private static let runtimeIdPattern = #"^[a-zA-Z0-9-]{1,80}$"#
+    private static let requestIdPattern = #"^[1-9][0-9]{0,8}$"#
+    private static let resourceIdPattern = #"^[a-f0-9]{64}$"#
+    private static let cssColorPattern = #"^(?:#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})|rgba?\([\d\s.,%]+\))$"#
+
+    public static func isValidRuntimeId(_ value: String) -> Bool {
+        value.range(of: runtimeIdPattern, options: .regularExpression) != nil
+    }
+
+    public static func isValidResourceId(_ value: String) -> Bool {
+        value.range(of: resourceIdPattern, options: .regularExpression) != nil
+    }
+
+    public static func externalURL(_ raw: String) -> URL? {
+        guard !raw.isEmpty, raw.utf8.count <= 8192,
+              let components = URLComponents(string: raw),
+              let scheme = components.scheme?.lowercased(),
+              ["https", "http", "mailto", "tel"].contains(scheme),
+              components.user == nil,
+              components.password == nil,
+              let url = components.url
+        else {
+            return nil
+        }
+        if (scheme == "https" || scheme == "http") {
+            guard let host = components.host?.lowercased(), !host.isEmpty else {
+                return nil
+            }
+            let origin: String
+            if let port = components.port, port != (scheme == "https" ? 443 : 80) {
+                origin = "\(scheme)://\(host):\(port)"
+            } else {
+                origin = "\(scheme)://\(host)"
+            }
+            if origin == MobileContainerConstants.origin {
+                return nil
+            }
+            let authorityPrefix = raw.components(separatedBy: "/").prefix(3).joined(separator: "/")
+            if authorityPrefix.contains("@") {
+                return nil
+            }
+        }
+        return url
+    }
+
+    public static func navigationDisposition(url: String, isTopFrame: Bool, isInitial: Bool) -> MobileNavigationDisposition {
+        if !isTopFrame {
+            if url == "about:blank" || url == "about:srcdoc" || url.hasPrefix("blob:") || url.hasPrefix("data:") {
+                return .allow
+            }
+            return .reject
+        }
+        if isInitial && (url == "about:blank" || url == "\(MobileContainerConstants.origin)/") {
+            return .allow
+        }
+        return externalURL(url) != nil ? .external : .reject
+    }
+
+    public static func pairingServerURL(_ raw: String, allowDebugLoopback: Bool = false) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 2048 else {
+            return nil
+        }
+        let authorityPrefix = trimmed.components(separatedBy: "/").prefix(3).joined(separator: "/")
+        guard !authorityPrefix.contains("@"),
+              var components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              host != "opencraft.invalid",
+              components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil
+        else {
+            return nil
+        }
+
+        let isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+        let allowLoopback = allowDebugLoopback && isLoopback
+
+        switch scheme {
+        case "wss":
+            components.scheme = "wss"
+            components.host = host
+            if components.path.isEmpty {
+                components.path = "/"
+            }
+            return components.url?.absoluteString
+        case "https":
+            components.scheme = "wss"
+            components.host = host
+            if components.path.isEmpty || components.path == "/" {
+                components.path = "/appserver"
+            }
+            return components.url?.absoluteString
+        case "ws" where allowLoopback:
+            components.scheme = "ws"
+            components.host = host
+            if components.path.isEmpty {
+                components.path = "/"
+            }
+            return components.url?.absoluteString
+        case "http" where allowLoopback:
+            components.scheme = "ws"
+            components.host = host
+            if components.path.isEmpty || components.path == "/" {
+                components.path = "/appserver"
+            }
+            return components.url?.absoluteString
+        default:
+            return nil
+        }
+    }
+
+    public static func parseInboundLink(_ raw: String, allowDebugLoopback: Bool = MobileContentSource.defaultAllowDebugLoopback) -> MobileInboundLink? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 2048 else {
+            return nil
+        }
+        if trimmed.lowercased().hasPrefix("opencraft:") {
+            guard let components = URLComponents(string: trimmed),
+                  components.scheme?.lowercased() == "opencraft",
+                  components.user == nil,
+                  components.password == nil,
+                  components.fragment == nil,
+                  let items = components.queryItems,
+                  items.count == 1,
+                  items[0].name == "url",
+                  let nestedRaw = items[0].value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !nestedRaw.isEmpty,
+                  !nestedRaw.lowercased().hasPrefix("opencraft:")
+            else {
+                return nil
+            }
+            let hostAction = (components.host ?? "").lowercased()
+            let pathAction = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            if !hostAction.isEmpty && !pathAction.isEmpty {
+                return nil
+            }
+            let action = hostAction.isEmpty ? pathAction : hostAction
+            switch action {
+            case "pair", "connect":
+                // Bundled Web Workbench runs at https://opencraft.invalid, which requires wss: endpoints.
+                guard let wsURL = pairingServerURL(nestedRaw, allowDebugLoopback: false) else {
+                    return nil
+                }
+                return .pairServer(url: wsURL)
+            case "source":
+                guard let selfHosted = try? MobileContentSource.selfHosted(from: nestedRaw, allowDebugLoopback: allowDebugLoopback),
+                      case .selfHosted(let url) = selfHosted
+                else {
+                    return nil
+                }
+                return .prefillSelfHostedSource(url: url.absoluteString)
+            default:
+                return nil
+            }
+        }
+
+        if let wsURL = pairingServerURL(trimmed, allowDebugLoopback: false) {
+            return .pairServer(url: wsURL)
+        }
+        return nil
+    }
+
+    public static func parseRequest(_ raw: String, expectedRuntimeId: String) -> MobileContainerRequest? {
+        guard raw.utf8.count <= 16384,
+              isValidRuntimeId(expectedRuntimeId),
+              let data = raw.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = object["version"] as? Int,
+              version == MobileContainerConstants.version,
+              let runtimeId = object["runtimeId"] as? String,
+              runtimeId == expectedRuntimeId,
+              let type = object["type"] as? String
+        else {
+            return nil
+        }
+
+        switch type {
+        case "ready":
+            return .ready
+        case "source-settings":
+            return .sourceSettings
+        case "scan-qr":
+            return .scanQR
+        case "startup-error":
+            return .startupError
+        case "reload":
+            return .reload
+        case "resource":
+            guard let requestId = object["requestId"] as? String,
+                  let resourceId = object["resourceId"] as? String,
+                  requestId.range(of: requestIdPattern, options: .regularExpression) != nil,
+                  isValidResourceId(resourceId)
+            else {
+                return nil
+            }
+            return .resource(requestId: requestId, resourceId: resourceId)
+        case "navigation":
+            guard let canGoBackValue = object["canGoBack"],
+                  CFGetTypeID(canGoBackValue as CFTypeRef) == CFBooleanGetTypeID(),
+                  let canGoBack = canGoBackValue as? Bool
+            else {
+                return nil
+            }
+            return .navigation(canGoBack: canGoBack)
+        case "external":
+            guard let urlString = object["url"] as? String,
+                  let url = externalURL(urlString)
+            else {
+                return nil
+            }
+            return .external(url: url)
+        case "appearance":
+            guard let themeRaw = object["resolvedTheme"] as? String,
+                  let theme = MobileAppearance.Theme(rawValue: themeRaw),
+                  let edgeColor = object["edgeBackgroundColor"] as? String,
+                  edgeColor.utf8.count <= 100,
+                  edgeColor.range(of: cssColorPattern, options: .regularExpression) != nil
+            else {
+                return nil
+            }
+            return .appearance(MobileAppearance(resolvedTheme: theme, edgeBackgroundColor: edgeColor))
+        default:
+            return nil
+        }
+    }
+}
+
+public enum CSSColorParser {
+    public static func parse(_ raw: String) -> UIColor? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("#") {
+            return parseHex(String(trimmed.dropFirst()))
+        }
+        if trimmed.lowercased().hasPrefix("rgb") {
+            return parseRGBFunction(trimmed)
+        }
+        return nil
+    }
+
+    private static func parseHex(_ hex: String) -> UIColor? {
+        let chars = Array(hex)
+        let expanded: String
+        switch chars.count {
+        case 3:
+            expanded = chars.map { "\($0)\($0)" }.joined() + "ff"
+        case 4:
+            expanded = chars.map { "\($0)\($0)" }.joined()
+        case 6:
+            expanded = hex + "ff"
+        case 8:
+            expanded = hex
+        default:
+            return nil
+        }
+        guard let rgba = UInt64(expanded, radix: 16) else {
+            return nil
+        }
+        let r = CGFloat((rgba >> 24) & 0xff) / 255.0
+        let g = CGFloat((rgba >> 16) & 0xff) / 255.0
+        let b = CGFloat((rgba >> 8) & 0xff) / 255.0
+        let a = CGFloat(rgba & 0xff) / 255.0
+        return UIColor(red: r, green: g, blue: b, alpha: a)
+    }
+
+    private static func parseRGBFunction(_ text: String) -> UIColor? {
+        guard let openIndex = text.firstIndex(of: "("),
+              let closeIndex = text.lastIndex(of: ")"),
+              openIndex < closeIndex
+        else {
+            return nil
+        }
+        let body = text[text.index(after: openIndex)..<closeIndex]
+            .replacingOccurrences(of: "/", with: " ")
+            .replacingOccurrences(of: ",", with: " ")
+        let tokens = body.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard tokens.count == 3 || tokens.count == 4 else {
+            return nil
+        }
+        func channel(_ token: String) -> CGFloat? {
+            if token.hasSuffix("%"), let pct = Double(token.dropLast()) {
+                return CGFloat(max(0, min(100, pct)) / 100.0)
+            }
+            if let num = Double(token) {
+                return CGFloat(max(0, min(255, num)) / 255.0)
+            }
+            return nil
+        }
+        func alpha(_ token: String) -> CGFloat? {
+            if token.hasSuffix("%"), let pct = Double(token.dropLast()) {
+                return CGFloat(max(0, min(100, pct)) / 100.0)
+            }
+            if let num = Double(token) {
+                return CGFloat(max(0, min(1, num)))
+            }
+            return nil
+        }
+        guard let r = channel(tokens[0]),
+              let g = channel(tokens[1]),
+              let b = channel(tokens[2])
+        else {
+            return nil
+        }
+        let a = tokens.count == 4 ? (alpha(tokens[3]) ?? 1.0) : 1.0
+        return UIColor(red: r, green: g, blue: b, alpha: a)
+    }
+}

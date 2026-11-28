@@ -28,19 +28,21 @@ jobs:
         env:
           OPENCRAFT_IOS_RELEASE: '1'
           OPENCRAFT_IOS_EXPORT_METHOD: unsigned
-        run: npm run build:expo:ios:ipa
+        run: npm run build:ios:ipa
       - name: Verify the unsigned application
         run: |
-          ipa="$PWD/apps/mobile/release/OpenCraft-ios-unsigned.ipa"
-          (cd apps/mobile && shasum -a 256 -c release/OpenCraft-ios-unsigned.ipa.sha256)
+          ipa="$PWD/apps/ios/release/OpenCraft-ios-unsigned.ipa"
+          (cd apps/ios && shasum -a 256 -c release/OpenCraft-ios-unsigned.ipa.sha256)
           inspection="$(mktemp -d "$RUNNER_TEMP/opencraft-ios-unsigned.XXXXXX")"
           unzip -q "$ipa" -d "$inspection"
           application="$(find "$inspection/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
           test -n "$application"
           plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$application/Info.plist"; }
-          test "$(plist_value CFBundleIdentifier)" = "$(jq -er .expo.ios.bundleIdentifier apps/mobile/app.json)"
-          test "$(plist_value CFBundleShortVersionString)" = "$(jq -er .expo.version apps/mobile/app.json)"
-          test -s "$application/main.jsbundle"
+          test "$(plist_value CFBundleIdentifier)" = "dev.opencraft.workbench"
+          test "$(plist_value CFBundleShortVersionString)" = "$(node scripts/release/product-version.mjs check)"
+          test -s "$application/WebBundle/mobile-workbench.html"
+          test -s "$application/WebBundle/mobile-resources.json"
+          test -d "$application/WebBundle/mobile-resources"
           # Unsigned means no signature and no provisioning profile to leak.
           test ! -e "$application/_CodeSignature"
           test ! -e "$application/embedded.mobileprovision"
@@ -48,7 +50,7 @@ jobs:
         with:
           name: opencraft-ios-unsigned-${{ github.sha }}
           path: |
-            apps/mobile/release/OpenCraft-ios-unsigned.ipa
-            apps/mobile/release/OpenCraft-ios-unsigned.ipa.sha256
+            apps/ios/release/OpenCraft-ios-unsigned.ipa
+            apps/ios/release/OpenCraft-ios-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 14

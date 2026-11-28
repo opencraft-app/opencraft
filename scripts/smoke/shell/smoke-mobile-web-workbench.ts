@@ -172,7 +172,7 @@ try {
       await connect.waitFor();
       await connect.tap();
       await page.getByText("Use the full secure WebSocket address provided by your server administrator.", { exact: true }).waitFor();
-      await page.getByRole("textbox", { name: "Secure WebSocket address" }).fill("https://example.org");
+      await page.getByRole("textbox", { name: "Secure WebSocket address" }).fill("http://example.org");
       await page.locator("form").getByRole("button", { name: "Connect a server", exact: true }).click();
       await page.getByText("The connection could not be saved. Check the address and try again.", { exact: true }).waitFor();
       await page.screenshot({ path: path.join(output, `${label}-connection.png`) });
@@ -194,7 +194,9 @@ try {
     evidence.push({ width, configured, errors, executableRequests, websocketRequests, hasEditor, startupModules, startupModuleBytes, loadedModules: resourceReads.length, totalModules: packagedIds.size, resourcePolicy, messages: await page.evaluate(() => (window as any).__mobileMessages.map((message: any) => message.type)), text: (await page.locator("body").innerText()).slice(0, 1200) });
     if (!configured) {
       await connect.click();
-      await page.getByRole("textbox", { name: "Secure WebSocket address" }).fill("wss://preview.example.test/appserver");
+      await page.getByRole("textbox", { name: "Secure WebSocket address" }).fill(
+        width === 1024 ? "https://preview.example.test" : "wss://preview.example.test/appserver",
+      );
       await page.locator("form").getByRole("button", { name: "Connect a server", exact: true }).click();
       await page.waitForFunction(() => (window as any).__mobileMessages.some((message: any) => message.type === "reload"));
     }

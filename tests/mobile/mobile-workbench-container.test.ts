@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { externalMobileUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest } from "@opencraft/client-product/mobile-container";
-import { bindMobileContainer, mobileContainer, openMobileSourceSettings, reloadMobileWorkbench } from "../../apps/workbench-web/src/runtime/mobile-container";
+import { externalMobileUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
+import { bindMobileContainer, canScanMobileQr, consumePendingMobilePairingUrl, mobileContainer, openMobileQrScanner, openMobileSourceSettings, reloadMobileWorkbench, subscribeMobilePairing } from "../../apps/workbench-web/src/runtime/mobile-container";
 
 const identity = { version: 1, runtimeId: "current-document" };
 test("source settings and onboarding reload use only the current native bridge", () => {
@@ -90,4 +90,81 @@ test("container events use the existing navigation owner and teardown rejects la
   assert.equal(publish, null);
   send({ ...identity, type: "back" });
   assert.equal(backs, 1);
+});
+test("smart server URL resolution normalizes HTTPS and pairing deep links while rejecting credentials or query smuggling", () => {
+  assert.equal(resolveMobileServerWebSocketUrl("https://Server.Example.org"), "wss://server.example.org/appserver");
+  assert.equal(resolveMobileServerWebSocketUrl("https://server.example.org:8443/"), "wss://server.example.org:8443/appserver");
+  assert.equal(resolveMobileServerWebSocketUrl("https://server.example.org/custom/ws"), "wss://server.example.org/custom/ws");
+  assert.equal(resolveMobileServerWebSocketUrl("wss://server.example.org/appserver"), "wss://server.example.org/appserver");
+  assert.equal(
+    resolveMobileServerWebSocketUrl("opencraft://pair?url=https%3A%2F%2Fserver.example.org"),
+    "wss://server.example.org/appserver",
+  );
+  assert.equal(
+    resolveMobileServerWebSocketUrl("opencraft://connect?url=wss%3A%2F%2Fserver.example.org%2Fappserver"),
+    "wss://server.example.org/appserver",
+  );
+  assert.equal(resolveMobileServerWebSocketUrl("http://127.0.0.1:5187"), null);
+  assert.equal(
+    resolveMobileServerWebSocketUrl("http://127.0.0.1:5187", { allowInsecureLoopback: true }),
+    "ws://127.0.0.1:5187/appserver",
+  );
+  for (const invalid of [
+    "",
+    "http://server.example.org",
+    "ws://server.example.org/appserver",
+    "https://user:pass@server.example.org",
+    "https://server.example.org?token=secret",
+    "https://server.example.org#frag",
+    "https://opencraft.invalid",
+    "opencraft://pair?url=https%3A%2F%2Fserver.example.org&extra=1",
+    "opencraft://pair?url=opencraft%3A%2F%2Fpair%3Furl%3Dhttps%3A%2F%2Fserver.example.org",
+    "opencraft://source?url=https%3A%2F%2Fserver.example.org",
+  ]) {
+    assert.equal(resolveMobileServerWebSocketUrl(invalid), null, invalid);
+  }
+});
+test("QR scanner capability and inbound pairing events stay scoped to the active container runtime", () => {
+  const qrIdentity = { version: 1 as const, runtimeId: "qr-runtime", capabilities: { qrScanner: true } };
+  assert.equal(parseMobileContainerRequest(JSON.stringify({ ...qrIdentity, type: "scan-qr" }), qrIdentity.runtimeId)?.type, "scan-qr");
+  assert.equal(isMobileContainerEvent({ ...qrIdentity, type: "pair", url: "wss://server.example.org/appserver" }, qrIdentity.runtimeId), true);
+  assert.equal(isMobileContainerEvent({ ...qrIdentity, type: "pair", url: "javascript:alert(1)" }, qrIdentity.runtimeId), false);
+
+  const target = new EventTarget() as Window;
+  const document = new EventTarget();
+  const messages: Array<Record<string, unknown>> = [];
+  let openedSection: string | undefined;
+  Object.assign(target, {
+    document,
+    opencraftMobile: qrIdentity,
+    ReactNativeWebView: { postMessage(raw: string) { messages.push(JSON.parse(raw)); } },
+  });
+  assert.equal(canScanMobileQr(target), true);
+  assert.equal(openMobileQrScanner(target), true);
+  assert.equal(messages.at(-1)?.type, "scan-qr");
+
+  const navigation = {
+    getSnapshot: () => ({ canGoBack: false }),
+    back() {},
+    openSettings(slug?: string) { openedSection = slug; },
+    subscribe() { return () => {}; },
+  };
+  const binding = bindMobileContainer(navigation as unknown as Parameters<typeof bindMobileContainer>[0], target);
+  const dispatch = (detail: unknown) => {
+    const event = new Event("opencraft-mobile");
+    Object.assign(event, { detail });
+    target.dispatchEvent(event);
+  };
+
+  dispatch({ ...qrIdentity, type: "pair", url: "wss://first.example.org/appserver" });
+  assert.equal(openedSection, "mobile-connection");
+  assert.equal(consumePendingMobilePairingUrl(target), "wss://first.example.org/appserver");
+  assert.equal(consumePendingMobilePairingUrl(target), null);
+
+  const received: string[] = [];
+  const unsubscribe = subscribeMobilePairing(url => received.push(url), target);
+  dispatch({ ...qrIdentity, type: "pair", url: "wss://second.example.org/appserver" });
+  assert.deepEqual(received, ["wss://second.example.org/appserver"]);
+  unsubscribe();
+  binding.dispose();
 });

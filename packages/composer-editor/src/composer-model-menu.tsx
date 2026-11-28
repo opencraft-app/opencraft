@@ -4,6 +4,7 @@ import { AgentBrandIcon, type AgentBrand } from "@opencraft/design-system-web/ac
 import { CheckIcon, SearchIcon, ModelIcon, LightningIcon, AddIcon, ResetIcon, ChevronRightIcon } from "@opencraft/design-system-web/action-icons";
 import { DiscreteSlider } from "@opencraft/design-system-web/discrete-slider";
 import * as Menu from "@opencraft/design-system-web/dropdown-menu";
+import { isTouchInteraction, isTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { FormattedMessage, useIntl } from "@opencraft/i18n/react";
 import { modelChoiceFamilies, chooseFamilyModel } from "./model-choice-families";
 import { modelEffortLabel } from "./model-choice-labels";
@@ -118,7 +119,13 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
     if (!node) return;
     const active = node.ownerDocument.activeElement;
     if (!(active instanceof Node) || !node.contains(active)) return;
-    node.querySelector<HTMLElement>(view === "effort" ? '[role="slider"]' : 'input[type="search"]')?.focus({ preventScroll: true });
+    const touchMode = isTouchInteraction(node.ownerDocument) || isTouchPresentation(node.ownerDocument);
+    const selector = view === "effort"
+      ? '[role="slider"]'
+      : touchMode
+        ? '[role="menuitem"][data-selected], [role="menuitem"]:not([data-disabled])'
+        : 'input[type="search"]';
+    node.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   }, [view]);
   const sourceIcon = (brand: AgentBrand | undefined) => brand
     ? <AgentBrandIcon agent={brand} size={18} />

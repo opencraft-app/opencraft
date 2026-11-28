@@ -6,6 +6,19 @@ interface MobileWindow extends Window {
   readonly opencraftMobile?: MobileContainerIdentity;
   readonly ReactNativeWebView?: { postMessage(raw: string): void };
 }
+interface MobilePairingChannel {
+  pendingUrl: string | null;
+  readonly listeners: Set<(url: string) => void>;
+}
+const pairingChannels = new WeakMap<object, MobilePairingChannel>();
+function pairingChannel(target: Window): MobilePairingChannel {
+  let channel = pairingChannels.get(target);
+  if (!channel) {
+    channel = { pendingUrl: null, listeners: new Set() };
+    pairingChannels.set(target, channel);
+  }
+  return channel;
+}
 export function mobileContainer(target: Window = window): MobileContainerIdentity | null {
   const host = target as MobileWindow;
   return isMobileContainerIdentity(host.opencraftMobile) && typeof host.ReactNativeWebView?.postMessage === "function"
@@ -14,6 +27,28 @@ export function mobileContainer(target: Window = window): MobileContainerIdentit
 export function openMobileSourceSettings(target: Window = window): void {
   const identity = mobileContainer(target);
   if (identity) (target as MobileWindow).ReactNativeWebView!.postMessage(JSON.stringify({ ...identity, type: "source-settings" }));
+}
+export function canScanMobileQr(target: Window = window): boolean {
+  return mobileContainer(target)?.capabilities?.qrScanner === true;
+}
+export function openMobileQrScanner(target: Window = window): boolean {
+  const identity = mobileContainer(target);
+  if (!identity || identity.capabilities?.qrScanner !== true) return false;
+  (target as MobileWindow).ReactNativeWebView!.postMessage(JSON.stringify({ ...identity, type: "scan-qr" }));
+  return true;
+}
+export function consumePendingMobilePairingUrl(target: Window = window): string | null {
+  const channel = pairingChannel(target);
+  const next = channel.pendingUrl;
+  channel.pendingUrl = null;
+  return next;
+}
+export function subscribeMobilePairing(listener: (url: string) => void, target: Window = window): () => void {
+  const channel = pairingChannel(target);
+  channel.listeners.add(listener);
+  return () => {
+    channel.listeners.delete(listener);
+  };
 }
 export function reloadMobileWorkbench(target: Window = window): boolean {
   const identity = mobileContainer(target);
@@ -35,7 +70,15 @@ export function bindMobileContainer(
     const value: unknown = (event as CustomEvent).detail;
     if (!isMobileContainerEvent(value, identity.runtimeId)) return;
     if (value.type === "back") { if (navigation.getSnapshot().canReturn) navigation.returnToParent(); else navigation.back(); }
-    else {
+    else if (value.type === "pair") {
+      const channel = pairingChannel(target);
+      navigation.openSettings?.("mobile-connection");
+      if (channel.listeners.size > 0) {
+        for (const listener of [...channel.listeners]) listener(value.url);
+      } else {
+        channel.pendingUrl = value.url;
+      }
+    } else {
       active = value.active;
       // Existing foreground probes listen to visibility/online events; they
       // still consult the Application's presentation owner before catching up.

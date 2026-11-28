@@ -7023,6 +7023,13 @@ html[data-opencraft-window-type="electron"] .thread-scroll {
   height: min(760px, calc(100dvh - 36px));
   flex-direction: column;
 
+  @media (max-width: 640px) {
+    @include controls.touch-presentation {
+      width: 100%;
+      height: min(84dvh, calc(100dvh - 24px));
+    }
+  }
+
   .thread-turn-diff-review__header {
     display: flex;
     min-height: 60px;

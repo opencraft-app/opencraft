@@ -2726,5 +2726,12 @@
   "settings.machines.personal.copyUpdate": "Copy update command",
   "settings.machines.personal.accessTitle": "Access",
   "settings.machines.personal.accessDescription": "Revoking disconnects this machine immediately and leaves its local files and conversations untouched.",
-  "settings.machines.personal.revoke": "Revoke"
+  "settings.machines.personal.revoke": "Revoke",
+  "chat.changes.reviewTitle": "Review changed files",
+  "chat.changes.filesChanged": "{count, plural, one {# file changed} other {# files changed}}",
+  "chat.changes.readOnly": "Read-only review",
+  "chat.changes.filesNav": "Changed files",
+  "chat.changes.allFiles": "All files",
+  "mobile.connection.scanQr": "Scan QR code",
+  "mobile.connection.connected": "Connected to {host}"
 }

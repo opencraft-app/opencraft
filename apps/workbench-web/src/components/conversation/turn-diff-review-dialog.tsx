@@ -4,6 +4,7 @@ import { useIntl } from "@opencraft/i18n/react";
 import { Button } from "../ui/button";
 
 import { ModalSurface } from "../modal";
+import { AdaptiveSheetHandle } from "../modal/adaptive-sheet-handle";
 import { UnifiedDiffPreview } from "../conversation-renderers/unified-diff-preview";
 import { reviewDiffForFile } from "./turn-diff-review";
 
@@ -37,15 +38,34 @@ export function TurnDiffReviewDialog({ block, initialPath, onClose, onLoadItemDe
   }, [incomplete, ids, onLoadItemDetails, attempt]);
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath);
   const diff = useMemo(() => reviewDiffForFile(block.unifiedDiff, selectedPath), [block.unifiedDiff, selectedPath]);
+  const reviewLabel = intl.formatMessage({ id: "chat.changes.reviewTitle", defaultMessage: "Review changed files" });
   return (
-    <ModalSurface className="thread-turn-diff-review" label="Review changed files" onDismiss={onClose} size="wide">
+    <ModalSurface
+      className="thread-turn-diff-review"
+      label={reviewLabel}
+      closeLabel={intl.formatMessage({ id: "common.close", defaultMessage: "Close" })}
+      presentation="adaptive-sheet"
+      onDismiss={onClose}
+      size="wide"
+    >
+      <AdaptiveSheetHandle onDismiss={onClose} />
       <header className="thread-turn-diff-review__header">
-        <strong>{block.files.length === 1 ? "1 file changed" : `${block.files.length} files changed`}</strong>
-        <span>Read-only review</span>
+        <strong>
+          {intl.formatMessage(
+            { id: "chat.changes.filesChanged", defaultMessage: "{count, plural, one {# file changed} other {# files changed}}" },
+            { count: block.files.length },
+          )}
+        </strong>
+        <span>{intl.formatMessage({ id: "chat.changes.readOnly", defaultMessage: "Read-only review" })}</span>
       </header>
       {block.files.length > 1 ? (
-        <nav aria-label="Changed files" className="thread-turn-diff-review__files">
-          <button aria-current={selectedPath === null ? "page" : undefined} onClick={() => setSelectedPath(null)} type="button">All files</button>
+        <nav
+          aria-label={intl.formatMessage({ id: "chat.changes.filesNav", defaultMessage: "Changed files" })}
+          className="thread-turn-diff-review__files"
+        >
+          <button aria-current={selectedPath === null ? "page" : undefined} onClick={() => setSelectedPath(null)} type="button">
+            {intl.formatMessage({ id: "chat.changes.allFiles", defaultMessage: "All files" })}
+          </button>
           {block.files.map((file) => (
             <button aria-current={selectedPath === file.path ? "page" : undefined} key={file.path} onClick={() => setSelectedPath(file.path)} title={file.path} type="button">
               {file.path}
