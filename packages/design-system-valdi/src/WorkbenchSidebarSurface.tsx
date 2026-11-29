@@ -396,12 +396,130 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     const m = themeMetrics(vm.touch);
     const glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
     const isApplicationsMode = vm.destinationMode === "applications";
+    const isSettingsMode = vm.destinationMode === "settings";
     const showDesktopDock = Boolean(!vm.mobileDrawer && vm.dock);
-    const dockRowReserve = (showDesktopDock ? (m.touch ? 56 : 50) : 8) + (vm.usage ? (m.touch ? 42 : 36) : 0);
+    const showUsageRow = Boolean(vm.usage && !isSettingsMode);
+    const dockRowReserve = (showDesktopDock ? (m.touch ? 52 : 46) : 8) + (showUsageRow ? (m.touch ? 42 : 36) : 0);
 
     <view width="100%" height="100%" flexDirection="column" justifyContent="space-between" overflow="hidden">
-      {/* MAIN BODY: Applications Catalog OR Unified Context Stream */}
-      {isApplicationsMode ? (
+      {/* MAIN BODY: Settings Categories OR Applications Catalog OR Unified Context Stream */}
+      {isSettingsMode ? (
+        <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} flexDirection="column">
+          <view
+            paddingLeft={12}
+            paddingRight={8}
+            paddingTop={6}
+            paddingBottom={6}
+            flexDirection="row"
+            alignItems="center"
+            justifyContent="space-between"
+            gap={8}
+          >
+            <label
+              value={vm.settingsTitle ?? vm.dock?.settingsLabel ?? ""}
+              font={systemSemiboldFont(m.touch ? 14 : 13)}
+              color={c.ink}
+              flexShrink={1}
+              numberOfLines={1}
+            />
+            {vm.onReturnToContext && vm.returnToChatLabel && (
+              <view
+                class="oc-ghost-button"
+                accessibilityId="oc-sidebar-return-from-settings"
+                accessibilityLabel={vm.returnToChatLabel}
+                accessibilityCategory="button"
+                onTap={() => {
+                  triggerHaptic("selection");
+                  vm.onReturnToContext?.();
+                }}
+                minHeight={m.touch ? 34 : 26}
+                paddingLeft={8}
+                paddingRight={8}
+                borderRadius={m.radii.control}
+                flexDirection="row"
+                alignItems="center"
+                gap={4}
+              >
+                <Icon name="arrowLeft" size={13} color={c.muted} />
+                <label value={vm.returnToChatLabel} font={systemMediumFont(12)} color={c.muted} />
+              </view>
+            )}
+          </view>
+
+          <scroll flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
+            <view paddingLeft={8} paddingRight={8} paddingTop={2} paddingBottom={12} gap={10}>
+              {(vm.settingsGroups ?? []).forEach((group) => {
+                <view key={group.id} gap={2}>
+                  {group.title && (
+                    <view paddingLeft={10} paddingRight={8} paddingTop={2} paddingBottom={3}>
+                      <label
+                        value={group.title}
+                        font={systemMediumFont(m.touch ? 12 : 11.5)}
+                        color={c.disabled}
+                        accessibilityCategory="header"
+                        numberOfLines={1}
+                      />
+                    </view>
+                  )}
+                  {group.items.forEach((item) => {
+                    const active = Boolean(item.active);
+                    <view
+                      key={item.id}
+                      class="oc-settings-row"
+                      accessibilityId={`oc-sidebar-setting-${item.id}`}
+                      accessibilityLabel={item.title}
+                      accessibilityCategory="button"
+                      accessibilityStateSelected={active}
+                      onTap={() => {
+                        triggerHaptic("selection");
+                        vm.onSelectSetting?.(item.id);
+                      }}
+                      minHeight={m.touch ? 44 : 34}
+                      paddingLeft={10}
+                      paddingRight={10}
+                      borderRadius={m.radii.control}
+                      backgroundColor={active ? c.navCurrent : undefined}
+                      flexDirection="row"
+                      alignItems="center"
+                      gap={9}
+                    >
+                      <view width={20} height={20} alignItems="center" justifyContent="center">
+                        <Icon name={item.icon} size={m.touch ? 18 : 16.5} color={active ? c.ink : c.muted} />
+                      </view>
+                      <label
+                        value={item.title}
+                        font={active ? systemMediumFont(m.touch ? 14 : 13) : systemFont(m.touch ? 14 : 13)}
+                        color={c.ink}
+                        flexGrow={1}
+                        flexShrink={1}
+                        numberOfLines={1}
+                      />
+                      {item.badge && (
+                        <view
+                          paddingLeft={6}
+                          paddingRight={6}
+                          minWidth={18}
+                          height={18}
+                          borderRadius={9}
+                          backgroundColor={item.badgeTone === "accent" ? c.accent : c.trackSoft}
+                          alignItems="center"
+                          justifyContent="center"
+                        >
+                          <label
+                            value={item.badge}
+                            font={systemSemiboldFont(10.5)}
+                            color={item.badgeTone === "accent" ? c.accentForeground : c.muted}
+                          />
+                        </view>
+                      )}
+                    </view>;
+                  })}
+                </view>;
+              })}
+            </view>
+          </scroll>
+        </view>
+      ) : isApplicationsMode ? (
         <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} flexDirection="column">
           <view
             paddingLeft={12}
@@ -1128,11 +1246,11 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
       )}
 
       {/* 4. UNIFIED FOOTER: Agent Usage Row + Plan 2 Spring 4-Icon Dock & Settings/Account */}
-      {(vm.usage || showDesktopDock) && (
+      {(showUsageRow || showDesktopDock) && (
         <view width="100%" flexShrink={0}>
           <view height={0.5} backgroundColor={c.border} />
 
-          {vm.usage && (
+          {showUsageRow && vm.usage && (
             <view paddingLeft={8} paddingRight={8} paddingTop={4} paddingBottom={showDesktopDock ? 2 : 6}>
               <view
                 class="oc-settings-row"
@@ -1178,13 +1296,13 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               paddingLeft={8}
               paddingRight={8}
               paddingTop={4}
-              paddingBottom={6}
+              paddingBottom={4}
               flexDirection="row"
               alignItems="center"
               justifyContent="space-between"
-              gap={6}
+              gap={8}
             >
-              {/* Left Spring-Sliding Dock Track */}
+              {/* Left Spring-Sliding Dock Track (Exact 1:1 metrics with SidebarDockSurface) */}
               <view
                 class="oc-dock-track"
                 accessibilityId="oc-sidebar-dock"
@@ -1192,7 +1310,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 height={m.sizes.dockHeight}
                 flexDirection="row"
                 alignItems="center"
-                gap={6}
+                gap={8}
               >
                 {vm.dock.items.length > 0 && (
                   <view
@@ -1204,7 +1322,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                     height={m.sizes.dockHeight}
                     translationX={
                       Math.max(0, Math.min(vm.dock.items.length - 1, this.state.displayedDockIndex)) *
-                      (m.sizes.dockHeight + 6)
+                      (m.sizes.dockHeight + 8)
                     }
                     borderRadius={m.sizes.dockRadius}
                     backgroundColor={c.navCurrent}
@@ -1231,7 +1349,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                     alignItems="center"
                   >
                     <view width={24} height={24} justifyContent="center" alignItems="center">
-                      <Icon name={item.icon} size={m.touch ? 22 : 19} color={selected ? c.ink : c.muted} />
+                      <Icon name={item.icon} size={m.touch ? 23 : 20} color={selected ? c.ink : c.muted} />
                       {item.badge && (
                         <view
                           position="absolute"
@@ -1273,7 +1391,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                     justifyContent="center"
                   >
                     <view width={24} height={24} alignItems="center" justifyContent="center">
-                      <Icon name="refresh" size={m.touch ? 21 : 18.5} color={c.accent} />
+                      <Icon name="refresh" size={m.touch ? 23 : 20} color={c.accent} />
                       <view
                         position="absolute"
                         top={0}
@@ -1305,7 +1423,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   alignItems="center"
                   justifyContent="center"
                 >
-                  <Icon name="gear" size={m.touch ? 22 : 19} color={vm.dock.settingsActive ? c.ink : c.muted} />
+                  <view width={24} height={24} alignItems="center" justifyContent="center">
+                    <Icon name="gear" size={m.touch ? 23 : 20} color={vm.dock.settingsActive ? c.ink : c.muted} />
+                  </view>
                 </view>
 
                 {vm.dock.account && (
