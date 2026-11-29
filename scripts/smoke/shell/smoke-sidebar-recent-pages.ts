@@ -73,6 +73,35 @@ await pinned.getByRole('button',{name:moreLabel}).click();
 await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Pinned"] .sidebar-activity-item, [aria-label="置顶"] .sidebar-activity-item').length===8);
 assert.equal(await rows.count(),10,'pinned paging is independent');
 await recent.getByRole('button',{name:/^(Recent|最近)$/,exact:true}).click();
+if(!touch){
+ const openContext=async()=>{
+  await page.locator('.sidebar-list-toolbar > span').click({button:'right'});
+  const menu=page.getByRole('menu');
+  await menu.waitFor();
+  return menu;
+ };
+ const selectContext=async(label:RegExp)=>{
+  const menu=await openContext();
+  await menu.getByRole('menuitem',{name:label}).click();
+  await menu.waitFor({state:'hidden'});
+ };
+ const checkNoContextPaging=async()=>{
+  const menu=await openContext();
+  assert.equal(await menu.getByRole('menuitem',{name:moreLabel}).count(),0);
+  assert.equal(await menu.getByRole('menuitem',{name:lessLabel}).count(),0);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
+ };
+ await selectContext(moreLabel);await waitRows(20);
+ await recent.getByRole('button',{name:/^(Recent|最近)$/,exact:true}).click();
+ await checkNoContextPaging();
+ await recent.getByRole('button',{name:/^(Recent|最近)$/,exact:true}).click();
+ await page.getByRole('radio',{name:/^(Private|私密)$/,exact:true}).click();
+ await checkNoContextPaging();
+ await page.getByRole('radio',{name:/^(Recent|最近)$/,exact:true}).click();
+ await waitRows(20);
+ await selectContext(lessLabel);await waitRows(10);
+}
 for(const count of [20,30,31]){
  await useMenu(moreLabel);await waitRows(count);
  assert.equal(await pinned.locator('.sidebar-activity-item').count(),8);
@@ -99,13 +128,30 @@ await scroll.dispatchEvent('pointerdown',{buttons:1});await scroll.dispatchEvent
 await page.waitForTimeout(320);
 await scroll.evaluate(el=>{el.scrollTop=el.scrollHeight-el.clientHeight;});await page.waitForTimeout(100);
 assert.equal(await rows.count(),10,'programmatic scrollTop after completed downward scroll/scrollbar interaction does not load');
-// A previous wheel must not cause menu activation to reveal more than one page.
-await scroll.evaluate(el=>{el.scrollTop=Math.max(0,el.scrollHeight-el.clientHeight-10);});await page.waitForTimeout(40);
-await scroll.dispatchEvent('wheel',{deltaY:120});
-await useMenu(moreLabel);
-await waitRows(20);await page.waitForTimeout(120);
-assert.equal(await rows.count(),20,'Show more after downward wheel loads exactly one page');
-await useMenu(lessLabel);await waitRows(10);
+// Exercise both inputs in one browser task at the actual boundary, before
+// React can commit the requested page.
+const raceCounts=[];
+for(const wheelFirst of [true,false]){
+ await scroll.evaluate(el=>{el.scrollTop=0;});
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ const more=(await openMenu()).getByRole('menuitem',{name:moreLabel});
+ await more.evaluate((item:HTMLElement,{touch,wheelFirst})=>{
+  const root=document.querySelector<HTMLElement>(touch?'.shell-sidebar__scroll':'.sidebar-activity-list')!;
+  const wheel=()=>{
+   const end=root.scrollHeight-root.clientHeight;
+   if(end<=0)throw new Error('The fixture must be able to scroll');
+   root.scrollTop=end;
+   root.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:120}));
+  };
+  if(wheelFirst){wheel();item.click();}
+  else{item.click();wheel();}
+ },{touch,wheelFirst});
+ await page.waitForFunction(()=>document.querySelectorAll('[data-thread-id^="recent"]').length>10);
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ raceCounts.push(await rows.count());
+ await useMenu(lessLabel);await waitRows(10);
+}
+assert.deepEqual(raceCounts,[20,20],'wheel and menu each request the same page, in either order');
 await scroll.evaluate(el=>{el.scrollTop=0;});await page.waitForTimeout(80);
 const pullToEnd=async(target:any)=>{
  if(touch){
@@ -175,5 +221,15 @@ assert.equal(await rows.count(),20,'scroll arrival follows retained panel into n
 await useMenu(lessLabel);
 for(const count of [10,11,0]){await page.evaluate(n=>(window as any).setCount(n),count);await page.waitForTimeout(30);assert.equal(await rows.count(),Math.min(count,10));await checkMenu(count>10,false);
 assert.equal(await recent.locator('.sidebar-activity-pagination').count(),0);}
+// Mount Recent again after the empty catalog removed its scroll listeners.
+await page.evaluate(()=>(window as any).setCount(31));
+await rows.first().waitFor();
+await waitRows(10);
+await movedScroll.evaluate(el=>{el.scrollTop=0;});
+await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+await pullToEnd(movedScroll);
+await waitRows(20);
+await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+assert.equal(await rows.count(),20,'automatic continuation rebinds once after the list remounts');
 assert.deepEqual(errors,[]);await page.close();}
 console.log(JSON.stringify({passed:true,output}));}finally{await browser?.close();await vite.close();}
