@@ -155,13 +155,11 @@ try {
   }
   await hideForeground.evaluate(e=>e.remove());await page.evaluate(()=>document.querySelector('.glass-backdrop-probe')!.remove());await stripes.evaluate(e=>e.remove());
   // Real native scrolling can reach the last row above the existing action row.
-  for(let n=0;n<5 && await page.getByRole('button',{name:'Show more',exact:true}).count();n++){
+  for(let n=0;n<5 && await page.locator('.sidebar-activity-item').count()<60;n++){
    const count=await page.locator('.sidebar-activity-item').count();
-   // Playwright scrolling the pager into view can itself trigger native end-pull
-   // and retire the button. Invoke the mounted handler without a second scroll;
-   // the actual scroll-to-end and last-row reachability are checked below.
-   await page.getByRole('button',{name:'Show more',exact:true}).evaluate((e:HTMLButtonElement)=>e.click());
-   await page.waitForFunction(count=>document.querySelectorAll('.sidebar-activity-item').length>count||!document.querySelector('.sidebar-activity-more'),count);
+   await page.getByRole('button',{name:'Filters',exact:true}).tap();
+   await page.getByRole('menuitem',{name:'Show more',exact:true}).tap();
+   await page.waitForFunction(count=>document.querySelectorAll('.sidebar-activity-item').length>count,count);
   }assert.equal(await page.locator('.sidebar-activity-item').count(),60);
   // Sample actual list paint inside its scrolling/compositing ancestors.
   // An independent overlay does not exercise this backdrop source.

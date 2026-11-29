@@ -71,10 +71,10 @@ try {
     await page.waitForFunction(() => {
       const root: HTMLElement = (window as any).fixture.scrollViewport();
       const rows = root.querySelectorAll('.sidebar-activity-item');
-      const footer = root.querySelector('.sidebar-activity-group[data-collapsed="false"] .sidebar-activity-pagination:not([hidden])');
-      if (rows.length <= 10 || !footer) return false;
+      const items = root.querySelector('.sidebar-activity-group[data-collapsed="false"] .sidebar-activity-group__items');
+      if (rows.length <= 10 || !items) return false;
       const bottom = root.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(root).paddingBottom) || 0);
-      const remaining = bottom - footer.getBoundingClientRect().bottom;
+      const remaining = bottom - items.getBoundingClientRect().bottom;
       return remaining >= -1 && remaining < rows[0]!.getBoundingClientRect().height + 2;
     });
     await page.screenshot({ path: resolve(output, `${width}-${theme}-initial.png`) });
@@ -105,10 +105,10 @@ try {
     await page.waitForFunction(() => Boolean(document.querySelector('[data-thread-id=r1] .is-running')));
     assert.equal(await firstRow!.evaluate(el => el.isConnected), true);
     // Running and dated rows share the fitted budget and continuation increment.
-    const more = recent.getByRole('button', { name: text[4], exact: true });
     const nextCount = await recent.locator('.sidebar-activity-item').count() + 10;
-    // Activate without scrolling the footer into view, which also loads a page.
-    await more.evaluate((button: HTMLButtonElement) => button.click());
+    assert.equal(await recent.locator('.sidebar-activity-pagination').count(), 0);
+    await page.getByRole('button', { name: /^(Filters|筛选)$/ }).click();
+    await page.getByRole('menuitem', { name: text[4], exact: true }).click();
     await page.clock.runFor(100);
     await page.waitForFunction(count => document.querySelectorAll('.sidebar-activity-item').length === count, nextCount);
     await page.evaluate(() => { (window as any).fixture.scrollViewport().dataset.testScrollOwner = 'true'; });
