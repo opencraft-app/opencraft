@@ -72,9 +72,10 @@ try {
     await page.waitForTimeout(150);
     const initialRecentCount=await recent.locator('.sidebar-activity-item').count();
     assert.ok(initialRecentCount>=10&&initialRecentCount<30);
-    const recentMore=recent.getByRole('button',{name:'查看更多',exact:true});
-    await recentMore.scrollIntoViewIfNeeded();
-    if(touch)await recentMore.tap();else{await recentMore.focus();await recentMore.press('Space');}
+    const filters=page.getByRole('button',{name:'筛选',exact:true});
+    if(touch)await filters.tap();else await filters.press('Enter');
+    const recentMore=page.getByRole('menuitem',{name:'查看更多',exact:true});
+    if(touch)await recentMore.tap();else await recentMore.press('Space');
     const nextRecentCount=initialRecentCount+10;
     await page.waitForFunction((expected:number)=>document.querySelector('[aria-label="最近"]')?.querySelectorAll('.sidebar-activity-item').length===expected,nextRecentCount);
     await page.waitForTimeout(150);

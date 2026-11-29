@@ -66,7 +66,7 @@ export interface SidebarCatalogItem {
   readonly action?: ReactNode;
   readonly content: ReactNode;
 }
-import { createContext, lazy, Suspense, useContext, memo, useCallback, useEffect, useId, useMemo, useSyncExternalStore, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { createContext, lazy, Suspense, useContext, memo, useCallback, useEffect, useId, useMemo, useSyncExternalStore, useLayoutEffect, useRef, useState, useTransition, startTransition } from "react";
 import { useAppearanceTheme } from "../appearance-theme";
 import { mobileContainerSupportsValdi } from "../runtime/mobile-container";
 import { requestMobileActionSheet, requestMobileConfirmDialog, requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
@@ -238,32 +238,30 @@ function sidebarUnread(thread: SidebarThread, grouping: ThreadListGroupingContri
   }) ?? true);
 }
 
-function SidebarPagination({ total, visibleCount, pageSize, initialCount = pageSize, onChange, onFill, pullToLoad = false }: {
-  total: number; visibleCount: number; pageSize: number; initialCount?: number;
-  onChange: (count: number) => void; onFill?: (count: number) => void; pullToLoad?: boolean;
+function SidebarPagination({ total, visibleCount, pageSize, onChange }: {
+  total: number; visibleCount: number; pageSize: number; onChange: (count: number) => void;
 }) {
   const intl = useIntl();
   const [pending, startTransition] = useTransition();
-  const footerRef = useRef<HTMLDivElement>(null);
-  // All inputs reveal one page of the existing catalog. The transition owns
-  // pending presentation; it does not introduce a second data/request owner.
-  const reveal = () => {
-    if (!pending && visibleCount < total) startTransition(() => onChange(visibleCount + pageSize));
-  };
-  useSidebarEndPull(footerRef, pullToLoad && !pending && visibleCount < total, reveal,
-    onFill && !pending && visibleCount < total
-      ? additional => onFill(Math.min(total, visibleCount + additional)) : undefined);
+  if (total <= pageSize) return null;
   const moreLabel = intl.formatMessage({ id: "sidebar.catalog.showMore", defaultMessage: "Show more" });
-  return <div className="sidebar-activity-pagination" ref={pullToLoad ? footerRef : undefined} aria-busy={pending} hidden={total <= initialCount}>
-    {visibleCount < total ? <button type="button" className="sidebar-activity-more" onClick={reveal} disabled={pending} aria-label={moreLabel}>
+  return <div className="sidebar-activity-pagination" aria-busy={pending}>
+    {visibleCount < total ? <button type="button" className="sidebar-activity-more"
+      onClick={() => startTransition(() => onChange(visibleCount + pageSize))} disabled={pending} aria-label={moreLabel}>
       {pending ? <LoaderCircle size={14} className="is-spinning" aria-hidden="true" /> : <span>{moreLabel}</span>}
-    </button> : pullToLoad ? <NavigationEmpty className="sidebar-activity-empty">
-      {intl.formatMessage({ id: "sidebar.catalog.end", defaultMessage: "No more conversations" })}
-    </NavigationEmpty> : null}
-    {visibleCount > initialCount ? <button type="button" className="sidebar-activity-more" disabled={pending} onClick={() => onChange(initialCount)}>
+    </button> : null}
+    {visibleCount > pageSize ? <button type="button" className="sidebar-activity-more" disabled={pending} onClick={() => onChange(pageSize)}>
       {intl.formatMessage({ id: "sidebar.catalog.less", defaultMessage: "Show less" })}
     </button> : null}
   </div>;
+}
+
+function RecentHistoryEnd({ enabled, reveal, fill }: {
+  enabled: boolean; reveal: () => void; fill?: (additional: number) => void;
+}) {
+  const marker = useRef<HTMLDivElement>(null);
+  useSidebarEndPull(marker, enabled, reveal, fill);
+  return <div ref={marker} hidden />;
 }
 
 const SidebarThreadContent = memo(function SidebarThreadContent({ thread, attention, projectGrouped = false, render }: {
@@ -352,9 +350,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   const [projectLimits, setProjectLimits] = useState<Record<string, number>>({});
   const [recentPage, setRecentPage] = useState({ initial: RECENT_PAGE_SIZE, extra: 0 });
   const recentLimit = recentPage.initial + recentPage.extra;
-  const setRecentLimit = (count: number) => setRecentPage(current => ({
-    ...current, extra: Math.max(0, count - current.initial),
-  }));
   const fitRecentLimit = (count: number) => setRecentPage(current =>
     current.extra || current.initial === count ? current : { ...current, initial: count });
   const [scheduledLimit, setScheduledLimit] = useState(PINNED_PAGE_SIZE);
@@ -533,6 +528,30 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     else if (openKey === "flow:recent" && initialSection !== null) revealSection(initialSection);
   }, [activeDraftKey, initialSection, openKey, revealSection]);
   const sectionCollapsed = (key: string) => accordion.collapsed(flowKey(key));
+  const recentTotal = accessScope === "recent" && !groupedSections && (flatRecent || !sectionCollapsed("recent"))
+    ? recentWithoutProjects.length : 0;
+  const recentHasMore = recentLimit < recentTotal;
+  const recentCanCollapse = recentPage.extra > 0 && recentTotal > recentPage.initial;
+  const revealRecent = () => {
+    if (!recentHasMore) return;
+    // A scroll and a menu action can both see the same page before it commits.
+    // Apply that page request once, without an intermediate pending render.
+    startTransition(() => setRecentPage(page => page.extra === recentPage.extra
+      ? { ...page, extra: page.extra + RECENT_PAGE_SIZE } : page));
+  };
+  const recentMenuItems = (kind: "context" | "dropdown") => {
+    if (!recentHasMore && !recentCanCollapse) return null;
+    const { Item, Separator } = kind === "context" ? ContextMenu : DropdownMenu;
+    return <><Separator />
+      {recentHasMore ? <Item className="sidebar-list-mode-item" onSelect={revealRecent}>
+        {text("sidebar.catalog.showMore", "Show more")}
+      </Item> : null}
+      {recentCanCollapse ? <Item className="sidebar-list-mode-item"
+        onSelect={() => setRecentPage(page => ({ ...page, extra: 0 }))}>
+        {text("sidebar.catalog.less", "Show less")}
+      </Item> : null}
+    </>;
+  };
   const toggleSection = (key: string, button: HTMLElement) => {
     const next = accordion.toggle(flowKey(key), button);
     if (key === "scheduled" || accordion.openKey === flowKey("scheduled")) {
@@ -627,11 +646,13 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           {key === "scheduled" ? renderThread(thread) : renderThreadTree(thread, key === "attention", nativeProject)}
         </div>;
       })}
-      {limit !== undefined && update ? <SidebarPagination total={rows.length} visibleCount={limit}
-        pageSize={nativeProject ? 6 : key === "pinned" || key === "scheduled" ? PINNED_PAGE_SIZE : RECENT_PAGE_SIZE}
-        initialCount={key === "recent" ? recentPage.initial : undefined}
-        onFill={key === "recent" && !recentPage.extra ? fitRecentLimit : undefined}
-        onChange={update} pullToLoad={key === "recent"} /> : null}
+      {key === "recent" && rows.length > RECENT_PAGE_SIZE
+        ? <RecentHistoryEnd enabled={recentHasMore} reveal={revealRecent}
+          fill={recentHasMore && !recentPage.extra
+            ? additional => fitRecentLimit(Math.min(recentTotal, recentLimit + additional)) : undefined} />
+        : limit !== undefined && update ? <SidebarPagination total={rows.length} visibleCount={limit}
+          pageSize={nativeProject || key === "pinned" || key === "scheduled" ? PINNED_PAGE_SIZE : RECENT_PAGE_SIZE}
+          onChange={update} /> : null}
     </>;
   };
   const renderFlowSection = (key: string, title: string, rows: readonly SidebarThread[], limit?: number, update?: (count: number) => void, nativeProject = false) => {
@@ -1138,8 +1159,10 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         if (sectionId === "mine") setMineLimit(mineLimit + RECENT_PAGE_SIZE);
         else if (sectionId === "pinned") setPinnedLimit(pinnedLimit + PINNED_PAGE_SIZE);
         else if (sectionId === "scheduled") setScheduledLimit(scheduledLimit + PINNED_PAGE_SIZE);
-        else if (sectionId === "recent") setRecentLimit(recentLimit + RECENT_PAGE_SIZE);
-        else if (sectionId.startsWith("native-project:")) {
+        else if (sectionId === "recent") {
+          startTransition(() => setRecentPage(page => page.extra === recentPage.extra
+            ? { ...page, extra: page.extra + RECENT_PAGE_SIZE } : page));
+        } else if (sectionId.startsWith("native-project:")) {
           const pKey = sectionId.slice("native-project:".length);
           setProjectLimits(cur => ({ ...cur, [pKey]: (cur[pKey] ?? 6) + 6 }));
         }
@@ -1148,7 +1171,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         if (sectionId === "mine") setMineLimit(RECENT_PAGE_SIZE);
         else if (sectionId === "pinned") setPinnedLimit(PINNED_PAGE_SIZE);
         else if (sectionId === "scheduled") setScheduledLimit(PINNED_PAGE_SIZE);
-        else if (sectionId === "recent") setRecentLimit(recentPage.initial);
+        else if (sectionId === "recent") setRecentPage(page => ({ ...page, extra: 0 }));
         else if (sectionId.startsWith("native-project:")) {
           const pKey = sectionId.slice("native-project:".length);
           setProjectLimits(cur => ({ ...cur, [pKey]: 6 }));
@@ -1167,7 +1190,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     catalogErrors, filtersLabel, flatRecent, groupedSections, grouping.filter?.enabled, grouping.mode, grouping.notice, hasValdiFilterOptions, intl,
     matchingById, matchingDraftRows, menus, mineLimit, nativeProjects, needle, onRetryThreadCatalog,
     onRetryThreadCatalogDiscovery, openValdiServerFilter, openValdiThreadActions, pendingHostId, pendingThreadId,
-    pendingTitle, pinnedLimit, preferences, projectLimits, query, recentLimit, recentPage.initial,
+    pendingTitle, pinnedLimit, preferences, projectLimits, query, recentLimit, recentPage.extra, recentPage.initial,
     recentWithoutProjects, retryLabel, scheduledLimit, searchInDialog, selectThread, selectedPath, serverFilter.serverId,
     taskFlow.attention, taskFlow.mine, taskFlow.pinned, taskFlow.scheduled, threadActions,
     threadCapabilities, threadCatalogDiscovery, threadListGrouping, tree.nodes, valdiTouch,
@@ -1209,6 +1232,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
                     <DropdownMenu.ItemIndicator className="sidebar-list-mode-indicator"><Check size={13} aria-hidden="true" /></DropdownMenu.ItemIndicator><span className="sidebar-list-mode-text">{name}</span>
                   </DropdownMenu.RadioItem>)}
                 </DropdownMenu.RadioGroup>
+                {recentMenuItems("dropdown")}
               </DropdownMenu.Content></DropdownMenu.Portal>
             </SidebarFiltersMenu>
           </div>
@@ -1292,11 +1316,11 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
                 flatRecent ? (
                   <section className="sidebar-activity-group sidebar-activity-group--flat" aria-label={text("sidebar.flow.recent", "Recent")} data-collapsed={false}>
                     <div className="sidebar-activity-group__items" id={`${rowIdPrefix}-flow-recent`}>
-                      {renderFlowRows("recent", groupedSections ? [] : recentWithoutProjects, recentLimit, setRecentLimit)}
+                      {renderFlowRows("recent", groupedSections ? [] : recentWithoutProjects, recentLimit)}
                     </div>
                   </section>
                 ) : renderFlowSection("recent", text("sidebar.flow.recent", "Recent"),
-                  groupedSections ? [] : recentWithoutProjects, recentLimit, setRecentLimit)
+                  groupedSections ? [] : recentWithoutProjects, recentLimit)
               ) : null}
               {empty ? <NavigationEmpty className="sidebar-activity-empty">{text("sidebar.empty", "No tasks yet")}</NavigationEmpty> : null}
             </>}
@@ -1309,6 +1333,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         <ContextMenu.Portal container={presentationRoot}><ContextMenu.Content className="workbench-context-menu"
           onCloseAutoFocus={event => { if (menus.getSnapshot() !== null) event.preventDefault(); }}>
           {modeItems("context")}
+          {recentMenuItems("context")}
         </ContextMenu.Content></ContextMenu.Portal>
         </SidebarListContextMenu>
         )}

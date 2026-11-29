@@ -1,20 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 export function useSidebarEndPull(
-  footerRef: RefObject<HTMLDivElement | null>, enabled: boolean, reveal: () => void,
+  markerRef: RefObject<HTMLDivElement | null>, enabled: boolean, reveal: () => void,
   fill?: (additional: number) => void,
 ) {
   const action = useRef({ enabled, reveal, fill });
   useLayoutEffect(() => { action.current = { enabled, reveal, fill }; });
   useEffect(() => {
-    const footer = footerRef.current;
-    if (!footer) return;
+    const marker = markerRef.current;
+    if (!marker) return;
     let disposed = false;
     let detach: (() => void) | undefined;
-    // The button can render immediately; scroll gestures and layout observation
-    // are only needed for Recent after its footer mounts.
+    // Only a pageable Recent list needs scroll gestures and layout observation.
     void import("./sidebar-page-reveal").then(({ attachSidebarPageReveal }) => {
-      if (!disposed) detach = attachSidebarPageReveal(footer, () => action.current);
+      if (!disposed) detach = attachSidebarPageReveal(marker, () => action.current);
     }).catch(error => {
       if (!disposed) console.error("Failed to initialize sidebar page reveal", error);
     });
@@ -22,5 +21,5 @@ export function useSidebarEndPull(
       disposed = true;
       detach?.();
     };
-  }, [footerRef]);
+  }, [markerRef]);
 }
