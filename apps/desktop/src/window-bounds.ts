@@ -37,14 +37,8 @@ export interface TrackableDesktopWindow {
   isFullScreen(): boolean;
   isMaximized(): boolean;
   getNormalBounds(): DisplayWorkArea;
-  on(
-    event: "resize" | "move" | "maximize" | "unmaximize" | "close",
-    listener: () => void,
-  ): unknown;
-  off(
-    event: "resize" | "move" | "maximize" | "unmaximize" | "close",
-    listener: () => void,
-  ): unknown;
+  on(event: "resize" | "move" | "maximize" | "unmaximize" | "close", listener: () => void): unknown;
+  off(event: "resize" | "move" | "maximize" | "unmaximize" | "close", listener: () => void): unknown;
 }
 
 export interface DisplayScreenPort {
@@ -162,9 +156,12 @@ export function resolveInitialWindowPlacement(
   };
 }
 
-export function windowConstructorBounds(
-  placement: Pick<InitialWindowPlacement, "x" | "y" | "width" | "height">,
-): { x?: number; y?: number; width: number; height: number } {
+export function windowConstructorBounds(placement: Pick<InitialWindowPlacement, "x" | "y" | "width" | "height">): {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+} {
   if (placement.x !== undefined && placement.y !== undefined) {
     return { x: placement.x, y: placement.y, width: placement.width, height: placement.height };
   }
@@ -173,11 +170,11 @@ export function windowConstructorBounds(
 
 function framesEqual(left: PersistedWindowFrame, right: PersistedWindowFrame): boolean {
   return (
-    left.x === right.x
-    && left.y === right.y
-    && left.width === right.width
-    && left.height === right.height
-    && left.maximized === right.maximized
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height &&
+    left.maximized === right.maximized
   );
 }
 

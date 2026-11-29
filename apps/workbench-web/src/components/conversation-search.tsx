@@ -3,14 +3,16 @@ import { createDeferredView } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
 import { ModalSurface } from "./modal/modal-surface";
 import "./conversation-search.scss";
+import "./valdi-surfaces.scss";
 import type { SidebarThread } from "./sidebar";
 import type { ConversationSearchSource } from "../runtime/conversation-content-search";
 import { canHandleWorkbenchShortcut } from "../workbench-shortcuts";
 import { conversationSearchShortcut } from "./conversation-search-shortcut";
 
 const NO_SOURCES: readonly ConversationSearchSource[] = [];
-const ConversationSearchContent = createDeferredView(async () =>
-  (await import("./conversation-search-dialog")).ConversationSearchDialogContent);
+const ConversationSearchContent = createDeferredView(
+  async () => (await import("./conversation-search-dialog")).ConversationSearchDialogContent,
+);
 
 export interface ConversationSearchTarget {
   readonly turnId: string | null;
@@ -19,7 +21,17 @@ export interface ConversationSearchTarget {
   readonly requestId: string;
 }
 
-export function ConversationSearch({ enabled, open, onOpenChange, threads, loading, incomplete = false, sources = NO_SOURCES, onSelectView, onSelectThread }: {
+export function ConversationSearch({
+  enabled,
+  open,
+  onOpenChange,
+  threads,
+  loading,
+  incomplete = false,
+  sources = NO_SOURCES,
+  onSelectView,
+  onSelectThread,
+}: {
   enabled: boolean;
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -27,13 +39,17 @@ export function ConversationSearch({ enabled, open, onOpenChange, threads, loadi
   loading: boolean;
   incomplete?: boolean;
   sources?: readonly ConversationSearchSource[];
-  onSelectView?(viewId:string,resourceUri:string):void;
+  onSelectView?(viewId: string, resourceUri: string): void;
   onSelectThread(hostId: string, threadId: string, target?: ConversationSearchTarget): void;
 }) {
   useEffect(() => {
     if (!enabled) return;
     const keydown = (event: KeyboardEvent) => {
-      if (!canHandleWorkbenchShortcut(event, ".conversation-search") || !conversationSearchShortcut(event, navigator.platform)) return;
+      if (
+        !canHandleWorkbenchShortcut(event, ".conversation-search") ||
+        !conversationSearchShortcut(event, navigator.platform)
+      )
+        return;
       // Leave another modal's keyboard ownership intact. Our own input can use
       // the same command again without closing or losing its search draft.
       const dialog = (event.target as Element | null)?.closest?.('[role="dialog"], [role="alertdialog"]');
@@ -46,10 +62,24 @@ export function ConversationSearch({ enabled, open, onOpenChange, threads, loadi
   }, [enabled, onOpenChange]);
   const intl = useIntl();
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
-  return enabled && open ? <ModalSurface
-    label={intl.formatMessage({ id: "sidebar.search", defaultMessage: "Search conversations" })}
-    appearance="utility" size="wide" className="conversation-search" onDismiss={close}>
-    <ConversationSearchContent threads={threads} loading={loading} incomplete={incomplete} sources={sources}
-      onClose={close} onSelectView={onSelectView} onSelectThread={onSelectThread} />
-  </ModalSurface> : null;
+  return enabled && open ? (
+    <ModalSurface
+      label={intl.formatMessage({ id: "sidebar.search", defaultMessage: "Search conversations" })}
+      appearance="utility"
+      size="wide"
+      showCloseButton={false}
+      className="conversation-search valdi-modal-host-surface valdi-conversation-search-modal"
+      onDismiss={close}
+    >
+      <ConversationSearchContent
+        threads={threads}
+        loading={loading}
+        incomplete={incomplete}
+        sources={sources}
+        onClose={close}
+        onSelectView={onSelectView}
+        onSelectThread={onSelectThread}
+      />
+    </ModalSurface>
+  ) : null;
 }

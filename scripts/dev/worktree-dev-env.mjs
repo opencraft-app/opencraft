@@ -48,11 +48,7 @@ function selectShortProfileRoot(rootDigest, explicitBaseDir) {
   return join("/tmp", `oc-dev-${rootDigest}`);
 }
 
-export function resolveWorktreeDevEnvironment({
-  repoRoot,
-  branchName,
-  baseDir,
-} = {}) {
+export function resolveWorktreeDevEnvironment({ repoRoot, branchName, baseDir } = {}) {
   const resolvedRoot = (() => {
     const candidate = resolve(repoRoot ?? process.cwd());
     try {

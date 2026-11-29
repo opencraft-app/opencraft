@@ -37,6 +37,7 @@ import { CodexEngineAdapter } from "./codex-engine-adapter.js";
 import { defaultWorkspace } from "./workspace-host.js";
 import { startOpenCraftDaemonServer } from "./server.js";
 import { DaemonRelayEnrollmentService, DEFAULT_CLOUD_RELAY_ORIGIN } from "./relay-enrollment.js";
+import { DaemonCloudHubMachineService } from "./cloud-hub-machine.js";
 import { createDesktopAccountHost } from '@opencraft/plugin-local-account/desktop';
 import { humanLoginPage } from '@opencraft/plugin-local-account/login-page';
 import { desktopAccountEndpoint, startDesktopAccountServer, type DesktopAccountServer } from './desktop-account-endpoint.js';
@@ -346,10 +347,21 @@ export async function startOpenCraftDaemon(options: {
   });
   if(humanAccounts) collaboration=new Collaboration(humanAccounts.storage,humanAccounts.actors,
     createRoutedConversationExecution(()=>appHost,{machineId:machineIdentity.machineId,engines:['dsh'],agentHostId:'local'}),Date.now,humanAccounts.admittedActor,undefined,(c,r)=>threadAccess!.allows(r.serverId,r.threadId,c));
+  if(collaboration&&humanAccounts?.serverSpaces)collaboration.attachSpaces({command:(context,command)=>humanAccounts!.serverSpaces!.command(context,command as never)});
   if(collaboration)assistantThreads=new AssistantThreadCommands(collaboration,createThreadOrchestrationExecution(()=>appHost),threadAccess!);
   const relayEnrollment = new DaemonRelayEnrollmentService({
     dataDirectory: options.dataDirectory,
     appHost,
+    machineIdentity,
+    allowLoopbackInsecure: process.env.OPENCRAFT_ALLOW_INSECURE_LOOPBACK_RELAY === "1",
+  });
+  const cloudHubMachines = new DaemonCloudHubMachineService({
+    dataDirectory: options.dataDirectory,
+    runtimeDirectory: options.runtimeDirectory,
+    dshExecutable: options.dshExecutable,
+    dshCapabilityPlugin: options.dshCapabilityPlugin,
+    modelStorageDirectory: options.modelStorageDirectory,
+    skillsDirectory: options.skillsDirectory,
     machineIdentity,
     allowLoopbackInsecure: process.env.OPENCRAFT_ALLOW_INSECURE_LOOPBACK_RELAY === "1",
   });
@@ -359,6 +371,7 @@ export async function startOpenCraftDaemon(options: {
     let operation!: Promise<void>;
     operation = Promise.resolve().then(async () => {
       relayEnrollment.close();
+      await cloudHubMachines.close();
       keepAwake.close();
       await daemonServer.close();
       await personalAssistantHost?.close();
@@ -414,8 +427,47 @@ export async function startOpenCraftDaemon(options: {
       switch (action) {
         case "status":
           return record.localOnly === true
-            ? relayEnrollment.status()
-            : relayEnrollment.inspectDetailedStatus({ ensureInvite: record.ensureInvite === true });
+            ? { ...relayEnrollment.status(), ...cloudHubMachines.statusSummary() }
+            : {
+                ...(await relayEnrollment.inspectDetailedStatus({ ensureInvite: record.ensureInvite === true })),
+                ...cloudHubMachines.statusSummary(),
+              };
+        case "hub-machines/list":
+          return {
+            machineIdentity,
+            entries: cloudHubMachines.list(),
+          };
+        case "hub-machines/enroll": {
+          if (typeof record.pairingInput !== "string" || !record.pairingInput.trim()) {
+            throw new Error("Pairing command or token is required");
+          }
+          const enrolled = await cloudHubMachines.enroll({
+            pairingInput: record.pairingInput,
+            ...(typeof record.origin === "string" ? { origin: record.origin } : {}),
+            ...(Array.isArray(record.allowedRoots) ? { allowedRoots: record.allowedRoots } : {}),
+            ...(record.permissionCeiling !== undefined ? { permissionCeiling: record.permissionCeiling } : {}),
+          });
+          return { entry: enrolled, entries: cloudHubMachines.list() };
+        }
+        case "hub-machines/update-policy": {
+          if (typeof record.id !== "string" || !record.id.trim()) {
+            throw new Error("Cloud Hub machine connection id is required");
+          }
+          const updated = await cloudHubMachines.updatePolicy({
+            id: record.id.trim(),
+            ...(typeof record.enabled === "boolean" ? { enabled: record.enabled } : {}),
+            ...(Array.isArray(record.allowedRoots) ? { allowedRoots: record.allowedRoots } : {}),
+            ...(record.permissionCeiling !== undefined ? { permissionCeiling: record.permissionCeiling } : {}),
+          });
+          return { entry: updated, entries: cloudHubMachines.list() };
+        }
+        case "hub-machines/remove": {
+          if (typeof record.id !== "string" || !record.id.trim()) {
+            throw new Error("Cloud Hub machine connection id is required");
+          }
+          await cloudHubMachines.remove(record.id.trim());
+          return { entries: cloudHubMachines.list() };
+        }
         case "enable": {
           const relayOrigin = typeof record.relayOrigin === "string" && record.relayOrigin.trim()
             ? record.relayOrigin.trim()
@@ -502,8 +554,14 @@ export async function startOpenCraftDaemon(options: {
         `[opencraft-daemon] Cloud Relay resume skipped: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
+    void cloudHubMachines.loadAndResume().catch((error: unknown) => {
+      console.error(
+        `[opencraft-daemon] Cloud Hub machine resume skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   } catch (error) {
     relayEnrollment.close();
+    await cloudHubMachines.close();
     keepAwake.close();
     await personalAssistantHost?.close();
     await assistantThreads?.close();

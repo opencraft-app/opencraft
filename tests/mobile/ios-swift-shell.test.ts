@@ -19,7 +19,7 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   assert.match(plist, /<key>UIApplicationSupportsMultipleScenes<\/key>\s*<true\/>/u);
   assert.match(plist, /<string>opencraft<\/string>/u);
   assert.match(plist, /<key>UISupportedInterfaceOrientations~ipad<\/key>/u);
-  const usageKeys = [...plist.matchAll(/<key>(NS[A-Za-z]+UsageDescription)<\/key>/gu)].map(match => match[1]).sort();
+  const usageKeys = [...plist.matchAll(/<key>(NS[A-Za-z]+UsageDescription)<\/key>/gu)].map((match) => match[1]).sort();
   assert.deepEqual(usageKeys, ["NSCameraUsageDescription", "NSMicrophoneUsageDescription"]);
   assert.match(pbxproj, /PRODUCT_BUNDLE_IDENTIFIER = dev\.opencraft\.workbench;/u);
   assert.match(pbxproj, /TARGETED_DEVICE_FAMILY = "1,2";/u);
@@ -28,7 +28,11 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-simulator.sh")), true);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-ipa.sh")), true);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-valdi-ios.mjs")), true);
-  assert.equal(existsSync(path.join(repoRoot, "apps/mobile-native")), false, "duplicate mobile-native prototype must stay unified into apps/ios");
+  assert.equal(
+    existsSync(path.join(repoRoot, "apps/mobile-native")),
+    false,
+    "duplicate mobile-native prototype must stay unified into apps/ios",
+  );
 });
 
 test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurface, and SidebarThreadsSurface", async () => {
@@ -42,7 +46,11 @@ test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurf
 test("packaged module runtime prefers direct WKScriptMessageHandlerWithReply promise reader when provided", () => {
   const { manifest, resources } = packageModules(
     [
-      { fileName: "assets/main.js", code: 'import { answer } from "./dep.js"; globalThis.nativeResult = answer;', isEntry: true },
+      {
+        fileName: "assets/main.js",
+        code: 'import { answer } from "./dep.js"; globalThis.nativeResult = answer;',
+        isEntry: true,
+      },
       { fileName: "assets/dep.js", code: "export const answer = 99;", isEntry: false },
     ],
     [],
@@ -72,7 +80,10 @@ test("packaged module runtime prefers direct WKScriptMessageHandlerWithReply pro
     assert.equal(legacyBridgeCalled, false);
   `;
 
-  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10000 });
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 10000,
+  });
   assert.equal(result.status, 0, result.stderr);
 });
 
@@ -98,18 +109,25 @@ test("screen-edge gesture bridge admits packaged mobile containers while leaving
       defaultView: view,
       documentElement: { clientWidth: 834 },
     } as unknown as Document;
-    return { doc, dispatchTouchStart(clientX: number) {
-      let prevented = false;
-      const event = {
-        cancelable: true,
-        touches: [{ clientX }],
-        changedTouches: [{ clientX }],
-        get defaultPrevented() { return prevented; },
-        preventDefault() { prevented = true; },
-      } as unknown as Event;
-      listener?.(event);
-      return { event, prevented };
-    } };
+    return {
+      doc,
+      dispatchTouchStart(clientX: number) {
+        let prevented = false;
+        const event = {
+          cancelable: true,
+          touches: [{ clientX }],
+          changedTouches: [{ clientX }],
+          get defaultPrevented() {
+            return prevented;
+          },
+          preventDefault() {
+            prevented = true;
+          },
+        } as unknown as Event;
+        listener?.(event);
+        return { event, prevented };
+      },
+    };
   }
 
   const ordinary = makeMockDocument({});

@@ -193,13 +193,7 @@ export class ModelPickerSurface extends Component<ModelPickerSurfaceProps> {
     if (vm.layer === "effort") {
       const currentEffort = vm.activeEffortId ?? vm.effortOptions[0]?.id ?? "";
       <view width="100%" padding={10} gap={12}>
-        <view
-          width="100%"
-          flexDirection="row"
-          alignItems="center"
-          justifyContent="space-between"
-          gap={8}
-        >
+        <view width="100%" flexDirection="row" alignItems="center" justifyContent="space-between" gap={8}>
           <view width={36} height={36} alignItems="flex-start" justifyContent="center">
             {vm.fastModeAvailable && vm.onToggleFastMode && (
               <view

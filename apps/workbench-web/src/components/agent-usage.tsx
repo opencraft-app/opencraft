@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { WorkbenchSidebarUsageModel } from "@opencraft/design-system-web/valdi";
 import { useQuery } from "@tanstack/react-query";
 import type { IntlShape } from "@opencraft/i18n";
 import { useIntl } from "@opencraft/i18n/react";
@@ -38,6 +39,10 @@ export {
   type UsageMachineSourceHost,
   type UsageMachineSourceProfile,
 };
+
+export const SidebarUsageSinkContext = createContext<
+  ((model: WorkbenchSidebarUsageModel | null) => void) | null
+>(null);
 
 function formatCompactCount(intl: IntlShape, value: number | null | undefined): string {
   return value == null ? "—" : intl.formatNumber(value, { notation: "compact", maximumFractionDigits: 1 });
@@ -255,7 +260,12 @@ export function AgentUsageView({
         : { id: "agentUsage.unavailable", defaultMessage: "Could not refresh. Previously reported usage is shown when available." },
   );
 
-  if (unsupported) return null;
+  const sink = useContext(SidebarUsageSinkContext);
+  const toggleOpen = useCallback(() => setOpen(v => !v), []);
+  const selectProvider = useCallback((id: string) => {
+    manualProvider.current = true;
+    setProvider(id);
+  }, []);
 
   const summaryText = !connected
     ? intl.formatMessage({ id: "agentUsage.disconnected", defaultMessage: "Disconnected" })
@@ -264,6 +274,143 @@ export function AgentUsageView({
       : "—";
 
   const showOfflineEmpty = !connected && !data;
+
+  const valdiUsageModel = useMemo<WorkbenchSidebarUsageModel | null>(() => {
+    if (unsupported) return null;
+    const providerOptions = (data?.providers ?? [{ id: "codex" as const }, { id: "cursor" as const }]).map(item => ({
+      id: item.id,
+      title: formatProviderName(intl, item.id),
+    }));
+    const machineOptions = machines && machines.length > 1
+      ? machines.map(m => ({
+          id: m.hostId,
+          title: duplicateMachineNames.has(m.label) && m.detail ? `${m.label} (${m.detail})` : m.label,
+        }))
+      : undefined;
+    const statusMessage = showOfflineEmpty
+      ? intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })
+      : query.isPending && connected
+        ? intl.formatMessage({ id: "agentUsage.loading", defaultMessage: "Reading usage…" })
+        : query.isError || !connected
+          ? intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })
+          : active && active.status !== "ok"
+            ? notice(active)
+            : active?.status === "ok" && active.windows.length === 0
+              ? intl.formatMessage({ id: "agentUsage.noLimits", defaultMessage: "This plan does not report usage limits." })
+              : undefined;
+    const windows = (active?.windows ?? []).map((win, idx) => ({
+      id: String(idx),
+      label: formatWindowLabel(intl, win),
+      progress: Math.max(0, Math.min(1, win.usedPercent / 100)),
+      percentText: intl.formatNumber(win.usedPercent / 100, { style: "percent", maximumFractionDigits: 0 }),
+      resetText: win.resetsAt
+        ? intl.formatMessage(
+            { id: "agentUsage.resets", defaultMessage: "Resets {time}" },
+            { time: intl.formatDate(win.resetsAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) },
+          )
+        : unknown,
+      ...(win.cost
+        ? {
+            costText: `${intl.formatNumber(win.cost.usedCents / 100, { style: "currency", currency: win.cost.currency })} / ${intl.formatNumber(win.cost.limitCents / 100, { style: "currency", currency: win.cost.currency })}`,
+          }
+        : {}),
+      warning: win.usedPercent >= 80,
+    }));
+    const conv = data?.conversation ?? null;
+    const ctx = conv?.context ?? null;
+    const metrics = conv?.total
+      ? [
+          {
+            label: intl.formatMessage({ id: "agentUsage.total", defaultMessage: "Total tokens" }),
+            value: formatCompactCount(intl, conv.total.totalTokens),
+          },
+          {
+            label: intl.formatMessage({ id: "agentUsage.input", defaultMessage: "Input" }),
+            value: formatCompactCount(intl, conv.total.inputTokens),
+          },
+          {
+            label: intl.formatMessage({ id: "agentUsage.output", defaultMessage: "Output" }),
+            value: formatCompactCount(intl, conv.total.outputTokens),
+          },
+        ]
+      : [];
+
+    return {
+      open,
+      title,
+      summary: summaryText,
+      warning: Boolean(tightest && tightest.percent >= 80),
+      offline: !connected,
+      machineLabel: intl.formatMessage({ id: "agentUsage.machineSelector", defaultMessage: "Machine" }),
+      machines: machineOptions,
+      selectedMachineId: selectedMachineHostId ?? hostId,
+      providerLabel: intl.formatMessage({ id: "agentUsage.providers", defaultMessage: "Usage provider" }),
+      providers: providerOptions,
+      selectedProviderId: active?.id ?? provider,
+      planText: active?.plan ?? undefined,
+      accountText: active?.account ?? undefined,
+      refreshLabel: intl.formatMessage({ id: "agentUsage.refresh", defaultMessage: "Refresh usage" }),
+      refreshDisabled: !connected || query.isFetching,
+      statusMessage,
+      windows,
+      conversationHeading: conv
+        ? intl.formatMessage({ id: "agentUsage.sessionTokens", defaultMessage: "Session cumulative tokens" })
+        : undefined,
+      conversationProvider: conv ? formatProviderName(intl, conv.providerId) : undefined,
+      contextLabel: ctx
+        ? intl.formatMessage({ id: "agentUsage.context", defaultMessage: "Context window" })
+        : undefined,
+      contextDetail: ctx
+        ? `${formatCompactCount(intl, ctx.usedTokens)} / ${formatCompactCount(intl, ctx.limitTokens)}`
+        : undefined,
+      contextProgress: ctx && ctx.limitTokens > 0 ? Math.max(0, Math.min(1, ctx.usedTokens / ctx.limitTokens)) : undefined,
+      metrics,
+      observedAtText: observedAt
+        ? intl.formatMessage(
+            { id: "agentUsage.readAt", defaultMessage: "Read at {time}" },
+            { time: intl.formatTime(observedAt, { hour: "numeric", minute: "2-digit" }) },
+          )
+        : undefined,
+      onToggleOpen: toggleOpen,
+      onSelectMachine,
+      onSelectProvider: selectProvider,
+      onRefresh: refresh,
+    };
+  }, [
+    unsupported,
+    data,
+    intl,
+    machines,
+    duplicateMachineNames,
+    showOfflineEmpty,
+    query.isPending,
+    query.isError,
+    query.isFetching,
+    connected,
+    active,
+    unknown,
+    open,
+    title,
+    summaryText,
+    tightest,
+    selectedMachineHostId,
+    hostId,
+    provider,
+    observedAt,
+    toggleOpen,
+    onSelectMachine,
+    selectProvider,
+    refresh,
+  ]);
+
+  useLayoutEffect(() => {
+    if (!sink) return;
+    sink(valdiUsageModel);
+    return () => sink(null);
+  }, [sink, valdiUsageModel]);
+
+  if (sink) return null;
+  if (unsupported) return null;
 
   return (
     <section

@@ -25,6 +25,8 @@ export {
 export {
   InboxEmptySurface,
   InboxSurface,
+  type InboxAssistantItem,
+  type InboxAssistantPresetItem,
   type InboxEmptyProps,
   type InboxGroupItem,
   type InboxMemberItem,
@@ -32,10 +34,45 @@ export {
   type InboxTabId,
   type InboxTeamMemberItem,
   type InboxTeamSection,
+  type InboxWorkGroup,
+  type InboxWorkItem,
 } from "./InboxSurface";
+export {
+  AssistantEditorModalSurface,
+  AssistantMemoryModalSurface,
+  CreateGroupModalSurface,
+  CrewDeskModalSurface,
+  TeamSettingsModalSurface,
+  TeamStartModalSurface,
+  type AssistantEditorModalProps,
+  type AssistantMemoryModalProps,
+  type CreateGroupModalProps,
+  type CrewDeskModalProps,
+  type TeamSettingsModalProps,
+  type TeamStartModalProps,
+  type ValdiDeskConversationItem,
+  type ValdiDeskMessageItem,
+  type ValdiDeskOperationItem,
+  type ValdiDeskTaskItem,
+  type ValdiGroupCandidateItem,
+  type ValdiGroupOptionItem,
+  type ValdiMemoryRowItem,
+  type ValdiMemorySourceItem,
+  type ValdiPhonebookMemberItem,
+  type ValdiPhonebookSection,
+  type ValdiTeamAgentRowItem,
+  type ValdiTeamCandidateRowItem,
+  type ValdiThreadGrantSection,
+} from "./InboxModalsSurface";
 export { Banner } from "./Banner";
 export { Button } from "./Button";
 export { ChatSettingsSurface, type ChatSettingsProps } from "./ChatSettingsSurface";
+export {
+  ConversationSearchSurface,
+  type ConversationSearchResultItem,
+  type ConversationSearchSourceRowItem,
+  type ConversationSearchSurfaceProps,
+} from "./ConversationSearchSurface";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { EmptyState } from "./EmptyState";
 export { Gallery, type GalleryProps } from "./Gallery";
@@ -43,9 +80,10 @@ export { Icon, type IconName } from "./Icon";
 export { LabPlayground, type LabState } from "./LabPlaygrounds";
 export {
   MachinesSettingsSurface,
-  type MachineListItem,
+  type MachineListRowItem,
   type MachinesSettingsProps,
-  type PendingPersonalMachineItem,
+  type PendingPersonalMachineRowItem,
+  type PersonalMachinesSectionModel,
 } from "./MachinesSettingsSurface";
 export { MobileNativeOverlay, type MobileNativeOverlayProps, type MobileOverlayMode } from "./MobileNativeOverlay";
 export {
@@ -143,6 +181,29 @@ export {
   type TokenUsageTurnRowItem,
 } from "./TokenUsageDashboardSurface";
 export { VoiceInputSettingsSurface, type VoiceInputSettingsProps } from "./VoiceInputSettingsSurface";
+export {
+  RenameThreadModalSurface,
+  WorkbenchSidebarSurface,
+  type RenameThreadModalProps,
+  type WorkbenchSidebarAccountModel,
+  type WorkbenchSidebarAccountSignInOption,
+  type WorkbenchSidebarCatalogFeedback,
+  type WorkbenchSidebarChildOverflowItem,
+  type WorkbenchSidebarDockModel,
+  type WorkbenchSidebarDraftRowItem,
+  type WorkbenchSidebarEntryItem,
+  type WorkbenchSidebarFilterModeOption,
+  type WorkbenchSidebarListItem,
+  type WorkbenchSidebarMenuActionItem,
+  type WorkbenchSidebarPaginationItem,
+  type WorkbenchSidebarProps,
+  type WorkbenchSidebarSectionItem,
+  type WorkbenchSidebarServerOption,
+  type WorkbenchSidebarSettingsGroup,
+  type WorkbenchSidebarSubheadingItem,
+  type WorkbenchSidebarTaskRowItem,
+  type WorkbenchSidebarUsageModel,
+} from "./WorkbenchSidebarSurface";
 export {
   colors,
   darkColors,

@@ -300,6 +300,45 @@ export function formatPairingUrl(input: PairingLinkPayload, scheme: "opencraft" 
   return `opencraft://pair?${params.toString()}${fragment}`;
 }
 
+export interface HubEnrollLinkPayload {
+  readonly origin: string;
+  readonly command: string;
+}
+
+/**
+ * Encodes a one-click `opencraft://enroll-hub` deep link for OpenCraft Desktop.
+ * Keeps the enrollment command/token inside `#command=...` so OS URL logs and
+ * intermediate handlers never observe the secret token in query parameters.
+ */
+export function formatHubEnrollUrl(input: HubEnrollLinkPayload): string {
+  const origin = validateRelayOrigin(input.origin);
+  const command = input.command.trim();
+  if (!command || command.length > 4096) throw new Error("Invalid Cloud Hub enrollment command");
+  const params = new URLSearchParams({ origin });
+  return `opencraft://enroll-hub?${params.toString()}#command=${encodeURIComponent(command)}`;
+}
+
+export function parseHubEnrollUrl(raw: string): HubEnrollLinkPayload | null {
+  if (typeof raw !== "string" || raw.length > 8192) return null;
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "opencraft:") return null;
+    if (url.hostname !== "enroll-hub" && url.pathname !== "//enroll-hub" && url.pathname !== "/enroll-hub") {
+      return null;
+    }
+    const originRaw = url.searchParams.get("origin")?.trim() ?? "";
+    const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
+    const command = (hashParams.get("command") ?? url.searchParams.get("command") ?? "").trim();
+    if (!originRaw || !command) return null;
+    return {
+      origin: validateRelayOrigin(originRaw),
+      command,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function parsePairingUrl(raw: string): PairingLinkPayload | null {
   if (typeof raw !== "string" || raw.length > 2048) return null;
   try {

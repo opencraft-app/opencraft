@@ -100,3 +100,66 @@ test("malformed destination and host data never enters the ready state", async (
     owner.dispose();
   }
 });
+
+test("404 or SPA HTML fallback marks notifications unavailable and stops repeated refreshes", async () => {
+  for (const responseFactory of [
+    () => new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "content-type": "application/json" } }),
+    () => new Response("<!doctype html><html><body>SPA</body></html>", { status: 200, headers: { "content-type": "text/html" } }),
+  ]) {
+    let calls = 0;
+    const owner = new NotificationDestinationsController((async () => {
+      calls++;
+      return responseFactory();
+    }) as typeof fetch);
+    owner.configure("zh-CN", messages);
+    await flush();
+    assert.equal(owner.getSnapshot().phase, "unavailable");
+    assert.equal(owner.getSnapshot().configuration, null);
+    assert.equal(calls, 1);
+    await owner.refresh();
+    await owner.refresh();
+    assert.equal(calls, 1);
+    owner.dispose();
+  }
+});
+
+test("standalone web worker rejects __opencraft_* probes with 404 JSON instead of SPA index.html", async () => {
+  const { STANDALONE_WEB_WORKER_SOURCE } = await import("../../scripts/cloudflare/deploy-web-app.ts");
+  const modUrl = `data:text/javascript;base64,${Buffer.from(STANDALONE_WEB_WORKER_SOURCE).toString("base64")}`;
+  const worker = (await import(modUrl)).default as {
+    fetch(request: Request, env: { ASSETS: { fetch(req: Request): Promise<Response> } }): Promise<Response>;
+  };
+  const env = {
+    ASSETS: {
+      async fetch(req: Request) {
+        const { pathname } = new URL(req.url);
+        if (pathname === "/index.html") {
+          return new Response("<!doctype html><html><body>Portal</body></html>", {
+            status: 200,
+            headers: { "content-type": "text/html", "cache-control": "public, max-age=3600" },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    },
+  };
+
+  for (const probe of [
+    "/__opencraft_account/status",
+    "/__opencraft_connectors",
+    "/__opencraft_notifications",
+    "/__opencraft_speech/capabilities",
+  ]) {
+    const res = await worker.fetch(new Request(`https://my.opencraft.app${probe}`), env);
+    assert.equal(res.status, 404, `Expected 404 for ${probe}`);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/u);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+  }
+
+  for (const spaPath of ["/", "/pair?m=abc", "/claim", "/s/share-token"]) {
+    const res = await worker.fetch(new Request(`https://my.opencraft.app${spaPath}`), env);
+    assert.equal(res.status, 200, `Expected 200 SPA shell for ${spaPath}`);
+    assert.match(res.headers.get("content-type") ?? "", /text\/html/u);
+    assert.equal(res.headers.get("cache-control"), "no-store, max-age=0");
+  }
+});

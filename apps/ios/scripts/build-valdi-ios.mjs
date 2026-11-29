@@ -53,16 +53,8 @@ function createArtifactMetadata(archiveSha256) {
 }
 
 function writeMetadataFiles(targetDir, metadata) {
-  writeFileSync(
-    join(targetDir, VALDI_SHA256_FILE),
-    `${metadata.archiveSha256}  ${VALDI_ARCHIVE_FILE}\n`,
-    "utf8",
-  );
-  writeFileSync(
-    join(targetDir, VALDI_ARTIFACT_METADATA_FILE),
-    `${JSON.stringify(metadata, null, 2)}\n`,
-    "utf8",
-  );
+  writeFileSync(join(targetDir, VALDI_SHA256_FILE), `${metadata.archiveSha256}  ${VALDI_ARCHIVE_FILE}\n`, "utf8");
+  writeFileSync(join(targetDir, VALDI_ARTIFACT_METADATA_FILE), `${JSON.stringify(metadata, null, 2)}\n`, "utf8");
 }
 
 function isCacheEntryValid() {
@@ -223,7 +215,9 @@ if (archive) {
     ...extraBazelFlags,
   ];
 
-  console.log(`[valdi-ios] Building OpenCraftValdi_ios in ${workspace} (fingerprint: ${inputFingerprint.slice(0, 16)}...)...`);
+  console.log(
+    `[valdi-ios] Building OpenCraftValdi_ios in ${workspace} (fingerprint: ${inputFingerprint.slice(0, 16)}...)...`,
+  );
   const buildResult = spawnSync(bazel, args, { cwd: workspace, stdio: "inherit" });
   if (buildResult.status !== 0) {
     process.exit(buildResult.status ?? 1);

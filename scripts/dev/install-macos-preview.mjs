@@ -45,10 +45,11 @@ function readGitMetadata(cwd) {
       cwd,
       encoding: "utf8",
     }).trim();
-    const dirty = execFileSync("git", ["status", "--porcelain"], {
-      cwd,
-      encoding: "utf8",
-    }).trim().length > 0;
+    const dirty =
+      execFileSync("git", ["status", "--porcelain"], {
+        cwd,
+        encoding: "utf8",
+      }).trim().length > 0;
     const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd,
       encoding: "utf8",
@@ -117,18 +118,14 @@ export async function installMacosPreview(options = parseInstallMacPreviewArgs()
   const startedAt = Date.now();
   if (!options.skipBuild) {
     console.log(`[install:mac:preview] Building macOS (${options.arch}) OpenCraft Preview...`);
-    const result = spawnSync(
-      "npm",
-      ["run", `package:electron:mac:${options.arch}:preview`],
-      {
-        cwd: repoRoot,
-        stdio: "inherit",
-        env: {
-          ...process.env,
-          OPENCRAFT_ELECTRON_STOCK_DESKTOP: process.env.OPENCRAFT_ELECTRON_STOCK_DESKTOP ?? "1",
-        },
+    const result = spawnSync("npm", ["run", `package:electron:mac:${options.arch}:preview`], {
+      cwd: repoRoot,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        OPENCRAFT_ELECTRON_STOCK_DESKTOP: process.env.OPENCRAFT_ELECTRON_STOCK_DESKTOP ?? "1",
       },
-    );
+    });
     if (result.status !== 0) {
       throw new Error(`Preview build failed with status ${result.status ?? 1}`);
     }
@@ -168,7 +165,11 @@ export async function installMacosPreview(options = parseInstallMacPreviewArgs()
     renameSync(stagingAppPath, targetAppPath);
   } catch (error) {
     if (!existsSync(targetAppPath) && existsSync(backupAppPath)) {
-      try { renameSync(backupAppPath, targetAppPath); } catch { /* Best-effort rollback. */ }
+      try {
+        renameSync(backupAppPath, targetAppPath);
+      } catch {
+        /* Best-effort rollback. */
+      }
     }
     throw error;
   } finally {

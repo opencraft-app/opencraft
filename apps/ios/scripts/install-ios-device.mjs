@@ -53,11 +53,7 @@ function discoverConnectedIosDevices() {
         const platform = entry?.hardwareProperties?.platform ?? "";
         const pairing = entry?.connectionProperties?.pairingState ?? "";
         const tunnelState = entry?.connectionProperties?.tunnelState ?? "";
-        return (
-          (platform === "iOS" || platform === "iPadOS")
-          && pairing === "paired"
-          && tunnelState !== "unavailable"
-        );
+        return (platform === "iOS" || platform === "iPadOS") && pairing === "paired" && tunnelState !== "unavailable";
       })
       .map((entry) => ({
         identifier: entry.identifier,
@@ -100,9 +96,9 @@ export function installIosDevice(options = parseInstallIosDeviceArgs()) {
   const selectedDevice = options.device
     ? devices.find(
         (dev) =>
-          dev.identifier === options.device
-          || dev.udid === options.device
-          || dev.name.toLowerCase() === options.device.toLowerCase(),
+          dev.identifier === options.device ||
+          dev.udid === options.device ||
+          dev.name.toLowerCase() === options.device.toLowerCase(),
       )
     : devices[0];
 

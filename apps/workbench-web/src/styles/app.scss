@@ -1595,6 +1595,10 @@ svg[data-sidebar-toggle-icon-state] {
     transition: background-color var(--transition-duration-basic)
       var(--ease-standard);
   }
+
+  &.is-inactive {
+    opacity: var(--opacity-control-disabled, 0.52);
+  }
 }
 
 // The row container owns the single pale surface; the navigation button and
@@ -2783,6 +2787,7 @@ svg[data-sidebar-toggle-icon-state] {
 
 .settings-control-group {
   display: flex;
+  flex-shrink: 0;
   overflow: hidden;
   flex-direction: column;
   border: 0.5px solid var(--color-border-default);

@@ -35,9 +35,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 )), __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: !0 }), mod);
 
-// src/valdi_core/src/ValdiRuntimeProvider.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js
 var require_ValdiRuntimeProvider = __commonJS({
-  "src/valdi_core/src/ValdiRuntimeProvider.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js"(exports, module) {
     module.path = "valdi_core/src/ValdiRuntimeProvider";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getValdiRuntime = void 0;
@@ -53,9 +53,9 @@ var require_ValdiRuntimeProvider = __commonJS({
   }
 });
 
-// src/web_renderer/src/ValdiWebWorker.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js
 var require_ValdiWebWorker = __commonJS({
-  "src/web_renderer/src/ValdiWebWorker.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js"(exports, module) {
     module.path = "web_renderer/src/ValdiWebWorker";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createValdiWebWorker = exports.registerValdiWebWorker = void 0;
@@ -96,9 +96,9 @@ var require_ValdiWebWorker = __commonJS({
   }
 });
 
-// src/web_renderer/src/WebRendererRoot.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebRendererRoot.js
 var require_WebRendererRoot = __commonJS({
-  "src/web_renderer/src/WebRendererRoot.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebRendererRoot.js"(exports, module) {
     module.path = "web_renderer/src/WebRendererRoot";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setWebRendererLayoutDirection = exports.registerWebRendererLayoutRoot = exports.createIsolatedWebRendererRoot = void 0;
@@ -155,9 +155,9 @@ var require_WebRendererRoot = __commonJS({
   }
 });
 
-// src/web_renderer/src/tracing/ValdiWebTracing.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ValdiWebTracing.js
 var require_ValdiWebTracing = __commonJS({
-  "src/web_renderer/src/tracing/ValdiWebTracing.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ValdiWebTracing.js"(exports, module) {
     module.path = "web_renderer/src/tracing/ValdiWebTracing";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.valdiWebTraceArguments = exports.valdiWebTraceName = exports.makeValdiWebTraceProxy = exports.instantValdiWebTrace = exports.endValdiWebTrace = exports.beginValdiWebTrace = exports.isValdiWebTracingEnabled = exports.setValdiWebTracing = void 0;
@@ -238,9 +238,9 @@ var require_ValdiWebTracing = __commonJS({
   }
 });
 
-// ../path-browserify-shim.cjs
+// path-browserify-shim.cjs
 var require_path_browserify_shim = __commonJS({
-  "../path-browserify-shim.cjs"(exports, module) {
+  "path-browserify-shim.cjs"(exports, module) {
     function parts(value) {
       return String(value || "").split("/").filter(Boolean);
     }
@@ -261,9 +261,9 @@ var require_path_browserify_shim = __commonJS({
   }
 });
 
-// src/web_renderer/src/core/Palette.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/Palette.js
 var require_Palette = __commonJS({
-  "src/web_renderer/src/core/Palette.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/Palette.js"(exports, module) {
     module.path = "web_renderer/src/core/Palette";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.COLOR_PALETTE_MANAGER = exports.ColorPaletteManager = void 0;
@@ -308,9 +308,9 @@ var require_Palette = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/cssScanner.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssScanner.js
 var require_cssScanner = __commonJS({
-  "src/web_renderer/src/utils/cssScanner.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssScanner.js"(exports, module) {
     module.path = "web_renderer/src/utils/cssScanner";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.parseCssFunction = exports.parseCssFunctionCall = exports.consumeLiteral = exports.readPreviousWhitespaceSeparatedToken = exports.readWhitespaceSeparatedToken = exports.isPlainCssNumber = exports.readCssNumber = exports.consumeCssNumber = exports.trimCssEndIndex = exports.trimCssStartIndex = exports.skipTrailingCssWhitespace = exports.skipCssWhitespace = exports.isCssWhitespaceCode = exports.isAsciiAlphaCode = exports.isAsciiDigitCode = void 0;
@@ -484,9 +484,9 @@ var require_cssScanner = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/assetSource.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/assetSource.js
 var require_assetSource = __commonJS({
-  "src/web_renderer/src/utils/assetSource.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/assetSource.js"(exports, module) {
     module.path = "web_renderer/src/utils/assetSource";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.resolveRenderableAssetSource = exports.resolveAssetSourceUrl = void 0;
@@ -558,9 +558,9 @@ var require_assetSource = __commonJS({
   }
 });
 
-// native/coreutils/web/Base64Native.js
+// valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/Base64Native.js
 var require_Base64Native = __commonJS({
-  "native/coreutils/web/Base64Native.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/Base64Native.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.decodeFromBase64 = exports.encodeToBase64 = void 0;
@@ -598,16 +598,16 @@ var require_Base64Native = __commonJS({
   }
 });
 
-// src/coreutils/src/Base64Native.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64Native.js
 var require_Base64Native2 = __commonJS({
-  "src/coreutils/src/Base64Native.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64Native.js"(exports, module) {
     module.exports = require_Base64Native();
   }
 });
 
-// src/coreutils/src/Base64.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64.js
 var require_Base64 = __commonJS({
-  "src/coreutils/src/Base64.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64.js"(exports, module) {
     module.path = "coreutils/src/Base64";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Base64 = void 0;
@@ -633,9 +633,9 @@ var require_Base64 = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/imageSource.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageSource.js
 var require_imageSource = __commonJS({
-  "src/web_renderer/src/utils/imageSource.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageSource.js"(exports, module) {
     module.path = "web_renderer/src/utils/imageSource";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.svgViewBoxIntrinsicSize = exports.decodeTextDataUrl = exports.detectImageMimeType = void 0;
@@ -709,9 +709,9 @@ var require_imageSource = __commonJS({
   }
 });
 
-// src/web_renderer/src/LayoutObserverController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/LayoutObserverController.js
 var require_LayoutObserverController = __commonJS({
-  "src/web_renderer/src/LayoutObserverController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/LayoutObserverController.js"(exports, module) {
     module.path = "web_renderer/src/LayoutObserverController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LayoutObserverController = exports.measureElementFrame = void 0;
@@ -967,9 +967,9 @@ var require_LayoutObserverController = __commonJS({
   }
 });
 
-// src/web_renderer/src/VisibilityObserverController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/VisibilityObserverController.js
 var require_VisibilityObserverController = __commonJS({
-  "src/web_renderer/src/VisibilityObserverController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/VisibilityObserverController.js"(exports, module) {
     module.path = "web_renderer/src/VisibilityObserverController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.VisibilityObserverController = void 0;
@@ -1089,9 +1089,9 @@ var require_VisibilityObserverController = __commonJS({
   }
 });
 
-// src/valdi_core/src/AnimationOptions.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/AnimationOptions.js
 var require_AnimationOptions = __commonJS({
-  "src/valdi_core/src/AnimationOptions.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/AnimationOptions.js"(exports, module) {
     module.path = "valdi_core/src/AnimationOptions";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SPRING_DEFAULT_DAMPING = exports.SPRING_DEFAULT_STIFFNESS = exports.AnimationAppearance = exports.AnimationCurve = void 0;
@@ -1117,9 +1117,9 @@ var require_AnimationOptions = __commonJS({
   }
 });
 
-// src/web_renderer/src/animations/AnimationTimingFunctions.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationTimingFunctions.js
 var require_AnimationTimingFunctions = __commonJS({
-  "src/web_renderer/src/animations/AnimationTimingFunctions.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationTimingFunctions.js"(exports, module) {
     module.path = "web_renderer/src/animations/AnimationTimingFunctions";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.makeAnimationTimingFunction = void 0;
@@ -1165,9 +1165,9 @@ var require_AnimationTimingFunctions = __commonJS({
   }
 });
 
-// src/web_renderer/src/animations/AnimationController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationController.js
 var require_AnimationController = __commonJS({
-  "src/web_renderer/src/animations/AnimationController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationController.js"(exports, module) {
     module.path = "web_renderer/src/animations/AnimationController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AnimationController = void 0;
@@ -1311,9 +1311,9 @@ var require_AnimationController = __commonJS({
   }
 });
 
-// src/web_renderer/src/animations/Animator.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/Animator.js
 var require_Animator = __commonJS({
-  "src/web_renderer/src/animations/Animator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/Animator.js"(exports, module) {
     module.path = "web_renderer/src/animations/Animator";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Animator = void 0;
@@ -1397,9 +1397,9 @@ var require_Animator = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/cssFunction.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssFunction.js
 var require_cssFunction = __commonJS({
-  "src/web_renderer/src/utils/cssFunction.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssFunction.js"(exports, module) {
     module.path = "web_renderer/src/utils/cssFunction";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.parseCssFunction = void 0;
@@ -1410,9 +1410,9 @@ var require_cssFunction = __commonJS({
   }
 });
 
-// src/web_renderer/src/attributes/AttributeApplierHelpers.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeApplierHelpers.js
 var require_AttributeApplierHelpers = __commonJS({
-  "src/web_renderer/src/attributes/AttributeApplierHelpers.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeApplierHelpers.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributeApplierHelpers";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.resolveValdiGradientAngles = exports.parseOptionalCssLength = exports.parseCssLength = exports.parseString = exports.parseBoolean = exports.parseNumber = void 0;
@@ -1507,9 +1507,9 @@ var require_AttributeApplierHelpers = __commonJS({
   }
 });
 
-// src/web_renderer/src/attributes/AttributesBinder.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesBinder.js
 var require_AttributesBinder = __commonJS({
-  "src/web_renderer/src/attributes/AttributesBinder.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesBinder.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributesBinder";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AttributesBinder = exports.MIN_VISIBLE_CHANGE_PIXEL = exports.MIN_VISIBLE_CHANGE_COLOR = exports.MIN_VISIBLE_CHANGE_ALPHA = void 0;
@@ -1705,9 +1705,9 @@ var require_AttributesBinder = __commonJS({
   }
 });
 
-// src/web_renderer/src/animations/KeyAnimation.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/KeyAnimation.js
 var require_KeyAnimation = __commonJS({
-  "src/web_renderer/src/animations/KeyAnimation.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/KeyAnimation.js"(exports, module) {
     module.path = "web_renderer/src/animations/KeyAnimation";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.KeyAnimation = void 0;
@@ -1736,9 +1736,9 @@ var require_KeyAnimation = __commonJS({
   }
 });
 
-// src/web_renderer/src/animations/LayoutAnimation.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/LayoutAnimation.js
 var require_LayoutAnimation = __commonJS({
-  "src/web_renderer/src/animations/LayoutAnimation.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/LayoutAnimation.js"(exports, module) {
     module.path = "web_renderer/src/animations/LayoutAnimation";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.captureLayoutSnapshot = exports.LayoutAnimation = exports.LayoutAnimationPass = void 0;
@@ -1948,9 +1948,9 @@ var require_LayoutAnimation = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ViewElementState.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementState.js
 var require_ViewElementState = __commonJS({
-  "src/web_renderer/src/elements/ViewElementState.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementState.js"(exports, module) {
     module.path = "web_renderer/src/elements/ViewElementState";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setViewPaintElement = exports.getViewPaintElement = exports.getViewPresentationState = void 0;
@@ -1980,9 +1980,9 @@ var require_ViewElementState = __commonJS({
   }
 });
 
-// src/web_renderer/src/attributes/BorderRadiusAttribute.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/BorderRadiusAttribute.js
 var require_BorderRadiusAttribute = __commonJS({
-  "src/web_renderer/src/attributes/BorderRadiusAttribute.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/BorderRadiusAttribute.js"(exports, module) {
     module.path = "web_renderer/src/attributes/BorderRadiusAttribute";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createBorderRadiusAttributeApplier = void 0;
@@ -2157,9 +2157,9 @@ var require_BorderRadiusAttribute = __commonJS({
   }
 });
 
-// src/web_renderer/src/core/ElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ElementClass.js
 var require_ElementClass = __commonJS({
-  "src/web_renderer/src/core/ElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ElementClass.js"(exports, module) {
     module.path = "web_renderer/src/core/ElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ElementClass = void 0;
@@ -2198,9 +2198,9 @@ var require_ElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/styles/parseFontStyle.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/parseFontStyle.js
 var require_parseFontStyle = __commonJS({
-  "src/web_renderer/src/styles/parseFontStyle.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/parseFontStyle.js"(exports, module) {
     module.path = "web_renderer/src/styles/parseFontStyle";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.parseFontStyle = exports.isWeightToken = void 0;
@@ -2279,9 +2279,9 @@ var require_parseFontStyle = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ElementClassSupport.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassSupport.js
 var require_ElementClassSupport = __commonJS({
-  "src/web_renderer/src/elements/ElementClassSupport.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassSupport.js"(exports, module) {
     module.path = "web_renderer/src/elements/ElementClassSupport";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.srcAttributeApplier = exports.resolveRenderableSrc = exports.borderAttributeApplier = exports.setFont = exports.replaceEventListener = exports.setApplierCleanup = exports.applyFontString = exports.SYSTEM_FONT_FAMILY = exports.createBaseLayoutItemElement = exports.createBaseElement = exports.getActiveElement = exports.assignStyles = void 0;
@@ -2415,9 +2415,9 @@ var require_ElementClassSupport = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/BlurElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/BlurElementClass.js
 var require_BlurElementClass = __commonJS({
-  "src/web_renderer/src/elements/BlurElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/BlurElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/BlurElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.BlurElementClass = void 0;
@@ -2480,9 +2480,9 @@ var require_BlurElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/WebViewClassRegistry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js
 var require_WebViewClassRegistry = __commonJS({
-  "src/web_renderer/src/WebViewClassRegistry.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js"(exports, module) {
     module.path = "web_renderer/src/WebViewClassRegistry";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getWebViewClassFactory = exports.registerWebViewClass = exports.getRegistry = exports.addRegistrationCallback = void 0;
@@ -2532,9 +2532,9 @@ var require_WebViewClassRegistry = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/CustomViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CustomViewElementClass.js
 var require_CustomViewElementClass = __commonJS({
-  "src/web_renderer/src/elements/CustomViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CustomViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/CustomViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CustomViewElementClass = void 0;
@@ -2624,9 +2624,9 @@ var require_CustomViewElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/DatePickerElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/DatePickerElementClass.js
 var require_DatePickerElementClass = __commonJS({
-  "src/web_renderer/src/elements/DatePickerElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/DatePickerElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/DatePickerElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.DatePickerElementClass = void 0;
@@ -2642,9 +2642,9 @@ var require_DatePickerElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/GlassElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/GlassElementClass.js
 var require_GlassElementClass = __commonJS({
-  "src/web_renderer/src/elements/GlassElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/GlassElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/GlassElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.GlassElementClass = void 0;
@@ -2691,9 +2691,9 @@ var require_GlassElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/cssColor.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssColor.js
 var require_cssColor = __commonJS({
-  "src/web_renderer/src/utils/cssColor.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssColor.js"(exports, module) {
     module.path = "web_renderer/src/utils/cssColor";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.applyCssColorOpacity = exports.parseCssColor = void 0;
@@ -2779,9 +2779,9 @@ var require_cssColor = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/imageFilterOperations.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageFilterOperations.js
 var require_imageFilterOperations = __commonJS({
-  "src/web_renderer/src/utils/imageFilterOperations.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageFilterOperations.js"(exports, module) {
     module.path = "web_renderer/src/utils/imageFilterOperations";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.applyTintToImageData = exports.applyColorMatrixToImageData = exports.parseImageFilterOperations = void 0;
@@ -2853,9 +2853,9 @@ var require_imageFilterOperations = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/CanvasImageRenderer.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CanvasImageRenderer.js
 var require_CanvasImageRenderer = __commonJS({
-  "src/web_renderer/src/elements/CanvasImageRenderer.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CanvasImageRenderer.js"(exports, module) {
     module.path = "web_renderer/src/elements/CanvasImageRenderer";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CanvasImageRenderer = exports.isRtlForImage = exports.isQuarterTurnRotation = exports.calculateObjectFitDrawSize = exports.getImageDisplaySize = exports.getImageLogicalSize = exports.getDecodedImageSize = exports.WEB_IMAGE_NATURAL_SCALE = void 0;
@@ -2940,9 +2940,9 @@ var require_CanvasImageRenderer = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ImageElement.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElement.js
 var require_ImageElement = __commonJS({
-  "src/web_renderer/src/elements/ImageElement.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElement.js"(exports, module) {
     module.path = "web_renderer/src/elements/ImageElement";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ImageElement = void 0;
@@ -3140,9 +3140,9 @@ var require_ImageElement = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ImageElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElementClass.js
 var require_ImageElementClass = __commonJS({
-  "src/web_renderer/src/elements/ImageElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ImageElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ImageElementClass = void 0;
@@ -3303,9 +3303,9 @@ var require_ImageElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/TextAnimationTypes.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationTypes.js
 var require_TextAnimationTypes = __commonJS({
-  "src/web_renderer/src/utils/TextAnimationTypes.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationTypes.js"(exports, module) {
     module.path = "web_renderer/src/utils/TextAnimationTypes";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.normalizeTextAnimationTransform = exports.isTextAnimationAttachmentSpan = exports.markTextAnimationAttachmentSpan = exports.textAnimationTransformForSpan = exports.setTextAnimationTransform = void 0;
@@ -3350,9 +3350,9 @@ var require_TextAnimationTypes = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/TextAnimationController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationController.js
 var require_TextAnimationController = __commonJS({
-  "src/web_renderer/src/utils/TextAnimationController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationController.js"(exports, module) {
     module.path = "web_renderer/src/utils/TextAnimationController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextAnimationParticipant = exports.TextAnimationGroupController = exports.easeOutTextAnimationProgress = void 0;
@@ -3713,9 +3713,9 @@ var require_TextAnimationController = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/TextAnimationRegistry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationRegistry.js
 var require_TextAnimationRegistry = __commonJS({
-  "src/web_renderer/src/utils/TextAnimationRegistry.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationRegistry.js"(exports, module) {
     module.path = "web_renderer/src/utils/TextAnimationRegistry";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.unregisterTextAnimationParticipant = exports.registerTextAnimationParticipant = exports.setTextAnimationGroupFlushMultiplier = exports.setTextAnimationGroupFlushDurationThreshold = exports.unregisterTextAnimationGroup = exports.registerTextAnimationGroup = void 0;
@@ -3780,9 +3780,9 @@ var require_TextAnimationRegistry = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/parseAttributedText.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/parseAttributedText.js
 var require_parseAttributedText = __commonJS({
-  "src/web_renderer/src/utils/parseAttributedText.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/parseAttributedText.js"(exports, module) {
     module.path = "web_renderer/src/utils/parseAttributedText";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.registerAttributedTextLayouts = exports.unregisterAttributedTextLayouts = exports.dispatchAttributedTextLayouts = exports.renderAttributedText = exports.ParsedAttributedText = exports.isAttributedText = void 0;
@@ -4045,9 +4045,9 @@ var require_parseAttributedText = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/textStyle.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/textStyle.js
 var require_textStyle = __commonJS({
-  "src/web_renderer/src/utils/textStyle.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/textStyle.js"(exports, module) {
     module.path = "web_renderer/src/utils/textStyle";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.textShadowCssValue = void 0;
@@ -4074,9 +4074,9 @@ var require_textStyle = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/LabelElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LabelElementClass.js
 var require_LabelElementClass = __commonJS({
-  "src/web_renderer/src/elements/LabelElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LabelElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/LabelElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LabelElementClass = void 0;
@@ -4249,9 +4249,9 @@ var require_LabelElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/LayoutElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LayoutElementClass.js
 var require_LayoutElementClass = __commonJS({
-  "src/web_renderer/src/elements/LayoutElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LayoutElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/LayoutElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LayoutElementClass = void 0;
@@ -4431,9 +4431,9 @@ var require_LayoutElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/styles/scrollbar.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/scrollbar.js
 var require_scrollbar = __commonJS({
-  "src/web_renderer/src/styles/scrollbar.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/scrollbar.js"(exports, module) {
     module.path = "web_renderer/src/styles/scrollbar";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.injectScrollbarStyles = void 0;
@@ -4459,9 +4459,9 @@ var require_scrollbar = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ScrollElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ScrollElementClass.js
 var require_ScrollElementClass = __commonJS({
-  "src/web_renderer/src/elements/ScrollElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ScrollElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ScrollElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ScrollElementClass = void 0;
@@ -4760,9 +4760,9 @@ var require_ScrollElementClass = __commonJS({
   }
 });
 
-// src/valdi_core/src/GeometricPath.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/GeometricPath.js
 var require_GeometricPath = __commonJS({
-  "src/valdi_core/src/GeometricPath.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/GeometricPath.js"(exports, module) {
     module.path = "valdi_core/src/GeometricPath";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.visitGeometricPath = exports.GeometricPathBuilder = void 0;
@@ -4905,9 +4905,9 @@ var require_GeometricPath = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/geometricPath.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/geometricPath.js
 var require_geometricPath = __commonJS({
-  "src/web_renderer/src/utils/geometricPath.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/geometricPath.js"(exports, module) {
     module.path = "web_renderer/src/utils/geometricPath";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.geometricPathToSvgPath = exports.isGeometricPathValue = void 0;
@@ -4974,9 +4974,9 @@ var require_geometricPath = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ShapeElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ShapeElementClass.js
 var require_ShapeElementClass = __commonJS({
-  "src/web_renderer/src/elements/ShapeElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ShapeElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ShapeElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ShapeElementClass = void 0;
@@ -5081,9 +5081,9 @@ var require_ShapeElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/SpinnerElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/SpinnerElementClass.js
 var require_SpinnerElementClass = __commonJS({
-  "src/web_renderer/src/elements/SpinnerElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/SpinnerElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/SpinnerElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SpinnerElementClass = void 0;
@@ -5174,9 +5174,9 @@ var require_SpinnerElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/TextAnimationGroupElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextAnimationGroupElementClass.js
 var require_TextAnimationGroupElementClass = __commonJS({
-  "src/web_renderer/src/elements/TextAnimationGroupElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextAnimationGroupElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/TextAnimationGroupElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextAnimationGroupElementClass = void 0;
@@ -5212,9 +5212,9 @@ var require_TextAnimationGroupElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/TextFieldElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextFieldElementClass.js
 var require_TextFieldElementClass = __commonJS({
-  "src/web_renderer/src/elements/TextFieldElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextFieldElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/TextFieldElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextFieldElementClass = void 0;
@@ -5428,9 +5428,9 @@ var require_TextFieldElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/TextViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextViewElementClass.js
 var require_TextViewElementClass = __commonJS({
-  "src/web_renderer/src/elements/TextViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/TextViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextViewElementClass = void 0;
@@ -5787,9 +5787,9 @@ var require_TextViewElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/VideoElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/VideoElementClass.js
 var require_VideoElementClass = __commonJS({
-  "src/web_renderer/src/elements/VideoElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/VideoElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/VideoElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.VideoElementClass = void 0;
@@ -5853,9 +5853,9 @@ var require_VideoElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/styles/touchAreaExtension.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/touchAreaExtension.js
 var require_touchAreaExtension = __commonJS({
-  "src/web_renderer/src/styles/touchAreaExtension.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/touchAreaExtension.js"(exports, module) {
     module.path = "web_renderer/src/styles/touchAreaExtension";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.injectTouchAreaStyles = void 0;
@@ -5881,9 +5881,9 @@ var require_touchAreaExtension = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ViewElementAttributes.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementAttributes.js
 var require_ViewElementAttributes = __commonJS({
-  "src/web_renderer/src/elements/ViewElementAttributes.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementAttributes.js"(exports, module) {
     module.path = "web_renderer/src/elements/ViewElementAttributes";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.viewCompositeAttributes = exports.buildViewAttributeAppliers = void 0;
@@ -6482,9 +6482,9 @@ var require_ViewElementAttributes = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementClass.js
 var require_ViewElementClass = __commonJS({
-  "src/web_renderer/src/elements/ViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ViewElementClass = void 0;
@@ -6531,9 +6531,9 @@ var require_ViewElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/WebViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/WebViewElementClass.js
 var require_WebViewElementClass = __commonJS({
-  "src/web_renderer/src/elements/WebViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/WebViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/WebViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.WebViewElementClass = void 0;
@@ -6570,9 +6570,9 @@ var require_WebViewElementClass = __commonJS({
   }
 });
 
-// src/web_renderer/src/elements/ElementClassRegistry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassRegistry.js
 var require_ElementClassRegistry = __commonJS({
-  "src/web_renderer/src/elements/ElementClassRegistry.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassRegistry.js"(exports, module) {
     module.path = "web_renderer/src/elements/ElementClassRegistry";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.registerElementClassAlias = exports.getElementClassForViewClass = void 0;
@@ -6622,9 +6622,9 @@ var require_ElementClassRegistry = __commonJS({
   }
 });
 
-// src/web_renderer/src/attributes/AttributeOwner.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeOwner.js
 var require_AttributeOwner = __commonJS({
-  "src/web_renderer/src/attributes/AttributeOwner.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeOwner.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributeOwner";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getNativeOverrideAttributeOwner = exports.getAppearanceAttributeOwner = void 0;
@@ -6646,9 +6646,9 @@ var require_AttributeOwner = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/IndexedRecord.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/IndexedRecord.js
 var require_IndexedRecord = __commonJS({
-  "src/web_renderer/src/utils/IndexedRecord.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/IndexedRecord.js"(exports, module) {
     module.path = "web_renderer/src/utils/IndexedRecord";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.IndexedRecord = void 0;
@@ -6697,9 +6697,9 @@ var require_IndexedRecord = __commonJS({
   }
 });
 
-// src/web_renderer/src/attributes/AttributeAnimation.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeAnimation.js
 var require_AttributeAnimation = __commonJS({
-  "src/web_renderer/src/attributes/AttributeAnimation.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeAnimation.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributeAnimation";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AttributeAnimation = void 0;
@@ -6752,9 +6752,9 @@ var require_AttributeAnimation = __commonJS({
   }
 });
 
-// src/web_renderer/src/attributes/AttributesApplier.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesApplier.js
 var require_AttributesApplier = __commonJS({
-  "src/web_renderer/src/attributes/AttributesApplier.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesApplier.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributesApplier";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AttributesApplier = exports.AttributeSetResult = void 0;
@@ -7110,9 +7110,9 @@ var require_AttributesApplier = __commonJS({
   }
 });
 
-// src/web_renderer/src/core/ViewNode.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNode.js
 var require_ViewNode = __commonJS({
-  "src/web_renderer/src/core/ViewNode.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNode.js"(exports, module) {
     module.path = "web_renderer/src/core/ViewNode";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ViewNode = void 0;
@@ -7573,9 +7573,9 @@ var require_ViewNode = __commonJS({
   }
 });
 
-// src/web_renderer/src/core/ViewNodeTree.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNodeTree.js
 var require_ViewNodeTree = __commonJS({
-  "src/web_renderer/src/core/ViewNodeTree.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNodeTree.js"(exports, module) {
     module.path = "web_renderer/src/core/ViewNodeTree";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ViewNodeTree = void 0;
@@ -7857,16 +7857,16 @@ var require_ViewNodeTree = __commonJS({
   }
 });
 
-// src/_image_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/_image_registry.js
 var require_image_registry = __commonJS({
-  "src/_image_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_image_registry.js"() {
     var __r = globalThis.__valdiImageRegistry = globalThis.__valdiImageRegistry || {};
   }
 });
 
-// src/valdi_test/strings/strings-en.json
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-en.json
 var require_strings_en = __commonJS({
-  "src/valdi_test/strings/strings-en.json"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-en.json"(exports, module) {
     module.exports = {
       l10nsvc: "sourcefile",
       my_first: {
@@ -7879,9 +7879,9 @@ var require_strings_en = __commonJS({
   }
 });
 
-// src/valdi_test/strings/strings-fr-FR.json
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-fr-FR.json
 var require_strings_fr_FR = __commonJS({
-  "src/valdi_test/strings/strings-fr-FR.json"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-fr-FR.json"(exports, module) {
     module.exports = {
       l10nsvc: "sourcefile",
       my_first: {
@@ -7894,9 +7894,9 @@ var require_strings_fr_FR = __commonJS({
   }
 });
 
-// src/web_renderer/src/_module_entry_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/_module_entry_registry.js
 var require_module_entry_registry = __commonJS({
-  "src/web_renderer/src/_module_entry_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/_module_entry_registry.js"() {
     var __r = globalThis.__valdiModuleEntryRegistry = globalThis.__valdiModuleEntryRegistry || {};
     __r.valdi_test = __r.valdi_test || {};
     __r.valdi_test["strings/strings-en.json"] = function() {
@@ -7909,9 +7909,9 @@ var require_module_entry_registry = __commonJS({
   }
 });
 
-// src/valdi_core/src/ModuleLoader.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoader.js
 var require_ModuleLoader = __commonJS({
-  "src/valdi_core/src/ModuleLoader.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.create = exports.ModuleLoader = void 0;
@@ -8280,9 +8280,9 @@ var require_ModuleLoader = __commonJS({
   }
 });
 
-// src/valdi_core/src/Long.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Long.js
 var require_Long = __commonJS({
-  "src/valdi_core/src/Long.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Long.js"(exports, module) {
     module.path = "valdi_core/src/Long.js";
     module.exports = Long2;
     function Long2(low, high, unsigned) {
@@ -8638,9 +8638,9 @@ var require_Long = __commonJS({
   }
 });
 
-// src/valdi_core/src/tslib.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/tslib.js
 var require_tslib = __commonJS({
-  "src/valdi_core/src/tslib.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/tslib.js"(exports, module) {
     module.path = "valdi_core/src/tslib.js";
     var __extends, __assign, __rest, __decorate, __param, __esDecorate, __runInitializers, __propKey, __setFunctionName, __metadata, __awaiter, __generator, __exportStar, __values, __read, __spread, __spreadArrays, __spreadArray, __await, __asyncGenerator, __asyncDelegator, __asyncValues, __makeTemplateObject, __importStar, __importDefault, __classPrivateFieldGet, __classPrivateFieldSet, __classPrivateFieldIn, __createBinding, __addDisposableResource, __disposeResources;
     (function(factory) {
@@ -8990,9 +8990,9 @@ var require_tslib = __commonJS({
   }
 });
 
-// src/valdi_core/src/LazyImport.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/LazyImport.js
 var require_LazyImport = __commonJS({
-  "src/valdi_core/src/LazyImport.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/LazyImport.js"(exports, module) {
     module.path = "valdi_core/src/LazyImport";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.lazyImport = void 0;
@@ -9011,9 +9011,9 @@ var require_LazyImport = __commonJS({
   }
 });
 
-// src/coreutils/src/ArrayUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/ArrayUtils.js
 var require_ArrayUtils = __commonJS({
-  "src/coreutils/src/ArrayUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/ArrayUtils.js"(exports, module) {
     module.path = "coreutils/src/ArrayUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.remove = exports.groupBy = exports.exponentialSearch = exports.binarySearchRange = exports.binarySearch = exports.lazyMap = exports.arrayEquals = void 0;
@@ -9114,9 +9114,9 @@ var require_ArrayUtils = __commonJS({
   }
 });
 
-// src/coreutils/src/Uint8ArrayUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Uint8ArrayUtils.js
 var require_Uint8ArrayUtils = __commonJS({
-  "src/coreutils/src/Uint8ArrayUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Uint8ArrayUtils.js"(exports, module) {
     module.path = "coreutils/src/Uint8ArrayUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.stringToArray = exports.arrayToString = void 0;
@@ -9134,9 +9134,9 @@ var require_Uint8ArrayUtils = __commonJS({
   }
 });
 
-// src/source_map/src/VLQ.js
+// valdi-stage/opencraft_valdi_web_npm/src/source_map/src/VLQ.js
 var require_VLQ = __commonJS({
-  "src/source_map/src/VLQ.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/source_map/src/VLQ.js"(exports, module) {
     module.path = "source_map/src/VLQ";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.encode = exports.decode = void 0;
@@ -9185,9 +9185,9 @@ var require_VLQ = __commonJS({
   }
 });
 
-// src/source_map/src/SourceMap.js
+// valdi-stage/opencraft_valdi_web_npm/src/source_map/src/SourceMap.js
 var require_SourceMap = __commonJS({
-  "src/source_map/src/SourceMap.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/source_map/src/SourceMap.js"(exports, module) {
     module.path = "source_map/src/SourceMap";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LineOffsetSourceMap = exports.SourceMap = void 0;
@@ -9284,9 +9284,9 @@ var require_SourceMap = __commonJS({
   }
 });
 
-// src/source_map/src/StackSymbolicator.js
+// valdi-stage/opencraft_valdi_web_npm/src/source_map/src/StackSymbolicator.js
 var require_StackSymbolicator = __commonJS({
-  "src/source_map/src/StackSymbolicator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/source_map/src/StackSymbolicator.js"(exports, module) {
     module.path = "source_map/src/StackSymbolicator";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.symbolicateStack = exports.symbolicateStackWithFrames = exports.symbolicateStackFrames = exports.parseStackFrames = void 0;
@@ -9388,9 +9388,9 @@ var require_StackSymbolicator = __commonJS({
   }
 });
 
-// src/valdi_core/src/ModuleLoaderGlobal.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoaderGlobal.js
 var require_ModuleLoaderGlobal = __commonJS({
-  "src/valdi_core/src/ModuleLoaderGlobal.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoaderGlobal.js"(exports, module) {
     module.path = "valdi_core/src/ModuleLoaderGlobal";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getModuleLoader = void 0;
@@ -9401,9 +9401,9 @@ var require_ModuleLoaderGlobal = __commonJS({
   }
 });
 
-// src/valdi_core/src/StackAttribution.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StackAttribution.js
 var require_StackAttribution = __commonJS({
-  "src/valdi_core/src/StackAttribution.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StackAttribution.js"(exports, module) {
     module.path = "valdi_core/src/StackAttribution";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.bundleNameFromStackFrames = void 0;
@@ -9430,9 +9430,9 @@ var require_StackAttribution = __commonJS({
   }
 });
 
-// src/valdi_core/src/Symbolicator.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Symbolicator.js
 var require_Symbolicator = __commonJS({
-  "src/valdi_core/src/Symbolicator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Symbolicator.js"(exports, module) {
     module.path = "valdi_core/src/Symbolicator";
     var _a;
     Object.defineProperty(exports, "__esModule", { value: !0 });
@@ -9459,9 +9459,9 @@ var require_Symbolicator = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/StringUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/StringUtils.js
 var require_StringUtils = __commonJS({
-  "src/valdi_core/src/utils/StringUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/StringUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/StringUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.titleCase = exports.debugStringify = exports.capitalize = exports.toCamelCase = void 0;
@@ -9591,9 +9591,9 @@ var require_StringUtils = __commonJS({
   }
 });
 
-// src/valdi_core/src/Console.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Console.js
 var require_Console = __commonJS({
-  "src/valdi_core/src/Console.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Console.js"(exports, module) {
     module.path = "valdi_core/src/Console";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Console = void 0;
@@ -9631,9 +9631,9 @@ var require_Console = __commonJS({
   }
 });
 
-// src/valdi_core/src/SetTimeout.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SetTimeout.js
 var require_SetTimeout = __commonJS({
-  "src/valdi_core/src/SetTimeout.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SetTimeout.js"(exports, module) {
     module.path = "valdi_core/src/SetTimeout";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setTimeoutConfigurable = exports.setTimeoutInterruptible = exports.setTimeoutUninterruptible = void 0;
@@ -9660,9 +9660,9 @@ var require_SetTimeout = __commonJS({
   }
 });
 
-// src/valdi_core/src/Promise.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Promise.js
 var require_Promise = __commonJS({
-  "src/valdi_core/src/Promise.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Promise.js"(exports, module) {
     module.path = "valdi_core/src/Promise.js";
     (function(t, r) {
       typeof exports == "object" && typeof module < "u" ? module.exports = r() : typeof define == "function" && define.amd ? define(r) : t.ES6Promise = r();
@@ -9870,9 +9870,9 @@ var require_Promise = __commonJS({
   }
 });
 
-// src/valdi_core/src/PromisePolyfill.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PromisePolyfill.js
 var require_PromisePolyfill = __commonJS({
-  "src/valdi_core/src/PromisePolyfill.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PromisePolyfill.js"(exports, module) {
     module.path = "valdi_core/src/PromisePolyfill";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.polyfillPromise = exports.arePromiseUtterlyBroken = void 0;
@@ -9909,9 +9909,9 @@ var require_PromisePolyfill = __commonJS({
   }
 });
 
-// src/valdi_core/src/TsnHelper.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/TsnHelper.js
 var require_TsnHelper = __commonJS({
-  "src/valdi_core/src/TsnHelper.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/TsnHelper.js"(exports, module) {
     module.path = "valdi_core/src/TsnHelper";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.__tsn_get_async_iterator = exports.__tsn_get_iterator = exports.__tsn_async_generator_helper = exports.__tsn_async_helper = void 0;
@@ -9993,9 +9993,9 @@ var require_TsnHelper = __commonJS({
   }
 });
 
-// src/valdi_core/src/PostInit.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PostInit.js
 var require_PostInit = __commonJS({
-  "src/valdi_core/src/PostInit.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PostInit.js"(exports, module) {
     module.path = "valdi_core/src/PostInit";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.postInit = void 0;
@@ -10075,9 +10075,9 @@ var require_PostInit = __commonJS({
   }
 });
 
-// native/coreutils/web/UnicodeNative.js
+// valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/UnicodeNative.js
 var require_UnicodeNative = __commonJS({
-  "native/coreutils/web/UnicodeNative.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/UnicodeNative.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.decodeIntoString = exports.encodeString = exports.codepointsToStr = exports.strToCodepoints = void 0;
@@ -10229,16 +10229,16 @@ var require_UnicodeNative = __commonJS({
   }
 });
 
-// src/coreutils/src/unicode/UnicodeNative.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/UnicodeNative.js
 var require_UnicodeNative2 = __commonJS({
-  "src/coreutils/src/unicode/UnicodeNative.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/UnicodeNative.js"(exports, module) {
     module.exports = require_UnicodeNative();
   }
 });
 
-// src/coreutils/src/unicode/TextCoding.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/TextCoding.js
 var require_TextCoding = __commonJS({
-  "src/coreutils/src/unicode/TextCoding.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/TextCoding.js"(exports, module) {
     module.path = "coreutils/src/unicode/TextCoding";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextEncoder = exports.TextDecoder = void 0;
@@ -10298,9 +10298,9 @@ var require_TextCoding = __commonJS({
   }
 });
 
-// src/valdi_core/src/Init.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Init.js
 var require_Init = __commonJS({
-  "src/valdi_core/src/Init.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Init.js"() {
     (function() {
       let valdiGlobalThis = globalThis;
       function loadRootModule(jsEvaluator2, path) {
@@ -10323,16 +10323,16 @@ var require_Init = __commonJS({
   }
 });
 
-// native/valdi_tsx/web/JSX.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_tsx/web/JSX.js
 var require_JSX = __commonJS({
-  "native/valdi_tsx/web/JSX.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_tsx/web/JSX.js"() {
     "use strict";
   }
 });
 
-// native/valdi_core/web/ApplicationBridge.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/ApplicationBridge.js
 var require_ApplicationBridge = __commonJS({
-  "native/valdi_core/web/ApplicationBridge.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/ApplicationBridge.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getAppVersion = exports.isIntegrationTestEnvironment = exports.isForegrounded = exports.observeKeyboardHeight = exports.observeEnteredForeground = exports.observeEnteredBackground = void 0;
@@ -10370,9 +10370,9 @@ var require_ApplicationBridge = __commonJS({
   }
 });
 
-// native/valdi_core/web/DeviceBridge.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/DeviceBridge.js
 var require_DeviceBridge = __commonJS({
-  "native/valdi_core/web/DeviceBridge.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/DeviceBridge.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setBackButtonObserver = exports.isWeb = exports.isDesktop = exports.observeDarkMode = exports.observeDisplaySizeChange = exports.observeDisplayInsetChange = exports.performHapticFeedback = exports.getUptimeMs = exports.getTimeZoneDstSecondsFromGMT = exports.getTimeZoneRawSecondsFromGMT = exports.getTimeZoneName = exports.getLocaleUsesMetricSystem = exports.getDeviceLocales = exports.getDisplayBottomInset = exports.getDisplayTopInset = exports.getDisplayRightInset = exports.getDisplayLeftInset = exports.getWindowHeight = exports.getWindowWidth = exports.getDynamicTypeScale = exports.getDisplayScale = exports.getDisplayHeight = exports.getDisplayWidth = exports.getModel = exports.getSystemVersion = exports.getSystemType = exports.copyToClipBoard = void 0;
@@ -10588,9 +10588,9 @@ var require_DeviceBridge = __commonJS({
   }
 });
 
-// native/valdi_core/web/NumberFormatting.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/NumberFormatting.js
 var require_NumberFormatting = __commonJS({
-  "native/valdi_core/web/NumberFormatting.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/NumberFormatting.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.formatNumberWithCurrency = exports.formatNumber = void 0;
@@ -10614,9 +10614,9 @@ var require_NumberFormatting = __commonJS({
   }
 });
 
-// native/valdi_core/web/Strings.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/Strings.js
 var require_Strings = __commonJS({
-  "native/valdi_core/web/Strings.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/Strings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getLocalizedString = void 0;
@@ -10627,9 +10627,9 @@ var require_Strings = __commonJS({
   }
 });
 
-// native/file_system/web/FileSystem.js
+// valdi-stage/opencraft_valdi_web_npm/native/file_system/web/FileSystem.js
 var require_FileSystem = __commonJS({
-  "native/file_system/web/FileSystem.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/file_system/web/FileSystem.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setFileSystem = exports.fileSystem = void 0;
@@ -10719,9 +10719,9 @@ var require_FileSystem = __commonJS({
   }
 });
 
-// src/RegisterNativeModules.js
+// valdi-stage/opencraft_valdi_web_npm/src/RegisterNativeModules.js
 var require_RegisterNativeModules = __commonJS({
-  "src/RegisterNativeModules.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/RegisterNativeModules.js"() {
     var _cbs = globalThis.__valdiWebViewClassRegistryCallbacks = globalThis.__valdiWebViewClassRegistryCallbacks || [];
     function _registerWebPolyglotViews(views) {
       var registry = globalThis.__valdiWebViewClassRegistry;
@@ -10758,9 +10758,9 @@ var require_RegisterNativeModules = __commonJS({
   }
 });
 
-// src/web_renderer/src/ValdiWebRuntime.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js
 var require_ValdiWebRuntime = __commonJS({
-  "src/web_renderer/src/ValdiWebRuntime.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     var __valdiRuntimeProvider = require_ValdiRuntimeProvider(), ValdiWebWorker_1 = require_ValdiWebWorker(), WebRendererRoot_1 = require_WebRendererRoot(), ValdiWebTracing_1 = require_ValdiWebTracing(), path = require_path_browserify_shim(), cachedColorPaletteManager, cachedResolveAssetSourceUrl, cachedBase64FromByteArray, cachedDetectImageMimeType, cachedGetViewNodeTreeForContextId, valdiGlobalThis = globalThis, originalTimingFunctions = {
@@ -11227,9 +11227,9 @@ var require_ValdiWebRuntime = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/RenderedVirtualNodeUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js
 var require_RenderedVirtualNodeUtils = __commonJS({
-  "src/valdi_core/src/utils/RenderedVirtualNodeUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/RenderedVirtualNodeUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.computeUniqueId = exports.toXML = exports.getNodeTag = void 0;
@@ -11283,9 +11283,9 @@ var require_RenderedVirtualNodeUtils = __commonJS({
   }
 });
 
-// src/valdi_core/src/CapturedNode.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CapturedNode.js
 var require_CapturedNode = __commonJS({
-  "src/valdi_core/src/CapturedNode.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CapturedNode.js"(exports, module) {
     module.path = "valdi_core/src/CapturedNode";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CapturedRenderedElement = exports.CapturedRenderedVirtualNode = void 0;
@@ -11376,9 +11376,9 @@ var require_CapturedNode = __commonJS({
   }
 });
 
-// src/valdi_core/src/ComponentPrototype.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPrototype.js
 var require_ComponentPrototype = __commonJS({
-  "src/valdi_core/src/ComponentPrototype.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPrototype.js"(exports, module) {
     module.path = "valdi_core/src/ComponentPrototype";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ComponentPrototype = void 0;
@@ -11397,9 +11397,9 @@ var require_ComponentPrototype = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/Callback.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Callback.js
 var require_Callback = __commonJS({
-  "src/valdi_core/src/utils/Callback.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Callback.js"(exports, module) {
     module.path = "valdi_core/src/utils/Callback";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createReusableCallback = exports.CALLBACK_KEY = exports.OWNER_KEY = void 0;
@@ -11415,9 +11415,9 @@ var require_Callback = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/CallbackInternal.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/CallbackInternal.js
 var require_CallbackInternal = __commonJS({
-  "src/valdi_core/src/utils/CallbackInternal.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/CallbackInternal.js"(exports, module) {
     module.path = "valdi_core/src/utils/CallbackInternal";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.tryReuseCallback = void 0;
@@ -11441,9 +11441,9 @@ var require_CallbackInternal = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/ClassNames.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ClassNames.js
 var require_ClassNames = __commonJS({
-  "src/valdi_core/src/utils/ClassNames.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ClassNames.js"(exports, module) {
     module.path = "valdi_core/src/utils/ClassNames";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.classNames = void 0;
@@ -11469,9 +11469,9 @@ var require_ClassNames = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/PropertyList.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PropertyList.js
 var require_PropertyList = __commonJS({
-  "src/valdi_core/src/utils/PropertyList.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PropertyList.js"(exports, module) {
     module.path = "valdi_core/src/utils/PropertyList";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.propertyListToObject = exports.hasProperty = exports.removeProperty = exports.enumeratePropertyList = void 0;
@@ -11527,9 +11527,9 @@ var require_PropertyList = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/RendererError.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RendererError.js
 var require_RendererError = __commonJS({
-  "src/valdi_core/src/utils/RendererError.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RendererError.js"(exports, module) {
     module.path = "valdi_core/src/utils/RendererError";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RendererError = void 0;
@@ -11542,9 +11542,9 @@ var require_RendererError = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/Trace.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Trace.js
 var require_Trace = __commonJS({
-  "src/valdi_core/src/utils/Trace.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Trace.js"(exports, module) {
     module.path = "valdi_core/src/utils/Trace";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TraceMethod = exports.Trace = exports.installTraceProxy = exports.trace = exports.instantTraceWithArgs = exports.instantTrace = exports.endTrace = exports.beginTrace = exports.isTracingSupported = exports.stopTraceRecordingWithStats = exports.stopTraceRecording = exports.startTraceRecording = exports.decodeTraceRecordingResultWithNativeStats = exports.decodeLegacyTraceRecordingResult = exports.MAX_SERIALIZED_TRACE_EVENTS_BYTES = void 0;
@@ -11708,9 +11708,9 @@ var require_Trace = __commonJS({
   }
 });
 
-// src/valdi_core/src/Renderer.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Renderer.js
 var require_Renderer = __commonJS({
-  "src/valdi_core/src/Renderer.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Renderer.js"(exports, module) {
     module.path = "valdi_core/src/Renderer";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getRenderer = exports.Renderer = void 0;
@@ -13266,9 +13266,9 @@ var require_Renderer = __commonJS({
   }
 });
 
-// src/web_renderer/src/ViewFactory.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ViewFactory.js
 var require_ViewFactory = __commonJS({
-  "src/web_renderer/src/ViewFactory.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ViewFactory.js"(exports, module) {
     module.path = "web_renderer/src/ViewFactory";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createViewFactory = exports.WebViewFactory = void 0;
@@ -13285,9 +13285,9 @@ var require_ViewFactory = __commonJS({
   }
 });
 
-// src/web_renderer/src/debug/DebuggerValueSnapshot.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/DebuggerValueSnapshot.js
 var require_DebuggerValueSnapshot = __commonJS({
-  "src/web_renderer/src/debug/DebuggerValueSnapshot.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/DebuggerValueSnapshot.js"(exports, module) {
     module.path = "web_renderer/src/debug/DebuggerValueSnapshot";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.captureDebuggerPropertiesSnapshotWithReflectionLimit = exports.captureDebuggerPropertiesSnapshot = void 0;
@@ -13516,9 +13516,9 @@ var require_DebuggerValueSnapshot = __commonJS({
   }
 });
 
-// src/web_renderer/src/debug/ComponentHierarchySnapshot.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/ComponentHierarchySnapshot.js
 var require_ComponentHierarchySnapshot = __commonJS({
-  "src/web_renderer/src/debug/ComponentHierarchySnapshot.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/ComponentHierarchySnapshot.js"(exports, module) {
     module.path = "web_renderer/src/debug/ComponentHierarchySnapshot";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.captureComponentHierarchySnapshot = void 0;
@@ -13897,9 +13897,9 @@ var require_ComponentHierarchySnapshot = __commonJS({
   }
 });
 
-// src/web_renderer/src/ValdiWebRendererDelegate.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRendererDelegate.js
 var require_ValdiWebRendererDelegate = __commonJS({
-  "src/web_renderer/src/ValdiWebRendererDelegate.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRendererDelegate.js"(exports, module) {
     module.path = "web_renderer/src/ValdiWebRendererDelegate";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ValdiWebRendererDelegate = exports.MAX_WEB_DEBUGGER_SERIALIZED_CHARACTERS = void 0;
@@ -14319,9 +14319,9 @@ var require_ValdiWebRendererDelegate = __commonJS({
   }
 });
 
-// src/web_renderer/src/utils/LocationQuery.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/LocationQuery.js
 var require_LocationQuery = __commonJS({
-  "src/web_renderer/src/utils/LocationQuery.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/LocationQuery.js"(exports, module) {
     module.path = "web_renderer/src/utils/LocationQuery";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.hasSingleWebLocationQueryParameter = exports.hasWebLocationQueryParameter = void 0;
@@ -14361,9 +14361,9 @@ var require_LocationQuery = __commonJS({
   }
 });
 
-// src/web_renderer/src/debug/WebDebuggerBridge.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/WebDebuggerBridge.js
 var require_WebDebuggerBridge = __commonJS({
-  "src/web_renderer/src/debug/WebDebuggerBridge.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/WebDebuggerBridge.js"(exports, module) {
     module.path = "web_renderer/src/debug/WebDebuggerBridge";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.WebDebuggerBridge = void 0;
@@ -14744,9 +14744,9 @@ var require_WebDebuggerBridge = __commonJS({
   }
 });
 
-// src/web_renderer/src/navigation/WebNavigator.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/navigation/WebNavigator.js
 var require_WebNavigator = __commonJS({
-  "src/web_renderer/src/navigation/WebNavigator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/navigation/WebNavigator.js"(exports, module) {
     module.path = "web_renderer/src/navigation/WebNavigator";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.WebNavigator = exports.WebNavigationHost = void 0;
@@ -15038,9 +15038,9 @@ var require_WebNavigator = __commonJS({
   }
 });
 
-// src/web_renderer/src/tracing/ChromeDevToolsTracing.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ChromeDevToolsTracing.js
 var require_ChromeDevToolsTracing = __commonJS({
-  "src/web_renderer/src/tracing/ChromeDevToolsTracing.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ChromeDevToolsTracing.js"(exports, module) {
     module.path = "web_renderer/src/tracing/ChromeDevToolsTracing";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createBrowserChromeDevToolsTracing = exports.ChromeDevToolsTracing = void 0;
@@ -15070,9 +15070,9 @@ var require_ChromeDevToolsTracing = __commonJS({
   }
 });
 
-// src/web_renderer/src/tracing/WebTracingConfiguration.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/WebTracingConfiguration.js
 var require_WebTracingConfiguration = __commonJS({
-  "src/web_renderer/src/tracing/WebTracingConfiguration.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/WebTracingConfiguration.js"(exports, module) {
     module.path = "web_renderer/src/tracing/WebTracingConfiguration";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.configureValdiWebTracingFromLocation = void 0;
@@ -15084,38 +15084,38 @@ var require_WebTracingConfiguration = __commonJS({
   }
 });
 
-// src/_navigation_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/_navigation_registry.js
 var require_navigation_registry = __commonJS({
-  "src/_navigation_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_navigation_registry.js"() {
     var __r = globalThis.__valdiNavigationPages = globalThis.__valdiNavigationPages || {};
   }
 });
 
-// src/_worker_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/_worker_registry.js
 var require_worker_registry = __commonJS({
-  "src/_worker_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_worker_registry.js"() {
     var __r = globalThis.__valdiWorkerModules = globalThis.__valdiWorkerModules || {};
   }
 });
 
-// src/_web_worker_factories.mjs
+// valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.mjs
 var web_worker_factories_exports = {};
 var import_ValdiWebWorker, registerValdiWebWorker, init_web_worker_factories = __esm({
-  "src/_web_worker_factories.mjs"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.mjs"() {
     import_ValdiWebWorker = __toESM(require_ValdiWebWorker(), 1), { registerValdiWebWorker } = import_ValdiWebWorker.default;
   }
 });
 
-// src/_web_worker_factories.js
+// valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.js
 var require_web_worker_factories = __commonJS({
-  "src/_web_worker_factories.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.js"() {
     init_web_worker_factories();
   }
 });
 
-// src/web_renderer/src/ValdiWebRenderer.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js
 var require_ValdiWebRenderer = __commonJS({
-  "src/web_renderer/src/ValdiWebRenderer.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ValdiWebRenderer = exports.createViewFactory = void 0;
@@ -15201,9 +15201,9 @@ var require_ValdiWebRenderer = __commonJS({
   }
 });
 
-// src/valdi_core/src/StringCache.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StringCache.js
 var require_StringCache = __commonJS({
-  "src/valdi_core/src/StringCache.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StringCache.js"(exports, module) {
     module.path = "valdi_core/src/StringCache";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.StringCache = void 0;
@@ -15220,9 +15220,9 @@ var require_StringCache = __commonJS({
   }
 });
 
-// src/valdi_core/src/BuildType.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/BuildType.js
 var require_BuildType = __commonJS({
-  "src/valdi_core/src/BuildType.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/BuildType.js"(exports, module) {
     module.path = "valdi_core/src/BuildType";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.isInternalBuild = exports.isDevBuild = exports.isProdBuild = exports.getBuildType = exports.BuildType = void 0;
@@ -15252,9 +15252,9 @@ var require_BuildType = __commonJS({
   }
 });
 
-// src/valdi_core/src/ComponentPath.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPath.js
 var require_ComponentPath = __commonJS({
-  "src/valdi_core/src/ComponentPath.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPath.js"(exports, module) {
     module.path = "valdi_core/src/ComponentPath";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.resolveComponentConstructor = exports.parseComponentPath = void 0;
@@ -15297,9 +15297,9 @@ var require_ComponentPath = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/IdentifyableObject.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/IdentifyableObject.js
 var require_IdentifyableObject = __commonJS({
-  "src/valdi_core/src/utils/IdentifyableObject.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/IdentifyableObject.js"(exports, module) {
     module.path = "valdi_core/src/utils/IdentifyableObject";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getObjectId = exports.setObjectId = void 0;
@@ -15316,9 +15316,9 @@ var require_IdentifyableObject = __commonJS({
   }
 });
 
-// src/valdi_core/src/ElementLayoutDispatcher.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ElementLayoutDispatcher.js
 var require_ElementLayoutDispatcher = __commonJS({
-  "src/valdi_core/src/ElementLayoutDispatcher.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ElementLayoutDispatcher.js"(exports, module) {
     module.path = "valdi_core/src/ElementLayoutDispatcher";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ElementLayoutDispatcher = void 0;
@@ -15390,9 +15390,9 @@ var require_ElementLayoutDispatcher = __commonJS({
   }
 });
 
-// src/valdi_core/src/Style.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Style.js
 var require_Style = __commonJS({
-  "src/valdi_core/src/Style.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Style.js"(exports, module) {
     module.path = "valdi_core/src/Style";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Style = void 0;
@@ -15427,9 +15427,9 @@ var require_Style = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/Buffer.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Buffer.js
 var require_Buffer = __commonJS({
-  "src/valdi_core/src/utils/Buffer.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Buffer.js"(exports, module) {
     module.path = "valdi_core/src/utils/Buffer";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Buffer = void 0;
@@ -15492,9 +15492,9 @@ var require_Buffer = __commonJS({
   }
 });
 
-// src/valdi_core/src/JSXRendererDelegate.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXRendererDelegate.js
 var require_JSXRendererDelegate = __commonJS({
-  "src/valdi_core/src/JSXRendererDelegate.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXRendererDelegate.js"(exports, module) {
     module.path = "valdi_core/src/JSXRendererDelegate";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.JSXRendererDelegate = void 0;
@@ -15722,9 +15722,9 @@ var require_JSXRendererDelegate = __commonJS({
   }
 });
 
-// src/valdi_core/src/NodePrototype.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/NodePrototype.js
 var require_NodePrototype = __commonJS({
-  "src/valdi_core/src/NodePrototype.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/NodePrototype.js"(exports, module) {
     module.path = "valdi_core/src/NodePrototype";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.DeferredNodePrototype = exports.NodePrototype = void 0;
@@ -15743,9 +15743,9 @@ var require_NodePrototype = __commonJS({
   }
 });
 
-// src/valdi_core/src/debugging/Messages.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/Messages.js
 var require_Messages = __commonJS({
-  "src/valdi_core/src/debugging/Messages.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/Messages.js"(exports, module) {
     module.path = "valdi_core/src/debugging/Messages";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Messages = exports.isAnyResponse = exports.truncatePerformanceTraceError = exports.isPerformanceTraceContextIdWithinLimit = exports.truncateDebuggerString = exports.MAX_PERFORMANCE_TRACE_ERROR_BYTES = exports.MAX_PERFORMANCE_TRACE_CONTEXT_ID_BYTES = exports.MAX_PERFORMANCE_TRACE_MESSAGE_BYTES = void 0;
@@ -15969,9 +15969,9 @@ var require_Messages = __commonJS({
   }
 });
 
-// src/valdi_core/src/debugging/DaemonClientManager.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/DaemonClientManager.js
 var require_DaemonClientManager = __commonJS({
-  "src/valdi_core/src/debugging/DaemonClientManager.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/DaemonClientManager.js"(exports, module) {
     module.path = "valdi_core/src/debugging/DaemonClientManager";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.DaemonClientManager = exports.ReceivedDaemonClientMessage = void 0;
@@ -16094,9 +16094,9 @@ var require_DaemonClientManager = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/ErrorUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ErrorUtils.js
 var require_ErrorUtils = __commonJS({
-  "src/valdi_core/src/utils/ErrorUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ErrorUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/ErrorUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.toError = void 0;
@@ -16107,9 +16107,9 @@ var require_ErrorUtils = __commonJS({
   }
 });
 
-// src/valdi_core/src/JSXBootstrap.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXBootstrap.js
 var require_JSXBootstrap = __commonJS({
-  "src/valdi_core/src/JSXBootstrap.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXBootstrap.js"(exports, module) {
     module.path = "valdi_core/src/JSXBootstrap";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.jsx = void 0;
@@ -16365,9 +16365,9 @@ var require_JSXBootstrap = __commonJS({
   }
 });
 
-// src/valdi_core/src/JSX.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSX.js
 var require_JSX2 = __commonJS({
-  "src/valdi_core/src/JSX.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSX.js"(exports, module) {
     module.path = "valdi_core/src/JSX";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.jsx = void 0;
@@ -16378,9 +16378,9 @@ var require_JSX2 = __commonJS({
   }
 });
 
-// src/valdi_core/src/CancellableAnimationPromise.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CancellableAnimationPromise.js
 var require_CancellableAnimationPromise = __commonJS({
-  "src/valdi_core/src/CancellableAnimationPromise.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CancellableAnimationPromise.js"(exports, module) {
     module.path = "valdi_core/src/CancellableAnimationPromise";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CancellableAnimationPromise = void 0;
@@ -16409,9 +16409,9 @@ var require_CancellableAnimationPromise = __commonJS({
   }
 });
 
-// src/valdi_core/src/utils/PartialUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PartialUtils.js
 var require_PartialUtils = __commonJS({
-  "src/valdi_core/src/utils/PartialUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PartialUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/PartialUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.mergePartial = void 0;
@@ -16429,17 +16429,17 @@ var require_PartialUtils = __commonJS({
   }
 });
 
-// src/valdi_tsx/src/JSX.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_tsx/src/JSX.js
 var require_JSX3 = __commonJS({
-  "src/valdi_tsx/src/JSX.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_tsx/src/JSX.js"(exports, module) {
     module.path = "valdi_tsx/src/JSX";
     Object.defineProperty(exports, "__esModule", { value: !0 });
   }
 });
 
-// src/valdi_core/src/Component.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Component.js
 var require_Component = __commonJS({
-  "src/valdi_core/src/Component.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Component.js"(exports, module) {
     module.path = "valdi_core/src/Component";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.StatefulComponent = exports.Component = void 0;
@@ -16595,9 +16595,9 @@ var require_Component = __commonJS({
   }
 });
 
-// src/valdi_core/src/SystemFont.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SystemFont.js
 var require_SystemFont = __commonJS({
-  "src/valdi_core/src/SystemFont.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SystemFont.js"(exports, module) {
     module.path = "valdi_core/src/SystemFont";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.systemBoldItalicFont = exports.systemSemiboldItalicFont = exports.systemMediumItalicFont = exports.systemItalicFont = exports.systemBoldFont = exports.systemSemiboldFont = exports.systemMediumFont = exports.systemFont = exports.SYSTEM_BOLD_ITALIC_FONT_NAME = exports.SYSTEM_SEMIBOLD_ITALIC_FONT_NAME = exports.SYSTEM_MEDIUM_ITALIC_FONT_NAME = exports.SYSTEM_ITALIC_FONT_NAME = exports.SYSTEM_BOLD_FONT_NAME = exports.SYSTEM_SEMIBOLD_FONT_NAME = exports.SYSTEM_MEDIUM_FONT_NAME = exports.SYSTEM_FONT_NAME = void 0;
@@ -16647,9 +16647,9 @@ var require_SystemFont = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/haptics.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/haptics.js
 var require_haptics = __commonJS({
-  "src/opencraft_design_valdi/src/haptics.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/haptics.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/haptics";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.registerHapticHandler = exports.triggerHaptic = void 0;
@@ -16665,9 +16665,9 @@ var require_haptics = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/tokens.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/tokens.js
 var require_tokens = __commonJS({
-  "src/opencraft_design_valdi/src/tokens.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/tokens.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/tokens";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.type = exports.radii = exports.themeMetrics = exports.touchMetrics = exports.desktopMetrics = exports.themeColors = exports.valdiTouch = exports.setValdiTouchDensity = exports.setValdiThemeColors = exports.colors = exports.darkColors = exports.lightColors = void 0;
@@ -16745,7 +16745,7 @@ var require_tokens = __commonJS({
     exports.colors = exports.lightColors;
     var activeLightColors = exports.lightColors, activeDarkColors = exports.darkColors, activeTouchDensity = !1;
     function setValdiThemeColors2(mode, overrides) {
-      mode === "dark" ? activeDarkColors = overrides ? { ...exports.darkColors, ...overrides } : exports.darkColors : activeLightColors = overrides ? { ...exports.lightColors, ...overrides } : exports.lightColors;
+      mode === "dark" ? activeDarkColors = overrides ? Object.assign(Object.assign({}, exports.darkColors), overrides) : exports.darkColors : activeLightColors = overrides ? Object.assign(Object.assign({}, exports.lightColors), overrides) : exports.lightColors;
     }
     exports.setValdiThemeColors = setValdiThemeColors2;
     function setValdiTouchDensity2(touch) {
@@ -16863,9 +16863,9 @@ var require_tokens = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ActionSheet.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ActionSheet.js
 var require_ActionSheet = __commonJS({
-  "src/opencraft_design_valdi/src/ActionSheet.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ActionSheet.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ActionSheet";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ActionSheet = void 0;
@@ -16896,9 +16896,9 @@ var require_ActionSheet = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/Icon.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Icon.js
 var require_Icon = __commonJS({
-  "src/opencraft_design_valdi/src/Icon.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Icon.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Icon";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Icon = void 0;
@@ -16944,7 +16944,25 @@ var require_Icon = __commonJS({
       bell: '<path d="M7 10a5 5 0 0 1 10 0c0 5 2 5.5 2 7H5c0-1.5 2-2 2-7Zm3 10h4M12 3.5V5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
       puzzle: '<rect x="4.5" y="10.5" width="6" height="9" rx="1.75" stroke="black" stroke-width="1.65"/><rect x="4.5" y="4.5" width="6" height="3" rx="1.25" stroke="black" stroke-width="1.65"/><rect x="13.5" y="4.5" width="6" height="9" rx="1.75" stroke="black" stroke-width="1.65"/><rect x="13.5" y="16.5" width="6" height="3" rx="1.25" stroke="black" stroke-width="1.65"/>',
       key: '<circle cx="8" cy="15" r="4.25" stroke="black" stroke-width="1.65"/><path d="M11.1 11.9 19.5 3.5m-2.5 2.5 2.5 2.5M14.5 8.5l2 2" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
-      lock: '<rect x="5.25" y="10.5" width="13.5" height="9.25" rx="2.75" stroke="black" stroke-width="1.65"/><path d="M8.25 10.5V7.75a3.75 3.75 0 0 1 7.5 0v2.75" stroke="black" stroke-width="1.65" stroke-linecap="round"/>'
+      lock: '<rect x="5.25" y="10.5" width="13.5" height="9.25" rx="2.75" stroke="black" stroke-width="1.65"/><path d="M8.25 10.5V7.75a3.75 3.75 0 0 1 7.5 0v2.75" stroke="black" stroke-width="1.65" stroke-linecap="round"/>',
+      compose: '<path d="M12 4.75H6.75A2.25 2.25 0 0 0 4.5 7v10.25a2.25 2.25 0 0 0 2.25 2.25H17a2.25 2.25 0 0 0 2.25-2.25V12" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="m17.4 3.85 2.75 2.75L12.5 14.25l-3.5.75.75-3.5 7.65-7.65Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      folder: '<path d="M3.75 7.25A2.25 2.25 0 0 1 6 5h3.6a1.8 1.8 0 0 1 1.35.6l1.3 1.4H18a2.25 2.25 0 0 1 2.25 2.25v7.5A2.25 2.25 0 0 1 18 19H6a2.25 2.25 0 0 1-2.25-2.25v-9.5Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      pin: '<path d="M9 4.75h6l-.75 4.5 2.5 2.25v1.5H7.25v-1.5l2.5-2.25L9 4.75ZM12 13v6.25" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      clock: '<circle cx="12" cy="12" r="8" stroke="black" stroke-width="1.65"/><path d="M12 7.75V12l3 2" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      target: '<circle cx="12" cy="12" r="8" stroke="black" stroke-width="1.65"/><circle cx="12" cy="12" r="4.25" stroke="black" stroke-width="1.55"/><circle cx="12" cy="12" r="1.35" fill="black"/>',
+      more: '<circle cx="6" cy="12" r="1.45" fill="black"/><circle cx="12" cy="12" r="1.45" fill="black"/><circle cx="18" cy="12" r="1.45" fill="black"/>',
+      filter: '<path d="M4.5 7h15M7.5 12h9M10.25 17h3.5" stroke="black" stroke-width="1.7" stroke-linecap="round"/>',
+      edit: '<path d="m16.25 4.5 3.25 3.25-10.5 10.5-4.25 1 1-4.25 10.5-10.5Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      fork: '<circle cx="7" cy="6" r="2.25" stroke="black" stroke-width="1.65"/><circle cx="17" cy="6" r="2.25" stroke="black" stroke-width="1.65"/><circle cx="12" cy="18" r="2.25" stroke="black" stroke-width="1.65"/><path d="M7 8.25v1.5A2.25 2.25 0 0 0 9.25 12h5.5A2.25 2.25 0 0 0 17 9.75v-1.5M12 12v3.75" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      archive: '<rect x="3.75" y="4.75" width="16.5" height="4" rx="1.25" stroke="black" stroke-width="1.65"/><path d="M5.25 8.75v8.5A2.25 2.25 0 0 0 7.5 19.5h9a2.25 2.25 0 0 0 2.25-2.25v-8.5M10 13h4" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      trash: '<path d="M4.75 7h14.5M9.25 7V5.25A1.25 1.25 0 0 1 10.5 4h3a1.25 1.25 0 0 1 1.25 1.25V7m-8 0 .85 11.1A2 2 0 0 0 9.6 20h4.8a2 2 0 0 0 2-1.9L17.25 7M10.25 11v5M13.75 11v5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      layers: '<path d="M12 4.25 20 8.5l-8 4.25L4 8.5 12 4.25ZM4.25 12.25 12 16.5l7.75-4.25M4.25 16 12 20.25 19.75 16" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      login: '<path d="M10.5 4.75h6A2.25 2.25 0 0 1 18.75 7v10a2.25 2.25 0 0 1-2.25 2.25h-6M4.75 12h9.5m-3.25-3.5L14.5 12l-3.5 3.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      logout: '<path d="M13.5 4.75h-6A2.25 2.25 0 0 0 5.25 7v10a2.25 2.25 0 0 0 2.25 2.25h6M9.75 12h9.5m-3.25-3.5L19.5 12l-3.5 3.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      spinner: '<circle cx="12" cy="12" r="8" stroke="black" stroke-width="2.1" opacity="0.22"/><path d="M12 4a8 8 0 0 1 8 8" stroke="black" stroke-width="2.1" stroke-linecap="round"/>',
+      keyboard: '<rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="black" stroke-width="1.65"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8.5 14.25h7" stroke="black" stroke-width="1.85" stroke-linecap="round"/>',
+      mic: '<rect x="9" y="4" width="6" height="10" rx="3" stroke="black" stroke-width="1.65"/><path d="M6.25 11a5.75 5.75 0 0 0 11.5 0M12 16.75V20m-2.75 0h5.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+      shield: '<path d="M12 3.75 5.25 6.5v5.25c0 4.35 2.88 7.52 6.75 8.75 3.87-1.23 6.75-4.4 6.75-8.75V6.5L12 3.75Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>'
     };
     function svgUri(name) {
       let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">${paths[name]}</svg>`;
@@ -16984,7 +17002,25 @@ var require_Icon = __commonJS({
       bell: "\u237E",
       puzzle: "\u2756",
       key: "\u26BF",
-      lock: "\u29BF"
+      lock: "\u29BF",
+      compose: "\u270E",
+      folder: "\u25A1",
+      pin: "\u25C8",
+      clock: "\u25F7",
+      target: "\u25CE",
+      more: "\u22EF",
+      filter: "\u2261",
+      edit: "\u270E",
+      fork: "\u2442",
+      archive: "\u25A3",
+      trash: "\u2715",
+      layers: "\u25EC",
+      login: "\u2192",
+      logout: "\u2192",
+      spinner: "\u25DC",
+      keyboard: "\u2328",
+      mic: "\u25CF",
+      shield: "\u25C8"
     }, isWeb = typeof globalThis.document < "u";
     function renderNativeVector(name, size, color) {
       if (name === "minus")
@@ -17001,21 +17037,22 @@ var require_Icon = __commonJS({
     }
     var Icon2 = class extends Component_1.Component {
       onRender() {
+        var _a;
         let { name, size = 22, color } = this.viewModel;
         if (isWeb) {
           __Renderer.beginRender(__nodeImage1, void 0), __Renderer.setAttributeString("src", svgUri(name)), __Renderer.setAttributeNumber("width", size), __Renderer.setAttributeNumber("height", size), __Renderer.setAttributeString("tint", color), __Renderer.endRender();
           return;
         }
-        renderNativeVector(name, size, color) || (__Renderer.beginRender(__nodeView33, void 0), __Renderer.setAttributeNumber("width", size), __Renderer.setAttributeNumber("height", size), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", nativeGlyphs[name] ?? "\u2022"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(Math.max(12, Math.round(size * 0.85)))), __Renderer.setAttributeString("color", color), __Renderer.endRender(), __Renderer.endRender());
+        renderNativeVector(name, size, color) || (__Renderer.beginRender(__nodeView33, void 0), __Renderer.setAttributeNumber("width", size), __Renderer.setAttributeNumber("height", size), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", (_a = nativeGlyphs[name]) !== null && _a !== void 0 ? _a : "\u2022"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(Math.max(12, Math.round(size * 0.85)))), __Renderer.setAttributeString("color", color), __Renderer.endRender(), __Renderer.endRender());
       }
     };
     exports.Icon = Icon2;
   }
 });
 
-// src/opencraft_design_valdi/src/Banner.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Banner.js
 var require_Banner = __commonJS({
-  "src/opencraft_design_valdi/src/Banner.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Banner.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Banner";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Banner = void 0;
@@ -17027,16 +17064,16 @@ var require_Banner = __commonJS({
     }, Banner2 = class extends Component_1.Component {
       onRender() {
         let { id, tone = "info", title, message, actionTitle, dismissLabel, touch, dark, onAction, onDismiss } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), bg = tone === "success" ? c.successSurface : tone === "warning" ? c.warningSurface : tone === "danger" ? c.dangerSurface : c.trackSubtle, fg = tone === "success" ? c.success : tone === "warning" ? c.warning : tone === "danger" ? c.danger : c.muted, icon = toneIcons[tone];
-        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeNumber("borderRadius", m.radii.control + 2), __Renderer.setAttributeString("backgroundColor", bg), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", icon), __Renderer.setViewModelProperty("color", fg), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), message && (__Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", message), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), actionTitle && onAction && (__Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("accessibilityId", id ? `${id}-action` : "banner-action"), __Renderer.setAttributeString("accessibilityLabel", actionTitle), __Renderer.setAttributeFunction("onTap", onAction), __Renderer.setAttributeNumber("minHeight", m.sizes.buttonSmHeight), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", actionTitle), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), onDismiss && (__Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityId", id ? `${id}-dismiss` : "banner-dismiss"), __Renderer.setAttributeString("accessibilityLabel", dismissLabel ?? title), __Renderer.setAttributeFunction("onTap", onDismiss), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender();
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("class", tone === "danger" ? "oc-banner oc-banner-danger" : "oc-banner"), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeNumber("borderRadius", m.radii.control + 2), __Renderer.setAttributeString("backgroundColor", bg), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", icon), __Renderer.setViewModelProperty("color", fg), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), message && (__Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", message), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), actionTitle && onAction && (__Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("accessibilityId", id ? `${id}-action` : "banner-action"), __Renderer.setAttributeString("accessibilityLabel", actionTitle), __Renderer.setAttributeFunction("onTap", onAction), __Renderer.setAttributeNumber("minHeight", m.sizes.buttonSmHeight), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", actionTitle), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), onDismiss && (__Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityId", id ? `${id}-dismiss` : "banner-dismiss"), __Renderer.setAttributeString("accessibilityLabel", dismissLabel ?? title), __Renderer.setAttributeFunction("onTap", onDismiss), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender();
       }
     };
     exports.Banner = Banner2;
   }
 });
 
-// src/opencraft_design_valdi/src/Button.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Button.js
 var require_Button = __commonJS({
-  "src/opencraft_design_valdi/src/Button.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Button.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Button";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Button = void 0;
@@ -17048,17 +17085,17 @@ var require_Button = __commonJS({
         this.state.pressing !== pressing && this.setState({ pressing });
       }
       onRender() {
-        let { id, title, variant = "primary", size = "md", leadingIcon, loading = !1, touch, disabled, dark, onPress } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), isDisabled = !!(disabled || loading), pressing = this.state.pressing && !isDisabled, isSmall = size === "sm", isGhost = variant === "ghost", minHeight = isSmall ? m.sizes.buttonSmHeight : m.sizes.buttonHeight, padX = isGhost ? 8 : isSmall ? 11 : m.sizes.buttonPaddingX, radius = isSmall ? m.radii.control - 1 : m.radii.control, background = isGhost ? void 0 : variant === "primary" ? c.primaryButton : variant === "danger" ? c.dangerSurface : c.trackSoft, foreground = isGhost ? c.muted : variant === "primary" ? c.primaryButtonForeground : variant === "danger" ? c.danger : c.ink, borderWidth = isGhost || variant === "primary" ? 0 : 0.5, borderColor = variant === "danger" ? c.danger : c.border;
-        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("class", isGhost ? "oc-ghost-button" : "oc-pill-button"), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", title), __Renderer.setAttribute("accessibilityStateDisabled", isDisabled), __Renderer.setAttributeFunction("onTouchStart", isDisabled ? void 0 : () => this.setPressing(!0)), __Renderer.setAttributeFunction("onTouchEnd", isDisabled ? void 0 : () => this.setPressing(!1)), __Renderer.setAttributeFunction("onTap", isDisabled ? void 0 : onPress), __Renderer.setAttributeNumber("minHeight", minHeight), __Renderer.setAttributeNumber("paddingLeft", padX), __Renderer.setAttributeNumber("paddingRight", padX), __Renderer.setAttributeNumber("borderRadius", radius), __Renderer.setAttributeNumber("borderWidth", borderWidth), __Renderer.setAttributeString("borderColor", borderColor), __Renderer.setAttributeNumber("opacity", isDisabled ? 0.48 : pressing ? 0.86 : 1), __Renderer.setAttributeString("backgroundColor", background), loading ? (__Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("size", isSmall ? 13 : 14), __Renderer.setViewModelProperty("color", foreground), __Renderer.endComponent()) : leadingIcon && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("name", leadingIcon), __Renderer.setViewModelProperty("size", isSmall ? 13 : 14), __Renderer.setViewModelProperty("color", foreground), __Renderer.endComponent()), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("color", foreground), __Renderer.setAttributeString("font", isSmall ? m.fonts.controlCompact : m.fonts.control), __Renderer.endRender(), __Renderer.endRender();
+        let { id, title, accessibilityLabel, variant = "primary", size = "md", leadingIcon, loading = !1, touch, disabled, dark, onPress } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), isDisabled = !!(disabled || loading), pressing = this.state.pressing && !isDisabled, isSmall = size === "sm", isGhost = variant === "ghost", minHeight = isSmall ? m.sizes.buttonSmHeight : m.sizes.buttonHeight, padX = isGhost ? 8 : isSmall ? 11 : m.sizes.buttonPaddingX, radius = isSmall ? m.radii.control - 1 : m.radii.control, background = isGhost ? void 0 : variant === "primary" ? c.primaryButton : variant === "danger" ? c.dangerSurface : c.trackSoft, foreground = isGhost ? c.muted : variant === "primary" ? c.primaryButtonForeground : variant === "danger" ? c.danger : c.ink, borderWidth = isGhost || variant === "primary" ? 0 : 0.5, borderColor = variant === "danger" ? c.danger : c.border;
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("class", isGhost ? "oc-ghost-button" : "oc-pill-button"), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", accessibilityLabel ?? title), __Renderer.setAttribute("accessibilityStateDisabled", isDisabled), __Renderer.setAttributeFunction("onTouchStart", isDisabled ? void 0 : () => this.setPressing(!0)), __Renderer.setAttributeFunction("onTouchEnd", isDisabled ? void 0 : () => this.setPressing(!1)), __Renderer.setAttributeFunction("onTap", isDisabled ? void 0 : onPress), __Renderer.setAttributeNumber("minHeight", minHeight), __Renderer.setAttributeNumber("paddingLeft", padX), __Renderer.setAttributeNumber("paddingRight", padX), __Renderer.setAttributeNumber("borderRadius", radius), __Renderer.setAttributeNumber("borderWidth", borderWidth), __Renderer.setAttributeString("borderColor", borderColor), __Renderer.setAttributeNumber("opacity", isDisabled ? 0.48 : pressing ? 0.86 : 1), __Renderer.setAttributeString("backgroundColor", background), loading ? (__Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("size", isSmall ? 13 : 14), __Renderer.setViewModelProperty("color", foreground), __Renderer.endComponent()) : leadingIcon && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("name", leadingIcon), __Renderer.setViewModelProperty("size", isSmall ? 13 : 14), __Renderer.setViewModelProperty("color", foreground), __Renderer.endComponent()), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("color", foreground), __Renderer.setAttributeString("font", isSmall ? m.fonts.controlCompact : m.fonts.control), __Renderer.endRender(), __Renderer.endRender();
       }
     };
     exports.Button = Button2;
   }
 });
 
-// src/opencraft_design_valdi/src/SegmentedControl.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SegmentedControl.js
 var require_SegmentedControl = __commonJS({
-  "src/opencraft_design_valdi/src/SegmentedControl.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SegmentedControl.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SegmentedControl";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SegmentedControl = void 0;
@@ -17096,13 +17133,13 @@ var require_SegmentedControl = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/SettingsGroup.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SettingsGroup.js
 var require_SettingsGroup = __commonJS({
-  "src/opencraft_design_valdi/src/SettingsGroup.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SettingsGroup.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SettingsGroup";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SettingsRow = exports.SettingsListItem = exports.SettingsFormRow = exports.SettingsGroup = exports.SettingsPageHeader = void 0;
-    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 16]), __nodeView2 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 8]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView4 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 4]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView6 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-group", "width", "100%", "borderWidth", 0.5]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView8 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", "100%", "justifyContent", "space-between"]), __nodeView10 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "gap", 4]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView11 = __Renderer.makeNodePrototype("view", ["maxWidth", "100%", "justifyContent", "flex-end"]), __nodeView12 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView13 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView14 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 6, "paddingRight", 6, "paddingTop", 4, "paddingBottom", 4]), __nodeView15 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "width", "100%", "paddingLeft", 10, "paddingRight", 8, "paddingTop", 8, "paddingBottom", 8, "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView16 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView17 = __Renderer.makeNodePrototype("view", ["width", 32, "height", 32, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon1 = __Renderer.makeComponentPrototype(["size", 16]), __nodeView18 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 3]), __nodeView19 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeView20 = __Renderer.makeNodePrototype("view", ["width", 6, "height", 6, "borderRadius", 3, "accessibilityNavigation", "ignored"]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["numberOfLines", 2]), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel10 = __Renderer.makeNodePrototype("label", ["numberOfLines", 2]), __nodeView21 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeView22 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView23 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView24 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 6, "paddingRight", 6, "paddingTop", 4, "paddingBottom", 4]), __nodeView25 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "width", "100%", "paddingTop", 6, "paddingBottom", 6, "gap", 8, "flexDirection", "row", "alignItems", "center", "accessibilityCategory", "button"]), __nodeLabel11 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "numberOfLines", 0]), __nodeLabel12 = __Renderer.makeNodePrototype("label", ["maxWidth", "58%", "flexShrink", 1, "textAlign", "right", "numberOfLines", 1]), __nodeView26 = __Renderer.makeNodePrototype("view", ["width", 16, "alignItems", "flex-end", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon2 = __Renderer.makeComponentPrototype(["size", 14]), Component_1 = require_Component(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), tokens_1 = require_tokens(), SettingsPageHeader2 = class extends Component_1.Component {
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 16]), __nodeView2 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 8]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView4 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeView5 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 3]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentButton1 = __Renderer.makeComponentPrototype(["size", "sm"]), __nodeView6 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView7 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-group", "width", "100%", "borderWidth", 0.5]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView9 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView10 = __Renderer.makeNodePrototype("view", ["width", "100%", "justifyContent", "space-between"]), __nodeView11 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "gap", 4]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView12 = __Renderer.makeNodePrototype("view", ["maxWidth", "100%", "justifyContent", "flex-end"]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView14 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 6, "paddingRight", 6, "paddingTop", 4, "paddingBottom", 4]), __nodeView16 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "width", "100%", "paddingLeft", 10, "paddingRight", 8, "paddingTop", 8, "paddingBottom", 8, "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView17 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView18 = __Renderer.makeNodePrototype("view", ["width", 32, "height", 32, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon1 = __Renderer.makeComponentPrototype(["size", 16]), __nodeView19 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 3]), __nodeView20 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeView21 = __Renderer.makeNodePrototype("view", ["width", 6, "height", 6, "borderRadius", 3, "accessibilityNavigation", "ignored"]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["numberOfLines", 2]), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel10 = __Renderer.makeNodePrototype("label", ["numberOfLines", 2]), __nodeView22 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeView23 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView24 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView25 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 6, "paddingRight", 6, "paddingTop", 4, "paddingBottom", 4]), __nodeView26 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "width", "100%", "paddingTop", 6, "paddingBottom", 6, "gap", 8, "flexDirection", "row", "alignItems", "center", "accessibilityCategory", "button"]), __nodeLabel11 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "numberOfLines", 0]), __nodeLabel12 = __Renderer.makeNodePrototype("label", ["maxWidth", "58%", "flexShrink", 1, "textAlign", "right", "numberOfLines", 1]), __nodeView27 = __Renderer.makeNodePrototype("view", ["width", 16, "alignItems", "flex-end", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon2 = __Renderer.makeComponentPrototype(["size", 14]), Component_1 = require_Component(), Button_1 = require_Button(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), tokens_1 = require_tokens(), SettingsPageHeader2 = class extends Component_1.Component {
       onRender() {
         let { title, description, touch, dark } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch);
         __Renderer.beginRender(__nodeView1, void 0), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.pageTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), description && (__Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("font", m.fonts.pageSummary), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.renderUnnamedSlot(this), __Renderer.endRender();
@@ -17111,15 +17148,15 @@ var require_SettingsGroup = __commonJS({
     exports.SettingsPageHeader = SettingsPageHeader2;
     var SettingsGroup2 = class extends Component_1.Component {
       onRender() {
-        let { title, description, appearance = "card", clip = !0, zIndex, touch, dark } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), hasHeading = !!(title || description), isPlain = appearance === "plain";
-        __Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("gap", hasHeading ? 12 : 0), __Renderer.setAttributeNumber("zIndex", zIndex), hasHeading && (__Renderer.beginRender(__nodeView4, void 0), title && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.endRender()), description && (__Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.endRender()), __Renderer.endRender()), isPlain ? (__Renderer.beginRender(__nodeView5, void 0), __Renderer.renderUnnamedSlot(this), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttribute("slowClipping", clip), __Renderer.renderUnnamedSlot(this), __Renderer.endRender()), __Renderer.endRender();
+        let { title, description, actionId, actionTitle, actionAccessibilityLabel, actionVariant = "secondary", actionDisabled, onAction, appearance = "card", clip = !0, zIndex, touch, dark } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), hasHeading = !!(title || description || !!(actionTitle && onAction)), isPlain = appearance === "plain";
+        __Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("gap", hasHeading ? 10 : 0), __Renderer.setAttributeNumber("zIndex", zIndex), hasHeading && (__Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), title && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.endRender()), description && (__Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.endRender()), __Renderer.endRender(), actionTitle && onAction && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", actionId ?? "oc-group-action"), __Renderer.setViewModelProperty("title", actionTitle), __Renderer.setViewModelProperty("accessibilityLabel", actionAccessibilityLabel), __Renderer.setViewModelProperty("variant", actionVariant), __Renderer.setViewModelProperty("disabled", actionDisabled), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", onAction), __Renderer.endComponent()), __Renderer.endRender()), isPlain ? (__Renderer.beginRender(__nodeView6, void 0), __Renderer.renderUnnamedSlot(this), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttribute("slowClipping", clip), __Renderer.renderUnnamedSlot(this), __Renderer.endRender()), __Renderer.endRender();
       }
     };
     exports.SettingsGroup = SettingsGroup2;
     var SettingsFormRow2 = class extends Component_1.Component {
       onRender() {
         let { title, description, divider = !1, stacked = !1, touch, dark } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch);
-        __Renderer.beginRender(__nodeView7, void 0), divider && (__Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingTop", stacked ? 16 : m.sizes.rowPaddingY), __Renderer.setAttributeNumber("paddingBottom", stacked ? 16 : m.sizes.rowPaddingY), __Renderer.setAttributeString("flexDirection", stacked ? "column" : "row"), __Renderer.setAttributeString("flexWrap", stacked ? "no-wrap" : "wrap"), __Renderer.setAttributeString("alignItems", stacked ? "stretch" : "center"), __Renderer.setAttributeNumber("gap", stacked ? 12 : 16), __Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("minWidth", stacked ? 0 : 140), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), description && (__Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeNumber("flexShrink", stacked ? 1 : 0), __Renderer.setAttributeString("alignItems", stacked ? "stretch" : "center"), __Renderer.renderUnnamedSlot(this), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        __Renderer.beginRender(__nodeView8, void 0), divider && (__Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingTop", stacked ? 16 : m.sizes.rowPaddingY), __Renderer.setAttributeNumber("paddingBottom", stacked ? 16 : m.sizes.rowPaddingY), __Renderer.setAttributeString("flexDirection", stacked ? "column" : "row"), __Renderer.setAttributeString("flexWrap", stacked ? "no-wrap" : "wrap"), __Renderer.setAttributeString("alignItems", stacked ? "stretch" : "center"), __Renderer.setAttributeNumber("gap", stacked ? 12 : 16), __Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeNumber("minWidth", stacked ? 0 : 140), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), description && (__Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeNumber("flexShrink", stacked ? 1 : 0), __Renderer.setAttributeString("alignItems", stacked ? "stretch" : "center"), __Renderer.renderUnnamedSlot(this), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
     };
     exports.SettingsFormRow = SettingsFormRow2;
@@ -17130,9 +17167,9 @@ var require_SettingsGroup = __commonJS({
       }
       onRender() {
         let { id, title, openLabel, description, metadata, error, icon, statusTone, divider = !1, touch, dark, onOpen } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch);
-        __Renderer.beginRender(__nodeView12, void 0), divider && (__Renderer.beginRender(__nodeView13, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView14, void 0), __Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight - 8), __Renderer.setAttributeNumber("borderRadius", m.radii.control + 2), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", openLabel ?? title), __Renderer.setAttributeString("accessibilityCategory", onOpen ? "button" : void 0), __Renderer.setAttributeFunction("onTap", onOpen ? () => {
+        __Renderer.beginRender(__nodeView13, void 0), divider && (__Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView15, void 0), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight - 8), __Renderer.setAttributeNumber("borderRadius", m.radii.control + 2), __Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", openLabel ?? title), __Renderer.setAttributeString("accessibilityCategory", onOpen ? "button" : void 0), __Renderer.setAttributeFunction("onTap", onOpen ? () => {
           (0, haptics_1.triggerHaptic)("selection"), onOpen();
-        } : void 0), icon && (__Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.iconBox), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", icon), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView18, void 0), __Renderer.beginRender(__nodeView19, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), statusTone && (__Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeString("backgroundColor", this.statusColor(statusTone, dark)), __Renderer.endRender()), __Renderer.endRender(), description && (__Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), metadata && (__Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", metadata), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), error && (__Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", error), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.danger), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView21, void 0), __Renderer.renderUnnamedSlot(this), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        } : void 0), icon && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.iconBox), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", icon), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView19, void 0), __Renderer.beginRender(__nodeView20, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), statusTone && (__Renderer.beginRender(__nodeView21, void 0), __Renderer.setAttributeString("backgroundColor", this.statusColor(statusTone, dark)), __Renderer.endRender()), __Renderer.endRender(), description && (__Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", description), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), metadata && (__Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", metadata), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), error && (__Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", error), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.danger), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView22, void 0), __Renderer.renderUnnamedSlot(this), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
     };
     exports.SettingsListItem = SettingsListItem2;
@@ -17142,20 +17179,20 @@ var require_SettingsGroup = __commonJS({
       }
       onRender() {
         let { id, title, accessibilityLabel, detail, selected, disabled, divider, touch, dark, onSelect } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), pressing = this.state.pressing && !disabled;
-        __Renderer.beginRender(__nodeView22, void 0), divider && (__Renderer.beginRender(__nodeView23, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView24, void 0), __Renderer.beginRender(__nodeView25, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight - 8), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX - 6), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX - 6), __Renderer.setAttributeNumber("borderRadius", m.radii.control + 2), __Renderer.setAttributeString("backgroundColor", pressing ? c.trackSubtle : void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", accessibilityLabel ?? (detail ? `${title}, ${detail}` : title)), __Renderer.setAttribute("accessibilityStateSelected", selected), __Renderer.setAttribute("accessibilityStateDisabled", disabled), __Renderer.setAttributeFunction("onTouchStart", disabled ? void 0 : () => this.setState({ pressing: !0 })), __Renderer.setAttributeFunction("onTouchEnd", disabled ? void 0 : () => this.setState({ pressing: !1 })), __Renderer.setAttributeFunction("onTap", disabled ? void 0 : onSelect), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", disabled ? c.disabled : c.ink), __Renderer.endRender(), detail && (__Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", detail), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", disabled ? c.disabled : c.muted), __Renderer.endRender()), !disabled && (__Renderer.beginRender(__nodeView26, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("name", selected ? "check" : "chevronRight"), __Renderer.setViewModelProperty("color", selected ? c.accent : c.disabled), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        __Renderer.beginRender(__nodeView23, void 0), divider && (__Renderer.beginRender(__nodeView24, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView25, void 0), __Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight - 8), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX - 6), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX - 6), __Renderer.setAttributeNumber("borderRadius", m.radii.control + 2), __Renderer.setAttributeString("backgroundColor", pressing ? c.trackSubtle : void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", accessibilityLabel ?? (detail ? `${title}, ${detail}` : title)), __Renderer.setAttribute("accessibilityStateSelected", selected), __Renderer.setAttribute("accessibilityStateDisabled", disabled), __Renderer.setAttributeFunction("onTouchStart", disabled ? void 0 : () => this.setState({ pressing: !0 })), __Renderer.setAttributeFunction("onTouchEnd", disabled ? void 0 : () => this.setState({ pressing: !1 })), __Renderer.setAttributeFunction("onTap", disabled ? void 0 : onSelect), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", title), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", disabled ? c.disabled : c.ink), __Renderer.endRender(), detail && (__Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", detail), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", disabled ? c.disabled : c.muted), __Renderer.endRender()), !disabled && (__Renderer.beginRender(__nodeView27, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("name", selected ? "check" : "chevronRight"), __Renderer.setViewModelProperty("color", selected ? c.accent : c.disabled), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
     };
     exports.SettingsRow = SettingsRow2;
   }
 });
 
-// src/opencraft_design_valdi/src/AddMachineSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AddMachineSurface.js
 var require_AddMachineSurface = __commonJS({
-  "src/opencraft_design_valdi/src/AddMachineSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AddMachineSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AddMachineSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AddMachineSurface = void 0;
-    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 4]), __nodeGlass1 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "add-machine-modal-dialog", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView2 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "add-machine-modal-dialog-cancel", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon1 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __nodeView5 = __Renderer.makeNodePrototype("view", ["gap", 6]), __componentSegmentedControl1 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-os"]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-no-entrance", "tone", "warning"]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(), __nodeView6 = __Renderer.makeNodePrototype("view", ["padding", 14, "gap", 10]), __nodeView7 = __Renderer.makeNodePrototype("view", ["borderWidth", 0.5, "paddingLeft", 11, "paddingRight", 11, "paddingTop", 10, "paddingBottom", 10, "flexDirection", "row", "alignItems", "flex-start", "gap", 8]), __nodeView8 = __Renderer.makeNodePrototype("view", ["paddingTop", 2, "accessibilityNavigation", "ignored"]), __componentIcon2 = __Renderer.makeComponentPrototype(["name", "terminal", "size", 14]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["class", "oc-mono", "accessibilityId", "oc-add-machine-command-text", "flexGrow", 1, "flexShrink", 1, "minWidth", 0, "numberOfLines", 4]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView9 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "justifyContent", "flex-end", "gap", 8]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-regenerate", "variant", "quiet"]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-copy", "variant", "primary"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-error", "tone", "danger"]), __componentBanner3 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-connected", "tone", "success"]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __nodeView10 = __Renderer.makeNodePrototype("view"), __nodeView11 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView12 = __Renderer.makeNodePrototype("view", ["minHeight", 46, "paddingLeft", 14, "paddingRight", 12, "paddingTop", 8, "paddingBottom", 8, "flexDirection", "row", "alignItems", "center", "gap", 10]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", 7, "height", 7, "borderRadius", 3.5, "accessibilityNavigation", "ignored"]), __nodeView14 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 2]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentButton3 = __Renderer.makeComponentPrototype(["variant", "danger", "size", "sm"]), AnimationOptions_1 = require_AnimationOptions(), Component_1 = require_Component(), SystemFont_1 = require_SystemFont(), Banner_1 = require_Banner(), Button_1 = require_Button(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), SegmentedControl_1 = require_SegmentedControl(), SettingsGroup_1 = require_SettingsGroup(), tokens_1 = require_tokens(), AddMachineSurface2 = class extends Component_1.StatefulComponent {
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 4]), __nodeGlass1 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "add-machine-modal-dialog", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView2 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "add-machine-modal-dialog-cancel", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon1 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __nodeView5 = __Renderer.makeNodePrototype("view", ["gap", 6]), __componentSegmentedControl1 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-os"]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-no-entrance", "tone", "warning"]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(), __nodeView6 = __Renderer.makeNodePrototype("view", ["padding", 14, "gap", 12]), __nodeView7 = __Renderer.makeNodePrototype("view", ["borderWidth", 0.5, "padding", 12, "gap", 8]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView8 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "justifyContent", "flex-start"]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-open-desktop", "variant", "primary"]), __nodeView9 = __Renderer.makeNodePrototype("view", ["borderWidth", 0.5, "paddingLeft", 11, "paddingRight", 11, "paddingTop", 10, "paddingBottom", 10, "flexDirection", "row", "alignItems", "flex-start", "gap", 8]), __nodeView10 = __Renderer.makeNodePrototype("view", ["paddingTop", 2, "accessibilityNavigation", "ignored"]), __componentIcon2 = __Renderer.makeComponentPrototype(["name", "terminal", "size", 14]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["class", "oc-mono", "accessibilityId", "oc-add-machine-command-text", "flexGrow", 1, "flexShrink", 1, "minWidth", 0, "numberOfLines", 4]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView11 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "justifyContent", "flex-end", "gap", 8]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-regenerate", "variant", "quiet"]), __componentButton3 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-copy"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-error", "tone", "danger"]), __componentBanner3 = __Renderer.makeComponentPrototype(["id", "oc-add-machine-connected", "tone", "success"]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __nodeView12 = __Renderer.makeNodePrototype("view"), __nodeView13 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView14 = __Renderer.makeNodePrototype("view", ["minHeight", 46, "paddingLeft", 14, "paddingRight", 12, "paddingTop", 8, "paddingBottom", 8, "flexDirection", "row", "alignItems", "center", "gap", 10]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", 7, "height", 7, "borderRadius", 3.5, "accessibilityNavigation", "ignored"]), __nodeView16 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 2]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "danger", "size", "sm"]), AnimationOptions_1 = require_AnimationOptions(), Component_1 = require_Component(), SystemFont_1 = require_SystemFont(), Banner_1 = require_Banner(), Button_1 = require_Button(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), SegmentedControl_1 = require_SegmentedControl(), SettingsGroup_1 = require_SettingsGroup(), tokens_1 = require_tokens(), AddMachineSurface2 = class extends Component_1.StatefulComponent {
       constructor() {
         super(...arguments), this.state = {
           platformTab: "macos",
@@ -17176,24 +17213,29 @@ var require_AddMachineSurface = __commonJS({
         return (0, tokens_1.themeColors)(this.viewModel.dark);
       }
       onRender() {
-        let vm = this.viewModel, dark = !!vm.dark, c = this.c, m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass", pendingList = vm.pendingMachines ?? [], osHint = this.state.platformTab === "macos" ? vm.macosHint : vm.linuxHint;
+        var _a;
+        let vm = this.viewModel, dark = !!vm.dark, c = this.c, m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass", pendingList = (_a = vm.pendingMachines) !== null && _a !== void 0 ? _a : [], osHint = this.state.platformTab === "macos" ? vm.macosHint : vm.linuxHint;
         __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.98), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.98), __Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.38)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttributeFunction("onTap", () => {
           (0, haptics_1.triggerHaptic)("selection"), vm.onClose();
         }), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView5, void 0), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.platformLabel), __Renderer.setViewModelProperty("value", this.state.platformTab), __Renderer.setViewModelProperty("options", [
           { id: "macos", title: vm.macosLabel },
           { id: "linux", title: vm.linuxLabel }
         ]), __Renderer.setViewModelProperty("compact", !m.touch), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => this.setState({ platformTab: next })), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", osHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), vm.hasEntrance ? (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.commandGroupTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginRender(__nodeView6, void 0), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.command ? vm.command : vm.generating ? vm.generatingLabel : "\u2014"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", vm.command ? c.ink : c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.commandHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.regenerateLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", !!vm.generating), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+          __Renderer.beginRender(__nodeView6, void 0), this.state.platformTab === "macos" && vm.openDesktopLabel && vm.onOpenDesktop && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), vm.openDesktopHint && (__Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.openDesktopHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender()), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.openDesktopLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", !vm.command || !!vm.generating), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+            var _a2;
+            (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.onOpenDesktop) === null || _a2 === void 0 || _a2.call(vm);
+          }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.command ? vm.command : vm.generating ? vm.generatingLabel : "\u2014"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", vm.command ? c.ink : c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", vm.commandHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.regenerateLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", !!vm.generating), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
             (0, haptics_1.triggerHaptic)("light"), vm.onRegenerate();
-          }), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.copied ? vm.copiedLabel : vm.copyLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", !vm.command || !!vm.generating), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+          }), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.copied ? vm.copiedLabel : vm.copyLabel), __Renderer.setViewModelProperty("variant", this.state.platformTab === "macos" && vm.openDesktopLabel ? "secondary" : "primary"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", !vm.command || !!vm.generating), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
             (0, haptics_1.triggerHaptic)("selection"), vm.onCopy();
           }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender();
         }), __Renderer.endComponent()) : (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.noEntranceTitle), __Renderer.setViewModelProperty("message", vm.noEntranceMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.error && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.error), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.connectedMachineName ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", `${vm.connectedTitle} \xB7 ${vm.connectedMachineName}`), __Renderer.setViewModelProperty("message", vm.connectedMessage), __Renderer.setViewModelProperty("actionTitle", vm.doneLabel), __Renderer.setViewModelProperty("onAction", () => {
           (0, haptics_1.triggerHaptic)("selection"), vm.onClose();
         }), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : pendingList.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.statusGroupTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           pendingList.forEach((item, index) => {
-            __Renderer.beginRender(__nodeView10, item.id), index > 0 && (__Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginRender(__nodeView13, void 0), __Renderer.setAttributeString("backgroundColor", c.accent), __Renderer.endRender(), __Renderer.beginRender(__nodeView14, void 0), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", item.label || vm.waitingTitle), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", item.detail || vm.waitingDetail), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), vm.onRevoke && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-add-machine-revoke-${item.id}`), __Renderer.setViewModelProperty("title", vm.revokeLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-              (0, haptics_1.triggerHaptic)("light"), vm.onRevoke?.(item.id);
+            __Renderer.beginRender(__nodeView12, item.id), index > 0 && (__Renderer.beginRender(__nodeView13, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView14, void 0), __Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeString("backgroundColor", c.accent), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", item.label || vm.waitingTitle), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", item.detail || vm.waitingDetail), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), vm.onRevoke && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-add-machine-revoke-${item.id}`), __Renderer.setViewModelProperty("title", vm.revokeLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+              var _a2;
+              (0, haptics_1.triggerHaptic)("light"), (_a2 = vm.onRevoke) === null || _a2 === void 0 || _a2.call(vm, item.id);
             }), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender();
           });
         }), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender();
@@ -17203,9 +17245,9 @@ var require_AddMachineSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/TextField.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TextField.js
 var require_TextField = __commonJS({
-  "src/opencraft_design_valdi/src/TextField.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TextField.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/TextField";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextField = void 0;
@@ -17223,25 +17265,32 @@ var require_TextField = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/AgentReadinessSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AgentReadinessSurface.js
 var require_AgentReadinessSurface = __commonJS({
-  "src/opencraft_design_valdi/src/AgentReadinessSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AgentReadinessSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AgentReadinessSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AgentReadinessSurface = void 0;
     var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 16, "gap", 12]), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "flex-start", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", 36, "height", 36, "flexShrink", 0, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon1 = __Renderer.makeComponentPrototype(["size", 18]), __nodeView4 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView6 = __Renderer.makeNodePrototype("view", ["flexShrink", 1, "minWidth", 0]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView7 = __Renderer.makeNodePrototype("view", ["flexShrink", 0, "paddingLeft", 7, "paddingRight", 7, "paddingTop", 2, "paddingBottom", 2, "borderRadius", 6]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "100%", "minWidth", 0]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView9 = __Renderer.makeNodePrototype("view", ["class", "oc-mono", "width", "100%", "minWidth", 0, "paddingTop", 2]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentBanner1 = __Renderer.makeComponentPrototype(["tone", "danger"]), __nodeView10 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 12, "paddingRight", 10, "paddingTop", 8, "paddingBottom", 8, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView11 = __Renderer.makeNodePrototype("view", ["class", "oc-mono", "flexGrow", 1, "minWidth", 0]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentButton1 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm", "leadingIcon", "copy"]), __nodeView12 = __Renderer.makeNodePrototype("view", ["class", "oc-mono", "width", "100%", "gap", 8]), __componentTextField1 = __Renderer.makeComponentPrototype(), __componentButton2 = __Renderer.makeComponentPrototype(["variant", "primary", "size", "sm"]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "flexWrap", "wrap", "alignItems", "center", "gap", 8]), __componentButton3 = __Renderer.makeComponentPrototype(["variant", "primary", "size", "sm"]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm", "leadingIcon", "external"]), __componentButton5 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm"]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), Icon_1 = require_Icon(), TextField_1 = require_TextField(), tokens_1 = require_tokens(), AgentReadinessSurface2 = class extends Component_1.Component {
       onRender() {
-        let vm = this.viewModel, c = (0, tokens_1.themeColors)(vm.dark), m = (0, tokens_1.themeMetrics)(vm.touch), baseId = vm.id ?? "agent-readiness", isRunning = vm.phase === "running", isFailed = vm.phase === "failed", metaParts = [vm.version, vm.account].filter((item) => !!(item && item.trim()));
-        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("accessibilityId", baseId), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.iconBox), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", isRunning ? "refresh" : vm.icon ?? "terminal"), __Renderer.setViewModelProperty("color", isFailed ? c.danger : c.ink), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.beginRender(__nodeView6, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.agentName), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", isFailed ? c.dangerSurface : c.trackSoft), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.statusTitle), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", isFailed ? c.danger : c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.description), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), metaParts.length > 0 && (__Renderer.beginRender(__nodeView9, void 0), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", metaParts.join(" \xB7 ")), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), isFailed && vm.errorMessage && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.statusTitle), __Renderer.setViewModelProperty("message", vm.errorMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.endComponent()), vm.userCode && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.userCode), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), vm.copyCodeTitle && vm.onCopyCode && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-copy-code`), __Renderer.setViewModelProperty("title", vm.copyCodeTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onCopyCode), __Renderer.endComponent()), __Renderer.endRender()), vm.awaitingCode && vm.onAuthCodeChange && vm.onSubmitCode && (__Renderer.beginRender(__nodeView12, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-auth-code`), __Renderer.setViewModelProperty("label", vm.authCodePlaceholder ?? vm.agentName), __Renderer.setViewModelProperty("value", vm.authCodeValue ?? ""), __Renderer.setViewModelProperty("placeholder", vm.authCodePlaceholder ?? ""), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onChange", vm.onAuthCodeChange), __Renderer.endComponent(), vm.submitCodeTitle && (__Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-submit-code`), __Renderer.setViewModelProperty("title", vm.submitCodeTitle), __Renderer.setViewModelProperty("disabled", !(vm.authCodeValue ?? "").trim()), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onSubmitCode), __Renderer.endComponent()), __Renderer.endRender()), (vm.primaryActionTitle || vm.openLinkTitle || vm.secondaryActionTitle) && (__Renderer.beginRender(__nodeView13, void 0), vm.primaryActionTitle && vm.onPrimaryAction && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-primary`), __Renderer.setViewModelProperty("title", vm.primaryActionTitle), __Renderer.setViewModelProperty("loading", isRunning && !vm.openLinkTitle), __Renderer.setViewModelProperty("disabled", isRunning && !vm.openLinkTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onPrimaryAction), __Renderer.endComponent()), vm.openLinkTitle && vm.onOpenLink && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-open-link`), __Renderer.setViewModelProperty("title", vm.openLinkTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onOpenLink), __Renderer.endComponent()), vm.secondaryActionTitle && vm.onSecondaryAction && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-secondary`), __Renderer.setViewModelProperty("title", vm.secondaryActionTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onSecondaryAction), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender();
+        var _a, _b;
+        let vm = this.viewModel, c = (0, tokens_1.themeColors)(vm.dark), m = (0, tokens_1.themeMetrics)(vm.touch), baseId = (_a = vm.id) !== null && _a !== void 0 ? _a : "agent-readiness", isRunning = vm.phase === "running", isFailed = vm.phase === "failed", metaParts = [vm.version, vm.account].filter((item) => !!(item && item.trim()));
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("accessibilityId", baseId), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.iconBox), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", isRunning ? "refresh" : (_b = vm.icon) !== null && _b !== void 0 ? _b : "terminal"), __Renderer.setViewModelProperty("color", isFailed ? c.danger : c.ink), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.beginRender(__nodeView6, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.agentName), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", isFailed ? c.dangerSurface : c.trackSoft), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.statusTitle), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", isFailed ? c.danger : c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.description), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), metaParts.length > 0 && (__Renderer.beginRender(__nodeView9, void 0), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", metaParts.join(" \xB7 ")), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), isFailed && vm.errorMessage && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.statusTitle), __Renderer.setViewModelProperty("message", vm.errorMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.endComponent()), vm.userCode && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.userCode), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), vm.copyCodeTitle && vm.onCopyCode && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-copy-code`), __Renderer.setViewModelProperty("title", vm.copyCodeTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onCopyCode), __Renderer.endComponent()), __Renderer.endRender()), vm.awaitingCode && vm.onAuthCodeChange && vm.onSubmitCode && (() => {
+          var _a2, _b2, _c;
+          __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-auth-code`), __Renderer.setViewModelProperty("label", (_a2 = vm.authCodePlaceholder) !== null && _a2 !== void 0 ? _a2 : vm.agentName), __Renderer.setViewModelProperty("value", (_b2 = vm.authCodeValue) !== null && _b2 !== void 0 ? _b2 : ""), __Renderer.setViewModelProperty("placeholder", (_c = vm.authCodePlaceholder) !== null && _c !== void 0 ? _c : ""), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onChange", vm.onAuthCodeChange), __Renderer.endComponent(), vm.submitCodeTitle && (() => {
+            var _a3;
+            __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-submit-code`), __Renderer.setViewModelProperty("title", vm.submitCodeTitle), __Renderer.setViewModelProperty("disabled", !((_a3 = vm.authCodeValue) !== null && _a3 !== void 0 ? _a3 : "").trim()), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onSubmitCode), __Renderer.endComponent();
+          })(), __Renderer.endRender();
+        })(), (vm.primaryActionTitle || vm.openLinkTitle || vm.secondaryActionTitle) && (__Renderer.beginRender(__nodeView13, void 0), vm.primaryActionTitle && vm.onPrimaryAction && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-primary`), __Renderer.setViewModelProperty("title", vm.primaryActionTitle), __Renderer.setViewModelProperty("loading", isRunning && !vm.openLinkTitle), __Renderer.setViewModelProperty("disabled", isRunning && !vm.openLinkTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onPrimaryAction), __Renderer.endComponent()), vm.openLinkTitle && vm.onOpenLink && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-open-link`), __Renderer.setViewModelProperty("title", vm.openLinkTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onOpenLink), __Renderer.endComponent()), vm.secondaryActionTitle && vm.onSecondaryAction && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("id", `${baseId}-secondary`), __Renderer.setViewModelProperty("title", vm.secondaryActionTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("onPress", vm.onSecondaryAction), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender();
       }
     };
     exports.AgentReadinessSurface = AgentReadinessSurface2;
   }
 });
 
-// src/opencraft_design_valdi/src/SelectMenu.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SelectMenu.js
 var require_SelectMenu = __commonJS({
-  "src/opencraft_design_valdi/src/SelectMenu.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SelectMenu.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SelectMenu";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SelectMenu = void 0;
@@ -17253,18 +17302,20 @@ var require_SelectMenu = __commonJS({
         return this.viewModel.open !== void 0 ? this.viewModel.open : this.state.internalOpen;
       }
       setOpen(next) {
-        this.viewModel.open === void 0 && this.setState({ internalOpen: next }), this.viewModel.onOpenChange?.(next);
+        var _a, _b;
+        this.viewModel.open === void 0 && this.setState({ internalOpen: next }), (_b = (_a = this.viewModel).onOpenChange) === null || _b === void 0 || _b.call(_a, next);
       }
       onRender() {
-        let { id, label, value, options, disabled, minWidth = 148, align = "right", touch, dark, onChange } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), open = !disabled && this.isOpen(), selectedOption = options.find((opt) => opt.id === value) ?? options[0], triggerHeight = m.touch ? 36 : 30, optionFontSize = m.touch ? 14 : 13, maxOptionUnits = options.reduce((max, option) => {
+        var _a, _b, _c;
+        let { id, label, triggerAccessibilityLabel, value, options, disabled, minWidth = 148, align = "right", touch, dark, onChange } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), open = !disabled && this.isOpen(), selectedOption = (_a = options.find((opt) => opt.id === value)) !== null && _a !== void 0 ? _a : options[0], triggerHeight = m.touch ? 36 : 30, optionFontSize = m.touch ? 14 : 13, maxOptionUnits = options.reduce((max, option) => {
           let units = 0;
           for (let i = 0; i < option.title.length; i++)
             units += option.title.charCodeAt(i) > 255 ? 1.85 : 1;
           return Math.max(max, units);
         }, 0), estimatedMenuWidth = Math.ceil(maxOptionUnits * (optionFontSize * 0.64) + 68), menuWidth = Math.min(360, Math.max(minWidth, 176, estimatedMenuWidth)), glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
-        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("zIndex", open ? 70 : 1), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", `${label}: ${selectedOption?.title ?? ""}`), __Renderer.setAttribute("accessibilityStateDisabled", disabled), __Renderer.setAttribute("accessibilityStateSelected", open), __Renderer.setAttributeFunction("onTap", disabled ? void 0 : () => {
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("zIndex", open ? 70 : 1), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeString("accessibilityId", id), __Renderer.setAttributeString("accessibilityLabel", triggerAccessibilityLabel ?? `${label}: ${(_b = selectedOption?.title) !== null && _b !== void 0 ? _b : ""}`), __Renderer.setAttribute("accessibilityStateDisabled", disabled), __Renderer.setAttribute("accessibilityStateSelected", open), __Renderer.setAttributeFunction("onTap", disabled ? void 0 : () => {
           (0, haptics_1.triggerHaptic)("selection"), this.setOpen(!open);
-        }), __Renderer.setAttributeNumber("minWidth", minWidth), __Renderer.setAttributeNumber("minHeight", triggerHeight), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSubtle), __Renderer.setAttributeString("borderColor", open ? c.accent : c.border), __Renderer.setAttributeNumber("opacity", disabled ? 0.5 : 1), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", selectedOption?.title ?? ""), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", disabled ? c.disabled : c.ink), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", open ? "chevronUp" : "chevronDown"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), open && (__Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", `${glassClass} oc-select-menu`), __Renderer.setAttributeNumber("top", triggerHeight + 6), __Renderer.setAttributeNumber("left", align === "left" ? 0 : void 0), __Renderer.setAttributeNumber("right", align === "right" ? 0 : void 0), __Renderer.setAttributeNumber("width", menuWidth), __Renderer.setAttributeNumber("minWidth", menuWidth), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 14 32 rgba(0, 0, 0, 0.42)" : "complex 0 10 26 rgba(24, 24, 28, 0.12)"), __Renderer.setAttribute("slowClipping", !0), options.forEach((option) => {
+        }), __Renderer.setAttributeNumber("minWidth", minWidth), __Renderer.setAttributeNumber("minHeight", triggerHeight), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSubtle), __Renderer.setAttributeString("borderColor", open ? c.accent : c.border), __Renderer.setAttributeNumber("opacity", disabled ? 0.5 : 1), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", (_c = selectedOption?.title) !== null && _c !== void 0 ? _c : ""), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", disabled ? c.disabled : c.ink), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", open ? "chevronUp" : "chevronDown"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), open && (__Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", `${glassClass} oc-select-menu ui-choice-select__menu`), __Renderer.setAttributeNumber("top", triggerHeight + 6), __Renderer.setAttributeNumber("left", align === "left" ? 0 : void 0), __Renderer.setAttributeNumber("right", align === "right" ? 0 : void 0), __Renderer.setAttributeNumber("width", menuWidth), __Renderer.setAttributeNumber("minWidth", menuWidth), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 14 32 rgba(0, 0, 0, 0.42)" : "complex 0 10 26 rgba(24, 24, 28, 0.12)"), __Renderer.setAttribute("slowClipping", !0), options.forEach((option) => {
           let isSelected = option.id === value, isDisabled = !!option.disabled;
           __Renderer.beginRender(__nodeView3, option.id), __Renderer.setAttributeString("accessibilityId", `${id}-option-${option.id || "default"}`), __Renderer.setAttributeString("accessibilityLabel", option.title), __Renderer.setAttribute("accessibilityStateSelected", isSelected), __Renderer.setAttribute("accessibilityStateDisabled", isDisabled), __Renderer.setAttributeFunction("onTap", isDisabled ? void 0 : () => {
             (0, haptics_1.triggerHaptic)("selection"), this.setOpen(!1), option.id !== value && onChange(option.id);
@@ -17276,9 +17327,9 @@ var require_SelectMenu = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/AppearanceSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AppearanceSettingsSurface.js
 var require_AppearanceSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/AppearanceSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AppearanceSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AppearanceSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AppearanceSettingsSurface = void 0;
@@ -17331,9 +17382,9 @@ var require_AppearanceSettingsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/EmptyState.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/EmptyState.js
 var require_EmptyState = __commonJS({
-  "src/opencraft_design_valdi/src/EmptyState.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/EmptyState.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/EmptyState";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.EmptyState = void 0;
@@ -17347,9 +17398,9 @@ var require_EmptyState = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ArchivedThreadsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ArchivedThreadsSurface.js
 var require_ArchivedThreadsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/ArchivedThreadsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ArchivedThreadsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ArchivedThreadsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ArchivedThreadsSurface = void 0;
@@ -17382,9 +17433,9 @@ var require_ArchivedThreadsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/Toggle.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Toggle.js
 var require_Toggle = __commonJS({
-  "src/opencraft_design_valdi/src/Toggle.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Toggle.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Toggle";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Toggle = void 0;
@@ -17419,9 +17470,9 @@ var require_Toggle = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ModelServicesSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelServicesSurface.js
 var require_ModelServicesSurface = __commonJS({
-  "src/opencraft_design_valdi/src/ModelServicesSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelServicesSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ModelServicesSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ModelServicesSurface = void 0;
@@ -17441,14 +17492,36 @@ var require_ModelServicesSurface = __commonJS({
           __Renderer.beginRender(__nodeView2, void 0), vm.showManagePlatform && vm.managePlatformLabel && vm.onManagePlatform && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.managePlatformLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onManagePlatform), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.addLabel), __Renderer.setViewModelProperty("disabled", vm.addDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onStartAdd), __Renderer.endComponent(), __Renderer.endRender();
         }), __Renderer.endComponent()), vm.errorMessage && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.tryAgainLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRefresh), __Renderer.endComponent();
-        }), __Renderer.endComponent()), (vm.statusMessage || vm.busy) && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.busy ? vm.savingText : vm.statusMessage ?? ""), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.loading && (__Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()), vm.loading || (__Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent()), !vm.loading && vm.adding && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.addTitle), __Renderer.setViewModelProperty("clip", !1), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+        }), __Renderer.endComponent()), (vm.statusMessage || vm.busy) && (() => {
+          var _a;
+          __Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.busy ? vm.savingText : (_a = vm.statusMessage) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent();
+        })(), vm.loading && (__Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()), vm.loading || (__Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent()), !vm.loading && vm.adding && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.addTitle), __Renderer.setViewModelProperty("clip", !1), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           vm.subscriptionAvailable && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectionMethodLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.connectionMethodLabel), __Renderer.setViewModelProperty("value", vm.connectionType), __Renderer.setViewModelProperty("options", vm.connectionTypeOptions), __Renderer.setViewModelProperty("disabled", vm.busy || !!vm.subscriptionLoginCode), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => vm.onConnectionTypeChange(v)), __Renderer.endComponent();
-          }), __Renderer.endComponent()), vm.connectionType === "subscription" && vm.subscriptionAvailable ? (__Renderer.beginRender(__nodeView6, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.subscriptionTitle), __Renderer.setViewModelProperty("description", vm.subscriptionDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), vm.subscriptionLoginCode && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", `${vm.subscriptionLoginCode}${vm.subscriptionLoginHint ? ` \xB7 ${vm.subscriptionLoginHint}` : ""}`), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancelAdd), __Renderer.endComponent(), vm.onStartSubscription && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.signInAndConnectLabel), __Renderer.setViewModelProperty("disabled", vm.busy || !!vm.subscriptionLoginCode), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onStartSubscription), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender()) : vm.urlRegisterMode ? (__Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.baseUrlLabel ?? ""), __Renderer.setViewModelProperty("value", vm.baseUrlValue ?? ""), __Renderer.setViewModelProperty("placeholder", vm.baseUrlPlaceholder ?? ""), __Renderer.setViewModelProperty("hint", vm.recognizedVendorText), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => vm.onBaseUrlChange?.(value)), __Renderer.endComponent(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("value", vm.nameValue), __Renderer.setViewModelProperty("placeholder", vm.namePlaceholder), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onNameChange), __Renderer.endComponent(), vm.protocolOptions && vm.protocolOptions.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.protocolLabel ?? vm.connectionMethodLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.protocolLabel ?? vm.connectionMethodLabel), __Renderer.setViewModelProperty("value", vm.protocolValue ?? "openai-completions"), __Renderer.setViewModelProperty("options", vm.protocolOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => vm.onProtocolChange?.(v)), __Renderer.endComponent();
-          }), __Renderer.endComponent()), __Renderer.beginComponent(TextField_1.TextField, __componentTextField4, void 0, void 0), __Renderer.setViewModelProperty("label", vm.apiKeyLabel), __Renderer.setViewModelProperty("hint", vm.discoverHint), __Renderer.setViewModelProperty("value", vm.apiKeyValue), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("rightActionTitle", vm.discoverLabel), __Renderer.setViewModelProperty("rightActionDisabled", vm.busy || vm.discovering || !(vm.baseUrlValue ?? "").trim()), __Renderer.setViewModelProperty("onRightAction", vm.onDiscoverModels), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onApiKeyChange), __Renderer.endComponent(), vm.modelOptions.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.modelLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.modelLabel), __Renderer.setViewModelProperty("value", vm.modelValue), __Renderer.setViewModelProperty("options", vm.modelOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onModelChange), __Renderer.endComponent();
-          }), __Renderer.endComponent()), __Renderer.beginComponent(TextField_1.TextField, __componentTextField5, void 0, void 0), __Renderer.setViewModelProperty("label", vm.modelIdLabel ?? vm.modelLabel), __Renderer.setViewModelProperty("value", vm.modelIdValue ?? ""), __Renderer.setViewModelProperty("placeholder", vm.modelIdPlaceholder ?? ""), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => vm.onModelIdChange?.(value)), __Renderer.endComponent(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField6, void 0, void 0), __Renderer.setViewModelProperty("label", vm.contextWindowLabel ?? ""), __Renderer.setViewModelProperty("value", vm.contextWindowValue ?? ""), __Renderer.setViewModelProperty("placeholder", vm.contextWindowPlaceholder ?? ""), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => vm.onContextWindowChange?.(value)), __Renderer.endComponent(), __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancelAdd), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.saveLabel), __Renderer.setViewModelProperty("disabled", vm.saveDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSaveConnection), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView11, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField7, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("value", vm.nameValue), __Renderer.setViewModelProperty("placeholder", vm.namePlaceholder), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onNameChange), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.serviceLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          }), __Renderer.endComponent()), vm.connectionType === "subscription" && vm.subscriptionAvailable ? (__Renderer.beginRender(__nodeView6, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.subscriptionTitle), __Renderer.setViewModelProperty("description", vm.subscriptionDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), vm.subscriptionLoginCode && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", `${vm.subscriptionLoginCode}${vm.subscriptionLoginHint ? ` \xB7 ${vm.subscriptionLoginHint}` : ""}`), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancelAdd), __Renderer.endComponent(), vm.onStartSubscription && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.signInAndConnectLabel), __Renderer.setViewModelProperty("disabled", vm.busy || !!vm.subscriptionLoginCode), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onStartSubscription), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender()) : vm.urlRegisterMode ? (() => {
+            var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
+            __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", (_a = vm.baseUrlLabel) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("value", (_b = vm.baseUrlValue) !== null && _b !== void 0 ? _b : ""), __Renderer.setViewModelProperty("placeholder", (_c = vm.baseUrlPlaceholder) !== null && _c !== void 0 ? _c : ""), __Renderer.setViewModelProperty("hint", vm.recognizedVendorText), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => {
+              var _a2;
+              return (_a2 = vm.onBaseUrlChange) === null || _a2 === void 0 ? void 0 : _a2.call(vm, value);
+            }), __Renderer.endComponent(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("value", vm.nameValue), __Renderer.setViewModelProperty("placeholder", vm.namePlaceholder), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onNameChange), __Renderer.endComponent(), vm.protocolOptions && vm.protocolOptions.length > 0 && (() => {
+              var _a2;
+              __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow2, void 0, void 0), __Renderer.setViewModelProperty("title", (_a2 = vm.protocolLabel) !== null && _a2 !== void 0 ? _a2 : vm.connectionMethodLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+                var _a3, _b2;
+                __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu2, void 0, void 0), __Renderer.setViewModelProperty("label", (_a3 = vm.protocolLabel) !== null && _a3 !== void 0 ? _a3 : vm.connectionMethodLabel), __Renderer.setViewModelProperty("value", (_b2 = vm.protocolValue) !== null && _b2 !== void 0 ? _b2 : "openai-completions"), __Renderer.setViewModelProperty("options", vm.protocolOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => {
+                  var _a4;
+                  return (_a4 = vm.onProtocolChange) === null || _a4 === void 0 ? void 0 : _a4.call(vm, v);
+                }), __Renderer.endComponent();
+              }), __Renderer.endComponent();
+            })(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField4, void 0, void 0), __Renderer.setViewModelProperty("label", vm.apiKeyLabel), __Renderer.setViewModelProperty("hint", vm.discoverHint), __Renderer.setViewModelProperty("value", vm.apiKeyValue), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("rightActionTitle", vm.discoverLabel), __Renderer.setViewModelProperty("rightActionDisabled", vm.busy || vm.discovering || !((_d = vm.baseUrlValue) !== null && _d !== void 0 ? _d : "").trim()), __Renderer.setViewModelProperty("onRightAction", vm.onDiscoverModels), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onApiKeyChange), __Renderer.endComponent(), vm.modelOptions.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.modelLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.modelLabel), __Renderer.setViewModelProperty("value", vm.modelValue), __Renderer.setViewModelProperty("options", vm.modelOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onModelChange), __Renderer.endComponent();
+            }), __Renderer.endComponent()), __Renderer.beginComponent(TextField_1.TextField, __componentTextField5, void 0, void 0), __Renderer.setViewModelProperty("label", (_e = vm.modelIdLabel) !== null && _e !== void 0 ? _e : vm.modelLabel), __Renderer.setViewModelProperty("value", (_f = vm.modelIdValue) !== null && _f !== void 0 ? _f : ""), __Renderer.setViewModelProperty("placeholder", (_g = vm.modelIdPlaceholder) !== null && _g !== void 0 ? _g : ""), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => {
+              var _a2;
+              return (_a2 = vm.onModelIdChange) === null || _a2 === void 0 ? void 0 : _a2.call(vm, value);
+            }), __Renderer.endComponent(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField6, void 0, void 0), __Renderer.setViewModelProperty("label", (_h = vm.contextWindowLabel) !== null && _h !== void 0 ? _h : ""), __Renderer.setViewModelProperty("value", (_j = vm.contextWindowValue) !== null && _j !== void 0 ? _j : ""), __Renderer.setViewModelProperty("placeholder", (_k = vm.contextWindowPlaceholder) !== null && _k !== void 0 ? _k : ""), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => {
+              var _a2;
+              return (_a2 = vm.onContextWindowChange) === null || _a2 === void 0 ? void 0 : _a2.call(vm, value);
+            }), __Renderer.endComponent(), __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancelAdd), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.saveLabel), __Renderer.setViewModelProperty("disabled", vm.saveDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSaveConnection), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender();
+          })() : (__Renderer.beginRender(__nodeView11, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField7, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("value", vm.nameValue), __Renderer.setViewModelProperty("placeholder", vm.namePlaceholder), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onNameChange), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.serviceLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu4, void 0, void 0), __Renderer.setViewModelProperty("label", vm.serviceLabel), __Renderer.setViewModelProperty("value", vm.serviceValue), __Renderer.setViewModelProperty("options", vm.serviceOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onServiceChange), __Renderer.endComponent();
           }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.modelLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu5, void 0, void 0), __Renderer.setViewModelProperty("label", vm.modelLabel), __Renderer.setViewModelProperty("value", vm.modelValue), __Renderer.setViewModelProperty("options", vm.modelOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onModelChange), __Renderer.endComponent();
@@ -17465,7 +17538,8 @@ var require_ModelServicesSurface = __commonJS({
           vm.selectedConnectionOwned && (__Renderer.beginRender(__nodeView16, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.availableToLabel), __Renderer.setViewModelProperty("description", vm.selectedConnectionScopeText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             vm.selectedConnectionSubscription || (__Renderer.beginComponent(Button_1.Button, __componentButton10, void 0, void 0), __Renderer.setViewModelProperty("title", vm.changeLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onToggleScope), __Renderer.endComponent());
           }), __Renderer.endComponent(), vm.scopeOpen && vm.scopeOptions && (__Renderer.beginRender(__nodeView17, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.availableToLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu6, void 0, void 0), __Renderer.setViewModelProperty("label", vm.availableToLabel), __Renderer.setViewModelProperty("value", vm.scopeDraft ?? "personal"), __Renderer.setViewModelProperty("options", vm.scopeOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => vm.onScopeDraftChange(v)), __Renderer.endComponent();
+            var _a;
+            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu6, void 0, void 0), __Renderer.setViewModelProperty("label", vm.availableToLabel), __Renderer.setViewModelProperty("value", (_a = vm.scopeDraft) !== null && _a !== void 0 ? _a : "personal"), __Renderer.setViewModelProperty("options", vm.scopeOptions), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => vm.onScopeDraftChange(v)), __Renderer.endComponent();
           }), __Renderer.endComponent(), vm.scopeDraft === "team" && vm.scopeAllowOthersLabel && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.scopeAllowOthersLabel), __Renderer.setViewModelProperty("description", vm.scopeTeamWarning), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.scopeAllowOthersLabel), __Renderer.setViewModelProperty("value", !!vm.scopeConsent), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onScopeConsentChange), __Renderer.endComponent();
           }), __Renderer.endComponent()), __Renderer.beginRender(__nodeView18, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton11, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onToggleScope), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton12, void 0, void 0), __Renderer.setViewModelProperty("title", vm.saveLabel), __Renderer.setViewModelProperty("disabled", vm.scopeSaveDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSaveScope), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender()), vm.endpointValue && (__Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.endpointLabel), __Renderer.setViewModelProperty("description", vm.endpointValue), __Renderer.setViewModelProperty("divider", vm.selectedConnectionOwned), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.selectedConnectionOwned && (__Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.disableLabel), __Renderer.setViewModelProperty("description", vm.disableDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
@@ -17478,7 +17552,10 @@ var require_ModelServicesSurface = __commonJS({
         }), __Renderer.endComponent()), __Renderer.endRender()) : (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyDirectoryText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.usageTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem9, void 0, void 0), __Renderer.setViewModelProperty("title", vm.usedThisMonthLabel), __Renderer.setViewModelProperty("metadata", vm.usedThisMonthValue), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), vm.heldTokensValue && (__Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem10, void 0, void 0), __Renderer.setViewModelProperty("title", vm.heldTokensLabel), __Renderer.setViewModelProperty("metadata", vm.heldTokensValue), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem11, void 0, void 0), __Renderer.setViewModelProperty("title", vm.usageLimitLabel), __Renderer.setViewModelProperty("description", vm.usageLimitDescription), __Renderer.setViewModelProperty("metadata", vm.usageLimitValue), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             vm.canEditLimit && (__Renderer.beginComponent(Button_1.Button, __componentButton14, void 0, void 0), __Renderer.setViewModelProperty("title", vm.changeLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onToggleLimit), __Renderer.endComponent());
-          }), __Renderer.endComponent(), vm.limitOpen && vm.limitMaxLabel && vm.limitSaveLabel && (__Renderer.beginRender(__nodeView19, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField9, void 0, void 0), __Renderer.setViewModelProperty("label", vm.limitMaxLabel), __Renderer.setViewModelProperty("value", vm.limitDraft ?? ""), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onLimitDraftChange), __Renderer.endComponent(), __Renderer.beginRender(__nodeView20, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton15, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onToggleLimit), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton16, void 0, void 0), __Renderer.setViewModelProperty("title", vm.limitSaveLabel), __Renderer.setViewModelProperty("disabled", vm.limitSaveDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSaveLimit), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender());
+          }), __Renderer.endComponent(), vm.limitOpen && vm.limitMaxLabel && vm.limitSaveLabel && (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView19, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField9, void 0, void 0), __Renderer.setViewModelProperty("label", vm.limitMaxLabel), __Renderer.setViewModelProperty("value", (_a = vm.limitDraft) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onLimitDraftChange), __Renderer.endComponent(), __Renderer.beginRender(__nodeView20, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton15, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onToggleLimit), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton16, void 0, void 0), __Renderer.setViewModelProperty("title", vm.limitSaveLabel), __Renderer.setViewModelProperty("disabled", vm.limitSaveDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSaveLimit), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender();
+          })();
         }), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender();
       }
     };
@@ -17486,9 +17563,9 @@ var require_ModelServicesSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/AssetsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssetsSurface.js
 var require_AssetsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/AssetsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssetsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AssetsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AssetsSurface = void 0;
@@ -17528,26 +17605,32 @@ ${vm.libraryDetailsTitle}: ${library.compatibleText} \xB7 ${library.verifiedText
           vm.loading ? (__Renderer.beginRender(__nodeView5, void 0), __Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : personalEnvironments.length > 0 ? personalEnvironments.forEach((env, idx) => {
             __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem4, env.id, void 0), __Renderer.setViewModelProperty("id", `oc-assets-env-${env.id}`), __Renderer.setViewModelProperty("title", env.name), __Renderer.setViewModelProperty("description", env.description), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", env.editable ? () => vm.onOpenEnvironment(env.id) : void 0), __Renderer.endComponent();
           }) : (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.searchQuery.trim() ? vm.noResultsText : vm.emptyEnvironmentText), __Renderer.setViewModelProperty("actionTitle", vm.searchQuery.trim() ? vm.clearFiltersLabel : vm.createEnvironmentLabel), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", vm.searchQuery.trim() ? () => vm.onClearFilters("environments") : vm.createEnvironmentDisabled ? void 0 : vm.onCreateEnvironment), __Renderer.endComponent());
-        }), __Renderer.endComponent(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.environmentSaveHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.viewAssistantsLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onViewAssistants), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), !vm.editingHere && vm.activeTab === "models" && vm.modelsTab && (__Renderer.beginComponent(ModelServicesSurface_1.ModelServicesSurface, __componentModelServicesSurface1, void 0, void 0), __Renderer.setViewModelProperties(vm.modelsTab), __Renderer.setViewModelProperty("hideHeader", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), !vm.editingHere && vm.activeTab === "connections" && (__Renderer.beginRender(__nodeView10, void 0), vm.showConnectionSearch && (__Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearFiltersLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent(), __Renderer.endRender(), vm.providerFilterOptions && vm.providerFilterOptions.length > 0 && vm.onProviderFilterChange && (__Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.connectionsTitle), __Renderer.setViewModelProperty("value", vm.providerFilter ?? "all"), __Renderer.setViewModelProperty("options", vm.providerFilterOptions), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onProviderFilterChange), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectionsTitle), __Renderer.setViewModelProperty("description", vm.codeAccountFooter), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+        }), __Renderer.endComponent(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.environmentSaveHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.viewAssistantsLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onViewAssistants), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), !vm.editingHere && vm.activeTab === "models" && vm.modelsTab && (__Renderer.beginComponent(ModelServicesSurface_1.ModelServicesSurface, __componentModelServicesSurface1, void 0, void 0), __Renderer.setViewModelProperties(vm.modelsTab), __Renderer.setViewModelProperty("hideHeader", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), !vm.editingHere && vm.activeTab === "connections" && (__Renderer.beginRender(__nodeView10, void 0), vm.showConnectionSearch && (__Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearFiltersLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent(), __Renderer.endRender(), vm.providerFilterOptions && vm.providerFilterOptions.length > 0 && vm.onProviderFilterChange && (() => {
+          var _a;
+          __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.connectionsTitle), __Renderer.setViewModelProperty("value", (_a = vm.providerFilter) !== null && _a !== void 0 ? _a : "all"), __Renderer.setViewModelProperty("options", vm.providerFilterOptions), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onProviderFilterChange), __Renderer.endComponent();
+        })(), __Renderer.endRender()), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectionsTitle), __Renderer.setViewModelProperty("description", vm.codeAccountFooter), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           vm.loading ? (__Renderer.beginRender(__nodeView13, void 0), __Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.connections.length > 0 ? vm.connections.forEach((conn, idx) => {
             __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem5, conn.key, void 0), __Renderer.setViewModelProperty("id", `oc-assets-conn-${conn.id}`), __Renderer.setViewModelProperty("icon", conn.kind === "git" ? "link" : "server"), __Renderer.setViewModelProperty("title", conn.name), __Renderer.setViewModelProperty("description", conn.description), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", conn.disabled ? void 0 : () => vm.onOpenConnection(conn.key)), __Renderer.endComponent();
           }) : (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState3, void 0, void 0), __Renderer.setViewModelProperty("title", hasFilter ? vm.noResultsText : vm.emptyConnectionsText), __Renderer.setViewModelProperty("description", hasFilter ? "" : vm.providerAboutText), __Renderer.setViewModelProperty("actionTitle", hasFilter ? vm.clearFiltersLabel : vm.addAccountLabel), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", hasFilter ? () => vm.onClearFilters("connections") : vm.addAccountDisabled ? void 0 : vm.onAddAccount), __Renderer.endComponent());
-        }), __Renderer.endComponent(), vm.envVariablesLabel && vm.onOpenVariables && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.envVariablesTitle ?? vm.envVariablesLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.envVariablesLabel), __Renderer.setViewModelProperty("description", vm.envVariablesDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", vm.onOpenVariables), __Renderer.endComponent();
-        }), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender();
+        }), __Renderer.endComponent(), vm.envVariablesLabel && vm.onOpenVariables && (() => {
+          var _a;
+          __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup6, void 0, void 0), __Renderer.setViewModelProperty("title", (_a = vm.envVariablesTitle) !== null && _a !== void 0 ? _a : vm.envVariablesLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.envVariablesLabel), __Renderer.setViewModelProperty("description", vm.envVariablesDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", vm.onOpenVariables), __Renderer.endComponent();
+          }), __Renderer.endComponent();
+        })(), __Renderer.endRender()), __Renderer.endRender();
       }
     };
     exports.AssetsSurface = AssetsSurface2;
   }
 });
 
-// src/opencraft_design_valdi/src/AssistantsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssistantsSurface.js
 var require_AssistantsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/AssistantsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssistantsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AssistantsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AssistantsSurface = void 0;
-    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 24]), __componentSettingsPageHeader1 = __Renderer.makeComponentPrototype(), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-assistants-host-notice", "tone", "info"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-assistants-error", "tone", "danger"]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-assistants-retry", "variant", "secondary", "size", "sm"]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 16, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-assistant-create", "variant", "primary", "size", "sm"]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 64, "padding", 16, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeView5 = __Renderer.makeNodePrototype("view", ["gap", 6, "flexGrow", 1]), __nodeView6 = __Renderer.makeNodePrototype("view", ["width", 112, "height", 13, "borderRadius", 6]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", 220, "height", 11, "borderRadius", 5]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", 72, "height", 28, "borderRadius", 8]), __nodeView9 = __Renderer.makeNodePrototype("view", ["class", "managed-bots__row", "width", "100%"]), __componentSettingsListItem1 = __Renderer.makeComponentPrototype(["icon", "bot", "divider", !0]), __nodeView10 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "justifyContent", "flex-end", "gap", 6]), __componentButton3 = __Renderer.makeComponentPrototype(["size", "sm"]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentButton5 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentButton6 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(["icon", "bot"]), __componentButton7 = __Renderer.makeComponentPrototype(["variant", "primary", "size", "sm"]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), haptics_1 = require_haptics(), SettingsGroup_1 = require_SettingsGroup(), tokens_1 = require_tokens(), AssistantsSurface2 = class extends Component_1.StatefulComponent {
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 24]), __componentSettingsPageHeader1 = __Renderer.makeComponentPrototype(), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-assistants-host-notice", "tone", "info"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-assistants-error", "tone", "danger"]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-assistants-retry", "variant", "secondary", "size", "sm"]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(["actionId", "oc-assistant-create", "actionVariant", "primary"]), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 16]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView3 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 64, "padding", 16, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeView4 = __Renderer.makeNodePrototype("view", ["gap", 6, "flexGrow", 1]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", 112, "height", 13, "borderRadius", 6]), __nodeView6 = __Renderer.makeNodePrototype("view", ["width", 220, "height", 11, "borderRadius", 5]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", 72, "height", 28, "borderRadius", 8]), __nodeView8 = __Renderer.makeNodePrototype("view", ["class", "managed-bots__row", "width", "100%"]), __componentSettingsListItem1 = __Renderer.makeComponentPrototype(["icon", "bot"]), __nodeView9 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "justifyContent", "flex-end", "gap", 6]), __componentButton2 = __Renderer.makeComponentPrototype(["size", "sm"]), __componentButton3 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentButton5 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(["icon", "bot"]), __componentButton6 = __Renderer.makeComponentPrototype(["variant", "primary", "size", "sm"]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), haptics_1 = require_haptics(), SettingsGroup_1 = require_SettingsGroup(), tokens_1 = require_tokens(), AssistantsSurface2 = class extends Component_1.StatefulComponent {
       constructor() {
         super(...arguments), this.state = {};
       }
@@ -17559,16 +17642,19 @@ var require_AssistantsSurface = __commonJS({
       }
       onRender() {
         let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), showHeader = !!(vm.title || vm.subtitle), showSkeleton = !!(vm.loading && vm.actors.length === 0 && !vm.errorText);
-        __Renderer.beginRender(__nodeView1, void 0), showHeader && (__Renderer.beginComponent(SettingsGroup_1.SettingsPageHeader, __componentSettingsPageHeader1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.title ?? ""), __Renderer.setViewModelProperty("description", vm.subtitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.hostNoticeText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.hostNoticeText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.errorText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+        __Renderer.beginRender(__nodeView1, void 0), showHeader && (() => {
+          var _a;
+          __Renderer.beginComponent(SettingsGroup_1.SettingsPageHeader, __componentSettingsPageHeader1, void 0, void 0), __Renderer.setViewModelProperty("title", (_a = vm.title) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("description", vm.subtitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent();
+        })(), vm.hostNoticeText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.hostNoticeText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.errorText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRetry), __Renderer.endComponent();
-        }), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.myAgentsTitle), __Renderer.setViewModelProperty("description", vm.myAgentsDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), vm.actors.length === 0 && !showSkeleton && !vm.errorText && (__Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.emptyMineText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.createLabel), __Renderer.setViewModelProperty("disabled", vm.createDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateActor), __Renderer.endComponent(), __Renderer.endRender(), showSkeleton && (__Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()), vm.actors.length > 0 && vm.actors.forEach((actor) => {
+        }), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.myAgentsTitle), __Renderer.setViewModelProperty("description", vm.myAgentsDescription), __Renderer.setViewModelProperty("actionTitle", vm.createLabel), __Renderer.setViewModelProperty("actionDisabled", vm.createDisabled), __Renderer.setViewModelProperty("onAction", vm.onCreateActor), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.actors.length === 0 && !showSkeleton && !vm.errorText && (__Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.emptyMineText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), showSkeleton && (__Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()), vm.actors.length > 0 && vm.actors.forEach((actor, idx) => {
             let titleParts = [actor.title];
             actor.badgeText && titleParts.push(actor.badgeText);
             let titleText = titleParts.join(" \xB7 "), statusWithScope = actor.scopeText ? `${actor.scopeText} \xB7 ${actor.statusText}` : actor.statusText, detailText = actor.dutiesText ? `${statusWithScope}
 ${actor.dutiesText}` : statusWithScope, primaryVariant = actor.primaryActionKind === "resume" || actor.primaryActionKind === "choose-model" ? "primary" : "secondary";
-            __Renderer.beginRender(__nodeView9, actor.id), __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-actor-${actor.id}`), __Renderer.setViewModelProperty("title", titleText), __Renderer.setViewModelProperty("description", detailText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-              __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-primary-${actor.id}`), __Renderer.setViewModelProperty("title", actor.primaryActionLabel), __Renderer.setViewModelProperty("variant", primaryVariant), __Renderer.setViewModelProperty("loading", actor.primaryActionKind === "chat" && actor.activeOperation === "open" || actor.primaryActionKind === "resume" && actor.activeOperation === "pause"), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onPrimaryAction(actor.id)), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-memory-${actor.id}`), __Renderer.setViewModelProperty("title", actor.memoryLabel), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenMemory(actor.id)), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-settings-${actor.id}`), __Renderer.setViewModelProperty("title", actor.settingsLabel), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenSettings(actor.id)), __Renderer.endComponent(), !actor.paused && actor.pauseLabel && (__Renderer.beginComponent(Button_1.Button, __componentButton6, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-pause-${actor.id}`), __Renderer.setViewModelProperty("title", actor.pauseLabel), __Renderer.setViewModelProperty("loading", actor.activeOperation === "pause"), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onTogglePause(actor.id)), __Renderer.endComponent()), __Renderer.endRender();
+            __Renderer.beginRender(__nodeView8, actor.id), __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-actor-${actor.id}`), __Renderer.setViewModelProperty("title", titleText), __Renderer.setViewModelProperty("description", detailText), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-primary-${actor.id}`), __Renderer.setViewModelProperty("title", actor.primaryActionLabel), __Renderer.setViewModelProperty("variant", primaryVariant), __Renderer.setViewModelProperty("loading", actor.primaryActionKind === "chat" && actor.activeOperation === "open" || actor.primaryActionKind === "resume" && actor.activeOperation === "pause"), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onPrimaryAction(actor.id)), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-memory-${actor.id}`), __Renderer.setViewModelProperty("title", actor.memoryLabel), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenMemory(actor.id)), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-settings-${actor.id}`), __Renderer.setViewModelProperty("title", actor.settingsLabel), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenSettings(actor.id)), __Renderer.endComponent(), !actor.paused && actor.pauseLabel && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-pause-${actor.id}`), __Renderer.setViewModelProperty("title", actor.pauseLabel), __Renderer.setViewModelProperty("loading", actor.activeOperation === "pause"), __Renderer.setViewModelProperty("disabled", actor.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onTogglePause(actor.id)), __Renderer.endComponent()), __Renderer.endRender();
             }), __Renderer.endComponent(), __Renderer.endRender();
           });
         }), __Renderer.endComponent(), !showSkeleton && vm.presets.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.availableTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
@@ -17576,7 +17662,7 @@ ${actor.dutiesText}` : statusWithScope, primaryVariant = actor.primaryActionKind
             let presetDescription = preset.cardinalityLabel ? `${preset.description}
 ${preset.cardinalityLabel}` : preset.description;
             __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, preset.id, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-preset-${preset.id}`), __Renderer.setViewModelProperty("title", preset.title), __Renderer.setViewModelProperty("description", presetDescription), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-              __Renderer.beginComponent(Button_1.Button, __componentButton7, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-hire-${preset.id}`), __Renderer.setViewModelProperty("title", preset.hireLabel), __Renderer.setViewModelProperty("loading", preset.hiring), __Renderer.setViewModelProperty("disabled", preset.disabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onHirePreset(preset.id)), __Renderer.endComponent();
+              __Renderer.beginComponent(Button_1.Button, __componentButton6, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-hire-${preset.id}`), __Renderer.setViewModelProperty("title", preset.hireLabel), __Renderer.setViewModelProperty("loading", preset.hiring), __Renderer.setViewModelProperty("disabled", preset.disabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onHirePreset(preset.id)), __Renderer.endComponent();
             }), __Renderer.endComponent();
           });
         }), __Renderer.endComponent()), __Renderer.endRender();
@@ -17586,13 +17672,13 @@ ${preset.cardinalityLabel}` : preset.description;
   }
 });
 
-// src/opencraft_design_valdi/src/InboxSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxSurface.js
 var require_InboxSurface = __commonJS({
-  "src/opencraft_design_valdi/src/InboxSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/InboxSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.InboxEmptySurface = exports.InboxSurface = void 0;
-    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 20]), __componentSettingsPageHeader1 = __Renderer.makeComponentPrototype(), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "gap", 8]), __nodeView4 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0]), __componentTextField1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-search", "hideLabel", !0, "leadingIcon", "search"]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-create-group", "variant", "secondary", "size", "sm"]), __componentSegmentedControl1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-tabs", "compact", !0]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-groups-error", "tone", "danger"]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-inbox-groups-retry", "variant", "secondary", "size", "sm"]), __nodeView6 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 120, "borderWidth", 0.5, "padding", 16, "gap", 12]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", "60%", "height", 13, "borderRadius", 6]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "80%", "height", 11, "borderRadius", 5]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsListItem1 = __Renderer.makeComponentPrototype(), __componentEmptyState1 = __Renderer.makeComponentPrototype(["icon", "inbox", "description", ""]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 16]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-inbox-members-error", "tone", "danger"]), __componentButton3 = __Renderer.makeComponentPrototype(["id", "oc-inbox-members-retry", "variant", "secondary", "size", "sm"]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __nodeView10 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 16, "paddingRight", 16, "paddingTop", 10, "paddingBottom", 10, "flexDirection", "row", "alignItems", "center", "justifyContent", "flex-end"]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(), __componentButton5 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __nodeView11 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 8]), __componentButton6 = __Renderer.makeComponentPrototype(["id", "oc-inbox-team-create", "variant", "secondary", "size", "sm"]), __componentButton7 = __Renderer.makeComponentPrototype(["id", "oc-inbox-team-join", "variant", "secondary", "size", "sm"]), __nodeView12 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 120, "borderWidth", 0.5, "padding", 16, "gap", 12]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", "55%", "height", 13, "borderRadius", 6]), __nodeView14 = __Renderer.makeNodePrototype("view", ["width", "40%", "height", 11, "borderRadius", 5]), __componentSettingsGroup3 = __Renderer.makeComponentPrototype(), __componentSettingsListItem3 = __Renderer.makeComponentPrototype(), __componentEmptyState2 = __Renderer.makeComponentPrototype(["icon", "user", "description", ""]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center"]), __componentButton8 = __Renderer.makeComponentPrototype(["id", "oc-inbox-load-more", "variant", "secondary", "size", "sm"]), __nodeView16 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", "100%", "alignItems", "center", "justifyContent", "center", "padding", 24]), __componentEmptyState3 = __Renderer.makeComponentPrototype(["icon", "chat", "description", ""]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), EmptyState_1 = require_EmptyState(), haptics_1 = require_haptics(), SegmentedControl_1 = require_SegmentedControl(), SettingsGroup_1 = require_SettingsGroup(), TextField_1 = require_TextField(), tokens_1 = require_tokens(), InboxSurface2 = class extends Component_1.StatefulComponent {
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 20]), __componentSettingsPageHeader1 = __Renderer.makeComponentPrototype(), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "gap", 8]), __nodeView4 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0]), __componentTextField1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-search", "hideLabel", !0, "leadingIcon", "search"]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-create-group", "variant", "secondary", "size", "sm"]), __componentSegmentedControl1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-tabs", "compact", !0]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-inbox-groups-error", "tone", "danger"]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-inbox-groups-retry", "variant", "secondary", "size", "sm"]), __nodeView6 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 120, "borderWidth", 0.5, "padding", 16, "gap", 12]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", "60%", "height", 13, "borderRadius", 6]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "80%", "height", 11, "borderRadius", 5]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsListItem1 = __Renderer.makeComponentPrototype(), __componentEmptyState1 = __Renderer.makeComponentPrototype(["icon", "inbox", "description", ""]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 16]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-inbox-work-error", "tone", "danger"]), __componentButton3 = __Renderer.makeComponentPrototype(["id", "oc-inbox-work-retry", "variant", "secondary", "size", "sm"]), __nodeView10 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 120, "borderWidth", 0.5, "padding", 16, "gap", 12]), __nodeView11 = __Renderer.makeNodePrototype("view", ["width", "55%", "height", 13, "borderRadius", 6]), __nodeView12 = __Renderer.makeNodePrototype("view", ["width", "82%", "height", 11, "borderRadius", 5]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 16]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(["icon", "bot"]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm"]), __componentEmptyState2 = __Renderer.makeComponentPrototype(["icon", "inbox", "description", ""]), __nodeView14 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 16]), __componentBanner3 = __Renderer.makeComponentPrototype(["id", "oc-inbox-members-error", "tone", "danger"]), __componentButton5 = __Renderer.makeComponentPrototype(["id", "oc-inbox-members-retry", "variant", "secondary", "size", "sm"]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 12, "paddingRight", 8, "paddingTop", 8, "paddingBottom", 8, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView16 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView17 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 4]), __componentButton6 = __Renderer.makeComponentPrototype(["size", "sm"]), __componentButton7 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm"]), __componentSettingsGroup3 = __Renderer.makeComponentPrototype(["actionId", "oc-inbox-assistant-create", "actionVariant", "secondary"]), __componentSettingsListItem3 = __Renderer.makeComponentPrototype(["icon", "bot"]), __componentButton8 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentSettingsListItem4 = __Renderer.makeComponentPrototype(["icon", "bot"]), __componentButton9 = __Renderer.makeComponentPrototype(["variant", "primary", "size", "sm"]), __nodeView18 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView19 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 120, "borderWidth", 0.5, "padding", 16, "gap", 12]), __nodeView20 = __Renderer.makeNodePrototype("view", ["width", "55%", "height", 13, "borderRadius", 6]), __nodeView21 = __Renderer.makeNodePrototype("view", ["width", "40%", "height", 11, "borderRadius", 5]), __componentSettingsGroup4 = __Renderer.makeComponentPrototype(), __componentSettingsListItem5 = __Renderer.makeComponentPrototype(), __componentEmptyState3 = __Renderer.makeComponentPrototype(["icon", "user", "description", ""]), __nodeView22 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center"]), __componentButton10 = __Renderer.makeComponentPrototype(["id", "oc-inbox-load-more", "variant", "secondary", "size", "sm"]), __nodeView23 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 6, "paddingTop", 2]), __componentButton11 = __Renderer.makeComponentPrototype(["id", "oc-inbox-team-create", "variant", "ghost", "size", "sm"]), __componentButton12 = __Renderer.makeComponentPrototype(["id", "oc-inbox-team-join", "variant", "ghost", "size", "sm"]), __nodeView24 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", "100%", "alignItems", "center", "justifyContent", "center", "padding", 24]), __componentEmptyState4 = __Renderer.makeComponentPrototype(["icon", "chat"]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), EmptyState_1 = require_EmptyState(), haptics_1 = require_haptics(), SegmentedControl_1 = require_SegmentedControl(), SettingsGroup_1 = require_SettingsGroup(), TextField_1 = require_TextField(), tokens_1 = require_tokens(), InboxSurface2 = class extends Component_1.StatefulComponent {
       constructor() {
         super(...arguments), this.state = {};
       }
@@ -17603,8 +17689,12 @@ var require_InboxSurface = __commonJS({
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
       }
       onRender() {
-        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), teams = vm.teams ?? [], hasTeams = teams.length > 0;
-        __Renderer.beginRender(__nodeView1, void 0), vm.title && (__Renderer.beginComponent(SettingsGroup_1.SettingsPageHeader, __componentSettingsPageHeader1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.title), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel ?? vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent(), __Renderer.endRender(), vm.showCreateGroup && vm.onCreateGroup && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.createGroupLabel ?? "+"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateGroup), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.title ?? vm.groupsLabel), __Renderer.setViewModelProperty("value", vm.activeTab), __Renderer.setViewModelProperty("options", [
+        var _a, _b, _c;
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), teams = (_a = vm.teams) !== null && _a !== void 0 ? _a : [], hasTeams = teams.length > 0;
+        __Renderer.beginRender(__nodeView1, void 0), vm.title && (__Renderer.beginComponent(SettingsGroup_1.SettingsPageHeader, __componentSettingsPageHeader1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.title), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", (_b = vm.clearSearchLabel) !== null && _b !== void 0 ? _b : vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent(), __Renderer.endRender(), vm.showCreateGroup && vm.onCreateGroup && (() => {
+          var _a2;
+          __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", (_a2 = vm.createGroupLabel) !== null && _a2 !== void 0 ? _a2 : "+"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateGroup), __Renderer.endComponent();
+        })(), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", (_c = vm.title) !== null && _c !== void 0 ? _c : vm.groupsLabel), __Renderer.setViewModelProperty("value", vm.activeTab), __Renderer.setViewModelProperty("options", [
           { id: "groups", title: vm.groupsLabel },
           { id: "work", title: vm.workLabel },
           { id: "members", title: vm.membersLabel }
@@ -17612,39 +17702,345 @@ var require_InboxSurface = __commonJS({
           __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRetryGroups), __Renderer.endComponent();
         }), __Renderer.endComponent()), vm.groupsLoading && vm.groups.length === 0 ? (__Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.groups.length > 0 ? (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           vm.groups.forEach((group, idx) => {
-            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, group.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-group-${group.id}`), __Renderer.setViewModelProperty("icon", group.isAssistant ? "bot" : "chat"), __Renderer.setViewModelProperty("title", group.title), __Renderer.setViewModelProperty("description", group.preview), __Renderer.setViewModelProperty("metadata", group.unreadText ? `${group.unreadText}${group.metaText ? ` \xB7 ${group.metaText}` : ""}` : group.metaText), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", group.disabled ? void 0 : () => vm.onOpenGroup(group.id, group.isAssistant)), __Renderer.endComponent();
+            var _a2;
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, group.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-group-${group.id}`), __Renderer.setViewModelProperty("icon", (_a2 = group.iconKind) !== null && _a2 !== void 0 ? _a2 : group.isAssistant ? "bot" : "chat"), __Renderer.setViewModelProperty("title", group.title), __Renderer.setViewModelProperty("description", group.preview), __Renderer.setViewModelProperty("metadata", group.unreadText ? `${group.unreadText}${group.metaText ? ` \xB7 ${group.metaText}` : ""}` : group.metaText), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", group.disabled ? void 0 : () => vm.onOpenGroup(group.id, group.isAssistant)), __Renderer.endComponent();
           });
-        }), __Renderer.endComponent()) : vm.groupsError || (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyGroupsText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.endRender()), vm.activeTab === "members" && (__Renderer.beginRender(__nodeView9, void 0), vm.membersError && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.membersError), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRetryMembers), __Renderer.endComponent();
-        }), __Renderer.endComponent()), hasTeams && teams.forEach((team) => {
-          __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, team.id, void 0), __Renderer.setViewModelProperty("title", team.name), __Renderer.setViewModelProperty("description", team.countLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-            team.manageLabel && vm.onManageTeam && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-team-manage-${team.id}`), __Renderer.setViewModelProperty("title", team.manageLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onManageTeam?.(team.id)), __Renderer.endComponent(), __Renderer.endRender()), team.members.forEach((member, idx) => {
-              __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, member.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-team-member-${team.id}-${member.id}`), __Renderer.setViewModelProperty("icon", member.isBot ? "bot" : "user"), __Renderer.setViewModelProperty("title", member.displayName), __Renderer.setViewModelProperty("description", member.isBot ? member.kindLabel : void 0), __Renderer.setViewModelProperty("metadata", member.isBot ? void 0 : member.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0 || !!(team.manageLabel && vm.onManageTeam)), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", member.reachable && !member.busy ? () => vm.onOpenMember(member.id) : void 0), __Renderer.setUnnamedSlot(() => {
-                member.isBot && member.deskLabel && vm.onOpenBotDesk && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-team-desk-${member.id}`), __Renderer.setViewModelProperty("title", member.deskLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenBotDesk?.(member.id)), __Renderer.endComponent());
+        }), __Renderer.endComponent()) : vm.groupsError || (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyGroupsText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.endRender()), vm.activeTab === "work" && (() => {
+          var _a2;
+          __Renderer.beginRender(__nodeView9, void 0), vm.workError && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.workError), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            vm.onRetryWork && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRetryWork), __Renderer.endComponent());
+          }), __Renderer.endComponent()), vm.workLoading && (!vm.workGroups || vm.workGroups.length === 0) ? (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : ((_a2 = vm.workGroups) !== null && _a2 !== void 0 ? _a2 : []).some((g) => g.items.length > 0) ? (() => {
+            var _a3;
+            __Renderer.beginRender(__nodeView13, void 0), ((_a3 = vm.workGroups) !== null && _a3 !== void 0 ? _a3 : []).forEach((group) => {
+              group.items.length !== 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, group.id, void 0), __Renderer.setViewModelProperty("title", group.title), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+                group.items.forEach((item, idx) => {
+                  __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, item.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-work-${item.id}`), __Renderer.setViewModelProperty("statusTone", item.waiting ? "warning" : void 0), __Renderer.setViewModelProperty("title", item.title), __Renderer.setViewModelProperty("description", item.subtitle), __Renderer.setViewModelProperty("metadata", item.metaText), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", !item.busy && vm.onOpenWorkItem ? () => {
+                    var _a4;
+                    return (_a4 = vm.onOpenWorkItem) === null || _a4 === void 0 ? void 0 : _a4.call(vm, item.id);
+                  } : void 0), __Renderer.setUnnamedSlot(() => {
+                    item.runLogLabel && vm.onOpenWorkDesk && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-work-desk-${item.id}`), __Renderer.setViewModelProperty("title", item.runLogLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+                      var _a4;
+                      return (_a4 = vm.onOpenWorkDesk) === null || _a4 === void 0 ? void 0 : _a4.call(vm, item.id);
+                    }), __Renderer.endComponent());
+                  }), __Renderer.endComponent();
+                });
+              }), __Renderer.endComponent());
+            }), __Renderer.endRender();
+          })() : !vm.workError && vm.emptyWorkText && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyWorkText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.endRender();
+        })(), vm.activeTab === "members" && (__Renderer.beginRender(__nodeView14, void 0), vm.membersError && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.membersError), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRetryMembers), __Renderer.endComponent();
+        }), __Renderer.endComponent()), hasTeams && !vm.searchQuery.trim() && (__Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), teams.length === 1 ? (__Renderer.beginRender(__nodeView16, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", teams[0].name), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", `\xB7 ${teams[0].countLabel}`), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView17, void 0), teams.forEach((team) => {
+          var _a2;
+          let isSelected = ((_a2 = vm.activeTeamId) !== null && _a2 !== void 0 ? _a2 : teams[0].id) === team.id;
+          __Renderer.beginComponent(Button_1.Button, __componentButton6, team.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-team-select-${team.id}`), __Renderer.setViewModelProperty("title", team.name), __Renderer.setViewModelProperty("variant", isSelected ? "primary" : "ghost"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+            var _a3;
+            return (_a3 = vm.onSelectTeam) === null || _a3 === void 0 ? void 0 : _a3.call(vm, team.id);
+          }), __Renderer.endComponent();
+        }), __Renderer.endRender()), (() => {
+          var _a2;
+          let selectedTeam = (_a2 = teams.find((t) => t.id === vm.activeTeamId)) !== null && _a2 !== void 0 ? _a2 : teams[0];
+          return !!(selectedTeam && (selectedTeam.manageShortLabel || selectedTeam.manageLabel) && vm.onManageTeam) && selectedTeam ? (() => {
+            var _a3;
+            __Renderer.beginComponent(Button_1.Button, __componentButton7, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-team-manage-${selectedTeam.id}`), __Renderer.setViewModelProperty("title", (_a3 = selectedTeam.manageShortLabel) !== null && _a3 !== void 0 ? _a3 : selectedTeam.manageLabel), __Renderer.setViewModelProperty("accessibilityLabel", selectedTeam.manageLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+              var _a4;
+              return (_a4 = vm.onManageTeam) === null || _a4 === void 0 ? void 0 : _a4.call(vm, selectedTeam.id);
+            }), __Renderer.endComponent();
+          })() : null;
+        })(), __Renderer.endRender()), vm.myAssistantsTitle && (vm.assistants && vm.assistants.length > 0 || vm.assistantPresets && vm.assistantPresets.length > 0 || !vm.searchQuery.trim()) && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.myAssistantsTitle), __Renderer.setViewModelProperty("description", vm.myAssistantsNote), __Renderer.setViewModelProperty("actionTitle", vm.createAssistantLabel), __Renderer.setViewModelProperty("actionDisabled", vm.createAssistantDisabled), __Renderer.setViewModelProperty("onAction", vm.onCreateAssistant), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          var _a2, _b2;
+          ((_a2 = vm.assistants) !== null && _a2 !== void 0 ? _a2 : []).forEach((assistant, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem3, assistant.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-assistant-${assistant.id}`), __Renderer.setViewModelProperty("title", assistant.title), __Renderer.setViewModelProperty("description", assistant.subtitle), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", !assistant.busy && vm.onOpenAssistant ? () => {
+              var _a3;
+              return (_a3 = vm.onOpenAssistant) === null || _a3 === void 0 ? void 0 : _a3.call(vm, assistant.id);
+            } : void 0), __Renderer.setUnnamedSlot(() => {
+              !assistant.isSharedTeamBot && assistant.settingsLabel && vm.onOpenAssistantSettings && (__Renderer.beginComponent(Button_1.Button, __componentButton8, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-assistant-settings-${assistant.id}`), __Renderer.setViewModelProperty("title", assistant.settingsLabel), __Renderer.setViewModelProperty("disabled", assistant.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+                var _a3;
+                return (_a3 = vm.onOpenAssistantSettings) === null || _a3 === void 0 ? void 0 : _a3.call(vm, assistant.id);
+              }), __Renderer.endComponent());
+            }), __Renderer.endComponent();
+          }), ((_b2 = vm.assistantPresets) !== null && _b2 !== void 0 ? _b2 : []).forEach((preset, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem4, `preset-${preset.id}`, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-assistant-preset-${preset.id}`), __Renderer.setViewModelProperty("title", preset.title), __Renderer.setViewModelProperty("description", preset.description), __Renderer.setViewModelProperty("divider", idx > 0 || !!(vm.assistants && vm.assistants.length > 0)), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Button_1.Button, __componentButton9, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-assistant-hire-${preset.id}`), __Renderer.setViewModelProperty("title", preset.hireLabel), __Renderer.setViewModelProperty("loading", preset.hiring), __Renderer.setViewModelProperty("disabled", preset.disabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+                var _a3;
+                return (_a3 = vm.onHireAssistantPreset) === null || _a3 === void 0 ? void 0 : _a3.call(vm, preset.id);
               }), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          }), (!vm.assistants || vm.assistants.length === 0) && (!vm.assistantPresets || vm.assistantPresets.length === 0) && vm.emptyAssistantsText && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.emptyAssistantsText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender());
+        }), __Renderer.endComponent()), vm.membersLoading && vm.members.length === 0 && (!vm.assistants || vm.assistants.length === 0) ? (__Renderer.beginRender(__nodeView19, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView21, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.members.length > 0 ? (() => {
+          var _a2;
+          __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup4, void 0, void 0), __Renderer.setViewModelProperty("title", (_a2 = vm.otherMembersTitle) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            vm.members.forEach((member, idx) => {
+              __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem5, member.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-member-${member.id}`), __Renderer.setViewModelProperty("icon", member.isBot ? "bot" : "user"), __Renderer.setViewModelProperty("title", member.displayName), __Renderer.setViewModelProperty("metadata", member.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", member.reachable && !member.busy ? () => vm.onOpenMember(member.id) : void 0), __Renderer.endComponent();
             });
           }), __Renderer.endComponent();
-        }), vm.teamsSupported && (vm.createTeamLabel || vm.joinTeamLabel) && (__Renderer.beginRender(__nodeView11, void 0), vm.createTeamLabel && vm.onCreateTeam && (__Renderer.beginComponent(Button_1.Button, __componentButton6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.createTeamLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateTeam), __Renderer.endComponent()), vm.joinTeamLabel && vm.onJoinTeam && (__Renderer.beginComponent(Button_1.Button, __componentButton7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.joinTeamLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onJoinTeam), __Renderer.endComponent()), __Renderer.endRender()), vm.membersLoading && vm.members.length === 0 && !hasTeams ? (__Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView13, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.members.length > 0 ? (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("title", hasTeams ? vm.otherMembersTitle ?? "" : ""), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          vm.members.forEach((member, idx) => {
-            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem3, member.id, void 0), __Renderer.setViewModelProperty("id", `oc-inbox-member-${member.id}`), __Renderer.setViewModelProperty("icon", member.isBot ? "bot" : "user"), __Renderer.setViewModelProperty("title", member.displayName), __Renderer.setViewModelProperty("metadata", member.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", member.reachable && !member.busy ? () => vm.onOpenMember(member.id) : void 0), __Renderer.endComponent();
-          });
-        }), __Renderer.endComponent()) : !vm.membersError && !hasTeams && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyMembersText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.hasMoreMembers && vm.loadMoreLabel && vm.onLoadMoreMembers && (__Renderer.beginRender(__nodeView15, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton8, void 0, void 0), __Renderer.setViewModelProperty("title", vm.loadMoreLabel), __Renderer.setViewModelProperty("disabled", vm.membersLoading), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onLoadMoreMembers), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender()), __Renderer.endRender();
+        })() : !vm.membersError && (!vm.assistants || vm.assistants.length === 0) && (!vm.assistantPresets || vm.assistantPresets.length === 0) && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyMembersText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.hasMoreMembers && vm.loadMoreLabel && vm.onLoadMoreMembers && (__Renderer.beginRender(__nodeView22, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton10, void 0, void 0), __Renderer.setViewModelProperty("title", vm.loadMoreLabel), __Renderer.setViewModelProperty("disabled", vm.membersLoading), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onLoadMoreMembers), __Renderer.endComponent(), __Renderer.endRender()), vm.teamsSupported && !vm.searchQuery.trim() && (vm.createTeamLabel || vm.joinTeamLabel) && (__Renderer.beginRender(__nodeView23, void 0), vm.createTeamLabel && vm.onCreateTeam && (__Renderer.beginComponent(Button_1.Button, __componentButton11, void 0, void 0), __Renderer.setViewModelProperty("title", vm.createTeamLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateTeam), __Renderer.endComponent()), vm.joinTeamLabel && vm.onJoinTeam && (__Renderer.beginComponent(Button_1.Button, __componentButton12, void 0, void 0), __Renderer.setViewModelProperty("title", vm.joinTeamLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onJoinTeam), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender()), __Renderer.endRender();
       }
     };
     exports.InboxSurface = InboxSurface2;
     var InboxEmptySurface2 = class extends Component_1.Component {
       onRender() {
-        let { dark, title } = this.viewModel;
-        __Renderer.beginRender(__nodeView16, void 0), __Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState3, void 0, void 0), __Renderer.setViewModelProperty("title", title), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), __Renderer.endRender();
+        let { dark, touch, title, description = "", actionTitle, onAction } = this.viewModel;
+        __Renderer.beginRender(__nodeView24, void 0), __Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState4, void 0, void 0), __Renderer.setViewModelProperty("title", title), __Renderer.setViewModelProperty("description", description), __Renderer.setViewModelProperty("actionTitle", actionTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", onAction), __Renderer.endComponent(), __Renderer.endRender();
       }
     };
     exports.InboxEmptySurface = InboxEmptySurface2;
   }
 });
 
-// src/opencraft_design_valdi/src/ChatSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxModalsSurface.js
+var require_InboxModalsSurface = __commonJS({
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxModalsSurface.js"(exports, module) {
+    module.path = "opencraft_design_valdi/src/InboxModalsSurface";
+    Object.defineProperty(exports, "__esModule", { value: !0 });
+    exports.CrewDeskModalSurface = exports.CreateGroupModalSurface = exports.TeamSettingsModalSurface = exports.TeamStartModalSurface = exports.AssistantMemoryModalSurface = exports.AssistantEditorModalSurface = void 0;
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 2]), __nodeGlass1 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-assistant-editor-modal", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView2 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "zIndex", 35, "accessibilityNavigation", "ignored"]), __nodeView3 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView4 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView5 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-assistant-editor-close", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon1 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsFormRow1 = __Renderer.makeComponentPrototype(), __componentTextField1 = __Renderer.makeComponentPrototype(["id", "oc-assistant-name"]), __componentSettingsFormRow2 = __Renderer.makeComponentPrototype(), __componentTextField2 = __Renderer.makeComponentPrototype(["id", "oc-assistant-duties"]), __componentSettingsFormRow3 = __Renderer.makeComponentPrototype(), __componentSelectMenu1 = __Renderer.makeComponentPrototype(["id", "oc-assistant-environment", "minWidth", 168]), __componentSettingsFormRow4 = __Renderer.makeComponentPrototype(), __componentSelectMenu2 = __Renderer.makeComponentPrototype(["id", "oc-assistant-model", "minWidth", 168]), __componentSettingsFormRow5 = __Renderer.makeComponentPrototype(), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentSettingsFormRow6 = __Renderer.makeComponentPrototype(), __componentSelectMenu3 = __Renderer.makeComponentPrototype(["id", "oc-assistant-sharing", "minWidth", 168]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __nodeView6 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentSettingsFormRow7 = __Renderer.makeComponentPrototype(), __componentToggle1 = __Renderer.makeComponentPrototype(), __componentSettingsGroup3 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsFormRow8 = __Renderer.makeComponentPrototype(), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 8]), __componentSelectMenu4 = __Renderer.makeComponentPrototype(["id", "oc-assistant-thread-source", "minWidth", 180, "align", "left"]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-assistant-thread-save", "variant", "primary", "size", "sm"]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-assistant-thread-disable", "variant", "secondary", "size", "sm"]), __componentButton3 = __Renderer.makeComponentPrototype(["id", "oc-assistant-thread-more", "variant", "ghost", "size", "sm"]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 8]), __componentButton4 = __Renderer.makeComponentPrototype(["id", "oc-assistant-open-memory", "variant", "secondary", "size", "sm"]), __componentButton5 = __Renderer.makeComponentPrototype(["id", "oc-assistant-open-desk", "variant", "secondary", "size", "sm"]), __componentButton6 = __Renderer.makeComponentPrototype(["id", "oc-assistant-toggle-pause", "variant", "ghost", "size", "sm"]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-assistant-editor-error", "tone", "danger"]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 12, "flexDirection", "row", "alignItems", "center", "justifyContent", "flex-end", "gap", 8]), __componentButton7 = __Renderer.makeComponentPrototype(["id", "oc-assistant-editor-cancel", "variant", "secondary"]), __componentButton8 = __Renderer.makeComponentPrototype(["id", "oc-assistant-editor-submit", "variant", "primary"]), __nodeView10 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 2]), __nodeGlass2 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-assistant-memory-modal", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView11 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "zIndex", 35, "accessibilityNavigation", "ignored"]), __nodeView12 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView13 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView14 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-assistant-memory-close-top", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon2 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView16 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "flexWrap", "wrap", "gap", 8]), __componentSegmentedControl1 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-mode"]), __nodeView17 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 8]), __componentSelectMenu5 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-kind", "minWidth", 140, "align", "right"]), __componentButton9 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-refresh", "variant", "secondary", "size", "sm"]), __componentTextField3 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-search", "leadingIcon", "search"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-offline", "tone", "info"]), __componentBanner3 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-newer", "tone", "warning"]), __componentBanner4 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-notice", "tone", "success"]), __componentBanner5 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-error", "tone", "danger"]), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentSettingsGroup4 = __Renderer.makeComponentPrototype(["title", ""]), __nodeView18 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 16, "gap", 12]), __nodeView19 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between"]), __componentButton10 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-back", "variant", "ghost", "size", "sm"]), __nodeView20 = __Renderer.makeNodePrototype("view", ["gap", 6]), __nodeLabel10 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel11 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel12 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView21 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 8, "paddingTop", 4]), __componentButton11 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-original", "variant", "secondary", "size", "sm"]), __componentButton12 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-sources", "variant", "secondary", "size", "sm"]), __componentButton13 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-correct", "variant", "secondary", "size", "sm"]), __componentButton14 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-forget", "variant", "ghost", "size", "sm"]), __nodeView22 = __Renderer.makeNodePrototype("view", ["gap", 10, "paddingTop", 6]), __componentTextField4 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-draft"]), __nodeView23 = __Renderer.makeNodePrototype("view", ["padding", 12, "borderWidth", 0.5, "gap", 6]), __nodeLabel13 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel14 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel15 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView24 = __Renderer.makeNodePrototype("view", ["flexDirection", "row"]), __componentButton15 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-adopt", "variant", "secondary", "size", "sm"]), __nodeView25 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 8]), __componentButton16 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-save-draft", "variant", "primary", "size", "sm"]), __componentButton17 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-read-latest", "variant", "secondary", "size", "sm"]), __componentButton18 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-cancel-draft", "variant", "ghost", "size", "sm"]), __nodeView26 = __Renderer.makeNodePrototype("view", ["padding", 12, "borderWidth", 0.5, "gap", 8]), __nodeLabel16 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView27 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 8]), __componentButton19 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-confirm-forget", "variant", "danger", "size", "sm"]), __componentButton20 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-cancel-forget", "variant", "secondary", "size", "sm"]), __nodeView28 = __Renderer.makeNodePrototype("view", ["gap", 6, "paddingTop", 4]), __nodeLabel17 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel18 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView29 = __Renderer.makeNodePrototype("view", ["padding", 12, "borderWidth", 0.5]), __nodeLabel19 = __Renderer.makeNodePrototype("label", ["class", "oc-mono", "numberOfLines", 0]), __nodeView30 = __Renderer.makeNodePrototype("view", ["flexDirection", "row"]), __componentButton21 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-doc-more", "variant", "secondary", "size", "sm"]), __nodeView31 = __Renderer.makeNodePrototype("view", ["gap", 8, "paddingTop", 4]), __nodeLabel20 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel21 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView32 = __Renderer.makeNodePrototype("view", ["padding", 10, "borderWidth", 0.5, "gap", 4]), __nodeLabel22 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeLabel23 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView33 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 108, "borderWidth", 0.5, "padding", 16, "gap", 10]), __nodeView34 = __Renderer.makeNodePrototype("view", ["width", "50%", "height", 13, "borderRadius", 6]), __nodeView35 = __Renderer.makeNodePrototype("view", ["width", "78%", "height", 11, "borderRadius", 5]), __nodeView36 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __componentSettingsGroup5 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsListItem1 = __Renderer.makeComponentPrototype(), __nodeView37 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center"]), __componentButton22 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-more", "variant", "secondary", "size", "sm"]), __componentEmptyState1 = __Renderer.makeComponentPrototype(["icon", "sparkle", "description", ""]), __nodeView38 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "justifyContent", "flex-end"]), __componentButton23 = __Renderer.makeComponentPrototype(["id", "oc-assistant-memory-close", "variant", "primary"]), __nodeView39 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 2]), __nodeGlass3 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-team-start-modal", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView40 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView41 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel24 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel25 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView42 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-team-start-close", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon3 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __componentSettingsGroup6 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsFormRow9 = __Renderer.makeComponentPrototype(), __componentTextField5 = __Renderer.makeComponentPrototype(["id", "oc-team-start-input"]), __componentBanner6 = __Renderer.makeComponentPrototype(["id", "oc-team-start-error", "tone", "danger"]), __nodeView43 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "justifyContent", "flex-end", "gap", 8]), __componentButton24 = __Renderer.makeComponentPrototype(["id", "oc-team-start-cancel", "variant", "secondary"]), __componentButton25 = __Renderer.makeComponentPrototype(["id", "oc-team-start-submit", "variant", "primary"]), __nodeView44 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 2]), __nodeGlass4 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-team-settings-modal", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 18]), __nodeView45 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeLabel26 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeView46 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-team-settings-close", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon4 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __componentSettingsGroup7 = __Renderer.makeComponentPrototype(), __nodeView47 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14, "gap", 10]), __nodeView48 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "gap", 8]), __nodeView49 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0]), __componentTextField6 = __Renderer.makeComponentPrototype(["id", "oc-team-invite-link"]), __componentButton26 = __Renderer.makeComponentPrototype(["id", "oc-team-invite-copy", "variant", "secondary", "size", "sm"]), __nodeView50 = __Renderer.makeNodePrototype("view", ["flexDirection", "row"]), __componentButton27 = __Renderer.makeComponentPrototype(["id", "oc-team-invite-create", "variant", "secondary", "size", "sm"]), __componentSettingsGroup8 = __Renderer.makeComponentPrototype(), __nodeView51 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(["icon", "bot"]), __nodeView52 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6]), __componentButton28 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm"]), __componentButton29 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm"]), __componentSettingsListItem3 = __Renderer.makeComponentPrototype(["icon", "bot"]), __componentButton30 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __nodeView53 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14, "gap", 10]), __nodeLabel27 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView54 = __Renderer.makeNodePrototype("view", ["flexDirection", "row"]), __componentButton31 = __Renderer.makeComponentPrototype(["id", "oc-team-create-assistant", "variant", "secondary", "size", "sm"]), __componentSettingsGroup9 = __Renderer.makeComponentPrototype(), __nodeView55 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14]), __nodeLabel28 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentSettingsFormRow10 = __Renderer.makeComponentPrototype(), __componentToggle2 = __Renderer.makeComponentPrototype(), __componentSettingsGroup10 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsFormRow11 = __Renderer.makeComponentPrototype(), __componentToggle3 = __Renderer.makeComponentPrototype(["id", "oc-team-open-contact"]), __nodeView56 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "justifyContent", "flex-end"]), __componentButton32 = __Renderer.makeComponentPrototype(["id", "oc-team-settings-done", "variant", "primary"]), __nodeView57 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 2]), __nodeGlass5 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-create-group-modal", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView58 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeLabel29 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeView59 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-create-group-close", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon5 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __componentSettingsGroup11 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsFormRow12 = __Renderer.makeComponentPrototype(), __componentTextField7 = __Renderer.makeComponentPrototype(["id", "oc-create-group-name"]), __componentSettingsFormRow13 = __Renderer.makeComponentPrototype(), __componentToggle4 = __Renderer.makeComponentPrototype(), __componentSettingsGroup12 = __Renderer.makeComponentPrototype(), __componentSettingsListItem4 = __Renderer.makeComponentPrototype(), __componentButton33 = __Renderer.makeComponentPrototype(["variant", "ghost", "size", "sm"]), __nodeView60 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __componentTextField8 = __Renderer.makeComponentPrototype(["id", "oc-create-group-search", "leadingIcon", "search"]), __componentSettingsGroup13 = __Renderer.makeComponentPrototype(), __nodeView61 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 16, "gap", 10]), __nodeView62 = __Renderer.makeNodePrototype("view", ["width", "52%", "height", 12, "borderRadius", 6]), __nodeView63 = __Renderer.makeNodePrototype("view", ["width", "74%", "height", 11, "borderRadius", 5]), __nodeView64 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel30 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentButton34 = __Renderer.makeComponentPrototype(["id", "oc-create-group-retry", "variant", "secondary", "size", "sm"]), __nodeView65 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14]), __nodeLabel31 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentSettingsFormRow14 = __Renderer.makeComponentPrototype(), __componentToggle5 = __Renderer.makeComponentPrototype(), __nodeView66 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "justifyContent", "flex-end", "gap", 8]), __componentButton35 = __Renderer.makeComponentPrototype(["id", "oc-create-group-cancel", "variant", "secondary"]), __componentButton36 = __Renderer.makeComponentPrototype(["id", "oc-create-group-submit", "variant", "primary"]), __nodeView67 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 2]), __nodeGlass6 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-crew-desk-modal", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 20, "gap", 16]), __nodeView68 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView69 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel32 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel33 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView70 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-crew-desk-close", "accessibilityCategory", "button", "width", 28, "height", 28, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon6 = __Renderer.makeComponentPrototype(["name", "close", "size", 13]), __nodeView71 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 14, "paddingRight", 14, "paddingTop", 10, "paddingBottom", 10, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "flexWrap", "wrap", "gap", 20]), __nodeView72 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeLabel34 = __Renderer.makeNodePrototype("label"), __nodeLabel35 = __Renderer.makeNodePrototype("label"), __nodeView73 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeLabel36 = __Renderer.makeNodePrototype("label"), __nodeLabel37 = __Renderer.makeNodePrototype("label"), __nodeView74 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeLabel38 = __Renderer.makeNodePrototype("label"), __nodeLabel39 = __Renderer.makeNodePrototype("label"), __nodeView75 = __Renderer.makeNodePrototype("view", ["class", "oc-cold-skeleton", "width", "100%", "minHeight", 140, "borderWidth", 0.5, "padding", 16, "gap", 12]), __nodeView76 = __Renderer.makeNodePrototype("view", ["width", "44%", "height", 13, "borderRadius", 6]), __nodeView77 = __Renderer.makeNodePrototype("view", ["width", "76%", "height", 11, "borderRadius", 5]), __componentBanner7 = __Renderer.makeComponentPrototype(["id", "oc-crew-desk-error", "tone", "danger"]), __componentEmptyState2 = __Renderer.makeComponentPrototype(["icon", "bot", "description", ""]), __nodeView78 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "flex-start", "gap", 16]), __nodeView79 = __Renderer.makeNodePrototype("view", ["flexShrink", 0, "gap", 14]), __componentSettingsGroup14 = __Renderer.makeComponentPrototype(), __componentSettingsListItem5 = __Renderer.makeComponentPrototype(), __componentSettingsListItem6 = __Renderer.makeComponentPrototype(["id", "oc-crew-desk-ops-nav", "icon", "shield"]), __componentSettingsGroup15 = __Renderer.makeComponentPrototype(), __nodeView80 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 12]), __nodeLabel40 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentSettingsListItem7 = __Renderer.makeComponentPrototype(), __nodeView81 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 10]), __componentSettingsGroup16 = __Renderer.makeComponentPrototype(), __nodeView82 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14]), __nodeLabel41 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView83 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView84 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView85 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14, "gap", 6]), __nodeView86 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel42 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeLabel43 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView87 = __Renderer.makeNodePrototype("view", ["padding", 8, "borderWidth", 0.5]), __nodeLabel44 = __Renderer.makeNodePrototype("label", ["class", "oc-mono", "numberOfLines", 0]), __nodeLabel45 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentSettingsGroup17 = __Renderer.makeComponentPrototype(["title", ""]), __nodeView88 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 16]), __nodeLabel46 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView89 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeView90 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 16, "marginRight", 16]), __nodeView91 = __Renderer.makeNodePrototype("view", ["width", "100%", "padding", 14, "gap", 4]), __nodeView92 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel47 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel48 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel49 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), AnimationOptions_1 = require_AnimationOptions(), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), EmptyState_1 = require_EmptyState(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), SegmentedControl_1 = require_SegmentedControl(), SelectMenu_1 = require_SelectMenu(), SettingsGroup_1 = require_SettingsGroup(), TextField_1 = require_TextField(), Toggle_1 = require_Toggle(), tokens_1 = require_tokens(), AssistantEditorModalSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = { entered: !1, openMenu: null };
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), setTimeout(() => {
+          this.isDestroyed() || this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState({ entered: !0 });
+          });
+        }, 16);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass", mainMenuOpen = this.state.openMenu === "env" || this.state.openMenu === "model" || this.state.openMenu === "sharing", threadMenuOpen = this.state.openMenu === "thread";
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.985), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.985), __Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.42)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), this.state.openMenu !== null && (__Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeFunction("onTap", () => this.setState({ openMenu: null })), __Renderer.endRender()), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.privacyHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), vm.impactHint && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.impactHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.busy), __Renderer.setAttributeFunction("onTap", vm.busy ? void 0 : () => {
+          (0, haptics_1.triggerHaptic)("selection"), vm.onCancel();
+        }), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("clip", !mainMenuOpen), __Renderer.setViewModelProperty("zIndex", mainMenuOpen ? 60 : 2), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.nameLabel), __Renderer.setViewModelProperty("stacked", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.nameValue), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeName), __Renderer.setViewModelProperty("onSubmit", vm.submitDisabled ? void 0 : vm.onSubmit), __Renderer.endComponent();
+          }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.dutiesLabel), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("stacked", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.dutiesLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.dutiesValue), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeDuties), __Renderer.endComponent();
+          }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.environmentLabel), __Renderer.setViewModelProperty("description", vm.environmentHint), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("stacked", !!m.touch), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.environmentLabel), __Renderer.setViewModelProperty("triggerAccessibilityLabel", vm.environmentLabel), __Renderer.setViewModelProperty("value", vm.environmentValue), __Renderer.setViewModelProperty("options", vm.environmentOptions), __Renderer.setViewModelProperty("open", this.state.openMenu === "env"), __Renderer.setViewModelProperty("disabled", vm.environmentDisabled), __Renderer.setViewModelProperty("align", m.touch ? "left" : "right"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ openMenu: open ? "env" : null })), __Renderer.setViewModelProperty("onChange", vm.onChangeEnvironment), __Renderer.endComponent();
+          }), __Renderer.endComponent(), vm.modelLabel && vm.modelOptions && vm.onChangeModel && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.modelLabel), __Renderer.setViewModelProperty("description", vm.modelHint), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("stacked", !!m.touch), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            var _a;
+            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.modelLabel), __Renderer.setViewModelProperty("triggerAccessibilityLabel", vm.modelLabel), __Renderer.setViewModelProperty("value", (_a = vm.modelValue) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("options", vm.modelOptions), __Renderer.setViewModelProperty("open", this.state.openMenu === "model"), __Renderer.setViewModelProperty("disabled", vm.modelDisabled), __Renderer.setViewModelProperty("align", m.touch ? "left" : "right"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ openMenu: open ? "model" : null })), __Renderer.setViewModelProperty("onChange", vm.onChangeModel), __Renderer.endComponent();
+          }), __Renderer.endComponent()), vm.sharingLabel && (vm.sharingReadOnlyText ? (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sharingLabel), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.sharingReadOnlyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender();
+          }), __Renderer.endComponent()) : vm.sharingOptions && vm.onChangeSharing && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sharingLabel), __Renderer.setViewModelProperty("description", vm.sharingHint), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("stacked", !!m.touch), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            var _a;
+            __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.sharingLabel), __Renderer.setViewModelProperty("triggerAccessibilityLabel", vm.sharingLabel), __Renderer.setViewModelProperty("value", (_a = vm.sharingValue) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("options", vm.sharingOptions), __Renderer.setViewModelProperty("open", this.state.openMenu === "sharing"), __Renderer.setViewModelProperty("disabled", vm.sharingDisabled), __Renderer.setViewModelProperty("align", m.touch ? "left" : "right"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ openMenu: open ? "sharing" : null })), __Renderer.setViewModelProperty("onChange", vm.onChangeSharing), __Renderer.endComponent();
+          }), __Renderer.endComponent()));
+        }), __Renderer.endComponent(), vm.e2bUnavailableText && (__Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.e2bUnavailableText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.phonebook && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.phonebook.title), __Renderer.setViewModelProperty("description", vm.phonebook.description), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.phonebook.members.length === 0 && (__Renderer.beginRender(__nodeView6, void 0), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", vm.phonebook.emptyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), vm.phonebook.members.forEach((member, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow7, member.actorId, void 0), __Renderer.setViewModelProperty("title", member.displayName), __Renderer.setViewModelProperty("description", member.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-phonebook-${member.actorId}`), __Renderer.setViewModelProperty("label", member.displayName), __Renderer.setViewModelProperty("value", member.checked), __Renderer.setViewModelProperty("disabled", member.disabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => {
+                var _a;
+                return (_a = vm.onTogglePhonebookMember) === null || _a === void 0 ? void 0 : _a.call(vm, member.actorId, next);
+              }), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent()), vm.threadGrant && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("clip", !threadMenuOpen), __Renderer.setViewModelProperty("zIndex", threadMenuOpen ? 55 : 1), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow8, void 0, void 0), __Renderer.setViewModelProperty("title", vm.threadGrant.title), __Renderer.setViewModelProperty("description", vm.threadGrant.description), __Renderer.setViewModelProperty("stacked", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu4, void 0, void 0), __Renderer.setViewModelProperty("label", vm.threadGrant.sourceLabel), __Renderer.setViewModelProperty("triggerAccessibilityLabel", vm.threadGrant.sourceLabel), __Renderer.setViewModelProperty("value", vm.threadGrant.sourceValue), __Renderer.setViewModelProperty("options", vm.threadGrant.sourceOptions), __Renderer.setViewModelProperty("open", threadMenuOpen), __Renderer.setViewModelProperty("disabled", vm.threadGrant.sourceDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ openMenu: open ? "thread" : null })), __Renderer.setViewModelProperty("onChange", vm.threadGrant.onChangeSource), __Renderer.endComponent(), vm.threadGrant.saveActionLabel && vm.threadGrant.onSave && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.threadGrant.saveActionLabel), __Renderer.setViewModelProperty("loading", vm.threadGrant.saving), __Renderer.setViewModelProperty("disabled", vm.threadGrant.saveDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.threadGrant.onSave), __Renderer.endComponent()), vm.threadGrant.disableActionLabel && vm.threadGrant.onDisable && (__Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.threadGrant.disableActionLabel), __Renderer.setViewModelProperty("disabled", vm.threadGrant.disableDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.threadGrant.onDisable), __Renderer.endComponent()), vm.threadGrant.moreActionLabel && vm.threadGrant.onLoadMore && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.threadGrant.moreActionLabel), __Renderer.setViewModelProperty("loading", vm.threadGrant.moreLoading), __Renderer.setViewModelProperty("disabled", vm.threadGrant.moreDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.threadGrant.onLoadMore), __Renderer.endComponent()), __Renderer.endRender();
+          }), __Renderer.endComponent();
+        }), __Renderer.endComponent()), (vm.memoryActionLabel || vm.runLogActionLabel || vm.pauseActionLabel) && (__Renderer.beginRender(__nodeView8, void 0), vm.memoryActionLabel && vm.onOpenMemory && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.memoryActionLabel), __Renderer.setViewModelProperty("disabled", vm.secondaryActionsDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onOpenMemory), __Renderer.endComponent()), vm.runLogActionLabel && vm.onOpenRunLog && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.runLogActionLabel), __Renderer.setViewModelProperty("disabled", vm.secondaryActionsDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onOpenRunLog), __Renderer.endComponent()), vm.pauseActionLabel && vm.onTogglePause && (__Renderer.beginComponent(Button_1.Button, __componentButton6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.pauseActionLabel), __Renderer.setViewModelProperty("disabled", vm.secondaryActionsDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onTogglePause), __Renderer.endComponent()), __Renderer.endRender()), vm.errorText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorText), __Renderer.setViewModelProperty("actionTitle", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", vm.onRetry), __Renderer.endComponent()), __Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Button_1.Button, __componentButton7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancel), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton8, void 0, void 0), __Renderer.setViewModelProperty("title", vm.submitLabel), __Renderer.setViewModelProperty("loading", vm.submitting), __Renderer.setViewModelProperty("disabled", vm.submitDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSubmit), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.AssistantEditorModalSurface = AssistantEditorModalSurface2;
+    var AssistantMemoryModalSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = { entered: !1, kindOpen: !1 };
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), setTimeout(() => {
+          this.isDestroyed() || this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState({ entered: !0 });
+          });
+        }, 16);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
+        __Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.985), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.985), __Renderer.beginRender(__nodeGlass2, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.42)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), this.state.kindOpen && (__Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeFunction("onTap", () => this.setState({ kindOpen: !1 })), __Renderer.endRender()), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginRender(__nodeView13, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", vm.privacyHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttributeFunction("onTap", () => {
+          (0, haptics_1.triggerHaptic)("selection"), vm.onClose();
+        }), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeNumber("zIndex", this.state.kindOpen ? 55 : 2), __Renderer.beginRender(__nodeView16, void 0), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.title), __Renderer.setViewModelProperty("value", vm.mode), __Renderer.setViewModelProperty("options", [
+          { id: "facts", title: vm.factsTabLabel },
+          { id: "documents", title: vm.documentsTabLabel }
+        ]), __Renderer.setViewModelProperty("compact", !m.touch), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => vm.onModeChange(next)), __Renderer.endComponent(), __Renderer.beginRender(__nodeView17, void 0), vm.mode === "facts" && (__Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu5, void 0, void 0), __Renderer.setViewModelProperty("label", vm.kindLabel), __Renderer.setViewModelProperty("triggerAccessibilityLabel", vm.kindLabel), __Renderer.setViewModelProperty("value", vm.kindValue), __Renderer.setViewModelProperty("options", vm.kindOptions), __Renderer.setViewModelProperty("open", this.state.kindOpen), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ kindOpen: open })), __Renderer.setViewModelProperty("onChange", vm.onKindChange), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton9, void 0, void 0), __Renderer.setViewModelProperty("title", vm.refreshLabel), __Renderer.setViewModelProperty("loading", vm.refreshing), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRefresh), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), vm.mode === "facts" && (__Renderer.beginComponent(TextField_1.TextField, __componentTextField3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.setViewModelProperty("onSubmit", vm.onSubmitSearch), __Renderer.endComponent()), __Renderer.endRender(), vm.offlineHint && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.offlineHint), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.newerText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.newerText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.noticeText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.noticeText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.errorText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorText), __Renderer.setViewModelProperty("actionTitle", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", vm.onRefresh), __Renderer.endComponent()), vm.countText && (__Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", vm.countText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.detailOpen ? (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup4, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginRender(__nodeView18, void 0), __Renderer.beginRender(__nodeView19, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton10, void 0, void 0), __Renderer.setViewModelProperty("title", vm.backLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onBackToList), __Renderer.endComponent(), __Renderer.endRender(), vm.detailHeading && (__Renderer.beginRender(__nodeView20, void 0), __Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", vm.detailHeading), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), vm.detailValue && (__Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", vm.detailValue), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender()), vm.detailMeta && (__Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", vm.detailMeta), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.beginRender(__nodeView21, void 0), vm.originalActionLabel && vm.onReadOriginal && (__Renderer.beginComponent(Button_1.Button, __componentButton11, void 0, void 0), __Renderer.setViewModelProperty("title", vm.originalActionLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onReadOriginal), __Renderer.endComponent()), vm.sourcesActionLabel && vm.onReadSources && (__Renderer.beginComponent(Button_1.Button, __componentButton12, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sourcesActionLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onReadSources), __Renderer.endComponent()), vm.correctActionLabel && vm.onStartCorrect && (__Renderer.beginComponent(Button_1.Button, __componentButton13, void 0, void 0), __Renderer.setViewModelProperty("title", vm.correctActionLabel), __Renderer.setViewModelProperty("disabled", vm.saving || !vm.writable), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onStartCorrect), __Renderer.endComponent()), vm.forgetActionLabel && vm.onStartForget && (__Renderer.beginComponent(Button_1.Button, __componentButton14, void 0, void 0), __Renderer.setViewModelProperty("title", vm.forgetActionLabel), __Renderer.setViewModelProperty("disabled", vm.saving || !vm.writable), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onStartForget), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender()), vm.draftValue !== void 0 && vm.onChangeDraft && (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView22, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField4, void 0, void 0), __Renderer.setViewModelProperty("label", (_a = vm.correctActionLabel) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("value", vm.draftValue), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("error", vm.missingDraftError), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeDraft), __Renderer.endComponent(), vm.latestCompareTitle && vm.latestCompareValue && (__Renderer.beginRender(__nodeView23, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", vm.latestCompareTitle), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", vm.latestCompareValue), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.latestCompareHint && (__Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", vm.latestCompareHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.adoptLatestLabel && vm.onAdoptLatest && (__Renderer.beginRender(__nodeView24, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton15, void 0, void 0), __Renderer.setViewModelProperty("title", vm.adoptLatestLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onAdoptLatest), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender()), __Renderer.beginRender(__nodeView25, void 0), vm.saveCorrectionLabel && vm.onSaveCorrection && (__Renderer.beginComponent(Button_1.Button, __componentButton16, void 0, void 0), __Renderer.setViewModelProperty("title", vm.saveCorrectionLabel), __Renderer.setViewModelProperty("loading", vm.saving), __Renderer.setViewModelProperty("disabled", vm.saveCorrectionDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSaveCorrection), __Renderer.endComponent()), vm.readLatestLabel && vm.onReadLatest && (__Renderer.beginComponent(Button_1.Button, __componentButton17, void 0, void 0), __Renderer.setViewModelProperty("title", vm.readLatestLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onReadLatest), __Renderer.endComponent()), vm.cancelEditLabel && vm.onCancelDraft && (__Renderer.beginComponent(Button_1.Button, __componentButton18, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelEditLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancelDraft), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender();
+          })(), vm.confirmForgetPrompt && (__Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.dangerSurface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", vm.confirmForgetPrompt), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView27, void 0), vm.confirmForgetLabel && vm.onConfirmForget && (__Renderer.beginComponent(Button_1.Button, __componentButton19, void 0, void 0), __Renderer.setViewModelProperty("title", vm.confirmForgetLabel), __Renderer.setViewModelProperty("loading", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onConfirmForget), __Renderer.endComponent()), vm.cancelEditLabel && vm.onCancelForget && (__Renderer.beginComponent(Button_1.Button, __componentButton20, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelEditLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancelForget), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender()), vm.documentHeading && (__Renderer.beginRender(__nodeView28, void 0), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", vm.documentHeading), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.documentMeta && (__Renderer.beginRender(__nodeLabel18, void 0), __Renderer.setAttributeString("value", vm.documentMeta), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.documentContent !== void 0 && (__Renderer.beginRender(__nodeView29, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel19, void 0), __Renderer.setAttributeString("value", vm.documentContent), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), vm.documentMoreLabel && vm.onLoadMoreDocument && (__Renderer.beginRender(__nodeView30, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton21, void 0, void 0), __Renderer.setViewModelProperty("title", vm.documentMoreLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onLoadMoreDocument), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender()), vm.sourcesHeading && (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView31, void 0), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", vm.sourcesHeading), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.sourcesHint && (__Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", vm.sourcesHint), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), ((_a = vm.sources) !== null && _a !== void 0 ? _a : []).forEach((src) => {
+              __Renderer.beginRender(__nodeView32, src.id), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", src.text), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", src.metaText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+            }), __Renderer.endRender();
+          })(), __Renderer.endRender();
+        }), __Renderer.endComponent()) : vm.loading && vm.rows.length === 0 ? (__Renderer.beginRender(__nodeView33, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView34, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView35, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.rows.length > 0 ? (__Renderer.beginRender(__nodeView36, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.rows.forEach((row, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, row.id, void 0), __Renderer.setViewModelProperty("id", `oc-assistant-memory-row-${idx}`), __Renderer.setViewModelProperty("title", row.title), __Renderer.setViewModelProperty("description", row.subtitle), __Renderer.setViewModelProperty("metadata", row.kindBadge), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", row.disabled ? void 0 : () => vm.onSelectRow(row.id)), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent(), vm.hasMore && vm.loadMoreLabel && vm.onLoadMore && (__Renderer.beginRender(__nodeView37, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton22, void 0, void 0), __Renderer.setViewModelProperty("title", vm.loadMoreLabel), __Renderer.setViewModelProperty("disabled", vm.loading), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onLoadMore), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender()) : (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyText), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView38, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton23, void 0, void 0), __Renderer.setViewModelProperty("title", vm.closeLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onClose), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.AssistantMemoryModalSurface = AssistantMemoryModalSurface2;
+    var TeamStartModalSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = { entered: !1 };
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), setTimeout(() => {
+          this.isDestroyed() || this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState({ entered: !0 });
+          });
+        }, 16);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
+        __Renderer.beginRender(__nodeView39, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.985), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.985), __Renderer.beginRender(__nodeGlass3, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.42)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), __Renderer.beginRender(__nodeView40, void 0), __Renderer.beginRender(__nodeView41, void 0), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel25, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView42, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.busy), __Renderer.setAttributeFunction("onTap", vm.busy ? void 0 : vm.onCancel), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup6, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow9, void 0, void 0), __Renderer.setViewModelProperty("title", vm.inputLabel), __Renderer.setViewModelProperty("stacked", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(TextField_1.TextField, __componentTextField5, void 0, void 0), __Renderer.setViewModelProperty("label", vm.inputLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.inputValue), __Renderer.setViewModelProperty("placeholder", vm.inputPlaceholder), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeInput), __Renderer.setViewModelProperty("onSubmit", vm.submitDisabled ? void 0 : vm.onSubmit), __Renderer.endComponent();
+          }), __Renderer.endComponent();
+        }), __Renderer.endComponent(), vm.errorText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView43, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton24, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancel), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton25, void 0, void 0), __Renderer.setViewModelProperty("title", vm.submitLabel), __Renderer.setViewModelProperty("loading", vm.busy), __Renderer.setViewModelProperty("disabled", vm.submitDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSubmit), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.TeamStartModalSurface = TeamStartModalSurface2;
+    var TeamSettingsModalSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = { entered: !1 };
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), setTimeout(() => {
+          this.isDestroyed() || this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState({ entered: !0 });
+          });
+        }, 16);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass", hasAgentRows = vm.agents.length > 0 || vm.candidates.length > 0;
+        __Renderer.beginRender(__nodeView44, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.985), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.985), __Renderer.beginRender(__nodeGlass4, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.42)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), __Renderer.beginRender(__nodeView45, void 0), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView46, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttributeFunction("onTap", vm.onClose), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.inviteTitle), __Renderer.setViewModelProperty("description", vm.inviteDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginRender(__nodeView47, void 0), vm.invitationUrl ? (__Renderer.beginRender(__nodeView48, void 0), __Renderer.beginRender(__nodeView49, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField6, void 0, void 0), __Renderer.setViewModelProperty("label", vm.inviteTitle), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.invitationUrl), __Renderer.setViewModelProperty("disabled", !1), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", () => {
+          }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton26, void 0, void 0), __Renderer.setViewModelProperty("title", vm.copied ? vm.copiedLabel : vm.copyLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCopyInvite), __Renderer.endComponent(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView50, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton27, void 0, void 0), __Renderer.setViewModelProperty("title", vm.inviteCreateLabel), __Renderer.setViewModelProperty("loading", vm.inviteCreating), __Renderer.setViewModelProperty("disabled", vm.inviteCreating), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateInvite), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender();
+        }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup8, void 0, void 0), __Renderer.setViewModelProperty("title", vm.agentsTitle), __Renderer.setViewModelProperty("description", vm.agentsDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          hasAgentRows ? (__Renderer.beginRender(__nodeView51, void 0), vm.agents.forEach((agent, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, agent.actorId, void 0), __Renderer.setViewModelProperty("id", `oc-team-agent-${agent.actorId}`), __Renderer.setViewModelProperty("title", agent.displayName), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginRender(__nodeView52, void 0), agent.contactsActionLabel && (__Renderer.beginComponent(Button_1.Button, __componentButton28, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-team-agent-contacts-${agent.actorId}`), __Renderer.setViewModelProperty("title", agent.contactsActionLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onToggleAgentContacts(agent.actorId)), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton29, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-team-agent-remove-${agent.actorId}`), __Renderer.setViewModelProperty("title", agent.removeLabel), __Renderer.setViewModelProperty("disabled", agent.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onRemoveAgent(agent.actorId)), __Renderer.endComponent(), __Renderer.endRender();
+            }), __Renderer.endComponent();
+          }), vm.candidates.forEach((candidate, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem3, candidate.actorId, void 0), __Renderer.setViewModelProperty("id", `oc-team-candidate-${candidate.actorId}`), __Renderer.setViewModelProperty("title", candidate.displayName), __Renderer.setViewModelProperty("divider", vm.agents.length > 0 || idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Button_1.Button, __componentButton30, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-team-candidate-add-${candidate.actorId}`), __Renderer.setViewModelProperty("title", candidate.addLabel), __Renderer.setViewModelProperty("disabled", candidate.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onAddAgent(candidate.actorId)), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          }), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView53, void 0), vm.emptyAgentsText && (__Renderer.beginRender(__nodeLabel27, void 0), __Renderer.setAttributeString("value", vm.emptyAgentsText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.createTeamAssistantLabel && vm.onCreateTeamAssistant && (__Renderer.beginRender(__nodeView54, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton31, void 0, void 0), __Renderer.setViewModelProperty("title", vm.createTeamAssistantLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreateTeamAssistant), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender());
+        }), __Renderer.endComponent(), vm.phonebook && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup9, void 0, void 0), __Renderer.setViewModelProperty("title", vm.phonebook.title), __Renderer.setViewModelProperty("description", vm.phonebook.description), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.phonebook.members.length === 0 && (__Renderer.beginRender(__nodeView55, void 0), __Renderer.beginRender(__nodeLabel28, void 0), __Renderer.setAttributeString("value", vm.phonebook.emptyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), vm.phonebook.members.forEach((member, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow10, member.actorId, void 0), __Renderer.setViewModelProperty("title", member.displayName), __Renderer.setViewModelProperty("description", member.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-team-phonebook-${member.actorId}`), __Renderer.setViewModelProperty("label", member.displayName), __Renderer.setViewModelProperty("value", member.checked), __Renderer.setViewModelProperty("disabled", member.disabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => {
+                var _a;
+                return (_a = vm.onTogglePhonebookMember) === null || _a === void 0 ? void 0 : _a.call(vm, member.actorId, next);
+              }), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup10, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow11, void 0, void 0), __Renderer.setViewModelProperty("title", vm.openContactTitle), __Renderer.setViewModelProperty("description", vm.openContactDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.openContactTitle), __Renderer.setViewModelProperty("value", vm.openContactValue), __Renderer.setViewModelProperty("disabled", vm.openContactDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeOpenContact), __Renderer.endComponent();
+          }), __Renderer.endComponent();
+        }), __Renderer.endComponent(), __Renderer.beginRender(__nodeView56, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton32, void 0, void 0), __Renderer.setViewModelProperty("title", vm.doneLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onClose), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.TeamSettingsModalSurface = TeamSettingsModalSurface2;
+    var CreateGroupModalSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = { entered: !1 };
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), setTimeout(() => {
+          this.isDestroyed() || this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState({ entered: !0 });
+          });
+        }, 16);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
+        __Renderer.beginRender(__nodeView57, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.985), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.985), __Renderer.beginRender(__nodeGlass5, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.42)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), __Renderer.beginRender(__nodeView58, void 0), __Renderer.beginRender(__nodeLabel29, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView59, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.busy), __Renderer.setAttributeFunction("onTap", vm.busy ? void 0 : vm.onCancel), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon5, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup11, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow12, void 0, void 0), __Renderer.setViewModelProperty("title", vm.nameLabel), __Renderer.setViewModelProperty("stacked", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(TextField_1.TextField, __componentTextField7, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.nameValue), __Renderer.setViewModelProperty("placeholder", vm.namePlaceholder), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeName), __Renderer.setViewModelProperty("onSubmit", vm.createDisabled ? void 0 : vm.onCreate), __Renderer.endComponent();
+          }), __Renderer.endComponent(), vm.options.forEach((opt) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow13, opt.id, void 0), __Renderer.setViewModelProperty("title", opt.label), __Renderer.setViewModelProperty("description", opt.description), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-create-group-opt-${opt.id}`), __Renderer.setViewModelProperty("label", opt.label), __Renderer.setViewModelProperty("value", opt.checked), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => vm.onToggleOption(opt.id, next)), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent(), vm.selectedMembers.length > 0 && vm.selectedTitle && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup12, void 0, void 0), __Renderer.setViewModelProperty("title", vm.selectedTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.selectedMembers.forEach((member, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem4, member.actorId, void 0), __Renderer.setViewModelProperty("id", `oc-create-group-selected-${member.actorId}`), __Renderer.setViewModelProperty("icon", member.isBot ? "bot" : "user"), __Renderer.setViewModelProperty("title", member.displayName), __Renderer.setViewModelProperty("description", member.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Button_1.Button, __componentButton33, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-create-group-remove-${member.actorId}`), __Renderer.setViewModelProperty("title", vm.removeLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onToggleCandidate(member.actorId, !1)), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent()), __Renderer.beginRender(__nodeView60, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField8, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchLabel), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChangeSearch), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup13, void 0, void 0), __Renderer.setViewModelProperty("title", vm.candidatesTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.candidatesLoading ? (__Renderer.beginRender(__nodeView61, void 0), __Renderer.beginRender(__nodeView62, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView63, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.candidatesFailed ? (__Renderer.beginRender(__nodeView64, void 0), __Renderer.beginRender(__nodeLabel30, void 0), __Renderer.setAttributeString("value", vm.candidatesEmptyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.danger), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton34, void 0, void 0), __Renderer.setViewModelProperty("title", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onRetryCandidates), __Renderer.endComponent(), __Renderer.endRender()) : vm.candidates.length === 0 ? (__Renderer.beginRender(__nodeView65, void 0), __Renderer.beginRender(__nodeLabel31, void 0), __Renderer.setAttributeString("value", vm.candidatesEmptyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : vm.candidates.forEach((candidate, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow14, candidate.actorId, void 0), __Renderer.setViewModelProperty("title", candidate.displayName), __Renderer.setViewModelProperty("description", candidate.kindLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle5, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-create-group-cand-${candidate.actorId}`), __Renderer.setViewModelProperty("label", candidate.displayName), __Renderer.setViewModelProperty("value", candidate.selected), __Renderer.setViewModelProperty("disabled", candidate.disabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => vm.onToggleCandidate(candidate.actorId, next)), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView66, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton35, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancel), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton36, void 0, void 0), __Renderer.setViewModelProperty("title", vm.createLabel), __Renderer.setViewModelProperty("loading", vm.busy), __Renderer.setViewModelProperty("disabled", vm.createDisabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCreate), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.CreateGroupModalSurface = CreateGroupModalSurface2;
+    var CrewDeskModalSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = { entered: !1 };
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), setTimeout(() => {
+          this.isDestroyed() || this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState({ entered: !0 });
+          });
+        }, 16);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), entered = this.state.entered, glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass", hasSetup = !!(vm.environmentLabel && vm.environmentValue);
+        __Renderer.beginRender(__nodeView67, void 0), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeNumber("scaleX", entered ? 1 : 0.985), __Renderer.setAttributeNumber("scaleY", entered ? 1 : 0.985), __Renderer.beginRender(__nodeGlass6, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeNumber("borderRadius", m.radii.modal), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 16 40 rgba(0, 0, 0, 0.42)" : "complex 0 12 34 rgba(24, 24, 28, 0.14)"), __Renderer.beginRender(__nodeView68, void 0), __Renderer.beginRender(__nodeView69, void 0), __Renderer.beginRender(__nodeLabel32, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel33, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView70, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttributeFunction("onTap", vm.onClose), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon6, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), hasSetup && (__Renderer.beginRender(__nodeView71, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView72, void 0), __Renderer.beginRender(__nodeLabel34, void 0), __Renderer.setAttributeString("value", vm.environmentLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel35, void 0), __Renderer.setAttributeString("value", vm.environmentValue), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), vm.modelLabel && vm.modelValue && (__Renderer.beginRender(__nodeView73, void 0), __Renderer.beginRender(__nodeLabel36, void 0), __Renderer.setAttributeString("value", vm.modelLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel37, void 0), __Renderer.setAttributeString("value", vm.modelValue), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), vm.contactsLabel && vm.contactsValue && (__Renderer.beginRender(__nodeView74, void 0), __Renderer.beginRender(__nodeLabel38, void 0), __Renderer.setAttributeString("value", vm.contactsLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel39, void 0), __Renderer.setAttributeString("value", vm.contactsValue), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender()), vm.loading && vm.conversations.length === 0 && !vm.statusMessage ? (__Renderer.beginRender(__nodeView75, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.card), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView76, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.beginRender(__nodeView77, void 0), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.endRender(), __Renderer.endRender()) : vm.statusMessage && vm.conversations.length === 0 ? vm.isError ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner7, void 0, void 0), __Renderer.setViewModelProperty("title", vm.statusMessage), __Renderer.setViewModelProperty("actionTitle", vm.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", vm.onRetry), __Renderer.endComponent()) : (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.statusMessage), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : (__Renderer.beginRender(__nodeView78, void 0), __Renderer.setAttributeString("flexDirection", m.touch ? "column" : "row"), __Renderer.beginRender(__nodeView79, void 0), __Renderer.setAttribute("width", m.touch ? "100%" : 240), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup14, void 0, void 0), __Renderer.setViewModelProperty("title", vm.conversationsTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.conversations.forEach((conv, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem5, conv.actorId, void 0), __Renderer.setViewModelProperty("id", `oc-crew-desk-conv-${conv.actorId}`), __Renderer.setViewModelProperty("icon", conv.isBot ? "bot" : "user"), __Renderer.setViewModelProperty("statusTone", !vm.auditing && conv.selected ? "active" : void 0), __Renderer.setViewModelProperty("title", conv.displayName), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", () => vm.onSelectConversation(conv.actorId)), __Renderer.endComponent();
+          }), vm.operationsNavLabel && vm.onSelectOperations && (__Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem6, void 0, void 0), __Renderer.setViewModelProperty("statusTone", vm.auditing ? "active" : void 0), __Renderer.setViewModelProperty("title", vm.operationsNavLabel), __Renderer.setViewModelProperty("divider", vm.conversations.length > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", vm.onSelectOperations), __Renderer.endComponent());
+        }), __Renderer.endComponent(), vm.auditing || (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup15, void 0, void 0), __Renderer.setViewModelProperty("title", vm.tasksTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.tasks.length === 0 ? (__Renderer.beginRender(__nodeView80, void 0), __Renderer.beginRender(__nodeLabel40, void 0), __Renderer.setAttributeString("value", vm.noTasksText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : vm.tasks.forEach((task, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem7, task.id, void 0), __Renderer.setViewModelProperty("id", `oc-crew-desk-task-${task.id}`), __Renderer.setViewModelProperty("title", task.title), __Renderer.setViewModelProperty("metadata", task.statusLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.beginRender(__nodeView81, void 0), __Renderer.setAttributeString("width", m.touch ? "100%" : void 0), vm.auditing ? (() => {
+          var _a;
+          __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup16, void 0, void 0), __Renderer.setViewModelProperty("title", (_a = vm.operationsNavLabel) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("description", vm.operationsAbout), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            !vm.operations || vm.operations.length === 0 ? (() => {
+              var _a2;
+              __Renderer.beginRender(__nodeView82, void 0), __Renderer.beginRender(__nodeLabel41, void 0), __Renderer.setAttributeString("value", (_a2 = vm.noOperationsText) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+            })() : vm.operations.forEach((op, idx) => {
+              __Renderer.beginRender(__nodeView83, op.id), idx > 0 && (__Renderer.beginRender(__nodeView84, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView85, void 0), __Renderer.beginRender(__nodeView86, void 0), __Renderer.beginRender(__nodeLabel42, void 0), __Renderer.setAttributeString("value", op.title), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel43, void 0), __Renderer.setAttributeString("value", op.timeText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView87, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 2), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel44, void 0), __Renderer.setAttributeString("value", op.summary), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel45, void 0), __Renderer.setAttributeString("value", op.behalfText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+            });
+          }), __Renderer.endComponent();
+        })() : (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup17, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.messages.length === 0 ? (__Renderer.beginRender(__nodeView88, void 0), __Renderer.beginRender(__nodeLabel46, void 0), __Renderer.setAttributeString("value", vm.noTasksText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : vm.messages.forEach((msg, idx) => {
+            __Renderer.beginRender(__nodeView89, msg.id), idx > 0 && (__Renderer.beginRender(__nodeView90, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView91, void 0), __Renderer.beginRender(__nodeView92, void 0), __Renderer.beginRender(__nodeLabel47, void 0), __Renderer.setAttributeString("value", msg.authorName), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", msg.isAssistant ? c.accent : c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel48, void 0), __Renderer.setAttributeString("value", msg.timeText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel49, void 0), __Renderer.setAttributeString("value", msg.text), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+          });
+        }), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.CrewDeskModalSurface = CrewDeskModalSurface2;
+  }
+});
+
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ChatSettingsSurface.js
 var require_ChatSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/ChatSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ChatSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ChatSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ChatSettingsSurface = void 0;
@@ -17674,7 +18070,8 @@ var require_ChatSettingsSurface = __commonJS({
               (0, haptics_1.triggerHaptic)("selection"), vm.onTestNotification();
             }), __Renderer.endComponent();
           }), __Renderer.endComponent()), vm.connectImLabel && vm.onOpenImSettings && (__Renderer.beginComponent(SettingsGroup_1.SettingsRow, __componentSettingsRow1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectImLabel), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", () => {
-            (0, haptics_1.triggerHaptic)("selection"), vm.onOpenImSettings?.();
+            var _a;
+            (0, haptics_1.triggerHaptic)("selection"), (_a = vm.onOpenImSettings) === null || _a === void 0 || _a.call(vm);
           }), __Renderer.endComponent());
         }), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender();
       }
@@ -17683,9 +18080,48 @@ var require_ChatSettingsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ConfirmDialog.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConversationSearchSurface.js
+var require_ConversationSearchSurface = __commonJS({
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConversationSearchSurface.js"(exports, module) {
+    module.path = "opencraft_design_valdi/src/ConversationSearchSurface";
+    Object.defineProperty(exports, "__esModule", { value: !0 });
+    exports.ConversationSearchSurface = void 0;
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeGlass1 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-conversation-search-surface", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5]), __nodeView2 = __Renderer.makeNodePrototype("view", ["paddingLeft", 18, "paddingRight", 14, "flexDirection", "row", "alignItems", "center", "gap", 10]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", 22, "height", 22, "alignItems", "center", "justifyContent", "center"]), __componentIcon1 = __Renderer.makeComponentPrototype(["name", "search"]), __nodeTextfield1 = __Renderer.makeNodePrototype("textfield", ["accessibilityId", "oc-conversation-search-input", "flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minWidth", 0, "contentType", "noSuggestions", "autocapitalization", "none", "returnKeyText", "search"]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-conversation-search-clear", "accessibilityCategory", "button", "borderRadius", 12, "alignItems", "center", "justifyContent", "center"]), __componentIcon2 = __Renderer.makeComponentPrototype(["name", "close", "size", 11.5]), __nodeView5 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-conversation-search-close", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "borderRadius", 7, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["value", "Esc"]), __nodeView6 = __Renderer.makeNodePrototype("view", ["height", 0.5]), __nodeView7 = __Renderer.makeNodePrototype("view", ["paddingLeft", 18, "paddingRight", 18, "paddingTop", 9, "paddingBottom", 6, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeScroll1 = __Renderer.makeNodePrototype("scroll"), __nodeView8 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 2, "paddingBottom", 8, "gap", 2]), __nodeView9 = __Renderer.makeNodePrototype("view", ["paddingTop", 28, "paddingBottom", 28, "paddingLeft", 16, "paddingRight", 16, "alignItems", "center", "gap", 8]), __componentIcon3 = __Renderer.makeComponentPrototype(["name", "search", "size", 22]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView10 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 12, "paddingTop", 7, "paddingBottom", 7, "flexDirection", "row", "alignItems", "center", "gap", 11]), __nodeView11 = __Renderer.makeNodePrototype("view", ["borderRadius", 8, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon4 = __Renderer.makeComponentPrototype(), __nodeView12 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 2]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 2]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["flexShrink", 0, "numberOfLines", 1]), __nodeView13 = __Renderer.makeNodePrototype("view", ["paddingLeft", 18, "paddingRight", 14, "paddingTop", 4, "paddingBottom", 6, "gap", 4]), __nodeView14 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __componentButton1 = __Renderer.makeComponentPrototype(["variant", "quiet", "size", "sm"]), __nodeView15 = __Renderer.makeNodePrototype("view", ["height", 0.5]), __nodeView16 = __Renderer.makeNodePrototype("view", ["paddingLeft", 18, "paddingRight", 18, "paddingTop", 8, "paddingBottom", 9, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeLabel10 = __Renderer.makeNodePrototype("label", ["value", "\u2191\u2193  \xB7  \u21B5"]), Component_1 = require_Component(), SystemFont_1 = require_SystemFont(), Button_1 = require_Button(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), tokens_1 = require_tokens(), ConversationSearchSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = {};
+      }
+      onCreate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onViewModelUpdate() {
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), glassClass = dark ? "oc-liquid-glass oc-apple-sheet oc-dark" : "oc-liquid-glass oc-apple-sheet";
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.placeholder), __Renderer.setAttributeNumber("borderRadius", m.touch ? 22 : 20), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 22 56 rgba(0, 0, 0, 0.56)" : "complex 0 18 48 rgba(24, 24, 28, 0.18)"), __Renderer.setAttribute("slowClipping", !0), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeNumber("paddingTop", m.touch ? 14 : 12), __Renderer.setAttributeNumber("paddingBottom", m.touch ? 14 : 12), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("size", m.touch ? 20 : 18), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeTextfield1, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.placeholder), __Renderer.setAttributeString("value", vm.query), __Renderer.setAttributeString("placeholder", vm.placeholder), __Renderer.setAttributeString("placeholderColor", c.disabled), __Renderer.setAttributeNumber("height", m.touch ? 38 : 32), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(m.touch ? 16 : 15)), __Renderer.setAttributeFunction("onChange", (val) => vm.onQueryChange(val.text)), __Renderer.setAttributeFunction("onReturn", () => vm.onSubmitSelected()), __Renderer.endRender(), vm.query.length > 0 && (__Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.clearLabel), __Renderer.setAttributeFunction("onTap", () => {
+          (0, haptics_1.triggerHaptic)("light"), vm.onQueryChange("");
+        }), __Renderer.setAttributeNumber("width", m.touch ? 30 : 24), __Renderer.setAttributeNumber("height", m.touch ? 30 : 24), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.closeLabel), __Renderer.setAttributeFunction("onTap", () => {
+          (0, haptics_1.triggerHaptic)("selection"), vm.onClose();
+        }), __Renderer.setAttributeNumber("height", m.touch ? 30 : 24), __Renderer.setAttributeString("backgroundColor", c.trackSubtle), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.sectionHeading), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.scopeLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeScroll1, void 0), __Renderer.setAttributeNumber("maxHeight", m.touch ? 380 : 320), __Renderer.beginRender(__nodeView8, void 0), vm.items.length === 0 ? (__Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", c.disabled), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.statusText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : vm.items.forEach((item) => {
+          var _a, _b;
+          __Renderer.beginRender(__nodeView10, item.key), __Renderer.setAttributeString("accessibilityId", `oc-search-result-${item.index}`), __Renderer.setAttributeString("accessibilityLabel", item.title), __Renderer.setAttribute("accessibilityStateSelected", item.selected), __Renderer.setAttribute("accessibilityStateDisabled", item.disabled), __Renderer.setAttributeFunction("onTap", item.disabled ? void 0 : () => {
+            (0, haptics_1.triggerHaptic)("selection"), vm.onSelectItem(item.index);
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 52 : 42), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", item.selected ? c.navCurrent : void 0), __Renderer.setAttributeNumber("opacity", item.disabled ? 0.5 : 1), __Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeNumber("width", m.touch ? 34 : 30), __Renderer.setAttributeNumber("height", m.touch ? 34 : 30), __Renderer.setAttributeString("backgroundColor", item.selected ? c.surface : c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("name", (_a = item.icon) !== null && _a !== void 0 ? _a : "chat"), __Renderer.setViewModelProperty("size", m.touch ? 17 : 15), __Renderer.setViewModelProperty("color", (_b = item.iconColor) !== null && _b !== void 0 ? _b : item.selected ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", item.title), __Renderer.setAttributeString("font", item.selected ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14.5 : 13.5) : (0, SystemFont_1.systemFont)(m.touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), item.snippet && (__Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", item.snippet), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), item.serverLabel && (__Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", item.serverLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender();
+        }), __Renderer.endRender(), __Renderer.endRender(), vm.sourceRows && vm.sourceRows.length > 0 && (__Renderer.beginRender(__nodeView13, void 0), vm.sourceRows.forEach((row) => {
+          __Renderer.beginRender(__nodeView14, row.key), __Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", row.text), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), row.actionLabel && vm.onSourceAction && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-search-source-${row.key}`), __Renderer.setViewModelProperty("title", row.actionLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+            var _a;
+            return (_a = vm.onSourceAction) === null || _a === void 0 ? void 0 : _a.call(vm, row.key);
+          }), __Renderer.endComponent()), __Renderer.endRender();
+        }), __Renderer.endRender()), __Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", vm.statusText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), !m.touch && (__Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.ConversationSearchSurface = ConversationSearchSurface2;
+  }
+});
+
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConfirmDialog.js
 var require_ConfirmDialog = __commonJS({
-  "src/opencraft_design_valdi/src/ConfirmDialog.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConfirmDialog.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ConfirmDialog";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ConfirmDialog = void 0;
@@ -17713,9 +18149,9 @@ var require_ConfirmDialog = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/PageControl.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PageControl.js
 var require_PageControl = __commonJS({
-  "src/opencraft_design_valdi/src/PageControl.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PageControl.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/PageControl";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.PageControl = void 0;
@@ -17732,9 +18168,9 @@ var require_PageControl = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ProgressBar.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ProgressBar.js
 var require_ProgressBar = __commonJS({
-  "src/opencraft_design_valdi/src/ProgressBar.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ProgressBar.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ProgressBar";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ProgressBar = void 0;
@@ -17748,9 +18184,9 @@ var require_ProgressBar = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/Slider.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Slider.js
 var require_Slider = __commonJS({
-  "src/opencraft_design_valdi/src/Slider.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Slider.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Slider";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Slider = void 0;
@@ -17801,9 +18237,9 @@ var require_Slider = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/Stepper.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Stepper.js
 var require_Stepper = __commonJS({
-  "src/opencraft_design_valdi/src/Stepper.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Stepper.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Stepper";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Stepper = void 0;
@@ -17821,9 +18257,9 @@ var require_Stepper = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/StyleLabData.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/StyleLabData.js
 var require_StyleLabData = __commonJS({
-  "src/opencraft_design_valdi/src/StyleLabData.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/StyleLabData.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/StyleLabData";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.colorSwatches = exports.resolveStyleLabCopy = void 0;
@@ -18370,9 +18806,9 @@ Preview only \u2014 real host settings are untouched.`,
   }
 });
 
-// src/opencraft_design_valdi/src/TabBar.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TabBar.js
 var require_TabBar = __commonJS({
-  "src/opencraft_design_valdi/src/TabBar.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TabBar.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/TabBar";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TabBar = void 0;
@@ -18407,9 +18843,9 @@ var require_TabBar = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/LabPlaygrounds.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/LabPlaygrounds.js
 var require_LabPlaygrounds = __commonJS({
-  "src/opencraft_design_valdi/src/LabPlaygrounds.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/LabPlaygrounds.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/LabPlaygrounds";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LabPlayground = void 0;
@@ -18589,9 +19025,9 @@ var require_LabPlaygrounds = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/Gallery.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Gallery.js
 var require_Gallery = __commonJS({
-  "src/opencraft_design_valdi/src/Gallery.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Gallery.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Gallery";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Gallery = void 0;
@@ -18658,10 +19094,10 @@ var require_Gallery = __commonJS({
         };
       }
       onCreate() {
-        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), this.viewModel.dark !== void 0 && this.viewModel.dark !== this.state.lab.dark && this.setState({ lab: { ...this.state.lab, dark: this.viewModel.dark } });
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), this.viewModel.dark !== void 0 && this.viewModel.dark !== this.state.lab.dark && this.setState({ lab: Object.assign(Object.assign({}, this.state.lab), { dark: this.viewModel.dark }) });
       }
       onViewModelUpdate(previous) {
-        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), this.viewModel.dark !== void 0 && this.viewModel.dark !== previous?.dark && this.viewModel.dark !== this.state.lab.dark && this.setState({ lab: { ...this.state.lab, dark: this.viewModel.dark } });
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), this.viewModel.dark !== void 0 && this.viewModel.dark !== previous?.dark && this.viewModel.dark !== this.state.lab.dark && this.setState({ lab: Object.assign(Object.assign({}, this.state.lab), { dark: this.viewModel.dark }) });
       }
       get t() {
         return (0, StyleLabData_1.resolveStyleLabCopy)(this.viewModel.locale);
@@ -18673,7 +19109,8 @@ var require_Gallery = __commonJS({
         return this.viewModel.layoutMode === "split" ? !0 : this.viewModel.layoutMode === "compact" ? !1 : this.state.viewportWidth >= 760;
       }
       patchLab(patch) {
-        patch.dark !== void 0 && this.viewModel.onThemeChange?.(patch.dark), this.setState({ lab: { ...this.state.lab, ...patch } });
+        var _a, _b;
+        patch.dark !== void 0 && ((_b = (_a = this.viewModel).onThemeChange) === null || _b === void 0 || _b.call(_a, patch.dark)), this.setState({ lab: Object.assign(Object.assign({}, this.state.lab), patch) });
       }
       saveName() {
         let name = this.state.name.trim(), length = Array.from(name).length;
@@ -18684,7 +19121,7 @@ var require_Gallery = __commonJS({
         this.setState({ savedName: name, error: void 0, saved: !0 });
       }
       navigateWithTransition(patch, direction) {
-        this.setState({ ...patch, pageEntered: !1, navDirection: direction, swipeBackX: 0 }), setTimeout(() => {
+        this.setState(Object.assign(Object.assign({}, patch), { pageEntered: !1, navDirection: direction, swipeBackX: 0 })), setTimeout(() => {
           this.isDestroyed() || this.animate({ stiffness: 360, damping: 32 }, () => {
             this.setState({ pageEntered: !0 });
           });
@@ -18711,16 +19148,13 @@ var require_Gallery = __commonJS({
           return;
         }
         if (wide) {
-          this.setState({ view: "controls", detailPage: void 0, lab: { ...this.state.lab, page: id } });
+          this.setState({ view: "controls", detailPage: void 0, lab: Object.assign(Object.assign({}, this.state.lab), { page: id }) });
           return;
         }
-        this.navigateWithTransition({ view: "controls", detailPage: id, lab: { ...this.state.lab, page: id } }, "forward");
+        this.navigateWithTransition({ view: "controls", detailPage: id, lab: Object.assign(Object.assign({}, this.state.lab), { page: id }) }, "forward");
       }
       catalogList(wide) {
-        let t = this.t, activeId = this.state.view === "example" ? "example" : this.state.view === "model" ? "model" : this.state.lab.page, dark = this.state.lab.dark, c = this.c, query = this.state.searchQuery.trim().toLowerCase(), filtered = t.sections.map((section) => ({
-          ...section,
-          items: query ? section.items.filter((item) => item.title.toLowerCase().includes(query) || item.subtitle.toLowerCase().includes(query) || item.id.toLowerCase().includes(query)) : section.items
-        })).filter((section) => section.items.length > 0);
+        let t = this.t, activeId = this.state.view === "example" ? "example" : this.state.view === "model" ? "model" : this.state.lab.page, dark = this.state.lab.dark, c = this.c, query = this.state.searchQuery.trim().toLowerCase(), filtered = t.sections.map((section) => Object.assign(Object.assign({}, section), { items: query ? section.items.filter((item) => item.title.toLowerCase().includes(query) || item.subtitle.toLowerCase().includes(query) || item.id.toLowerCase().includes(query)) : section.items })).filter((section) => section.items.length > 0);
         __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", t.searchLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("clearTitle", t.clearLabel), __Renderer.setViewModelProperty("placeholder", t.searchPlaceholder), __Renderer.setViewModelProperty("value", this.state.searchQuery), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (searchQuery) => this.setState({ searchQuery })), __Renderer.endComponent(), filtered.length === 0 && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", t.emptySearchTitle), __Renderer.setViewModelProperty("description", t.emptySearchDescription), __Renderer.setViewModelProperty("actionTitle", t.emptySearchAction), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", () => this.setState({ searchQuery: "" })), __Renderer.endComponent()), filtered.forEach((section) => {
           __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, section.title, void 0), __Renderer.setViewModelProperty("title", section.title), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             section.items.forEach((item, index) => {
@@ -18740,7 +19174,8 @@ var require_Gallery = __commonJS({
         }), __Renderer.endComponent();
       }
       segmentDemo(sectionTitle) {
-        let t = this.t, c = this.c, dark = this.state.lab.dark, content = t.segmentContent[this.state.segment] ?? t.segmentContent.overview;
+        var _a;
+        let t = this.t, c = this.c, dark = this.state.lab.dark, content = (_a = t.segmentContent[this.state.segment]) !== null && _a !== void 0 ? _a : t.segmentContent.overview;
         __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", tokens_1.type.section), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", sectionTitle), __Renderer.setViewModelProperty("value", this.state.segment), __Renderer.setViewModelProperty("options", t.segmentOptions3), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (segment) => this.setState({ segment })), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttribute("accessibilityStateLiveRegion", !0), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("title", content.title), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           content.items.forEach((item, index) => {
             __Renderer.beginRender(__nodeView9, item.title), index > 0 && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", item.title), __Renderer.setAttributeString("font", tokens_1.type.body), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", item.detail), __Renderer.setAttributeString("font", tokens_1.type.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
@@ -18762,6 +19197,7 @@ var require_Gallery = __commonJS({
         this.state.setting === "workspace" ? (__Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", t.workspaceSettingsTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", tokens_1.type.display), __Renderer.endRender(), this.inputDemo(), this.groupedList(t.preferencesTitle), this.removalDemo(t.projectsGroupTitle)) : (__Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", t.notificationsTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", tokens_1.type.display), __Renderer.endRender(), this.segmentDemo(t.notificationViewTitle));
       }
       modelPreviewPage() {
+        var _a, _b, _c;
         let t = this.t, state = this.state, dark = state.lab.dark, c = this.c, catalogByCategory = {
           coding_plan: [
             { title: "Claude 4.5 Sonnet", provider: "Anthropic" },
@@ -18777,9 +19213,10 @@ var require_Gallery = __commonJS({
             { title: "Local vLLM \xB7 Qwen3-32B", provider: "Localhost :8000" },
             { title: "Custom OpenAI Endpoint", provider: "Self-Hosted" }
           ]
-        }, models = catalogByCategory[state.modelCategory] ?? catalogByCategory.coding_plan, subMeta = `${models.find((m) => m.title === state.modelPrimary)?.provider ?? t.brandTitle} \xB7 ${t.mockPreviewSuffix}`, rightAction = state.revealApiKey ? t.tfHideTitle : t.tfShowTitle, bannerTitle = state.modelTested === "success" ? t.modelCheckPassed : t.modelKeyRequired, bannerMsg = state.modelTested === "success" ? `${state.modelPrimary} \xB7 142 ms` : t.modelMockHint;
+        }, models = (_a = catalogByCategory[state.modelCategory]) !== null && _a !== void 0 ? _a : catalogByCategory.coding_plan, subMeta = `${(_c = (_b = models.find((m) => m.title === state.modelPrimary)) === null || _b === void 0 ? void 0 : _b.provider) !== null && _c !== void 0 ? _c : t.brandTitle} \xB7 ${t.mockPreviewSuffix}`, rightAction = state.revealApiKey ? t.tfHideTitle : t.tfShowTitle, bannerTitle = state.modelTested === "success" ? t.modelCheckPassed : t.modelKeyRequired, bannerMsg = state.modelTested === "success" ? `${state.modelPrimary} \xB7 142 ms` : t.modelMockHint;
         __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", t.modelConfigTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", tokens_1.type.display), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.group), __Renderer.setAttributeString("backgroundColor", c.accentSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", t.currentDefaultModel), __Renderer.setAttributeString("color", c.accent), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(12)), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", state.modelPrimary), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(18)), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", subMeta), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl2, void 0, void 0), __Renderer.setViewModelProperty("label", t.modelCategoryLabel), __Renderer.setViewModelProperty("value", state.modelCategory), __Renderer.setViewModelProperty("options", t.modelCategories), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (modelCategory) => {
-          let list = catalogByCategory[modelCategory] ?? catalogByCategory.coding_plan;
+          var _a2;
+          let list = (_a2 = catalogByCategory[modelCategory]) !== null && _a2 !== void 0 ? _a2 : catalogByCategory.coding_plan;
           this.setState({ modelCategory, modelPrimary: list[0].title, modelTested: void 0 });
         }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("title", t.configuredModelsTitle), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           models.map((item, index) => {
@@ -18791,7 +19228,8 @@ var require_Gallery = __commonJS({
         }), __Renderer.endComponent(), state.modelTested && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("tone", state.modelTested === "success" ? "success" : "danger"), __Renderer.setViewModelProperty("title", bannerTitle), __Renderer.setViewModelProperty("message", bannerMsg), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onDismiss", () => this.setState({ modelTested: void 0 })), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", t.deleteModelBtn), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => this.setState({ deletingModel: state.modelPrimary })), __Renderer.endComponent();
       }
       exampleToolbar(wide) {
-        let t = this.t, { setting, confirming, sheetOpen, view } = this.state, safeTop = this.viewModel.safeAreaTop ?? 0, dark = this.state.lab.dark, c = this.c, navTitle = view === "example" && setting === "notifications" ? t.workspaceSettingsTitle : t.styleLabTitle, backAria = `${t.backPrefix} ${navTitle}`, modalOpen = confirming || sheetOpen || !!this.state.deletingModel;
+        var _a;
+        let t = this.t, { setting, confirming, sheetOpen, view } = this.state, safeTop = (_a = this.viewModel.safeAreaTop) !== null && _a !== void 0 ? _a : 0, dark = this.state.lab.dark, c = this.c, navTitle = view === "example" && setting === "notifications" ? t.workspaceSettingsTitle : t.styleLabTitle, backAria = `${t.backPrefix} ${navTitle}`, modalOpen = confirming || sheetOpen || !!this.state.deletingModel;
         __Renderer.beginRender(__nodeView18, void 0), __Renderer.setAttributeString("class", dark ? "oc-example-toolbar oc-dark" : "oc-example-toolbar"), __Renderer.setAttributeNumber("left", wide ? 290 : 0), __Renderer.setAttributeNumber("paddingTop", safeTop), __Renderer.setAttributeNumber("opacity", this.state.pageEntered ? 1 : 0), __Renderer.setAttributeNumber("translationY", this.state.pageEntered ? 0 : -6), __Renderer.setAttributeString("accessibilityNavigation", modalOpen ? "ignored" : "auto"), __Renderer.beginRender(__nodeView19, void 0), __Renderer.setAttributeNumber("maxWidth", wide ? 680 : 468), __Renderer.setAttributeNumber("paddingLeft", wide ? 28 : 16), __Renderer.setAttributeNumber("paddingRight", wide ? 28 : 16), __Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeNumber("marginLeft", -8), __Renderer.beginRender(__nodeView21, void 0), __Renderer.setAttributeString("accessibilityLabel", backAria), __Renderer.setAttributeFunction("onTap", () => this.popSubpage()), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", navTitle), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", tokens_1.type.body), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", t.brandTitle), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
       renderDetailTitle() {
@@ -18802,8 +19240,9 @@ var require_Gallery = __commonJS({
         __Renderer.beginComponent(LabPlaygrounds_1.LabPlayground, __componentLabPlayground1, void 0, void 0), __Renderer.setViewModelProperty("state", this.state.lab), __Renderer.setViewModelProperty("copy", this.t), __Renderer.setViewModelProperty("onPatch", (patch) => this.patchLab(patch)), __Renderer.setViewModelProperty("onOpenDialog", () => this.setState({ confirming: !0 })), __Renderer.setViewModelProperty("onOpenSheet", () => this.setState({ sheetOpen: !0 })), __Renderer.endComponent();
       }
       renderCompact() {
-        let t = this.t, state = this.state, safeTop = this.viewModel.safeAreaTop ?? 0, safeBottom = this.viewModel.safeAreaBottom ?? 0, keyboardHeight = this.viewModel.keyboardHeight ?? 0, c = this.c, dark = state.lab.dark, subpage = !!state.detailPage || state.view === "example" && state.setting === "notifications", isCatalogRoot = state.view === "controls" && !state.detailPage, modalOpen = state.confirming || state.sheetOpen || !!state.deletingModel, tx = state.pageEntered ? state.swipeBackX : state.navDirection === "forward" ? 38 : state.navDirection === "back" ? -26 : 0, ty = state.pageEntered ? 0 : state.navDirection === "tab" ? 8 : 0, swipeOpacity = state.swipeBackX > 0 ? Math.max(0.28, 1 - state.swipeBackX / 360) : 1, pageOpacity = state.pageEntered ? swipeOpacity : state.navDirection === "tab" ? 0.65 : 0, emblemLetter = "O";
-        __Renderer.beginRender(__nodeScroll1, state.view === "example" ? state.setting : state.detailPage ?? state.view), __Renderer.setAttribute("scrollEnabled", !modalOpen), __Renderer.setAttribute("touchEnabled", !modalOpen), __Renderer.setAttributeString("accessibilityNavigation", modalOpen ? "ignored" : "auto"), __Renderer.beginRender(__nodeView23, void 0), __Renderer.setAttributeNumber("paddingTop", subpage ? safeTop + 68 : safeTop + 20), __Renderer.setAttributeNumber("paddingBottom", Math.max(safeBottom + 104, keyboardHeight + 24)), __Renderer.setAttributeNumber("gap", subpage ? 24 : 20), __Renderer.setAttributeNumber("translationX", tx), __Renderer.setAttributeNumber("translationY", ty), __Renderer.setAttributeNumber("opacity", pageOpacity), !subpage && (__Renderer.beginRender(__nodeView24, void 0), __Renderer.beginRender(__nodeView25, void 0), __Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeString("backgroundColor", c.ink), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", emblemLetter), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.canvas), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", t.brandTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView27, void 0), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", t.darkShort), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle1, void 0, void 0), __Renderer.setViewModelProperty("label", t.darkModeLabel), __Renderer.setViewModelProperty("value", dark), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (nextDark) => this.patchLab({ dark: nextDark })), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), isCatalogRoot && (__Renderer.beginRender(__nodeView28, void 0), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", t.styleLabTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", tokens_1.type.display), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", t.styleLabSubtitle), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.endRender(), __Renderer.endRender()), state.view === "example" ? this.examplePage() : state.view === "model" ? this.modelPreviewPage() : state.detailPage ? (__Renderer.beginRender(__nodeView29, void 0), this.renderDetailTitle(), this.renderActivePlayground(), __Renderer.endRender()) : this.catalogList(!1), __Renderer.endRender(), __Renderer.endRender(), subpage && this.exampleToolbar(!1), subpage && !modalOpen && (__Renderer.beginRender(__nodeView30, void 0), __Renderer.setAttributeNumber("top", safeTop + 56), __Renderer.setAttributeFunction("onDrag", (event) => {
+        var _a, _b, _c, _d;
+        let t = this.t, state = this.state, safeTop = (_a = this.viewModel.safeAreaTop) !== null && _a !== void 0 ? _a : 0, safeBottom = (_b = this.viewModel.safeAreaBottom) !== null && _b !== void 0 ? _b : 0, keyboardHeight = (_c = this.viewModel.keyboardHeight) !== null && _c !== void 0 ? _c : 0, c = this.c, dark = state.lab.dark, subpage = !!state.detailPage || state.view === "example" && state.setting === "notifications", isCatalogRoot = state.view === "controls" && !state.detailPage, modalOpen = state.confirming || state.sheetOpen || !!state.deletingModel, tx = state.pageEntered ? state.swipeBackX : state.navDirection === "forward" ? 38 : state.navDirection === "back" ? -26 : 0, ty = state.pageEntered ? 0 : state.navDirection === "tab" ? 8 : 0, swipeOpacity = state.swipeBackX > 0 ? Math.max(0.28, 1 - state.swipeBackX / 360) : 1, pageOpacity = state.pageEntered ? swipeOpacity : state.navDirection === "tab" ? 0.65 : 0, emblemLetter = "O";
+        __Renderer.beginRender(__nodeScroll1, state.view === "example" ? state.setting : (_d = state.detailPage) !== null && _d !== void 0 ? _d : state.view), __Renderer.setAttribute("scrollEnabled", !modalOpen), __Renderer.setAttribute("touchEnabled", !modalOpen), __Renderer.setAttributeString("accessibilityNavigation", modalOpen ? "ignored" : "auto"), __Renderer.beginRender(__nodeView23, void 0), __Renderer.setAttributeNumber("paddingTop", subpage ? safeTop + 68 : safeTop + 20), __Renderer.setAttributeNumber("paddingBottom", Math.max(safeBottom + 104, keyboardHeight + 24)), __Renderer.setAttributeNumber("gap", subpage ? 24 : 20), __Renderer.setAttributeNumber("translationX", tx), __Renderer.setAttributeNumber("translationY", ty), __Renderer.setAttributeNumber("opacity", pageOpacity), !subpage && (__Renderer.beginRender(__nodeView24, void 0), __Renderer.beginRender(__nodeView25, void 0), __Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeString("backgroundColor", c.ink), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", emblemLetter), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.canvas), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", t.brandTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView27, void 0), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", t.darkShort), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle1, void 0, void 0), __Renderer.setViewModelProperty("label", t.darkModeLabel), __Renderer.setViewModelProperty("value", dark), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (nextDark) => this.patchLab({ dark: nextDark })), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), isCatalogRoot && (__Renderer.beginRender(__nodeView28, void 0), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", t.styleLabTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", tokens_1.type.display), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", t.styleLabSubtitle), __Renderer.setAttributeString("color", c.muted), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.endRender(), __Renderer.endRender()), state.view === "example" ? this.examplePage() : state.view === "model" ? this.modelPreviewPage() : state.detailPage ? (__Renderer.beginRender(__nodeView29, void 0), this.renderDetailTitle(), this.renderActivePlayground(), __Renderer.endRender()) : this.catalogList(!1), __Renderer.endRender(), __Renderer.endRender(), subpage && this.exampleToolbar(!1), subpage && !modalOpen && (__Renderer.beginRender(__nodeView30, void 0), __Renderer.setAttributeNumber("top", safeTop + 56), __Renderer.setAttributeFunction("onDrag", (event) => {
           let dx = Math.max(0, event.deltaX);
           if (event.state === 2) {
             dx > 88 || event.velocityX > 420 ? ((0, haptics_1.triggerHaptic)("light"), this.popSubpage()) : this.animate({ stiffness: 360, damping: 32 }, () => {
@@ -18815,7 +19254,8 @@ var require_Gallery = __commonJS({
         }), __Renderer.endRender()), !subpage && keyboardHeight <= 0 && (__Renderer.beginRender(__nodeView31, void 0), __Renderer.setAttributeNumber("bottom", Math.max(14, safeBottom - 10)), __Renderer.setAttributeString("accessibilityNavigation", modalOpen ? "ignored" : "auto"), __Renderer.beginRender(__nodeView32, void 0), __Renderer.beginComponent(TabBar_1.TabBar, __componentTabBar1, void 0, void 0), __Renderer.setViewModelProperty("label", t.tabBarLabel), __Renderer.setViewModelProperty("items", t.tabs), __Renderer.setViewModelProperty("value", state.view), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (view) => this.navigateWithTransition(view === "example" ? { view, setting: "workspace", detailPage: void 0 } : { view, detailPage: void 0 }, "tab")), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender());
       }
       renderSplit() {
-        let t = this.t, state = this.state, safeTop = this.viewModel.safeAreaTop ?? 0, safeBottom = this.viewModel.safeAreaBottom ?? 0, keyboardHeight = this.viewModel.keyboardHeight ?? 0, c = this.c, dark = state.lab.dark, inNotifications = state.view === "example" && state.setting === "notifications", modalOpen = state.confirming || state.sheetOpen || !!state.deletingModel, emblemLetter = "O";
+        var _a, _b, _c;
+        let t = this.t, state = this.state, safeTop = (_a = this.viewModel.safeAreaTop) !== null && _a !== void 0 ? _a : 0, safeBottom = (_b = this.viewModel.safeAreaBottom) !== null && _b !== void 0 ? _b : 0, keyboardHeight = (_c = this.viewModel.keyboardHeight) !== null && _c !== void 0 ? _c : 0, c = this.c, dark = state.lab.dark, inNotifications = state.view === "example" && state.setting === "notifications", modalOpen = state.confirming || state.sheetOpen || !!state.deletingModel, emblemLetter = "O";
         __Renderer.beginRender(__nodeView33, void 0), __Renderer.beginRender(__nodeView34, void 0), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.beginRender(__nodeScroll2, void 0), __Renderer.beginRender(__nodeView35, void 0), __Renderer.setAttributeNumber("paddingTop", safeTop + 20), __Renderer.setAttributeNumber("paddingBottom", Math.max(safeBottom + 28, keyboardHeight + 24)), __Renderer.beginRender(__nodeView36, void 0), __Renderer.beginRender(__nodeView37, void 0), __Renderer.beginRender(__nodeView38, void 0), __Renderer.setAttributeString("backgroundColor", c.ink), __Renderer.beginRender(__nodeLabel25, void 0), __Renderer.setAttributeString("value", emblemLetter), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.canvas), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", t.styleLabTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(18)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle2, void 0, void 0), __Renderer.setViewModelProperty("label", t.darkModeLabel), __Renderer.setViewModelProperty("value", dark), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (nextDark) => this.patchLab({ dark: nextDark })), __Renderer.endComponent(), __Renderer.endRender(), this.catalogList(!0), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView39, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView40, void 0), __Renderer.setAttributeString("backgroundColor", c.canvas), __Renderer.beginRender(__nodeScroll3, state.view === "example" ? state.setting : state.view === "model" ? "model" : state.lab.page), __Renderer.setAttribute("scrollEnabled", !modalOpen), __Renderer.setAttribute("touchEnabled", !modalOpen), __Renderer.setAttributeString("accessibilityNavigation", modalOpen ? "ignored" : "auto"), __Renderer.beginRender(__nodeView41, void 0), __Renderer.setAttributeNumber("paddingTop", inNotifications ? safeTop + 70 : safeTop + 26), __Renderer.setAttributeNumber("paddingBottom", Math.max(safeBottom + 48, keyboardHeight + 24)), state.view === "example" ? this.examplePage() : state.view === "model" ? this.modelPreviewPage() : (__Renderer.beginRender(__nodeView42, void 0), this.renderDetailTitle(), this.renderActivePlayground(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), inNotifications && this.exampleToolbar(!0), __Renderer.endRender(), __Renderer.endRender();
       }
       onRender() {
@@ -18838,61 +19278,59 @@ var require_Gallery = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/MachinesSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MachinesSettingsSurface.js
 var require_MachinesSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/MachinesSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MachinesSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MachinesSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MachinesSettingsSurface = void 0;
-    var __Renderer = require_JSX2().jsx, __componentSettingsListItem1 = __Renderer.makeComponentPrototype(), __componentButton1 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentButton2 = __Renderer.makeComponentPrototype(["variant", "quiet", "size", "sm"]), __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __componentSettingsPageHeader1 = __Renderer.makeComponentPrototype(), __componentButton3 = __Renderer.makeComponentPrototype(["id", "oc-machines-connect-server", "variant", "secondary", "leadingIcon", "link"]), __componentSettingsGroup1 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(), __componentEmptyState1 = __Renderer.makeComponentPrototype(["id", "oc-machines-empty", "icon", "server"]), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "flex-start", "justifyContent", "space-between", "gap", 12]), __nodeView4 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 4]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __componentButton4 = __Renderer.makeComponentPrototype(["id", "oc-machines-add-personal", "variant", "secondary", "size", "sm", "leadingIcon", "plus"]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-machines-no-entrance", "tone", "warning"]), __componentSettingsGroup3 = __Renderer.makeComponentPrototype(["title", ""]), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(["icon", "server", "statusTone", "inactive"]), __componentButton5 = __Renderer.makeComponentPrototype(["variant", "quiet", "size", "sm"]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), EmptyState_1 = require_EmptyState(), haptics_1 = require_haptics(), SettingsGroup_1 = require_SettingsGroup(), tokens_1 = require_tokens(), MachinesSettingsSurface2 = class extends Component_1.Component {
+    var __Renderer = require_JSX2().jsx, __componentSettingsGroup1 = __Renderer.makeComponentPrototype(), __componentSettingsListItem1 = __Renderer.makeComponentPrototype(), __nodeView1 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 8]), __componentButton1 = __Renderer.makeComponentPrototype(["variant", "secondary", "size", "sm"]), __componentButton2 = __Renderer.makeComponentPrototype(["variant", "quiet", "size", "sm"]), __nodeView2 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 24]), __componentSettingsPageHeader1 = __Renderer.makeComponentPrototype(), __componentButton3 = __Renderer.makeComponentPrototype(["id", "oc-machines-connect-server", "variant", "secondary", "size", "sm"]), __componentSettingsGroup2 = __Renderer.makeComponentPrototype(["title", ""]), __componentEmptyState1 = __Renderer.makeComponentPrototype(["icon", "server", "description", ""]), __componentSettingsGroup3 = __Renderer.makeComponentPrototype(["actionId", "oc-machines-add-personal", "actionVariant", "secondary"]), __nodeView3 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-machines-no-entrance", "tone", "warning"]), __componentSettingsListItem2 = __Renderer.makeComponentPrototype(["icon", "server", "statusTone", "inactive"]), __componentButton4 = __Renderer.makeComponentPrototype(["variant", "quiet", "size", "sm"]), Component_1 = require_Component(), Banner_1 = require_Banner(), Button_1 = require_Button(), EmptyState_1 = require_EmptyState(), haptics_1 = require_haptics(), SettingsGroup_1 = require_SettingsGroup(), MachinesSettingsSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = {};
+      }
       onCreate() {
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
       }
       onViewModelUpdate() {
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
       }
-      renderMachineRows(items, dark) {
-        let vm = this.viewModel;
-        items.forEach((machine, index) => {
-          __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, machine.id, void 0), __Renderer.setViewModelProperty("id", `oc-machine-row-${machine.id}`), __Renderer.setViewModelProperty("title", machine.title), __Renderer.setViewModelProperty("description", machine.description), __Renderer.setViewModelProperty("metadata", machine.statusLabel), __Renderer.setViewModelProperty("icon", machine.icon), __Renderer.setViewModelProperty("statusTone", machine.statusTone), __Renderer.setViewModelProperty("divider", index > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", () => vm.onOpenMachine(machine.id)), __Renderer.setUnnamedSlot(() => {
-            machine.canUpdate && vm.onUpdateMachine && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-update-${machine.id}`), __Renderer.setViewModelProperty("title", machine.updating ? vm.updatingLabel : vm.updateLabel), __Renderer.setViewModelProperty("loading", machine.updating), __Renderer.setViewModelProperty("disabled", !!(vm.busy || machine.updating)), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-              (0, haptics_1.triggerHaptic)("light"), vm.onUpdateMachine?.(machine.id);
-            }), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-open-${machine.id}`), __Renderer.setViewModelProperty("title", vm.openLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-              (0, haptics_1.triggerHaptic)("selection"), vm.onOpenMachine(machine.id);
-            }), __Renderer.endComponent();
-          }), __Renderer.endComponent();
-        });
-      }
-      onRender() {
-        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), primaryMachines = vm.machines.filter((item) => !item.cloud), cloudMachines = vm.machines.filter((item) => !!item.cloud);
-        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("gap", m.touch ? 24 : 28), __Renderer.beginComponent(SettingsGroup_1.SettingsPageHeader, __componentSettingsPageHeader1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.title), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectServerLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-            (0, haptics_1.triggerHaptic)("selection"), vm.onConnectServer();
-          }), __Renderer.endComponent();
-        }), __Renderer.endComponent(), primaryMachines.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          this.renderMachineRows(primaryMachines, dark);
-        }), __Renderer.endComponent()), cloudMachines.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cloudSectionTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          this.renderMachineRows(cloudMachines, dark);
-        }), __Renderer.endComponent()), vm.machines.length === 0 && vm.pendingMachines.length === 0 && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyTitle), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.personalSectionTitle && (__Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.personalSectionTitle), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.personalSectionDescription && (__Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.personalSectionDescription), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), vm.addMachineLabel && vm.onAddPersonalMachine && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.addMachineLabel), __Renderer.setViewModelProperty("disabled", !!vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-          (0, haptics_1.triggerHaptic)("light"), vm.onAddPersonalMachine?.();
-        }), __Renderer.endComponent()), __Renderer.endRender(), vm.noEntranceWarning && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.noEntranceWarning), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.pendingMachines.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          vm.pendingMachines.map((pending, index) => {
-            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, pending.id, void 0), __Renderer.setViewModelProperty("id", `oc-machine-pending-${pending.id}`), __Renderer.setViewModelProperty("title", pending.title), __Renderer.setViewModelProperty("description", pending.description), __Renderer.setViewModelProperty("metadata", pending.statusLabel), __Renderer.setViewModelProperty("divider", index > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-              vm.revokeLabel && vm.onRevokePending && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-revoke-${pending.id}`), __Renderer.setViewModelProperty("title", vm.revokeLabel), __Renderer.setViewModelProperty("loading", pending.revoking), __Renderer.setViewModelProperty("disabled", !!vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-                (0, haptics_1.triggerHaptic)("warning"), vm.onRevokePending?.(pending.id);
-              }), __Renderer.endComponent());
+      renderMachineGroup(groupTitle, rows, vm, dark) {
+        __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", groupTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          rows.forEach((item, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, item.id, void 0), __Renderer.setViewModelProperty("id", `oc-machine-row-${item.id}`), __Renderer.setViewModelProperty("title", item.title), __Renderer.setViewModelProperty("description", item.description), __Renderer.setViewModelProperty("metadata", item.statusLabel), __Renderer.setViewModelProperty("icon", item.icon), __Renderer.setViewModelProperty("statusTone", item.statusTone), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", () => vm.onOpenMachine(item.id)), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginRender(__nodeView1, void 0), item.showUpdate && vm.onUpdateMachine && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-update-${item.id}`), __Renderer.setViewModelProperty("title", vm.updateLabel), __Renderer.setViewModelProperty("loading", item.updating), __Renderer.setViewModelProperty("disabled", vm.busy || item.updating), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+                var _a;
+                return (_a = vm.onUpdateMachine) === null || _a === void 0 ? void 0 : _a.call(vm, item.id);
+              }), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-open-${item.id}`), __Renderer.setViewModelProperty("title", vm.openLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenMachine(item.id)), __Renderer.endComponent(), __Renderer.endRender();
             }), __Renderer.endComponent();
           });
-        }), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender();
+        }), __Renderer.endComponent();
+      }
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, isEmpty = vm.localMachines.length === 0 && vm.cloudMachines.length === 0 && vm.pendingMachines.length === 0;
+        __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsPageHeader, __componentSettingsPageHeader1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.title), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectServerLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onConnectServer), __Renderer.endComponent();
+        }), __Renderer.endComponent(), vm.localMachines.length > 0 && this.renderMachineGroup("", vm.localMachines, vm, dark), vm.cloudMachines.length > 0 && this.renderMachineGroup(vm.cloudGroupTitle, vm.cloudMachines, vm, dark), isEmpty && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyTitle), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent();
+        }), __Renderer.endComponent()), vm.personalSection && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.personalSection.title), __Renderer.setViewModelProperty("description", vm.personalSection.description), __Renderer.setViewModelProperty("actionTitle", vm.personalSection.addLabel), __Renderer.setViewModelProperty("actionDisabled", vm.busy), __Renderer.setViewModelProperty("onAction", vm.personalSection.onAdd), __Renderer.setViewModelProperty("appearance", vm.pendingMachines.length > 0 ? "card" : "plain"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          vm.personalSection.noEntranceMessage && (__Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("paddingBottom", vm.pendingMachines.length > 0 ? 10 : 0), __Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.personalSection.noEntranceMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), __Renderer.endRender()), vm.pendingMachines.forEach((pending, idx) => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, pending.id, void 0), __Renderer.setViewModelProperty("id", `oc-machine-pending-${pending.id}`), __Renderer.setViewModelProperty("title", pending.title), __Renderer.setViewModelProperty("description", pending.description), __Renderer.setViewModelProperty("metadata", pending.statusLabel), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-revoke-${pending.id}`), __Renderer.setViewModelProperty("title", vm.personalSection.revokeLabel), __Renderer.setViewModelProperty("loading", pending.revoking), __Renderer.setViewModelProperty("disabled", vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+                var _a;
+                return (_a = vm.personalSection) === null || _a === void 0 ? void 0 : _a.onRevoke(pending.id);
+              }), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          });
+        }), __Renderer.endComponent()), __Renderer.endRender();
       }
     };
     exports.MachinesSettingsSurface = MachinesSettingsSurface2;
   }
 });
 
-// src/opencraft_design_valdi/src/MobileWelcomeSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileWelcomeSurface.js
 var require_MobileWelcomeSurface = __commonJS({
-  "src/opencraft_design_valdi/src/MobileWelcomeSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileWelcomeSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MobileWelcomeSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MobileWelcomeSurface = void 0;
@@ -18910,8 +19348,9 @@ var require_MobileWelcomeSurface = __commonJS({
         return (0, tokens_1.themeColors)(this.viewModel.dark);
       }
       onRender() {
-        let vm = this.viewModel, dark = !!vm.dark, touch = vm.touch ?? !0, safeTop = vm.safeAreaTop ?? 0, safeBottom = vm.safeAreaBottom ?? 0, c = this.c, m = (0, tokens_1.themeMetrics)(touch), emblem = "O", standaloneOverlay = vm.safeAreaTop !== void 0;
-        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("backgroundColor", standaloneOverlay ? c.canvas : void 0), __Renderer.beginRender(__nodeScroll1, void 0), __Renderer.setAttribute("bounces", !0), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeNumber("paddingTop", safeTop + 36), __Renderer.setAttributeNumber("paddingBottom", safeBottom + 36), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("backgroundColor", c.primaryButton), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", emblem), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.primaryButtonForeground), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.brandLabel ?? vm.heroBadge ?? "OpenCraft"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView6, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(24)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", m.fonts.pageSummary), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectGroupTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+        var _a, _b, _c, _d, _e;
+        let vm = this.viewModel, dark = !!vm.dark, touch = (_a = vm.touch) !== null && _a !== void 0 ? _a : !0, safeTop = (_b = vm.safeAreaTop) !== null && _b !== void 0 ? _b : 0, safeBottom = (_c = vm.safeAreaBottom) !== null && _c !== void 0 ? _c : 0, c = this.c, m = (0, tokens_1.themeMetrics)(touch), emblem = "O", standaloneOverlay = vm.safeAreaTop !== void 0;
+        __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("backgroundColor", standaloneOverlay ? c.canvas : void 0), __Renderer.beginRender(__nodeScroll1, void 0), __Renderer.setAttribute("bounces", !0), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeNumber("paddingTop", safeTop + 36), __Renderer.setAttributeNumber("paddingBottom", safeBottom + 36), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("backgroundColor", c.primaryButton), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", emblem), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.primaryButtonForeground), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", (_e = (_d = vm.brandLabel) !== null && _d !== void 0 ? _d : vm.heroBadge) !== null && _e !== void 0 ? _e : "OpenCraft"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(15)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView6, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(24)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", m.fonts.pageSummary), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectGroupTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           vm.scanQrTitle && vm.onScanQr && (__Renderer.beginComponent(SettingsGroup_1.SettingsRow, __componentSettingsRow1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.scanQrTitle), __Renderer.setViewModelProperty("accessibilityLabel", vm.scanQrTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", vm.onScanQr), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsRow, __componentSettingsRow2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectServerTitle), __Renderer.setViewModelProperty("accessibilityLabel", vm.connectServerTitle), __Renderer.setViewModelProperty("detail", vm.connectServerDetail), __Renderer.setViewModelProperty("divider", !!(vm.scanQrTitle && vm.onScanQr)), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", vm.onConnect), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsRow, __componentSettingsRow3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.exploreOfflineTitle), __Renderer.setViewModelProperty("accessibilityLabel", vm.exploreOfflineTitle), __Renderer.setViewModelProperty("detail", vm.exploreOfflineDetail), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", vm.onExplore), __Renderer.endComponent(), vm.hasSourceSettings && vm.onOpenSourceSettings && (__Renderer.beginComponent(SettingsGroup_1.SettingsRow, __componentSettingsRow4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sourceSettingsTitle), __Renderer.setViewModelProperty("accessibilityLabel", vm.sourceSettingsTitle), __Renderer.setViewModelProperty("detail", vm.sourceSettingsDetail), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", vm.onOpenSourceSettings), __Renderer.endComponent());
         }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
@@ -18920,9 +19359,9 @@ var require_MobileWelcomeSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/MobileNativeOverlay.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativeOverlay.js
 var require_MobileNativeOverlay = __commonJS({
-  "src/opencraft_design_valdi/src/MobileNativeOverlay.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativeOverlay.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MobileNativeOverlay";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MobileNativeOverlay = void 0;
@@ -18942,10 +19381,11 @@ var require_MobileNativeOverlay = __commonJS({
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), this.syncFromViewModel(previous);
       }
       syncFromViewModel(previous) {
-        let mode = this.viewModel.mode ?? "idle", prevMode = previous?.mode ?? "idle";
+        var _a, _b, _c;
+        let mode = (_a = this.viewModel.mode) !== null && _a !== void 0 ? _a : "idle", prevMode = (_b = previous?.mode) !== null && _b !== void 0 ? _b : "idle";
         (!previous || mode === "source-settings" && prevMode !== "source-settings") && (this.setState({
           remoteSelected: this.viewModel.sourceKind === "self-hosted",
-          draftUrl: this.viewModel.sourceUrl ?? "",
+          draftUrl: (_c = this.viewModel.sourceUrl) !== null && _c !== void 0 ? _c : "",
           sheetEntered: !1
         }), mode === "source-settings" && setTimeout(() => {
           this.isDestroyed() || this.animate({ stiffness: 340, damping: 30 }, () => {
@@ -18959,32 +19399,48 @@ var require_MobileNativeOverlay = __commonJS({
         });
       }
       onRender() {
-        let vm = this.viewModel, mode = vm.mode ?? "idle", dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), safeTop = vm.safeAreaTop ?? 0, safeBottom = vm.safeAreaBottom ?? 0, keyboard = vm.keyboardHeight ?? 0;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u;
+        let vm = this.viewModel, mode = (_a = vm.mode) !== null && _a !== void 0 ? _a : "idle", dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), safeTop = (_b = vm.safeAreaTop) !== null && _b !== void 0 ? _b : 0, safeBottom = (_c = vm.safeAreaBottom) !== null && _c !== void 0 ? _c : 0, keyboard = (_d = vm.keyboardHeight) !== null && _d !== void 0 ? _d : 0;
         if (vm.welcomeVisible || mode === "welcome") {
           let welcomeProps = {
             dark,
             safeAreaTop: safeTop,
             safeAreaBottom: safeBottom,
             hasSourceSettings: !0,
-            brandLabel: vm.welcomeBrandLabel ?? "OpenCraft",
-            title: vm.welcomeTitle ?? "",
-            subtitle: vm.welcomeSubtitle ?? "",
-            connectGroupTitle: vm.welcomeQuickGroup ?? "",
-            connectServerTitle: vm.welcomeConnectTitle ?? "",
-            connectServerDetail: vm.welcomeConnectDetail ?? "HTTPS",
-            exploreOfflineTitle: vm.welcomeExploreTitle ?? "",
-            exploreOfflineDetail: vm.welcomeExploreDetail ?? "",
-            sourceSettingsTitle: vm.sourceLabel ?? "",
+            brandLabel: (_e = vm.welcomeBrandLabel) !== null && _e !== void 0 ? _e : "OpenCraft",
+            title: (_f = vm.welcomeTitle) !== null && _f !== void 0 ? _f : "",
+            subtitle: (_g = vm.welcomeSubtitle) !== null && _g !== void 0 ? _g : "",
+            connectGroupTitle: (_h = vm.welcomeQuickGroup) !== null && _h !== void 0 ? _h : "",
+            connectServerTitle: (_j = vm.welcomeConnectTitle) !== null && _j !== void 0 ? _j : "",
+            connectServerDetail: (_k = vm.welcomeConnectDetail) !== null && _k !== void 0 ? _k : "HTTPS",
+            exploreOfflineTitle: (_l = vm.welcomeExploreTitle) !== null && _l !== void 0 ? _l : "",
+            exploreOfflineDetail: (_m = vm.welcomeExploreDetail) !== null && _m !== void 0 ? _m : "",
+            sourceSettingsTitle: (_o = vm.sourceLabel) !== null && _o !== void 0 ? _o : "",
             sourceSettingsDetail: "Host",
-            onConnect: () => vm.onWelcomeConnect?.(),
-            onExplore: () => vm.onWelcomeExplore?.(),
-            onOpenSourceSettings: () => vm.onOpenSourceSettings?.(),
+            onConnect: () => {
+              var _a2;
+              return (_a2 = vm.onWelcomeConnect) === null || _a2 === void 0 ? void 0 : _a2.call(vm);
+            },
+            onExplore: () => {
+              var _a2;
+              return (_a2 = vm.onWelcomeExplore) === null || _a2 === void 0 ? void 0 : _a2.call(vm);
+            },
+            onOpenSourceSettings: () => {
+              var _a2;
+              return (_a2 = vm.onOpenSourceSettings) === null || _a2 === void 0 ? void 0 : _a2.call(vm);
+            },
             onHaptic: vm.onHaptic
           };
           __Renderer.beginComponent(MobileWelcomeSurface_1.MobileWelcomeSurface, __componentMobileWelcomeSurface1, void 0, void 0), __Renderer.setViewModelProperties(welcomeProps), __Renderer.endComponent();
         }
         if (mode === "confirm-dialog" && vm.dialogTitle && vm.dialogConfirmLabel && vm.dialogCancelLabel) {
-          __Renderer.beginComponent(ConfirmDialog_1.ConfirmDialog, __componentConfirmDialog1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.dialogTitle), __Renderer.setViewModelProperty("message", vm.dialogMessage), __Renderer.setViewModelProperty("confirmTitle", vm.dialogConfirmLabel), __Renderer.setViewModelProperty("cancelTitle", vm.dialogCancelLabel), __Renderer.setViewModelProperty("destructive", vm.dialogDestructive), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onCancel", () => vm.onConfirmResult?.(!1)), __Renderer.setViewModelProperty("onConfirm", () => vm.onConfirmResult?.(!0)), __Renderer.endComponent();
+          __Renderer.beginComponent(ConfirmDialog_1.ConfirmDialog, __componentConfirmDialog1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.dialogTitle), __Renderer.setViewModelProperty("message", vm.dialogMessage), __Renderer.setViewModelProperty("confirmTitle", vm.dialogConfirmLabel), __Renderer.setViewModelProperty("cancelTitle", vm.dialogCancelLabel), __Renderer.setViewModelProperty("destructive", vm.dialogDestructive), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onCancel", () => {
+            var _a2;
+            return (_a2 = vm.onConfirmResult) === null || _a2 === void 0 ? void 0 : _a2.call(vm, !1);
+          }), __Renderer.setViewModelProperty("onConfirm", () => {
+            var _a2;
+            return (_a2 = vm.onConfirmResult) === null || _a2 === void 0 ? void 0 : _a2.call(vm, !0);
+          }), __Renderer.endComponent();
           return;
         }
         if (mode === "action-sheet" && vm.sheetCancelLabel && vm.sheetActions && vm.sheetActions.length > 0) {
@@ -18993,31 +19449,45 @@ var require_MobileNativeOverlay = __commonJS({
             title: item.label,
             destructive: item.destructive,
             disabled: item.disabled,
-            onPress: () => vm.onActionSheetResult?.(item.id)
+            onPress: () => {
+              var _a2;
+              return (_a2 = vm.onActionSheetResult) === null || _a2 === void 0 ? void 0 : _a2.call(vm, item.id);
+            }
           }));
-          __Renderer.beginComponent(ActionSheet_1.ActionSheet, __componentActionSheet1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sheetTitle), __Renderer.setViewModelProperty("message", vm.sheetMessage), __Renderer.setViewModelProperty("cancelTitle", vm.sheetCancelLabel), __Renderer.setViewModelProperty("bottomInset", Math.max(20, safeBottom + 10)), __Renderer.setViewModelProperty("actions", actions), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onCancel", () => vm.onActionSheetResult?.("")), __Renderer.endComponent();
+          __Renderer.beginComponent(ActionSheet_1.ActionSheet, __componentActionSheet1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sheetTitle), __Renderer.setViewModelProperty("message", vm.sheetMessage), __Renderer.setViewModelProperty("cancelTitle", vm.sheetCancelLabel), __Renderer.setViewModelProperty("bottomInset", Math.max(20, safeBottom + 10)), __Renderer.setViewModelProperty("actions", actions), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onCancel", () => {
+            var _a2;
+            return (_a2 = vm.onActionSheetResult) === null || _a2 === void 0 ? void 0 : _a2.call(vm, "");
+          }), __Renderer.endComponent();
           return;
         }
         if (mode === "source-settings") {
-          let entered = this.state.sheetEntered, bottomInset = Math.max(20, safeBottom + 12, keyboard + 12), sourceTitle = vm.sourceLabel ?? "", applyTitle = vm.applyLabel ?? "", cancelTitle = vm.cancelLabel ?? "";
+          let entered = this.state.sheetEntered, bottomInset = Math.max(20, safeBottom + 12, keyboard + 12), sourceTitle = (_p = vm.sourceLabel) !== null && _p !== void 0 ? _p : "", applyTitle = (_q = vm.applyLabel) !== null && _q !== void 0 ? _q : "", cancelTitle = (_r = vm.cancelLabel) !== null && _r !== void 0 ? _r : "";
           __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("paddingBottom", bottomInset), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeString("backgroundColor", c.overlay), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.setAttributeFunction("onTap", vm.pending ? void 0 : () => {
-            (0, haptics_1.triggerHaptic)("selection"), vm.onCloseOverlay?.();
+            var _a2;
+            (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.onCloseOverlay) === null || _a2 === void 0 || _a2.call(vm);
           }), __Renderer.endRender(), __Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass"), __Renderer.setAttributeString("accessibilityLabel", sourceTitle), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.alert), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 18 44 rgba(0, 0, 0, 0.36)" : "complex 0 16 38 rgba(24, 24, 28, 0.14)"), __Renderer.setAttributeNumber("translationY", entered ? 0 : 160), __Renderer.setAttributeNumber("opacity", entered ? 1 : 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("backgroundColor", c.trackOff), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView5, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", sourceTitle), __Renderer.setAttributeString("font", tokens_1.type.section), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.sourceDescription && (__Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.sourceDescription), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", sourceTitle), __Renderer.setViewModelProperty("value", this.state.remoteSelected ? "self-hosted" : "bundled"), __Renderer.setViewModelProperty("options", [
-            { id: "bundled", title: vm.bundledLabel ?? "" },
-            { id: "self-hosted", title: vm.selfHostedLabel ?? "" }
-          ]), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => this.setState({ remoteSelected: id === "self-hosted" })), __Renderer.endComponent(), this.state.remoteSelected && (__Renderer.beginRender(__nodeView6, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.urlLabel ?? ""), __Renderer.setViewModelProperty("value", this.state.draftUrl), __Renderer.setViewModelProperty("placeholder", vm.urlPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearLabel), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => this.setState({ draftUrl: value })), __Renderer.setViewModelProperty("onSubmit", () => {
-            vm.pending || ((0, haptics_1.triggerHaptic)("medium"), vm.onSaveSource?.("self-hosted", this.state.draftUrl));
-          }), __Renderer.endComponent(), vm.privacyHint && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.privacyHint), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender()), vm.sourceError && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sourceError), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", cancelTitle), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-            (0, haptics_1.triggerHaptic)("selection"), vm.onCloseOverlay?.();
+            { id: "bundled", title: (_s = vm.bundledLabel) !== null && _s !== void 0 ? _s : "" },
+            { id: "self-hosted", title: (_t = vm.selfHostedLabel) !== null && _t !== void 0 ? _t : "" }
+          ]), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => this.setState({ remoteSelected: id === "self-hosted" })), __Renderer.endComponent(), this.state.remoteSelected && (() => {
+            var _a2;
+            __Renderer.beginRender(__nodeView6, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", (_a2 = vm.urlLabel) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setViewModelProperty("value", this.state.draftUrl), __Renderer.setViewModelProperty("placeholder", vm.urlPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearLabel), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (value) => this.setState({ draftUrl: value })), __Renderer.setViewModelProperty("onSubmit", () => {
+              var _a3;
+              vm.pending || ((0, haptics_1.triggerHaptic)("medium"), (_a3 = vm.onSaveSource) === null || _a3 === void 0 || _a3.call(vm, "self-hosted", this.state.draftUrl));
+            }), __Renderer.endComponent(), vm.privacyHint && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.privacyHint), __Renderer.setAttributeString("font", tokens_1.type.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender();
+          })(), vm.sourceError && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sourceError), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", cancelTitle), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+            var _a2;
+            (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.onCloseOverlay) === null || _a2 === void 0 || _a2.call(vm);
           }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", applyTitle), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-            (0, haptics_1.triggerHaptic)("medium"), vm.onSaveSource?.(this.state.remoteSelected ? "self-hosted" : "bundled", this.state.draftUrl);
+            var _a2;
+            (0, haptics_1.triggerHaptic)("medium"), (_a2 = vm.onSaveSource) === null || _a2 === void 0 || _a2.call(vm, this.state.remoteSelected ? "self-hosted" : "bundled", this.state.draftUrl);
           }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
           return;
         }
         if (vm.showFloatingControl && !vm.welcomeVisible && mode !== "welcome") {
           let pressing = this.state.pillPressing;
-          __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeGlass2, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.sourceLabel ?? ""), __Renderer.setAttributeFunction("onTouchStart", () => this.setPillPressing(!0)), __Renderer.setAttributeFunction("onTouchEnd", () => this.setPillPressing(!1)), __Renderer.setAttributeFunction("onTap", () => {
-            (0, haptics_1.triggerHaptic)("light"), vm.onOpenSourceSettings?.();
+          __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeGlass2, void 0), __Renderer.setAttributeString("accessibilityLabel", (_u = vm.sourceLabel) !== null && _u !== void 0 ? _u : ""), __Renderer.setAttributeFunction("onTouchStart", () => this.setPillPressing(!0)), __Renderer.setAttributeFunction("onTouchEnd", () => this.setPillPressing(!1)), __Renderer.setAttributeFunction("onTap", () => {
+            var _a2;
+            (0, haptics_1.triggerHaptic)("light"), (_a2 = vm.onOpenSourceSettings) === null || _a2 === void 0 || _a2.call(vm);
           }), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeNumber("scaleX", pressing ? 0.92 : 1), __Renderer.setAttributeNumber("scaleY", pressing ? 0.92 : 1), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 6 20 rgba(0, 0, 0, 0.30)" : "complex 0 4 16 rgba(24, 24, 28, 0.12)"), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("color", c.ink), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender();
         }
       }
@@ -19026,9 +19496,9 @@ var require_MobileNativeOverlay = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ModelPickerSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelPickerSurface.js
 var require_ModelPickerSurface = __commonJS({
-  "src/opencraft_design_valdi/src/ModelPickerSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelPickerSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ModelPickerSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ModelPickerSurface = void 0;
@@ -19050,16 +19520,25 @@ var require_ModelPickerSurface = __commonJS({
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
       }
       onRender() {
+        var _a, _b, _c, _d;
         let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch);
         if (vm.layer === "effort") {
-          let currentEffort = vm.activeEffortId ?? vm.effortOptions[0]?.id ?? "";
-          __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeView9, void 0), vm.fastModeAvailable && vm.onToggleFastMode && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", vm.fastModeActive ? c.accentSoft : c.trackSoft), __Renderer.setAttributeString("borderColor", vm.fastModeActive ? c.accent : c.border), __Renderer.setAttributeString("accessibilityLabel", vm.fastModeLabel ?? ""), __Renderer.setAttribute("accessibilityStateSelected", !!vm.fastModeActive), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.busy), __Renderer.setAttributeFunction("onTap", vm.busy ? void 0 : () => {
-            (0, haptics_1.triggerHaptic)("light"), vm.onToggleFastMode?.();
-          }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", vm.fastModeActive ? c.accent : c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.activeEffortDisplayLabel ?? vm.reasoningLabel), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeNumber("minHeight", m.touch ? 34 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.pill), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("accessibilityLabel", vm.changeModelAriaLabel), __Renderer.setAttributeFunction("onTap", () => {
+          let currentEffort = (_c = (_a = vm.activeEffortId) !== null && _a !== void 0 ? _a : (_b = vm.effortOptions[0]) === null || _b === void 0 ? void 0 : _b.id) !== null && _c !== void 0 ? _c : "";
+          __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeView9, void 0), vm.fastModeAvailable && vm.onToggleFastMode && (() => {
+            var _a2;
+            __Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", vm.fastModeActive ? c.accentSoft : c.trackSoft), __Renderer.setAttributeString("borderColor", vm.fastModeActive ? c.accent : c.border), __Renderer.setAttributeString("accessibilityLabel", (_a2 = vm.fastModeLabel) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setAttribute("accessibilityStateSelected", !!vm.fastModeActive), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.busy), __Renderer.setAttributeFunction("onTap", vm.busy ? void 0 : () => {
+              var _a3;
+              (0, haptics_1.triggerHaptic)("light"), (_a3 = vm.onToggleFastMode) === null || _a3 === void 0 || _a3.call(vm);
+            }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("color", vm.fastModeActive ? c.accent : c.muted), __Renderer.endComponent(), __Renderer.endRender();
+          })(), __Renderer.endRender(), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", (_d = vm.activeEffortDisplayLabel) !== null && _d !== void 0 ? _d : vm.reasoningLabel), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeNumber("minHeight", m.touch ? 34 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.pill), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("accessibilityLabel", vm.changeModelAriaLabel), __Renderer.setAttributeFunction("onTap", () => {
             (0, haptics_1.triggerHaptic)("selection"), vm.onSwitchToModels();
-          }), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.currentModelLabel), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView13, void 0), vm.canResetEffort && vm.onResetEffort && (__Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttributeString("accessibilityLabel", vm.resetEffortLabel ?? ""), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.effortDisabled), __Renderer.setAttributeFunction("onTap", vm.effortDisabled ? void 0 : () => {
-            (0, haptics_1.triggerHaptic)("light"), vm.onResetEffort?.();
-          }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", vm.effortDisabled ? c.disabled : c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), vm.effortOptions.length > 0 && (__Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.reasoningLabel), __Renderer.setViewModelProperty("value", currentEffort), __Renderer.setViewModelProperty("options", vm.effortOptions.map((opt) => ({
+          }), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.currentModelLabel), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView13, void 0), vm.canResetEffort && vm.onResetEffort && (() => {
+            var _a2;
+            __Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttributeString("accessibilityLabel", (_a2 = vm.resetEffortLabel) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.effortDisabled), __Renderer.setAttributeFunction("onTap", vm.effortDisabled ? void 0 : () => {
+              var _a3;
+              (0, haptics_1.triggerHaptic)("light"), (_a3 = vm.onResetEffort) === null || _a3 === void 0 || _a3.call(vm);
+            }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", vm.effortDisabled ? c.disabled : c.muted), __Renderer.endComponent(), __Renderer.endRender();
+          })(), __Renderer.endRender(), __Renderer.endRender(), vm.effortOptions.length > 0 && (__Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.reasoningLabel), __Renderer.setViewModelProperty("value", currentEffort), __Renderer.setViewModelProperty("options", vm.effortOptions.map((opt) => ({
             id: opt.id,
             title: opt.label,
             disabled: vm.effortDisabled
@@ -19081,7 +19560,8 @@ var require_ModelPickerSurface = __commonJS({
             __Renderer.beginComponent(ModelFamilyRow, __componentModelFamilyRow1, family.id, void 0), __Renderer.setViewModelProperty("item", family), __Renderer.setViewModelProperty("divider", index > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", (id) => vm.onSelectFamily(id)), __Renderer.endComponent();
           });
         }), __Renderer.endComponent()), vm.emptySearchText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptySearchText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.statusMessage && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner4, void 0, void 0), __Renderer.setViewModelProperty("tone", vm.statusError ? "danger" : "info"), __Renderer.setViewModelProperty("title", vm.statusMessage), __Renderer.setViewModelProperty("actionTitle", vm.statusError && vm.onRetry ? vm.retryLabel : void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", vm.onRetry), __Renderer.endComponent()), vm.configureLabel && vm.onConfigure && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.configureLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-          (0, haptics_1.triggerHaptic)("selection"), vm.onConfigure?.();
+          var _a2;
+          (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.onConfigure) === null || _a2 === void 0 || _a2.call(vm);
         }), __Renderer.endComponent()), __Renderer.endRender();
       }
     };
@@ -19089,9 +19569,9 @@ var require_ModelPickerSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/MobileNativePageShell.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativePageShell.js
 var require_MobileNativePageShell = __commonJS({
-  "src/opencraft_design_valdi/src/MobileNativePageShell.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativePageShell.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MobileNativePageShell";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MobileNativePageShell = void 0;
@@ -19110,7 +19590,8 @@ var require_MobileNativePageShell = __commonJS({
         (0, haptics_1.registerHapticHandler)(vm.onHaptic), (0, tokens_1.setValdiTouchDensity)(vm.touch !== !1);
       }
       onRender() {
-        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), safeTop = vm.safeAreaTop ?? 0, safeBottom = vm.safeAreaBottom ?? 0, keyboard = vm.keyboardHeight ?? 0, topPad = Math.max(14, safeTop + 6), bottomPad = Math.max(24, safeBottom + 16, keyboard + 16);
+        var _a, _b, _c;
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), safeTop = (_a = vm.safeAreaTop) !== null && _a !== void 0 ? _a : 0, safeBottom = (_b = vm.safeAreaBottom) !== null && _b !== void 0 ? _b : 0, keyboard = (_c = vm.keyboardHeight) !== null && _c !== void 0 ? _c : 0, topPad = Math.max(14, safeTop + 6), bottomPad = Math.max(24, safeBottom + 16, keyboard + 16);
         __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.beginRender(__nodeScroll1, void 0), __Renderer.setAttribute("bounces", !0), __Renderer.setAttribute("dismissKeyboardOnDrag", !0), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeNumber("paddingTop", topPad), __Renderer.setAttributeNumber("paddingBottom", bottomPad), vm.page === "model-picker" && vm.modelPickerProps && (__Renderer.beginComponent(ModelPickerSurface_1.ModelPickerSurface, __componentModelPickerSurface1, void 0, void 0), __Renderer.setViewModelProperties(vm.modelPickerProps), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
     };
@@ -19118,9 +19599,9 @@ var require_MobileNativePageShell = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/PluginsSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PluginsSettingsSurface.js
 var require_PluginsSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/PluginsSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PluginsSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/PluginsSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.PluginsSettingsSurface = void 0;
@@ -19181,9 +19662,9 @@ var require_PluginsSettingsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js
 var require_RemoteAccessSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/RemoteAccessSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RemoteAccessSettingsSurface = void 0;
@@ -19218,16 +19699,21 @@ var require_RemoteAccessSettingsSurface = __commonJS({
           }), __Renderer.endComponent(), vm.enabled && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeNumber("marginLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("marginRight", m.sizes.rowPaddingX), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.setAttributeString("flexDirection", stackedHero ? "column" : "row"), __Renderer.setAttributeString("alignItems", stackedHero ? "stretch" : "center"), __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.deviceNameLabel), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginRender(__nodeView13, void 0), __Renderer.setAttributeString("backgroundColor", vm.connected ? c.success : c.warning), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.connected ? vm.statusTitle : vm.statusDetail), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView14, void 0), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.pill), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.beginRender(__nodeTextfield1, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.deviceNameLabel), __Renderer.setAttributeString("value", vm.deviceName), __Renderer.setAttributeString("placeholder", vm.deviceNamePlaceholder), __Renderer.setAttributeString("placeholderColor", c.disabled), __Renderer.setAttributeNumber("height", pillInputHeight), __Renderer.setAttributeString("color", c.ink), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttribute("enabled", !vm.busy), __Renderer.setAttributeFunction("onChange", (ev) => vm.onChangeDeviceName(ev.text)), __Renderer.setAttributeFunction("onReturn", () => vm.onSubmitDeviceName(vm.deviceName)), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView15, void 0), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.scanInlinePrefix), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.copyLinkInlineLabel), __Renderer.setAttribute("accessibilityStateDisabled", !vm.pairingUrl), __Renderer.setAttributeFunction("onTap", vm.pairingUrl ? () => {
             (0, haptics_1.triggerHaptic)("selection"), vm.onCopyPairingUrl();
           } : void 0), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", vm.pairingCopied ? vm.copiedInlineLabel : vm.copyLinkInlineLabel), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.accent), __Renderer.endRender(), __Renderer.endRender(), vm.scanInlineSuffix && (__Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", vm.scanInlineSuffix), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeString("alignItems", stackedHero ? "center" : "flex-end"), this.renderCompactQr(dark, vm.qrSvgDataUri, vm.qrMatrix, vm.refreshQrLabel, vm.onRefreshQr), __Renderer.endRender(), __Renderer.endRender(), vm.sleepProtectionTitle && vm.onChangeSleepProtectionMode && vm.sleepModeAcLabel && vm.sleepModeAlwaysLabel && vm.sleepModeOffLabel && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.sleepProtectionStatusLabel ? `${vm.sleepProtectionTitle} \xB7 ${vm.sleepProtectionStatusLabel}` : vm.sleepProtectionTitle), __Renderer.setViewModelProperty("description", vm.sleepProtectionDescription), __Renderer.setViewModelProperty("divider", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-            __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.sleepProtectionTitle), __Renderer.setViewModelProperty("value", vm.sleepProtectionMode ?? "ac"), __Renderer.setViewModelProperty("options", [
+            var _a;
+            __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.sleepProtectionTitle), __Renderer.setViewModelProperty("value", (_a = vm.sleepProtectionMode) !== null && _a !== void 0 ? _a : "ac"), __Renderer.setViewModelProperty("options", [
               { id: "ac", title: vm.sleepModeAcLabel },
               { id: "always", title: vm.sleepModeAlwaysLabel },
               { id: "off", title: vm.sleepModeOffLabel }
-            ]), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => vm.onChangeSleepProtectionMode?.(next)), __Renderer.endComponent();
+            ]), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => {
+              var _a2;
+              return (_a2 = vm.onChangeSleepProtectionMode) === null || _a2 === void 0 ? void 0 : _a2.call(vm, next);
+            }), __Renderer.endComponent();
           }), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender());
         }), __Renderer.endComponent(), vm.enabled && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.hubTitle), __Renderer.setViewModelProperty("description", vm.hubDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             __Renderer.beginRender(__nodeView19, void 0), vm.hubClaimed && vm.hubRebindActionLabel && vm.onHubRebindAction && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.hubRebindActionLabel), __Renderer.setViewModelProperty("disabled", !!(vm.claimingHub || vm.busy)), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-              (0, haptics_1.triggerHaptic)("selection"), vm.onHubRebindAction?.();
+              var _a;
+              (0, haptics_1.triggerHaptic)("selection"), (_a = vm.onHubRebindAction) === null || _a === void 0 || _a.call(vm);
             }), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.hubActionLabel), __Renderer.setViewModelProperty("variant", vm.hubClaimed ? "quiet" : "secondary"), __Renderer.setViewModelProperty("leadingIcon", vm.hubClaimed ? "external" : "key"), __Renderer.setViewModelProperty("disabled", !!(vm.claimingHub || vm.busy)), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
               (0, haptics_1.triggerHaptic)("selection"), vm.onHubAction();
             }), __Renderer.endComponent(), __Renderer.endRender();
@@ -19239,9 +19725,14 @@ var require_RemoteAccessSettingsSurface = __commonJS({
             }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender();
           });
         }), __Renderer.endComponent()), vm.enabled && vm.devicesGroupTitle && vm.onRevokeDevice && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.devicesGroupTitle), __Renderer.setViewModelProperty("description", vm.devicesGroupDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          !vm.approvedDevices || vm.approvedDevices.length === 0 ? (__Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", vm.devicesEmptyText ?? ""), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView27, void 0), vm.approvedDevices.forEach((dev, idx) => {
-            __Renderer.beginRender(__nodeView28, dev.thumbprint), idx > 0 && (__Renderer.beginRender(__nodeView29, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView30, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.beginRender(__nodeView31, void 0), __Renderer.beginRender(__nodeView32, void 0), __Renderer.setAttributeString("backgroundColor", dev.active ? c.success : c.disabled), __Renderer.endRender(), __Renderer.beginRender(__nodeView33, void 0), __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", dev.label), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", dev.detailLabel), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", dev.active ? c.success : c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-relay-revoke-device-${dev.thumbprint}`), __Renderer.setViewModelProperty("title", vm.revokeDeviceLabel ?? ""), __Renderer.setViewModelProperty("disabled", !!vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-              (0, haptics_1.triggerHaptic)("light"), vm.onRevokeDevice?.(dev.thumbprint);
+          !vm.approvedDevices || vm.approvedDevices.length === 0 ? (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", (_a = vm.devicesEmptyText) !== null && _a !== void 0 ? _a : ""), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+          })() : (__Renderer.beginRender(__nodeView27, void 0), vm.approvedDevices.forEach((dev, idx) => {
+            var _a;
+            __Renderer.beginRender(__nodeView28, dev.thumbprint), idx > 0 && (__Renderer.beginRender(__nodeView29, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView30, void 0), __Renderer.setAttributeNumber("minHeight", m.sizes.rowMinHeight), __Renderer.setAttributeNumber("paddingLeft", m.sizes.rowPaddingX), __Renderer.setAttributeNumber("paddingRight", m.sizes.rowPaddingX), __Renderer.beginRender(__nodeView31, void 0), __Renderer.beginRender(__nodeView32, void 0), __Renderer.setAttributeString("backgroundColor", dev.active ? c.success : c.disabled), __Renderer.endRender(), __Renderer.beginRender(__nodeView33, void 0), __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", dev.label), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", dev.detailLabel), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", dev.active ? c.success : c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-relay-revoke-device-${dev.thumbprint}`), __Renderer.setViewModelProperty("title", (_a = vm.revokeDeviceLabel) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("disabled", !!vm.busy), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+              var _a2;
+              (0, haptics_1.triggerHaptic)("light"), (_a2 = vm.onRevokeDevice) === null || _a2 === void 0 || _a2.call(vm, dev.thumbprint);
             }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender();
           }), __Renderer.endRender());
         }), __Renderer.endComponent()), vm.enabled && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.shareGroupTitle), __Renderer.setViewModelProperty("description", vm.shareGroupDescription), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
@@ -19280,13 +19771,13 @@ var require_RemoteAccessSettingsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js
 var require_RemoteWorkbenchWelcomeSurface = __commonJS({
-  "src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RemoteWorkbenchWelcomeSurface = void 0;
-    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", 54, "height", 54, "borderRadius", 16, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon1 = __Renderer.makeComponentPrototype(["size", 24]), __nodeView2 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button oc-apple-capsule", "accessibilityCategory", "button", "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "justifyContent", "center", "gap", 7]), __componentIcon2 = __Renderer.makeComponentPrototype(["name", "refresh"]), __componentIcon3 = __Renderer.makeComponentPrototype(), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 1]), __nodeView3 = __Renderer.makeNodePrototype("view", ["class", "oc-apple-input-capsule", "width", "100%", "borderWidth", 0.5, "paddingLeft", 16, "paddingRight", 5, "flexDirection", "row", "alignItems", "center", "gap", 8]), __nodeTextfield1 = __Renderer.makeNodePrototype("textfield", ["flexGrow", 1, "flexBasis", 0, "minWidth", 0, "contentType", "url", "autocapitalization", "none", "autocorrection", "none"]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityCategory", "button", "paddingLeft", 15, "paddingRight", 15, "alignItems", "center", "justifyContent", "center", "flexShrink", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 18, "borderWidth", 0.5, "paddingLeft", 16, "paddingRight", 16, "paddingTop", 14, "paddingBottom", 14, "alignItems", "center", "gap", 8]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView6 = __Renderer.makeNodePrototype("view", ["paddingLeft", 18, "paddingRight", 18, "paddingTop", 7, "paddingBottom", 7, "borderRadius", 12, "borderWidth", 0.5]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["class", "oc-mono"]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center", "justifyContent", "center", "paddingTop", 28, "paddingBottom", 32, "paddingLeft", 16, "paddingRight", 16]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 26, "borderWidth", 0.5, "gap", 20]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 20]), __nodeView10 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center", "gap", 14]), __nodeView11 = __Renderer.makeNodePrototype("view", ["paddingLeft", 12, "paddingRight", 12, "paddingTop", 5, "paddingBottom", 5, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "gap", 7]), __nodeView12 = __Renderer.makeNodePrototype("view", ["width", 7, "height", 7, "borderRadius", 3.5]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", "100%", "maxWidth", 340, "alignItems", "center", "gap", 7]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-error", "tone", "danger"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-info", "tone", "info"]), __nodeView14 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView16 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 12, "flexDirection", "row", "alignItems", "center", "justifyContent", "center", "gap", 6]), __componentIcon4 = __Renderer.makeComponentPrototype(["name", "lock", "size", 12]), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView17 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-claim-cancel", "accessibilityCategory", "button", "paddingLeft", 6, "paddingRight", 6, "paddingTop", 2, "paddingBottom", 2]), __nodeLabel10 = __Renderer.makeNodePrototype("label"), __nodeView18 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 15]), __nodeView19 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center"]), __nodeView20 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-back-workspace", "accessibilityCategory", "button", "paddingLeft", 6, "paddingRight", 8, "paddingTop", 3, "paddingBottom", 3, "flexDirection", "row", "alignItems", "center", "gap", 4]), __componentIcon5 = __Renderer.makeComponentPrototype(["name", "arrowLeft", "size", 13]), __nodeLabel11 = __Renderer.makeNodePrototype("label"), __nodeView21 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView22 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 8, "flexShrink", 1, "minWidth", 0]), __nodeLabel12 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 1]), __nodeView23 = __Renderer.makeNodePrototype("view", ["paddingLeft", 9, "paddingRight", 9, "paddingTop", 3, "paddingBottom", 3, "flexShrink", 0]), __nodeLabel13 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView24 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 4, "flexShrink", 0]), __nodeView25 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-refresh", "accessibilityCategory", "button", "paddingLeft", 9, "paddingRight", 9, "paddingTop", 5, "paddingBottom", 5, "flexDirection", "row", "alignItems", "center", "gap", 5]), __componentIcon6 = __Renderer.makeComponentPrototype(["name", "refresh", "size", 13]), __nodeLabel14 = __Renderer.makeNodePrototype("label"), __nodeView26 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-signout", "accessibilityCategory", "button", "paddingLeft", 9, "paddingRight", 9, "paddingTop", 5, "paddingBottom", 5]), __nodeLabel15 = __Renderer.makeNodePrototype("label"), __nodeView27 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", 0.5]), __componentBanner3 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-error", "tone", "danger"]), __componentBanner4 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-info", "tone", "info"]), __nodeView28 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 16, "paddingLeft", 16, "paddingRight", 16, "paddingTop", 18, "paddingBottom", 18]), __nodeLabel16 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView29 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView30 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 16, "borderWidth", 0.5, "paddingLeft", 15, "paddingRight", 15, "paddingTop", 13, "paddingBottom", 13, "gap", 10]), __nodeView31 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 10]), __nodeView32 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 3]), __nodeView33 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 7]), __nodeView34 = __Renderer.makeNodePrototype("view", ["width", 8, "height", 8, "borderRadius", 4, "flexShrink", 0]), __nodeLabel17 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeLabel18 = __Renderer.makeNodePrototype("label", ["flexShrink", 0]), __nodeView35 = __Renderer.makeNodePrototype("view", ["paddingLeft", 15]), __nodeLabel19 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView36 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 15, "paddingTop", 6, "gap", 5]), __nodeView37 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 10]), __nodeLabel20 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeLabel21 = __Renderer.makeNodePrototype("label", ["flexShrink", 0]), __nodeView38 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 2]), __nodeView39 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", 0.5]), __nodeView40 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "flexWrap", "wrap", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel22 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 0]), __nodeView41 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-toggle-temp-link", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4]), __nodeLabel23 = __Renderer.makeNodePrototype("label"), __nodeView42 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 20]), __nodeView43 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center", "gap", 14]), __nodeView44 = __Renderer.makeNodePrototype("view", ["width", "100%", "maxWidth", 360, "alignItems", "center", "gap", 6]), __nodeLabel24 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel25 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __componentBanner5 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-error", "tone", "danger"]), __componentBanner6 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-info", "tone", "info"]), __nodeView45 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 18]), __nodeView46 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView47 = __Renderer.makeNodePrototype("view", ["height", 0.5, "flexGrow", 1]), __nodeLabel26 = __Renderer.makeNodePrototype("label"), __nodeView48 = __Renderer.makeNodePrototype("view", ["height", 0.5, "flexGrow", 1]), __nodeView49 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView50 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12, "paddingTop", 2]), __nodeView51 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", 0.5]), __nodeView52 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView53 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-remote-welcome-server-disclosure", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeLabel27 = __Renderer.makeNodePrototype("label"), __componentIcon7 = __Renderer.makeComponentPrototype(["size", 11]), __nodeView54 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-remote-welcome-download", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeLabel28 = __Renderer.makeNodePrototype("label"), __componentIcon8 = __Renderer.makeComponentPrototype(["name", "external", "size", 11]), __nodeView55 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 2]), Component_1 = require_Component(), SystemFont_1 = require_SystemFont(), Banner_1 = require_Banner(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), tokens_1 = require_tokens(), RemoteWorkbenchWelcomeSurface2 = class extends Component_1.StatefulComponent {
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", 54, "height", 54, "borderRadius", 16, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center", "accessibilityNavigation", "ignored"]), __componentIcon1 = __Renderer.makeComponentPrototype(["size", 24]), __nodeView2 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button oc-apple-capsule", "accessibilityCategory", "button", "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "justifyContent", "center", "gap", 7]), __componentIcon2 = __Renderer.makeComponentPrototype(["name", "refresh"]), __componentIcon3 = __Renderer.makeComponentPrototype(), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 1]), __nodeView3 = __Renderer.makeNodePrototype("view", ["class", "oc-apple-input-capsule", "width", "100%", "borderWidth", 0.5, "paddingLeft", 16, "paddingRight", 5, "flexDirection", "row", "alignItems", "center", "gap", 8]), __nodeTextfield1 = __Renderer.makeNodePrototype("textfield", ["flexGrow", 1, "flexBasis", 0, "minWidth", 0, "contentType", "url", "autocapitalization", "none", "autocorrection", "none"]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityCategory", "button", "paddingLeft", 15, "paddingRight", 15, "alignItems", "center", "justifyContent", "center", "flexShrink", 0]), __nodeLabel2 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView5 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 18, "borderWidth", 0.5, "paddingLeft", 16, "paddingRight", 16, "paddingTop", 14, "paddingBottom", 14, "alignItems", "center", "gap", 8]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView6 = __Renderer.makeNodePrototype("view", ["paddingLeft", 18, "paddingRight", 18, "paddingTop", 7, "paddingBottom", 7, "borderRadius", 12, "borderWidth", 0.5]), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["class", "oc-mono"]), __nodeLabel5 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView7 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center", "justifyContent", "center", "paddingTop", 28, "paddingBottom", 32, "paddingLeft", 16, "paddingRight", 16]), __nodeView8 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 26, "borderWidth", 0.5, "gap", 20]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 20]), __nodeView10 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center", "gap", 14]), __nodeView11 = __Renderer.makeNodePrototype("view", ["paddingLeft", 12, "paddingRight", 12, "paddingTop", 5, "paddingBottom", 5, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "gap", 7]), __nodeView12 = __Renderer.makeNodePrototype("view", ["width", 7, "height", 7, "borderRadius", 3.5]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView13 = __Renderer.makeNodePrototype("view", ["width", "100%", "maxWidth", 340, "alignItems", "center", "gap", 7]), __nodeLabel7 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __componentBanner1 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-error", "tone", "danger"]), __componentBanner2 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-info", "tone", "info"]), __nodeView14 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView15 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView16 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 12, "flexDirection", "row", "alignItems", "center", "justifyContent", "center", "gap", 6]), __componentIcon4 = __Renderer.makeComponentPrototype(["name", "lock", "size", 12]), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView17 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-claim-cancel", "accessibilityCategory", "button", "paddingLeft", 6, "paddingRight", 6, "paddingTop", 2, "paddingBottom", 2]), __nodeLabel10 = __Renderer.makeNodePrototype("label"), __nodeView18 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 15]), __nodeView19 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center"]), __nodeView20 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-back-workspace", "accessibilityCategory", "button", "paddingLeft", 6, "paddingRight", 8, "paddingTop", 3, "paddingBottom", 3, "flexDirection", "row", "alignItems", "center", "gap", 4]), __componentIcon5 = __Renderer.makeComponentPrototype(["name", "arrowLeft", "size", 13]), __nodeLabel11 = __Renderer.makeNodePrototype("label"), __nodeView21 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView22 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 8, "flexShrink", 1, "minWidth", 0]), __nodeLabel12 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 1]), __nodeView23 = __Renderer.makeNodePrototype("view", ["paddingLeft", 9, "paddingRight", 9, "paddingTop", 3, "paddingBottom", 3, "flexShrink", 0]), __nodeLabel13 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView24 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 4, "flexShrink", 0]), __nodeView25 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-refresh", "accessibilityCategory", "button", "paddingLeft", 9, "paddingRight", 9, "paddingTop", 5, "paddingBottom", 5, "flexDirection", "row", "alignItems", "center", "gap", 5]), __componentIcon6 = __Renderer.makeComponentPrototype(["name", "refresh", "size", 13]), __nodeLabel14 = __Renderer.makeNodePrototype("label"), __nodeView26 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-signout", "accessibilityCategory", "button", "paddingLeft", 9, "paddingRight", 9, "paddingTop", 5, "paddingBottom", 5]), __nodeLabel15 = __Renderer.makeNodePrototype("label"), __nodeView27 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", 0.5]), __componentBanner3 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-error", "tone", "danger"]), __componentBanner4 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-info", "tone", "info"]), __nodeView28 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 16, "paddingLeft", 16, "paddingRight", 16, "paddingTop", 18, "paddingBottom", 18]), __nodeLabel16 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView29 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView30 = __Renderer.makeNodePrototype("view", ["width", "100%", "borderRadius", 16, "borderWidth", 0.5, "paddingLeft", 15, "paddingRight", 15, "paddingTop", 13, "paddingBottom", 13, "gap", 10]), __nodeView31 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 10]), __nodeView32 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 3]), __nodeView33 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 7]), __nodeView34 = __Renderer.makeNodePrototype("view", ["width", 8, "height", 8, "borderRadius", 4, "flexShrink", 0]), __nodeLabel17 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeLabel18 = __Renderer.makeNodePrototype("label", ["flexShrink", 0]), __nodeView35 = __Renderer.makeNodePrototype("view", ["paddingLeft", 15]), __nodeLabel19 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView36 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingLeft", 15, "paddingTop", 6, "gap", 5]), __nodeView37 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 10]), __nodeLabel20 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeLabel21 = __Renderer.makeNodePrototype("label", ["flexShrink", 0]), __nodeView38 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 2]), __nodeView39 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", 0.5]), __nodeView40 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "flexWrap", "wrap", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel22 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 0]), __nodeView41 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-hub-toggle-temp-link", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4]), __nodeLabel23 = __Renderer.makeNodePrototype("label"), __nodeView42 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 20]), __nodeView43 = __Renderer.makeNodePrototype("view", ["width", "100%", "alignItems", "center", "gap", 14]), __nodeView44 = __Renderer.makeNodePrototype("view", ["width", "100%", "maxWidth", 360, "alignItems", "center", "gap", 6]), __nodeLabel24 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "accessibilityCategory", "header", "numberOfLines", 0]), __nodeLabel25 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __componentBanner5 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-error", "tone", "danger"]), __componentBanner6 = __Renderer.makeComponentPrototype(["id", "oc-remote-welcome-info", "tone", "info"]), __nodeView45 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 18]), __nodeView46 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView47 = __Renderer.makeNodePrototype("view", ["height", 0.5, "flexGrow", 1]), __nodeLabel26 = __Renderer.makeNodePrototype("label"), __nodeView48 = __Renderer.makeNodePrototype("view", ["height", 0.5, "flexGrow", 1]), __nodeView49 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 10]), __nodeView50 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 14]), __nodeView51 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "gap", 12]), __nodeView52 = __Renderer.makeNodePrototype("view", ["height", 0.5, "flexGrow", 1]), __nodeLabel27 = __Renderer.makeNodePrototype("label"), __nodeView53 = __Renderer.makeNodePrototype("view", ["height", 0.5, "flexGrow", 1]), __nodeView54 = __Renderer.makeNodePrototype("view", ["width", "100%", "gap", 12, "paddingTop", 2]), __nodeView55 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", 0.5]), __nodeView56 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView57 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-remote-welcome-server-disclosure", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeLabel28 = __Renderer.makeNodePrototype("label"), __componentIcon7 = __Renderer.makeComponentPrototype(["size", 11]), __nodeView58 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-remote-welcome-download", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeLabel29 = __Renderer.makeNodePrototype("label"), __componentIcon8 = __Renderer.makeComponentPrototype(["name", "external", "size", 11]), __nodeView59 = __Renderer.makeNodePrototype("view", ["width", "100%", "paddingTop", 2]), Component_1 = require_Component(), SystemFont_1 = require_SystemFont(), Banner_1 = require_Banner(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), tokens_1 = require_tokens(), RemoteWorkbenchWelcomeSurface2 = class extends Component_1.StatefulComponent {
       constructor() {
         super(...arguments), this.state = {
           serverOpen: !1,
@@ -19325,57 +19816,105 @@ var require_RemoteWorkbenchWelcomeSurface = __commonJS({
         __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("backgroundColor", boxBg), __Renderer.setAttributeString("borderColor", border), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.pendingCodeTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(touch ? 14 : 13)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", dark ? "#1c1c1e" : "#ffffff"), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.pendingShortCode), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(20)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.endRender(), vm.pendingCodeDetail && (__Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", vm.pendingCodeDetail), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender()), __Renderer.endRender();
       }
       onRender() {
-        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), touch = !!vm.touch, sheetBg = dark ? "#1c1c1e" : "#ffffff", sheetBorder = dark ? "rgba(255, 255, 255, 0.10)" : "rgba(0, 0, 0, 0.06)", ink = dark ? "#f5f5f7" : "#1d1d1f", muted = dark ? "rgba(235, 235, 245, 0.62)" : "rgba(60, 60, 67, 0.66)", subtle = dark ? "rgba(235, 235, 245, 0.42)" : "rgba(60, 60, 67, 0.45)", divider = dark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)", insetBg = dark ? "#2c2c2e" : "#f5f5f7", appleGreen = dark ? "#30d158" : "#34c759", appleGray = dark ? "#8e8e93" : "#aeaeb2", isClaimMode = !!(vm.claimMachineName && vm.claimBannerTitle), machines = vm.hubMachines ?? [], isHubMode = !isClaimMode && (!!vm.hubSignedIn || machines.length > 0), cardMaxWidth = isHubMode ? 456 : 412, sheetPad = vm.narrow ? 22 : 28, canSubmitLink = vm.linkValue.trim().length > 8 && !vm.connectingLink, canSubmitServer = vm.serverValue.trim().length > 3 && !vm.connectingServer;
-        __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("class", dark ? "oc-apple-stage oc-dark" : "oc-apple-stage"), __Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeString("class", dark ? "oc-apple-sheet oc-dark" : "oc-apple-sheet"), __Renderer.setAttributeNumber("maxWidth", cardMaxWidth), __Renderer.setAttributeString("backgroundColor", sheetBg), __Renderer.setAttributeString("borderColor", sheetBorder), __Renderer.setAttributeNumber("paddingTop", sheetPad), __Renderer.setAttributeNumber("paddingBottom", sheetPad - 4), __Renderer.setAttributeNumber("paddingLeft", sheetPad), __Renderer.setAttributeNumber("paddingRight", sheetPad), isClaimMode ? (__Renderer.beginRender(__nodeView9, void 0), __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.pill), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.setAttributeString("borderColor", divider), __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeString("backgroundColor", appleGreen), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", vm.claimMachineName ?? ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.endRender(), this.renderEmblem("key", dark), __Renderer.beginRender(__nodeView13, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", vm.claimBannerTitle ?? ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 24 : 23)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), vm.claimBannerDescription && (__Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", vm.claimBannerDescription), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), vm.errorMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissError), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.infoTitle && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.infoTitle), __Renderer.setViewModelProperty("message", vm.infoMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissInfo), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView14, void 0), vm.hubSignedIn && vm.claimConfirmCurrentHubLabel ? this.renderCapsuleAction({
-          id: "oc-claim-confirm-current",
-          title: vm.claimConfirmCurrentHubLabel,
-          variant: "primary",
-          icon: "key",
-          disabled: vm.passkeyBusy,
-          loading: vm.passkeyBusy,
-          dark,
-          touch,
-          onPress: () => vm.onClaimConfirmCurrentHub?.()
-        }) : vm.passkeySupported && (__Renderer.beginRender(__nodeView15, void 0), this.renderCapsuleAction({
-          id: "oc-claim-create-passkey",
-          title: vm.claimWithNewPasskeyLabel ?? vm.hubSignInLabel,
-          variant: "primary",
-          icon: "key",
-          disabled: vm.passkeyBusy,
-          loading: vm.passkeyBusy,
-          dark,
-          touch,
-          onPress: () => vm.onPasskeyCreate()
-        }), this.renderCapsuleAction({
-          id: "oc-claim-signin-passkey",
-          title: vm.claimWithExistingPasskeyLabel ?? vm.hubSignInLabel,
-          variant: "tonal",
-          disabled: vm.passkeyBusy,
-          dark,
-          touch,
-          onPress: () => vm.onPasskeySignIn()
-        }), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeString("borderColor", divider), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", subtle), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", vm.claimPrivacyHint ?? ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), vm.cancelClaimLabel && vm.onDismissClaim && (__Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.cancelClaimLabel), __Renderer.setAttributeFunction("onTap", () => {
-          (0, haptics_1.triggerHaptic)("light"), vm.onDismissClaim?.();
-        }), __Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", vm.cancelClaimLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender()) : isHubMode ? (__Renderer.beginRender(__nodeView18, void 0), vm.backToWorkspaceLabel && vm.onBackToWorkspace && (__Renderer.beginRender(__nodeView19, void 0), __Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.backToWorkspaceLabel), __Renderer.setAttributeFunction("onTap", () => {
-          (0, haptics_1.triggerHaptic)("light"), vm.onBackToWorkspace?.();
-        }), __Renderer.setAttributeNumber("marginLeft", -6), __Renderer.beginComponent(Icon_1.Icon, __componentIcon5, void 0, void 0), __Renderer.setViewModelProperty("color", muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", vm.backToWorkspaceLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView21, void 0), __Renderer.beginRender(__nodeView22, void 0), __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", vm.hubCardTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 21 : 20)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), vm.hubMachineCountLabel && (__Renderer.beginRender(__nodeView23, void 0), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.pill), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", vm.hubMachineCountLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView24, void 0), vm.hubSignedIn && vm.onHubRefresh && (__Renderer.beginRender(__nodeView25, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.hubRefreshLabel), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.passkeyBusy), __Renderer.setAttributeFunction("onTap", vm.passkeyBusy ? void 0 : () => {
-          (0, haptics_1.triggerHaptic)("light"), vm.onHubRefresh?.();
-        }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon6, void 0, void 0), __Renderer.setViewModelProperty("color", muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", vm.hubRefreshLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), vm.onHubSignOut && (__Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.hubSignOutLabel), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.passkeyBusy), __Renderer.setAttributeFunction("onTap", vm.passkeyBusy ? void 0 : () => {
-          (0, haptics_1.triggerHaptic)("selection"), vm.onHubSignOut?.();
-        }), __Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", vm.hubSignOutLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView27, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), vm.errorMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissError), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.infoTitle && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.infoTitle), __Renderer.setViewModelProperty("message", vm.infoMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissInfo), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), this.renderPendingVerificationCard(dark, touch), machines.length === 0 ? (__Renderer.beginRender(__nodeView28, void 0), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", vm.hubEmptyMachinesText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView29, void 0), machines.forEach((mach) => {
-          __Renderer.beginRender(__nodeView30, mach.machineId), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.setAttributeString("borderColor", divider), __Renderer.setAttributeNumber("opacity", mach.online ? 1 : 0.88), __Renderer.beginRender(__nodeView31, void 0), __Renderer.beginRender(__nodeView32, void 0), __Renderer.beginRender(__nodeView33, void 0), __Renderer.beginRender(__nodeView34, void 0), __Renderer.setAttributeString("backgroundColor", mach.online ? appleGreen : appleGray), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", mach.displayName), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel18, void 0), __Renderer.setAttributeString("value", mach.statusLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11.5)), __Renderer.setAttributeString("color", mach.online ? appleGreen : subtle), __Renderer.endRender(), __Renderer.endRender(), mach.online && mach.threads.length > 0 && (__Renderer.beginRender(__nodeView35, void 0), __Renderer.beginRender(__nodeLabel19, void 0), __Renderer.setAttributeString("value", `${mach.threads[0].title} \xB7 ${mach.threads[0].statusLabel}`), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), mach.online && mach.connectLabel && vm.onConnectHubMachine && this.renderCapsuleAction({
-            id: `oc-hub-connect-${mach.machineId}`,
-            title: mach.connectLabel,
+        var _a;
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), touch = !!vm.touch, sheetBg = dark ? "#1c1c1e" : "#ffffff", sheetBorder = dark ? "rgba(255, 255, 255, 0.10)" : "rgba(0, 0, 0, 0.06)", ink = dark ? "#f5f5f7" : "#1d1d1f", muted = dark ? "rgba(235, 235, 245, 0.62)" : "rgba(60, 60, 67, 0.66)", subtle = dark ? "rgba(235, 235, 245, 0.42)" : "rgba(60, 60, 67, 0.45)", divider = dark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)", insetBg = dark ? "#2c2c2e" : "#f5f5f7", appleGreen = dark ? "#30d158" : "#34c759", appleGray = dark ? "#8e8e93" : "#aeaeb2", isClaimMode = !!(vm.claimMachineName && vm.claimBannerTitle), machines = (_a = vm.hubMachines) !== null && _a !== void 0 ? _a : [], isHubMode = !isClaimMode && (!!vm.hubSignedIn || machines.length > 0), cardMaxWidth = isHubMode ? 456 : 412, sheetPad = vm.narrow ? 22 : 28, canSubmitLink = vm.linkValue.trim().length > 8 && !vm.connectingLink, canSubmitServer = vm.serverValue.trim().length > 3 && !vm.connectingServer;
+        __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("class", dark ? "oc-apple-stage oc-dark" : "oc-apple-stage"), __Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeString("class", dark ? "oc-apple-sheet oc-dark" : "oc-apple-sheet"), __Renderer.setAttributeNumber("maxWidth", cardMaxWidth), __Renderer.setAttributeString("backgroundColor", sheetBg), __Renderer.setAttributeString("borderColor", sheetBorder), __Renderer.setAttributeNumber("paddingTop", sheetPad), __Renderer.setAttributeNumber("paddingBottom", sheetPad - 4), __Renderer.setAttributeNumber("paddingLeft", sheetPad), __Renderer.setAttributeNumber("paddingRight", sheetPad), isClaimMode ? (() => {
+          var _a2, _b, _c;
+          __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeView11, void 0), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.pill), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.setAttributeString("borderColor", divider), __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeString("backgroundColor", appleGreen), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", (_a2 = vm.claimMachineName) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.endRender(), this.renderEmblem("key", dark), __Renderer.beginRender(__nodeView13, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", (_b = vm.claimBannerTitle) !== null && _b !== void 0 ? _b : ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 24 : 23)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), vm.claimBannerDescription && (__Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", vm.claimBannerDescription), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), vm.errorMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissError), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.infoTitle && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.infoTitle), __Renderer.setViewModelProperty("message", vm.infoMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissInfo), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView14, void 0), vm.hubSignedIn && vm.claimConfirmCurrentHubLabel ? this.renderCapsuleAction({
+            id: "oc-claim-confirm-current",
+            title: vm.claimConfirmCurrentHubLabel,
             variant: "primary",
-            compact: !0,
+            icon: "key",
+            disabled: vm.passkeyBusy,
+            loading: vm.passkeyBusy,
             dark,
             touch,
-            onPress: () => vm.onConnectHubMachine?.(mach.machineId)
-          }), __Renderer.endRender(), !mach.online && mach.threads.length > 0 && (__Renderer.beginRender(__nodeView36, void 0), __Renderer.setAttributeString("borderColor", divider), mach.threads.slice(0, 3).forEach((thread) => {
-            let statusColor = thread.statusTone === "active" ? c.accent : thread.statusTone === "waiting" ? c.warning : thread.statusTone === "danger" ? c.danger : subtle;
-            __Renderer.beginRender(__nodeView37, thread.threadId), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", thread.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", thread.statusLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", statusColor), __Renderer.endRender(), __Renderer.endRender();
-          }), __Renderer.endRender()), __Renderer.endRender();
-        }), __Renderer.endRender()), this.state.hubLinkOpen && (__Renderer.beginRender(__nodeView38, void 0), this.renderUnifiedInputCapsule({
+            onPress: () => {
+              var _a3;
+              return (_a3 = vm.onClaimConfirmCurrentHub) === null || _a3 === void 0 ? void 0 : _a3.call(vm);
+            }
+          }) : vm.passkeySupported && (() => {
+            var _a3, _b2;
+            __Renderer.beginRender(__nodeView15, void 0), this.renderCapsuleAction({
+              id: "oc-claim-create-passkey",
+              title: (_a3 = vm.claimWithNewPasskeyLabel) !== null && _a3 !== void 0 ? _a3 : vm.hubSignInLabel,
+              variant: "primary",
+              icon: "key",
+              disabled: vm.passkeyBusy,
+              loading: vm.passkeyBusy,
+              dark,
+              touch,
+              onPress: () => vm.onPasskeyCreate()
+            }), this.renderCapsuleAction({
+              id: "oc-claim-signin-passkey",
+              title: (_b2 = vm.claimWithExistingPasskeyLabel) !== null && _b2 !== void 0 ? _b2 : vm.hubSignInLabel,
+              variant: "tonal",
+              disabled: vm.passkeyBusy,
+              dark,
+              touch,
+              onPress: () => vm.onPasskeySignIn()
+            }), __Renderer.endRender();
+          })(), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeString("borderColor", divider), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", subtle), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", (_c = vm.claimPrivacyHint) !== null && _c !== void 0 ? _c : ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), vm.cancelClaimLabel && vm.onDismissClaim && (__Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.cancelClaimLabel), __Renderer.setAttributeFunction("onTap", () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("light"), (_a3 = vm.onDismissClaim) === null || _a3 === void 0 || _a3.call(vm);
+          }), __Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", vm.cancelClaimLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
+        })() : isHubMode ? (() => {
+          var _a2, _b, _c;
+          __Renderer.beginRender(__nodeView18, void 0), vm.backToWorkspaceLabel && vm.onBackToWorkspace && (__Renderer.beginRender(__nodeView19, void 0), __Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.backToWorkspaceLabel), __Renderer.setAttributeFunction("onTap", () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("light"), (_a3 = vm.onBackToWorkspace) === null || _a3 === void 0 || _a3.call(vm);
+          }), __Renderer.setAttributeNumber("marginLeft", -6), __Renderer.beginComponent(Icon_1.Icon, __componentIcon5, void 0, void 0), __Renderer.setViewModelProperty("color", muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", vm.backToWorkspaceLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView21, void 0), __Renderer.beginRender(__nodeView22, void 0), __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", vm.hubCardTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 21 : 20)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), vm.hubMachineCountLabel && (__Renderer.beginRender(__nodeView23, void 0), __Renderer.setAttributeNumber("borderRadius", tokens_1.radii.pill), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", vm.hubMachineCountLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView24, void 0), vm.hubSignedIn && vm.onHubRefresh && (__Renderer.beginRender(__nodeView25, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.hubRefreshLabel), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.passkeyBusy), __Renderer.setAttributeFunction("onTap", vm.passkeyBusy ? void 0 : () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("light"), (_a3 = vm.onHubRefresh) === null || _a3 === void 0 || _a3.call(vm);
+          }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon6, void 0, void 0), __Renderer.setViewModelProperty("color", muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", vm.hubRefreshLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), vm.onHubSignOut && (__Renderer.beginRender(__nodeView26, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.hubSignOutLabel), __Renderer.setAttribute("accessibilityStateDisabled", !!vm.passkeyBusy), __Renderer.setAttributeFunction("onTap", vm.passkeyBusy ? void 0 : () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("selection"), (_a3 = vm.onHubSignOut) === null || _a3 === void 0 || _a3.call(vm);
+          }), __Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", vm.hubSignOutLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView27, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), vm.errorMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissError), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.infoTitle && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner4, void 0, void 0), __Renderer.setViewModelProperty("title", vm.infoTitle), __Renderer.setViewModelProperty("message", vm.infoMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissInfo), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), this.renderPendingVerificationCard(dark, touch), machines.length === 0 ? (__Renderer.beginRender(__nodeView28, void 0), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", vm.hubEmptyMachinesText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView29, void 0), machines.forEach((mach) => {
+            __Renderer.beginRender(__nodeView30, mach.machineId), __Renderer.setAttributeString("backgroundColor", insetBg), __Renderer.setAttributeString("borderColor", divider), __Renderer.setAttributeNumber("opacity", mach.online ? 1 : 0.88), __Renderer.beginRender(__nodeView31, void 0), __Renderer.beginRender(__nodeView32, void 0), __Renderer.beginRender(__nodeView33, void 0), __Renderer.beginRender(__nodeView34, void 0), __Renderer.setAttributeString("backgroundColor", mach.online ? appleGreen : appleGray), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", mach.displayName), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel18, void 0), __Renderer.setAttributeString("value", mach.statusLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11.5)), __Renderer.setAttributeString("color", mach.online ? appleGreen : subtle), __Renderer.endRender(), __Renderer.endRender(), mach.online && mach.threads.length > 0 && (__Renderer.beginRender(__nodeView35, void 0), __Renderer.beginRender(__nodeLabel19, void 0), __Renderer.setAttributeString("value", `${mach.threads[0].title} \xB7 ${mach.threads[0].statusLabel}`), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), mach.online && mach.connectLabel && vm.onConnectHubMachine && this.renderCapsuleAction({
+              id: `oc-hub-connect-${mach.machineId}`,
+              title: mach.connectLabel,
+              variant: "primary",
+              compact: !0,
+              dark,
+              touch,
+              onPress: () => {
+                var _a3;
+                return (_a3 = vm.onConnectHubMachine) === null || _a3 === void 0 ? void 0 : _a3.call(vm, mach.machineId);
+              }
+            }), __Renderer.endRender(), !mach.online && mach.threads.length > 0 && (__Renderer.beginRender(__nodeView36, void 0), __Renderer.setAttributeString("borderColor", divider), mach.threads.slice(0, 3).forEach((thread) => {
+              let statusColor = thread.statusTone === "active" ? c.accent : thread.statusTone === "waiting" ? c.warning : thread.statusTone === "danger" ? c.danger : subtle;
+              __Renderer.beginRender(__nodeView37, thread.threadId), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", thread.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", thread.statusLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", statusColor), __Renderer.endRender(), __Renderer.endRender();
+            }), __Renderer.endRender()), __Renderer.endRender();
+          }), __Renderer.endRender()), this.state.hubLinkOpen && (__Renderer.beginRender(__nodeView38, void 0), this.renderUnifiedInputCapsule({
+            inputId: "oc-remote-welcome-link-input",
+            buttonId: "oc-remote-welcome-connect",
+            ariaLabel: vm.linkLabel,
+            value: vm.linkValue,
+            placeholder: vm.linkPlaceholder,
+            buttonTitle: vm.connectingLink ? vm.connectingLabel : vm.connectLinkLabel,
+            canSubmit: canSubmitLink,
+            busy: vm.connectingLink,
+            dark,
+            touch,
+            onChange: (val) => vm.onChangeLink(val),
+            onSubmit: () => vm.onSubmitLink()
+          }), __Renderer.endRender()), __Renderer.beginRender(__nodeView39, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeView40, void 0), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", (_a2 = vm.hubAddDeviceHint) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), __Renderer.beginRender(__nodeView41, void 0), __Renderer.setAttributeString("accessibilityLabel", (_b = vm.hubPasteTempLinkLabel) !== null && _b !== void 0 ? _b : vm.linkLabel), __Renderer.setAttributeFunction("onTap", () => {
+            (0, haptics_1.triggerHaptic)("selection"), this.setState({ hubLinkOpen: !this.state.hubLinkOpen });
+          }), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", (_c = vm.hubPasteTempLinkLabel) !== null && _c !== void 0 ? _c : vm.linkLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        })() : (__Renderer.beginRender(__nodeView42, void 0), __Renderer.beginRender(__nodeView43, void 0), this.renderEmblem("laptop", dark), __Renderer.beginRender(__nodeView44, void 0), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 24 : 23)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel25, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), vm.errorMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissError), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.infoTitle && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.infoTitle), __Renderer.setViewModelProperty("message", vm.infoMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissInfo), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), this.renderPendingVerificationCard(dark, touch), vm.passkeySupported && vm.preferPasskeyPrimary && (() => {
+          var _a2;
+          __Renderer.beginRender(__nodeView45, void 0), this.renderCapsuleAction({
+            id: "oc-hub-passkey-signin",
+            title: vm.hubSignInLabel,
+            variant: "primary",
+            icon: "key",
+            disabled: vm.passkeyBusy,
+            loading: vm.passkeyBusy,
+            dark,
+            touch,
+            onPress: () => vm.onPasskeySignIn()
+          }), __Renderer.beginRender(__nodeView46, void 0), __Renderer.beginRender(__nodeView47, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", (_a2 = vm.orPasteLinkLabel) !== null && _a2 !== void 0 ? _a2 : vm.linkLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), __Renderer.beginRender(__nodeView48, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        })(), __Renderer.beginRender(__nodeView49, void 0), this.renderUnifiedInputCapsule({
           inputId: "oc-remote-welcome-link-input",
           buttonId: "oc-remote-welcome-connect",
           ariaLabel: vm.linkLabel,
@@ -19388,36 +19927,24 @@ var require_RemoteWorkbenchWelcomeSurface = __commonJS({
           touch,
           onChange: (val) => vm.onChangeLink(val),
           onSubmit: () => vm.onSubmitLink()
-        }), __Renderer.endRender()), __Renderer.beginRender(__nodeView39, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeView40, void 0), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", vm.hubAddDeviceHint ?? ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), __Renderer.beginRender(__nodeView41, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.hubPasteTempLinkLabel ?? vm.linkLabel), __Renderer.setAttributeFunction("onTap", () => {
-          (0, haptics_1.triggerHaptic)("selection"), this.setState({ hubLinkOpen: !this.state.hubLinkOpen });
-        }), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", vm.hubPasteTempLinkLabel ?? vm.linkLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView42, void 0), __Renderer.beginRender(__nodeView43, void 0), this.renderEmblem("laptop", dark), __Renderer.beginRender(__nodeView44, void 0), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(touch ? 24 : 23)), __Renderer.setAttributeString("color", ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel25, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), vm.errorMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner5, void 0, void 0), __Renderer.setViewModelProperty("title", vm.errorMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissError), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.infoTitle && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner6, void 0, void 0), __Renderer.setViewModelProperty("title", vm.infoTitle), __Renderer.setViewModelProperty("message", vm.infoMessage), __Renderer.setViewModelProperty("onDismiss", vm.onDismissInfo), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), this.renderPendingVerificationCard(dark, touch), vm.passkeySupported && (__Renderer.beginRender(__nodeView45, void 0), this.renderCapsuleAction({
-          id: "oc-hub-passkey-signin",
-          title: vm.hubSignInLabel,
-          variant: "primary",
-          icon: "key",
-          disabled: vm.passkeyBusy,
-          loading: vm.passkeyBusy,
-          dark,
-          touch,
-          onPress: () => vm.onPasskeySignIn()
-        }), __Renderer.beginRender(__nodeView46, void 0), __Renderer.beginRender(__nodeView47, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", vm.orPasteLinkLabel ?? vm.linkLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), __Renderer.beginRender(__nodeView48, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView49, void 0), this.renderUnifiedInputCapsule({
-          inputId: "oc-remote-welcome-link-input",
-          buttonId: "oc-remote-welcome-connect",
-          ariaLabel: vm.linkLabel,
-          value: vm.linkValue,
-          placeholder: vm.linkPlaceholder,
-          buttonTitle: vm.connectingLink ? vm.connectingLabel : vm.connectLinkLabel,
-          canSubmit: canSubmitLink,
-          busy: vm.connectingLink,
-          dark,
-          touch,
-          onChange: (val) => vm.onChangeLink(val),
-          onSubmit: () => vm.onSubmitLink()
-        }), __Renderer.endRender(), __Renderer.beginRender(__nodeView50, void 0), __Renderer.beginRender(__nodeView51, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeView52, void 0), __Renderer.beginRender(__nodeView53, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.serverDisclosureTitle), __Renderer.setAttributeFunction("onTap", () => {
+        }), __Renderer.endRender(), vm.passkeySupported && !vm.preferPasskeyPrimary && (() => {
+          var _a2;
+          __Renderer.beginRender(__nodeView50, void 0), __Renderer.beginRender(__nodeView51, void 0), __Renderer.beginRender(__nodeView52, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel27, void 0), __Renderer.setAttributeString("value", (_a2 = vm.passkeyReturningHintLabel) !== null && _a2 !== void 0 ? _a2 : vm.hubSignInLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", subtle), __Renderer.endRender(), __Renderer.beginRender(__nodeView53, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.endRender(), this.renderCapsuleAction({
+            id: "oc-hub-passkey-signin",
+            title: vm.hubSignInLabel,
+            variant: "tonal",
+            icon: "key",
+            disabled: vm.passkeyBusy,
+            loading: vm.passkeyBusy,
+            dark,
+            touch,
+            onPress: () => vm.onPasskeySignIn()
+          }), __Renderer.endRender();
+        })(), __Renderer.beginRender(__nodeView54, void 0), __Renderer.beginRender(__nodeView55, void 0), __Renderer.setAttributeString("backgroundColor", divider), __Renderer.endRender(), __Renderer.beginRender(__nodeView56, void 0), __Renderer.beginRender(__nodeView57, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.serverDisclosureTitle), __Renderer.setAttributeFunction("onTap", () => {
           (0, haptics_1.triggerHaptic)("selection"), this.setState({ serverOpen: !this.state.serverOpen });
-        }), __Renderer.beginRender(__nodeLabel27, void 0), __Renderer.setAttributeString("value", vm.serverDisclosureTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon7, void 0, void 0), __Renderer.setViewModelProperty("name", this.state.serverOpen ? "chevronUp" : "chevronDown"), __Renderer.setViewModelProperty("color", subtle), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView54, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.downloadActionLabel), __Renderer.setAttributeFunction("onTap", () => {
+        }), __Renderer.beginRender(__nodeLabel28, void 0), __Renderer.setAttributeString("value", vm.serverDisclosureTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon7, void 0, void 0), __Renderer.setViewModelProperty("name", this.state.serverOpen ? "chevronUp" : "chevronDown"), __Renderer.setViewModelProperty("color", subtle), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView58, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.downloadActionLabel), __Renderer.setAttributeFunction("onTap", () => {
           (0, haptics_1.triggerHaptic)("light"), vm.onDownloadDesktop();
-        }), __Renderer.beginRender(__nodeLabel28, void 0), __Renderer.setAttributeString("value", vm.downloadActionLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon8, void 0, void 0), __Renderer.setViewModelProperty("color", subtle), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), this.state.serverOpen && (__Renderer.beginRender(__nodeView55, void 0), this.renderUnifiedInputCapsule({
+        }), __Renderer.beginRender(__nodeLabel29, void 0), __Renderer.setAttributeString("value", vm.downloadActionLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon8, void 0, void 0), __Renderer.setViewModelProperty("color", subtle), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), this.state.serverOpen && (__Renderer.beginRender(__nodeView59, void 0), this.renderUnifiedInputCapsule({
           inputId: "oc-remote-welcome-server-url",
           buttonId: "oc-remote-welcome-server-submit",
           ariaLabel: vm.serverAddressLabel,
@@ -19437,9 +19964,9 @@ var require_RemoteWorkbenchWelcomeSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ServerConnectionSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ServerConnectionSurface.js
 var require_ServerConnectionSurface = __commonJS({
-  "src/opencraft_design_valdi/src/ServerConnectionSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ServerConnectionSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ServerConnectionSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ServerConnectionSurface = void 0;
@@ -19451,9 +19978,10 @@ var require_ServerConnectionSurface = __commonJS({
         };
       }
       onCreate() {
+        var _a, _b;
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic), this.setState({
-          url: this.viewModel.initialUrl ?? "",
-          displayName: this.viewModel.initialName ?? ""
+          url: (_a = this.viewModel.initialUrl) !== null && _a !== void 0 ? _a : "",
+          displayName: (_b = this.viewModel.initialName) !== null && _b !== void 0 ? _b : ""
         });
       }
       onViewModelUpdate(previous) {
@@ -19469,17 +19997,22 @@ var require_ServerConnectionSurface = __commonJS({
       onRender() {
         let vm = this.viewModel, dark = !!vm.dark, c = this.c, m = (0, tokens_1.themeMetrics)(vm.touch), canSubmit = this.state.url.trim().length > 0 && !vm.pending;
         __Renderer.beginRender(__nodeView1, void 0), __Renderer.setAttributeNumber("paddingLeft", vm.compact ? 4 : 0), __Renderer.setAttributeNumber("paddingRight", vm.compact ? 4 : 0), __Renderer.setAttributeNumber("paddingTop", vm.compact ? 4 : 0), __Renderer.setAttributeNumber("paddingBottom", vm.compact ? 8 : 0), __Renderer.beginRender(__nodeView2, void 0), __Renderer.setAttributeNumber("maxWidth", vm.compact ? 520 : void 0), __Renderer.setAttributeNumber("gap", vm.compact ? 20 : 32), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeView4, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", vm.compact ? m.fonts.sectionTitle : m.fonts.pageTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.subtitle), __Renderer.setAttributeString("font", vm.compact ? m.fonts.detail : m.fonts.pageSummary), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), vm.cancelLabel && vm.onCancel && (__Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.cancelLabel), __Renderer.setAttributeFunction("onTap", vm.pending ? void 0 : () => {
-          (0, haptics_1.triggerHaptic)("selection"), vm.onCancel?.();
+          var _a;
+          (0, haptics_1.triggerHaptic)("selection"), (_a = vm.onCancel) === null || _a === void 0 || _a.call(vm);
         }), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.groupTitle), __Renderer.setViewModelProperty("description", vm.addressHint), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.addressLabel), __Renderer.setViewModelProperty("value", this.state.url), __Renderer.setViewModelProperty("placeholder", vm.addressPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearLabel), __Renderer.setViewModelProperty("inline", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (url) => {
-            this.setState({ url }), this.viewModel.onInputChange?.();
+            var _a, _b;
+            this.setState({ url }), (_b = (_a = this.viewModel).onInputChange) === null || _b === void 0 || _b.call(_a);
           }), __Renderer.setViewModelProperty("onSubmit", () => this.submit()), __Renderer.endComponent(), __Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.nameLabel), __Renderer.setViewModelProperty("value", this.state.displayName), __Renderer.setViewModelProperty("placeholder", vm.namePlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearLabel), __Renderer.setViewModelProperty("inline", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (displayName) => {
-            this.setState({ displayName }), this.viewModel.onInputChange?.();
+            var _a, _b;
+            this.setState({ displayName }), (_b = (_a = this.viewModel).onInputChange) === null || _b === void 0 || _b.call(_a);
           }), __Renderer.setViewModelProperty("onSubmit", () => this.submit()), __Renderer.endComponent();
         }), __Renderer.endComponent(), vm.error ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.error), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.connectedMessage ? (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.connectedMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : (__Renderer.beginComponent(Banner_1.Banner, __componentBanner3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.privacyTitle), __Renderer.setViewModelProperty("message", vm.privacyMessage), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), __Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("justifyContent", m.touch ? "space-between" : "flex-end"), vm.cancelLabel && vm.onCancel && (__Renderer.beginRender(__nodeView8, void 0), __Renderer.setAttributeNumber("flexGrow", m.touch ? 1 : 0), __Renderer.setAttributeNumber("flexBasis", m.touch ? 0 : void 0), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-          (0, haptics_1.triggerHaptic)("selection"), vm.onCancel?.();
+          var _a;
+          (0, haptics_1.triggerHaptic)("selection"), (_a = vm.onCancel) === null || _a === void 0 || _a.call(vm);
         }), __Renderer.endComponent(), __Renderer.endRender()), vm.scanQrLabel && vm.onScanQr && (__Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeNumber("flexGrow", m.touch ? 1 : 0), __Renderer.setAttributeNumber("flexBasis", m.touch ? 0 : void 0), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.scanQrLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", vm.pending), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
-          (0, haptics_1.triggerHaptic)("light"), vm.onScanQr?.();
+          var _a;
+          (0, haptics_1.triggerHaptic)("light"), (_a = vm.onScanQr) === null || _a === void 0 || _a.call(vm);
         }), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeNumber("flexGrow", m.touch ? 2 : 0), __Renderer.setAttributeNumber("flexBasis", m.touch ? 0 : void 0), __Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", vm.pending ? vm.connectingLabel : vm.connectLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("disabled", !canSubmit), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => this.submit()), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
       }
     };
@@ -19487,9 +20020,9 @@ var require_ServerConnectionSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/SidebarDockSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarDockSurface.js
 var require_SidebarDockSurface = __commonJS({
-  "src/opencraft_design_valdi/src/SidebarDockSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarDockSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SidebarDockSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TokenUsageSurface = exports.SidebarOrbSurface = exports.SidebarDockSurface = void 0;
@@ -19553,7 +20086,13 @@ var require_SidebarDockSurface = __commonJS({
       }
       onRender() {
         let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
-        __Renderer.beginRender(__nodeView13, void 0), vm.open && (__Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 8 22 rgba(0, 0, 0, 0.30)" : "complex 0 6 18 rgba(24, 24, 28, 0.08)"), __Renderer.setAttributeNumber("opacity", this.state.cardVisible ? 1 : 0), vm.machines && vm.machines.length > 1 && vm.selectedMachineId && vm.onSelectMachine && (__Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.machineLabel ?? vm.title), __Renderer.setViewModelProperty("value", vm.selectedMachineId), __Renderer.setViewModelProperty("options", vm.machines), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => vm.onSelectMachine?.(id)), __Renderer.endComponent()), __Renderer.beginRender(__nodeView14, void 0), __Renderer.beginRender(__nodeView15, void 0), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.providerLabel), __Renderer.setViewModelProperty("value", vm.selectedProviderId), __Renderer.setViewModelProperty("options", vm.providers), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => vm.onSelectProvider(id)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.refreshLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.refreshDisabled), __Renderer.setAttributeFunction("onTap", vm.refreshDisabled ? void 0 : () => {
+        __Renderer.beginRender(__nodeView13, void 0), vm.open && (__Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 8 22 rgba(0, 0, 0, 0.30)" : "complex 0 6 18 rgba(24, 24, 28, 0.08)"), __Renderer.setAttributeNumber("opacity", this.state.cardVisible ? 1 : 0), vm.machines && vm.machines.length > 1 && vm.selectedMachineId && vm.onSelectMachine && (() => {
+          var _a;
+          __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", (_a = vm.machineLabel) !== null && _a !== void 0 ? _a : vm.title), __Renderer.setViewModelProperty("value", vm.selectedMachineId), __Renderer.setViewModelProperty("options", vm.machines), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => {
+            var _a2;
+            return (_a2 = vm.onSelectMachine) === null || _a2 === void 0 ? void 0 : _a2.call(vm, id);
+          }), __Renderer.endComponent();
+        })(), __Renderer.beginRender(__nodeView14, void 0), __Renderer.beginRender(__nodeView15, void 0), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.providerLabel), __Renderer.setViewModelProperty("value", vm.selectedProviderId), __Renderer.setViewModelProperty("options", vm.providers), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => vm.onSelectProvider(id)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView16, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.refreshLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.refreshDisabled), __Renderer.setAttributeFunction("onTap", vm.refreshDisabled ? void 0 : () => {
           (0, haptics_1.triggerHaptic)("light"), vm.onRefresh();
         }), __Renderer.setAttributeNumber("width", m.touch ? 32 : 28), __Renderer.setAttributeNumber("height", m.touch ? 32 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttributeNumber("opacity", vm.refreshDisabled ? 0.45 : 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), (vm.planText || vm.accountText) && (__Renderer.beginRender(__nodeView17, void 0), vm.planText && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.planText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), vm.accountText && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", vm.accountText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender()), vm.statusMessage && (__Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.statusMessage), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.windows.forEach((win) => {
           __Renderer.beginRender(__nodeView19, win.id), __Renderer.beginComponent(ProgressBar_1.ProgressBar, __componentProgressBar1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-usage-win-${win.id}`), __Renderer.setViewModelProperty("label", win.label), __Renderer.setViewModelProperty("progress", win.progress), __Renderer.setViewModelProperty("detail", win.percentText), __Renderer.setViewModelProperty("tone", win.warning ? "warning" : "accent"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), __Renderer.beginRender(__nodeView20, void 0), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", win.resetText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(10.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), win.costText && (__Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", win.costText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(10.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
@@ -19568,9 +20107,9 @@ var require_SidebarDockSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/SidebarThreadsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarThreadsSurface.js
 var require_SidebarThreadsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/SidebarThreadsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarThreadsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SidebarThreadsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SidebarThreadsSurface = void 0;
@@ -19583,7 +20122,8 @@ var require_SidebarThreadsSurface = __commonJS({
         return tone === "running" ? c.accent : tone === "attention" ? c.warning : tone === "error" ? c.danger : unread ? c.accent : null;
       }
       onRender() {
-        let { row, moreActionsLabel, touch, dark, onSelect, onOpenActions } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), disabled = !!row.disabled, selected = !!row.selected, pressing = this.state.pressing && !disabled, indent = Math.min(3, row.depth ?? 0) * 14, dotColor = this.statusDotColor(row.statusTone, !!row.unread, dark);
+        var _a;
+        let { row, moreActionsLabel, touch, dark, onSelect, onOpenActions } = this.viewModel, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch), disabled = !!row.disabled, selected = !!row.selected, pressing = this.state.pressing && !disabled, indent = Math.min(3, (_a = row.depth) !== null && _a !== void 0 ? _a : 0) * 14, dotColor = this.statusDotColor(row.statusTone, !!row.unread, dark);
         __Renderer.beginRender(__nodeView1, void 0), row.dateHeading && (__Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", row.dateHeading), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView3, void 0), __Renderer.setAttributeNumber("paddingLeft", indent), __Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeNumber("minHeight", m.touch ? 46 : 36), __Renderer.setAttributeNumber("paddingRight", row.hasActions && onOpenActions ? 4 : 10), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", pressing ? c.trackSubtle : selected ? c.navCurrent : void 0), __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-thread-${row.key}`), __Renderer.setAttributeString("accessibilityLabel", row.subtitle ? `${row.title}, ${row.subtitle}` : row.title), __Renderer.setAttribute("accessibilityStateSelected", selected), __Renderer.setAttribute("accessibilityStateDisabled", disabled), __Renderer.setAttributeFunction("onTouchStart", disabled ? void 0 : () => this.setState({ pressing: !0 })), __Renderer.setAttributeFunction("onTouchEnd", disabled ? void 0 : () => this.setState({ pressing: !1 })), __Renderer.setAttributeFunction("onTap", disabled ? void 0 : () => {
           (0, haptics_1.triggerHaptic)("selection"), onSelect(row.key);
         }), __Renderer.beginRender(__nodeView6, void 0), dotColor ? (__Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("backgroundColor", dotColor), __Renderer.endRender()) : (__Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", row.isDraft ? "sparkle" : "chat"), __Renderer.setViewModelProperty("color", selected ? c.ink : c.muted), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", row.title), __Renderer.setAttributeString("font", selected || row.unread ? m.fonts.rowTitle : m.fonts.body), __Renderer.setAttributeString("color", disabled ? c.disabled : c.ink), __Renderer.endRender(), row.subtitle && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", row.subtitle), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), row.hasActions && onOpenActions && !disabled && (__Renderer.beginRender(__nodeView9, void 0), __Renderer.setAttributeNumber("width", m.touch ? 36 : 28), __Renderer.setAttributeNumber("height", m.touch ? 36 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-thread-actions-${row.key}`), __Renderer.setAttributeString("accessibilityLabel", `${moreActionsLabel}: ${row.title}`), __Renderer.setAttributeFunction("onTap", () => {
@@ -19598,10 +20138,15 @@ var require_SidebarThreadsSurface = __commonJS({
         (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
       }
       onRender() {
+        var _a;
         let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch);
-        __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.headerTitle), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), vm.onOpenFilterMenu && (__Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeNumber("width", m.touch ? 36 : 28), __Renderer.setAttributeNumber("height", m.touch ? 36 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", vm.filterActive ? c.accentSoft : void 0), __Renderer.setAttributeString("accessibilityLabel", vm.filterLabel ?? vm.moreActionsLabel), __Renderer.setAttributeFunction("onTap", () => {
-          (0, haptics_1.triggerHaptic)("light"), vm.onOpenFilterMenu?.();
-        }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", vm.filterActive ? c.accent : c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), vm.showSearch !== !1 && (__Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("value", vm.query), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => vm.onQueryChange(next)), __Renderer.endComponent()), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.headerTitle), __Renderer.setViewModelProperty("value", vm.scopeValue), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("options", [
+        __Renderer.beginRender(__nodeView10, void 0), __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", vm.headerTitle), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), vm.onOpenFilterMenu && (() => {
+          var _a2;
+          __Renderer.beginRender(__nodeView12, void 0), __Renderer.setAttributeNumber("width", m.touch ? 36 : 28), __Renderer.setAttributeNumber("height", m.touch ? 36 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", vm.filterActive ? c.accentSoft : void 0), __Renderer.setAttributeString("accessibilityLabel", (_a2 = vm.filterLabel) !== null && _a2 !== void 0 ? _a2 : vm.moreActionsLabel), __Renderer.setAttributeFunction("onTap", () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("light"), (_a3 = vm.onOpenFilterMenu) === null || _a3 === void 0 || _a3.call(vm);
+          }), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", vm.filterActive ? c.accent : c.muted), __Renderer.endComponent(), __Renderer.endRender();
+        })(), __Renderer.endRender(), vm.showSearch !== !1 && (__Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("value", vm.query), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => vm.onQueryChange(next)), __Renderer.endComponent()), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.headerTitle), __Renderer.setViewModelProperty("value", vm.scopeValue), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("options", [
           { id: "recent", title: vm.recentScopeLabel },
           { id: "private", title: vm.privateScopeLabel }
         ]), __Renderer.setViewModelProperty("onChange", (next) => vm.onScopeChange(next === "private" ? "private" : "recent")), __Renderer.endComponent(), vm.noticeText && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.noticeText), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.sections.map((section) => {
@@ -19609,9 +20154,18 @@ var require_SidebarThreadsSurface = __commonJS({
             (0, haptics_1.triggerHaptic)("selection"), vm.onToggleSection(section.id);
           }), section.icon && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("name", section.icon), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent()), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", section.title), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), section.badgeCount !== void 0 && section.badgeCount > 0 && (__Renderer.beginRender(__nodeView15, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.pill), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", String(section.badgeCount)), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginComponent(Icon_1.Icon, __componentIcon5, void 0, void 0), __Renderer.setViewModelProperty("name", section.collapsed ? "chevronRight" : "chevronDown"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), !section.collapsed && (__Renderer.beginRender(__nodeView16, void 0), section.rows.map((row) => {
             __Renderer.beginComponent(SidebarValdiRowItem, __componentSidebarValdiRowItem1, row.key, void 0), __Renderer.setViewModelProperty("row", row), __Renderer.setViewModelProperty("moreActionsLabel", vm.moreActionsLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onSelect", (key) => vm.onSelectRow(key)), __Renderer.setViewModelProperty("onOpenActions", vm.onOpenRowActions), __Renderer.endComponent();
-          }), (section.hasMore || section.canShowLess) && (__Renderer.beginRender(__nodeView17, void 0), section.hasMore && vm.onShowMore && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-sidebar-more-${section.id}`), __Renderer.setViewModelProperty("title", vm.showMoreLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onShowMore?.(section.id)), __Renderer.endComponent()), section.canShowLess && vm.onShowLess && (__Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-sidebar-less-${section.id}`), __Renderer.setViewModelProperty("title", vm.showLessLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onShowLess?.(section.id)), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender()), __Renderer.endRender();
-        }), vm.sections.length === 0 && !vm.busy && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyTitle), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), vm.errorBanners?.map((err) => {
-          __Renderer.beginComponent(Banner_1.Banner, __componentBanner2, err.id, void 0), __Renderer.setViewModelProperty("id", `oc-sidebar-err-${err.id}`), __Renderer.setViewModelProperty("title", err.message), __Renderer.setViewModelProperty("actionTitle", err.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", err.retryLabel && vm.onRetryCatalog ? () => vm.onRetryCatalog?.(err.id) : void 0), __Renderer.endComponent();
+          }), (section.hasMore || section.canShowLess) && (__Renderer.beginRender(__nodeView17, void 0), section.hasMore && vm.onShowMore && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-sidebar-more-${section.id}`), __Renderer.setViewModelProperty("title", vm.showMoreLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+            var _a2;
+            return (_a2 = vm.onShowMore) === null || _a2 === void 0 ? void 0 : _a2.call(vm, section.id);
+          }), __Renderer.endComponent()), section.canShowLess && vm.onShowLess && (__Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-sidebar-less-${section.id}`), __Renderer.setViewModelProperty("title", vm.showLessLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => {
+            var _a2;
+            return (_a2 = vm.onShowLess) === null || _a2 === void 0 ? void 0 : _a2.call(vm, section.id);
+          }), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender()), __Renderer.endRender();
+        }), vm.sections.length === 0 && !vm.busy && (__Renderer.beginComponent(EmptyState_1.EmptyState, __componentEmptyState1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.emptyTitle), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), (_a = vm.errorBanners) === null || _a === void 0 || _a.map((err) => {
+          __Renderer.beginComponent(Banner_1.Banner, __componentBanner2, err.id, void 0), __Renderer.setViewModelProperty("id", `oc-sidebar-err-${err.id}`), __Renderer.setViewModelProperty("title", err.message), __Renderer.setViewModelProperty("actionTitle", err.retryLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onAction", err.retryLabel && vm.onRetryCatalog ? () => {
+            var _a2;
+            return (_a2 = vm.onRetryCatalog) === null || _a2 === void 0 ? void 0 : _a2.call(vm, err.id);
+          } : void 0), __Renderer.endComponent();
         }), __Renderer.endRender();
       }
     };
@@ -19619,9 +20173,9 @@ var require_SidebarThreadsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js
 var require_ShortcutsSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ShortcutsSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ShortcutsSettingsSurface = void 0;
@@ -19641,9 +20195,9 @@ var require_ShortcutsSettingsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js
 var require_TokenUsageDashboardSurface = __commonJS({
-  "src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/TokenUsageDashboardSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TokenUsageDashboardSurface = void 0;
@@ -19672,15 +20226,25 @@ var require_TokenUsageDashboardSurface = __commonJS({
       renderLocalUsage(local, dark, touch) {
         let c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch);
         __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          local.machines && local.machines.length > 1 && local.selectedMachineId && local.onSelectMachine && (__Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow1, void 0, void 0), __Renderer.setViewModelProperty("title", local.machineLabel ?? ""), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-            __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", local.machineLabel ?? ""), __Renderer.setViewModelProperty("value", local.selectedMachineId), __Renderer.setViewModelProperty("options", local.machines), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => local.onSelectMachine?.(id)), __Renderer.endComponent();
-          }), __Renderer.endComponent()), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow2, void 0, void 0), __Renderer.setViewModelProperty("title", local.providerLabel), __Renderer.setViewModelProperty("description", [local.planText, local.accountText].filter(Boolean).join(" \xB7 ") || void 0), __Renderer.setViewModelProperty("divider", !!(local.machines && local.machines.length > 1)), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          local.machines && local.machines.length > 1 && local.selectedMachineId && local.onSelectMachine && (() => {
+            var _a;
+            __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow1, void 0, void 0), __Renderer.setViewModelProperty("title", (_a = local.machineLabel) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+              var _a2;
+              __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", (_a2 = local.machineLabel) !== null && _a2 !== void 0 ? _a2 : ""), __Renderer.setViewModelProperty("value", local.selectedMachineId), __Renderer.setViewModelProperty("options", local.machines), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => {
+                var _a3;
+                return (_a3 = local.onSelectMachine) === null || _a3 === void 0 ? void 0 : _a3.call(local, id);
+              }), __Renderer.endComponent();
+            }), __Renderer.endComponent();
+          })(), __Renderer.beginComponent(SettingsGroup_1.SettingsFormRow, __componentSettingsFormRow2, void 0, void 0), __Renderer.setViewModelProperty("title", local.providerLabel), __Renderer.setViewModelProperty("description", [local.planText, local.accountText].filter(Boolean).join(" \xB7 ") || void 0), __Renderer.setViewModelProperty("divider", !!(local.machines && local.machines.length > 1)), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
             __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl2, void 0, void 0), __Renderer.setViewModelProperty("label", local.providerLabel), __Renderer.setViewModelProperty("value", local.selectedProviderId), __Renderer.setViewModelProperty("options", local.providers), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => local.onSelectProvider(id)), __Renderer.endComponent();
           }), __Renderer.endComponent();
         }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup2, void 0, void 0), __Renderer.setViewModelProperty("title", local.quotaGroupTitle), __Renderer.setViewModelProperty("description", local.quotaGroupDescription), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           local.windows.length > 0 ? (__Renderer.beginRender(__nodeView4, void 0), local.windows.forEach((win, idx) => {
             __Renderer.beginRender(__nodeView5, win.id), idx > 0 && (__Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView7, void 0), __Renderer.beginComponent(ProgressBar_1.ProgressBar, __componentProgressBar1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-usage-page-win-${win.id}`), __Renderer.setViewModelProperty("label", win.label), __Renderer.setViewModelProperty("progress", win.progress), __Renderer.setViewModelProperty("detail", [win.percentText, win.resetText].filter(Boolean).join(" \xB7 ")), __Renderer.setViewModelProperty("tone", win.warning ? "warning" : "accent"), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), win.costText && (__Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", win.costText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
-          }), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", local.statusMessage ?? "\u2014"), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender());
+          }), __Renderer.endRender()) : (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView8, void 0), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", (_a = local.statusMessage) !== null && _a !== void 0 ? _a : "\u2014"), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+          })();
         }), __Renderer.endComponent(), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup3, void 0, void 0), __Renderer.setViewModelProperty("title", local.conversationGroupTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginRender(__nodeView9, void 0), local.contextLabel && local.contextProgress !== void 0 ? (__Renderer.beginComponent(ProgressBar_1.ProgressBar, __componentProgressBar2, void 0, void 0), __Renderer.setViewModelProperty("label", local.contextLabel), __Renderer.setViewModelProperty("progress", local.contextProgress), __Renderer.setViewModelProperty("detail", local.contextDetail), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : local.conversationFallback && (__Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", local.conversationFallback), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), local.metrics.length > 0 && (__Renderer.beginRender(__nodeView10, void 0), local.metrics.forEach((metric, idx) => {
             __Renderer.beginRender(__nodeView11, `local-metric-${idx}`), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", metric.label), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", metric.value), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(16)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender();
@@ -19690,43 +20254,73 @@ var require_TokenUsageDashboardSurface = __commonJS({
       renderLedger(ledger, dark, narrow, touch) {
         let c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(touch);
         __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup4, void 0, void 0), __Renderer.setViewModelProperty("clip", !this.state.modelMenuOpen), __Renderer.setViewModelProperty("zIndex", this.state.modelMenuOpen ? 50 : 1), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginRender(__nodeView13, void 0), __Renderer.beginRender(__nodeView14, void 0), ledger.scopeOptions.length > 1 && (__Renderer.beginRender(__nodeView15, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", ledger.scopeLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl3, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.scopeLabel), __Renderer.setViewModelProperty("value", ledger.scopeValue), __Renderer.setViewModelProperty("options", ledger.scopeOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => ledger.onChangeScope(val)), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView16, void 0), __Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", ledger.rangeLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl4, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.rangeLabel), __Renderer.setViewModelProperty("value", ledger.rangeValue), __Renderer.setViewModelProperty("options", ledger.rangeOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => ledger.onChangeRange(val)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeNumber("zIndex", this.state.modelMenuOpen ? 70 : 1), __Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", ledger.modelLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu1, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.modelLabel), __Renderer.setViewModelProperty("value", ledger.modelValue), __Renderer.setViewModelProperty("options", ledger.modelOptions), __Renderer.setViewModelProperty("open", this.state.modelMenuOpen), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ modelMenuOpen: open })), __Renderer.setViewModelProperty("onChange", (val) => ledger.onChangeModel(val)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), ledger.customRange && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.beginRender(__nodeView19, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeString("flexDirection", narrow ? "column" : "row"), __Renderer.beginRender(__nodeView21, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.customRange.fromLabel), __Renderer.setViewModelProperty("value", ledger.customRange.fromValue), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => ledger.customRange?.onChangeFrom(val)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView22, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.customRange.throughLabel), __Renderer.setViewModelProperty("value", ledger.customRange.throughValue), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => ledger.customRange?.onChangeThrough(val)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender());
-        }), __Renderer.endComponent(), ledger.metrics && ledger.metrics.length > 0 && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.summaryTitle ?? ""), __Renderer.setViewModelProperty("description", ledger.summarySubtitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginRender(__nodeView23, void 0), ledger.partialBadge && (__Renderer.beginRender(__nodeView24, void 0), __Renderer.setAttributeString("backgroundColor", c.warningSurface), __Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", ledger.partialBadge), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.warning), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView25, void 0), ledger.metrics.forEach((cell) => {
-            __Renderer.beginRender(__nodeView26, cell.id), __Renderer.setAttributeNumber("flexBasis", narrow ? 140 : 120), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", cell.value), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(20)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", cell.label), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", cell.detail), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender();
-          }), __Renderer.endRender(), ledger.summaryMeta && (__Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", ledger.summaryMeta), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender();
-        }), __Renderer.endComponent()), ledger.activityTitle && (ledger.heatmapWeeks || ledger.bars) && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup6, void 0, void 0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginRender(__nodeView27, void 0), __Renderer.beginRender(__nodeView28, void 0), __Renderer.setAttributeString("flexDirection", narrow ? "column" : "row"), __Renderer.setAttributeString("alignItems", narrow ? "flex-start" : "center"), __Renderer.beginRender(__nodeView29, void 0), __Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", ledger.activityTitle), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), ledger.activitySubtitle && (__Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", ledger.activitySubtitle), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl5, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.activityTitle), __Renderer.setViewModelProperty("value", ledger.activityMode), __Renderer.setViewModelProperty("options", ledger.activityModeOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (mode) => ledger.onChangeActivityMode(mode)), __Renderer.endComponent(), __Renderer.endRender(), ledger.activityMode === "daily" && ledger.heatmapWeeks ? (__Renderer.beginRender(__nodeView30, void 0), __Renderer.beginRender(__nodeView31, void 0), ledger.weekdayLabels && (__Renderer.beginRender(__nodeView32, void 0), ledger.weekdayLabels.forEach((day, i) => {
-            __Renderer.beginRender(__nodeView33, `wd-${i}`), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", day), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender();
-          }), __Renderer.endRender()), __Renderer.beginRender(__nodeView34, void 0), ledger.heatmapWeeks.forEach((week) => {
-            __Renderer.beginRender(__nodeView35, week.key), week.cells.forEach((cell) => {
-              __Renderer.beginRender(__nodeView36, cell.date), __Renderer.setAttributeString("accessibilityId", `oc-heat-${cell.date}`), __Renderer.setAttributeString("accessibilityLabel", cell.summaryText), __Renderer.setAttributeString("accessibilityCategory", cell.outside ? void 0 : "button"), __Renderer.setAttributeFunction("onTap", cell.outside ? void 0 : () => {
-                (0, haptics_1.triggerHaptic)("selection"), this.setState({ selectedCellSummary: cell.summaryText });
-              }), __Renderer.setAttributeString("backgroundColor", cell.outside ? "rgba(0,0,0,0)" : this.heatColor(cell.level, dark)), __Renderer.setAttributeNumber("opacity", cell.outside ? 0.25 : 1), __Renderer.endRender();
-            }), __Renderer.endRender();
-          }), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel18, void 0), __Renderer.setAttributeString("value", this.state.selectedCellSummary ?? ledger.defaultCellHint ?? ""), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()) : ledger.bars && (__Renderer.beginRender(__nodeView37, void 0), ledger.bars.forEach((bar) => {
+          __Renderer.beginRender(__nodeView13, void 0), __Renderer.beginRender(__nodeView14, void 0), ledger.scopeOptions.length > 1 && (__Renderer.beginRender(__nodeView15, void 0), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", ledger.scopeLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl3, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.scopeLabel), __Renderer.setViewModelProperty("value", ledger.scopeValue), __Renderer.setViewModelProperty("options", ledger.scopeOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => ledger.onChangeScope(val)), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView16, void 0), __Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", ledger.rangeLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl4, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.rangeLabel), __Renderer.setViewModelProperty("value", ledger.rangeValue), __Renderer.setViewModelProperty("options", ledger.rangeOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => ledger.onChangeRange(val)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttributeNumber("zIndex", this.state.modelMenuOpen ? 70 : 1), __Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", ledger.modelLabel), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SelectMenu_1.SelectMenu, __componentSelectMenu1, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.modelLabel), __Renderer.setViewModelProperty("value", ledger.modelValue), __Renderer.setViewModelProperty("options", ledger.modelOptions), __Renderer.setViewModelProperty("open", this.state.modelMenuOpen), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpenChange", (open) => this.setState({ modelMenuOpen: open })), __Renderer.setViewModelProperty("onChange", (val) => ledger.onChangeModel(val)), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), ledger.customRange && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.beginRender(__nodeView19, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView20, void 0), __Renderer.setAttributeString("flexDirection", narrow ? "column" : "row"), __Renderer.beginRender(__nodeView21, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.customRange.fromLabel), __Renderer.setViewModelProperty("value", ledger.customRange.fromValue), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => {
+            var _a;
+            return (_a = ledger.customRange) === null || _a === void 0 ? void 0 : _a.onChangeFrom(val);
+          }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView22, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.customRange.throughLabel), __Renderer.setViewModelProperty("value", ledger.customRange.throughValue), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (val) => {
+            var _a;
+            return (_a = ledger.customRange) === null || _a === void 0 ? void 0 : _a.onChangeThrough(val);
+          }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender());
+        }), __Renderer.endComponent(), ledger.metrics && ledger.metrics.length > 0 && (() => {
+          var _a;
+          __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup5, void 0, void 0), __Renderer.setViewModelProperty("title", (_a = ledger.summaryTitle) !== null && _a !== void 0 ? _a : ""), __Renderer.setViewModelProperty("description", ledger.summarySubtitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginRender(__nodeView23, void 0), ledger.partialBadge && (__Renderer.beginRender(__nodeView24, void 0), __Renderer.setAttributeString("backgroundColor", c.warningSurface), __Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", ledger.partialBadge), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.warning), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView25, void 0), ledger.metrics.forEach((cell) => {
+              __Renderer.beginRender(__nodeView26, cell.id), __Renderer.setAttributeNumber("flexBasis", narrow ? 140 : 120), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", cell.value), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(20)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", cell.label), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", cell.detail), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender();
+            }), __Renderer.endRender(), ledger.summaryMeta && (__Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", ledger.summaryMeta), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender();
+          }), __Renderer.endComponent();
+        })(), ledger.activityTitle && (ledger.heatmapWeeks || ledger.bars) && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup6, void 0, void 0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
+          __Renderer.beginRender(__nodeView27, void 0), __Renderer.beginRender(__nodeView28, void 0), __Renderer.setAttributeString("flexDirection", narrow ? "column" : "row"), __Renderer.setAttributeString("alignItems", narrow ? "flex-start" : "center"), __Renderer.beginRender(__nodeView29, void 0), __Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", ledger.activityTitle), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), ledger.activitySubtitle && (__Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", ledger.activitySubtitle), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl5, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.activityTitle), __Renderer.setViewModelProperty("value", ledger.activityMode), __Renderer.setViewModelProperty("options", ledger.activityModeOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (mode) => ledger.onChangeActivityMode(mode)), __Renderer.endComponent(), __Renderer.endRender(), ledger.activityMode === "daily" && ledger.heatmapWeeks ? (() => {
+            var _a, _b;
+            __Renderer.beginRender(__nodeView30, void 0), __Renderer.beginRender(__nodeView31, void 0), ledger.weekdayLabels && (__Renderer.beginRender(__nodeView32, void 0), ledger.weekdayLabels.forEach((day, i) => {
+              __Renderer.beginRender(__nodeView33, `wd-${i}`), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", day), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender();
+            }), __Renderer.endRender()), __Renderer.beginRender(__nodeView34, void 0), ledger.heatmapWeeks.forEach((week) => {
+              __Renderer.beginRender(__nodeView35, week.key), week.cells.forEach((cell) => {
+                __Renderer.beginRender(__nodeView36, cell.date), __Renderer.setAttributeString("accessibilityId", `oc-heat-${cell.date}`), __Renderer.setAttributeString("accessibilityLabel", cell.summaryText), __Renderer.setAttributeString("accessibilityCategory", cell.outside ? void 0 : "button"), __Renderer.setAttributeFunction("onTap", cell.outside ? void 0 : () => {
+                  (0, haptics_1.triggerHaptic)("selection"), this.setState({ selectedCellSummary: cell.summaryText });
+                }), __Renderer.setAttributeString("backgroundColor", cell.outside ? "rgba(0,0,0,0)" : this.heatColor(cell.level, dark)), __Renderer.setAttributeNumber("opacity", cell.outside ? 0.25 : 1), __Renderer.endRender();
+              }), __Renderer.endRender();
+            }), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel18, void 0), __Renderer.setAttributeString("value", (_b = (_a = this.state.selectedCellSummary) !== null && _a !== void 0 ? _a : ledger.defaultCellHint) !== null && _b !== void 0 ? _b : ""), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+          })() : ledger.bars && (__Renderer.beginRender(__nodeView37, void 0), ledger.bars.forEach((bar) => {
             __Renderer.beginRender(__nodeView38, bar.key), __Renderer.beginRender(__nodeView39, void 0), __Renderer.beginRender(__nodeLabel19, void 0), __Renderer.setAttributeString("value", bar.label), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView40, void 0), this.renderInlineTrack(bar.progress, c.success, c.trackSoft), __Renderer.endRender(), __Renderer.beginRender(__nodeView41, void 0), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", bar.valueText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
           }), __Renderer.endRender()), __Renderer.endRender();
         }), __Renderer.endComponent()), ledger.modelSectionTitle && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup7, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.modelSectionTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           ledger.modelCards && ledger.modelCards.length > 0 ? (__Renderer.beginRender(__nodeView42, void 0), ledger.modelCards.forEach((model) => {
             __Renderer.beginRender(__nodeView43, model.key), __Renderer.setAttributeNumber("flexBasis", narrow ? 240 : 210), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView44, void 0), __Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", model.label), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", model.tokensText), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), this.renderInlineTrack(model.progress, c.success, c.trackSoft), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", model.turnsText), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
-          }), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView45, void 0), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", ledger.modelEmptyText ?? "\u2014"), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender());
+          }), __Renderer.endRender()) : (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView45, void 0), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", (_a = ledger.modelEmptyText) !== null && _a !== void 0 ? _a : "\u2014"), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+          })();
         }), __Renderer.endComponent()), ledger.detailTitle && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup8, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.detailTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
-          __Renderer.beginRender(__nodeView46, void 0), ledger.backToSummaryLabel && ledger.onBackToSummary ? (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.backToSummaryLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onBackToSummary), __Renderer.endComponent()) : ledger.viewOptions && ledger.viewValue && ledger.onChangeView && (__Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl6, void 0, void 0), __Renderer.setViewModelProperty("label", ledger.viewLabel ?? ledger.detailTitle), __Renderer.setViewModelProperty("value", ledger.viewValue), __Renderer.setViewModelProperty("options", ledger.viewOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => ledger.onChangeView?.(v)), __Renderer.endComponent()), ledger.clearActorLabel && ledger.onClearActor && (__Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.clearActorLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onClearActor), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.beginRender(__nodeView47, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), ledger.turnRows && ledger.turnRows.length > 0 ? (__Renderer.beginRender(__nodeView48, void 0), ledger.turnRows.forEach((turn, idx) => {
+          __Renderer.beginRender(__nodeView46, void 0), ledger.backToSummaryLabel && ledger.onBackToSummary ? (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.backToSummaryLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onBackToSummary), __Renderer.endComponent()) : ledger.viewOptions && ledger.viewValue && ledger.onChangeView && (() => {
+            var _a;
+            __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl6, void 0, void 0), __Renderer.setViewModelProperty("label", (_a = ledger.viewLabel) !== null && _a !== void 0 ? _a : ledger.detailTitle), __Renderer.setViewModelProperty("value", ledger.viewValue), __Renderer.setViewModelProperty("options", ledger.viewOptions), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (v) => {
+              var _a2;
+              return (_a2 = ledger.onChangeView) === null || _a2 === void 0 ? void 0 : _a2.call(ledger, v);
+            }), __Renderer.endComponent();
+          })(), ledger.clearActorLabel && ledger.onClearActor && (__Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.clearActorLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onClearActor), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.beginRender(__nodeView47, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), ledger.turnRows && ledger.turnRows.length > 0 ? (__Renderer.beginRender(__nodeView48, void 0), ledger.turnRows.forEach((turn, idx) => {
             __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, turn.key, void 0), __Renderer.setViewModelProperty("id", `oc-turn-${turn.key}`), __Renderer.setViewModelProperty("title", turn.title), __Renderer.setViewModelProperty("description", turn.subtitle), __Renderer.setViewModelProperty("metadata", turn.detail), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent();
           }), __Renderer.endRender()) : ledger.rows && ledger.rows.length > 0 ? (__Renderer.beginRender(__nodeView49, void 0), ledger.rows.forEach((row, idx) => {
-            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, row.key, void 0), __Renderer.setViewModelProperty("id", `oc-row-${row.key}`), __Renderer.setViewModelProperty("title", row.title), __Renderer.setViewModelProperty("metadata", row.turnsText), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", row.interactive && ledger.onSelectRow ? () => ledger.onSelectRow?.(row.key) : void 0), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem2, row.key, void 0), __Renderer.setViewModelProperty("id", `oc-row-${row.key}`), __Renderer.setViewModelProperty("title", row.title), __Renderer.setViewModelProperty("metadata", row.turnsText), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", row.interactive && ledger.onSelectRow ? () => {
+              var _a;
+              return (_a = ledger.onSelectRow) === null || _a === void 0 ? void 0 : _a.call(ledger, row.key);
+            } : void 0), __Renderer.setUnnamedSlot(() => {
               __Renderer.beginRender(__nodeLabel25, void 0), __Renderer.setAttributeString("value", row.tokensText), __Renderer.setAttributeString("font", m.fonts.controlCompact), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender();
             }), __Renderer.endComponent();
-          }), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView50, void 0), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", ledger.detailEmptyText ?? "\u2014"), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), (ledger.firstPageLabel || ledger.nextPageLabel) && (__Renderer.beginRender(__nodeView51, void 0), __Renderer.beginRender(__nodeView52, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView53, void 0), ledger.firstPageLabel && ledger.onFirstPage && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.firstPageLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onFirstPage), __Renderer.endComponent()), ledger.nextPageLabel && ledger.onNextPage && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.nextPageLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onNextPage), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender());
+          }), __Renderer.endRender()) : (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView50, void 0), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", (_a = ledger.detailEmptyText) !== null && _a !== void 0 ? _a : "\u2014"), __Renderer.setAttributeString("font", m.fonts.body), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+          })(), (ledger.firstPageLabel || ledger.nextPageLabel) && (__Renderer.beginRender(__nodeView51, void 0), __Renderer.beginRender(__nodeView52, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView53, void 0), ledger.firstPageLabel && ledger.onFirstPage && (__Renderer.beginComponent(Button_1.Button, __componentButton3, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.firstPageLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onFirstPage), __Renderer.endComponent()), ledger.nextPageLabel && ledger.onNextPage && (__Renderer.beginComponent(Button_1.Button, __componentButton4, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.nextPageLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onNextPage), __Renderer.endComponent()), __Renderer.endRender(), __Renderer.endRender());
         }), __Renderer.endComponent()), ledger.diagnosticsTitle && ledger.diagnosticsToggleLabel && (__Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup9, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.diagnosticsTitle), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           __Renderer.beginRender(__nodeView54, void 0), __Renderer.beginRender(__nodeView55, void 0), __Renderer.setAttributeString("accessibilityLabel", ledger.diagnosticsToggleLabel), __Renderer.setAttribute("accessibilityStateSelected", this.state.diagnosticsOpen), __Renderer.setAttributeFunction("onTap", () => {
             (0, haptics_1.triggerHaptic)("selection"), this.setState({ diagnosticsOpen: !this.state.diagnosticsOpen });
-          }), __Renderer.beginRender(__nodeLabel27, void 0), __Renderer.setAttributeString("value", ledger.diagnosticsToggleLabel), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", this.state.diagnosticsOpen ? "chevronUp" : "chevronDown"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), this.state.diagnosticsOpen && (__Renderer.beginRender(__nodeView56, void 0), __Renderer.beginRender(__nodeView57, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView58, void 0), (ledger.collectionStatusText || ledger.collectionActionLabel) && (__Renderer.beginRender(__nodeView59, void 0), ledger.collectionStatusText && (__Renderer.beginRender(__nodeLabel28, void 0), __Renderer.setAttributeString("value", ledger.collectionStatusText), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender()), ledger.collectionActionLabel && ledger.onToggleCollection && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.collectionActionLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onToggleCollection), __Renderer.endComponent()), __Renderer.endRender()), ledger.diagnosticsLines?.forEach((line, idx) => {
-            __Renderer.beginRender(__nodeLabel29, `diag-${idx}`), __Renderer.setAttributeString("value", line), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender();
-          }), ledger.diagnosticsPartialNotice && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.diagnosticsPartialNotice), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), ledger.categoryStats && ledger.categoryStats.length > 0 && (__Renderer.beginRender(__nodeView60, void 0), ledger.categoryStats.forEach((stat, idx) => {
-            __Renderer.beginRender(__nodeView61, `cat-${idx}`), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel30, void 0), __Renderer.setAttributeString("value", stat.label), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel31, void 0), __Renderer.setAttributeString("value", stat.value), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender();
-          }), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender());
+          }), __Renderer.beginRender(__nodeLabel27, void 0), __Renderer.setAttributeString("value", ledger.diagnosticsToggleLabel), __Renderer.setAttributeString("font", m.fonts.rowTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("name", this.state.diagnosticsOpen ? "chevronUp" : "chevronDown"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), this.state.diagnosticsOpen && (() => {
+            var _a;
+            __Renderer.beginRender(__nodeView56, void 0), __Renderer.beginRender(__nodeView57, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView58, void 0), (ledger.collectionStatusText || ledger.collectionActionLabel) && (__Renderer.beginRender(__nodeView59, void 0), ledger.collectionStatusText && (__Renderer.beginRender(__nodeLabel28, void 0), __Renderer.setAttributeString("value", ledger.collectionStatusText), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender()), ledger.collectionActionLabel && ledger.onToggleCollection && (__Renderer.beginComponent(Button_1.Button, __componentButton5, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.collectionActionLabel), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", ledger.onToggleCollection), __Renderer.endComponent()), __Renderer.endRender()), (_a = ledger.diagnosticsLines) === null || _a === void 0 || _a.forEach((line, idx) => {
+              __Renderer.beginRender(__nodeLabel29, `diag-${idx}`), __Renderer.setAttributeString("value", line), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender();
+            }), ledger.diagnosticsPartialNotice && (__Renderer.beginComponent(Banner_1.Banner, __componentBanner2, void 0, void 0), __Renderer.setViewModelProperty("title", ledger.diagnosticsPartialNotice), __Renderer.setViewModelProperty("touch", touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()), ledger.categoryStats && ledger.categoryStats.length > 0 && (__Renderer.beginRender(__nodeView60, void 0), ledger.categoryStats.forEach((stat, idx) => {
+              __Renderer.beginRender(__nodeView61, `cat-${idx}`), __Renderer.setAttributeString("backgroundColor", c.recessed), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel30, void 0), __Renderer.setAttributeString("value", stat.label), __Renderer.setAttributeString("font", m.fonts.caption), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel31, void 0), __Renderer.setAttributeString("value", stat.value), __Renderer.setAttributeString("font", m.fonts.control), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender();
+            }), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
+          })();
         }), __Renderer.endComponent()), __Renderer.endRender();
       }
       renderGatewayBudget(gateway, dark, narrow, touch) {
@@ -19750,9 +20344,9 @@ var require_TokenUsageDashboardSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js
 var require_VoiceInputSettingsSurface = __commonJS({
-  "src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/VoiceInputSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.VoiceInputSettingsSurface = void 0;
@@ -19787,13 +20381,281 @@ var require_VoiceInputSettingsSurface = __commonJS({
   }
 });
 
-// src/opencraft_design_valdi/src/index.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/WorkbenchSidebarSurface.js
+var require_WorkbenchSidebarSurface = __commonJS({
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/WorkbenchSidebarSurface.js"(exports, module) {
+    module.path = "opencraft_design_valdi/src/WorkbenchSidebarSurface";
+    Object.defineProperty(exports, "__esModule", { value: !0 });
+    exports.RenameThreadModalSurface = exports.WorkbenchSidebarSurface = void 0;
+    var __Renderer = require_JSX2().jsx, __nodeView1 = __Renderer.makeNodePrototype("view", ["width", "100%", "height", "100%", "flexDirection", "column", "justifyContent", "space-between"]), __nodeView2 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0, "flexDirection", "column"]), __nodeView3 = __Renderer.makeNodePrototype("view", ["paddingLeft", 12, "paddingRight", 8, "paddingTop", 6, "paddingBottom", 6, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel1 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeView4 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-sidebar-return-from-settings", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "gap", 4]), __componentIcon1 = __Renderer.makeComponentPrototype(["name", "arrowLeft", "size", 13]), __nodeLabel2 = __Renderer.makeNodePrototype("label"), __nodeScroll1 = __Renderer.makeNodePrototype("scroll", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0]), __nodeView5 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 2, "paddingBottom", 12, "gap", 10]), __nodeView6 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeView7 = __Renderer.makeNodePrototype("view", ["paddingLeft", 10, "paddingRight", 8, "paddingTop", 2, "paddingBottom", 3]), __nodeLabel3 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 1]), __nodeView8 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 9]), __nodeView9 = __Renderer.makeNodePrototype("view", ["width", 20, "height", 20, "alignItems", "center", "justifyContent", "center"]), __componentIcon2 = __Renderer.makeComponentPrototype(), __nodeLabel4 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeView10 = __Renderer.makeNodePrototype("view", ["paddingLeft", 6, "paddingRight", 6, "minWidth", 18, "height", 18, "borderRadius", 9, "alignItems", "center", "justifyContent", "center"]), __nodeLabel5 = __Renderer.makeNodePrototype("label"), __nodeView11 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0, "flexDirection", "column"]), __nodeView12 = __Renderer.makeNodePrototype("view", ["paddingLeft", 12, "paddingRight", 8, "paddingTop", 6, "paddingBottom", 6, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel6 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeView13 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-sidebar-return-context", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "gap", 4]), __componentIcon3 = __Renderer.makeComponentPrototype(["name", "arrowLeft", "size", 13]), __nodeLabel7 = __Renderer.makeNodePrototype("label"), __nodeScroll2 = __Renderer.makeNodePrototype("scroll", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0]), __nodeView14 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 2, "paddingBottom", 12, "gap", 2]), __nodeView15 = __Renderer.makeNodePrototype("view", ["paddingTop", 36, "paddingBottom", 36, "paddingLeft", 16, "paddingRight", 16, "alignItems", "center", "gap", 8]), __componentIcon4 = __Renderer.makeComponentPrototype(["name", "grid", "size", 22]), __nodeLabel8 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView16 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 10]), __nodeView17 = __Renderer.makeNodePrototype("view", ["width", 20, "height", 20, "alignItems", "center", "justifyContent", "center"]), __componentIcon5 = __Renderer.makeComponentPrototype(), __nodeLabel9 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeView18 = __Renderer.makeNodePrototype("view", ["paddingLeft", 6, "paddingRight", 6, "height", 18, "borderRadius", 9, "alignItems", "center", "justifyContent", "center"]), __nodeLabel10 = __Renderer.makeNodePrototype("label"), __nodeView19 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0]), __nodeView20 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0, "flexDirection", "column"]), __nodeView21 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 6, "gap", 2]), __nodeView22 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-new-task", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "marginBottom", 2, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "gap", 9]), __nodeView23 = __Renderer.makeNodePrototype("view", ["width", 20, "height", 20, "alignItems", "center", "justifyContent", "center"]), __componentIcon6 = __Renderer.makeComponentPrototype(["name", "compose"]), __nodeLabel11 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeLabel12 = __Renderer.makeNodePrototype("label"), __nodeView24 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 9]), __nodeView25 = __Renderer.makeNodePrototype("view", ["width", 20, "height", 20, "alignItems", "center", "justifyContent", "center"]), __componentIcon7 = __Renderer.makeComponentPrototype(), __nodeView26 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0]), __nodeLabel13 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel14 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView27 = __Renderer.makeNodePrototype("view", ["paddingLeft", 6, "paddingRight", 6, "minWidth", 18, "height", 18, "borderRadius", 9, "alignItems", "center", "justifyContent", "center"]), __nodeLabel15 = __Renderer.makeNodePrototype("label"), __nodeView28 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginLeft", 10, "marginRight", 10]), __nodeView29 = __Renderer.makeNodePrototype("view", ["paddingLeft", 12, "paddingRight", 8, "paddingTop", 6, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 6]), __nodeView30 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6, "flexShrink", 1, "minWidth", 0]), __nodeLabel16 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView31 = __Renderer.makeNodePrototype("view", ["class", "oc-spin-ring", "width", 13, "height", 13, "alignItems", "center", "justifyContent", "center"]), __componentIcon8 = __Renderer.makeComponentPrototype(["name", "spinner", "size", 13]), __nodeView32 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeView33 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-sidebar-active-filter-chip", "accessibilityCategory", "button", "paddingLeft", 7, "paddingRight", 6, "borderRadius", 999, "flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeLabel17 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentIcon9 = __Renderer.makeComponentPrototype(["name", "close", "size", 10]), __nodeView34 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-sidebar-filter-trigger", "accessibilityCategory", "button", "alignItems", "center", "justifyContent", "center"]), __componentIcon10 = __Renderer.makeComponentPrototype(["name", "filter"]), __nodeView35 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingBottom", 4]), __componentTextField1 = __Renderer.makeComponentPrototype(["id", "oc-sidebar-inline-search", "leadingIcon", "search"]), __nodeScroll3 = __Renderer.makeNodePrototype("scroll", ["flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minHeight", 0]), __nodeView36 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 2, "paddingBottom", 12, "gap", 8]), __nodeView37 = __Renderer.makeNodePrototype("view", ["paddingLeft", 10, "paddingRight", 10, "paddingTop", 8, "paddingBottom", 8]), __nodeLabel18 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView38 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeView39 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "gap", 6]), __componentIcon11 = __Renderer.makeComponentPrototype(["size", 13.5]), __nodeLabel19 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __componentIcon12 = __Renderer.makeComponentPrototype(["size", 11.5]), __nodeView40 = __Renderer.makeNodePrototype("view", ["flexGrow", 1]), __nodeView41 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 3]), __nodeView42 = __Renderer.makeNodePrototype("view", ["class", "oc-spin-ring", "width", 11, "height", 11, "alignItems", "center", "justifyContent", "center"]), __componentIcon13 = __Renderer.makeComponentPrototype(["name", "spinner", "size", 11]), __nodeLabel20 = __Renderer.makeNodePrototype("label"), __nodeView43 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 3]), __nodeView44 = __Renderer.makeNodePrototype("view", ["width", 5.5, "height", 5.5, "borderRadius", 3]), __nodeLabel21 = __Renderer.makeNodePrototype("label"), __nodeView45 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 3]), __nodeView46 = __Renderer.makeNodePrototype("view", ["width", 5.5, "height", 5.5, "borderRadius", 3]), __nodeLabel22 = __Renderer.makeNodePrototype("label"), __nodeView47 = __Renderer.makeNodePrototype("view", ["paddingLeft", 10, "paddingRight", 8, "paddingTop", 6, "paddingBottom", 2]), __nodeLabel23 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "numberOfLines", 1]), __nodeView48 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row oc-sidebar-row", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon14 = __Renderer.makeComponentPrototype(["name", "compose", "size", 14]), __nodeLabel24 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeView49 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityCategory", "button", "marginLeft", 22, "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "gap", 5]), __componentIcon15 = __Renderer.makeComponentPrototype(["size", 11]), __nodeLabel25 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView50 = __Renderer.makeNodePrototype("view", ["paddingLeft", 4, "paddingRight", 4, "paddingTop", 2, "flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeView51 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "justifyContent", "center"]), __nodeLabel26 = __Renderer.makeNodePrototype("label"), __nodeView52 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "justifyContent", "center"]), __nodeLabel27 = __Renderer.makeNodePrototype("label"), __nodeView53 = __Renderer.makeNodePrototype("view", ["paddingLeft", 10, "flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeView54 = __Renderer.makeNodePrototype("view", ["accessibilityCategory", "button", "flexGrow", 1, "flexShrink", 1, "flexBasis", 0, "minWidth", 0, "flexDirection", "row", "alignItems", "center", "gap", 7]), __nodeLabel28 = __Renderer.makeNodePrototype("label", ["value", "\u21B3"]), __nodeLabel29 = __Renderer.makeNodePrototype("label"), __componentIcon16 = __Renderer.makeComponentPrototype(["size", 14]), __componentIcon17 = __Renderer.makeComponentPrototype(["name", "lock", "size", 12.5]), __nodeView55 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 1]), __nodeView56 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 5, "minWidth", 0]), __nodeLabel30 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __componentIcon18 = __Renderer.makeComponentPrototype(["name", "clock", "size", 12.5]), __nodeLabel31 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView57 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 2, "flexShrink", 0]), __nodeView58 = __Renderer.makeNodePrototype("view", ["class", "oc-spin-ring", "width", 16, "height", 16, "alignItems", "center", "justifyContent", "center"]), __componentIcon19 = __Renderer.makeComponentPrototype(["name", "spinner", "size", 13.5]), __nodeView59 = __Renderer.makeNodePrototype("view", ["class", "oc-goal-pulse", "width", 16, "height", 16, "alignItems", "center", "justifyContent", "center"]), __componentIcon20 = __Renderer.makeComponentPrototype(["name", "target", "size", 14]), __nodeView60 = __Renderer.makeNodePrototype("view", ["width", 14, "height", 14, "alignItems", "center", "justifyContent", "center"]), __nodeView61 = __Renderer.makeNodePrototype("view", ["width", 6, "height", 6, "borderRadius", 3]), __nodeView62 = __Renderer.makeNodePrototype("view", ["width", 14, "height", 14, "alignItems", "center", "justifyContent", "center"]), __nodeView63 = __Renderer.makeNodePrototype("view", ["width", 6, "height", 6, "borderRadius", 3]), __nodeView64 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button oc-sidebar-row-more", "accessibilityCategory", "button", "borderRadius", 6, "alignItems", "center", "justifyContent", "center"]), __nodeView65 = __Renderer.makeNodePrototype("view", ["class", "oc-spin-ring", "width", 13, "height", 13]), __componentIcon21 = __Renderer.makeComponentPrototype(["name", "spinner", "size", 13]), __componentIcon22 = __Renderer.makeComponentPrototype(["name", "more", "size", 14]), __nodeView66 = __Renderer.makeNodePrototype("view", ["paddingTop", 28, "paddingBottom", 24, "paddingLeft", 16, "paddingRight", 16, "alignItems", "center", "gap", 6]), __componentIcon23 = __Renderer.makeComponentPrototype(["size", 20]), __nodeLabel32 = __Renderer.makeNodePrototype("label", ["textAlign", "center", "numberOfLines", 0]), __nodeView67 = __Renderer.makeNodePrototype("view", ["paddingLeft", 10, "paddingRight", 10, "paddingTop", 8, "paddingBottom", 8, "borderWidth", 0.5, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel33 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 0]), __nodeView68 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "height", 24, "borderRadius", 6, "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __nodeLabel34 = __Renderer.makeNodePrototype("label"), __nodeView69 = __Renderer.makeNodePrototype("view", ["width", "100%", "flexShrink", 0]), __nodeView70 = __Renderer.makeNodePrototype("view", ["height", 0.5]), __nodeView71 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 4]), __nodeView72 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-token-usage-disclosure", "accessibilityCategory", "button", "width", "100%", "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "gap", 7]), __componentIcon24 = __Renderer.makeComponentPrototype(["name", "gauge", "size", 14]), __nodeLabel35 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeLabel36 = __Renderer.makeNodePrototype("label"), __componentIcon25 = __Renderer.makeComponentPrototype(["size", 11.5]), __nodeView73 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeView74 = __Renderer.makeNodePrototype("view", ["class", "oc-dock-track", "accessibilityId", "oc-sidebar-dock", "flexDirection", "row", "alignItems", "center", "gap", 8]), __nodeView75 = __Renderer.makeNodePrototype("view", ["class", "oc-dock-thumb", "position", "absolute", "top", 0, "left", 0, "accessibilityNavigation", "ignored"]), __nodeView76 = __Renderer.makeNodePrototype("view", ["class", "oc-dock-item", "accessibilityCategory", "button", "justifyContent", "center", "alignItems", "center"]), __nodeView77 = __Renderer.makeNodePrototype("view", ["width", 24, "height", 24, "justifyContent", "center", "alignItems", "center"]), __componentIcon26 = __Renderer.makeComponentPrototype(), __nodeView78 = __Renderer.makeNodePrototype("view", ["position", "absolute", "paddingLeft", 3.5, "paddingRight", 3.5, "minWidth", 13, "height", 13, "borderRadius", 7, "justifyContent", "center", "alignItems", "center"]), __nodeLabel37 = __Renderer.makeNodePrototype("label"), __nodeView79 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 4]), __nodeView80 = __Renderer.makeNodePrototype("view", ["class", "oc-dock-item", "accessibilityId", "oc-sidebar-dock-updates", "accessibilityCategory", "button", "alignItems", "center", "justifyContent", "center"]), __nodeView81 = __Renderer.makeNodePrototype("view", ["width", 24, "height", 24, "alignItems", "center", "justifyContent", "center"]), __componentIcon27 = __Renderer.makeComponentPrototype(["name", "refresh"]), __nodeView82 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "right", 0, "width", 6.5, "height", 6.5, "borderRadius", 3.5]), __nodeView83 = __Renderer.makeNodePrototype("view", ["class", "oc-dock-item", "accessibilityId", "oc-sidebar-dock-settings", "accessibilityCategory", "button", "alignItems", "center", "justifyContent", "center"]), __nodeView84 = __Renderer.makeNodePrototype("view", ["width", 24, "height", 24, "alignItems", "center", "justifyContent", "center"]), __componentIcon28 = __Renderer.makeComponentPrototype(["name", "gear"]), __nodeView85 = __Renderer.makeNodePrototype("view", ["class", "oc-dock-item", "accessibilityId", "oc-sidebar-dock-account", "accessibilityCategory", "button", "alignItems", "center", "justifyContent", "center"]), __componentIcon29 = __Renderer.makeComponentPrototype(["name", "login"]), __nodeImage1 = __Renderer.makeNodePrototype("image", ["borderRadius", 999, "objectFit", "cover"]), __nodeView86 = __Renderer.makeNodePrototype("view", ["borderRadius", 999, "alignItems", "center", "justifyContent", "center"]), __nodeLabel38 = __Renderer.makeNodePrototype("label"), __nodeView87 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "zIndex", 55, "justifyContent", "flex-end", "paddingLeft", 8, "paddingRight", 8]), __nodeView88 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "accessibilityNavigation", "ignored"]), __nodeGlass1 = __Renderer.makeNodePrototype("glass", ["width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 10, "gap", 9]), __componentSegmentedControl1 = __Renderer.makeComponentPrototype(["id", "oc-usage-machines"]), __nodeView89 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6]), __nodeView90 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexBasis", 0, "minWidth", 0]), __componentSegmentedControl2 = __Renderer.makeComponentPrototype(["id", "oc-usage-providers"]), __nodeView91 = __Renderer.makeNodePrototype("view", ["class", "oc-pill-button", "accessibilityId", "oc-usage-refresh", "accessibilityCategory", "button", "borderWidth", 0.5, "alignItems", "center", "justifyContent", "center"]), __componentIcon30 = __Renderer.makeComponentPrototype(["name", "refresh", "size", 13]), __nodeView92 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8, "paddingLeft", 2, "paddingRight", 2]), __nodeView93 = __Renderer.makeNodePrototype("view", ["paddingLeft", 6, "paddingRight", 6, "height", 18, "borderRadius", 5, "alignItems", "center", "justifyContent", "center"]), __nodeLabel39 = __Renderer.makeNodePrototype("label"), __nodeLabel40 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __nodeLabel41 = __Renderer.makeNodePrototype("label", ["marginLeft", 2, "marginRight", 2, "numberOfLines", 0]), __nodeView94 = __Renderer.makeNodePrototype("view", ["gap", 3, "paddingLeft", 2, "paddingRight", 2]), __componentProgressBar1 = __Renderer.makeComponentPrototype(), __nodeView95 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "justifyContent", "space-between", "gap", 6]), __nodeLabel42 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel43 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView96 = __Renderer.makeNodePrototype("view", ["borderWidth", 0.5, "padding", 8, "gap", 5]), __nodeView97 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 6]), __nodeLabel44 = __Renderer.makeNodePrototype("label"), __nodeLabel45 = __Renderer.makeNodePrototype("label"), __componentProgressBar2 = __Renderer.makeComponentPrototype(["id", "oc-usage-context"]), __nodeLabel46 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView98 = __Renderer.makeNodePrototype("view", ["gap", 3, "marginTop", 2]), __nodeView99 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "justifyContent", "space-between", "gap", 8]), __nodeLabel47 = __Renderer.makeNodePrototype("label"), __nodeLabel48 = __Renderer.makeNodePrototype("label"), __nodeLabel49 = __Renderer.makeNodePrototype("label", ["marginLeft", 2]), __nodeView100 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-usage-view-all", "accessibilityCategory", "button", "minHeight", 30, "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 6]), __nodeView101 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "gap", 6, "flexGrow", 1, "flexShrink", 1, "minWidth", 0]), __componentIcon31 = __Renderer.makeComponentPrototype(["name", "gauge", "size", 13]), __nodeLabel50 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __componentIcon32 = __Renderer.makeComponentPrototype(["name", "chevronRight", "size", 12]), __nodeView102 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "zIndex", 65, "paddingLeft", 8, "paddingRight", 8]), __nodeView103 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "accessibilityNavigation", "ignored"]), __nodeGlass2 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-sidebar-filter-popover", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 10, "gap", 10]), __nodeView104 = __Renderer.makeNodePrototype("view", ["gap", 5]), __nodeLabel51 = __Renderer.makeNodePrototype("label", ["marginLeft", 2]), __componentSegmentedControl3 = __Renderer.makeComponentPrototype(["id", "oc-sidebar-scope-segment"]), __nodeView105 = __Renderer.makeNodePrototype("view", ["gap", 3]), __nodeView106 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginBottom", 3]), __nodeLabel52 = __Renderer.makeNodePrototype("label", ["marginLeft", 4]), __nodeView107 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between"]), __nodeLabel53 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __componentIcon33 = __Renderer.makeComponentPrototype(["name", "check", "size", 13]), __nodeView108 = __Renderer.makeNodePrototype("view", ["paddingLeft", 4, "paddingRight", 4, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 8]), __nodeLabel54 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __componentToggle1 = __Renderer.makeComponentPrototype(["id", "oc-sidebar-participation-toggle"]), __nodeView109 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeView110 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginBottom", 4]), __nodeLabel55 = __Renderer.makeNodePrototype("label", ["marginLeft", 4]), __nodeView111 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 8, "paddingRight", 8, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between"]), __nodeLabel56 = __Renderer.makeNodePrototype("label", ["flexShrink", 1, "numberOfLines", 1]), __componentIcon34 = __Renderer.makeComponentPrototype(["name", "check", "size", 13]), __nodeView112 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "zIndex", 68, "justifyContent", "flex-end", "paddingLeft", 8, "paddingRight", 8]), __nodeView113 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "accessibilityNavigation", "ignored"]), __nodeGlass3 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-sidebar-account-popover", "width", "100%", "glassStyle", "regular", "borderWidth", 0.5, "padding", 8, "gap", 4]), __nodeView114 = __Renderer.makeNodePrototype("view", ["gap", 4]), __nodeView115 = __Renderer.makeNodePrototype("view", ["paddingLeft", 8, "paddingRight", 8, "paddingTop", 4]), __nodeLabel57 = __Renderer.makeNodePrototype("label", ["numberOfLines", 0]), __nodeView116 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "justifyContent", "center", "gap", 2]), __nodeLabel58 = __Renderer.makeNodePrototype("label"), __nodeLabel59 = __Renderer.makeNodePrototype("label", ["numberOfLines", 2]), __nodeView117 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-signin-open", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon35 = __Renderer.makeComponentPrototype(["name", "login", "size", 15]), __nodeLabel60 = __Renderer.makeNodePrototype("label"), __nodeView118 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginTop", 2, "marginBottom", 2]), __nodeView119 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-account-settings", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon36 = __Renderer.makeComponentPrototype(["name", "gear", "size", 15]), __nodeLabel61 = __Renderer.makeNodePrototype("label"), __nodeView120 = __Renderer.makeNodePrototype("view", ["gap", 3]), __nodeView121 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-account-identity", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "paddingTop", 8, "paddingBottom", 8, "flexDirection", "row", "alignItems", "center", "gap", 10]), __nodeView122 = __Renderer.makeNodePrototype("view", ["width", 28, "height", 28, "borderRadius", 14, "alignItems", "center", "justifyContent", "center"]), __nodeLabel62 = __Renderer.makeNodePrototype("label"), __nodeView123 = __Renderer.makeNodePrototype("view", ["flexGrow", 1, "flexShrink", 1, "minWidth", 0, "gap", 1]), __nodeLabel63 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeLabel64 = __Renderer.makeNodePrototype("label", ["numberOfLines", 1]), __nodeView124 = __Renderer.makeNodePrototype("view", ["paddingLeft", 10, "paddingRight", 10, "paddingTop", 4, "paddingBottom", 4, "flexDirection", "row", "alignItems", "center", "justifyContent", "space-between"]), __componentIcon37 = __Renderer.makeComponentPrototype(["name", "gauge", "size", 14]), __nodeLabel65 = __Renderer.makeNodePrototype("label"), __nodeView125 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginTop", 2, "marginBottom", 2]), __nodeView126 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-account-manage", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon38 = __Renderer.makeComponentPrototype(["name", "user", "size", 15]), __nodeLabel66 = __Renderer.makeNodePrototype("label"), __nodeView127 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-account-open-settings", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon39 = __Renderer.makeComponentPrototype(["name", "gear", "size", 15]), __nodeLabel67 = __Renderer.makeNodePrototype("label"), __nodeView128 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row", "accessibilityId", "oc-sidebar-account-signout", "accessibilityCategory", "button", "paddingLeft", 10, "paddingRight", 10, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon40 = __Renderer.makeComponentPrototype(["name", "logout", "size", 15]), __nodeLabel68 = __Renderer.makeNodePrototype("label"), __componentActionSheet1 = __Renderer.makeComponentPrototype(["id", "oc-sidebar-row-action-sheet"]), __nodeView129 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "zIndex", 75]), __nodeView130 = __Renderer.makeNodePrototype("view", ["position", "absolute", "top", 0, "left", 0, "right", 0, "bottom", 0, "accessibilityNavigation", "ignored"]), __nodeGlass4 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-sidebar-row-context-menu", "position", "absolute", "left", 12, "right", 12, "top", 96, "glassStyle", "regular", "borderWidth", 0.5, "padding", 5, "gap", 2]), __nodeView131 = __Renderer.makeNodePrototype("view", ["gap", 2]), __nodeView132 = __Renderer.makeNodePrototype("view", ["height", 0.5, "marginTop", 2, "marginBottom", 2]), __nodeView133 = __Renderer.makeNodePrototype("view", ["class", "oc-settings-row oc-sidebar-menu-item", "accessibilityCategory", "button", "minHeight", 30, "paddingLeft", 9, "paddingRight", 9, "flexDirection", "row", "alignItems", "center", "gap", 8]), __componentIcon41 = __Renderer.makeComponentPrototype(["size", 14.5]), __nodeLabel69 = __Renderer.makeNodePrototype("label", ["flexGrow", 1, "flexShrink", 1, "numberOfLines", 1]), __nodeView134 = __Renderer.makeNodePrototype("view", ["width", "100%"]), __nodeGlass5 = __Renderer.makeNodePrototype("glass", ["accessibilityId", "oc-rename-thread-modal-dialog", "width", "100%", "padding", 20, "borderRadius", 24, "glassStyle", "regular", "borderWidth", 0.5, "gap", 16]), __nodeView135 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "alignItems", "center", "justifyContent", "space-between", "gap", 12]), __nodeLabel70 = __Renderer.makeNodePrototype("label", ["accessibilityCategory", "header", "flexShrink", 1, "numberOfLines", 1]), __nodeView136 = __Renderer.makeNodePrototype("view", ["class", "oc-ghost-button", "accessibilityId", "oc-rename-thread-modal-dialog-close", "accessibilityCategory", "button", "width", 28, "height", 28, "borderRadius", 14, "alignItems", "center", "justifyContent", "center"]), __componentIcon42 = __Renderer.makeComponentPrototype(["name", "close", "size", 14]), __componentTextField2 = __Renderer.makeComponentPrototype(["id", "oc-rename-thread-input"]), __nodeView137 = __Renderer.makeNodePrototype("view", ["flexDirection", "row", "justifyContent", "flex-end", "gap", 8]), __componentButton1 = __Renderer.makeComponentPrototype(["id", "oc-rename-thread-modal-dialog-cancel", "variant", "quiet"]), __componentButton2 = __Renderer.makeComponentPrototype(["id", "oc-rename-thread-modal-dialog-confirm", "variant", "primary"]), AnimationOptions_1 = require_AnimationOptions(), Component_1 = require_Component(), SystemFont_1 = require_SystemFont(), ActionSheet_1 = require_ActionSheet(), Button_1 = require_Button(), haptics_1 = require_haptics(), Icon_1 = require_Icon(), ProgressBar_1 = require_ProgressBar(), SegmentedControl_1 = require_SegmentedControl(), TextField_1 = require_TextField(), Toggle_1 = require_Toggle(), tokens_1 = require_tokens(), WorkbenchSidebarSurface2 = class extends Component_1.StatefulComponent {
+      constructor() {
+        super(...arguments), this.state = {
+          displayedDockIndex: 0,
+          filterOpen: !1,
+          accountOpen: !1,
+          usageCardVisible: !1
+        };
+      }
+      resolveDockIndex() {
+        let dock = this.viewModel.dock;
+        return !dock || !dock.activeId ? -1 : dock.items.findIndex((item) => item.id === dock.activeId);
+      }
+      onCreate() {
+        var _a;
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+        let idx = this.resolveDockIndex();
+        this.setState({
+          displayedDockIndex: idx >= 0 ? idx : 0,
+          usageCardVisible: !!(!((_a = this.viewModel.usage) === null || _a === void 0) && _a.open)
+        });
+      }
+      onViewModelUpdate(previous) {
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+        (0, haptics_1.registerHapticHandler)(this.viewModel.onHaptic);
+        let nextIdx = this.resolveDockIndex();
+        if (nextIdx >= 0 && (!previous || ((_a = previous.dock) === null || _a === void 0 ? void 0 : _a.activeId) !== ((_b = this.viewModel.dock) === null || _b === void 0 ? void 0 : _b.activeId) || nextIdx !== this.state.displayedDockIndex) && nextIdx !== this.state.displayedDockIndex && this.animate({ stiffness: 360, damping: 30, beginFromCurrentState: !0 }, () => {
+          this.setState({ displayedDockIndex: nextIdx });
+        }), previous && previous.dismissOverlaysToken !== this.viewModel.dismissOverlaysToken && (this.state.filterOpen || this.state.accountOpen) && (this.setState({ filterOpen: !1, accountOpen: !1 }), (_d = (_c = this.viewModel).onOverlayOpenChange) === null || _d === void 0 || _d.call(_c, !1)), ((_e = previous?.usage) === null || _e === void 0 ? void 0 : _e.open) !== ((_f = this.viewModel.usage) === null || _f === void 0 ? void 0 : _f.open)) {
+          let nextOpen = !!(!((_g = this.viewModel.usage) === null || _g === void 0) && _g.open);
+          this.animate({ duration: 0.16, curve: AnimationOptions_1.AnimationCurve.EaseOut }, () => {
+            this.setState(Object.assign({ usageCardVisible: nextOpen }, nextOpen ? { filterOpen: !1, accountOpen: !1 } : {}));
+          }), nextOpen && (this.state.filterOpen || this.state.accountOpen) && ((_j = (_h = this.viewModel).onOverlayOpenChange) === null || _j === void 0 || _j.call(_h, !1));
+        }
+        this.viewModel.activeMenuRowKey && (this.state.filterOpen || this.state.accountOpen) && (this.setState({ filterOpen: !1, accountOpen: !1 }), (_l = (_k = this.viewModel).onOverlayOpenChange) === null || _l === void 0 || _l.call(_k, !1));
+      }
+      selectDockItem(_index, id) {
+        var _a, _b, _c, _d;
+        (0, haptics_1.triggerHaptic)("selection"), (this.state.filterOpen || this.state.accountOpen) && (this.setState({ filterOpen: !1, accountOpen: !1 }), (_b = (_a = this.viewModel).onOverlayOpenChange) === null || _b === void 0 || _b.call(_a, !1)), !((_c = this.viewModel.usage) === null || _c === void 0) && _c.open && this.viewModel.usage.onToggleOpen(), (_d = this.viewModel.dock) === null || _d === void 0 || _d.onSelectItem(id);
+      }
+      toggleFilterMenu() {
+        var _a, _b, _c;
+        (0, haptics_1.triggerHaptic)("selection"), this.viewModel.activeMenuRowKey && this.viewModel.onDismissRowMenu(), !((_a = this.viewModel.usage) === null || _a === void 0) && _a.open && this.viewModel.usage.onToggleOpen();
+        let nextFilterOpen = !this.state.filterOpen;
+        this.setState({
+          filterOpen: nextFilterOpen,
+          accountOpen: !1
+        }), (_c = (_b = this.viewModel).onOverlayOpenChange) === null || _c === void 0 || _c.call(_b, nextFilterOpen);
+      }
+      toggleAccountMenu() {
+        var _a, _b, _c, _d, _e, _f;
+        let account = (_a = this.viewModel.dock) === null || _a === void 0 ? void 0 : _a.account;
+        if (!account)
+          return;
+        if ((0, haptics_1.triggerHaptic)("selection"), this.viewModel.activeMenuRowKey && this.viewModel.onDismissRowMenu(), !((_b = this.viewModel.usage) === null || _b === void 0) && _b.open && this.viewModel.usage.onToggleOpen(), account.directOpenOnTap) {
+          this.setState({ accountOpen: !1, filterOpen: !1 }), (_d = (_c = this.viewModel).onOverlayOpenChange) === null || _d === void 0 || _d.call(_c, !1), account.onOpenAccount();
+          return;
+        }
+        let nextAccountOpen = !this.state.accountOpen;
+        this.setState({
+          accountOpen: nextAccountOpen,
+          filterOpen: !1
+        }), (_f = (_e = this.viewModel).onOverlayOpenChange) === null || _f === void 0 || _f.call(_e, nextAccountOpen);
+      }
+      onRender() {
+        var _a;
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass", isApplicationsMode = vm.destinationMode === "applications", isSettingsMode = vm.destinationMode === "settings", showDesktopDock = !!(!vm.mobileDrawer && vm.dock), showUsageRow = !!(vm.usage && !isSettingsMode), dockRowReserve = (showDesktopDock ? m.touch ? 52 : 46 : 8) + (showUsageRow ? m.touch ? 42 : 36 : 0);
+        __Renderer.beginRender(__nodeView1, void 0), isSettingsMode ? (() => {
+          var _a2, _b, _c, _d;
+          __Renderer.beginRender(__nodeView2, void 0), __Renderer.beginRender(__nodeView3, void 0), __Renderer.beginRender(__nodeLabel1, void 0), __Renderer.setAttributeString("value", (_c = (_a2 = vm.settingsTitle) !== null && _a2 !== void 0 ? _a2 : (_b = vm.dock) === null || _b === void 0 ? void 0 : _b.settingsLabel) !== null && _c !== void 0 ? _c : ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.onReturnToContext && vm.returnToChatLabel && (__Renderer.beginRender(__nodeView4, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.returnToChatLabel), __Renderer.setAttributeFunction("onTap", () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("selection"), (_a3 = vm.onReturnToContext) === null || _a3 === void 0 || _a3.call(vm);
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 34 : 26), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.returnToChatLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeScroll1, void 0), __Renderer.beginRender(__nodeView5, void 0), ((_d = vm.settingsGroups) !== null && _d !== void 0 ? _d : []).forEach((group) => {
+            __Renderer.beginRender(__nodeView6, group.id), group.title && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", group.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(m.touch ? 12 : 11.5)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender()), group.items.forEach((item) => {
+              let active = !!item.active;
+              __Renderer.beginRender(__nodeView8, item.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-setting-${item.id}`), __Renderer.setAttributeString("accessibilityLabel", item.badge ? `${item.title} ${item.badge}` : item.title), __Renderer.setAttribute("accessibilityStateSelected", active), __Renderer.setAttributeFunction("onTap", () => {
+                var _a3;
+                (0, haptics_1.triggerHaptic)("selection"), (_a3 = vm.onSelectSetting) === null || _a3 === void 0 || _a3.call(vm, item.id);
+              }), __Renderer.setAttributeNumber("minHeight", m.touch ? 44 : 34), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", active ? c.navCurrent : void 0), __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("name", item.icon), __Renderer.setViewModelProperty("size", m.touch ? 18 : 16.5), __Renderer.setViewModelProperty("color", active ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", item.title), __Renderer.setAttributeString("font", active ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14 : 13) : (0, SystemFont_1.systemFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), item.badge && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeString("backgroundColor", item.badgeTone === "accent" ? c.accent : c.trackSoft), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", item.badge), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10.5)), __Renderer.setAttributeString("color", item.badgeTone === "accent" ? c.accentForeground : c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender();
+            }), __Renderer.endRender();
+          }), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        })() : isApplicationsMode ? (() => {
+          var _a2, _b, _c, _d, _e, _f;
+          __Renderer.beginRender(__nodeView11, void 0), __Renderer.beginRender(__nodeView12, void 0), __Renderer.beginRender(__nodeLabel6, void 0), __Renderer.setAttributeString("value", (_c = (_a2 = vm.applicationsTitle) !== null && _a2 !== void 0 ? _a2 : (_b = vm.dock) === null || _b === void 0 ? void 0 : _b.label) !== null && _c !== void 0 ? _c : ""), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.onReturnToContext && ((_d = vm.applicationsReturnLabel) !== null && _d !== void 0 ? _d : vm.returnToChatLabel) && (() => {
+            var _a3, _b2;
+            __Renderer.beginRender(__nodeView13, void 0), __Renderer.setAttributeString("accessibilityLabel", (_a3 = vm.applicationsReturnLabel) !== null && _a3 !== void 0 ? _a3 : vm.returnToChatLabel), __Renderer.setAttributeFunction("onTap", () => {
+              var _a4;
+              (0, haptics_1.triggerHaptic)("selection"), (_a4 = vm.onReturnToContext) === null || _a4 === void 0 || _a4.call(vm);
+            }), __Renderer.setAttributeNumber("minHeight", m.touch ? 34 : 26), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.beginComponent(Icon_1.Icon, __componentIcon3, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel7, void 0), __Renderer.setAttributeString("value", (_b2 = vm.applicationsReturnLabel) !== null && _b2 !== void 0 ? _b2 : vm.returnToChatLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+          })(), __Renderer.endRender(), __Renderer.beginRender(__nodeScroll2, void 0), __Renderer.beginRender(__nodeView14, void 0), ((_e = vm.applicationItems) !== null && _e !== void 0 ? _e : []).length === 0 ? (__Renderer.beginRender(__nodeView15, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon4, void 0, void 0), __Renderer.setViewModelProperty("color", c.disabled), __Renderer.endComponent(), vm.applicationsEmptyText && (__Renderer.beginRender(__nodeLabel8, void 0), __Renderer.setAttributeString("value", vm.applicationsEmptyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender()) : ((_f = vm.applicationItems) !== null && _f !== void 0 ? _f : []).forEach((app) => {
+            __Renderer.beginRender(__nodeView16, app.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-app-${app.id}`), __Renderer.setAttributeString("accessibilityLabel", app.title), __Renderer.setAttribute("accessibilityStateSelected", app.active), __Renderer.setAttributeFunction("onTap", () => {
+              var _a3;
+              (0, haptics_1.triggerHaptic)("selection"), (_a3 = vm.onSelectApplication) === null || _a3 === void 0 || _a3.call(vm, app.id);
+            }), __Renderer.setAttributeNumber("minHeight", m.touch ? 44 : 36), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", app.active ? c.navCurrent : void 0), __Renderer.beginRender(__nodeView17, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon5, void 0, void 0), __Renderer.setViewModelProperty("name", app.icon), __Renderer.setViewModelProperty("size", m.touch ? 19 : 17), __Renderer.setViewModelProperty("color", app.active ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel9, void 0), __Renderer.setAttributeString("value", app.title), __Renderer.setAttributeString("font", app.active ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14.5 : 13.5) : (0, SystemFont_1.systemFont)(m.touch ? 14.5 : 13.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), app.badge && (__Renderer.beginRender(__nodeView18, void 0), __Renderer.setAttributeString("backgroundColor", app.badgeTone === "accent" ? c.accent : c.trackSoft), __Renderer.beginRender(__nodeLabel10, void 0), __Renderer.setAttributeString("value", app.badge), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10.5)), __Renderer.setAttributeString("color", app.badgeTone === "accent" ? c.accentForeground : c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender();
+          }), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        })() : vm.destinationMode === "empty" ? (__Renderer.beginRender(__nodeView19, void 0), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView20, void 0), (vm.showNewTask || vm.topEntries.length > 0) && (__Renderer.beginRender(__nodeView21, void 0), vm.showNewTask && (__Renderer.beginRender(__nodeView22, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.newTaskTitle), __Renderer.setAttributeFunction("onTap", () => {
+          (0, haptics_1.triggerHaptic)("light"), vm.onNewTask();
+        }), __Renderer.setAttributeNumber("minHeight", m.touch ? 44 : 34), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 1 2 rgba(0, 0, 0, 0.22)" : "complex 0 1 2 rgba(24, 24, 28, 0.04)"), __Renderer.beginRender(__nodeView23, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon6, void 0, void 0), __Renderer.setViewModelProperty("size", m.touch ? 18 : 16), __Renderer.setViewModelProperty("color", c.ink), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel11, void 0), __Renderer.setAttributeString("value", vm.newTaskTitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.newTaskShortcut && !m.touch && (__Renderer.beginRender(__nodeLabel12, void 0), __Renderer.setAttributeString("value", vm.newTaskShortcut), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender()), __Renderer.endRender()), vm.topEntries.forEach((entry) => {
+          let active = !!entry.active;
+          __Renderer.beginRender(__nodeView24, entry.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-entry-${entry.id}`), __Renderer.setAttributeString("accessibilityLabel", entry.title), __Renderer.setAttribute("accessibilityStateSelected", active), __Renderer.setAttributeFunction("onTap", () => {
+            (0, haptics_1.triggerHaptic)("selection"), vm.onSelectEntry(entry.id);
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 44 : 34), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", active ? c.navCurrent : void 0), __Renderer.beginRender(__nodeView25, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon7, void 0, void 0), __Renderer.setViewModelProperty("name", entry.icon), __Renderer.setViewModelProperty("size", m.touch ? 18 : 16.5), __Renderer.setViewModelProperty("color", active ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView26, void 0), __Renderer.beginRender(__nodeLabel13, void 0), __Renderer.setAttributeString("value", entry.title), __Renderer.setAttributeString("font", active ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14 : 13) : (0, SystemFont_1.systemFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), entry.subtitle && (__Renderer.beginRender(__nodeLabel14, void 0), __Renderer.setAttributeString("value", entry.subtitle), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), entry.badge && (__Renderer.beginRender(__nodeView27, void 0), __Renderer.setAttributeString("backgroundColor", entry.badgeTone === "accent" ? c.accent : c.trackSoft), __Renderer.beginRender(__nodeLabel15, void 0), __Renderer.setAttributeString("value", entry.badge), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10.5)), __Renderer.setAttributeString("color", entry.badgeTone === "accent" ? c.accentForeground : c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender();
+        }), __Renderer.endRender()), __Renderer.beginRender(__nodeView28, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView29, void 0), __Renderer.beginRender(__nodeView30, void 0), __Renderer.beginRender(__nodeLabel16, void 0), __Renderer.setAttributeString("value", vm.tasksHeading), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(m.touch ? 13.5 : 12.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), vm.busyCatalog && (__Renderer.beginRender(__nodeView31, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon8, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeView32, void 0), vm.activeFilterChip && (__Renderer.beginRender(__nodeView33, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.activeFilterChip), __Renderer.setAttributeFunction("onTap", () => {
+          (0, haptics_1.triggerHaptic)("light"), vm.onClearActiveFilter ? vm.onClearActiveFilter() : this.toggleFilterMenu();
+        }), __Renderer.setAttributeNumber("height", m.touch ? 28 : 22), __Renderer.setAttributeString("backgroundColor", c.accentSoft), __Renderer.beginRender(__nodeLabel17, void 0), __Renderer.setAttributeString("value", vm.activeFilterChip), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11)), __Renderer.setAttributeString("color", c.accent), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon9, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeView34, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.filtersLabel), __Renderer.setAttribute("accessibilityStateSelected", this.state.filterOpen || !!vm.filterActive), __Renderer.setAttributeFunction("onTap", () => this.toggleFilterMenu()), __Renderer.setAttributeNumber("width", m.touch ? 36 : 26), __Renderer.setAttributeNumber("height", m.touch ? 36 : 26), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", this.state.filterOpen ? c.navCurrent : void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon10, void 0, void 0), __Renderer.setViewModelProperty("size", m.touch ? 16 : 14), __Renderer.setViewModelProperty("color", this.state.filterOpen || vm.filterActive ? c.accent : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender(), vm.showInlineSearch && (__Renderer.beginRender(__nodeView35, void 0), __Renderer.beginComponent(TextField_1.TextField, __componentTextField1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.searchPlaceholder), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.searchQuery), __Renderer.setViewModelProperty("placeholder", vm.searchPlaceholder), __Renderer.setViewModelProperty("clearTitle", vm.clearSearchLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onSearchChange), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.beginRender(__nodeScroll3, void 0), __Renderer.beginRender(__nodeView36, void 0), vm.groupingNotice && (__Renderer.beginRender(__nodeView37, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSubtle), __Renderer.beginRender(__nodeLabel18, void 0), __Renderer.setAttributeString("value", vm.groupingNotice), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), vm.sections.forEach((section) => {
+          __Renderer.beginRender(__nodeView38, section.key), !section.flat && (__Renderer.beginRender(__nodeView39, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-section-${section.id}`), __Renderer.setAttributeString("accessibilityLabel", section.title), __Renderer.setAttribute("accessibilityStateSelected", !section.collapsed), __Renderer.setAttributeFunction("onTap", () => {
+            (0, haptics_1.triggerHaptic)("selection"), vm.onToggleSection(section.key);
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 40 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon11, void 0, void 0), __Renderer.setViewModelProperty("name", section.icon), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel19, void 0), __Renderer.setAttributeString("value", section.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(m.touch ? 13.5 : 12.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon12, void 0, void 0), __Renderer.setViewModelProperty("name", section.collapsed ? "chevronRight" : "chevronDown"), __Renderer.setViewModelProperty("color", c.disabled), __Renderer.endComponent(), __Renderer.beginRender(__nodeView40, void 0), __Renderer.endRender(), section.runningCount && section.runningCount > 0 && (__Renderer.beginRender(__nodeView41, void 0), __Renderer.beginRender(__nodeView42, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon13, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel20, void 0), __Renderer.setAttributeString("value", String(section.runningCount)), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), section.attentionCount && section.attentionCount > 0 && (__Renderer.beginRender(__nodeView43, void 0), __Renderer.beginRender(__nodeView44, void 0), __Renderer.setAttributeString("backgroundColor", c.warning), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel21, void 0), __Renderer.setAttributeString("value", String(section.attentionCount)), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), section.unreadCount && section.unreadCount > 0 && (__Renderer.beginRender(__nodeView45, void 0), __Renderer.beginRender(__nodeView46, void 0), __Renderer.setAttributeString("backgroundColor", c.accent), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel22, void 0), __Renderer.setAttributeString("value", String(section.unreadCount)), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender()), !section.collapsed && section.items.forEach((item) => {
+            if (item.kind === "subheading") {
+              __Renderer.beginRender(__nodeView47, item.key), __Renderer.beginRender(__nodeLabel23, void 0), __Renderer.setAttributeString("value", item.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(m.touch ? 12 : 11.5)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender();
+              return;
+            }
+            if (item.kind === "draft") {
+              __Renderer.beginRender(__nodeView48, item.key), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-draft-${item.domId}`), __Renderer.setAttributeString("accessibilityLabel", item.title), __Renderer.setAttribute("accessibilityStateSelected", item.active), __Renderer.setAttributeFunction("onTap", () => {
+                (0, haptics_1.triggerHaptic)("selection"), vm.onSelectDraft(item.draftKey);
+              }), __Renderer.setAttributeNumber("minHeight", m.touch ? 42 : 33), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", item.active ? c.navCurrent : void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon14, void 0, void 0), __Renderer.setViewModelProperty("color", item.active ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel24, void 0), __Renderer.setAttributeString("value", item.title), __Renderer.setAttributeString("font", item.active ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14 : 13) : (0, SystemFont_1.systemFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender();
+              return;
+            }
+            if (item.kind === "child-overflow") {
+              __Renderer.beginRender(__nodeView49, item.key), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-overflow-${item.key}`), __Renderer.setAttributeString("accessibilityLabel", item.label), __Renderer.setAttributeFunction("onTap", () => {
+                (0, haptics_1.triggerHaptic)("light"), vm.onToggleSubtree(item.parentIdentity);
+              }), __Renderer.setAttributeNumber("minHeight", m.touch ? 36 : 26), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon15, void 0, void 0), __Renderer.setViewModelProperty("name", item.expanded ? "chevronDown" : "chevronRight"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel25, void 0), __Renderer.setAttributeString("value", item.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender();
+              return;
+            }
+            if (item.kind === "pagination") {
+              __Renderer.beginRender(__nodeView50, item.key), item.showMoreLabel && (__Renderer.beginRender(__nodeView51, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-more-${item.sectionId}`), __Renderer.setAttributeString("accessibilityLabel", item.showMoreLabel), __Renderer.setAttributeFunction("onTap", () => {
+                (0, haptics_1.triggerHaptic)("light"), vm.onShowMore(item.sectionId, item.projectKey);
+              }), __Renderer.setAttributeNumber("minHeight", m.touch ? 36 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginRender(__nodeLabel26, void 0), __Renderer.setAttributeString("value", item.showMoreLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), item.showLessLabel && (__Renderer.beginRender(__nodeView52, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-less-${item.sectionId}`), __Renderer.setAttributeString("accessibilityLabel", item.showLessLabel), __Renderer.setAttributeFunction("onTap", () => {
+                (0, haptics_1.triggerHaptic)("light"), vm.onShowLess(item.sectionId, item.projectKey);
+              }), __Renderer.setAttributeNumber("minHeight", m.touch ? 36 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginRender(__nodeLabel27, void 0), __Renderer.setAttributeString("value", item.showLessLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender();
+              return;
+            }
+            let indent = Math.min(3, item.depth) * 14, menuOpen = vm.activeMenuRowKey === item.key, secondLine = [item.stateLabel, item.subtitle].filter(Boolean).join(" \xB7 "), hasSecondLine = secondLine.length > 0;
+            __Renderer.beginRender(__nodeView53, item.key), __Renderer.setAttributeString("class", menuOpen ? "oc-settings-row oc-sidebar-row oc-row-menu-open" : "oc-settings-row oc-sidebar-row"), __Renderer.setAttributeNumber("marginLeft", indent), __Renderer.setAttributeNumber("minHeight", hasSecondLine ? m.touch ? 50 : 40 : m.touch ? 42 : 33), __Renderer.setAttributeNumber("paddingRight", item.hasActions ? 4 : 10), __Renderer.setAttributeNumber("paddingTop", hasSecondLine ? 4 : 2), __Renderer.setAttributeNumber("paddingBottom", hasSecondLine ? 4 : 2), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", item.selected || menuOpen ? c.navCurrent : void 0), __Renderer.setAttributeNumber("opacity", item.disabled ? 0.5 : 1), __Renderer.beginRender(__nodeView54, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-row-${item.domId}`), __Renderer.setAttributeString("accessibilityLabel", item.title), __Renderer.setAttribute("accessibilityStateSelected", item.selected), __Renderer.setAttribute("accessibilityStateDisabled", item.disabled), __Renderer.setAttributeFunction("onTap", item.disabled ? void 0 : () => {
+              (0, haptics_1.triggerHaptic)("selection"), vm.onSelectThread(item.hostId, item.threadId);
+            }), item.depth > 0 && (__Renderer.beginRender(__nodeLabel28, void 0), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender()), item.leadingEmoji ? (__Renderer.beginRender(__nodeLabel29, void 0), __Renderer.setAttributeString("value", item.leadingEmoji), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender()) : item.leadingIcon ? (() => {
+              var _a2;
+              __Renderer.beginComponent(Icon_1.Icon, __componentIcon16, void 0, void 0), __Renderer.setViewModelProperty("name", item.leadingIcon), __Renderer.setViewModelProperty("color", (_a2 = item.leadingColor) !== null && _a2 !== void 0 ? _a2 : item.selected ? c.ink : c.muted), __Renderer.endComponent();
+            })() : item.privateScope && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon17, void 0, void 0), __Renderer.setViewModelProperty("color", c.disabled), __Renderer.endComponent()), __Renderer.beginRender(__nodeView55, void 0), __Renderer.beginRender(__nodeView56, void 0), __Renderer.beginRender(__nodeLabel30, void 0), __Renderer.setAttributeString("value", item.title), __Renderer.setAttributeString("font", item.selected || item.indicator === "unread" ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14 : 13) : (0, SystemFont_1.systemFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), item.hasSchedule && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon18, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent()), __Renderer.endRender(), hasSecondLine && (__Renderer.beginRender(__nodeLabel31, void 0), __Renderer.setAttributeString("value", secondLine), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(m.touch ? 12 : 11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView57, void 0), item.indicator === "running" ? (__Renderer.beginRender(__nodeView58, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon19, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent(), __Renderer.endRender()) : item.indicator === "goal" ? (__Renderer.beginRender(__nodeView59, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon20, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()) : item.indicator === "attention" ? (__Renderer.beginRender(__nodeView60, void 0), __Renderer.beginRender(__nodeView61, void 0), __Renderer.setAttributeString("backgroundColor", c.warning), __Renderer.endRender(), __Renderer.endRender()) : item.indicator === "unread" && (__Renderer.beginRender(__nodeView62, void 0), __Renderer.beginRender(__nodeView63, void 0), __Renderer.setAttributeString("backgroundColor", c.accent), __Renderer.endRender(), __Renderer.endRender()), item.hasActions && !item.disabled && (__Renderer.beginRender(__nodeView64, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-row-more-${item.domId}`), __Renderer.setAttributeString("accessibilityLabel", item.title), __Renderer.setAttributeFunction("onTap", () => {
+              (0, haptics_1.triggerHaptic)("light"), vm.onOpenRowMenu(item.key);
+            }), __Renderer.setAttributeNumber("width", m.touch ? 34 : 24), __Renderer.setAttributeNumber("height", m.touch ? 34 : 24), item.forking ? (__Renderer.beginRender(__nodeView65, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon21, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender()) : (__Renderer.beginComponent(Icon_1.Icon, __componentIcon22, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent()), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
+          }), __Renderer.endRender();
+        }), vm.emptyText && (__Renderer.beginRender(__nodeView66, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon23, void 0, void 0), __Renderer.setViewModelProperty("name", vm.accessScope === "private" ? "lock" : "chat"), __Renderer.setViewModelProperty("color", c.disabled), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel32, void 0), __Renderer.setAttributeString("value", vm.emptyText), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), vm.catalogFeedbacks.forEach((fb) => {
+          __Renderer.beginRender(__nodeView67, fb.key), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSubtle), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel33, void 0), __Renderer.setAttributeString("value", fb.message), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), fb.retryLabel && (__Renderer.beginRender(__nodeView68, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-retry-${fb.key}`), __Renderer.setAttributeString("accessibilityLabel", fb.retryLabel), __Renderer.setAttributeFunction("onTap", () => {
+            (0, haptics_1.triggerHaptic)("light"), vm.onRetryCatalog(fb.hostId, fb.isDiscovery);
+          }), __Renderer.setAttributeString("backgroundColor", c.surface), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeLabel34, void 0), __Renderer.setAttributeString("value", fb.retryLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender();
+        }), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender()), (showUsageRow || showDesktopDock) && (__Renderer.beginRender(__nodeView69, void 0), __Renderer.beginRender(__nodeView70, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), showUsageRow && vm.usage && (__Renderer.beginRender(__nodeView71, void 0), __Renderer.setAttributeNumber("paddingBottom", showDesktopDock ? 2 : 6), __Renderer.beginRender(__nodeView72, void 0), __Renderer.setAttributeString("accessibilityLabel", `${vm.usage.title} ${vm.usage.summary}`), __Renderer.setAttribute("accessibilityStateSelected", vm.usage.open), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2;
+          (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.usage) === null || _a2 === void 0 || _a2.onToggleOpen();
+        }), __Renderer.setAttributeNumber("minHeight", m.touch ? 38 : 30), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", vm.usage.open ? c.navCurrent : void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon24, void 0, void 0), __Renderer.setViewModelProperty("color", vm.usage.open ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel35, void 0), __Renderer.setAttributeString("value", vm.usage.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(m.touch ? 13.5 : 12.5)), __Renderer.setAttributeString("color", vm.usage.open ? c.ink : c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel36, void 0), __Renderer.setAttributeString("value", vm.usage.summary), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(11.5)), __Renderer.setAttributeString("color", vm.usage.warning ? c.warning : c.muted), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon25, void 0, void 0), __Renderer.setViewModelProperty("name", vm.usage.open ? "chevronDown" : "chevronUp"), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender()), showDesktopDock && vm.dock && (__Renderer.beginRender(__nodeView73, void 0), __Renderer.beginRender(__nodeView74, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.label), __Renderer.setAttributeNumber("height", m.sizes.dockHeight), vm.dock.items.length > 0 && (__Renderer.beginRender(__nodeView75, void 0), __Renderer.setAttributeNumber("width", m.sizes.dockHeight), __Renderer.setAttributeNumber("height", m.sizes.dockHeight), __Renderer.setAttributeNumber("translationX", Math.max(0, Math.min(vm.dock.items.length - 1, this.state.displayedDockIndex)) * (m.sizes.dockHeight + 8)), __Renderer.setAttributeNumber("borderRadius", m.sizes.dockRadius), __Renderer.setAttributeString("backgroundColor", c.navCurrent), __Renderer.setAttributeNumber("opacity", this.resolveDockIndex() >= 0 ? 1 : 0), __Renderer.setAttributeNumber("scaleX", this.resolveDockIndex() >= 0 ? 1 : 0.88), __Renderer.setAttributeNumber("scaleY", this.resolveDockIndex() >= 0 ? 1 : 0.88), __Renderer.endRender()), vm.dock.items.forEach((item, index) => {
+          var _a2;
+          let selected = item.id === ((_a2 = vm.dock) === null || _a2 === void 0 ? void 0 : _a2.activeId);
+          __Renderer.beginRender(__nodeView76, item.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-dock-${item.id}`), __Renderer.setAttributeString("accessibilityLabel", item.title), __Renderer.setAttribute("accessibilityStateSelected", selected), __Renderer.setAttributeFunction("onTap", () => this.selectDockItem(index, item.id)), __Renderer.setAttributeNumber("width", m.sizes.dockHeight), __Renderer.setAttributeNumber("height", m.sizes.dockHeight), __Renderer.setAttributeNumber("borderRadius", m.sizes.dockRadius), __Renderer.beginRender(__nodeView77, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon26, void 0, void 0), __Renderer.setViewModelProperty("name", item.icon), __Renderer.setViewModelProperty("size", m.touch ? 23 : 20), __Renderer.setViewModelProperty("color", selected ? c.ink : c.muted), __Renderer.endComponent(), item.badge && (__Renderer.beginRender(__nodeView78, void 0), __Renderer.setAttributeNumber("top", -3), __Renderer.setAttributeNumber("right", -5), __Renderer.setAttributeString("backgroundColor", c.accent), __Renderer.beginRender(__nodeLabel37, void 0), __Renderer.setAttributeString("value", item.badge), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(8.5)), __Renderer.setAttributeString("color", c.accentForeground), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
+        }), __Renderer.endRender(), __Renderer.beginRender(__nodeView79, void 0), vm.dock.updateNoticeTitle && vm.dock.onOpenUpdates && (__Renderer.beginRender(__nodeView80, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.updateNoticeTitle), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b;
+          (0, haptics_1.triggerHaptic)("selection"), (_b = (_a2 = vm.dock) === null || _a2 === void 0 ? void 0 : _a2.onOpenUpdates) === null || _b === void 0 || _b.call(_a2);
+        }), __Renderer.setAttributeNumber("width", m.sizes.dockHeight), __Renderer.setAttributeNumber("height", m.sizes.dockHeight), __Renderer.setAttributeNumber("borderRadius", m.sizes.dockRadius), __Renderer.beginRender(__nodeView81, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon27, void 0, void 0), __Renderer.setViewModelProperty("size", m.touch ? 23 : 20), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent(), __Renderer.beginRender(__nodeView82, void 0), __Renderer.setAttributeString("backgroundColor", c.accent), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView83, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.settingsLabel), __Renderer.setAttribute("accessibilityStateSelected", !!vm.dock.settingsActive), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2;
+          (0, haptics_1.triggerHaptic)("selection"), this.setState({ filterOpen: !1, accountOpen: !1 }), (_a2 = vm.dock) === null || _a2 === void 0 || _a2.onOpenSettings();
+        }), __Renderer.setAttributeNumber("width", m.sizes.dockHeight), __Renderer.setAttributeNumber("height", m.sizes.dockHeight), __Renderer.setAttributeNumber("borderRadius", m.sizes.dockRadius), __Renderer.setAttributeString("backgroundColor", vm.dock.settingsActive ? c.navCurrent : void 0), __Renderer.beginRender(__nodeView84, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon28, void 0, void 0), __Renderer.setViewModelProperty("size", m.touch ? 23 : 20), __Renderer.setViewModelProperty("color", vm.dock.settingsActive ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), vm.dock.account && (__Renderer.beginRender(__nodeView85, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.label), __Renderer.setAttribute("accessibilityStateSelected", this.state.accountOpen), __Renderer.setAttributeFunction("onTap", () => this.toggleAccountMenu()), __Renderer.setAttributeNumber("width", m.sizes.dockHeight), __Renderer.setAttributeNumber("height", m.sizes.dockHeight), __Renderer.setAttributeNumber("borderRadius", m.sizes.dockRadius), __Renderer.setAttributeString("backgroundColor", this.state.accountOpen ? c.navCurrent : void 0), vm.dock.account.anonymous ? (__Renderer.beginComponent(Icon_1.Icon, __componentIcon29, void 0, void 0), __Renderer.setViewModelProperty("size", m.touch ? 20 : 18), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent()) : vm.dock.account.avatarUrl ? (__Renderer.beginRender(__nodeImage1, void 0), __Renderer.setAttributeString("src", vm.dock.account.avatarUrl), __Renderer.setAttributeNumber("width", m.touch ? 26 : 22), __Renderer.setAttributeNumber("height", m.touch ? 26 : 22), __Renderer.endRender()) : (__Renderer.beginRender(__nodeView86, void 0), __Renderer.setAttributeNumber("width", m.touch ? 26 : 22), __Renderer.setAttributeNumber("height", m.touch ? 26 : 22), __Renderer.setAttributeString("backgroundColor", c.primaryButton), __Renderer.beginRender(__nodeLabel38, void 0), __Renderer.setAttributeString("value", vm.dock.account.avatarInitial || "U"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(m.touch ? 12 : 11)), __Renderer.setAttributeString("color", c.primaryButtonForeground), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender()), vm.usage && vm.usage.open && (__Renderer.beginRender(__nodeView87, void 0), __Renderer.setAttributeNumber("paddingBottom", dockRowReserve + 4), __Renderer.beginRender(__nodeView88, void 0), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2;
+          return (_a2 = vm.usage) === null || _a2 === void 0 ? void 0 : _a2.onToggleOpen();
+        }), __Renderer.endRender(), __Renderer.beginRender(__nodeGlass1, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 10 28 rgba(0, 0, 0, 0.36)" : "complex 0 8 24 rgba(24, 24, 28, 0.12)"), __Renderer.setAttributeNumber("opacity", this.state.usageCardVisible ? 1 : 0), vm.usage.machines && vm.usage.machines.length > 1 && vm.usage.selectedMachineId && vm.usage.onSelectMachine && (() => {
+          var _a2;
+          __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl1, void 0, void 0), __Renderer.setViewModelProperty("label", (_a2 = vm.usage.machineLabel) !== null && _a2 !== void 0 ? _a2 : vm.usage.title), __Renderer.setViewModelProperty("value", vm.usage.selectedMachineId), __Renderer.setViewModelProperty("options", vm.usage.machines), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => {
+            var _a3, _b;
+            return (_b = (_a3 = vm.usage) === null || _a3 === void 0 ? void 0 : _a3.onSelectMachine) === null || _b === void 0 ? void 0 : _b.call(_a3, id);
+          }), __Renderer.endComponent();
+        })(), __Renderer.beginRender(__nodeView89, void 0), __Renderer.beginRender(__nodeView90, void 0), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.usage.providerLabel), __Renderer.setViewModelProperty("value", vm.usage.selectedProviderId), __Renderer.setViewModelProperty("options", vm.usage.providers), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (id) => {
+          var _a2;
+          return (_a2 = vm.usage) === null || _a2 === void 0 ? void 0 : _a2.onSelectProvider(id);
+        }), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeView91, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.usage.refreshLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.usage.refreshDisabled), __Renderer.setAttributeFunction("onTap", vm.usage.refreshDisabled ? void 0 : () => {
+          var _a2;
+          (0, haptics_1.triggerHaptic)("light"), (_a2 = vm.usage) === null || _a2 === void 0 || _a2.onRefresh();
+        }), __Renderer.setAttributeNumber("width", m.touch ? 32 : 28), __Renderer.setAttributeNumber("height", m.touch ? 32 : 28), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.setAttributeString("borderColor", c.border), __Renderer.setAttributeNumber("opacity", vm.usage.refreshDisabled ? 0.45 : 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon30, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), (vm.usage.planText || vm.usage.accountText) && (__Renderer.beginRender(__nodeView92, void 0), vm.usage.planText && (__Renderer.beginRender(__nodeView93, void 0), __Renderer.setAttributeString("backgroundColor", c.trackSoft), __Renderer.beginRender(__nodeLabel39, void 0), __Renderer.setAttributeString("value", vm.usage.planText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), vm.usage.accountText && (__Renderer.beginRender(__nodeLabel40, void 0), __Renderer.setAttributeString("value", vm.usage.accountText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender()), vm.usage.statusMessage && (__Renderer.beginRender(__nodeLabel41, void 0), __Renderer.setAttributeString("value", vm.usage.statusMessage), __Renderer.setAttributeString("font", m.fonts.detail), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.usage.windows.forEach((win) => {
+          __Renderer.beginRender(__nodeView94, win.id), __Renderer.beginComponent(ProgressBar_1.ProgressBar, __componentProgressBar1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-usage-win-${win.id}`), __Renderer.setViewModelProperty("label", win.label), __Renderer.setViewModelProperty("progress", win.progress), __Renderer.setViewModelProperty("detail", win.percentText), __Renderer.setViewModelProperty("tone", win.warning ? "warning" : "accent"), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent(), __Renderer.beginRender(__nodeView95, void 0), __Renderer.beginRender(__nodeLabel42, void 0), __Renderer.setAttributeString("value", win.resetText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(10.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), win.costText && (__Renderer.beginRender(__nodeLabel43, void 0), __Renderer.setAttributeString("value", win.costText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(10.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender();
+        }), vm.usage.conversationHeading && (__Renderer.beginRender(__nodeView96, void 0), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", c.trackSubtle), __Renderer.setAttributeString("borderColor", c.border), __Renderer.beginRender(__nodeView97, void 0), __Renderer.beginRender(__nodeLabel44, void 0), __Renderer.setAttributeString("value", vm.usage.conversationHeading), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(11.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.usage.conversationProvider && (__Renderer.beginRender(__nodeLabel45, void 0), __Renderer.setAttributeString("value", vm.usage.conversationProvider), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(10.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), vm.usage.contextProgress !== void 0 && vm.usage.contextLabel ? (__Renderer.beginComponent(ProgressBar_1.ProgressBar, __componentProgressBar2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.usage.contextLabel), __Renderer.setViewModelProperty("progress", vm.usage.contextProgress), __Renderer.setViewModelProperty("detail", vm.usage.contextDetail), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.endComponent()) : vm.usage.conversationFallback && (__Renderer.beginRender(__nodeLabel46, void 0), __Renderer.setAttributeString("value", vm.usage.conversationFallback), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.usage.metrics.length > 0 && (__Renderer.beginRender(__nodeView98, void 0), vm.usage.metrics.forEach((metric) => {
+          __Renderer.beginRender(__nodeView99, metric.label), __Renderer.beginRender(__nodeLabel47, void 0), __Renderer.setAttributeString("value", metric.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel48, void 0), __Renderer.setAttributeString("value", metric.value), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(11)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender();
+        }), __Renderer.endRender()), __Renderer.endRender()), vm.usage.observedAtText && (__Renderer.beginRender(__nodeLabel49, void 0), __Renderer.setAttributeString("value", vm.usage.observedAtText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(10.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.usage.viewAllLabel && vm.usage.onViewAll && (__Renderer.beginRender(__nodeView100, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.usage.viewAllLabel), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b, _c;
+          (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.usage) === null || _a2 === void 0 || _a2.onToggleOpen(), (_c = (_b = vm.usage) === null || _b === void 0 ? void 0 : _b.onViewAll) === null || _c === void 0 || _c.call(_b);
+        }), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.beginRender(__nodeView101, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon31, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel50, void 0), __Renderer.setAttributeString("value", vm.usage.viewAllLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", c.accent), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(Icon_1.Icon, __componentIcon32, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender()), this.state.filterOpen && (__Renderer.beginRender(__nodeView102, void 0), __Renderer.setAttributeNumber("paddingTop", vm.topEntries.length > 0 || vm.showNewTask ? 120 : 42), __Renderer.beginRender(__nodeView103, void 0), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b;
+          this.setState({ filterOpen: !1 }), (_b = (_a2 = this.viewModel).onOverlayOpenChange) === null || _b === void 0 || _b.call(_a2, this.state.accountOpen);
+        }), __Renderer.endRender(), __Renderer.beginRender(__nodeGlass2, void 0), __Renderer.setAttributeString("class", `${glassClass} oc-sidebar-popover`), __Renderer.setAttributeString("accessibilityLabel", vm.filtersLabel), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 12 30 rgba(0, 0, 0, 0.38)" : "complex 0 10 26 rgba(24, 24, 28, 0.14)"), __Renderer.beginRender(__nodeView104, void 0), __Renderer.beginRender(__nodeLabel51, void 0), __Renderer.setAttributeString("value", vm.scopeLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.beginComponent(SegmentedControl_1.SegmentedControl, __componentSegmentedControl3, void 0, void 0), __Renderer.setViewModelProperty("label", vm.scopeLabel), __Renderer.setViewModelProperty("value", vm.accessScope), __Renderer.setViewModelProperty("options", [
+          { id: "recent", title: vm.recentScopeLabel },
+          { id: "private", title: vm.privateScopeLabel }
+        ]), __Renderer.setViewModelProperty("compact", !0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", (next) => {
+          vm.onChangeAccessScope(next === "private" ? "private" : "recent");
+        }), __Renderer.endComponent(), __Renderer.endRender(), vm.groupingModes && vm.groupingModes.length > 0 && vm.onSelectGroupingMode && (__Renderer.beginRender(__nodeView105, void 0), __Renderer.beginRender(__nodeView106, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), vm.groupingModeHeading && (__Renderer.beginRender(__nodeLabel52, void 0), __Renderer.setAttributeString("value", vm.groupingModeHeading), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), vm.groupingModes.forEach((opt) => {
+          let checked = vm.activeGroupingMode === opt.id;
+          __Renderer.beginRender(__nodeView107, opt.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-group-mode-${opt.id}`), __Renderer.setAttributeString("accessibilityLabel", opt.label), __Renderer.setAttribute("accessibilityStateSelected", checked), __Renderer.setAttributeFunction("onTap", () => {
+            var _a2;
+            (0, haptics_1.triggerHaptic)("selection"), (_a2 = vm.onSelectGroupingMode) === null || _a2 === void 0 || _a2.call(vm, opt.id), this.setState({ filterOpen: !1 });
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 36 : 30), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginRender(__nodeLabel53, void 0), __Renderer.setAttributeString("value", opt.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), checked && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon33, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent()), __Renderer.endRender();
+        }), __Renderer.endRender()), vm.participationFilterLabel && vm.onToggleParticipationFilter && (__Renderer.beginRender(__nodeView108, void 0), __Renderer.beginRender(__nodeLabel54, void 0), __Renderer.setAttributeString("value", vm.participationFilterLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginComponent(Toggle_1.Toggle, __componentToggle1, void 0, void 0), __Renderer.setViewModelProperty("label", vm.participationFilterLabel), __Renderer.setViewModelProperty("value", !!vm.participationFilterEnabled), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", () => {
+          var _a2;
+          return (_a2 = vm.onToggleParticipationFilter) === null || _a2 === void 0 ? void 0 : _a2.call(vm);
+        }), __Renderer.endComponent(), __Renderer.endRender()), vm.serverOptions.length > 1 && (__Renderer.beginRender(__nodeView109, void 0), __Renderer.beginRender(__nodeView110, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel55, void 0), __Renderer.setAttributeString("value", vm.serverFilterHeading), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), vm.serverOptions.forEach((srv) => {
+          let selected = vm.selectedServerId === srv.id;
+          __Renderer.beginRender(__nodeView111, srv.id || "__all__"), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-server-${srv.id || "all"}`), __Renderer.setAttributeString("accessibilityLabel", srv.label), __Renderer.setAttribute("accessibilityStateSelected", selected), __Renderer.setAttributeFunction("onTap", () => {
+            (0, haptics_1.triggerHaptic)("selection"), vm.onSelectServerFilter(srv.id), this.setState({ filterOpen: !1 });
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 36 : 30), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginRender(__nodeLabel56, void 0), __Renderer.setAttributeString("value", srv.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), selected && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon34, void 0, void 0), __Renderer.setViewModelProperty("color", c.accent), __Renderer.endComponent()), __Renderer.endRender();
+        }), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender()), this.state.accountOpen && (!((_a = vm.dock) === null || _a === void 0) && _a.account) && (__Renderer.beginRender(__nodeView112, void 0), __Renderer.setAttributeNumber("paddingBottom", (m.touch ? 56 : 50) + 4), __Renderer.beginRender(__nodeView113, void 0), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b;
+          this.setState({ accountOpen: !1 }), (_b = (_a2 = this.viewModel).onOverlayOpenChange) === null || _b === void 0 || _b.call(_a2, this.state.filterOpen);
+        }), __Renderer.endRender(), __Renderer.beginRender(__nodeGlass3, void 0), __Renderer.setAttributeString("class", `${glassClass} oc-sidebar-popover`), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.label), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 12 30 rgba(0, 0, 0, 0.38)" : "complex 0 10 26 rgba(24, 24, 28, 0.14)"), vm.dock.account.anonymous ? (() => {
+          var _a2, _b;
+          __Renderer.beginRender(__nodeView114, void 0), vm.dock.account.signInError && (__Renderer.beginRender(__nodeView115, void 0), __Renderer.beginRender(__nodeLabel57, void 0), __Renderer.setAttributeString("value", vm.dock.account.signInError), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", c.danger), __Renderer.endRender(), __Renderer.endRender()), ((_a2 = vm.dock.account.signInOptions) !== null && _a2 !== void 0 ? _a2 : []).length > 0 ? ((_b = vm.dock.account.signInOptions) !== null && _b !== void 0 ? _b : []).forEach((opt) => {
+            var _a3, _b2;
+            __Renderer.beginRender(__nodeView116, opt.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-signin-${opt.id}`), __Renderer.setAttributeString("accessibilityLabel", opt.label), __Renderer.setAttribute("accessibilityStateDisabled", (_b2 = (_a3 = vm.dock) === null || _a3 === void 0 ? void 0 : _a3.account) === null || _b2 === void 0 ? void 0 : _b2.signInPending), __Renderer.setAttributeFunction("onTap", () => {
+              var _a4, _b3, _c;
+              (0, haptics_1.triggerHaptic)("selection"), this.setState({ accountOpen: !1 }), (_c = (_b3 = (_a4 = vm.dock) === null || _a4 === void 0 ? void 0 : _a4.account) === null || _b3 === void 0 ? void 0 : _b3.onSelectSignInOption) === null || _c === void 0 || _c.call(_b3, opt.id);
+            }), __Renderer.setAttributeNumber("minHeight", m.touch ? 42 : 36), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginRender(__nodeLabel58, void 0), __Renderer.setAttributeString("value", opt.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), opt.description && (__Renderer.beginRender(__nodeLabel59, void 0), __Renderer.setAttributeString("value", opt.description), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender();
+          }) : (__Renderer.beginRender(__nodeView117, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.label), __Renderer.setAttributeFunction("onTap", () => {
+            var _a3, _b2;
+            (0, haptics_1.triggerHaptic)("selection"), this.setState({ accountOpen: !1 }), (_b2 = (_a3 = vm.dock) === null || _a3 === void 0 ? void 0 : _a3.account) === null || _b2 === void 0 || _b2.onOpenAccount();
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 40 : 34), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon35, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel60, void 0), __Renderer.setAttributeString("value", vm.dock.account.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView118, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView119, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.settingsActionLabel), __Renderer.setAttributeFunction("onTap", () => {
+            var _a3;
+            (0, haptics_1.triggerHaptic)("selection"), this.setState({ accountOpen: !1 }), (_a3 = vm.dock) === null || _a3 === void 0 || _a3.onOpenSettings();
+          }), __Renderer.setAttributeNumber("minHeight", m.touch ? 38 : 32), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon36, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel61, void 0), __Renderer.setAttributeString("value", vm.dock.account.settingsActionLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+        })() : (__Renderer.beginRender(__nodeView120, void 0), __Renderer.beginRender(__nodeView121, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.label), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b;
+          (0, haptics_1.triggerHaptic)("selection"), this.setState({ accountOpen: !1 }), (_b = (_a2 = vm.dock) === null || _a2 === void 0 ? void 0 : _a2.account) === null || _b === void 0 || _b.onOpenAccount();
+        }), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginRender(__nodeView122, void 0), __Renderer.setAttributeString("backgroundColor", c.primaryButton), __Renderer.beginRender(__nodeLabel62, void 0), __Renderer.setAttributeString("value", vm.dock.account.avatarInitial || "U"), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(12.5)), __Renderer.setAttributeString("color", c.primaryButtonForeground), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView123, void 0), __Renderer.beginRender(__nodeLabel63, void 0), __Renderer.setAttributeString("value", vm.dock.account.label), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), vm.dock.account.planLabel && (__Renderer.beginRender(__nodeLabel64, void 0), __Renderer.setAttributeString("value", vm.dock.account.planLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(11.5)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender(), vm.dock.account.usageText && (__Renderer.beginRender(__nodeView124, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon37, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel65, void 0), __Renderer.setAttributeString("value", vm.dock.account.usageText), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.beginRender(__nodeView125, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender(), __Renderer.beginRender(__nodeView126, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.accountActionLabel), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b;
+          (0, haptics_1.triggerHaptic)("selection"), this.setState({ accountOpen: !1 }), (_b = (_a2 = vm.dock) === null || _a2 === void 0 ? void 0 : _a2.account) === null || _b === void 0 || _b.onOpenAccount();
+        }), __Renderer.setAttributeNumber("minHeight", m.touch ? 38 : 32), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon38, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel66, void 0), __Renderer.setAttributeString("value", vm.dock.account.accountActionLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginRender(__nodeView127, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.settingsActionLabel), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2;
+          (0, haptics_1.triggerHaptic)("selection"), this.setState({ accountOpen: !1 }), (_a2 = vm.dock) === null || _a2 === void 0 || _a2.onOpenSettings();
+        }), __Renderer.setAttributeNumber("minHeight", m.touch ? 38 : 32), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon39, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel67, void 0), __Renderer.setAttributeString("value", vm.dock.account.settingsActionLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.endRender(), vm.dock.account.signOutActionLabel && vm.dock.account.onSignOut && (__Renderer.beginRender(__nodeView128, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.dock.account.signOutActionLabel), __Renderer.setAttribute("accessibilityStateDisabled", vm.dock.account.signingOut), __Renderer.setAttributeFunction("onTap", () => {
+          var _a2, _b, _c;
+          (0, haptics_1.triggerHaptic)("medium"), this.setState({ accountOpen: !1 }), (_c = (_b = (_a2 = vm.dock) === null || _a2 === void 0 ? void 0 : _a2.account) === null || _b === void 0 ? void 0 : _b.onSignOut) === null || _c === void 0 || _c.call(_b);
+        }), __Renderer.setAttributeNumber("minHeight", m.touch ? 38 : 32), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), __Renderer.beginComponent(Icon_1.Icon, __componentIcon40, void 0, void 0), __Renderer.setViewModelProperty("color", c.danger), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel68, void 0), __Renderer.setAttributeString("value", vm.dock.account.signOutActionLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemFont)(13)), __Renderer.setAttributeString("color", c.danger), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender()), __Renderer.endRender(), __Renderer.endRender()), vm.activeMenuRowKey && vm.activeMenuActions && vm.activeMenuActions.length > 0 && (m.touch ? (__Renderer.beginComponent(ActionSheet_1.ActionSheet, __componentActionSheet1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.activeMenuRowTitle), __Renderer.setViewModelProperty("actions", vm.activeMenuActions.map((act) => ({
+          id: act.id,
+          title: act.title,
+          destructive: act.destructive,
+          disabled: act.disabled,
+          onPress: () => vm.onInvokeRowAction(act.id)
+        }))), __Renderer.setViewModelProperty("cancelTitle", vm.cancelLabel), __Renderer.setViewModelProperty("touch", !0), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onCancel", vm.onDismissRowMenu), __Renderer.endComponent()) : (() => {
+          var _a2;
+          __Renderer.beginRender(__nodeView129, void 0), __Renderer.beginRender(__nodeView130, void 0), __Renderer.setAttributeFunction("onTap", vm.onDismissRowMenu), __Renderer.endRender(), __Renderer.beginRender(__nodeGlass4, void 0), __Renderer.setAttributeString("class", `${glassClass} oc-sidebar-floating-menu`), __Renderer.setAttributeString("accessibilityLabel", (_a2 = vm.activeMenuRowTitle) !== null && _a2 !== void 0 ? _a2 : vm.tasksHeading), __Renderer.setAttributeNumber("borderRadius", m.radii.card - 2), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.setAttributeString("boxShadow", dark ? "complex 0 14 34 rgba(0, 0, 0, 0.42)" : "complex 0 10 28 rgba(24, 24, 28, 0.16)"), vm.activeMenuActions.forEach((act, idx) => {
+            var _a3;
+            let prev = idx > 0 ? (_a3 = vm.activeMenuActions) === null || _a3 === void 0 ? void 0 : _a3[idx - 1] : void 0, showDivider = !!(prev && prev.section !== act.section), tone = act.disabled ? c.disabled : act.destructive ? c.danger : c.ink;
+            __Renderer.beginRender(__nodeView131, act.id), showDivider && (__Renderer.beginRender(__nodeView132, void 0), __Renderer.setAttributeString("backgroundColor", c.border), __Renderer.endRender()), __Renderer.beginRender(__nodeView133, void 0), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-menu-action-${act.id}`), __Renderer.setAttributeString("accessibilityLabel", act.title), __Renderer.setAttribute("accessibilityStateDisabled", act.disabled), __Renderer.setAttributeFunction("onTap", act.disabled ? void 0 : () => {
+              (0, haptics_1.triggerHaptic)("light"), vm.onInvokeRowAction(act.id);
+            }), __Renderer.setAttributeNumber("borderRadius", m.radii.control - 1), act.icon && (__Renderer.beginComponent(Icon_1.Icon, __componentIcon41, void 0, void 0), __Renderer.setViewModelProperty("name", act.icon), __Renderer.setViewModelProperty("color", tone), __Renderer.endComponent()), __Renderer.beginRender(__nodeLabel69, void 0), __Renderer.setAttributeString("value", act.title), __Renderer.setAttributeString("font", act.destructive ? (0, SystemFont_1.systemMediumFont)(12.5) : (0, SystemFont_1.systemFont)(12.5)), __Renderer.setAttributeString("color", tone), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+          }), __Renderer.endRender(), __Renderer.endRender();
+        })()), __Renderer.endRender();
+      }
+    };
+    exports.WorkbenchSidebarSurface = WorkbenchSidebarSurface2;
+    var RenameThreadModalSurface2 = class extends Component_1.Component {
+      onRender() {
+        let vm = this.viewModel, dark = !!vm.dark, c = (0, tokens_1.themeColors)(dark), m = (0, tokens_1.themeMetrics)(vm.touch), glassClass = dark ? "oc-liquid-glass oc-apple-sheet oc-dark" : "oc-liquid-glass oc-apple-sheet", canSubmit = vm.value.trim().length > 0 && !vm.saving;
+        __Renderer.beginRender(__nodeView134, void 0), __Renderer.beginRender(__nodeGlass5, void 0), __Renderer.setAttributeString("class", glassClass), __Renderer.setAttributeString("accessibilityLabel", vm.title), __Renderer.setAttributeString("backgroundColor", c.alert), __Renderer.setAttributeString("glassTintColor", c.glassTint), __Renderer.setAttributeString("borderColor", c.glassBorder), __Renderer.beginRender(__nodeView135, void 0), __Renderer.beginRender(__nodeLabel70, void 0), __Renderer.setAttributeString("value", vm.title), __Renderer.setAttributeString("font", m.fonts.sectionTitle), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), __Renderer.beginRender(__nodeView136, void 0), __Renderer.setAttributeString("accessibilityLabel", vm.cancelLabel), __Renderer.setAttributeFunction("onTap", vm.saving ? void 0 : vm.onCancel), __Renderer.beginComponent(Icon_1.Icon, __componentIcon42, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.beginComponent(TextField_1.TextField, __componentTextField2, void 0, void 0), __Renderer.setViewModelProperty("label", vm.fieldLabel), __Renderer.setViewModelProperty("hideLabel", !0), __Renderer.setViewModelProperty("value", vm.value), __Renderer.setViewModelProperty("placeholder", vm.placeholder), __Renderer.setViewModelProperty("clearTitle", vm.clearLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onChange", vm.onChange), __Renderer.setViewModelProperty("onSubmit", canSubmit ? vm.onSubmit : void 0), __Renderer.endComponent(), __Renderer.beginRender(__nodeView137, void 0), __Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("title", vm.cancelLabel), __Renderer.setViewModelProperty("disabled", vm.saving), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onCancel), __Renderer.endComponent(), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("title", vm.saveLabel), __Renderer.setViewModelProperty("disabled", !canSubmit), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", vm.onSubmit), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.endRender(), __Renderer.endRender();
+      }
+    };
+    exports.RenameThreadModalSurface = RenameThreadModalSurface2;
+  }
+});
+
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js
 var require_src = __commonJS({
-  "src/opencraft_design_valdi/src/index.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/index";
     Object.defineProperty(exports, "__esModule", { value: !0 });
-    exports.VoiceInputSettingsSurface = exports.TokenUsageDashboardSurface = exports.Toggle = exports.TextField = exports.TabBar = exports.resolveStyleLabCopy = exports.colorSwatches = exports.Stepper = exports.Slider = exports.ShortcutsSettingsSurface = exports.SettingsRow = exports.SettingsPageHeader = exports.SettingsListItem = exports.SettingsGroup = exports.SettingsFormRow = exports.SidebarThreadsSurface = exports.TokenUsageSurface = exports.SidebarOrbSurface = exports.SidebarDockSurface = exports.ServerConnectionSurface = exports.SelectMenu = exports.SegmentedControl = exports.ProgressBar = exports.RemoteWorkbenchWelcomeSurface = exports.RemoteAccessSettingsSurface = exports.PluginsSettingsSurface = exports.PageControl = exports.ModelServicesSurface = exports.ModelPickerSurface = exports.MobileWelcomeSurface = exports.MobileNativePageShell = exports.MobileNativeOverlay = exports.MachinesSettingsSurface = exports.LabPlayground = exports.Icon = exports.Gallery = exports.EmptyState = exports.ConfirmDialog = exports.ChatSettingsSurface = exports.Button = exports.Banner = exports.InboxSurface = exports.InboxEmptySurface = exports.AssistantsSurface = exports.AssetsSurface = exports.ArchivedThreadsSurface = exports.AppearanceSettingsSurface = exports.AgentReadinessSurface = exports.AddMachineSurface = exports.ActionSheet = void 0;
-    exports.triggerHaptic = exports.registerHapticHandler = exports.valdiTouch = exports.type = exports.touchMetrics = exports.themeMetrics = exports.themeColors = exports.setValdiTouchDensity = exports.setValdiThemeColors = exports.radii = exports.lightColors = exports.desktopMetrics = exports.darkColors = exports.colors = void 0;
+    exports.Stepper = exports.Slider = exports.ShortcutsSettingsSurface = exports.SettingsRow = exports.SettingsPageHeader = exports.SettingsListItem = exports.SettingsGroup = exports.SettingsFormRow = exports.SidebarThreadsSurface = exports.TokenUsageSurface = exports.SidebarOrbSurface = exports.SidebarDockSurface = exports.ServerConnectionSurface = exports.SelectMenu = exports.SegmentedControl = exports.ProgressBar = exports.RemoteWorkbenchWelcomeSurface = exports.RemoteAccessSettingsSurface = exports.PluginsSettingsSurface = exports.PageControl = exports.ModelServicesSurface = exports.ModelPickerSurface = exports.MobileWelcomeSurface = exports.MobileNativePageShell = exports.MobileNativeOverlay = exports.MachinesSettingsSurface = exports.LabPlayground = exports.Icon = exports.Gallery = exports.EmptyState = exports.ConfirmDialog = exports.ConversationSearchSurface = exports.ChatSettingsSurface = exports.Button = exports.Banner = exports.TeamStartModalSurface = exports.TeamSettingsModalSurface = exports.CrewDeskModalSurface = exports.CreateGroupModalSurface = exports.AssistantMemoryModalSurface = exports.AssistantEditorModalSurface = exports.InboxSurface = exports.InboxEmptySurface = exports.AssistantsSurface = exports.AssetsSurface = exports.ArchivedThreadsSurface = exports.AppearanceSettingsSurface = exports.AgentReadinessSurface = exports.AddMachineSurface = exports.ActionSheet = void 0;
+    exports.triggerHaptic = exports.registerHapticHandler = exports.valdiTouch = exports.type = exports.touchMetrics = exports.themeMetrics = exports.themeColors = exports.setValdiTouchDensity = exports.setValdiThemeColors = exports.radii = exports.lightColors = exports.desktopMetrics = exports.darkColors = exports.colors = exports.WorkbenchSidebarSurface = exports.RenameThreadModalSurface = exports.VoiceInputSettingsSurface = exports.TokenUsageDashboardSurface = exports.Toggle = exports.TextField = exports.TabBar = exports.resolveStyleLabCopy = exports.colorSwatches = void 0;
     var ActionSheet_1 = require_ActionSheet();
     Object.defineProperty(exports, "ActionSheet", { enumerable: !0, get: function() {
       return ActionSheet_1.ActionSheet;
@@ -19829,6 +20691,25 @@ var require_src = __commonJS({
     Object.defineProperty(exports, "InboxSurface", { enumerable: !0, get: function() {
       return InboxSurface_1.InboxSurface;
     } });
+    var InboxModalsSurface_1 = require_InboxModalsSurface();
+    Object.defineProperty(exports, "AssistantEditorModalSurface", { enumerable: !0, get: function() {
+      return InboxModalsSurface_1.AssistantEditorModalSurface;
+    } });
+    Object.defineProperty(exports, "AssistantMemoryModalSurface", { enumerable: !0, get: function() {
+      return InboxModalsSurface_1.AssistantMemoryModalSurface;
+    } });
+    Object.defineProperty(exports, "CreateGroupModalSurface", { enumerable: !0, get: function() {
+      return InboxModalsSurface_1.CreateGroupModalSurface;
+    } });
+    Object.defineProperty(exports, "CrewDeskModalSurface", { enumerable: !0, get: function() {
+      return InboxModalsSurface_1.CrewDeskModalSurface;
+    } });
+    Object.defineProperty(exports, "TeamSettingsModalSurface", { enumerable: !0, get: function() {
+      return InboxModalsSurface_1.TeamSettingsModalSurface;
+    } });
+    Object.defineProperty(exports, "TeamStartModalSurface", { enumerable: !0, get: function() {
+      return InboxModalsSurface_1.TeamStartModalSurface;
+    } });
     var Banner_1 = require_Banner();
     Object.defineProperty(exports, "Banner", { enumerable: !0, get: function() {
       return Banner_1.Banner;
@@ -19840,6 +20721,10 @@ var require_src = __commonJS({
     var ChatSettingsSurface_1 = require_ChatSettingsSurface();
     Object.defineProperty(exports, "ChatSettingsSurface", { enumerable: !0, get: function() {
       return ChatSettingsSurface_1.ChatSettingsSurface;
+    } });
+    var ConversationSearchSurface_1 = require_ConversationSearchSurface();
+    Object.defineProperty(exports, "ConversationSearchSurface", { enumerable: !0, get: function() {
+      return ConversationSearchSurface_1.ConversationSearchSurface;
     } });
     var ConfirmDialog_1 = require_ConfirmDialog();
     Object.defineProperty(exports, "ConfirmDialog", { enumerable: !0, get: function() {
@@ -19986,6 +20871,13 @@ var require_src = __commonJS({
     Object.defineProperty(exports, "VoiceInputSettingsSurface", { enumerable: !0, get: function() {
       return VoiceInputSettingsSurface_1.VoiceInputSettingsSurface;
     } });
+    var WorkbenchSidebarSurface_1 = require_WorkbenchSidebarSurface();
+    Object.defineProperty(exports, "RenameThreadModalSurface", { enumerable: !0, get: function() {
+      return WorkbenchSidebarSurface_1.RenameThreadModalSurface;
+    } });
+    Object.defineProperty(exports, "WorkbenchSidebarSurface", { enumerable: !0, get: function() {
+      return WorkbenchSidebarSurface_1.WorkbenchSidebarSurface;
+    } });
     var tokens_1 = require_tokens();
     Object.defineProperty(exports, "colors", { enumerable: !0, get: function() {
       return tokens_1.colors;
@@ -20033,8 +20925,8 @@ var require_src = __commonJS({
   }
 });
 
-// entry.mjs
-var import_ValdiWebRuntime = __toESM(require_ValdiWebRuntime(), 1), import_ValdiWebRenderer = __toESM(require_ValdiWebRenderer(), 1), import_src = __toESM(require_src(), 1), ValdiWebRenderer = import_ValdiWebRenderer.default.ValdiWebRenderer, ActionSheet = import_src.default.ActionSheet, AddMachineSurface = import_src.default.AddMachineSurface, AgentReadinessSurface = import_src.default.AgentReadinessSurface, AppearanceSettingsSurface = import_src.default.AppearanceSettingsSurface, ArchivedThreadsSurface = import_src.default.ArchivedThreadsSurface, AssetsSurface = import_src.default.AssetsSurface, AssistantsSurface = import_src.default.AssistantsSurface, InboxEmptySurface = import_src.default.InboxEmptySurface, InboxSurface = import_src.default.InboxSurface, Banner = import_src.default.Banner, Button = import_src.default.Button, ChatSettingsSurface = import_src.default.ChatSettingsSurface, ConfirmDialog = import_src.default.ConfirmDialog, EmptyState = import_src.default.EmptyState, Gallery = import_src.default.Gallery, Icon = import_src.default.Icon, LabPlayground = import_src.default.LabPlayground, MachinesSettingsSurface = import_src.default.MachinesSettingsSurface, MobileNativeOverlay = import_src.default.MobileNativeOverlay, MobileNativePageShell = import_src.default.MobileNativePageShell, MobileWelcomeSurface = import_src.default.MobileWelcomeSurface, ModelPickerSurface = import_src.default.ModelPickerSurface, ModelServicesSurface = import_src.default.ModelServicesSurface, PageControl = import_src.default.PageControl, PluginsSettingsSurface = import_src.default.PluginsSettingsSurface, RemoteAccessSettingsSurface = import_src.default.RemoteAccessSettingsSurface, RemoteWorkbenchWelcomeSurface = import_src.default.RemoteWorkbenchWelcomeSurface, ProgressBar = import_src.default.ProgressBar, SegmentedControl = import_src.default.SegmentedControl, SelectMenu = import_src.default.SelectMenu, ServerConnectionSurface = import_src.default.ServerConnectionSurface, SidebarDockSurface = import_src.default.SidebarDockSurface, SidebarOrbSurface = import_src.default.SidebarOrbSurface, TokenUsageSurface = import_src.default.TokenUsageSurface, SidebarThreadsSurface = import_src.default.SidebarThreadsSurface, SettingsFormRow = import_src.default.SettingsFormRow, SettingsGroup = import_src.default.SettingsGroup, SettingsListItem = import_src.default.SettingsListItem, SettingsPageHeader = import_src.default.SettingsPageHeader, SettingsRow = import_src.default.SettingsRow, ShortcutsSettingsSurface = import_src.default.ShortcutsSettingsSurface, Slider = import_src.default.Slider, Stepper = import_src.default.Stepper, colorSwatches = import_src.default.colorSwatches, resolveStyleLabCopy = import_src.default.resolveStyleLabCopy, TabBar = import_src.default.TabBar, TextField = import_src.default.TextField, Toggle = import_src.default.Toggle, TokenUsageDashboardSurface = import_src.default.TokenUsageDashboardSurface, VoiceInputSettingsSurface = import_src.default.VoiceInputSettingsSurface, colors = import_src.default.colors, darkColors = import_src.default.darkColors, desktopMetrics = import_src.default.desktopMetrics, lightColors = import_src.default.lightColors, radii = import_src.default.radii, setValdiThemeColors = import_src.default.setValdiThemeColors, setValdiTouchDensity = import_src.default.setValdiTouchDensity, themeColors = import_src.default.themeColors, themeMetrics = import_src.default.themeMetrics, touchMetrics = import_src.default.touchMetrics, type = import_src.default.type, valdiTouch = import_src.default.valdiTouch, registerHapticHandler = import_src.default.registerHapticHandler, triggerHaptic = import_src.default.triggerHaptic;
+// valdi-stage/entry.mjs
+var import_ValdiWebRuntime = __toESM(require_ValdiWebRuntime(), 1), import_ValdiWebRenderer = __toESM(require_ValdiWebRenderer(), 1), import_src = __toESM(require_src(), 1), ValdiWebRenderer = import_ValdiWebRenderer.default.ValdiWebRenderer, ActionSheet = import_src.default.ActionSheet, AddMachineSurface = import_src.default.AddMachineSurface, AgentReadinessSurface = import_src.default.AgentReadinessSurface, AppearanceSettingsSurface = import_src.default.AppearanceSettingsSurface, ArchivedThreadsSurface = import_src.default.ArchivedThreadsSurface, AssetsSurface = import_src.default.AssetsSurface, AssistantsSurface = import_src.default.AssistantsSurface, InboxEmptySurface = import_src.default.InboxEmptySurface, InboxSurface = import_src.default.InboxSurface, AssistantEditorModalSurface = import_src.default.AssistantEditorModalSurface, AssistantMemoryModalSurface = import_src.default.AssistantMemoryModalSurface, CreateGroupModalSurface = import_src.default.CreateGroupModalSurface, CrewDeskModalSurface = import_src.default.CrewDeskModalSurface, TeamSettingsModalSurface = import_src.default.TeamSettingsModalSurface, TeamStartModalSurface = import_src.default.TeamStartModalSurface, Banner = import_src.default.Banner, Button = import_src.default.Button, ChatSettingsSurface = import_src.default.ChatSettingsSurface, ConversationSearchSurface = import_src.default.ConversationSearchSurface, ConfirmDialog = import_src.default.ConfirmDialog, EmptyState = import_src.default.EmptyState, Gallery = import_src.default.Gallery, Icon = import_src.default.Icon, LabPlayground = import_src.default.LabPlayground, MachinesSettingsSurface = import_src.default.MachinesSettingsSurface, MobileNativeOverlay = import_src.default.MobileNativeOverlay, MobileNativePageShell = import_src.default.MobileNativePageShell, MobileWelcomeSurface = import_src.default.MobileWelcomeSurface, ModelPickerSurface = import_src.default.ModelPickerSurface, ModelServicesSurface = import_src.default.ModelServicesSurface, PageControl = import_src.default.PageControl, PluginsSettingsSurface = import_src.default.PluginsSettingsSurface, RemoteAccessSettingsSurface = import_src.default.RemoteAccessSettingsSurface, RemoteWorkbenchWelcomeSurface = import_src.default.RemoteWorkbenchWelcomeSurface, ProgressBar = import_src.default.ProgressBar, SegmentedControl = import_src.default.SegmentedControl, SelectMenu = import_src.default.SelectMenu, ServerConnectionSurface = import_src.default.ServerConnectionSurface, SidebarDockSurface = import_src.default.SidebarDockSurface, SidebarOrbSurface = import_src.default.SidebarOrbSurface, TokenUsageSurface = import_src.default.TokenUsageSurface, SidebarThreadsSurface = import_src.default.SidebarThreadsSurface, SettingsFormRow = import_src.default.SettingsFormRow, SettingsGroup = import_src.default.SettingsGroup, SettingsListItem = import_src.default.SettingsListItem, SettingsPageHeader = import_src.default.SettingsPageHeader, SettingsRow = import_src.default.SettingsRow, ShortcutsSettingsSurface = import_src.default.ShortcutsSettingsSurface, Slider = import_src.default.Slider, Stepper = import_src.default.Stepper, colorSwatches = import_src.default.colorSwatches, resolveStyleLabCopy = import_src.default.resolveStyleLabCopy, TabBar = import_src.default.TabBar, TextField = import_src.default.TextField, Toggle = import_src.default.Toggle, TokenUsageDashboardSurface = import_src.default.TokenUsageDashboardSurface, VoiceInputSettingsSurface = import_src.default.VoiceInputSettingsSurface, RenameThreadModalSurface = import_src.default.RenameThreadModalSurface, WorkbenchSidebarSurface = import_src.default.WorkbenchSidebarSurface, colors = import_src.default.colors, darkColors = import_src.default.darkColors, desktopMetrics = import_src.default.desktopMetrics, lightColors = import_src.default.lightColors, radii = import_src.default.radii, setValdiThemeColors = import_src.default.setValdiThemeColors, setValdiTouchDensity = import_src.default.setValdiTouchDensity, themeColors = import_src.default.themeColors, themeMetrics = import_src.default.themeMetrics, touchMetrics = import_src.default.touchMetrics, type = import_src.default.type, valdiTouch = import_src.default.valdiTouch, registerHapticHandler = import_src.default.registerHapticHandler, triggerHaptic = import_src.default.triggerHaptic;
 export {
   ActionSheet,
   AddMachineSurface,
@@ -20042,11 +20934,16 @@ export {
   AppearanceSettingsSurface,
   ArchivedThreadsSurface,
   AssetsSurface,
+  AssistantEditorModalSurface,
+  AssistantMemoryModalSurface,
   AssistantsSurface,
   Banner,
   Button,
   ChatSettingsSurface,
   ConfirmDialog,
+  ConversationSearchSurface,
+  CreateGroupModalSurface,
+  CrewDeskModalSurface,
   EmptyState,
   Gallery,
   Icon,
@@ -20064,6 +20961,7 @@ export {
   ProgressBar,
   RemoteAccessSettingsSurface,
   RemoteWorkbenchWelcomeSurface,
+  RenameThreadModalSurface,
   SegmentedControl,
   SelectMenu,
   ServerConnectionSurface,
@@ -20079,12 +20977,15 @@ export {
   Slider,
   Stepper,
   TabBar,
+  TeamSettingsModalSurface,
+  TeamStartModalSurface,
   TextField,
   Toggle,
   TokenUsageDashboardSurface,
   TokenUsageSurface,
   ValdiWebRenderer,
   VoiceInputSettingsSurface,
+  WorkbenchSidebarSurface,
   colorSwatches,
   colors,
   darkColors,

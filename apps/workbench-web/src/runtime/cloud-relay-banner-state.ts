@@ -1,9 +1,13 @@
+export type CloudRelayErrorCode =
+  "invalid_or_expired_code" | "share_expired" | "rate_limited" | "network" | "approval_timeout" | "generic";
+
 export interface CloudRelayPairingBannerState {
   readonly phase: "idle" | "redeeming" | "pending_approval" | "connected" | "offline" | "error";
   readonly shortCode?: string;
   readonly machineId?: string;
   readonly machineName?: string;
   readonly relayOrigin?: string;
+  readonly errorCode?: CloudRelayErrorCode;
   readonly errorMessage?: string;
 }
 
@@ -30,10 +34,13 @@ export function dismissCloudRelayPairingState(): void {
 
 let standalonePortalOpen = (() => {
   try {
+    if (typeof window === "undefined") return false;
+    const cleanPath = window.location.pathname.replace(/\/+$/u, "");
     return (
-      typeof window !== "undefined" &&
-      (window.location.pathname.replace(/\/+$/u, "") === "/claim" ||
-        window.sessionStorage.getItem("opencraft.pending-claim-href") !== null)
+      cleanPath === "/claim" ||
+      cleanPath === "/pair" ||
+      cleanPath.startsWith("/s/") ||
+      window.sessionStorage.getItem("opencraft.pending-claim-href") !== null
     );
   } catch {
     return false;
@@ -41,6 +48,16 @@ let standalonePortalOpen = (() => {
 })();
 
 const standalonePortalListeners = new Set<() => void>();
+const workbenchReinitListeners = new Set<() => void>();
+
+export function requestWorkbenchReinitialize(): void {
+  for (const listener of workbenchReinitListeners) listener();
+}
+
+export function subscribeWorkbenchReinitialize(listener: () => void): () => void {
+  workbenchReinitListeners.add(listener);
+  return () => workbenchReinitListeners.delete(listener);
+}
 
 export function getCloudRelayStandalonePortalOpen(): boolean {
   return standalonePortalOpen;

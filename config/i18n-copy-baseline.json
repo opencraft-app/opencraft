@@ -1672,18 +1672,6 @@
       "count": 1
     },
     {
-      "file": "apps/workbench-web/src/components/sidebar.tsx",
-      "kind": "aria-label",
-      "text": "Primary",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/sidebar.tsx",
-      "kind": "aria-label",
-      "text": "Tasks",
-      "count": 1
-    },
-    {
       "file": "apps/workbench-web/src/components/sidecar.tsx",
       "kind": "aria-label",
       "text": "Sidecar",

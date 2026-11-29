@@ -145,7 +145,7 @@ test('generic release discovers runtime Codex Host and built-in settings before 
       }); } finally { db.close(); }
     });
     expect(profiles).toEqual(['local', 'local-codex']);
-    const nav = page.locator(".settings-page__navigation .ui-navigation-list:visible");
+    const nav = page.locator("[data-testid='valdi-workbench-sidebar-surface'], .settings-page__navigation .ui-navigation-list:visible").first();
     await expect(nav.getByText(/^(Run|运行)$/)).toBeVisible();
     const machines = nav.getByRole('button', { name: machinesNav });
     await expect(machines).toBeVisible();

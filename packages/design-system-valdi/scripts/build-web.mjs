@@ -10,9 +10,9 @@ const packageDir = path.resolve(scriptDir, "..");
 const repoRoot = path.resolve(packageDir, "../..");
 const defaultOutFile = path.join(repoRoot, "packages/design-system-web/vendor/valdi-web/valdi-web-bundle.mjs");
 
-const valdiWorkspace = process.env.VALDI_WORKSPACE || "/private/tmp/chatgpt-android-analysis.lTRJRW8P/valdi-upstream";
-if (!existsSync(valdiWorkspace)) {
-  throw new Error(`Valdi checkout not found at ${valdiWorkspace}. Set VALDI_WORKSPACE.`);
+const valdiWorkspace = process.env.VALDI_WORKSPACE ? path.resolve(process.env.VALDI_WORKSPACE) : "";
+if (!valdiWorkspace || !existsSync(valdiWorkspace)) {
+  throw new Error("Set VALDI_WORKSPACE to a Snapchat/Valdi checkout.");
 }
 
 const bazelBin =
@@ -30,26 +30,20 @@ for (const name of ["BUILD.bazel", "tsconfig.json", "src"]) {
   cpSync(path.join(packageDir, name), path.join(stageDir, name), { recursive: true });
 }
 
-const androidStub = "/tmp/opencraft-valdi-gallery/android-unused";
-mkdirSync(androidStub, { recursive: true });
-if (!existsSync(path.join(androidStub, "BUILD.bazel"))) {
-  writeFileSync(path.join(androidStub, "REPO.bazel"), "");
-  writeFileSync(path.join(androidStub, "BUILD.bazel"), "# unused Android SDK stub for Web/iOS builds\n");
+if (process.env.VALDI_SKIP_BAZEL !== "1") {
+  execFileSync(
+    bazelBin,
+    [
+      "build",
+      `//${stageRel}:opencraft_valdi_web_npm`,
+      "--snap_flavor=platform_development",
+      "--define=enable_web=true",
+      "--@valdi//bzl/valdi:assets_mode=inline",
+      ...extraBazelArgs,
+    ],
+    { cwd: valdiWorkspace, stdio: "inherit" },
+  );
 }
-
-execFileSync(
-  bazelBin,
-  [
-    "build",
-    `//${stageRel}:opencraft_valdi_web_npm`,
-    "--snap_flavor=platform_development",
-    "--define=enable_web=true",
-    "--@valdi//bzl/valdi:assets_mode=inline",
-    `--override_repository=rules_android++hermetic_android_sdk_extension+androidsdk=${androidStub}`,
-    ...extraBazelArgs,
-  ],
-  { cwd: valdiWorkspace, stdio: "inherit" },
-);
 
 const bazelOutBin = path.join(valdiWorkspace, "bazel-bin");
 const webPkgDir = path.join(bazelOutBin, stageRel, "opencraft_valdi_web_npm");
@@ -82,12 +76,16 @@ try {
     }
   }
 
-  const entryFile = path.join(scratch, "entry.mjs");
+  const stagedPkgDir = path.join(scratch, "valdi-stage/opencraft_valdi_web_npm");
+  cpSync(webPkgDir, stagedPkgDir, { recursive: true, dereference: true });
+
+  const entryFile = path.join(scratch, "valdi-stage/entry.mjs");
   writeFileSync(
     entryFile,
     [
-      `import webRendererModule from ${JSON.stringify(path.join(webPkgDir, "src/web_renderer/src/ValdiWebRenderer.js"))};`,
-      `import designModule from ${JSON.stringify(path.join(webPkgDir, "src/opencraft_design_valdi/src/index.js"))};`,
+      `import "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js";`,
+      `import webRendererModule from "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js";`,
+      `import designModule from "./opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js";`,
       `export const ValdiWebRenderer = webRendererModule.ValdiWebRenderer;`,
       ...runtimeExportNames.map((name) => `export const ${name} = designModule.${name};`),
     ].join("\n") + "\n",
@@ -101,6 +99,7 @@ try {
 
   mkdirSync(path.dirname(outFile), { recursive: true });
   await build({
+    absWorkingDir: scratch,
     entryPoints: [entryFile],
     outfile: outFile,
     bundle: true,
@@ -114,7 +113,7 @@ try {
       __VALDI_API_VERSION__: JSON.stringify(valdiApiVersion),
     },
     alias: {
-      opencraft_valdi_web_npm: webPkgDir,
+      opencraft_valdi_web_npm: stagedPkgDir,
       "path-browserify": pathShimFile,
     },
     nodePaths: nodeModuleDirs,

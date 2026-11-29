@@ -40,3 +40,15 @@ export const useShellPresentation = () => useContext(ShellPresentationContext);
 /** Selection closes the mobile drawer without subscribing lists to Shell geometry. */
 export const SidebarDismissContext = createContext<(() => void) | null>(null);
 export const useDismissSidebarAfterSelection = () => useContext(SidebarDismissContext);
+
+export interface ShellNavigationBridgeValue {
+  readonly dockConfig?: import("./shell-navigation/navigation-content").ShellNavigationConfig;
+  readonly footerConfig?: import("./shell-navigation/navigation-content").ShellNavigationConfig;
+  readonly invokeSidebarAction: (action: () => void) => void;
+  readonly unifiedValdiClaimed: boolean;
+  readonly setUnifiedValdiClaimed: (claimed: boolean) => void;
+}
+
+/** Supplies unified Shell navigation actions & account state to single-root Valdi Sidebar. */
+export const ShellNavigationBridgeContext = createContext<ShellNavigationBridgeValue | null>(null);
+export const useShellNavigationBridge = () => useContext(ShellNavigationBridgeContext);

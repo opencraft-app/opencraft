@@ -42,6 +42,8 @@ export type AddMachineProps = {
   connectedMessage?: string;
   doneLabel: string;
   revokeLabel: string;
+  openDesktopLabel?: string;
+  openDesktopHint?: string;
   command: string;
   generating?: boolean;
   copied?: boolean;
@@ -49,6 +51,7 @@ export type AddMachineProps = {
   error?: string;
   pendingMachines?: readonly PendingMachineSummary[];
   connectedMachineName?: string;
+  onOpenDesktop?: () => void;
   onCopy: () => void;
   onRegenerate: () => void;
   onRevoke?: (id: string) => void;
@@ -181,7 +184,35 @@ export class AddMachineSurface extends StatefulComponent<AddMachineProps, State>
           />
         ) : (
           <SettingsGroup title={vm.commandGroupTitle} touch={vm.touch} dark={dark}>
-            <view padding={14} gap={10}>
+            <view padding={14} gap={12}>
+              {this.state.platformTab === "macos" && vm.openDesktopLabel && vm.onOpenDesktop ? (
+                <view
+                  borderRadius={m.radii.control}
+                  backgroundColor={c.trackSoft}
+                  borderWidth={0.5}
+                  borderColor={c.border}
+                  padding={12}
+                  gap={8}
+                >
+                  {vm.openDesktopHint ? (
+                    <label value={vm.openDesktopHint} font={m.fonts.detail} color={c.ink} numberOfLines={0} />
+                  ) : null}
+                  <view flexDirection="row" justifyContent="flex-start">
+                    <Button
+                      id="oc-add-machine-open-desktop"
+                      title={vm.openDesktopLabel}
+                      variant="primary"
+                      touch={vm.touch}
+                      disabled={!vm.command || Boolean(vm.generating)}
+                      dark={dark}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        vm.onOpenDesktop?.();
+                      }}
+                    />
+                  </view>
+                </view>
+              ) : null}
               <view
                 borderRadius={m.radii.control}
                 backgroundColor={c.recessed}
@@ -227,7 +258,7 @@ export class AddMachineSurface extends StatefulComponent<AddMachineProps, State>
                 <Button
                   id="oc-add-machine-copy"
                   title={vm.copied ? vm.copiedLabel : vm.copyLabel}
-                  variant="primary"
+                  variant={this.state.platformTab === "macos" && vm.openDesktopLabel ? "secondary" : "primary"}
                   touch={vm.touch}
                   disabled={!vm.command || Boolean(vm.generating)}
                   dark={dark}

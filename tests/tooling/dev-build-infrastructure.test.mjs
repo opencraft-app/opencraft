@@ -7,7 +7,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  collectLocalValdiInputBlobs,
   collectTreeValdiInputBlobs,
   computeValdiFingerprintFromBlobs,
   computeValdiInputFingerprint,
@@ -192,7 +191,14 @@ test("CLI option parsers accept documented flags", () => {
   assert.equal(devOpts.cdpPort, 9399);
   assert.equal(devOpts.smokeExitAfterReady, true);
 
-  const iosOpts = parseInstallIosDeviceArgs(["--device", "Skip iPhone", "--team-id", "ABCDE12345", "--release", "--no-launch"]);
+  const iosOpts = parseInstallIosDeviceArgs([
+    "--device",
+    "Skip iPhone",
+    "--team-id",
+    "ABCDE12345",
+    "--release",
+    "--no-launch",
+  ]);
   assert.equal(iosOpts.device, "Skip iPhone");
   assert.equal(iosOpts.teamId, "ABCDE12345");
   assert.equal(iosOpts.configuration, "Release");

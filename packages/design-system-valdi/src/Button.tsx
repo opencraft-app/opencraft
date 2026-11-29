@@ -5,6 +5,7 @@ import { themeColors, themeMetrics } from "./tokens";
 type Props = {
   id: string;
   title: string;
+  accessibilityLabel?: string;
   variant?: "primary" | "secondary" | "quiet" | "ghost" | "danger";
   size?: "sm" | "md";
   leadingIcon?: IconName;
@@ -30,6 +31,7 @@ export class Button extends StatefulComponent<Props, State> {
     const {
       id,
       title,
+      accessibilityLabel,
       variant = "primary",
       size = "md",
       leadingIcon,
@@ -68,7 +70,7 @@ export class Button extends StatefulComponent<Props, State> {
     <view
       class={isGhost ? "oc-ghost-button" : "oc-pill-button"}
       accessibilityId={id}
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel ?? title}
       accessibilityCategory="button"
       accessibilityStateDisabled={isDisabled}
       onTouchStart={isDisabled ? undefined : () => this.setPressing(true)}

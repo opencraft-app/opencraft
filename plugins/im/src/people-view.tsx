@@ -5,8 +5,11 @@ import {
   ValdiSurface,
   type AssistantActorCardItem,
   type AssistantPresetCardItem,
+  type InboxAssistantItem,
+  type InboxAssistantPresetItem,
   type InboxGroupItem,
   type InboxTeamSection,
+  type InboxWorkGroup,
 } from '@opencraft/design-system-web/valdi';
 import { PeopleEntryGlyph as EntryGlyph } from '@opencraft/design-system-web/action-icons';
 import {
@@ -14,19 +17,20 @@ import {
   type AssistantActorBusyState,
   type ManagedBotsActions,
 } from './managed-bots';
-// Crew work, desk, and team modals load on demand or during idle warm-up.
-const loadCrewWorkView = () => import('./crew-work-view');
-const CrewWorkList = lazy(() => loadCrewWorkView().then(m => ({ default: m.CrewWorkList })));
-const CrewDesk = lazy(() => import('./crew-desk').then(m => ({ default: m.CrewDesk })));
-const CrewTeamSettings = lazy(() => import('./crew-team-settings').then(m => ({ default: m.CrewTeamSettings })));
-const CrewTeamStart = lazy(() => import('./crew-team-settings').then(m => ({ default: m.CrewTeamStart })));
+import {
+  ValdiCreateGroupModal,
+  ValdiCrewDeskModal,
+  ValdiTeamSettingsModal,
+  ValdiTeamStartModal,
+} from './inbox-valdi-modals';
 import { getChannelRuntime, type ChannelRuntime, type ChannelRead, type ChannelReadState } from './channel-runtime';
 import { combineAbortSignals } from '@opencraft/appserver-client/transport';
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type {
   AssistantPresetId,
   ChannelGroupCreateOption,
   ChannelPerson,
+  CrewInboxItem,
   CrewPhonebookEntry,
   CrewTeam,
 } from '@opencraft/appserver-protocol';
@@ -34,7 +38,7 @@ import { NavigationList, NavigationItem } from '@opencraft/design-system-web/nav
 import { StandardPage, StandardPageTitle, type ExtensionSettingsViewProps } from '@opencraft/extension-react';
 import { useIntl } from '@opencraft/i18n/react';
 import type { ChannelRpc } from './channel-client';
-import { CreateGroupButton } from './channel-group-controls';
+import { inboxConversations } from './people-directory';
 import { parseChannelResource } from './channel-search';
 import {
   formatAssistantDisplayName,
@@ -78,7 +82,11 @@ const messages = {
   hostRunnerUnavailable: {
     id: 'agents.host.runnerUnavailable',
     defaultMessage:
-      'Background assistant runtime is not active on this lightweight host. Assistant configurations and memories are saved; connect a full Desktop or Headless host to run them.',
+      'Background assistant runtime is not active in this web preview. Settings and memories are saved automatically.',
+  },
+  hostPreviewNote: {
+    id: 'agents.host.previewNote',
+    defaultMessage: 'Settings and memories are saved; connect the Desktop app to run in the background.',
   },
   teamAssistantDispatch: {
     id: 'people.teamAssistantDispatch',
@@ -89,9 +97,31 @@ const messages = {
   teamSettings: { id: 'crew.teams.settings', defaultMessage: 'Manage {name}' },
   teamOthers: { id: 'crew.teams.others', defaultMessage: 'Other people' },
   teamCreate: { id: 'crew.teams.create', defaultMessage: 'New team' },
+  inviteCollaborators: { id: 'crew.teams.inviteCollaborators', defaultMessage: 'Invite teammates' },
   teamJoin: { id: 'crew.teams.join', defaultMessage: 'Join a team' },
+  messagesTab: { id: 'people.messagesTab', defaultMessage: 'Messages' },
+  todoTab: { id: 'crew.work.todoTab', defaultMessage: 'To-do' },
+  todoTabCount: { id: 'crew.work.todoTabCount', defaultMessage: 'To-do · {count}' },
+  directoryTab: { id: 'people.directoryTab', defaultMessage: 'Directory' },
+  workWaiting: { id: 'crew.work.waiting', defaultMessage: 'Waiting on you' },
+  workOpen: { id: 'crew.work.open', defaultMessage: 'In progress' },
+  workClosed: { id: 'crew.work.closed', defaultMessage: 'Done recently' },
+  workAsks: { id: 'crew.work.asks', defaultMessage: '{name}: {text}' },
+  workFrom: { id: 'crew.work.from', defaultMessage: 'From {name}' },
+  workHandedOn: {
+    id: 'crew.work.handedOn',
+    defaultMessage: '{count, plural, one {Handed # part on} other {Handed # parts on}}',
+  },
+  workDone: { id: 'crew.work.done', defaultMessage: 'Done' },
+  workUntitled: { id: 'crew.work.untitled', defaultMessage: 'Work for {name}' },
+  workEmpty: {
+    id: 'crew.work.empty',
+    defaultMessage: 'No work yet. Message an Agent in your Server to hand it something to do.',
+  },
+  workFailed: { id: 'crew.work.failed', defaultMessage: 'Could not load work.' },
+  workOpenFailed: { id: 'crew.work.openFailed', defaultMessage: 'Could not open this conversation.' },
   groups: { id: 'people.groups', defaultMessage: 'Group chats' },
-  noGroups: { id: 'people.noGroups', defaultMessage: 'No recent group messages.' },
+  noGroups: { id: 'people.noGroups', defaultMessage: 'No messages yet.' },
   searchAll: { id: 'people.searchAll', defaultMessage: 'Search groups, people and assistants' },
   image: { id: 'people.image', defaultMessage: '[Image]' },
   ready: { id: 'people.ready', defaultMessage: 'Open to start a conversation' },
@@ -202,12 +232,8 @@ export function createPeopleViews(
   const timer = setInterval(() => {
     if (listeners.size) void refresh();
   }, 30000);
-  const warmWorkTimer = setTimeout(() => {
-    if (!signal.aborted) void loadCrewWorkView();
-  }, 350);
   const retirePeople = () => {
     clearInterval(timer);
-    clearTimeout(warmWorkTimer);
     snapshot = { people: [], loaded: false, failed: true };
     emit();
     listeners.clear();
@@ -233,21 +259,12 @@ export function createPeopleViews(
     return (
       <NavigationList label={intl.formatMessage(title)} inset="contained">
         <NavigationItem
-          aria-current={[PEOPLE_VIEW_ID, chatViewId].includes(host.activeView?.viewId ?? '') ? 'page' : undefined}
+          aria-current={[PEOPLE_VIEW_ID, AGENTS_VIEW_ID, chatViewId].includes(host.activeView?.viewId ?? '') ? 'page' : undefined}
           onClick={() => host.openView(PEOPLE_VIEW_ID)}
         >
           <EntryGlyph kind="inbox" />
           <span data-navigation-label="" className="people-entry-label">
             {intl.formatMessage(title)}
-          </span>
-        </NavigationItem>
-        <NavigationItem
-          aria-current={host.activeView?.viewId === AGENTS_VIEW_ID ? 'page' : undefined}
-          onClick={() => host.openView(AGENTS_VIEW_ID)}
-        >
-          <EntryGlyph kind="assistant" />
-          <span data-navigation-label="" className="people-entry-label">
-            {intl.formatMessage(agentsTitle)}
           </span>
         </NavigationItem>
       </NavigationList>
@@ -269,6 +286,12 @@ export function createPeopleViews(
     const [openingBotId, setOpeningBotId] = useState<string | null>(null);
     const [tab, setTab] = useState('groups');
     const [listRetry, setListRetry] = useState(0);
+    const [activeTeamId, setActiveTeamId] = useState<string | null>(null);
+    const [workItems, setWorkItems] = useState<CrewInboxItem[] | null>(null);
+    const [workFailed, setWorkFailed] = useState(false);
+    const [workRetry, setWorkRetry] = useState(0);
+    const [openingWorkId, setOpeningWorkId] = useState<string | null>(null);
+    const [creatingGroupOpen, setCreatingGroupOpen] = useState(false);
     const [managingTeamId, setManagingTeamId] = useState<string | null>(null);
     const [startingTeamMode, setStartingTeamMode] = useState<'create' | 'join' | null>(null);
     const [deskBot, setDeskBot] = useState<CrewPhonebookEntry | null>(null);
@@ -282,7 +305,6 @@ export function createPeopleViews(
     const groupsState = useResource(groupsResource, 0);
     const assistantsState = useResource(assistantsResource, 0);
     const teamsState = useResource(teamsResource, 0);
-    const groups = groupsState.value?.groups ?? [];
     const groupsPending = !groupsState.value && !groupsState.failed;
     const teams = teamsState.value;
 
@@ -316,6 +338,41 @@ export function createPeopleViews(
     const availablePresets = projectAvailableAssistantPresets(assistantRows ?? []);
     const actorRevisionKey = normalizedActors.map(a => `${a.botId}:${a.paused ? 0 : 1}`).join(',');
     const hostRunnerOffline = isHostAssistantRunnerUnavailable(normalizedActors);
+
+    useEffect(() => {
+      if (mode === 'agents') return;
+      const controller = new AbortController();
+      let inflight = false;
+      const refreshWork = () => {
+        if (inflight) return;
+        inflight = true;
+        void rpc
+          .connect()
+          .then(() => rpc.request('opencraft/crew/work/inbox', {}, controller.signal))
+          .then(res => {
+            if (!controller.signal.aborted && Array.isArray(res?.items)) {
+              setWorkItems(res.items);
+              setWorkFailed(false);
+            }
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setWorkFailed(true);
+          })
+          .finally(() => {
+            inflight = false;
+          });
+      };
+      refreshWork();
+      const timerId = setInterval(() => {
+        if (document.visibilityState !== 'hidden') refreshWork();
+      }, 15000);
+      return () => {
+        clearInterval(timerId);
+        controller.abort();
+      };
+    }, [mode, teams?.length, workRetry]);
+
+    const waitingWorkCount = (workItems ?? []).filter(item => Boolean(item.waiting)).length;
 
     useEffect(() => {
       if (mode === 'agents') return;
@@ -394,10 +451,19 @@ export function createPeopleViews(
 
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const teamedActorIds = new Set((teams ?? []).flatMap(t => t.members.map(m => m.actorId)));
-    const visiblePeople = people.filter(
-      person => (person.kind === 'human' || person.canMessage) && (Boolean(search) || !teamedActorIds.has(person.actorId)),
+    const ownedActorByActorId = new Map(normalizedActors.map(a => [a.actorId, a] as const));
+    const pinnedOwnedChannelIds = new Set(
+      normalizedActors.filter(a => !a.paused && Boolean(a.channelId)).map(a => a.channelId!),
     );
-    const visibleGroups = groups.filter(group => group.title.toLocaleLowerCase().includes(normalizedQuery));
+    const allConversations = inboxConversations(groupsState.value?.all ?? [], pinnedOwnedChannelIds);
+    const visibleConversations = allConversations.filter(channel =>
+      channel.title.toLocaleLowerCase().includes(normalizedQuery),
+    );
+    const visiblePeople = people.filter(
+      person =>
+        person.canMessage &&
+        (Boolean(search) || (!teamedActorIds.has(person.actorId) && !ownedActorByActorId.has(person.actorId))),
+    );
     const selectedChannel =
       host.activeView?.viewId === chatViewId ? parseChannelResource(host.activeView.resourceUri)?.id : undefined;
     const touch = useSyncExternalStore(
@@ -415,7 +481,7 @@ export function createPeopleViews(
 
     const personalLabel = f('personal');
     const inboxAssistantEntries: InboxGroupItem[] = normalizedActors
-      .filter(actor => !actor.paused && (actor.isSingletonPreset || Boolean(actor.channelId)))
+      .filter(actor => !actor.paused)
       .flatMap((actor): InboxGroupItem[] => {
         const displayTitle =
           actor.isSingletonPreset && (!actor.rawName || actor.rawName === 'Personal assistant')
@@ -443,71 +509,60 @@ export function createPeopleViews(
 
     const inboxGroupsList: InboxGroupItem[] = [
       ...inboxAssistantEntries,
-      ...visibleGroups.map(group => ({
-        id: group.id,
-        title: group.title,
-        preview: `${group.mentionUnreadCount ? `[${intl.formatMessage({ id: 'im.channels.mentionedMe', defaultMessage: 'Mentioned you' })}] ` : ''}${group.latestMessage?.text || f('image')}`,
-        ...(group.latestMessage ? { metaText: formatAt(group.latestMessage.at) } : {}),
-        ...(group.unreadCount ? { unreadText: group.unreadCount > 99 ? '99+' : String(group.unreadCount) } : {}),
-        selected: selectedChannel === group.id,
-        disabled: !groupsState.authoritative,
-      })),
+      ...visibleConversations.map(channel => {
+        const isDirect = channel.kind === 'direct';
+        const peerKind = channel.participants?.[0]?.actorKind;
+        const iconKind: InboxGroupItem['iconKind'] = isDirect ? (peerKind === 'session' ? 'bot' : 'user') : 'chat';
+        const previewText = channel.latestMessage
+          ? `${channel.mentionUnreadCount ? `[${intl.formatMessage({ id: 'im.channels.mentionedMe', defaultMessage: 'Mentioned you' })}] ` : ''}${channel.latestMessage.text || f('image')}`
+          : f('ready');
+        return {
+          id: channel.id,
+          title: channel.title,
+          preview: previewText,
+          iconKind,
+          ...(channel.latestMessage ? { metaText: formatAt(channel.latestMessage.at) } : {}),
+          ...(channel.unreadCount ? { unreadText: channel.unreadCount > 99 ? '99+' : String(channel.unreadCount) } : {}),
+          selected: selectedChannel === channel.id,
+          disabled: !groupsState.authoritative,
+        };
+      }),
     ];
 
-    const inboxTeamSections: InboxTeamSection[] = (teams ?? [])
-      .map((team): InboxTeamSection | null => {
-        const filteredMembers = normalizedQuery
-          ? team.members.filter(m => m.displayName.toLocaleLowerCase().includes(normalizedQuery))
-          : team.members;
-        if (normalizedQuery && filteredMembers.length === 0 && !team.name.toLocaleLowerCase().includes(normalizedQuery)) {
-          return null;
-        }
-        return {
-          id: team.id,
-          name: team.name,
-          countLabel: intl.formatMessage(messages.teamCount, { count: team.members.length }),
-          ...(team.role === 'owner'
-            ? { manageLabel: intl.formatMessage(messages.teamSettings, { name: team.name }) }
-            : {}),
-          members: filteredMembers.map(member => {
-            const isSession = member.kind === 'session';
-            const ownedActor = isSession ? normalizedActors.find(a => a.actorId === member.actorId) : undefined;
-            return {
-              id: member.actorId,
-              displayName: member.displayName,
-              kindLabel: isSession
-                ? ownedActor
-                  ? f('bot')
-                  : f('teamAssistantDispatch')
-                : f('human'),
-              isBot: isSession,
-              reachable: isSession || team.openContact,
-              busy: openingPerson === member.actorId,
-              ...(isSession ? { deskLabel: f('deskShort') } : {}),
-            };
-          }),
-        };
-      })
-      .filter((section): section is InboxTeamSection => section !== null);
+    const selectedTeam: CrewTeam | null =
+      teams && teams.length > 0 ? (teams.find(t => t.id === activeTeamId) ?? teams[0]!) : null;
+
+    const inboxTeamSections: InboxTeamSection[] = (teams ?? []).map(team => ({
+      id: team.id,
+      name: team.name,
+      countLabel: intl.formatMessage(messages.teamCount, { count: team.members.length }),
+      ...(team.role === 'owner'
+        ? {
+            manageLabel: intl.formatMessage(messages.teamSettings, { name: team.name }),
+            manageShortLabel: fb('settings', 'Settings'),
+          }
+        : {}),
+      members: [],
+    }));
 
     const actorCardItems: AssistantActorCardItem[] = normalizedActors.map(actor => {
       const displayTitle = formatAssistantDisplayName(actor, personalLabel);
       const badgeText = actor.isSingletonPreset && displayTitle !== personalLabel ? f('presetBadge') : undefined;
       const placement = resolveAssistantTeamPlacement(actor, teams);
       const scopeText =
-        placement.kind === 'personal-only'
-          ? f('scopePersonalOnly')
-          : placement.kind === 'assigned'
-            ? intl.formatMessage(messages.scopeAssignedTeam, { team: placement.teamName })
-            : f('scopePrivateOnly');
-      const phaseSummary = actor.paused
+        placement.kind === 'assigned'
+          ? intl.formatMessage(messages.scopeAssignedTeam, { team: placement.teamName })
+          : undefined;
+      const modelLabel = actor.model?.modelId;
+      const statusText = actor.paused
         ? fb('paused', 'Paused')
-        : hostRunnerOffline && actor.phase === 'unavailable'
-          ? fb('unavailable', 'Unavailable')
-          : f(actor.phase).replace(/[。.]+$/u, '');
-      const envSummary = formatEnvironmentLabel(actor.environment, fb('local', 'Local machine'));
-      const modelSummary = actor.model?.modelId ?? fb('noModel', 'No model selected');
-      const statusText = `${phaseSummary} · ${envSummary} · ${modelSummary}`;
+        : actor.phase === 'config_required' || !modelLabel
+          ? f('chooseModel')
+          : actor.phase === 'starting' || actor.phase === 'queued'
+            ? `${f(actor.phase).replace(/[。.]+$/u, '')} · ${modelLabel}`
+            : actor.environment.kind === 'sandbox'
+              ? `${modelLabel} · ${formatEnvironmentLabel(actor.environment, fb('local', 'Local machine'))}`
+              : modelLabel;
       const configRequired = !actor.paused && actor.phase === 'config_required';
       const primaryActionKind: AssistantActorCardItem['primaryActionKind'] = actor.paused
         ? 'resume'
@@ -524,7 +579,7 @@ export function createPeopleViews(
         id: actor.botId,
         title: displayTitle,
         ...(badgeText ? { badgeText } : {}),
-        scopeText,
+        ...(scopeText ? { scopeText } : {}),
         statusText,
         ...(actor.duties.trim() ? { dutiesText: actor.duties.trim() } : {}),
         paused: actor.paused,
@@ -539,6 +594,79 @@ export function createPeopleViews(
       };
     });
 
+    const sharedTeamAssistantItems: InboxAssistantItem[] = (selectedTeam?.members ?? [])
+      .filter(
+        m =>
+          m.kind === 'session' &&
+          !ownedActorByActorId.has(m.actorId) &&
+          (!normalizedQuery || m.displayName.toLocaleLowerCase().includes(normalizedQuery)),
+      )
+      .map(m => ({
+        id: `shared:${m.actorId}`,
+        title: m.displayName,
+        subtitle: f('teamAssistantDispatch'),
+        memoryLabel: f('memory'),
+        isSharedTeamBot: true,
+        busy: openingPerson === m.actorId,
+      }));
+
+    const inboxAssistantItems: InboxAssistantItem[] = [
+      ...actorCardItems
+        .filter(
+          card =>
+            !normalizedQuery ||
+            card.title.toLocaleLowerCase().includes(normalizedQuery) ||
+            Boolean(card.dutiesText?.toLocaleLowerCase().includes(normalizedQuery)),
+        )
+        .map(card => {
+          const parts = [card.statusText];
+          if (card.scopeText) parts.push(card.scopeText);
+          return {
+            id: card.id,
+            title: card.title,
+            subtitle: parts.join(' · '),
+            memoryLabel: card.memoryLabel,
+            settingsLabel: card.settingsLabel,
+            busy: card.busy,
+          };
+        }),
+      ...sharedTeamAssistantItems,
+    ];
+
+    const directoryHumanItems = (() => {
+      const seen = new Set<string>();
+      const rows: { id: string; displayName: string; kindLabel: string; isBot: boolean; reachable: boolean; busy: boolean }[] = [];
+      if (selectedTeam) {
+        for (const member of selectedTeam.members) {
+          if (member.kind !== 'human') continue;
+          if (normalizedQuery && !member.displayName.toLocaleLowerCase().includes(normalizedQuery)) continue;
+          seen.add(member.actorId);
+          rows.push({
+            id: member.actorId,
+            displayName: member.displayName,
+            kindLabel: f('human'),
+            isBot: false,
+            reachable: selectedTeam.openContact,
+            busy: openingPerson === member.actorId,
+          });
+        }
+      }
+      for (const person of visiblePeople) {
+        if (seen.has(person.actorId)) continue;
+        seen.add(person.actorId);
+        const ownedActor = ownedActorByActorId.get(person.actorId);
+        rows.push({
+          id: person.actorId,
+          displayName: ownedActor ? formatAssistantDisplayName(ownedActor, personalLabel) : person.displayName,
+          kindLabel: f(person.kind),
+          isBot: person.kind === 'bot',
+          reachable: person.canMessage,
+          busy: openingPerson === person.actorId,
+        });
+      }
+      return rows;
+    })();
+
     const presetCardItems: AssistantPresetCardItem[] = availablePresets.map(preset => ({
       id: preset.id,
       title: preset.id === 'personal-assistant' ? personalLabel : preset.id,
@@ -548,6 +676,92 @@ export function createPeopleViews(
       hiring: actorMutation.activePresetId === preset.id && actorMutation.operation === 'hire',
       disabled: actorMutation.busy || assistantsLoading || assistantsFailed,
     }));
+
+    const inboxPresetItems: InboxAssistantPresetItem[] = presetCardItems
+      .filter(preset => !normalizedQuery || preset.title.toLocaleLowerCase().includes(normalizedQuery))
+      .map(preset => ({
+        id: preset.id,
+        title: preset.title,
+        description: preset.description,
+        hireLabel: preset.hireLabel,
+        hiring: preset.hiring,
+        disabled: preset.disabled,
+      }));
+
+    const handleAssistantRowAction = (botId: string) => {
+      const actor = normalizedActors.find(item => item.botId === botId);
+      if (!actor) return;
+      if (actor.paused) {
+        void managedBotsActionsRef.current?.togglePause(botId);
+      } else if (actor.phase === 'config_required') {
+        managedBotsActionsRef.current?.openSettings(botId);
+      } else {
+        void openAssistantConversation(botId, actor.isSingletonPreset);
+      }
+    };
+
+    const openWorkItem = async (workId: string) => {
+      const item = workItems?.find(w => w.work.id === workId);
+      if (!item || openingWorkId) return;
+      const actorId = item.waiting?.from.actorId ?? item.work.assigneeId;
+      setOpeningWorkId(workId);
+      try {
+        await rpc.connect();
+        const channel = await rpc.request('opencraft/channels/direct/open', { actorId }, signal);
+        if (!signal.aborted) host.openView(chatViewId, 'opencraft-channel:' + channel.id);
+      } catch {
+        if (!signal.aborted) reportError?.({ key: 'crew-work-open', message: f('workOpenFailed') });
+      } finally {
+        if (!signal.aborted) setOpeningWorkId(null);
+      }
+    };
+
+    const inboxWorkGroups: InboxWorkGroup[] = (() => {
+      if (!workItems) return [];
+      const requester = (item: CrewInboxItem) =>
+        item.work.chain.find(p => p.actorId === item.work.requesterId)?.displayName;
+      const detail = (item: CrewInboxItem) =>
+        item.waiting
+          ? intl.formatMessage(messages.workAsks, { name: item.waiting.from.displayName, text: item.waiting.content })
+          : item.work.state === 'closed'
+            ? f('workDone')
+            : item.work.openChildren
+              ? intl.formatMessage(messages.workHandedOn, { count: item.work.openChildren })
+              : requester(item)
+                ? intl.formatMessage(messages.workFrom, { name: requester(item)! })
+                : f('workOpen');
+      const mapRow = (item: CrewInboxItem) => {
+        const titleLine =
+          item.work.request?.split('\n')[0] ||
+          intl.formatMessage(messages.workUntitled, { name: item.work.assignee.displayName });
+        const subtitleLine = item.waiting ? detail(item) : `${item.work.assignee.displayName} · ${detail(item)}`;
+        if (
+          normalizedQuery &&
+          !titleLine.toLocaleLowerCase().includes(normalizedQuery) &&
+          !subtitleLine.toLocaleLowerCase().includes(normalizedQuery)
+        ) {
+          return null;
+        }
+        return {
+          id: item.work.id,
+          title: titleLine,
+          subtitle: subtitleLine,
+          metaText: formatAt(item.updatedAt),
+          waiting: Boolean(item.waiting),
+          busy: openingWorkId === item.work.id,
+          runLogLabel: f('deskShort'),
+        };
+      };
+      const buckets: [string, string, CrewInboxItem[]][] = [
+        ['waiting', f('workWaiting'), workItems.filter(i => i.waiting)],
+        ['open', f('workOpen'), workItems.filter(i => !i.waiting && i.work.state === 'open')],
+        ['closed', f('workClosed'), workItems.filter(i => i.work.state === 'closed')],
+      ];
+      return buckets.flatMap(([id, groupTitle, rows]) => {
+        const mapped = rows.map(mapRow).filter((r): r is NonNullable<typeof r> => r !== null);
+        return mapped.length > 0 ? [{ id, title: groupTitle, items: mapped }] : [];
+      });
+    })();
 
     const surfaceError = assistantsFailed ? f('failed') : actorMutation.error;
     const managingTeam: CrewTeam | null = (teams ?? []).find(t => t.id === managingTeamId) ?? null;
@@ -593,17 +807,7 @@ export function createPeopleViews(
                 onCreateActor: () => managedBotsActionsRef.current?.create(),
                 onRetry: () => void assistantsResource.refresh(),
                 onHirePreset: presetId => void managedBotsActionsRef.current?.hirePreset(presetId as AssistantPresetId),
-                onPrimaryAction: botId => {
-                  const actor = normalizedActors.find(item => item.botId === botId);
-                  if (!actor) return;
-                  if (actor.paused) {
-                    void managedBotsActionsRef.current?.togglePause(botId);
-                  } else if (actor.phase === 'config_required') {
-                    managedBotsActionsRef.current?.openSettings(botId);
-                  } else {
-                    void openAssistantConversation(botId, actor.isSingletonPreset);
-                  }
-                },
+                onPrimaryAction: handleAssistantRowAction,
                 onOpenMemory: botId => managedBotsActionsRef.current?.openMemory(botId),
                 onOpenSettings: botId => managedBotsActionsRef.current?.openSettings(botId),
                 onTogglePause: botId => void managedBotsActionsRef.current?.togglePause(botId),
@@ -612,21 +816,15 @@ export function createPeopleViews(
           </div>
         ) : (
           <>
-            <div
-              ref={createGroupTriggerRef}
-              style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden', pointerEvents: 'none', opacity: 0 }}
-              aria-hidden="true"
-            >
-              <CreateGroupButton
-                client={runtime.client}
-                options={groupCreateOptions}
-                reportError={reportError}
-                onCreated={group => {
-                  void groupsResource.refresh();
-                  host.openView(chatViewId, 'opencraft-channel:' + group.id);
-                }}
-              />
-            </div>
+            <ManagedBots
+              rpc={rpc}
+              signal={signal}
+              onOpen={id => host.openView(chatViewId, 'opencraft-channel:' + id)}
+              botsResource={assistantsResource}
+              teamsResource={teamsResource}
+              actionsRef={managedBotsActionsRef}
+              onStateChange={setActorMutation}
+            />
             <ValdiSurface
               component={InboxSurface}
               style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}
@@ -641,35 +839,42 @@ export function createPeopleViews(
                 }),
                 createGroupLabel: '+',
                 showCreateGroup: true,
-                groupsLabel: f('groups'),
-                workLabel: intl.formatMessage({ id: 'crew.work.label', defaultMessage: 'Work' }),
-                membersLabel: f('members'),
+                groupsLabel: f('messagesTab'),
+                workLabel:
+                  waitingWorkCount > 0
+                    ? intl.formatMessage(messages.todoTabCount, { count: waitingWorkCount })
+                    : f('todoTab'),
+                membersLabel: f('directoryTab'),
                 loadingText: f('loading'),
                 retryLabel: f('retry'),
                 groupsLoading: groupsPending,
                 ...(groupsState.failed ? { groupsError: f('failed') } : {}),
                 emptyGroupsText: f('noGroups'),
                 groups: inboxGroupsList,
+                workLoading: !workItems && !workFailed,
+                ...(workFailed ? { workError: f('workFailed') } : {}),
+                emptyWorkText: f('workEmpty'),
+                workGroups: inboxWorkGroups,
+                myAssistantsTitle: intl.formatMessage(agentsTitle),
+                createAssistantLabel: fb('create', 'New assistant'),
+                createAssistantDisabled: actorMutation.busy || assistantsLoading || assistantsFailed,
+                emptyAssistantsText: f('emptyMine'),
+                assistants: inboxAssistantItems,
+                assistantPresets: inboxPresetItems,
                 teamsSupported: teams !== null && teams !== undefined,
+                ...(selectedTeam ? { activeTeamId: selectedTeam.id } : {}),
                 teams: inboxTeamSections,
-                createTeamLabel: f('teamCreate'),
+                createTeamLabel: (teams?.length ?? 0) > 0 ? f('teamCreate') : f('inviteCollaborators'),
                 joinTeamLabel: f('teamJoin'),
-                otherMembersTitle: f('teamOthers'),
+                otherMembersTitle: f('members'),
                 membersLoading: listing,
                 ...(listFailed ? { membersError: f('listFailed') } : {}),
                 emptyMembersText: f('empty'),
-                members: visiblePeople.map(person => ({
-                  id: person.actorId,
-                  displayName: person.displayName,
-                  kindLabel: f(person.kind),
-                  isBot: person.kind === 'bot',
-                  reachable: person.canMessage,
-                  busy: openingPerson === person.actorId,
-                })),
+                members: directoryHumanItems,
                 loadMoreLabel: f('more'),
                 hasMoreMembers: Boolean(next),
                 onSearchChange: setQuery,
-                onCreateGroup: () => createGroupTriggerRef.current?.querySelector('button')?.click(),
+                onCreateGroup: () => setCreatingGroupOpen(true),
                 onTabChange: nextTab => setTab(nextTab),
                 onOpenGroup: (id, isAssistant) => {
                   if (isAssistant && id.startsWith('assistant:')) {
@@ -681,8 +886,32 @@ export function createPeopleViews(
                   }
                 },
                 onRetryGroups: () => void groupsResource.refresh(),
+                onRetryWork: () => setWorkRetry(n => n + 1),
+                onOpenWorkItem: workId => void openWorkItem(workId),
+                onOpenWorkDesk: workId => {
+                  const found = workItems?.find(w => w.work.id === workId);
+                  if (found) setDeskBot(found.work.assignee);
+                },
+                onCreateAssistant: () => managedBotsActionsRef.current?.create(),
+                onHireAssistantPreset: presetId =>
+                  void managedBotsActionsRef.current?.hirePreset(presetId as AssistantPresetId),
+                onOpenAssistant: botId => {
+                  if (botId.startsWith('shared:')) {
+                    void openDirect(botId.slice('shared:'.length));
+                    return;
+                  }
+                  const actor = normalizedActors.find(item => item.botId === botId);
+                  if (!actor) return;
+                  if (actor.paused) {
+                    managedBotsActionsRef.current?.openSettings(botId);
+                  } else {
+                    void openAssistantConversation(botId, actor.isSingletonPreset);
+                  }
+                },
+                onOpenAssistantMemory: botId => managedBotsActionsRef.current?.openMemory(botId),
+                onOpenAssistantSettings: botId => managedBotsActionsRef.current?.openSettings(botId),
                 onOpenMember: id => {
-                  const ownedActor = normalizedActors.find(a => a.actorId === id);
+                  const ownedActor = ownedActorByActorId.get(id);
                   if (ownedActor) {
                     void openAssistantConversation(ownedActor.botId, ownedActor.isSingletonPreset);
                   } else {
@@ -690,6 +919,7 @@ export function createPeopleViews(
                   }
                 },
                 onRetryMembers: () => setListRetry(n => n + 1),
+                onSelectTeam: teamId => setActiveTeamId(teamId),
                 onManageTeam: teamId => setManagingTeamId(teamId),
                 onOpenBotDesk: actorId => {
                   for (const t of teams ?? []) {
@@ -735,50 +965,50 @@ export function createPeopleViews(
                   : {}),
               }}
             />
-            {tab === 'work' ? (
-              <Suspense fallback={<SkeletonRows count={3} variant="group" />}>
-                <CrewWorkList
-                  rpc={rpc}
-                  signal={signal}
-                  reportError={reportError}
-                  placeholder={<SkeletonRows count={3} variant="group" />}
-                  onOpenChat={id => host.openView(chatViewId, 'opencraft-channel:' + id)}
-                />
-              </Suspense>
+            {creatingGroupOpen ? (
+              <ValdiCreateGroupModal
+                client={runtime.client}
+                options={groupCreateOptions}
+                reportError={reportError}
+                onCreated={group => {
+                  void groupsResource.refresh();
+                  host.openView(chatViewId, 'opencraft-channel:' + group.id);
+                }}
+                onClose={() => setCreatingGroupOpen(false)}
+              />
             ) : null}
             {startingTeamMode ? (
-              <Suspense fallback={null}>
-                <CrewTeamStart
-                  rpc={rpc}
-                  mode={startingTeamMode}
-                  reportError={reportError}
-                  onChanged={updated => teamsResource.set(updated)}
-                  onClose={() => setStartingTeamMode(null)}
-                />
-              </Suspense>
+              <ValdiTeamStartModal
+                rpc={rpc}
+                mode={startingTeamMode}
+                reportError={reportError}
+                onChanged={updated => teamsResource.set(updated)}
+                onClose={() => setStartingTeamMode(null)}
+              />
             ) : null}
             {managingTeam ? (
-              <Suspense fallback={null}>
-                <CrewTeamSettings
-                  rpc={rpc}
-                  team={managingTeam}
-                  reportError={reportError}
-                  onChanged={updated => teamsResource.set(updated)}
-                  onClose={() => setManagingTeamId(null)}
-                />
-              </Suspense>
+              <ValdiTeamSettingsModal
+                rpc={rpc}
+                team={managingTeam}
+                reportError={reportError}
+                onChanged={updated => teamsResource.set(updated)}
+                onClose={() => setManagingTeamId(null)}
+                onCreateTeamAssistant={() => {
+                  const targetTeamId = managingTeam.id;
+                  setManagingTeamId(null);
+                  managedBotsActionsRef.current?.create(targetTeamId);
+                }}
+              />
             ) : null}
             {deskBot ? (
-              <Suspense fallback={null}>
-                <CrewDesk
-                  rpc={rpc}
-                  bot={deskBot}
-                  open
-                  onOpenChange={nextOpen => {
-                    if (!nextOpen) setDeskBot(null);
-                  }}
-                />
-              </Suspense>
+              <ValdiCrewDeskModal
+                rpc={rpc}
+                bot={deskBot}
+                open
+                onOpenChange={nextOpen => {
+                  if (!nextOpen) setDeskBot(null);
+                }}
+              />
             ) : null}
           </>
         )}

@@ -34,9 +34,9 @@ export async function resolveValdiArtifactRun({
     );
     for (const run of runs) {
       if (
-        run.conclusion !== "success"
-        || run.head_repository?.full_name !== repository
-        || !branches.has(run.head_branch)
+        run.conclusion !== "success" ||
+        run.head_repository?.full_name !== repository ||
+        !branches.has(run.head_branch)
       ) {
         continue;
       }
@@ -48,10 +48,7 @@ export async function resolveValdiArtifactRun({
         continue;
       }
 
-      const treeResponse = await api(
-        `/repos/${repository}/git/trees/${run.head_sha}?recursive=1`,
-        { optional: true },
-      );
+      const treeResponse = await api(`/repos/${repository}/git/trees/${run.head_sha}?recursive=1`, { optional: true });
       if (!treeResponse || treeResponse.truncated || !Array.isArray(treeResponse.tree)) {
         rejected.push(`${run.id}: unavailable git tree`);
         continue;

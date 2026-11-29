@@ -18,6 +18,7 @@ import { useAppearanceTheme } from "../appearance-theme";
 import {
   dismissCloudRelayPairingState,
   getCloudRelayPairingState,
+  requestWorkbenchReinitialize,
   subscribeCloudRelayPairingState,
 } from "../runtime/cloud-relay-banner-state";
 import type {
@@ -85,6 +86,10 @@ const remoteWelcomeMessages = defineMessages({
   },
   hubPasteTempLink: { id: "remoteWelcome.hubPasteTempLink", defaultMessage: "Paste link" },
   hubSignIn: { id: "remoteWelcome.hubSignIn", defaultMessage: "Sign in with Passkey" },
+  passkeyReturningHint: {
+    id: "remoteWelcome.passkeyReturningHint",
+    defaultMessage: "Already bound a Passkey?",
+  },
   hubRefresh: { id: "remoteWelcome.hubRefresh", defaultMessage: "Refresh" },
   hubSignOut: { id: "remoteWelcome.hubSignOut", defaultMessage: "Sign out" },
   disconnectBrowser: { id: "remoteWelcome.disconnectBrowser", defaultMessage: "Disconnect" },
@@ -139,12 +144,36 @@ const remoteWelcomeMessages = defineMessages({
     id: "remoteWelcome.pendingDetail",
     defaultMessage: "Approve this 6-character code in Settings → Remote Control to open your workspace.",
   },
-  serverDisclosure: { id: "remoteWelcome.serverDisclosure", defaultMessage: "Self-hosted server" },
+  errorInvalidCode: {
+    id: "cloudRelay.pairing.errorInvalidCode",
+    defaultMessage: "This pairing code is invalid or expired. Scan or copy a fresh link from your computer.",
+  },
+  errorShareExpired: {
+    id: "cloudRelay.pairing.errorShareExpired",
+    defaultMessage: "This collaborator share link has expired or been revoked.",
+  },
+  errorRateLimited: {
+    id: "cloudRelay.pairing.errorRateLimited",
+    defaultMessage: "Too many connection attempts. Wait a moment and try again.",
+  },
+  errorNetwork: {
+    id: "cloudRelay.pairing.errorNetwork",
+    defaultMessage: "Could not reach the relay service. Check your network connection and try again.",
+  },
+  errorApprovalTimeout: {
+    id: "cloudRelay.pairing.errorApprovalTimeout",
+    defaultMessage: "Confirmation timed out. Refresh the QR code on your computer and try again.",
+  },
+  errorGeneric: {
+    id: "cloudRelay.pairing.errorGeneric",
+    defaultMessage: "Could not connect to your computer. Try scanning or pasting a fresh link.",
+  },
+  serverDisclosure: { id: "remoteWelcome.serverDisclosure", defaultMessage: "Cloud Hub or self-hosted server" },
   serverAddress: { id: "remoteWelcome.serverAddress", defaultMessage: "Server address" },
   connectServer: { id: "remoteWelcome.connectServer", defaultMessage: "Open" },
   invalidServer: {
     id: "remoteWelcome.invalidServer",
-    defaultMessage: "Enter an HTTPS server origin without a path (for example, https://workbench.example.com).",
+    defaultMessage: "Enter an HTTPS server origin without a path (for example, https://hub.example.com).",
   },
   clear: { id: "settings.remoteAccess.clearInput", defaultMessage: "Clear" },
 });
@@ -172,10 +201,12 @@ export function RemoteWorkbenchWelcome({
   hostProfiles,
   hasConnectedHost = false,
   onClosePortal,
+  onSelectConnectedHost,
 }: {
   readonly hostProfiles: HostConnectionProfileStore;
   readonly hasConnectedHost?: boolean;
   readonly onClosePortal?: () => void;
+  readonly onSelectConnectedHost?: (hostId: string) => Promise<void>;
 }) {
   const intl = useIntl();
   const appearance = useAppearanceTheme();
@@ -190,6 +221,7 @@ export function RemoteWorkbenchWelcome({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 500 : false));
   const [passkeySupported, setPasskeySupported] = useState(false);
+  const [preferPasskeyPrimary, setPreferPasskeyPrimary] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [hubSession, setHubSession] = useState<StoredPersonalHubSession | null>(null);
   const [hubOverview, setHubOverview] = useState<PersonalHubOverview | null>(null);
@@ -219,10 +251,17 @@ export function RemoteWorkbenchWelcome({
       try {
         window.sessionStorage.setItem("opencraft.hub-entered-session", "1");
       } catch {}
+      if (onSelectConnectedHost) {
+        void onSelectConnectedHost(hostId).catch(() => {
+          onClosePortal?.();
+          requestWorkbenchReinitialize();
+        });
+        return;
+      }
       onClosePortal?.();
-      window.location.reload();
+      requestWorkbenchReinitialize();
     },
-    [onClosePortal],
+    [onClosePortal, onSelectConnectedHost],
   );
 
   const refreshHubAndMaybeEnter = useCallback(
@@ -256,6 +295,7 @@ export function RemoteWorkbenchWelcome({
     void import("../runtime/cloud-relay-client").then(async (mod) => {
       if (cancelled) return;
       setPasskeySupported(mod.isWebAuthnPasskeySupported());
+      setPreferPasskeyPrimary(mod.hasRememberedPasskeyHint());
       setLocalPairedSessions(mod.listStoredCloudRelaySessions());
       let rawClaimHref = window.location.href;
       try {
@@ -307,6 +347,7 @@ export function RemoteWorkbenchWelcome({
       const relayOrigin = claimPreview?.relayOrigin ?? "https://relay.opencraft.app";
       const session = await mod.signInPersonalHubWithPasskey(relayOrigin);
       setHubSession(session);
+      setPreferPasskeyPrimary(true);
       await executeClaimAndRefresh(session, claimPreview);
     } catch (err) {
       const mod = await import("../runtime/cloud-relay-client");
@@ -332,6 +373,7 @@ export function RemoteWorkbenchWelcome({
       const relayOrigin = claimPreview?.relayOrigin ?? "https://relay.opencraft.app";
       const session = await mod.createPersonalHubWithPasskey(relayOrigin, claimPreview?.displayName);
       setHubSession(session);
+      setPreferPasskeyPrimary(true);
       await executeClaimAndRefresh(session, claimPreview);
     } catch (err) {
       const mod = await import("../runtime/cloud-relay-client");
@@ -377,7 +419,7 @@ export function RemoteWorkbenchWelcome({
     setLocalPairedSessions([]);
     if (hasConnectedHost) {
       onClosePortal?.();
-      window.location.reload();
+      requestWorkbenchReinitialize();
     }
   }, [hasConnectedHost, hostProfiles, onClosePortal]);
 
@@ -446,14 +488,28 @@ export function RemoteWorkbenchWelcome({
   }, [connectingServer, intl, serverValue]);
 
   const handleDownloadDesktop = useCallback(() => {
-    window.open("https://opencraft.app", "_blank", "noopener,noreferrer");
+    window.open("https://github.com/opencraft-app/opencraft/releases/latest", "_blank", "noopener,noreferrer");
   }, []);
 
   const handleHaptic = useCallback((style: string) => {
     requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
   }, []);
 
-  const errorMessage = localError ?? (pairingState.phase === "error" ? pairingState.errorMessage : undefined);
+  const localizedPairingError =
+    pairingState.phase !== "error"
+      ? undefined
+      : pairingState.errorCode === "invalid_or_expired_code"
+        ? intl.formatMessage(remoteWelcomeMessages.errorInvalidCode)
+        : pairingState.errorCode === "share_expired"
+          ? intl.formatMessage(remoteWelcomeMessages.errorShareExpired)
+          : pairingState.errorCode === "rate_limited"
+            ? intl.formatMessage(remoteWelcomeMessages.errorRateLimited)
+            : pairingState.errorCode === "network"
+              ? intl.formatMessage(remoteWelcomeMessages.errorNetwork)
+              : pairingState.errorCode === "approval_timeout"
+                ? intl.formatMessage(remoteWelcomeMessages.errorApprovalTimeout)
+                : intl.formatMessage(remoteWelcomeMessages.errorGeneric);
+  const errorMessage = localError ?? localizedPairingError;
   const pendingShortCode = pairingState.phase === "pending_approval" ? pairingState.shortCode : undefined;
   const hubSignedIn = hubSession !== null;
 
@@ -553,6 +609,8 @@ export function RemoteWorkbenchWelcome({
       title: intl.formatMessage(remoteWelcomeMessages.title),
       subtitle: intl.formatMessage(remoteWelcomeMessages.subtitle),
       passkeySupported,
+      preferPasskeyPrimary,
+      passkeyReturningHintLabel: intl.formatMessage(remoteWelcomeMessages.passkeyReturningHint),
       passkeyBusy,
       hubSignedIn,
       hubSignInLabel: intl.formatMessage(remoteWelcomeMessages.hubSignIn),
@@ -596,7 +654,7 @@ export function RemoteWorkbenchWelcome({
       errorMessage,
       serverDisclosureTitle: intl.formatMessage(remoteWelcomeMessages.serverDisclosure),
       serverAddressLabel: intl.formatMessage(remoteWelcomeMessages.serverAddress),
-      serverPlaceholder: "https://workbench.example.com",
+      serverPlaceholder: "https://hub.example.com",
       serverValue,
       connectServerLabel: intl.formatMessage(remoteWelcomeMessages.connectServer),
       connectingServer,
@@ -677,10 +735,12 @@ export function RemoteWorkbenchWelcome({
       localError,
       narrow,
       onClosePortal,
+      pairingState.errorCode,
       pairingState.phase,
       passkeyBusy,
       passkeyGuideVisible,
       passkeySupported,
+      preferPasskeyPrimary,
       pendingShortCode,
       serverValue,
       touch,

@@ -88,7 +88,7 @@ import {
 import { workspacePaneGeometry } from "./workspace-pane-geometry";
 import { useSidebarDockIntent } from "./use-sidebar-dock-intent";
 import { resolveShellSpace, shellSpaceMetrics } from "@opencraft/workbench-runtime";
-import { ShellPresentationContext, SidebarDismissContext } from "./shell-presentation";
+import { ShellPresentationContext, SidebarDismissContext, ShellNavigationBridgeContext } from "./shell-presentation";
 import { ShellSidebarNavigation, ShellNavigationFooter, type ShellNavigationConfig } from "./shell-navigation";
 
 const MotionSafeLayout = motion.create(SafeLayout);
@@ -353,6 +353,7 @@ function AppShellView({
   const [mobileSidebarNavigationHost, setMobileSidebarNavigationHost] = useState<HTMLElement | null>(null);
   const [mobileSidebarActionHost, setMobileSidebarActionHost] = useState<HTMLElement | null>(null);
   const [floatingFooterHost, setFloatingFooterHost] = useState<HTMLElement | null>(null);
+  const [unifiedValdiClaimed, setUnifiedValdiClaimed] = useState(false);
   const [previousSpaceLevel, setPreviousSpaceLevel] = useState<number>();
   const space = resolveShellSpace({
     width: viewportWidth,
@@ -978,6 +979,13 @@ function AppShellView({
           </FloatingLeftPanel>
           </div>, document.body,
         ) : null}
+        <ShellNavigationBridgeContext.Provider value={{
+          dockConfig: sidebarNavigation,
+          footerConfig: navigation,
+          invokeSidebarAction,
+          unifiedValdiClaimed,
+          setUnifiedValdiClaimed,
+        }}>
         <SharedSidebarContent
           navigation={{ target: floatingOwnsContent ? floatingNavigationHost : dockedNavigationHost, content: sidebarNavigation ? <ShellSidebarNavigation
             config={sidebarNavigation} onInvoke={invokeSidebarAction} /> : null }}
@@ -991,6 +999,7 @@ function AppShellView({
             visible={floatingOwnsContent || sidebarOpen}
             entranceId="shared-shell-entrance" /> : null }}
         />
+        </ShellNavigationBridgeContext.Provider>
         {typeof document !== "undefined" ? createPortal(
           <motion.div ref={pagePresentationRef} className="app-shell-page-presentation"
             data-mobile-sidebar-present={mobileSidebarEnabled && mobileGesture.present || undefined}

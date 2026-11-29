@@ -1,4 +1,5 @@
 import { serverFetch } from "./server-context";
+import { isStandalonePortalDeployment } from "./web-deployment-config";
 import { ConnectorApprovalQueue, type ConnectorApprovalPresentation, type ConnectorApproval, type ConnectorManagementClient, type HeadlessConnectorPort, type HeadlessConnectorState } from "@opencraft/workbench-runtime";
 
 import { exponentialBackoffMs } from "@opencraft/workbench-runtime/retry-schedule";
@@ -31,7 +32,7 @@ export class BrowserHeadlessConnectors implements HeadlessConnectorPort {
     }, 2000);
   }
   static async open(): Promise<BrowserHeadlessConnectors> {
-    if (globalThis.location && !["http:", "https:"].includes(globalThis.location.protocol)) return new BrowserHeadlessConnectors({});
+    if ((globalThis.location && !["http:", "https:"].includes(globalThis.location.protocol)) || isStandalonePortalDeployment()) return new BrowserHeadlessConnectors({});
     let response: Response;
     try { response = await serverFetch("/__opencraft_connectors", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) }); }
     catch { return new BrowserHeadlessConnectors({ "local-codex": "unavailable", "opencraft-server": "unavailable" }); }

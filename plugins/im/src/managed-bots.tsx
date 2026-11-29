@@ -1,15 +1,13 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { ModalContent } from '@opencraft/design-system-web/modal-content';
+import { useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import { CompanionAvatar } from '@opencraft/design-system-web/companion-avatar';
 import {
+  AssistantEditorModalSurface,
+  ValdiSurface,
+  type SelectMenuOption,
+} from '@opencraft/design-system-web/valdi';
+import {
   SettingsButton,
-  SettingsPanel,
-  SettingsTextInput,
-  SettingsChoiceSelect,
   SettingsSection,
-  SettingsGroup,
-  SettingsRow,
 } from '@opencraft/extension-react';
 import { useIntl } from '@opencraft/i18n/react';
 import { createClientId } from '@opencraft/composer-core';
@@ -24,9 +22,14 @@ import type {
 } from '@opencraft/appserver-protocol';
 import type { ChannelRpc } from './channel-client';
 import type { ChannelRead } from './channel-runtime';
-import { AssistantMemory } from './assistant-memory';
-import { AssistantThreadSettings } from './assistant-thread-settings';
-import { CrewPhonebook } from './crew-phonebook';
+import {
+  ValdiAssistantMemoryModal,
+  ValdiCrewDeskModal,
+  ValdiModalHost,
+  useValdiPhonebook,
+  useValdiThreadGrant,
+  useValdiTouch,
+} from './inbox-valdi-modals';
 import {
   formatAssistantDisplayName,
   formatEnvironmentLabel,
@@ -36,8 +39,6 @@ import {
   upsertAssistantStatusList,
 } from './assistant-actors';
 import './managed-bots.scss';
-
-const CrewDesk = lazy(() => import('./crew-desk').then(m => ({ default: m.CrewDesk })));
 
 const labels = {
   title: 'Additional assistants',
@@ -111,17 +112,12 @@ const modelMessages = {
     defaultMessage:
       'Assign this assistant to a team so teammates or other assistants can hand it work. Your private chat and private memory stay isolated.',
   },
-  teamPlacementLabel: { id: 'agents.team.placementLabel', defaultMessage: 'Assigned team' },
-  teamNoneOption: { id: 'agents.team.noneOption', defaultMessage: 'Not assigned (private chat only)' },
+  teamPlacementLabel: { id: 'agents.team.placementLabel', defaultMessage: 'Sharing' },
+  teamNoneOption: { id: 'agents.team.noneOption', defaultMessage: 'Only me' },
+  teamShareAutoOption: { id: 'agents.team.shareAutoOption', defaultMessage: 'Share with team (auto-create)' },
+  teamDefaultGroupName: { id: 'agents.team.defaultGroupName', defaultMessage: 'Team' },
   teamMemberReadOnly: { id: 'agents.team.memberReadOnly', defaultMessage: 'Managed by {team} owner' },
-  teamQuickGroupHint: {
-    id: 'agents.team.quickGroupHint',
-    defaultMessage:
-      'Create a collaboration group so your assistants can hand off tasks to each other, or invite teammates later.',
-  },
-  teamQuickGroupAction: { id: 'agents.team.quickGroupAction', defaultMessage: 'Enable multi-assistant group' },
-  teamDefaultGroupName: { id: 'agents.team.defaultGroupName', defaultMessage: 'Assistant collaboration' },
-  teamOpenDesk: { id: 'agents.team.openDesk', defaultMessage: 'Open desk' },
+  teamOpenDesk: { id: 'agents.team.openDesk', defaultMessage: 'Run log' },
   teamFailed: { id: 'crew.teams.failed', defaultMessage: 'The team was not changed. Try again.' },
 };
 
@@ -130,10 +126,11 @@ type Editor = {
   name: string;
   duties: string;
   environment: BotEnvironment;
+  assignToTeamId?: string;
 };
 
 export interface ManagedBotsActions {
-  create(): void;
+  create(assignToTeamId?: string): void;
   hirePreset(presetId: AssistantPresetId): Promise<void>;
   retry(): void;
   openChat(botId: string): Promise<void>;
@@ -278,7 +275,7 @@ export function ManagedBots({
     });
   }, [busy, activeBotId, activePresetId, operation, error, editor, onStateChange]);
 
-  async function openEditor(status?: PersonalAssistantStatus, retained?: Editor) {
+  async function openEditor(status?: PersonalAssistantStatus, retained?: Editor, assignToTeamId?: string) {
     if (lock.current) return;
     const e = ++editorEpoch.current;
     const normalized = status ? normalizeAssistantActor(status) : null;
@@ -289,6 +286,7 @@ export function ManagedBots({
         name: initialName,
         duties: status?.assistant?.duties ?? '',
         environment: status?.assistant?.environment ?? { kind: 'local' },
+        ...(assignToTeamId ? { assignToTeamId } : {}),
       },
     );
     setCatalog(undefined);
@@ -371,6 +369,36 @@ export function ManagedBots({
           { ...body, clientRequestId: creation.current.id },
           s,
         );
+      }
+      const targetTeamId = !existing ? editor.assignToTeamId : undefined;
+      if (s.aborted) return;
+      if (targetTeamId && result?.assistant?.actorId) {
+        let resolvedSpaceId = targetTeamId;
+        if (targetTeamId === '__auto_team__') {
+          const defaultTeamName = intl.formatMessage(modelMessages.teamDefaultGroupName);
+          const createdTeam = await rpc
+            .request('opencraft/crew/team', { action: 'create', name: defaultTeamName }, s)
+            .catch(() => null);
+          const createdList = createdTeam && 'teams' in createdTeam ? createdTeam.teams : [];
+          resolvedSpaceId =
+            createdList.find(t => t.role === 'owner' && t.name === defaultTeamName)?.id ??
+            createdList.find(t => t.role === 'owner')?.id ??
+            '';
+        }
+        if (resolvedSpaceId) {
+          const added = await rpc
+            .request(
+              'opencraft/crew/team',
+              { action: 'addAgent', spaceId: resolvedSpaceId, actorId: result.assistant.actorId },
+              s,
+            )
+            .catch(() => null);
+          if (!s.aborted && added && 'teams' in added && teamsResource) {
+            teamsResource.set(added.teams);
+          } else if (!s.aborted) {
+            await teamsResource?.refresh();
+          }
+        }
       }
       if (s.aborted) return;
       editorEpoch.current++;
@@ -554,49 +582,28 @@ export function ManagedBots({
         if (removed && 'teams' in removed) latestTeams = removed.teams;
       }
       if (nextTeamId) {
-        const added = await rpc.request(
-          'opencraft/crew/team',
-          { action: 'addAgent', spaceId: nextTeamId, actorId },
-          s,
-        );
-        if (added && 'teams' in added) latestTeams = added.teams;
+        let resolvedNextId = nextTeamId;
+        if (nextTeamId === '__auto_team__') {
+          const defaultTeamName = intl.formatMessage(modelMessages.teamDefaultGroupName);
+          const createdTeam = await rpc.request('opencraft/crew/team', { action: 'create', name: defaultTeamName }, s);
+          const createdList = createdTeam && 'teams' in createdTeam ? createdTeam.teams : [];
+          resolvedNextId =
+            createdList.find(t => t.role === 'owner' && t.name === defaultTeamName)?.id ??
+            createdList.find(t => t.role === 'owner')?.id ??
+            '';
+        }
+        if (resolvedNextId) {
+          const added = await rpc.request(
+            'opencraft/crew/team',
+            { action: 'addAgent', spaceId: resolvedNextId, actorId },
+            s,
+          );
+          if (added && 'teams' in added) latestTeams = added.teams;
+        }
       }
       if (!s.aborted) {
         if (latestTeams && teamsResource) teamsResource.set(latestTeams);
         else await teamsResource?.refresh();
-      }
-    } catch {
-      if (!life.current?.signal.aborted) setError(intl.formatMessage(modelMessages.teamFailed));
-    } finally {
-      if (!life.current?.signal.aborted) setTeamBusy(false);
-    }
-  }
-
-  async function createQuickSoloTeamAndAssign(actorId: string) {
-    if (teamBusy || lock.current) return;
-    setTeamBusy(true);
-    setError('');
-    try {
-      const s = request();
-      await rpc.connect();
-      const defaultName = intl.formatMessage(modelMessages.teamDefaultGroupName);
-      const created = await rpc.request('opencraft/crew/team', { action: 'create', name: defaultName }, s);
-      if (s.aborted) return;
-      const createdTeams = created && 'teams' in created ? created.teams : [];
-      const targetTeam = createdTeams.find(t => t.role === 'owner' && t.name === defaultName) ?? createdTeams.find(t => t.role === 'owner');
-      if (targetTeam) {
-        const added = await rpc.request(
-          'opencraft/crew/team',
-          { action: 'addAgent', spaceId: targetTeam.id, actorId },
-          s,
-        );
-        if (!s.aborted && added && 'teams' in added && teamsResource) {
-          teamsResource.set(added.teams);
-          return;
-        }
-      }
-      if (!s.aborted && teamsResource) {
-        teamsResource.set(createdTeams);
       }
     } catch {
       if (!life.current?.signal.aborted) setError(intl.formatMessage(modelMessages.teamFailed));
@@ -638,7 +645,7 @@ export function ManagedBots({
 
   if (actionsRef) {
     actionsRef.current = {
-      create: () => void openEditor(),
+      create: assignToTeamId => void openEditor(undefined, undefined, assignToTeamId),
       hirePreset: presetId => hirePreset(presetId),
       retry: () => void refresh(),
       openChat: async botId => {
@@ -660,9 +667,29 @@ export function ManagedBots({
     };
   }
 
+  const touch = useValdiTouch();
   const editingActor = editor?.status ? normalizeAssistantActor(editor.status) : null;
   const editingPlacement = editingActor ? resolveAssistantTeamPlacement(editingActor, teams) : null;
   const ownedTeams = (teams ?? []).filter(t => t.role === 'owner');
+
+  const showPhonebook = Boolean(
+    editingActor &&
+      editingPlacement?.kind === 'assigned' &&
+      teams &&
+      (teams.find(t => t.id === editingPlacement.teamId)?.members.length ?? 0) > 1,
+  );
+  const valdiPhonebook = useValdiPhonebook(
+    rpc,
+    editingActor?.actorId ?? null,
+    showPhonebook,
+    issue => setError(issue.message),
+  );
+  const valdiThreadGrant = useValdiThreadGrant(
+    rpc,
+    editor?.status?.assistant?.binding.botId,
+    Boolean(editor?.status?.assistant),
+    issue => setError(issue.message),
+  );
 
   const memoryDisplayName = memory
     ? (() => {
@@ -671,297 +698,175 @@ export function ManagedBots({
       })()
     : '';
 
+  const environmentSelectOptions: SelectMenuOption[] = [
+    { id: 'local', title: f('local') },
+    ...(catalog?.templates ?? []).map(t => ({
+      id: JSON.stringify([t.backendId, t.id]),
+      title: (t.backendId.startsWith('e2b-') ? 'E2B' : t.backendId.toLocaleUpperCase()) + ' · ' + t.name,
+    })),
+  ];
+
+  const valdiModelOptions: SelectMenuOption[] = modelSelectOptions.map(opt => ({
+    id: opt.value,
+    title: opt.label,
+    ...(opt.value === '' ? { disabled: true } : {}),
+  }));
+
+  const showSharing =
+    (!editingActor || editingActor.collaborationScope !== 'personal-only') &&
+    teams !== null &&
+    teams !== undefined;
+  const sharingReadOnly =
+    showSharing && editingPlacement?.kind === 'assigned' && !editingPlacement.canManageTeam
+      ? intl.formatMessage(modelMessages.teamMemberReadOnly, { team: editingPlacement.teamName })
+      : undefined;
+  const valdiSharingOptions: SelectMenuOption[] | undefined =
+    showSharing && !sharingReadOnly
+      ? [
+          { id: '', title: intl.formatMessage(modelMessages.teamNoneOption) },
+          ...(ownedTeams.length > 0
+            ? ownedTeams.map(t => ({ id: t.id, title: t.name }))
+            : [{ id: '__auto_team__', title: intl.formatMessage(modelMessages.teamShareAutoOption) }]),
+        ]
+      : undefined;
+  const valdiSharingValue = editingActor
+    ? editingPlacement?.kind === 'assigned'
+      ? editingPlacement.teamId
+      : ''
+    : (editor?.assignToTeamId ?? '');
+
   const modals = (
     <>
       {editor ? (
-        <Dialog.Root
-          open
-          onOpenChange={o => {
-            if (!o) closeEditor();
-          }}
+        <ValdiModalHost
+          title={f(editor.status ? 'settings' : 'create')}
+          size="default"
+          busy={busy || teamBusy}
+          onClose={closeEditor}
         >
-          <ModalContent
-            className="managed-bots__dialog"
-            onEscapeKeyDown={e => {
-              if (busy || teamBusy) e.preventDefault();
-            }}
-            onInteractOutside={e => {
-              if (busy || teamBusy) e.preventDefault();
-            }}
-          >
-            <SettingsPanel
-              title={
-                <Dialog.Title asChild>
-                  <span>{f(editor.status ? 'settings' : 'create')}</span>
-                </Dialog.Title>
-              }
-              footer={
-                <>
-                  <SettingsButton disabled={busy || teamBusy} onClick={closeEditor}>
-                    {f('cancel')}
-                  </SettingsButton>
-                  <SettingsButton
-                    variant="primary"
-                    disabled={busy || teamBusy || !editor.name.trim() || !catalog}
-                    loading={busy}
-                    onClick={() => void commitEditor()}
-                  >
-                    {f(editor.status ? 'save' : 'create')}
-                  </SettingsButton>
-                </>
-              }
-            >
-              <Dialog.Description className="managed-bots__hint">{f('privacy')}</Dialog.Description>
-              {editor.status ? <p className="managed-bots__hint">{f('settingsImpact')}</p> : null}
-              <SettingsGroup>
-                <SettingsRow layout="stacked" controlWidth="wide" label={f('name')}>
-                  <SettingsTextInput
-                    aria-label={f('name')}
-                    value={editor.name}
-                    maxLength={80}
-                    disabled={busy}
-                    onChange={e => setEditor({ ...editor, name: e.currentTarget.value })}
-                  />
-                </SettingsRow>
-                <SettingsRow layout="stacked" controlWidth="wide" label={f('duties')}>
-                  <SettingsTextInput
-                    aria-label={f('duties')}
-                    value={editor.duties}
-                    maxLength={2000}
-                    disabled={busy}
-                    onChange={e => setEditor({ ...editor, duties: e.currentTarget.value })}
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  layout="stacked"
-                  controlWidth="wide"
-                  label={f('environment')}
-                  description={f(editor.environment.kind === 'sandbox' ? 'sandboxHint' : 'localHint')}
-                >
-                  <SettingsChoiceSelect
-                    label={f('environment')}
-                    value={environmentValue}
-                    disabled={busy || !catalog}
-                    options={[
-                      { value: 'local', label: f('local') },
-                      ...(catalog?.templates ?? []).map(t => ({
-                        value: JSON.stringify([t.backendId, t.id]),
-                        label:
-                          (t.backendId.startsWith('e2b-') ? 'E2B' : t.backendId.toLocaleUpperCase()) +
-                          ' · ' +
-                          t.name,
-                      })),
-                    ]}
-                    onValueChange={v =>
-                      setEditor({
-                        ...editor,
-                        environment:
-                          v === 'local'
-                            ? { kind: 'local' }
-                            : { kind: 'sandbox', backendId: JSON.parse(v)[0], templateId: JSON.parse(v)[1] },
-                      })
-                    }
-                  />
-                </SettingsRow>
-                {editor.status?.assistant ? (
-                  <SettingsRow layout="stacked" controlWidth="wide" label={f('model')} description={modelHint}>
-                    <SettingsChoiceSelect
-                      label={f('model')}
-                      value={currentSelection}
-                      disabled={busy || !models?.available || !models.models.length}
-                      options={modelSelectOptions}
-                      onValueChange={v => void selectModel(v)}
-                    />
-                  </SettingsRow>
-                ) : null}
-              </SettingsGroup>
-              {catalog && !catalog.templates.length ? (
-                <p className="managed-bots__hint">{f('e2bUnavailable')}</p>
-              ) : null}
-              {editingActor ? (
-                editingActor.collaborationScope === 'personal-only' ? (
-                  <SettingsSection
-                    title={intl.formatMessage(modelMessages.teamSectionTitle)}
-                    description={intl.formatMessage(modelMessages.scopePersonalOnlyAbout)}
-                  >
-                    <SettingsGroup>
-                      <SettingsRow label={intl.formatMessage(modelMessages.teamPlacementLabel)}>
-                        <span className="managed-bots__hint">
-                          {intl.formatMessage(modelMessages.scopePersonalOnly)}
-                        </span>
-                      </SettingsRow>
-                    </SettingsGroup>
-                  </SettingsSection>
-                ) : teams !== null && teams !== undefined ? (
-                  <>
-                    <SettingsSection
-                      title={intl.formatMessage(modelMessages.teamSectionTitle)}
-                      description={intl.formatMessage(modelMessages.teamSectionAbout)}
-                    >
-                      {ownedTeams.length === 0 && editingPlacement?.kind !== 'assigned' ? (
-                        <SettingsGroup>
-                          <SettingsRow
-                            label={intl.formatMessage(modelMessages.teamPlacementLabel)}
-                            description={intl.formatMessage(modelMessages.teamQuickGroupHint)}
-                            layout="stacked"
-                          >
-                            <SettingsButton
-                              disabled={busy || teamBusy}
-                              loading={teamBusy}
-                              onClick={() => void createQuickSoloTeamAndAssign(editingActor.actorId)}
-                            >
-                              {intl.formatMessage(modelMessages.teamQuickGroupAction)}
-                            </SettingsButton>
-                          </SettingsRow>
-                        </SettingsGroup>
-                      ) : editingPlacement?.kind === 'assigned' && !editingPlacement.canManageTeam ? (
-                        <SettingsGroup>
-                          <SettingsRow label={intl.formatMessage(modelMessages.teamPlacementLabel)}>
-                            <span className="managed-bots__hint">
-                              {intl.formatMessage(modelMessages.teamMemberReadOnly, {
-                                team: editingPlacement.teamName,
-                              })}
-                            </span>
-                          </SettingsRow>
-                        </SettingsGroup>
-                      ) : (
-                        <SettingsGroup>
-                          <SettingsRow
-                            layout="stacked"
-                            controlWidth="wide"
-                            label={intl.formatMessage(modelMessages.teamPlacementLabel)}
-                          >
-                            <SettingsChoiceSelect
-                              label={intl.formatMessage(modelMessages.teamPlacementLabel)}
-                              value={editingPlacement?.kind === 'assigned' ? editingPlacement.teamId : ''}
-                              disabled={busy || teamBusy}
-                              options={[
-                                { value: '', label: intl.formatMessage(modelMessages.teamNoneOption) },
-                                ...ownedTeams.map(t => ({ value: t.id, label: t.name })),
-                              ]}
-                              onValueChange={nextId =>
-                                void changeTeamPlacement(
-                                  editingActor.actorId,
-                                  editingPlacement?.kind === 'assigned' ? editingPlacement.teamId : null,
-                                  nextId,
-                                )
-                              }
-                            />
-                          </SettingsRow>
-                        </SettingsGroup>
-                      )}
-                    </SettingsSection>
-                    {editingPlacement?.kind === 'assigned' ? (
-                      <CrewPhonebook
-                        key={editingActor.actorId + ':' + editingPlacement.teamId}
-                        rpc={rpc}
-                        botId={editingActor.actorId}
-                        reportError={issue => setError(issue.message)}
-                      />
-                    ) : null}
-                  </>
-                ) : null
-              ) : null}
-              {editor.status?.assistant ? (
-                <AssistantThreadSettings
-                  rpc={rpc}
-                  botId={editor.status.assistant.binding.botId}
-                  reportError={issue => setError(issue.message)}
-                />
-              ) : null}
-              {editor.status?.assistant ? (
-                <div className="managed-bots__actions">
-                  <SettingsButton disabled={busy || teamBusy} onClick={() => setMemory(editor.status)}>
-                    {f('memory')}
-                  </SettingsButton>
-                  {editingActor && editingPlacement?.kind === 'assigned' ? (
-                    <SettingsButton
-                      disabled={busy || teamBusy}
-                      onClick={() =>
-                        setDeskBot({
-                          actorId: editingActor.actorId,
-                          displayName: formatAssistantDisplayName(editingActor, personalTitle),
-                          kind: 'session',
-                        })
-                      }
-                    >
-                      {intl.formatMessage(modelMessages.teamOpenDesk)}
-                    </SettingsButton>
-                  ) : null}
-                  <SettingsButton
-                    variant="quiet"
-                    disabled={busy || teamBusy}
-                    onClick={() => void operate(editor.status!, 'pause')}
-                  >
-                    {f(isAssistantPaused(editor.status.assistant) ? 'resume' : 'pause')}
-                  </SettingsButton>
-                </div>
-              ) : null}
-              {error ? (
-                <p role="alert">
-                  {error}{' '}
-                  <SettingsButton disabled={busy || teamBusy} onClick={() => void openEditor(editor.status, editor)}>
-                    {f('retry')}
-                  </SettingsButton>
-                </p>
-              ) : null}
-            </SettingsPanel>
-          </ModalContent>
-        </Dialog.Root>
-      ) : null}
-      {memory?.assistant ? (
-        <Dialog.Root
-          open
-          onOpenChange={o => {
-            if (!o && (!memoryGuard.current || memoryGuard.current())) setMemory(undefined);
-          }}
-        >
-          <ModalContent className="managed-bots__memory" data-size="wide">
-            <SettingsPanel
-              title={
-                <Dialog.Title asChild>
-                  <span>
-                    {memoryDisplayName} · {f('memory')}
-                  </span>
-                </Dialog.Title>
-              }
-              footer={
-                <SettingsButton
-                  variant="primary"
-                  onClick={() => {
-                    if (!memoryGuard.current || memoryGuard.current()) setMemory(undefined);
-                  }}
-                >
-                  {f('close')}
-                </SettingsButton>
-              }
-            >
-              <Dialog.Description className="managed-bots__hint">{f('privacy')}</Dialog.Description>
-              <AssistantMemory
-                rpc={rpc}
-                binding={memory.assistant.binding}
-                registerCloseGuard={g => {
-                  memoryGuard.current = g;
-                  return () => {
-                    if (memoryGuard.current === g) memoryGuard.current = null;
-                  };
-                }}
-              />
-            </SettingsPanel>
-          </ModalContent>
-        </Dialog.Root>
-      ) : null}
-      {deskBot ? (
-        <Suspense fallback={null}>
-          <CrewDesk
-            rpc={rpc}
-            bot={deskBot}
-            open
-            onOpenChange={next => {
-              if (!next) setDeskBot(null);
+          <ValdiSurface
+            component={AssistantEditorModalSurface}
+            style={{ width: '100%' }}
+            viewModel={{
+              touch,
+              title: f(editor.status ? 'settings' : 'create'),
+              closeLabel: f('close'),
+              privacyHint: f('privacy'),
+              ...(editor.status ? { impactHint: f('settingsImpact') } : {}),
+              nameLabel: f('name'),
+              nameValue: editor.name,
+              dutiesLabel: f('duties'),
+              dutiesValue: editor.duties,
+              environmentLabel: f('environment'),
+              environmentHint: f(editor.environment.kind === 'sandbox' ? 'sandboxHint' : 'localHint'),
+              environmentValue,
+              environmentOptions: environmentSelectOptions,
+              environmentDisabled: busy || !catalog,
+              ...(editor.status?.assistant
+                ? {
+                    modelLabel: f('model'),
+                    modelHint,
+                    modelValue: currentSelection,
+                    modelOptions: valdiModelOptions,
+                    modelDisabled: busy || !models?.available || !models.models.length,
+                    onChangeModel: (v: string) => void selectModel(v),
+                  }
+                : {}),
+              ...(showSharing
+                ? {
+                    sharingLabel: intl.formatMessage(modelMessages.teamPlacementLabel),
+                    sharingHint: intl.formatMessage(modelMessages.teamSectionAbout),
+                    ...(sharingReadOnly
+                      ? { sharingReadOnlyText: sharingReadOnly }
+                      : {
+                          sharingValue: valdiSharingValue,
+                          sharingOptions: valdiSharingOptions,
+                          sharingDisabled: busy || teamBusy,
+                          onChangeSharing: (nextId: string) => {
+                            if (editingActor) {
+                              void changeTeamPlacement(
+                                editingActor.actorId,
+                                editingPlacement?.kind === 'assigned' ? editingPlacement.teamId : null,
+                                nextId,
+                              );
+                            } else {
+                              setEditor({ ...editor, assignToTeamId: nextId || undefined });
+                            }
+                          },
+                        }),
+                  }
+                : {}),
+              ...(catalog && !catalog.templates.length ? { e2bUnavailableText: f('e2bUnavailable') } : {}),
+              phonebook: valdiPhonebook.section,
+              onTogglePhonebookMember: valdiPhonebook.toggleMember,
+              threadGrant: valdiThreadGrant,
+              ...(editor.status?.assistant
+                ? {
+                    memoryActionLabel: f('memory'),
+                    ...(editingActor && editingPlacement?.kind === 'assigned'
+                      ? { runLogActionLabel: intl.formatMessage(modelMessages.teamOpenDesk) }
+                      : {}),
+                    pauseActionLabel: f(isAssistantPaused(editor.status.assistant) ? 'resume' : 'pause'),
+                    secondaryActionsDisabled: busy || teamBusy,
+                    onOpenMemory: () => setMemory(editor.status),
+                    onOpenRunLog: () => {
+                      if (!editingActor) return;
+                      setDeskBot({
+                        actorId: editingActor.actorId,
+                        displayName: formatAssistantDisplayName(editingActor, personalTitle),
+                        kind: 'session',
+                      });
+                    },
+                    onTogglePause: () => void operate(editor.status!, 'pause'),
+                  }
+                : {}),
+              ...(error
+                ? {
+                    errorText: error,
+                    retryLabel: f('retry'),
+                    onRetry: () => void openEditor(editor.status, editor),
+                  }
+                : {}),
+              cancelLabel: f('cancel'),
+              submitLabel: f(editor.status ? 'save' : 'create'),
+              submitDisabled: busy || teamBusy || !editor.name.trim() || !catalog,
+              submitting: busy,
+              busy: busy || teamBusy,
+              onChangeName: v => setEditor({ ...editor, name: v.slice(0, 80) }),
+              onChangeDuties: v => setEditor({ ...editor, duties: v.slice(0, 2000) }),
+              onChangeEnvironment: v =>
+                setEditor({
+                  ...editor,
+                  environment:
+                    v === 'local'
+                      ? { kind: 'local' }
+                      : { kind: 'sandbox', backendId: JSON.parse(v)[0], templateId: JSON.parse(v)[1] },
+                }),
+              onCancel: closeEditor,
+              onSubmit: () => void commitEditor(),
             }}
           />
-        </Suspense>
+        </ValdiModalHost>
+      ) : null}
+      {memory?.assistant ? (
+        <ValdiAssistantMemoryModal
+          rpc={rpc}
+          binding={memory.assistant.binding}
+          displayName={memoryDisplayName}
+          privacyHint={f('privacy')}
+          closeLabel={f('close')}
+          onClose={() => setMemory(undefined)}
+        />
+      ) : null}
+      {deskBot ? (
+        <ValdiCrewDeskModal
+          rpc={rpc}
+          bot={deskBot}
+          open
+          onOpenChange={next => {
+            if (!next) setDeskBot(null);
+          }}
+        />
       ) : null}
     </>
   );

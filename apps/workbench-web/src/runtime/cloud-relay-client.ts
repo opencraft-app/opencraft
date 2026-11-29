@@ -19,6 +19,7 @@ import {
   getCloudRelayPairingState,
   setCloudRelayPairingState,
   subscribeCloudRelayPairingState,
+  type CloudRelayErrorCode,
   type CloudRelayPairingBannerState,
 } from "./cloud-relay-banner-state";
 
@@ -26,6 +27,7 @@ export {
   dismissCloudRelayPairingState,
   getCloudRelayPairingState,
   subscribeCloudRelayPairingState,
+  type CloudRelayErrorCode,
   type CloudRelayPairingBannerState,
 };
 
@@ -240,6 +242,45 @@ export function listStoredCloudRelaySessions(): readonly StoredCloudRelaySession
   return [...merged.values()].sort((a, b) => (b.pairedAt ?? 0) - (a.pairedAt ?? 0));
 }
 
+export function findStoredSessionForHostId(hostId: string): StoredCloudRelaySession | null {
+  const cleanKey = hostId.endsWith(":codex") ? hostId.slice(0, -6) : hostId;
+  return getStoredSession(cleanKey);
+}
+
+export function isReadOnlyRelayHostProfile(
+  profile: { readonly providerId?: string; readonly providerConfig?: unknown } | undefined,
+): boolean {
+  if (!profile || profile.providerId !== CLOUD_RELAY_PROVIDER_ID) return false;
+  const cfg = profile.providerConfig;
+  return Boolean(
+    cfg &&
+    typeof cfg === "object" &&
+    !Array.isArray(cfg) &&
+    (cfg as { allowExecution?: unknown }).allowExecution === false,
+  );
+}
+
+export function classifyCloudRelayErrorCode(error: unknown, status?: number): CloudRelayErrorCode {
+  if (status === 429) return "rate_limited";
+  const raw = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase();
+  if (raw.includes("rate_limit") || raw.includes("too many") || raw.includes("429")) return "rate_limited";
+  if (raw.includes("share") || raw.includes("grant")) return "share_expired";
+  if (
+    raw.includes("invalid_pairing") ||
+    raw.includes("expired") ||
+    raw.includes("pair_code") ||
+    raw.includes("404") ||
+    raw.includes("400") ||
+    raw.includes("401")
+  ) {
+    return "invalid_or_expired_code";
+  }
+  if (raw.includes("failed to fetch") || raw.includes("network") || raw.includes("load failed")) {
+    return "network";
+  }
+  return "generic";
+}
+
 export async function disconnectAllCloudRelaySessions(store: HostConnectionProfileStore): Promise<void> {
   clearPersonalHubSession();
   inMemorySessions.clear();
@@ -258,9 +299,9 @@ export async function disconnectAllCloudRelaySessions(store: HostConnectionProfi
 export function isPasskeyUserCancelledOrNotFound(error: unknown): boolean {
   if (!error) return false;
   const name = (error as { name?: unknown }).name;
-  if (name === "NotAllowedError" || name === "AbortError") return true;
+  if (name === "NotAllowedError" || name === "AbortError" || name === "NotSupportedError") return true;
   const msg = error instanceof Error ? error.message : String(error);
-  return /cancelled|canceled|not allowed|timed out/iu.test(msg);
+  return /cancelled|canceled|not allowed|not supported|timed out/iu.test(msg);
 }
 
 function inferBrowserDeviceLabel(): string {
@@ -554,6 +595,7 @@ async function waitUntilDeviceApproved(
   }
   setPairingBannerState({
     phase: "error",
+    errorCode: "approval_timeout",
     errorMessage: "Device approval timed out. Generate a new QR code on your computer.",
   });
 }
@@ -692,6 +734,7 @@ export async function redeemCloudRelayUrl(
   } catch (error) {
     setPairingBannerState({
       phase: "error",
+      errorCode: classifyCloudRelayErrorCode(error),
       errorMessage: error instanceof Error ? error.message : String(error),
     });
     return null;
@@ -720,12 +763,26 @@ export function readStoredPersonalHubSession(): StoredPersonalHubSession | null 
   }
 }
 
+const PASSKEY_USED_HINT_KEY = "opencraft.has-used-passkey";
+
+export function hasRememberedPasskeyHint(): boolean {
+  try {
+    return (
+      window.localStorage.getItem(PASSKEY_USED_HINT_KEY) === "1" ||
+      window.localStorage.getItem(CLOUD_RELAY_HUB_SESSION_STORAGE_KEY) !== null
+    );
+  } catch {
+    return false;
+  }
+}
+
 function writeStoredPersonalHubSession(session: StoredPersonalHubSession | null): void {
   try {
     if (!session) {
       window.localStorage.removeItem(CLOUD_RELAY_HUB_SESSION_STORAGE_KEY);
     } else {
       window.localStorage.setItem(CLOUD_RELAY_HUB_SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.localStorage.setItem(PASSKEY_USED_HINT_KEY, "1");
     }
   } catch {
     /* Restricted storage */
@@ -955,6 +1012,43 @@ export async function claimMachineIntoPersonalHub(
     throw new Error(body.error ?? `Machine claim failed (${res.status})`);
   }
   return { machineId: body.machineId, displayName: body.displayName ?? "Workstation" };
+}
+
+export async function claimPairedMachineWithPasskey(
+  pairedSession: StoredCloudRelaySession,
+  mode: "create" | "signin" = "create",
+): Promise<StoredPersonalHubSession> {
+  const hubSession =
+    mode === "create"
+      ? await createPersonalHubWithPasskey(pairedSession.relayOrigin, pairedSession.displayName)
+      : await signInPersonalHubWithPasskey(pairedSession.relayOrigin);
+  const url = `${hubSession.relayOrigin}/__opencraft_cloud/machines/claim-paired`;
+  const dpop = await signBrowserDpop("POST", url);
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${hubSession.token}`,
+      "x-opencraft-dpop": dpop,
+    },
+    body: JSON.stringify({
+      machineId: pairedSession.machineId,
+      pairedToken: pairedSession.token,
+      browserLabel: inferBrowserDeviceLabel(),
+    }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { machineId?: string; displayName?: string; error?: string };
+  if (!res.ok || !body.machineId) {
+    throw new Error(body.error ?? `Machine Passkey bind failed (${res.status})`);
+  }
+  saveStoredSession({
+    ...pairedSession,
+    actorId: hubSession.actorId,
+    token: hubSession.token,
+    displayName: body.displayName ?? pairedSession.displayName,
+  });
+  return hubSession;
 }
 
 export async function fetchPersonalHubOverview(

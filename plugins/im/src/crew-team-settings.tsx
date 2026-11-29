@@ -44,6 +44,14 @@ const messages = {
     id: "crew.teams.noCandidates",
     defaultMessage: "All your assistants are in a team. Create another in Assistants first.",
   },
+  emptyTeamAssistants: {
+    id: "crew.teams.emptyTeamAssistants",
+    defaultMessage: "No team assistants yet. Your personal assistant stays private to you; create another assistant to share with this team.",
+  },
+  createTeamAssistant: {
+    id: "crew.teams.createTeamAssistant",
+    defaultMessage: "New team assistant",
+  },
   close: { id: "crew.teams.close", defaultMessage: "Done" },
   invite: { id: "crew.teams.invite", defaultMessage: "Invite people" },
   inviteAbout: {
@@ -82,12 +90,14 @@ export function CrewTeamSettings({
   reportError,
   onChanged,
   onClose,
+  onCreateTeamAssistant,
 }: {
   rpc: ChannelRpc;
   team: CrewTeam;
   reportError: ExtensionSettingsViewProps["reportError"];
   onChanged(teams: CrewTeam[]): void;
   onClose(): void;
+  onCreateTeamAssistant?: () => void;
 }) {
   const intl = useIntl();
   const f = (key: keyof typeof messages, values?: Record<string, string>) => intl.formatMessage(messages[key], values);
@@ -155,6 +165,10 @@ export function CrewTeamSettings({
       url.searchParams.set("serverInvite", result.code);
       setInvitation(url.href);
       setCopied(false);
+      void navigator.clipboard?.writeText(url.href).then(
+        () => setCopied(true),
+        () => undefined,
+      );
     } catch {
       if (!c.signal.aborted) reportError?.({ key: "crew-team", message: f("failed") });
     } finally {
@@ -187,61 +201,6 @@ export function CrewTeamSettings({
             </SettingsButton>
           }
         >
-          <SettingsGroup>
-            <SettingsRow label={f("contact")} description={f("contactAbout")} layout="stacked">
-              <SettingsSwitch
-                label={f("contact")}
-                checked={team.openContact}
-                disabled={pending.has("contact")}
-                onCheckedChange={(open) => void change("contact", { action: "contact", spaceId: team.id, open })}
-              />
-            </SettingsRow>
-          </SettingsGroup>
-          <SettingsSection title={f("agents")} description={f("agentsAbout")}>
-            {agents.length ? (
-              <SettingsGroup>
-                {agents.map((agent) => (
-                  <SettingsRow
-                    key={agent.actorId}
-                    controlWidth="compact"
-                    label={
-                      <span className="crew-team-settings__agent">
-                        <CompanionAvatar id={agent.actorId} size={24} />
-                        {agent.displayName}
-                      </span>
-                    }
-                  >
-                    <span className="crew-team-settings__actions">
-                      <SettingsButton
-                        variant="quiet"
-                        onClick={() => setContactsFor(contactsFor === agent.actorId ? null : agent.actorId)}
-                      >
-                        {f(contactsFor === agent.actorId ? "hideContacts" : "contacts")}
-                      </SettingsButton>
-                      <SettingsButton
-                        variant="quiet"
-                        disabled={pending.has(agent.actorId)}
-                        onClick={() =>
-                          void change(agent.actorId, {
-                            action: "removeAgent",
-                            spaceId: team.id,
-                            actorId: agent.actorId,
-                          })
-                        }
-                      >
-                        {f("remove")}
-                      </SettingsButton>
-                    </span>
-                  </SettingsRow>
-                ))}
-              </SettingsGroup>
-            ) : (
-              <p className="crew-team-settings__empty">{f("noAgents")}</p>
-            )}
-          </SettingsSection>
-          {contactsFor && agents.some((agent) => agent.actorId === contactsFor) ? (
-            <CrewPhonebook key={contactsFor} rpc={rpc} botId={contactsFor} reportError={reportError} />
-          ) : null}
           <SettingsSection title={f("invite")} description={f("inviteAbout")}>
             {invitation ? (
               <div className="crew-team-settings__invite">
@@ -263,15 +222,53 @@ export function CrewTeamSettings({
                 </SettingsButton>
               </div>
             ) : (
-              <SettingsButton disabled={pending.has("invite")} onClick={() => void invite()}>
-                {f("inviteCreate")}
-              </SettingsButton>
+              <div>
+                <SettingsButton disabled={pending.has("invite")} loading={pending.has("invite")} onClick={() => void invite()}>
+                  {f("inviteCreate")}
+                </SettingsButton>
+              </div>
             )}
           </SettingsSection>
-          <SettingsSection title={f("addAgents")} description={f("addAbout")}>
-            {candidates?.length ? (
+          <SettingsSection title={f("agents")} description={f("agentsAbout")}>
+            {agents.length > 0 || (candidates?.length ?? 0) > 0 ? (
               <SettingsGroup>
-                {candidates.map((bot) => (
+                {agents.map((agent) => (
+                  <SettingsRow
+                    key={agent.actorId}
+                    controlWidth="compact"
+                    label={
+                      <span className="crew-team-settings__agent">
+                        <CompanionAvatar id={agent.actorId} size={24} />
+                        {agent.displayName}
+                      </span>
+                    }
+                  >
+                    <span className="crew-team-settings__actions">
+                      {team.members.length > 1 ? (
+                        <SettingsButton
+                          variant="quiet"
+                          onClick={() => setContactsFor(contactsFor === agent.actorId ? null : agent.actorId)}
+                        >
+                          {f(contactsFor === agent.actorId ? "hideContacts" : "contacts")}
+                        </SettingsButton>
+                      ) : null}
+                      <SettingsButton
+                        variant="quiet"
+                        disabled={pending.has(agent.actorId)}
+                        onClick={() =>
+                          void change(agent.actorId, {
+                            action: "removeAgent",
+                            spaceId: team.id,
+                            actorId: agent.actorId,
+                          })
+                        }
+                      >
+                        {f("remove")}
+                      </SettingsButton>
+                    </span>
+                  </SettingsRow>
+                ))}
+                {(candidates ?? []).map((bot) => (
                   <SettingsRow
                     key={bot.actorId}
                     controlWidth="compact"
@@ -294,9 +291,29 @@ export function CrewTeamSettings({
                 ))}
               </SettingsGroup>
             ) : candidates ? (
-              <p className="crew-team-settings__empty">{f("noCandidates")}</p>
+              <div className="crew-team-settings__empty-box">
+                <p className="crew-team-settings__empty">{f("emptyTeamAssistants")}</p>
+                {onCreateTeamAssistant ? (
+                  <div>
+                    <SettingsButton onClick={onCreateTeamAssistant}>{f("createTeamAssistant")}</SettingsButton>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
           </SettingsSection>
+          {contactsFor && agents.some((agent) => agent.actorId === contactsFor) ? (
+            <CrewPhonebook key={contactsFor} rpc={rpc} botId={contactsFor} reportError={reportError} />
+          ) : null}
+          <SettingsGroup>
+            <SettingsRow label={f("contact")} description={f("contactAbout")} layout="stacked">
+              <SettingsSwitch
+                label={f("contact")}
+                checked={team.openContact}
+                disabled={pending.has("contact")}
+                onCheckedChange={(open) => void change("contact", { action: "contact", spaceId: team.id, open })}
+              />
+            </SettingsRow>
+          </SettingsGroup>
         </SettingsPanel>
       </ModalContent>
     </Dialog.Root>
@@ -389,18 +406,16 @@ export function CrewTeamStart({
           >
             <div className="settings-panel-form">
               <p className="crew-team-settings__empty">{f(mode === "create" ? "createAbout" : "joinAbout")}</p>
-              <SettingsGroup>
-                <SettingsRow layout="stacked" controlWidth="wide" label={f(mode === "create" ? "name" : "inviteLink")}>
-                  <SettingsTextInput
-                    aria-label={f(mode === "create" ? "name" : "inviteLink")}
-                    value={value}
-                    maxLength={mode === "create" ? 80 : 2048}
-                    autoComplete="off"
-                    disabled={busy}
-                    onChange={(event) => setValue(event.target.value)}
-                  />
-                </SettingsRow>
-              </SettingsGroup>
+              <SettingsRow layout="stacked" controlWidth="wide" label={f(mode === "create" ? "name" : "inviteLink")}>
+                <SettingsTextInput
+                  aria-label={f(mode === "create" ? "name" : "inviteLink")}
+                  value={value}
+                  maxLength={mode === "create" ? 80 : 2048}
+                  autoComplete="off"
+                  disabled={busy}
+                  onChange={(event) => setValue(event.target.value)}
+                />
+              </SettingsRow>
             </div>
           </SettingsPanel>
         </form>

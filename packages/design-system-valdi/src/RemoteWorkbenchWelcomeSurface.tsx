@@ -30,6 +30,8 @@ export type RemoteWorkbenchWelcomeProps = {
 
   // Passkey & My Computers State
   passkeySupported?: boolean;
+  preferPasskeyPrimary?: boolean;
+  passkeyReturningHintLabel?: string;
   passkeyBusy?: boolean;
   hubSignedIn?: boolean;
   hubSignInLabel: string;
@@ -904,8 +906,10 @@ export class RemoteWorkbenchWelcomeSurface extends StatefulComponent<RemoteWorkb
 
             {this.renderPendingVerificationCard(dark, touch)}
 
-            {/* Primary Returning User CTA: Passkey Sign-in ONLY (Zero "Create Personal Hub" button!) */}
-            {vm.passkeySupported ? (
+            {/* Adaptive Cold Visit Hierarchy:
+                - Returning Passkey browsers get 1-tap Passkey Sign-In first;
+                - First-time visitors get Pairing/Share Link input first so they don't hit an empty OS Passkey prompt. */}
+            {vm.passkeySupported && vm.preferPasskeyPrimary ? (
               <view width="100%" gap={18}>
                 {this.renderCapsuleAction({
                   id: "oc-hub-passkey-signin",
@@ -944,6 +948,32 @@ export class RemoteWorkbenchWelcomeSurface extends StatefulComponent<RemoteWorkb
                 onSubmit: () => vm.onSubmitLink(),
               })}
             </view>
+
+            {vm.passkeySupported && !vm.preferPasskeyPrimary ? (
+              <view width="100%" gap={14}>
+                <view width="100%" flexDirection="row" alignItems="center" gap={12}>
+                  <view height={0.5} flexGrow={1} backgroundColor={divider} />
+                  <label
+                    value={vm.passkeyReturningHintLabel ?? vm.hubSignInLabel}
+                    font={systemFont(12)}
+                    color={subtle}
+                  />
+                  <view height={0.5} flexGrow={1} backgroundColor={divider} />
+                </view>
+
+                {this.renderCapsuleAction({
+                  id: "oc-hub-passkey-signin",
+                  title: vm.hubSignInLabel,
+                  variant: "tonal",
+                  icon: "key",
+                  disabled: vm.passkeyBusy,
+                  loading: vm.passkeyBusy,
+                  dark,
+                  touch,
+                  onPress: () => vm.onPasskeySignIn(),
+                })}
+              </view>
+            ) : null}
 
             {/* Quiet Hairline Footer + Contextual Self-Hosted Server Disclosure */}
             <view width="100%" gap={12} paddingTop={2}>

@@ -28,9 +28,7 @@ export function parseDevDesktopArgs(argv = process.argv.slice(2)) {
     else if (arg === "--cdp-port" && argv[index + 1]) cdpPort = Number.parseInt(argv[++index], 10);
     else if (arg === "--port" && argv[index + 1]) vitePort = Number.parseInt(argv[++index], 10);
     else if (arg === "--help" || arg === "-h") {
-      console.log(
-        "Usage: npm run dev:desktop -- [--clean] [--port <vitePort>] [--cdp-port <port>] [--smoke-ready]",
-      );
+      console.log("Usage: npm run dev:desktop -- [--clean] [--port <vitePort>] [--cdp-port <port>] [--smoke-ready]");
       process.exit(0);
     } else {
       electronArgs.push(arg);
@@ -50,11 +48,11 @@ function runStep(label, command, args, cwd = repoRoot) {
 
 function isLoopbackHostRoute(pathname) {
   return (
-    pathname === "/setup"
-    || pathname === "/__opencraft_health"
-    || pathname.startsWith("/__opencraft_account")
-    || pathname.startsWith("/__opencraft_auth")
-    || pathname.startsWith("/__opencraft_assets/")
+    pathname === "/setup" ||
+    pathname === "/__opencraft_health" ||
+    pathname.startsWith("/__opencraft_account") ||
+    pathname.startsWith("/__opencraft_auth") ||
+    pathname.startsWith("/__opencraft_assets/")
   );
 }
 
@@ -126,9 +124,10 @@ function resolveElectronBinary() {
   if (override) return resolve(override);
   const distribution = process.env.OPENCRAFT_ELECTRON_DISTRIBUTION?.trim();
   if (distribution) {
-    const candidate = process.platform === "darwin"
-      ? join(resolve(distribution), "Electron.app/Contents/MacOS/Electron")
-      : join(resolve(distribution), process.platform === "win32" ? "electron.exe" : "electron");
+    const candidate =
+      process.platform === "darwin"
+        ? join(resolve(distribution), "Electron.app/Contents/MacOS/Electron")
+        : join(resolve(distribution), process.platform === "win32" ? "electron.exe" : "electron");
     if (existsSync(candidate)) return candidate;
   }
   const requireFromDesktop = createRequire(join(desktopRoot, "package.json"));
@@ -148,14 +147,22 @@ async function terminateWorktreeDaemonAndWait(userDataDir, timeoutMs = 4_000) {
   const initialPids = findPids();
   if (initialPids.length === 0) return;
   for (const pid of initialPids) {
-    try { process.kill(pid, "SIGTERM"); } catch { /* Already exited. */ }
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      /* Already exited. */
+    }
   }
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline && findPids().length > 0) {
     await new Promise((r) => setTimeout(r, 100));
   }
   for (const pid of findPids()) {
-    try { process.kill(pid, "SIGKILL"); } catch { /* Already exited. */ }
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      /* Already exited. */
+    }
   }
 }
 
@@ -173,7 +180,11 @@ function terminateElectronAndWait(child, timeoutMs = 5_000) {
     }
     forceTimer = setTimeout(() => {
       if (child.exitCode === null) {
-        try { child.kill("SIGKILL"); } catch { /* Already exited. */ }
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* Already exited. */
+        }
       }
     }, timeoutMs);
     forceTimer.unref?.();
@@ -248,7 +259,9 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
         hostRebuilding = true;
         try {
           await bundleDesktopHost();
-          console.log(`[dev:desktop] Rebuilt dist-host after ${filename} changed (restart Electron to apply Main changes)`);
+          console.log(
+            `[dev:desktop] Rebuilt dist-host after ${filename} changed (restart Electron to apply Main changes)`,
+          );
         } catch (error) {
           console.error("[dev:desktop] Host rebuild failed:", error instanceof Error ? error.message : String(error));
         } finally {
@@ -310,8 +323,12 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
     process.exit(exitCode);
   };
 
-  process.on("SIGINT", () => { void shutdown(0); });
-  process.on("SIGTERM", () => { void shutdown(0); });
+  process.on("SIGINT", () => {
+    void shutdown(0);
+  });
+  process.on("SIGTERM", () => {
+    void shutdown(0);
+  });
 
   if (options.smokeExitAfterReady) {
     const deadline = Date.now() + 45_000;

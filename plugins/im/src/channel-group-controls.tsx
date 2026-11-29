@@ -66,8 +66,12 @@ function GroupDialog({ title, footer, busy, children, details = false, panel = f
 
 function ActorName({ actor, owner = false }: { actor: ChannelInviteCandidate; owner?: boolean }) {
   const intl = useIntl();
+  const displayName =
+    actor.actorKind === 'session' && actor.displayName === 'Personal assistant'
+      ? intl.formatMessage({ id: 'agents.personal', defaultMessage: 'Personal assistant' })
+      : actor.displayName;
   return <span className="im-channel-group-dialog__identity">
-    <strong>{actor.displayName}</strong>
+    <strong>{displayName}</strong>
     <small>{intl.formatMessage(owner ? labels.owner : actor.actorKind === 'session' ? labels.bot : labels.person)}</small>
   </span>;
 }

@@ -215,7 +215,14 @@ export class SidebarThreadsSurface extends Component<SidebarThreadsSurfaceProps>
     const m = themeMetrics(vm.touch);
 
     <view width="100%" paddingLeft={8} paddingRight={8} paddingTop={4} paddingBottom={12} gap={8}>
-      <view width="100%" flexDirection="row" alignItems="center" justifyContent="space-between" paddingLeft={4} paddingRight={2}>
+      <view
+        width="100%"
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
+        paddingLeft={4}
+        paddingRight={2}
+      >
         <label
           value={vm.headerTitle}
           font={m.fonts.sectionTitle}
@@ -321,11 +328,7 @@ export class SidebarThreadsSurface extends Component<SidebarThreadsSurfaceProps>
                   <label value={String(section.badgeCount)} font={m.fonts.caption} color={c.muted} numberOfLines={1} />
                 </view>
               )}
-              <Icon
-                name={section.collapsed ? "chevronRight" : "chevronDown"}
-                size={13}
-                color={c.muted}
-              />
+              <Icon name={section.collapsed ? "chevronRight" : "chevronDown"} size={13} color={c.muted} />
             </view>
           )}
 
