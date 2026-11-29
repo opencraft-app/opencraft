@@ -35,24 +35,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 )), __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: !0 }), mod);
 
-// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js
-var require_ValdiRuntimeProvider = __commonJS({
-  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js"(exports, module) {
-    module.path = "valdi_core/src/ValdiRuntimeProvider";
-    Object.defineProperty(exports, "__esModule", { value: !0 });
-    exports.getValdiRuntime = void 0;
-    function getValdiRuntime() {
-      return globalThis.runtime;
-    }
-    exports.getValdiRuntime = getValdiRuntime;
-    function hasInstalledRuntime() {
-      let installed = globalThis.runtime;
-      return typeof installed?.loadModule == "function";
-    }
-    typeof globalThis.location < "u" && !hasInstalledRuntime() && require_ValdiWebRuntime();
-  }
-});
-
 // valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js
 var require_ValdiWebWorker = __commonJS({
   "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js"(exports, module) {
@@ -11227,6 +11209,24 @@ var require_ValdiWebRuntime = __commonJS({
   }
 });
 
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js
+var require_ValdiRuntimeProvider = __commonJS({
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js"(exports, module) {
+    module.path = "valdi_core/src/ValdiRuntimeProvider";
+    Object.defineProperty(exports, "__esModule", { value: !0 });
+    exports.getValdiRuntime = void 0;
+    function getValdiRuntime() {
+      return globalThis.runtime;
+    }
+    exports.getValdiRuntime = getValdiRuntime;
+    function hasInstalledRuntime() {
+      let installed = globalThis.runtime;
+      return typeof installed?.loadModule == "function";
+    }
+    typeof globalThis.location < "u" && !hasInstalledRuntime() && require_ValdiWebRuntime();
+  }
+});
+
 // valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js
 var require_RenderedVirtualNodeUtils = __commonJS({
   "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js"(exports, module) {
@@ -20926,7 +20926,7 @@ var require_src = __commonJS({
 });
 
 // valdi-stage/entry.mjs
-var import_ValdiWebRuntime = __toESM(require_ValdiWebRuntime(), 1), import_ValdiWebRenderer = __toESM(require_ValdiWebRenderer(), 1), import_src = __toESM(require_src(), 1), ValdiWebRenderer = import_ValdiWebRenderer.default.ValdiWebRenderer, ActionSheet = import_src.default.ActionSheet, AddMachineSurface = import_src.default.AddMachineSurface, AgentReadinessSurface = import_src.default.AgentReadinessSurface, AppearanceSettingsSurface = import_src.default.AppearanceSettingsSurface, ArchivedThreadsSurface = import_src.default.ArchivedThreadsSurface, AssetsSurface = import_src.default.AssetsSurface, AssistantsSurface = import_src.default.AssistantsSurface, InboxEmptySurface = import_src.default.InboxEmptySurface, InboxSurface = import_src.default.InboxSurface, AssistantEditorModalSurface = import_src.default.AssistantEditorModalSurface, AssistantMemoryModalSurface = import_src.default.AssistantMemoryModalSurface, CreateGroupModalSurface = import_src.default.CreateGroupModalSurface, CrewDeskModalSurface = import_src.default.CrewDeskModalSurface, TeamSettingsModalSurface = import_src.default.TeamSettingsModalSurface, TeamStartModalSurface = import_src.default.TeamStartModalSurface, Banner = import_src.default.Banner, Button = import_src.default.Button, ChatSettingsSurface = import_src.default.ChatSettingsSurface, ConversationSearchSurface = import_src.default.ConversationSearchSurface, ConfirmDialog = import_src.default.ConfirmDialog, EmptyState = import_src.default.EmptyState, Gallery = import_src.default.Gallery, Icon = import_src.default.Icon, LabPlayground = import_src.default.LabPlayground, MachinesSettingsSurface = import_src.default.MachinesSettingsSurface, MobileNativeOverlay = import_src.default.MobileNativeOverlay, MobileNativePageShell = import_src.default.MobileNativePageShell, MobileWelcomeSurface = import_src.default.MobileWelcomeSurface, ModelPickerSurface = import_src.default.ModelPickerSurface, ModelServicesSurface = import_src.default.ModelServicesSurface, PageControl = import_src.default.PageControl, PluginsSettingsSurface = import_src.default.PluginsSettingsSurface, RemoteAccessSettingsSurface = import_src.default.RemoteAccessSettingsSurface, RemoteWorkbenchWelcomeSurface = import_src.default.RemoteWorkbenchWelcomeSurface, ProgressBar = import_src.default.ProgressBar, SegmentedControl = import_src.default.SegmentedControl, SelectMenu = import_src.default.SelectMenu, ServerConnectionSurface = import_src.default.ServerConnectionSurface, SidebarDockSurface = import_src.default.SidebarDockSurface, SidebarOrbSurface = import_src.default.SidebarOrbSurface, TokenUsageSurface = import_src.default.TokenUsageSurface, SidebarThreadsSurface = import_src.default.SidebarThreadsSurface, SettingsFormRow = import_src.default.SettingsFormRow, SettingsGroup = import_src.default.SettingsGroup, SettingsListItem = import_src.default.SettingsListItem, SettingsPageHeader = import_src.default.SettingsPageHeader, SettingsRow = import_src.default.SettingsRow, ShortcutsSettingsSurface = import_src.default.ShortcutsSettingsSurface, Slider = import_src.default.Slider, Stepper = import_src.default.Stepper, colorSwatches = import_src.default.colorSwatches, resolveStyleLabCopy = import_src.default.resolveStyleLabCopy, TabBar = import_src.default.TabBar, TextField = import_src.default.TextField, Toggle = import_src.default.Toggle, TokenUsageDashboardSurface = import_src.default.TokenUsageDashboardSurface, VoiceInputSettingsSurface = import_src.default.VoiceInputSettingsSurface, RenameThreadModalSurface = import_src.default.RenameThreadModalSurface, WorkbenchSidebarSurface = import_src.default.WorkbenchSidebarSurface, colors = import_src.default.colors, darkColors = import_src.default.darkColors, desktopMetrics = import_src.default.desktopMetrics, lightColors = import_src.default.lightColors, radii = import_src.default.radii, setValdiThemeColors = import_src.default.setValdiThemeColors, setValdiTouchDensity = import_src.default.setValdiTouchDensity, themeColors = import_src.default.themeColors, themeMetrics = import_src.default.themeMetrics, touchMetrics = import_src.default.touchMetrics, type = import_src.default.type, valdiTouch = import_src.default.valdiTouch, registerHapticHandler = import_src.default.registerHapticHandler, triggerHaptic = import_src.default.triggerHaptic;
+var import_ValdiWebRenderer = __toESM(require_ValdiWebRenderer(), 1), import_src = __toESM(require_src(), 1), ValdiWebRenderer = import_ValdiWebRenderer.default.ValdiWebRenderer, ActionSheet = import_src.default.ActionSheet, AddMachineSurface = import_src.default.AddMachineSurface, AgentReadinessSurface = import_src.default.AgentReadinessSurface, AppearanceSettingsSurface = import_src.default.AppearanceSettingsSurface, ArchivedThreadsSurface = import_src.default.ArchivedThreadsSurface, AssetsSurface = import_src.default.AssetsSurface, AssistantsSurface = import_src.default.AssistantsSurface, InboxEmptySurface = import_src.default.InboxEmptySurface, InboxSurface = import_src.default.InboxSurface, AssistantEditorModalSurface = import_src.default.AssistantEditorModalSurface, AssistantMemoryModalSurface = import_src.default.AssistantMemoryModalSurface, CreateGroupModalSurface = import_src.default.CreateGroupModalSurface, CrewDeskModalSurface = import_src.default.CrewDeskModalSurface, TeamSettingsModalSurface = import_src.default.TeamSettingsModalSurface, TeamStartModalSurface = import_src.default.TeamStartModalSurface, Banner = import_src.default.Banner, Button = import_src.default.Button, ChatSettingsSurface = import_src.default.ChatSettingsSurface, ConversationSearchSurface = import_src.default.ConversationSearchSurface, ConfirmDialog = import_src.default.ConfirmDialog, EmptyState = import_src.default.EmptyState, Gallery = import_src.default.Gallery, Icon = import_src.default.Icon, LabPlayground = import_src.default.LabPlayground, MachinesSettingsSurface = import_src.default.MachinesSettingsSurface, MobileNativeOverlay = import_src.default.MobileNativeOverlay, MobileNativePageShell = import_src.default.MobileNativePageShell, MobileWelcomeSurface = import_src.default.MobileWelcomeSurface, ModelPickerSurface = import_src.default.ModelPickerSurface, ModelServicesSurface = import_src.default.ModelServicesSurface, PageControl = import_src.default.PageControl, PluginsSettingsSurface = import_src.default.PluginsSettingsSurface, RemoteAccessSettingsSurface = import_src.default.RemoteAccessSettingsSurface, RemoteWorkbenchWelcomeSurface = import_src.default.RemoteWorkbenchWelcomeSurface, ProgressBar = import_src.default.ProgressBar, SegmentedControl = import_src.default.SegmentedControl, SelectMenu = import_src.default.SelectMenu, ServerConnectionSurface = import_src.default.ServerConnectionSurface, SidebarDockSurface = import_src.default.SidebarDockSurface, SidebarOrbSurface = import_src.default.SidebarOrbSurface, TokenUsageSurface = import_src.default.TokenUsageSurface, SidebarThreadsSurface = import_src.default.SidebarThreadsSurface, SettingsFormRow = import_src.default.SettingsFormRow, SettingsGroup = import_src.default.SettingsGroup, SettingsListItem = import_src.default.SettingsListItem, SettingsPageHeader = import_src.default.SettingsPageHeader, SettingsRow = import_src.default.SettingsRow, ShortcutsSettingsSurface = import_src.default.ShortcutsSettingsSurface, Slider = import_src.default.Slider, Stepper = import_src.default.Stepper, colorSwatches = import_src.default.colorSwatches, resolveStyleLabCopy = import_src.default.resolveStyleLabCopy, TabBar = import_src.default.TabBar, TextField = import_src.default.TextField, Toggle = import_src.default.Toggle, TokenUsageDashboardSurface = import_src.default.TokenUsageDashboardSurface, VoiceInputSettingsSurface = import_src.default.VoiceInputSettingsSurface, RenameThreadModalSurface = import_src.default.RenameThreadModalSurface, WorkbenchSidebarSurface = import_src.default.WorkbenchSidebarSurface, colors = import_src.default.colors, darkColors = import_src.default.darkColors, desktopMetrics = import_src.default.desktopMetrics, lightColors = import_src.default.lightColors, radii = import_src.default.radii, setValdiThemeColors = import_src.default.setValdiThemeColors, setValdiTouchDensity = import_src.default.setValdiTouchDensity, themeColors = import_src.default.themeColors, themeMetrics = import_src.default.themeMetrics, touchMetrics = import_src.default.touchMetrics, type = import_src.default.type, valdiTouch = import_src.default.valdiTouch, registerHapticHandler = import_src.default.registerHapticHandler, triggerHaptic = import_src.default.triggerHaptic;
 export {
   ActionSheet,
   AddMachineSurface,

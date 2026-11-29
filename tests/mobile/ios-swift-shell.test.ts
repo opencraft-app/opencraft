@@ -35,12 +35,22 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   );
 });
 
-test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurface, and SidebarThreadsSurface", async () => {
-  const valdi = await import("@opencraft/design-system-web/valdi");
-  assert.equal(typeof valdi.ModelPickerSurface, "function");
-  assert.equal(typeof valdi.MachinesSettingsSurface, "function");
-  assert.equal(typeof valdi.SidebarThreadsSurface, "function");
-  assert.equal(typeof valdi.ServerConnectionSurface, "function");
+test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurface, and SidebarThreadsSurface", () => {
+  const probe = `
+    import assert from "node:assert/strict";
+    globalThis.location = new URL("https://opencraft.local/");
+    const valdi = await import(${JSON.stringify(path.join(repoRoot, "packages/design-system-web/vendor/valdi-web/valdi-web-bundle.mjs"))});
+    assert.equal(typeof valdi.ModelPickerSurface, "function");
+    assert.equal(typeof valdi.MachinesSettingsSurface, "function");
+    assert.equal(typeof valdi.SidebarThreadsSurface, "function");
+    assert.equal(typeof valdi.ServerConnectionSurface, "function");
+    assert.equal(typeof valdi.WorkbenchSidebarSurface, "function");
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", probe], {
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("packaged module runtime prefers direct WKScriptMessageHandlerWithReply promise reader when provided", () => {

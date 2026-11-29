@@ -83,7 +83,6 @@ try {
   writeFileSync(
     entryFile,
     [
-      `import "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js";`,
       `import webRendererModule from "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js";`,
       `import designModule from "./opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js";`,
       `export const ValdiWebRenderer = webRendererModule.ValdiWebRenderer;`,
