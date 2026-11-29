@@ -3,6 +3,7 @@ import { codexBridgeStackEnabled } from './codex-bridge-default.js';
 import { CONNECT_DESKTOP_SERVER, isDesktopServerConnectMessage } from '@opencraft/app-host-protocol/desktop-server';
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isWindowAppearanceMessage, applyNativeWindowAppearance, type WindowAppearanceMessage } from "./window-appearance.js";
 import { execFile, spawn } from "node:child_process";
@@ -107,6 +108,11 @@ const directoryPlan = resolveDesktopDirectoryPlan({
 let desktopPaths!: DesktopDirectoryPlan;
 
 const thinServer = app.commandLine.getSwitchValue('server-url');
+const devWorktreeLabel = !app.isPackaged ? process.env.OPENCRAFT_DEV_WORKTREE_LABEL?.trim() || null : null;
+const devRendererOrigin = !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/u.test(process.env.OPENCRAFT_DEV_RENDERER_ORIGIN?.trim() ?? "")
+  ? process.env.OPENCRAFT_DEV_RENDERER_ORIGIN!.trim()
+  : null;
+const devLoopbackStateFile = !app.isPackaged ? process.env.OPENCRAFT_DEV_LOOPBACK_STATE_FILE?.trim() || null : null;
 let mainWindow: BrowserWindow | null = null;
 let mainWindowFrameBinding: WindowFramePersistenceBinding | null = null;
 const remoteWindows = new Set<BrowserWindow>();
@@ -864,9 +870,9 @@ ipcMain.on("opencraft:set-window-appearance", (event, payload: unknown) => {
 });
 
 function rendererRoot(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, "renderer")
-    : join(app.getAppPath(), "../workbench-web/dist-electron");
+  if (app.isPackaged) return join(process.resourcesPath, "renderer");
+  if (devRendererOrigin !== null) return join(app.getAppPath(), "../workbench-web/public");
+  return join(app.getAppPath(), "../workbench-web/dist-electron");
 }
 
 async function openRemoteWindow(input: string, primary = false): Promise<void> {
@@ -924,7 +930,11 @@ async function ensureLoopbackHost(): Promise<string> {
       accountService: createAccountRouteProxy(() => accountAttachment?.endpoint ?? null),
     });
     const address = await loopbackHost.listen({ host: "127.0.0.1", port: 0 });
-    rendererOrigin = `http://127.0.0.1:${address.port}`;
+    const loopbackOrigin = `http://127.0.0.1:${address.port}`;
+    if (devLoopbackStateFile) {
+      await writeFile(devLoopbackStateFile, `${JSON.stringify({ loopbackOrigin })}\n`, "utf8");
+    }
+    rendererOrigin = devRendererOrigin ?? loopbackOrigin;
     await attachDesktopAccount(rendererOrigin);
     return rendererOrigin;
   } catch (error) {
@@ -976,8 +986,9 @@ async function createMainWindow(): Promise<void> {
     collectDisplayWorkAreas(screen),
   );
 
+  const initialWindowTitle = devWorktreeLabel ? `OpenCraft [${devWorktreeLabel}]` : "OpenCraft";
   const window = new BrowserWindow({
-    title: "OpenCraft",
+    title: initialWindowTitle,
     ...windowConstructorBounds(initialPlacement),
     minWidth: workbenchWindowMetrics.minimumWidth,
     minHeight: workbenchWindowMetrics.minimumHeight,
@@ -1095,6 +1106,14 @@ async function createMainWindow(): Promise<void> {
       syncMacWindowButtonPosition(window);
     }
   });
+  if (devWorktreeLabel) {
+    const titleSuffix = ` [${devWorktreeLabel}]`;
+    window.on("page-title-updated", (event, nextTitle) => {
+      if (nextTitle.endsWith(titleSuffix)) return;
+      event.preventDefault();
+      window.setTitle(`${nextTitle || "OpenCraft"}${titleSuffix}`);
+    });
+  }
   window.once("closed", () => {
     desktopProductSession?.cancelInteractions();
     if (mainWindowFrameBinding === frameBinding) mainWindowFrameBinding = null;
@@ -1200,6 +1219,9 @@ async function bootstrap(): Promise<void> {
   app.on("window-all-closed", () => { /* Resident host; only explicit Quit stops runtime. */ });
 
   await app.whenReady();
+  if (process.platform === "darwin" && devWorktreeLabel) {
+    app.dock?.setBadge(devWorktreeLabel.slice(0, 18));
+  }
   for (const value of process.argv) if (value.startsWith("opencraft://")) receiveProductUrl(value);
   if (startupCallbackFlight && await startupCallbackFlight) {
     // A callback-only launch must not put an anonymous second window in front

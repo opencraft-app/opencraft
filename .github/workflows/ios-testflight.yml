@@ -68,6 +68,9 @@ jobs:
     if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && !inputs.check_build
     runs-on: macos-26
     timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
     environment: ios-testflight
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -97,6 +100,7 @@ jobs:
           npm ci --no-audit --no-fund
       - uses: ./.github/actions/valdi-ios-xcframework
         with:
+          run-id: ${{ vars.OPENCRAFT_VALDI_ARTIFACT_RUN_ID }}
           use-cache: 'false'
       - name: Install iOS signing assets
         env:

@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   ipa:
@@ -32,6 +33,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - uses: ./.github/actions/valdi-ios-xcframework
         with:
+          run-id: ${{ vars.OPENCRAFT_VALDI_ARTIFACT_RUN_ID }}
           use-cache: ${{ inputs.use_cache && 'true' || 'false' }}
       - name: Archive without signing
         env:

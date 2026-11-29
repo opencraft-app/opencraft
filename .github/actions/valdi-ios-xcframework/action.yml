@@ -1,10 +1,19 @@
 name: Build or restore OpenCraftValdi iOS XCFramework
 description: >-
-  Materialize apps/ios/Vendor/OpenCraftValdi.xcframework from the pinned
-  Snapchat/Valdi runtime and packages/design-system-valdi sources.
+  Materialize apps/ios/Vendor/OpenCraftValdi.xcframework by restoring a verified
+  Valdi native artifact run when available, or building from the pinned
+  Snapchat/Valdi commit.
 inputs:
+  mode:
+    description: auto (restore verified artifact run if available, else build), restore (require artifact run), or build (force Bazel build)
+    required: false
+    default: auto
+  run-id:
+    description: Optional pinned Valdi iOS native artifacts workflow run ID
+    required: false
+    default: ''
   use-cache:
-    description: Restore and save GitHub Actions caches for non-publishing builds
+    description: Restore and save GitHub Actions caches when building from source
     required: false
     default: 'true'
 runs:
@@ -18,15 +27,86 @@ runs:
         fi
         xcodebuild -version
 
+    - id: resolve-run
+      if: inputs.mode != 'build'
+      shell: bash
+      env:
+        ACTION_MODE: ${{ inputs.mode }}
+        PINNED_RUN_ID: ${{ inputs.run-id }}
+        GH_TOKEN: ${{ github.token }}
+        GH_REPOSITORY: ${{ github.repository }}
+        GH_API_URL: ${{ github.api_url }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        CURRENT_BRANCH: ${{ github.head_ref || github.ref_name }}
+      run: |
+        set -euo pipefail
+        if [[ "$ACTION_MODE" != "auto" && "$ACTION_MODE" != "restore" ]]; then
+          echo "Unsupported mode: $ACTION_MODE" >&2
+          exit 1
+        fi
+        if [[ -n "$PINNED_RUN_ID" ]]; then
+          if ! [[ "$PINNED_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "The Valdi native artifacts run ID must be numeric." >&2
+            exit 1
+          fi
+          id="$PINNED_RUN_ID"
+        elif [[ "$ACTION_MODE" == "restore" ]]; then
+          id="$(node scripts/ci/resolve-valdi-artifact-run.mjs)"
+        else
+          id="$(node scripts/ci/resolve-valdi-artifact-run.mjs --optional)"
+        fi
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+
+    - name: Verify selected Valdi native artifacts run
+      if: steps.resolve-run.outputs.id != ''
+      shell: bash
+      env:
+        NATIVE_RUN_ID: ${{ steps.resolve-run.outputs.id }}
+        GH_TOKEN: ${{ github.token }}
+        GH_REPOSITORY: ${{ github.repository }}
+        GH_API_URL: ${{ github.api_url }}
+      run: |
+        set -euo pipefail
+        node --input-type=module - <<'JS'
+        const response = await fetch(`${process.env.GH_API_URL}/repos/${process.env.GH_REPOSITORY}/actions/runs/${process.env.NATIVE_RUN_ID}`, {
+          headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json' },
+        });
+        if (!response.ok) throw new Error(`Cannot read Valdi native build run (${response.status})`);
+        const run = await response.json();
+        if (run.path !== '.github/workflows/valdi-ios-native-artifacts.yml' || run.conclusion !== 'success'
+          || run.head_repository?.full_name !== process.env.GH_REPOSITORY) {
+          throw new Error('Select a successful Valdi iOS native artifacts run');
+        }
+        JS
+
+    - if: steps.resolve-run.outputs.id != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: opencraft-valdi-ios-xcframework
+        run-id: ${{ steps.resolve-run.outputs.id }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/owned-valdi-ios-download
+
+    - name: Unpack and verify prebuilt Valdi artifact
+      if: steps.resolve-run.outputs.id != ''
+      shell: bash
+      run: |
+        set -euo pipefail
+        dl_dir="$RUNNER_TEMP/owned-valdi-ios-download"
+        (cd "$dl_dir" && shasum -a 256 -c OpenCraftValdi.xcframework.sha256)
+        OPENCRAFT_VALDI_XCFRAMEWORK_ZIP="$dl_dir/OpenCraftValdi_ios.xcframework.zip" \
+          node apps/ios/scripts/build-valdi-ios.mjs
+        node apps/ios/scripts/build-valdi-ios.mjs --verify-only
+
     - id: xcframework-cache
-      if: inputs.use-cache == 'true'
+      if: steps.resolve-run.outputs.id == '' && inputs.use-cache == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/opencraft-valdi-ios-archive
-        key: valdi-ios-xcf-v1-bc20bfc0da56-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/design-system-valdi/BUILD.bazel', 'packages/design-system-valdi/tsconfig.json', 'packages/design-system-valdi/src/**', 'apps/ios/scripts/build-valdi-ios.mjs') }}
+        key: valdi-ios-xcf-v2-bc20bfc0da56-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/ios/scripts/valdi-manifest.json', 'packages/design-system-valdi/BUILD.bazel', 'packages/design-system-valdi/tsconfig.json', 'packages/design-system-valdi/src/**') }}
 
     - id: bazel-disk-cache
-      if: inputs.use-cache == 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
+      if: steps.resolve-run.outputs.id == '' && inputs.use-cache == 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/opencraft-valdi-bazel-disk-cache
@@ -34,14 +114,14 @@ runs:
         restore-keys: |
           valdi-bazel-disk-v1-bc20bfc0da56-${{ runner.os }}-${{ runner.arch }}-
 
-    - if: steps.xcframework-cache.outputs.cache-hit != 'true'
+    - if: steps.resolve-run.outputs.id == '' && steps.xcframework-cache.outputs.cache-hit != 'true'
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
         java-version: '17'
 
     - name: Build OpenCraftValdi.xcframework from pinned Snapchat/Valdi commit
-      if: steps.xcframework-cache.outputs.cache-hit != 'true'
+      if: steps.resolve-run.outputs.id == '' && steps.xcframework-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         USE_CACHE: ${{ inputs.use-cache }}
@@ -51,7 +131,7 @@ runs:
           brew install bazelisk
         fi
         bazelisk --version
-        valdi_commit="bc20bfc0da56d89278516ca67a4a670bd8e6b5a8"
+        valdi_commit="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("apps/ios/scripts/valdi-manifest.json","utf8")).valdiCommit)')"
         valdi_dir="$RUNNER_TEMP/valdi-upstream"
         rm -rf "$valdi_dir"
         mkdir -p "$valdi_dir"
@@ -61,7 +141,7 @@ runs:
         git -C "$valdi_dir" checkout -q FETCH_HEAD
         test "$(git -C "$valdi_dir" rev-parse HEAD)" = "$valdi_commit"
 
-        extra_flags=()
+        extra_flags=("--force")
         if [[ "$USE_CACHE" == "true" ]]; then
           disk_cache="$RUNNER_TEMP/opencraft-valdi-bazel-disk-cache"
           mkdir -p "$disk_cache"
@@ -69,7 +149,7 @@ runs:
         fi
 
         VALDI_BAZEL=bazelisk VALDI_WORKSPACE="$valdi_dir" \
-          node apps/ios/scripts/build-valdi-ios.mjs ${extra_flags[@]+"${extra_flags[@]}"}
+          node apps/ios/scripts/build-valdi-ios.mjs "${extra_flags[@]}"
 
         archive_dir="$RUNNER_TEMP/opencraft-valdi-ios-archive"
         mkdir -p "$archive_dir"
@@ -77,11 +157,13 @@ runs:
           "$archive_dir/OpenCraftValdi_ios.xcframework.zip"
         cp apps/ios/Vendor/OpenCraftValdi.xcframework.sha256 \
           "$archive_dir/OpenCraftValdi.xcframework.sha256"
+        cp apps/ios/Vendor/opencraft-valdi-artifact.json \
+          "$archive_dir/opencraft-valdi-artifact.json"
         bazelisk --batch --host_jvm_args=-Xmx512m shutdown 2>/dev/null || true
         rm -rf "$valdi_dir"
 
     - name: Unpack cached OpenCraftValdi.xcframework archive
-      if: steps.xcframework-cache.outputs.cache-hit == 'true'
+      if: steps.resolve-run.outputs.id == '' && steps.xcframework-cache.outputs.cache-hit == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -92,20 +174,15 @@ runs:
 
     - name: Verify staged OpenCraftValdi.xcframework slices
       shell: bash
-      run: |
-        set -euo pipefail
-        fw="apps/ios/Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework"
-        test -s "$fw/OpenCraftValdi"
-        test -s "$fw/opencraft_design_valdi.valdimodule"
-        test -s "$fw/valdi_core.valdimodule"
+      run: node apps/ios/scripts/build-valdi-ios.mjs --verify-only
 
-    - if: inputs.use-cache == 'true' && steps.bazel-disk-cache.outputs.cache-hit != 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
+    - if: steps.resolve-run.outputs.id == '' && inputs.use-cache == 'true' && steps.bazel-disk-cache.outputs.cache-hit != 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/opencraft-valdi-bazel-disk-cache
         key: ${{ steps.bazel-disk-cache.outputs.cache-primary-key }}
 
-    - if: inputs.use-cache == 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
+    - if: steps.resolve-run.outputs.id == '' && inputs.use-cache == 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/opencraft-valdi-ios-archive
