@@ -67,7 +67,7 @@ jobs:
   build:
     if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && !inputs.check_build
     runs-on: macos-26
-    timeout-minutes: 70
+    timeout-minutes: 100
     environment: ios-testflight
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -95,6 +95,9 @@ jobs:
           [[ "$APP_STORE_APP_ID" =~ ^[0-9]+$ ]]
           xcodebuild -version
           npm ci --no-audit --no-fund
+      - uses: ./.github/actions/valdi-ios-xcframework
+        with:
+          use-cache: 'false'
       - name: Install iOS signing assets
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -156,6 +159,10 @@ jobs:
           test -s "$application/WebBundle/mobile-workbench.html"
           test -s "$application/WebBundle/mobile-resources.json"
           test -d "$application/WebBundle/mobile-resources"
+          test -s "$application/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
+          test -s "$application/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+          test ! -e "$application/Frameworks/OpenCraftValdi.framework/Headers"
+          test ! -e "$application/Frameworks/OpenCraftValdi.framework/Modules"
           codesign --verify --deep --strict "$application"
       - name: Seal the verified IPA for retention
         env:

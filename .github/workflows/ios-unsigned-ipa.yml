@@ -6,6 +6,12 @@ name: iOS unsigned IPA
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      use_cache:
+        description: Allow restoring and saving Valdi iOS build caches (for non-release self-test builds)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +19,7 @@ permissions:
 jobs:
   ipa:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,6 +30,9 @@ jobs:
           # Release packages must not depend on a cache a pull request could write.
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/valdi-ios-xcframework
+        with:
+          use-cache: ${{ inputs.use_cache && 'true' || 'false' }}
       - name: Archive without signing
         env:
           OPENCRAFT_IOS_RELEASE: '1'
@@ -43,6 +52,10 @@ jobs:
           test -s "$application/WebBundle/mobile-workbench.html"
           test -s "$application/WebBundle/mobile-resources.json"
           test -d "$application/WebBundle/mobile-resources"
+          test -s "$application/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
+          test -s "$application/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+          test ! -e "$application/Frameworks/OpenCraftValdi.framework/Headers"
+          test ! -e "$application/Frameworks/OpenCraftValdi.framework/Modules"
           # Unsigned means no signature and no provisioning profile to leak.
           test ! -e "$application/_CodeSignature"
           test ! -e "$application/embedded.mobileprovision"

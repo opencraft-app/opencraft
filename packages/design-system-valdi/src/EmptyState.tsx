@@ -7,7 +7,7 @@ type Props = {
   id?: string;
   icon?: IconName;
   title: string;
-  description: string;
+  description?: string;
   actionTitle?: string;
   touch?: boolean;
   dark?: boolean;
@@ -45,7 +45,7 @@ export class EmptyState extends Component<Props> {
         <Icon name={icon} size={18} color={c.muted} />
       </view>
       <label value={title} font={m.fonts.sectionTitle} color={c.ink} textAlign="center" numberOfLines={0} />
-      <label value={description} font={m.fonts.detail} color={c.muted} textAlign="center" numberOfLines={0} />
+      {description ? <label value={description} font={m.fonts.detail} color={c.muted} textAlign="center" numberOfLines={0} /> : null}
       {actionTitle && onAction && (
         <view paddingTop={6}>
           <Button

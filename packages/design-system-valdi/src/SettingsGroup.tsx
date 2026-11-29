@@ -110,7 +110,7 @@ export class SettingsFormRow extends Component<FormRowProps> {
         paddingTop={stacked ? 16 : m.sizes.rowPaddingY}
         paddingBottom={stacked ? 16 : m.sizes.rowPaddingY}
         flexDirection={stacked ? "column" : "row"}
-        flexWrap={stacked ? "nowrap" : "wrap"}
+        flexWrap={stacked ? "no-wrap" : "wrap"}
         alignItems={stacked ? "stretch" : "center"}
         justifyContent="space-between"
         gap={stacked ? 12 : 16}

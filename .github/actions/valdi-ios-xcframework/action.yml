@@ -1,0 +1,112 @@
+name: Build or restore OpenCraftValdi iOS XCFramework
+description: >-
+  Materialize apps/ios/Vendor/OpenCraftValdi.xcframework from the pinned
+  Snapchat/Valdi runtime and packages/design-system-valdi sources.
+inputs:
+  use-cache:
+    description: Restore and save GitHub Actions caches for non-publishing builds
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode toolchain compatible with Valdi iOS runtime
+      shell: bash
+      run: |
+        if [[ -d /Applications/Xcode_26.5.0.app ]]; then
+          sudo xcode-select -s /Applications/Xcode_26.5.0.app/Contents/Developer
+        fi
+        xcodebuild -version
+
+    - id: xcframework-cache
+      if: inputs.use-cache == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/opencraft-valdi-ios-archive
+        key: valdi-ios-xcf-v1-bc20bfc0da56-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/design-system-valdi/BUILD.bazel', 'packages/design-system-valdi/tsconfig.json', 'packages/design-system-valdi/src/**', 'apps/ios/scripts/build-valdi-ios.mjs') }}
+
+    - id: bazel-disk-cache
+      if: inputs.use-cache == 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/opencraft-valdi-bazel-disk-cache
+        key: valdi-bazel-disk-v1-bc20bfc0da56-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/design-system-valdi/BUILD.bazel', 'packages/design-system-valdi/src/**') }}
+        restore-keys: |
+          valdi-bazel-disk-v1-bc20bfc0da56-${{ runner.os }}-${{ runner.arch }}-
+
+    - if: steps.xcframework-cache.outputs.cache-hit != 'true'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Build OpenCraftValdi.xcframework from pinned Snapchat/Valdi commit
+      if: steps.xcframework-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        USE_CACHE: ${{ inputs.use-cache }}
+      run: |
+        set -euo pipefail
+        if ! command -v bazelisk >/dev/null 2>&1; then
+          brew install bazelisk
+        fi
+        bazelisk --version
+        valdi_commit="bc20bfc0da56d89278516ca67a4a670bd8e6b5a8"
+        valdi_dir="$RUNNER_TEMP/valdi-upstream"
+        rm -rf "$valdi_dir"
+        mkdir -p "$valdi_dir"
+        git -C "$valdi_dir" init -q
+        git -C "$valdi_dir" remote add origin https://github.com/Snapchat/Valdi.git
+        git -C "$valdi_dir" fetch --depth=1 origin "$valdi_commit"
+        git -C "$valdi_dir" checkout -q FETCH_HEAD
+        test "$(git -C "$valdi_dir" rev-parse HEAD)" = "$valdi_commit"
+
+        extra_flags=()
+        if [[ "$USE_CACHE" == "true" ]]; then
+          disk_cache="$RUNNER_TEMP/opencraft-valdi-bazel-disk-cache"
+          mkdir -p "$disk_cache"
+          extra_flags+=("--disk_cache=$disk_cache")
+        fi
+
+        VALDI_BAZEL=bazelisk VALDI_WORKSPACE="$valdi_dir" \
+          node apps/ios/scripts/build-valdi-ios.mjs ${extra_flags[@]+"${extra_flags[@]}"}
+
+        archive_dir="$RUNNER_TEMP/opencraft-valdi-ios-archive"
+        mkdir -p "$archive_dir"
+        cp "$valdi_dir/bazel-bin/apps/opencraft_design_valdi/OpenCraftValdi_ios.xcframework.zip" \
+          "$archive_dir/OpenCraftValdi_ios.xcframework.zip"
+        cp apps/ios/Vendor/OpenCraftValdi.xcframework.sha256 \
+          "$archive_dir/OpenCraftValdi.xcframework.sha256"
+        bazelisk --batch --host_jvm_args=-Xmx512m shutdown 2>/dev/null || true
+        rm -rf "$valdi_dir"
+
+    - name: Unpack cached OpenCraftValdi.xcframework archive
+      if: steps.xcframework-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        archive_dir="$RUNNER_TEMP/opencraft-valdi-ios-archive"
+        (cd "$archive_dir" && shasum -a 256 -c OpenCraftValdi.xcframework.sha256)
+        OPENCRAFT_VALDI_XCFRAMEWORK_ZIP="$archive_dir/OpenCraftValdi_ios.xcframework.zip" \
+          node apps/ios/scripts/build-valdi-ios.mjs
+
+    - name: Verify staged OpenCraftValdi.xcframework slices
+      shell: bash
+      run: |
+        set -euo pipefail
+        fw="apps/ios/Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework"
+        test -s "$fw/OpenCraftValdi"
+        test -s "$fw/opencraft_design_valdi.valdimodule"
+        test -s "$fw/valdi_core.valdimodule"
+
+    - if: inputs.use-cache == 'true' && steps.bazel-disk-cache.outputs.cache-hit != 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/opencraft-valdi-bazel-disk-cache
+        key: ${{ steps.bazel-disk-cache.outputs.cache-primary-key }}
+
+    - if: inputs.use-cache == 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/opencraft-valdi-ios-archive
+        key: ${{ steps.xcframework-cache.outputs.cache-primary-key }}

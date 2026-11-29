@@ -59,7 +59,7 @@ export type IconName =
   | "key"
   | "lock";
 
-export type HapticStyle = "selection" | "light" | "medium";
+export type HapticStyle = "selection" | "light" | "medium" | "warning";
 
 export type ColorTokens = {
   readonly canvas: string;
@@ -752,11 +752,12 @@ export declare const ConfirmDialog: ValdiComponentConstructor<{
   onCancel: () => void;
 }>;
 export declare const EmptyState: ValdiComponentConstructor<{
-  id: string;
+  id?: string;
   icon?: IconName;
   title: string;
   description?: string;
   actionTitle?: string;
+  touch?: boolean;
   dark?: boolean;
   onAction?: () => void;
 }>;
