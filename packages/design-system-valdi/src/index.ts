@@ -48,6 +48,12 @@ export {
   type PendingPersonalMachineItem,
 } from "./MachinesSettingsSurface";
 export { MobileNativeOverlay, type MobileNativeOverlayProps, type MobileOverlayMode } from "./MobileNativeOverlay";
+export {
+  MobileNativePageShell,
+  type MobileNativePageKind,
+  type MobileNativePageShellProps,
+  type MobileSettingsHubProps,
+} from "./MobileNativePageShell";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
 export {
   ModelPickerSurface,

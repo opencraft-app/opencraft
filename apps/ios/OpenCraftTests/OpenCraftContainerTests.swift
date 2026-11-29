@@ -448,4 +448,54 @@ final class OpenCraftContainerTests: XCTestCase {
             }
         }
     }
+
+    @MainActor
+    func testNativeValdiNavigationStackMountsPureUIViewsWithoutWebView() async throws {
+        guard ValdiNativeShellNavigationController.isAvailable() else {
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                XCTFail("Expected ValdiNativeShellNavigationController to be available when OpenCraftValdi is linked")
+            }
+            return
+        }
+
+        let nav = ValdiNativeShellNavigationController(initialSourceKind: "bundled", sourceURL: "")
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        if scene == nil {
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        }
+        window.rootViewController = nav
+        window.makeKeyAndVisible()
+
+        try await Task.sleep(nanoseconds: 600_000_000)
+
+        func containsWebView(_ view: UIView) -> Bool {
+            if view is WKWebView { return true }
+            for sub in view.subviews where containsWebView(sub) { return true }
+            return false
+        }
+
+        XCTAssertEqual(nav.mountedNativeValdiPageCount(), 1, "Root Welcome screen must be a native SCValdiDefaultContainerViewController")
+        XCTAssertFalse(containsWebView(nav.view), "Pure native Valdi shell must mount zero WKWebViews on Welcome screen")
+
+        nav.pushNativePage("settings-hub")
+        try await Task.sleep(nanoseconds: 350_000_000)
+        XCTAssertEqual(nav.mountedNativeValdiPageCount(), 2, "Pushing settings-hub should add a second SCValdiDefaultContainerViewController")
+        XCTAssertFalse(containsWebView(nav.view), "Settings hub must be pure UIKit UIViews with zero WKWebViews")
+
+        nav.pushNativePage("appearance")
+        try await Task.sleep(nanoseconds: 650_000_000)
+        XCTAssertEqual(nav.mountedNativeValdiPageCount(), 3, "Pushing appearance should mount AppearanceSettingsSurface as native UIViews")
+        XCTAssertFalse(containsWebView(nav.view), "Appearance settings must be pure UIKit UIViews with zero WKWebViews")
+
+        if let nativeSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_VALDI"] {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: nativeSnapshotPath))
+            }
+        }
+    }
 }

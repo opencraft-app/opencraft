@@ -74,6 +74,14 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
 #endif
 }
 
++ (id)sharedRuntime {
+#if OPENCRAFT_HAS_VALDI_RUNTIME
+    return OpenCraftValdiMainRuntime();
+#else
+    return nil;
+#endif
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {

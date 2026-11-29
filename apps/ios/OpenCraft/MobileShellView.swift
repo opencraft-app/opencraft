@@ -75,6 +75,11 @@ struct MobileShellView: View {
     @State private var activeSheet: ActiveSheet?
     @State private var reloadTrigger = 0
     @State private var pairingDelivery: WorkbenchPairingDelivery?
+    @State private var prefillSourceTrigger: (sequence: Int, url: String)?
+
+    private var usesNativeValdiShell: Bool {
+        source == .bundled && ValdiNativeShellNavigationController.isAvailable()
+    }
 
     private var isDark: Bool {
         if let appearance {
@@ -98,43 +103,62 @@ struct MobileShellView: View {
                 .ignoresSafeArea()
 
             if let source {
-                WorkbenchWebViewContainer(
-                    source: source,
-                    reloadTrigger: reloadTrigger,
-                    pairingDelivery: pairingDelivery,
-                    backgroundColor: edgeUIColor,
-                    onAppearance: { next in
-                        appearance = next
-                    },
-                    onStateChange: { nextReady, nextOpening, nextFailed in
-                        ready = nextReady
-                        opening = nextOpening
-                        failed = nextFailed
-                    },
-                    onSourceSettings: {
-                        activeSheet = .sourceSettings(prefill: nil)
-                    },
-                    onScanQR: {
-                        activeSheet = .qrScanner(forSelfHostedSource: false)
-                    }
-                )
-                .id(source.identity)
-                .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+                if usesNativeValdiShell {
+                    ValdiNativeShellContainer(
+                        source: source,
+                        pairingDelivery: pairingDelivery,
+                        prefillSourceTrigger: prefillSourceTrigger,
+                        onAppearance: { next in
+                            appearance = next
+                        },
+                        onSourceSettingsFallback: {
+                            activeSheet = .sourceSettings(prefill: nil)
+                        },
+                        onScanQR: { forSelfHosted in
+                            activeSheet = .qrScanner(forSelfHostedSource: forSelfHosted)
+                        },
+                        onCommitSource: commitSource
+                    )
+                    .ignoresSafeArea()
+                } else {
+                    WorkbenchWebViewContainer(
+                        source: source,
+                        reloadTrigger: reloadTrigger,
+                        pairingDelivery: pairingDelivery,
+                        backgroundColor: edgeUIColor,
+                        onAppearance: { next in
+                            appearance = next
+                        },
+                        onStateChange: { nextReady, nextOpening, nextFailed in
+                            ready = nextReady
+                            opening = nextOpening
+                            failed = nextFailed
+                        },
+                        onSourceSettings: {
+                            activeSheet = .sourceSettings(prefill: nil)
+                        },
+                        onScanQR: {
+                            activeSheet = .qrScanner(forSelfHostedSource: false)
+                        }
+                    )
+                    .id(source.identity)
+                    .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
 
-                if failed {
-                    statusOverlay(
-                        message: strings.failed,
-                        showSpinner: false,
-                        primaryActionTitle: strings.retry,
-                        primaryAction: { reloadTrigger &+= 1 }
-                    )
-                } else if source == .bundled && opening {
-                    statusOverlay(
-                        message: strings.loading,
-                        showSpinner: true,
-                        primaryActionTitle: nil,
-                        primaryAction: nil
-                    )
+                    if failed {
+                        statusOverlay(
+                            message: strings.failed,
+                            showSpinner: false,
+                            primaryActionTitle: strings.retry,
+                            primaryAction: { reloadTrigger &+= 1 }
+                        )
+                    } else if source == .bundled && opening {
+                        statusOverlay(
+                            message: strings.loading,
+                            showSpinner: true,
+                            primaryActionTitle: nil,
+                            primaryAction: nil
+                        )
+                    }
                 }
             } else if readError {
                 statusOverlay(
@@ -152,7 +176,7 @@ struct MobileShellView: View {
                     .controlSize(.regular)
             }
 
-            if !ready {
+            if !ready && !usesNativeValdiShell {
                 VStack {
                     Spacer()
                     HStack {
@@ -276,7 +300,12 @@ struct MobileShellView: View {
             let nextSeq = (pairingDelivery?.sequence ?? 0) &+ 1
             pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: wsURL)
         case .prefillSelfHostedSource(let remoteURL):
-            activeSheet = .sourceSettings(prefill: remoteURL)
+            if usesNativeValdiShell {
+                let nextSeq = (prefillSourceTrigger?.sequence ?? 0) &+ 1
+                prefillSourceTrigger = (sequence: nextSeq, url: remoteURL)
+            } else {
+                activeSheet = .sourceSettings(prefill: remoteURL)
+            }
         }
     }
 
@@ -297,6 +326,107 @@ struct MobileShellView: View {
             return .success(())
         } catch {
             return .failure(.storageFailed)
+        }
+    }
+}
+
+private struct ValdiNativeShellContainer: UIViewControllerRepresentable {
+    let source: MobileContentSource
+    let pairingDelivery: WorkbenchPairingDelivery?
+    let prefillSourceTrigger: (sequence: Int, url: String)?
+    let onAppearance: (MobileAppearance) -> Void
+    let onSourceSettingsFallback: () -> Void
+    let onScanQR: (_ forSelfHostedSource: Bool) -> Void
+    let onCommitSource: (MobileContentSource) -> Result<Void, ContentSourceError>
+
+    final class Coordinator {
+        var lastPairingSequence: Int
+        var lastPrefillSequence: Int
+        init(pairingSequence: Int, prefillSequence: Int) {
+            self.lastPairingSequence = pairingSequence
+            self.lastPrefillSequence = prefillSequence
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            pairingSequence: pairingDelivery?.sequence ?? 0,
+            prefillSequence: prefillSourceTrigger?.sequence ?? 0
+        )
+    }
+
+    private var sourceParts: (kind: String, url: String) {
+        switch source {
+        case .bundled:
+            return ("bundled", "")
+        case .selfHosted(let url):
+            return ("self-hosted", url.absoluteString)
+        }
+    }
+
+    func makeUIViewController(context: Context) -> ValdiNativeShellNavigationController {
+        let parts = sourceParts
+        let strings = MobileStrings.current()
+        let nav = ValdiNativeShellNavigationController(initialSourceKind: parts.kind, sourceURL: parts.url)
+        nav.onThemeResolved = { isDark, edgeColor in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+            edgeColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let hex = String(format: "#%02X%02X%02X", Int(round(r * 255)), Int(round(g * 255)), Int(round(b * 255)))
+            onAppearance(MobileAppearance(resolvedTheme: isDark ? .dark : .light, edgeBackgroundColor: hex))
+        }
+        nav.onRequestScanQR = { forSelfHosted in
+            onScanQR(forSelfHosted)
+        }
+        nav.onCommitSource = { kind, rawURL, errorOut in
+            let candidate: MobileContentSource
+            if kind == "self-hosted" {
+                do {
+                    candidate = try MobileContentSource.selfHosted(from: rawURL)
+                } catch {
+                    errorOut.pointee = strings.invalid as NSString
+                    return false
+                }
+            } else {
+                candidate = .bundled
+            }
+            switch onCommitSource(candidate) {
+            case .success:
+                return true
+            case .failure:
+                errorOut.pointee = strings.saveFailed as NSString
+                return false
+            }
+        }
+        nav.makeWorkbenchViewController = { pairingURL in
+            let vc = WorkbenchHostViewController(
+                source: .bundled,
+                authentication: SelfHostedAuthentication.fromBundle(),
+                onAppearance: onAppearance,
+                onStateChange: { _, _, _ in },
+                onSourceSettings: onSourceSettingsFallback,
+                onScanQR: { onScanQR(false) }
+            )
+            if let pairingURL, !pairingURL.isEmpty {
+                vc.deliverPairingURL(pairingURL)
+            }
+            return vc
+        }
+        if let pairingDelivery {
+            nav.deliverScannedPairingServerURL(pairingDelivery.url)
+        }
+        return nav
+    }
+
+    func updateUIViewController(_ uiViewController: ValdiNativeShellNavigationController, context: Context) {
+        let parts = sourceParts
+        uiViewController.updateCurrentSourceKind(parts.kind, sourceURL: parts.url)
+        if let pairingDelivery, context.coordinator.lastPairingSequence != pairingDelivery.sequence {
+            context.coordinator.lastPairingSequence = pairingDelivery.sequence
+            uiViewController.deliverScannedPairingServerURL(pairingDelivery.url)
+        }
+        if let prefill = prefillSourceTrigger, context.coordinator.lastPrefillSequence != prefill.sequence {
+            context.coordinator.lastPrefillSequence = prefill.sequence
+            uiViewController.presentSourceSettings(withPrefillURL: prefill.url)
         }
     }
 }

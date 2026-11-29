@@ -24,6 +24,7 @@ valdi_module(
         "src/LabPlaygrounds.tsx",
         "src/MachinesSettingsSurface.tsx",
         "src/MobileNativeOverlay.tsx",
+        "src/MobileNativePageShell.tsx",
         "src/MobileWelcomeSurface.tsx",
         "src/ModelPickerSurface.tsx",
         "src/ModelServicesSurface.tsx",

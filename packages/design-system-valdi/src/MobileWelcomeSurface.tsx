@@ -27,6 +27,13 @@ export type MobileWelcomeProps = {
   sourceSettingsDetail: string;
   quickActionsBtn?: string;
   openStyleLabBtn?: string;
+  styleLabDetail?: string;
+  styleLabGroupTitle?: string;
+  openModelPickerTitle?: string;
+  openModelPickerDetail?: string;
+  openWorkbenchTitle?: string;
+  openWorkbenchDetail?: string;
+  nativeEngineBadge?: string;
   appearanceModeTitle?: string;
   lightLabel?: string;
   darkLabel?: string;
@@ -40,6 +47,8 @@ export type MobileWelcomeProps = {
   onConnect: () => void;
   onExplore: () => void;
   onOpenStyleLab?: () => void;
+  onOpenModelPicker?: () => void;
+  onOpenWorkbench?: () => void;
   onOpenSourceSettings?: () => void;
   onThemePreferenceChange?: (preference: "light" | "dark" | "system") => void;
   onHaptic?: (style: string) => void;
@@ -77,7 +86,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
     const standaloneOverlay = vm.safeAreaTop !== undefined;
 
     <view width="100%" height="100%" backgroundColor={standaloneOverlay ? c.canvas : undefined}>
-      <scroll flexGrow={1} flexBasis={0} minHeight={0}>
+      <scroll flexGrow={1} flexBasis={0} minHeight={0} bounces={true}>
         <view
           width="100%"
           maxWidth={460}
@@ -90,18 +99,34 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
         >
           {/* OpenCraft Brand Header */}
           <view gap={12}>
-            <view flexDirection="row" alignItems="center" gap={9}>
-              <view
-                width={30}
-                height={30}
-                borderRadius={8}
-                backgroundColor={c.primaryButton}
-                alignItems="center"
-                justifyContent="center"
-              >
-                <label value={emblem} font={systemSemiboldFont(15)} color={c.primaryButtonForeground} />
+            <view flexDirection="row" alignItems="center" justifyContent="space-between" gap={9}>
+              <view flexDirection="row" alignItems="center" gap={9}>
+                <view
+                  width={30}
+                  height={30}
+                  borderRadius={8}
+                  backgroundColor={c.primaryButton}
+                  alignItems="center"
+                  justifyContent="center"
+                >
+                  <label value={emblem} font={systemSemiboldFont(15)} color={c.primaryButtonForeground} />
+                </view>
+                <label value={vm.brandLabel ?? vm.heroBadge ?? "OpenCraft"} font={systemSemiboldFont(15)} color={c.ink} />
               </view>
-              <label value={vm.brandLabel ?? vm.heroBadge ?? "OpenCraft"} font={systemSemiboldFont(15)} color={c.ink} />
+              {vm.nativeEngineBadge && (
+                <view
+                  paddingLeft={10}
+                  paddingRight={10}
+                  paddingTop={4}
+                  paddingBottom={4}
+                  borderRadius={999}
+                  backgroundColor={c.trackSoft}
+                  borderWidth={0.5}
+                  borderColor={c.border}
+                >
+                  <label value={vm.nativeEngineBadge} font={m.fonts.caption} color={c.muted} />
+                </view>
+              )}
             </view>
             <view gap={6}>
               <label
@@ -126,6 +151,18 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               dark={dark}
               onSelect={vm.onConnect}
             />
+            {vm.openWorkbenchTitle && vm.onOpenWorkbench && (
+              <SettingsRow
+                id="welcome-workbench-row"
+                title={vm.openWorkbenchTitle}
+                accessibilityLabel={vm.openWorkbenchTitle}
+                detail={vm.openWorkbenchDetail}
+                divider={true}
+                touch={touch}
+                dark={dark}
+                onSelect={vm.onOpenWorkbench}
+              />
+            )}
             <SettingsRow
               id="welcome-explore-row"
               title={vm.exploreOfflineTitle}
@@ -149,6 +186,34 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               />
             )}
           </SettingsGroup>
+
+          {((vm.openModelPickerTitle && vm.onOpenModelPicker) || (vm.openStyleLabBtn && vm.onOpenStyleLab)) && (
+            <SettingsGroup title={vm.styleLabGroupTitle} touch={touch} dark={dark}>
+              {vm.openModelPickerTitle && vm.onOpenModelPicker && (
+                <SettingsRow
+                  id="welcome-model-picker-row"
+                  title={vm.openModelPickerTitle}
+                  accessibilityLabel={vm.openModelPickerTitle}
+                  detail={vm.openModelPickerDetail}
+                  touch={touch}
+                  dark={dark}
+                  onSelect={vm.onOpenModelPicker}
+                />
+              )}
+              {vm.openStyleLabBtn && vm.onOpenStyleLab && (
+                <SettingsRow
+                  id="welcome-style-lab-row"
+                  title={vm.openStyleLabBtn}
+                  accessibilityLabel={vm.openStyleLabBtn}
+                  detail={vm.styleLabDetail}
+                  divider={Boolean(vm.openModelPickerTitle && vm.onOpenModelPicker)}
+                  touch={touch}
+                  dark={dark}
+                  onSelect={vm.onOpenStyleLab}
+                />
+              )}
+            </SettingsGroup>
+          )}
         </view>
       </scroll>
     </view>;
