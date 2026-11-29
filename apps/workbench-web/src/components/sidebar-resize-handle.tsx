@@ -36,6 +36,7 @@ interface SidebarResizeHandleProps {
 
 interface SidebarDragTransaction {
   didMove: boolean;
+  lastClientX: number;
   pointerId: number;
   startClientX: number;
   startWidth: number;
@@ -106,15 +107,16 @@ export function SidebarResizeHandle({
           width: Math.max(minimumWidth, Math.min(rawWidth, maximumWidth())),
         };
     transaction.didMove ||= clientX !== transaction.startClientX;
+    transaction.lastClientX = clientX;
     setIsMagnetized(resolution.magnetized);
     onResize(resolution.width);
     return resolution;
   };
 
-  const finish = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+  const finish = (pointerId: number, clientX: number, cancelled: boolean) => {
     const transaction = transactionRef.current;
-    if (transaction === null || transaction.pointerId !== event.pointerId) return;
-    const resolution = cancelled ? null : resolve(event.clientX);
+    if (transaction === null || transaction.pointerId !== pointerId) return;
+    const resolution = cancelled ? null : resolve(clientX);
     transactionRef.current = null;
     setIsResizing(false);
     setIsMagnetized(false);
@@ -144,6 +146,7 @@ export function SidebarResizeHandle({
     event.currentTarget.setPointerCapture(event.pointerId);
     transactionRef.current = {
       didMove: false,
+      lastClientX: event.clientX,
       pointerId: event.pointerId,
       startClientX: event.clientX,
       startWidth: getCurrentWidth?.() ?? width,
@@ -183,8 +186,12 @@ export function SidebarResizeHandle({
       data-resizing={isResizing}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleKeyDown}
-      onPointerCancel={(event) => finish(event, true)}
-      onLostPointerCapture={(event) => finish(event, true)}
+      onPointerCancel={(event) => finish(event.pointerId, event.clientX, true)}
+      onLostPointerCapture={(event) => {
+        const transaction = transactionRef.current;
+        if (transaction === null || transaction.pointerId !== event.pointerId) return;
+        finish(event.pointerId, transaction.lastClientX, false);
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={(event) => {
         if (transactionRef.current?.pointerId === event.pointerId) {
@@ -192,7 +199,7 @@ export function SidebarResizeHandle({
           resolve(event.clientX);
         }
       }}
-      onPointerUp={(event) => finish(event, false)}
+      onPointerUp={(event) => finish(event.pointerId, event.clientX, false)}
       tabIndex={0}
     >
       <span aria-hidden="true" />

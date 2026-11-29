@@ -548,8 +548,10 @@ function AppShellView({
     (width: number | null) => {
       if (width !== null) {
         contextGeometry.settle(width);
+        onSidebarResizeEnd(width, true);
+        return;
       }
-      onSidebarResizeEnd(liveSidebarWidth.get(), width !== null);
+      onSidebarResizeEnd(liveSidebarWidth.get(), false);
     },
     [contextGeometry.settle, liveSidebarWidth, onSidebarResizeEnd],
   );
@@ -860,9 +862,10 @@ function AppShellView({
   // Subscribe every dock/overlay geometry reader before asking the owner to
   // synchronize external preferences. Earlier writes can be missed by a newly
   // installed MotionValue transform and leave it stale until another render.
+  const closingDockedSidebar = !sidebarOpen && desktopDockMounted;
   useLayoutEffect(() => {
-    contextGeometry.synchronize(sidebarWidth, layoutResizing || floatingResizing);
-  }, [contextGeometry.synchronize, sidebarWidth, layoutResizing, floatingResizing]);
+    contextGeometry.synchronize(sidebarWidth, layoutResizing || floatingResizing || closingDockedSidebar);
+  }, [contextGeometry.synchronize, sidebarWidth, layoutResizing, floatingResizing, closingDockedSidebar]);
   useWorkspacePaneAnimation(fullWidthProgress, rightPanelAnimation, rightPanelFullWidth, layoutScope, rightPanelOpen, preparedForeground ? preparation?.id : null);
 
   return (
