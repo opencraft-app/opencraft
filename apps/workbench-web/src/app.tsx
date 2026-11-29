@@ -1,6 +1,7 @@
 import { AppShellStandardPage } from "./components/app-shell-standard-page";
 import { SettingsSidebarNavigation } from "./components/settings-sidebar-navigation";
 import {ConversationArchivedBadge, ConversationUnavailableState} from "./components/conversation-archived";
+import { isReadOnlyRelayHostProfile } from "./runtime/cloud-relay-client";
 import { recordQueueError } from "./runtime/queue-error-history";
 import { routeStackPresentation } from "./components/route-stack-motion";
 import { RouteViewStack } from "./components/route-view-stack";
@@ -282,6 +283,14 @@ const ConversationTaskMenu = lazy(async () => {
   const module = await import("./components/conversation-task-menu");
   return { default: module.ConversationTaskMenu };
 });
+const RemoteHostStatusStrip = lazy(async () => {
+  const module = await import("./components/remote-host-session-bar");
+  return { default: module.RemoteHostStatusStrip };
+});
+const ConversationRemoteReadonlyNotice = lazy(async () => {
+  const module = await import("./components/remote-host-session-bar");
+  return { default: module.ConversationRemoteReadonlyNotice };
+});
 
 function humanizeCatalogValue(value: string): string {
   return value
@@ -414,6 +423,14 @@ export function App({
       && (current.hostId !== snapshot.hostId || current.threadId !== snapshot.activeThreadId) ? null : current);
   }, [snapshot.hostId, snapshot.activeThreadId]);
   const activeHostConnectionPhase = useHostConnectionPhase(snapshot.hostId);
+  const activeHostProfileRecord = hostCatalog.profiles.find(host => host.hostId === snapshot.hostId);
+  const isRemoteRelaySessionHost =
+    snapshot.hostId.startsWith("relay:") || snapshot.hostId.startsWith("relay-share:");
+  const activeHostViewOnlyShare = isReadOnlyRelayHostProfile(activeHostProfileRecord);
+  const activeHostOfflineReadOnly =
+    !activeHostViewOnlyShare &&
+    (snapshot.hostId.startsWith("personal:") || snapshot.hostId.startsWith("relay:")) &&
+    activeHostConnectionPhase !== "ready";
   useEffect(() => {
     if (
       typeof document === "undefined" ||
@@ -2670,9 +2687,27 @@ export function App({
             inert={!conversationRouteOpen || undefined}
           >
         <ExecutionRecoveryNotice hostId={snapshot.hostId} execution={executionStatusForThread(snapshot.transport, snapshot.activeThreadId)} />
+        {isRemoteRelaySessionHost ? (
+          <Suspense fallback={null}>
+            <RemoteHostStatusStrip
+              hostId={snapshot.hostId}
+              hostLabel={activeHost.label}
+              connected={activeHostConnectionPhase === "ready"}
+              viewOnly={activeHostViewOnlyShare}
+            />
+          </Suspense>
+        ) : null}
         {connectionInterventionNode !== null ? (
           <div className="hostless-workbench__empty-stage">
             {connectionInterventionNode}
+          </div>
+        ) : activeHostViewOnlyShare && draft !== null && draft.submission === null ? (
+          <div className="hostless-workbench__empty-stage">
+            <div className="thread-layout-width">
+              <Suspense fallback={null}>
+                <ConversationRemoteReadonlyNotice mode="view-only-share" hostLabel={activeHost.label} />
+              </Suspense>
+            </div>
           </div>
         ) : draft !== null && draft.submission === null ? (
           <NewThreadDraftPage
@@ -2892,6 +2927,22 @@ export function App({
                         onRestore={restoreUnavailableThread}
                         restoring={restoringArchivedThread}
                       />
+                    </div>
+                  ) : activeHostViewOnlyShare ? (
+                    <div className="thread-composer-region">
+                      <Suspense fallback={null}>
+                        <ConversationRemoteReadonlyNotice mode="view-only-share" hostLabel={activeHost.label} />
+                      </Suspense>
+                    </div>
+                  ) : draft === null && activeHostOfflineReadOnly ? (
+                    <div className="thread-composer-region">
+                      <Suspense fallback={null}>
+                        <ConversationRemoteReadonlyNotice
+                          mode="offline-machine"
+                          hostLabel={activeHost.label}
+                          showSwitchComputer={typeof document !== "undefined" && document.getElementById("opencraft-deployment-config") !== null && snapshot.hostId.startsWith("relay:")}
+                        />
+                      </Suspense>
                     </div>
                   ) : unavailableThreadReason !== null ? null : (
                     <ThreadComposerPresentation

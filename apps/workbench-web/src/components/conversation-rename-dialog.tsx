@@ -1,11 +1,31 @@
-import { useId } from "react";
+import { lazy, Suspense } from "react";
 import { useIntl } from "@opencraft/i18n/react";
-import { SettingsButton, SettingsTextInput } from "@opencraft/extension-react";
+import { useAppearanceTheme } from "../appearance-theme";
+import { useValdiTouchDensity } from "../runtime/valdi-touch-density";
 import { ModalSurface } from "./modal";
-import "./conversation-rename-dialog.scss";
+import "./valdi-surfaces.scss";
 
-/** Shared presentation for header and sidebar; the caller owns the draft and write. */
-export function ConversationRenameDialog({ value, pending, onChange, onSubmit, onDismiss, returnFocus }: {
+const LazyValdiRenameMount = lazy(async () => {
+  const mod = await import("@opencraft/design-system-web/valdi");
+  function RenameMount({
+    viewModel,
+  }: {
+    readonly viewModel: import("@opencraft/design-system-web/valdi").RenameThreadModalProps;
+  }) {
+    return <mod.ValdiSurface component={mod.RenameThreadModalSurface} viewModel={viewModel} />;
+  }
+  return { default: RenameMount };
+});
+
+/** Shared Valdi Liquid Glass rename sheet for header and sidebar; caller owns draft and write. */
+export function ConversationRenameDialog({
+  value,
+  pending,
+  onChange,
+  onSubmit,
+  onDismiss,
+  returnFocus,
+}: {
   readonly value: string;
   readonly pending: boolean;
   readonly onChange: (value: string) => void;
@@ -14,27 +34,46 @@ export function ConversationRenameDialog({ value, pending, onChange, onSubmit, o
   readonly returnFocus?: () => HTMLElement | null;
 }) {
   const intl = useIntl();
-  const titleId = useId();
+  const appearance = useAppearanceTheme();
+  const touch = useValdiTouchDensity();
   const title = intl.formatMessage({ id: "chat.rename.title", defaultMessage: "Rename conversation" });
-  return <ModalSurface label={title} size="compact" appearance="utility" className="conversation-rename-dialog"
-    onDismiss={() => { if (!pending) onDismiss(); }} returnFocus={returnFocus}>
-    <form aria-labelledby={titleId} onSubmit={event => {
-      event.preventDefault();
-      if (!pending && value.trim()) onSubmit(value.trim());
-    }}>
-      <h2 id={titleId}>{title}</h2>
-      <SettingsTextInput aria-label={intl.formatMessage({ id: "chat.rename.name", defaultMessage: "Conversation name" })}
-        onKeyDown={event => { if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}
-        maxLength={60} autoCapitalize="sentences" autoComplete="off" spellCheck={false}
-        value={value} disabled={pending} onChange={event => onChange(event.target.value)} />
-      <div className="conversation-rename-dialog__actions">
-        <SettingsButton type="button" disabled={pending} onClick={onDismiss}>
-          {intl.formatMessage({ id: "common.cancel", defaultMessage: "Cancel" })}
-        </SettingsButton>
-        <SettingsButton type="submit" variant="primary" disabled={!value.trim()} loading={pending}>
-          {intl.formatMessage(pending ? { id: "sidebar.thread.saving", defaultMessage: "Saving…" } : { id: "common.save", defaultMessage: "Save" })}
-        </SettingsButton>
-      </div>
-    </form>
-  </ModalSurface>;
+
+  return (
+    <ModalSurface
+      label={title}
+      size="compact"
+      appearance="utility"
+      showCloseButton={false}
+      className="valdi-modal-host-surface conversation-rename-dialog"
+      onDismiss={() => {
+        if (!pending) onDismiss();
+      }}
+      returnFocus={returnFocus}
+    >
+      <Suspense fallback={null}>
+        <LazyValdiRenameMount
+          viewModel={{
+            dark: appearance.resolvedTheme === "dark",
+            touch,
+            title,
+            fieldLabel: intl.formatMessage({ id: "chat.rename.name", defaultMessage: "Conversation name" }),
+            clearLabel: intl.formatMessage({ id: "settings.remoteAccess.clearInput", defaultMessage: "Clear" }),
+            value,
+            cancelLabel: intl.formatMessage({ id: "common.cancel", defaultMessage: "Cancel" }),
+            saveLabel: intl.formatMessage(
+              pending
+                ? { id: "sidebar.thread.saving", defaultMessage: "Saving…" }
+                : { id: "common.save", defaultMessage: "Save" },
+            ),
+            saving: pending,
+            onChange,
+            onCancel: onDismiss,
+            onSubmit: () => {
+              if (!pending && value.trim()) onSubmit(value.trim());
+            },
+          }}
+        />
+      </Suspense>
+    </ModalSurface>
+  );
 }

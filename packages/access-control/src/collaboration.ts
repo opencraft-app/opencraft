@@ -284,7 +284,9 @@ export class Collaboration {
   /** Crew rules decide first; outside them the exact grant (or a personal assistant pair) applies. */
   #allows(context: ActorContext, target: string, action: string): boolean {
     // A claimed Bot and its owner keep their private line whatever the crew rules say.
-    const privateLine = () => action === 'message.send' && new PersonalAssistants(this,this.database).canMessage(context,target);
+    const privateLine = () =>
+      (action === 'message.send' || (action === 'execution.queue' && this.actors.get(context.actorId)?.kind === 'human')) &&
+      new PersonalAssistants(this,this.database).canMessage(context,target);
     const crew = this.#crew?.contact.decide(context, target, action) ?? null;
     if (crew !== null) return crew || privateLine();
     return this.actors.can(context, target, action) || privateLine();
@@ -1020,6 +1022,25 @@ export class Collaboration {
     fields(body, ['workId', 'targetActorId', 'content', 'idempotencyKey', 'asks']);
     if (body.asks !== undefined && typeof body.asks !== 'boolean') throw new CollaborationError(400, 'invalid_input');
     const target = text(body.targetActorId), route = this.crewWork.route(context, body.workId, target);
+    const originChannel = this.crewWork.originChannelMessage(body.workId);
+    if (
+      originChannel &&
+      this.channels.isMember(originChannel.channelId, context.actorId) &&
+      this.channels.isMember(originChannel.channelId, target)
+    ) {
+      const posted = this.sendChannel(
+        context,
+        originChannel.channelId,
+        body.idempotencyKey,
+        body.content,
+        originChannel.messageId,
+        undefined,
+      );
+      if (route.recipientWorkId) {
+        this.crewWork.file(String(posted.messageId), target, route.recipientWorkId, String(body.workId), body.asks === true);
+      }
+      return { messageId: posted.messageId };
+    }
     const sent = this.send(context, { targetActorId: target, content: body.content, idempotencyKey: body.idempotencyKey }, undefined, route.pass);
     if (route.recipientWorkId) this.crewWork.file(String(sent.messageId), target, route.recipientWorkId, String(body.workId), body.asks === true);
     return { messageId: sent.messageId };
@@ -1091,10 +1112,55 @@ export class Collaboration {
   }
   channelMembers(context: ActorContext, id: string) {
     const waker = this.actors.allows(context, 'channel.wake', id);
-    return this.channels.members(context,id).map(member => ({ ...member,
-      mentionDelivery:communicationExtension()?.mentionDelivery?.(this,this.database,id,member.actorId),
-      canWake: waker && member.actorKind === 'session' && this.actors.can(context,member.actorId,'execution.queue') && !!this.binding(member.actorId),
-    }));
+    const assistants = new PersonalAssistants(this, this.database);
+    return this.channels.members(context,id).map(member => {
+      if (member.actorKind !== 'session') {
+        return {
+          ...member,
+          mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+          canWake: false,
+        };
+      }
+      const allowed = waker && this.#allows(context, member.actorId, 'execution.queue');
+      if (this.binding(member.actorId)) {
+        return {
+          ...member,
+          mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+          canWake: allowed,
+          ...(!allowed ? { wakeHint: 'no_permission' as const } : {}),
+        };
+      }
+      const info = assistants.inspectGroupWake(context, member.actorId);
+      const inCrewSpace = (this.#crew?.contact.botSpace(member.actorId) ?? null) !== null;
+      if (info.managed) {
+        if (info.paused) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'paused' as const };
+        }
+        if (info.isDefault || !inCrewSpace) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'private_dm_only' as const };
+        }
+        if (!info.hasModel) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'no_model' as const };
+        }
+        if (!allowed) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'no_permission' as const };
+        }
+        if (!info.provisioned) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'host_offline' as const };
+        }
+        return {
+          ...member,
+          mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+          canWake: true,
+        };
+      }
+      return {
+        ...member,
+        mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+        canWake: false,
+        wakeHint: allowed ? ('host_offline' as const) : ('no_permission' as const),
+      };
+    });
   }
   sendAttachment(context:ActorContext,id:string,key:unknown,attachment:ChannelAttachment,caption:unknown=undefined){
     if(!validChannelAttachment(attachment))throw Error('invalid_input');
@@ -1150,6 +1216,12 @@ export class Collaboration {
         if(!wake.length&&mentionInput===undefined)communicationExtension()?.nativeMessage?.(this,this.database,context,id,messageId,body);
         for (const target of wake) {
           if(communicationExtension()?.nativeMessage?.(this,this.database,context,id,messageId,body,target))continue;
+          if (!this.binding(target) && this.#crew) {
+            const info = new PersonalAssistants(this, this.database).inspectGroupWake(context, target);
+            if (info.managed && info.provisioned && !info.isDefault && this.#allows(context, target, 'execution.queue')) {
+              if (this.#crew.work.openForGroupMention(context, target, messageId)) continue;
+            }
+          }
           try { this.#createRequest(context,target,[messageId],{ mode: 'queue' }); }
           catch (error) {
             if (error instanceof CollaborationError && (error.status === 403 || error.code === 'session_not_bound')) {

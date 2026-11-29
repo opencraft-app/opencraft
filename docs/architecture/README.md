@@ -2,23 +2,24 @@
 
 本页是架构入口。正式契约按职责归并在下列专题页中；实现状态、目标设计与验收限制保留在对应正文。修改行为时维护对应专题，避免继续在本页追加实现细节。
 
-| 专题 | 范围 |
-| --- | --- |
-| [Architecture and topology](platform/architecture-and-topology.md) | 应用监督器、运行时拓扑、平台与产品装配边界 |
-| [Human workbench and Portal](workbench/human-workbench.md) | 当前 Human、跨 Hub 资源入口、账号切换与可选租户作用域（目标设计） |
-| [Identity and access](platform/identity-and-access.md) | 主体、认证、Relay 入口与账号数据权限 |
-| [Connections and routing](platform/connections-and-routing.md) | SSH、远程目录、Host 配置、机器与连接诊断 |
-| [Execution and models](platform/execution-and-models.md) | Provider 账号、Bot、模型服务、能力与执行边界 |
-| [Storage and preferences](platform/storage-and-preferences.md) | 项目持久化、数据库诊断与 UI 偏好权威 |
-| [Storage ports](platform/storage-ports.md) | 运行时无关的 SQL、文档、对象与机密存储端口及适配器分层 |
-| [Optional Cloudflare deployment](platform/cloudflare-deployment.md) | Workers／Durable Objects／Containers 部署形态（目标设计） |
-| [Workspace host split](platform/workspace-host-split.md) | Gateway／Brain 按工作区拆分（设计草案） |
-| [Gateway split](platform/gateway-split.md) | Gateway 服务在 Node 与 Cloudflare 上的放置与组合根拆分（设计草案） |
-| [Shell and navigation](platform/shell-and-navigation.md) | 嵌入式 Shell、工作区、路由与导航入口 |
-| [ClientRuntime](platform/client-runtime.md) | Web/PWA/Electron 的文档级呈现、边缘输入与宿主订阅生命周期 |
-| [Presentation and input](platform/presentation-and-input.md) | 跨端呈现、主题、字体、语音与原生输入 |
-| [Lifecycle and resources](platform/lifecycle-and-resources.md) | Thread 生命周期、启动资源、恢复与观测数据 |
-| [Build and deployment](platform/build-and-deployment.md) | 构建命令、Web 发布、部署与实现审计 |
+| 专题                                                                                    | 范围                                                                                  |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Architecture and topology](platform/architecture-and-topology.md)                      | 应用监督器、运行时拓扑、平台与产品装配边界                                            |
+| [Cloud Relay, Cloud Hub and Desktop topology](platform/cloud-hub-and-relay-topology.md) | Cloud Relay 与 Cloud Hub 双产品边界、桌面正交接入、目录聚合与离线置灰契约（目标设计） |
+| [Human workbench and Portal](workbench/human-workbench.md)                              | 当前 Human、跨 Hub 资源入口、账号切换与可选租户作用域（目标设计）                     |
+| [Identity and access](platform/identity-and-access.md)                                  | 主体、认证、Relay 入口与账号数据权限                                                  |
+| [Connections and routing](platform/connections-and-routing.md)                          | SSH、远程目录、Host 配置、机器与连接诊断                                              |
+| [Execution and models](platform/execution-and-models.md)                                | Provider 账号、Bot、模型服务、能力与执行边界                                          |
+| [Storage and preferences](platform/storage-and-preferences.md)                          | 项目持久化、数据库诊断与 UI 偏好权威                                                  |
+| [Storage ports](platform/storage-ports.md)                                              | 运行时无关的 SQL、文档、对象与机密存储端口及适配器分层                                |
+| [Optional Cloudflare deployment](platform/cloudflare-deployment.md)                     | Workers／Durable Objects／Containers 部署形态（目标设计）                             |
+| [Workspace host split](platform/workspace-host-split.md)                                | Gateway／Brain 按工作区拆分（设计草案）                                               |
+| [Gateway split](platform/gateway-split.md)                                              | Gateway 服务在 Node 与 Cloudflare 上的放置与组合根拆分（设计草案）                    |
+| [Shell and navigation](platform/shell-and-navigation.md)                                | 嵌入式 Shell、工作区、路由与导航入口                                                  |
+| [ClientRuntime](platform/client-runtime.md)                                             | Web/PWA/Electron 的文档级呈现、边缘输入与宿主订阅生命周期                             |
+| [Presentation and input](platform/presentation-and-input.md)                            | 跨端呈现、主题、字体、语音与原生输入                                                  |
+| [Lifecycle and resources](platform/lifecycle-and-resources.md)                          | Thread 生命周期、启动资源、恢复与观测数据                                             |
+| [Build and deployment](platform/build-and-deployment.md)                                | 构建命令、Web 发布、部署与实现审计                                                    |
 
 ## 章节索引
 
@@ -117,14 +118,14 @@
 
 ## 领域目录
 
-| 目录 | 范围 |
-| --- | --- |
-| [`platform/`](platform/) | 平台拓扑、客户端运行时、连接、存储偏好与呈现输入 |
-| [`execution/`](execution/) | 执行所有权、沙盒、AppServer/DSH/ACP、Codex 核心、能力与模型网关 |
-| [`identity/`](identity/) | 登录与自然人身份、[登录准入策略](identity/login-admission.md)、主体协作、多 Human、Git 身份与托管 Bot |
-| [`chat-ui/`](chat-ui/) | ChatUI 架构、会话呈现、滚动与视口、消息与附件 |
-| [`workbench/`](workbench/) | Workbench 设计语言、页面框架、导航、通知与文件预览 |
+| 目录                         | 范围                                                                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [`platform/`](platform/)     | 平台拓扑、客户端运行时、连接、存储偏好与呈现输入                                                           |
+| [`execution/`](execution/)   | 执行所有权、沙盒、AppServer/DSH/ACP、Codex 核心、能力与模型网关                                            |
+| [`identity/`](identity/)     | 登录与自然人身份、[登录准入策略](identity/login-admission.md)、主体协作、多 Human、Git 身份与托管 Bot      |
+| [`chat-ui/`](chat-ui/)       | ChatUI 架构、会话呈现、滚动与视口、消息与附件                                                              |
+| [`workbench/`](workbench/)   | Workbench 设计语言、页面框架、导航、通知与文件预览                                                         |
 | [`extensions/`](extensions/) | 插件内核与持久化、Connector、MCP App、云桌面、IM、Tasks 与 [会话参与者](extensions/thread-participants.md) |
-| [`server/`](server/) | 服务器信息与协作空间、存储生命周期、服务器核心数据离开网络主线程（设计）、Web Push 与资源交付 |
-| [`browser/`](browser/) | 浏览器 Workbench 与 Browser Use 契约 |
-| [`mobile/`](mobile/) | 手机 WebView 容器与移动数据协调 |
+| [`server/`](server/)         | 服务器信息与协作空间、存储生命周期、服务器核心数据离开网络主线程（设计）、Web Push 与资源交付              |
+| [`browser/`](browser/)       | 浏览器 Workbench 与 Browser Use 契约                                                                       |
+| [`mobile/`](mobile/)         | 手机 WebView 容器与移动数据协调                                                                            |

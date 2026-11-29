@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import { homedir, networkInterfaces } from 'node:os';
@@ -15,6 +16,7 @@ let child: ReturnType<typeof spawn> | undefined;
 let host: Awaited<ReturnType<typeof import('../../apps/local-agent-host/src/main.js').startLocalAgentHost>> | undefined;
 let hub: Awaited<ReturnType<typeof import('../../plugins/local-account/src/desktop.js').createDesktopAccountHost>> | undefined;
 let collaboration: import('@opencraft/access-control/collaboration').Collaboration | undefined;
+let personalAssistantHost: { close(): Promise<void> } | undefined;
 let gatewayStore: import('@opencraft/account-pool-host').ModelGatewayStore | undefined;
 let hubServer: http.Server | undefined;
 let vite: import('vite').ViteDevServer | undefined;
@@ -28,9 +30,11 @@ function close(): Promise<void> {
     await new Promise<void>(done => hubServer ? hubServer.close(() => done()) : done());
     try { await vite?.close(); } finally {
       try { await host?.close(); } finally {
-        try { await collaboration?.close(); } finally {
-          try { gatewayStore?.close(); } finally {
-            try { await hub?.close(); } finally { await releaseStorage?.(); }
+        try { await personalAssistantHost?.close(); } finally {
+          try { await collaboration?.close(); } finally {
+            try { gatewayStore?.close(); } finally {
+              try { await hub?.close(); } finally { await releaseStorage?.(); }
+            }
           }
         }
       }
@@ -150,6 +154,9 @@ try {
   const { LOGICAL_CLIENT_FIELD } = await import('@opencraft/app-host-protocol');
   const { WebSocketServer } = await import('ws');
   collaboration = new Collaboration(hub.storage, hub.actors, undefined, Date.now, hub.admittedActor);
+  if (hub.serverSpaces) {
+    collaboration.attachSpaces({ command: (context, command) => hub!.serverSpaces!.command(context, command as never) });
+  }
   collaboration.start();
   const { ModelGatewayStore } = await import('@opencraft/account-pool-host');
   const { modelGatewayHttp, MODEL_GATEWAY_PATH } = await import('@opencraft/account-pool-host/model-gateway-http');
@@ -160,6 +167,19 @@ try {
   const { serveNodeHttpExchange } = await import('@opencraft/identity-core/http-exchange-node');
   const hubModelsDir = resolve(dataDirectory, 'hub', 'models');
   await mkdir(hubModelsDir, { recursive: true, mode: 0o700 });
+  const assistantRuntimeDir = resolve(dataDirectory, 'hub', 'assistants');
+  await mkdir(assistantRuntimeDir, { recursive: true, mode: 0o700 });
+  await chmod(assistantRuntimeDir, 0o700);
+  const { createPersonalAssistantHost } = await import('@opencraft/personal-assistant/host');
+  const { createAssistantModelSource } = await import('../../apps/local-agent-host/src/model-config/assistant.js');
+  const bundledCodex = resolve(root, 'runtime/codex/bin/codex');
+  const codexBinary = process.env.OPENCRAFT_CODEX_EXECUTABLE?.trim() || (existsSync(bundledCodex) ? bundledCodex : 'codex');
+  personalAssistantHost = await createPersonalAssistantHost({
+    directory: assistantRuntimeDir,
+    service: collaboration,
+    modelSource: createAssistantModelSource(hubModelsDir),
+    codexBinary,
+  });
   const modelConfiguration = new ModelConfigurationRepository(fileStateDocumentStore(hubModelsDir));
   const modelCredentials = new ModelCredentialRepository(fileSecretStore(resolve(hubModelsDir, 'secrets')));
   gatewayStore = new ModelGatewayStore(resolve(dataDirectory, 'hub', 'model-gateway.sqlite'));

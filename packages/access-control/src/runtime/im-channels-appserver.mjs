@@ -14,7 +14,7 @@ function fault(error) {
   if (['channel_dissolved','channel_owner_cannot_leave','channel_revision_conflict'].includes(error?.message)) return {code:-32009,message:error.message};
   if (error?.message === 'channel_denied' || error?.status === 401 || error?.status === 403) return { code: -32003, message: 'channel_denied' };
   if (error?.message === 'invalid_input' || error?.status === 400) return { code: -32602, message: 'invalid_input' };
-  if (error?.code === 'session_not_bound' || error?.code === 'channel_wake_unavailable') return { code: -32009, message: error.code };
+  if (['session_not_bound', 'channel_wake_unavailable', 'crew_desk_unavailable', 'crew_teams_unavailable'].includes(error?.code)) return { code: -32009, message: error.code };
   if (error?.message === 'channel_files_unavailable') return { code: -32010, message: 'channel_files_unavailable' };
   if (error?.message === 'method_not_found') return { code: -32601, message: 'method_not_found' };
   return { code: -32603, message: 'channel_operation_failed' };

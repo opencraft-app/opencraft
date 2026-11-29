@@ -41,7 +41,10 @@ function startupCompositionTest(startupModules: readonly RegExp[] = []): RegExp 
  * Build the Web code-splitting groups. Without options the result is core's
  * topology unchanged; product groups come first, then core groups in order.
  */
-export function createWorkbenchChunkGroups(options: WorkbenchChunkGroupOptions = {}, startupGroup?: WorkbenchChunkGroup): WorkbenchChunkGroup[] {
+export function createWorkbenchChunkGroups(
+  options: WorkbenchChunkGroupOptions = {},
+  startupGroup?: WorkbenchChunkGroup,
+): WorkbenchChunkGroup[] {
   // Claim the AppHost entry's dependencies before the general startup
   // coalescer can merge them into UI chunks.
   const deploymentAppHost: WorkbenchChunkGroup = {
@@ -153,7 +156,7 @@ export function createWorkbenchChunkGroups(options: WorkbenchChunkGroupOptions =
     },
     {
       name: "shell-helpers",
-      test: /(?:\/runtime\/selection-preferences\.ts|\/components\/(?:panel-navigation|shell-presentation)\.ts|\/src\/internal-developer-mode\.ts)$/,
+      test: /(?:\/runtime\/(?:selection-preferences|mobile-valdi-bridge|valdi-touch-density|use-touch-layout|ui-preferences-runtime|page-lifecycle|token-usage-manifest|workbench-location-url|cloud-relay-banner-state|app-host-admission)\.tsx?|\/components\/(?:panel-navigation|shell-presentation|applications-sidebar|agent-usage|agent-usage-machines|workbench-tool-navigation|use-sidebar-calendar-day|sidebar-return-to-app|workspace-directory-model|valdi-surfaces)\.(?:tsx?|scss)|\/components\/conversation\/search-target\.tsx$|\/components\/shell-navigation\/(?:navigation-content|navigation-labels|navigation-action)\.tsx?|\/src\/(?:internal-developer-mode|appearance-theme)\.ts)$/,
       includeDependenciesRecursively: false,
     },
     // Keep demand-loaded history out of small shared startup chunks as consumers change.
@@ -306,15 +309,19 @@ export function createWorkbenchChunkGroups(options: WorkbenchChunkGroupOptions =
  * Follow static imports only and keep optional implementations and existing
  * startup entry boundaries in their own chunks. */
 export function startupChunking(policy: StartupResourcePolicy = {}) {
-  const modules = new Map<string, {
-    isEntry: boolean;
-    importedIds: readonly string[];
-    dynamicallyImportedIds: readonly string[];
-  }>();
+  const modules = new Map<
+    string,
+    {
+      isEntry: boolean;
+      importedIds: readonly string[];
+      dynamicallyImportedIds: readonly string[];
+    }
+  >();
   let startupModules: Set<string> | undefined;
   const normalize = (id: string) => id.replace(/\?.*$/u, "").replaceAll("\\", "/");
-  const startupRoot = (id: string) => requiredStartupModule.test(normalize(id)) ||
-    policy.requiredModules?.some(pattern => pattern.test(normalize(id))) === true;
+  const startupRoot = (id: string) =>
+    requiredStartupModule.test(normalize(id)) ||
+    policy.requiredModules?.some((pattern) => pattern.test(normalize(id))) === true;
   const collect = () => {
     const reachable = new Set<string>();
     const visit = (id: string) => {
@@ -327,14 +334,23 @@ export function startupChunking(policy: StartupResourcePolicy = {}) {
   };
   const group: WorkbenchChunkGroup = {
     debugName: "startup-static-dependencies",
-    name: id => normalize(id).includes("/node_modules/") ? "startup-vendor-dependencies" : "startup-package-dependencies",
-    test: id => {
+    name: (id) =>
+      normalize(id).includes("/node_modules/") ? "startup-vendor-dependencies" : "startup-package-dependencies",
+    test: (id) => {
       const info = modules.get(id);
       const modulePath = normalize(id);
-      if (id.startsWith("\0") || !info || info.isEntry || info.dynamicallyImportedIds.length ||
+      if (
+        id.startsWith("\0") ||
+        !info ||
+        info.isEntry ||
+        info.dynamicallyImportedIds.length ||
         !/\/(?:node_modules|packages)\//u.test(modulePath) ||
-        startupRoot(id) || !/\.[cm]?[jt]sx?(?:\?|$)/u.test(id) || demandOnlyModule.test(id) ||
-        policy.demandOnlyModules?.some(pattern => pattern.test(id))) return false;
+        startupRoot(id) ||
+        !/\.[cm]?[jt]sx?(?:\?|$)/u.test(id) ||
+        demandOnlyModule.test(id) ||
+        policy.demandOnlyModules?.some((pattern) => pattern.test(id))
+      )
+        return false;
       return (startupModules ??= collect()).has(id);
     },
     maxSize: 360_000,
@@ -344,9 +360,20 @@ export function startupChunking(policy: StartupResourcePolicy = {}) {
     group,
     plugin: {
       name: "opencraft-coalesce-startup-chunks",
-      buildStart() { modules.clear(); startupModules = undefined; },
-      moduleParsed({ id, isEntry, importedIds, dynamicallyImportedIds }: {
-        id: string; isEntry: boolean; importedIds: readonly string[]; dynamicallyImportedIds: readonly string[];
+      buildStart() {
+        modules.clear();
+        startupModules = undefined;
+      },
+      moduleParsed({
+        id,
+        isEntry,
+        importedIds,
+        dynamicallyImportedIds,
+      }: {
+        id: string;
+        isEntry: boolean;
+        importedIds: readonly string[];
+        dynamicallyImportedIds: readonly string[];
       }) {
         modules.set(id, { isEntry, importedIds, dynamicallyImportedIds });
       },

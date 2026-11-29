@@ -568,6 +568,7 @@ export function SettingsContent({
                       themePreference,
                       typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches,
                     )}
+                    onSectionChange={onSectionChange}
                   />
                 </Suspense>
               ) : section === "appearance" ? (

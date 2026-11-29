@@ -372,6 +372,28 @@
   > .application-brand { flex: 0 0 auto; }
 }
 
+// Single-root Valdi WorkbenchSidebarSurface owns context + dock + footer on desktop/rail,
+// while SettingsSidebarNavigation continues using the separate navigation/footer slots.
+.shell-sidebar__column:not([data-navigation-layout="mobile"]):has([data-valdi-unified-sidebar="true"]) {
+  grid-template-rows: minmax(0, 1fr);
+  .shell-sidebar__context.sidecar-content-slot {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    height: 100%;
+    min-height: 0;
+  }
+  .shell-sidebar__navigation,
+  .shell-sidebar__rail-footer {
+    display: none;
+  }
+}
+
+.shell-sidebar__column[data-navigation-layout="mobile"]:has([data-valdi-unified-sidebar="true"]) {
+  .shell-sidebar__fixed-navigation {
+    display: none;
+  }
+}
+
 // A capacity adapter on the existing Shell plane; no additional material layer.
 .shell-navigation-strip { min-width: 0; width: 100%; }
 .shell-sidebar__column[data-navigation-layout="mobile"] .shell-navigation-strip { display: contents; }

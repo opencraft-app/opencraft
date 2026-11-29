@@ -60,9 +60,12 @@ export interface ChannelSummary {
 
 export type ChannelInviteCandidate = ChannelActor;
 
+export type ChannelBotWakeHint = "no_model" | "paused" | "host_offline" | "private_dm_only" | "no_permission";
+
 export interface ChannelMember extends ChannelInviteCandidate {
   role: "owner" | "member";
   canWake?: boolean;
+  wakeHint?: ChannelBotWakeHint;
   /** Installation projection; linked means identity is verified, not delivery guaranteed. */
   mentionDelivery?: "native-only" | "linked";
 }

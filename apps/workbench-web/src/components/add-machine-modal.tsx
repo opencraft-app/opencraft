@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ModalSurface } from "@opencraft/design-system-web/modal-surface";
 import { useIntl } from "@opencraft/i18n/react";
+import { formatHubEnrollUrl } from "@opencraft/relay-protocol";
 import type { PersonalMachinesDirectory } from "@opencraft/appserver-protocol";
 import { useAppearanceTheme } from "../appearance-theme";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
@@ -158,6 +159,15 @@ export function AddMachineModal({
     [directory, intl],
   );
 
+  const desktopEnrollUrl = useMemo(() => {
+    if (!directory?.enrollmentOrigin || !command.trim()) return null;
+    try {
+      return formatHubEnrollUrl({ origin: directory.enrollmentOrigin, command });
+    } catch {
+      return null;
+    }
+  }, [command, directory?.enrollmentOrigin]);
+
   const modalTitle = intl.formatMessage({ id: "settings.machines.personal.add", defaultMessage: "Add machine" });
   const closeLabel = intl.formatMessage({ id: "settings.machines.personal.close", defaultMessage: "Close" });
 
@@ -197,6 +207,19 @@ export function AddMachineModal({
         id: "settings.machines.personal.commandHint",
         defaultMessage: "Run this private command on the remote machine within 15 minutes. Do not share it.",
       }),
+      openDesktopLabel: desktopEnrollUrl
+        ? intl.formatMessage({
+            id: "settings.machines.personal.openDesktop",
+            defaultMessage: "Open OpenCraft Desktop to Connect",
+          })
+        : undefined,
+      openDesktopHint: desktopEnrollUrl
+        ? intl.formatMessage({
+            id: "settings.machines.personal.openDesktopHint",
+            defaultMessage:
+              "Already installed OpenCraft Desktop on this Mac? Connect in one click with folder & permission guardrails — or use the CLI command below on headless Macs.",
+          })
+        : undefined,
       generatingLabel: intl.formatMessage({
         id: "settings.machines.personal.generating",
         defaultMessage: "Preparing one-time enrollment ticket…",
@@ -246,6 +269,11 @@ export function AddMachineModal({
       connectedMachineName: newlyConnectedMachine
         ? newlyConnectedMachine.machine?.name || newlyConnectedMachine.name || newlyConnectedMachine.id.slice(0, 8)
         : undefined,
+      onOpenDesktop: desktopEnrollUrl
+        ? () => {
+            window.location.assign(desktopEnrollUrl);
+          }
+        : undefined,
       onCopy: () => {
         void handleCopy();
       },
@@ -265,6 +293,7 @@ export function AddMachineModal({
       closeLabel,
       command,
       copied,
+      desktopEnrollUrl,
       errorText,
       generateTicket,
       generating,

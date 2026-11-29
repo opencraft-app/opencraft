@@ -18,6 +18,7 @@ const index = injectWebsiteDeploymentConfig(html, {
   hosts: [],
   builtinAgents: false,
   hypernode: false,
+  standalonePortal: true,
 });
 await mkdir(assets);
 await cp(build, assets, { recursive: true, filter: (path) => !/\.(?:map|br|gz)$/u.test(path) });

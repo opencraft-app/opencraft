@@ -57,7 +57,24 @@ export type IconName =
   | "bell"
   | "puzzle"
   | "key"
-  | "lock";
+  | "lock"
+  | "compose"
+  | "folder"
+  | "pin"
+  | "clock"
+  | "target"
+  | "more"
+  | "filter"
+  | "edit"
+  | "fork"
+  | "archive"
+  | "trash"
+  | "layers"
+  | "login"
+  | "logout"
+  | "spinner"
+  | "keyboard"
+  | "mic";
 
 export type HapticStyle = "selection" | "light" | "medium";
 
@@ -97,10 +114,7 @@ export type ColorTokens = {
   readonly alert: string;
 };
 
-export declare function setValdiThemeColors(
-  mode: "light" | "dark",
-  overrides?: Partial<ColorTokens> | null,
-): void;
+export declare function setValdiThemeColors(mode: "light" | "dark", overrides?: Partial<ColorTokens> | null): void;
 export declare function setValdiTouchDensity(touch: boolean): void;
 export declare function valdiTouch(explicit?: boolean): boolean;
 
@@ -233,6 +247,8 @@ export type AddMachineProps = {
   readonly connectedMessage?: string;
   readonly doneLabel: string;
   readonly revokeLabel: string;
+  readonly openDesktopLabel?: string;
+  readonly openDesktopHint?: string;
   readonly command: string;
   readonly generating?: boolean;
   readonly copied?: boolean;
@@ -240,6 +256,7 @@ export type AddMachineProps = {
   readonly error?: string;
   readonly pendingMachines?: readonly PendingMachineSummary[];
   readonly connectedMachineName?: string;
+  readonly onOpenDesktop?: () => void;
   readonly onCopy: () => void;
   readonly onRegenerate: () => void;
   readonly onRevoke?: (id: string) => void;
@@ -395,6 +412,8 @@ export type RemoteWorkbenchWelcomeProps = {
   readonly title: string;
   readonly subtitle: string;
   readonly passkeySupported?: boolean;
+  readonly preferPasskeyPrimary?: boolean;
+  readonly passkeyReturningHintLabel?: string;
   readonly passkeyBusy?: boolean;
   readonly hubSignedIn?: boolean;
   readonly hubSignInLabel: string;
@@ -904,6 +923,7 @@ export type SelectMenuOption = {
 export type SelectMenuProps = {
   readonly id: string;
   readonly label: string;
+  readonly triggerAccessibilityLabel?: string;
   readonly value: string;
   readonly options: readonly SelectMenuOption[];
   readonly open?: boolean;
@@ -1407,6 +1427,7 @@ export type InboxGroupItem = {
   readonly unreadText?: string;
   readonly selected?: boolean;
   readonly isAssistant?: boolean;
+  readonly iconKind?: "bot" | "user" | "chat";
   readonly disabled?: boolean;
 };
 
@@ -1417,6 +1438,25 @@ export type InboxMemberItem = {
   readonly isBot?: boolean;
   readonly reachable?: boolean;
   readonly busy?: boolean;
+};
+
+export type InboxAssistantItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly memoryLabel: string;
+  readonly settingsLabel?: string;
+  readonly isSharedTeamBot?: boolean;
+  readonly busy?: boolean;
+};
+
+export type InboxAssistantPresetItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly hireLabel: string;
+  readonly hiring?: boolean;
+  readonly disabled?: boolean;
 };
 
 export type InboxTeamMemberItem = {
@@ -1434,7 +1474,24 @@ export type InboxTeamSection = {
   readonly name: string;
   readonly countLabel: string;
   readonly manageLabel?: string;
+  readonly manageShortLabel?: string;
   readonly members: readonly InboxTeamMemberItem[];
+};
+
+export type InboxWorkItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly metaText?: string;
+  readonly waiting?: boolean;
+  readonly busy?: boolean;
+  readonly runLogLabel?: string;
+};
+
+export type InboxWorkGroup = {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly InboxWorkItem[];
 };
 
 export type InboxSurfaceProps = {
@@ -1456,7 +1513,19 @@ export type InboxSurfaceProps = {
   readonly groupsError?: string;
   readonly emptyGroupsText: string;
   readonly groups: readonly InboxGroupItem[];
+  readonly workLoading?: boolean;
+  readonly workError?: string;
+  readonly emptyWorkText?: string;
+  readonly workGroups?: readonly InboxWorkGroup[];
+  readonly myAssistantsTitle?: string;
+  readonly myAssistantsNote?: string;
+  readonly createAssistantLabel?: string;
+  readonly createAssistantDisabled?: boolean;
+  readonly emptyAssistantsText?: string;
+  readonly assistants?: readonly InboxAssistantItem[];
+  readonly assistantPresets?: readonly InboxAssistantPresetItem[];
   readonly teamsSupported?: boolean;
+  readonly activeTeamId?: string;
   readonly teams?: readonly InboxTeamSection[];
   readonly createTeamLabel?: string;
   readonly joinTeamLabel?: string;
@@ -1472,9 +1541,18 @@ export type InboxSurfaceProps = {
   readonly onTabChange: (tab: InboxTabId) => void;
   readonly onOpenGroup: (id: string, isAssistant?: boolean) => void;
   readonly onRetryGroups: () => void;
+  readonly onRetryWork?: () => void;
+  readonly onOpenWorkItem?: (workId: string) => void;
+  readonly onOpenWorkDesk?: (workId: string) => void;
+  readonly onCreateAssistant?: () => void;
+  readonly onHireAssistantPreset?: (presetId: string) => void;
+  readonly onOpenAssistant?: (botId: string) => void;
+  readonly onOpenAssistantMemory?: (botId: string) => void;
+  readonly onOpenAssistantSettings?: (botId: string) => void;
   readonly onOpenMember: (id: string) => void;
   readonly onRetryMembers: () => void;
   readonly onLoadMoreMembers?: () => void;
+  readonly onSelectTeam?: (teamId: string) => void;
   readonly onManageTeam?: (teamId: string) => void;
   readonly onOpenBotDesk?: (actorId: string) => void;
   readonly onCreateTeam?: () => void;
@@ -1486,10 +1564,401 @@ export declare const InboxSurface: ValdiComponentConstructor<InboxSurfaceProps>;
 
 export type InboxEmptyProps = {
   readonly dark?: boolean;
+  readonly touch?: boolean;
   readonly title: string;
+  readonly description?: string;
+  readonly actionTitle?: string;
+  readonly onAction?: () => void;
 };
 
 export declare const InboxEmptySurface: ValdiComponentConstructor<InboxEmptyProps>;
+
+export type ValdiPhonebookMemberItem = {
+  readonly actorId: string;
+  readonly displayName: string;
+  readonly kindLabel: string;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+};
+
+export type ValdiPhonebookSection = {
+  readonly title: string;
+  readonly description: string;
+  readonly emptyText: string;
+  readonly members: readonly ValdiPhonebookMemberItem[];
+};
+
+export type ValdiThreadGrantSection = {
+  readonly title: string;
+  readonly description: string;
+  readonly sourceLabel: string;
+  readonly sourceValue: string;
+  readonly sourceOptions: readonly SelectMenuOption[];
+  readonly sourceDisabled?: boolean;
+  readonly saveActionLabel?: string;
+  readonly saveDisabled?: boolean;
+  readonly saving?: boolean;
+  readonly disableActionLabel?: string;
+  readonly disableDisabled?: boolean;
+  readonly moreActionLabel?: string;
+  readonly moreDisabled?: boolean;
+  readonly moreLoading?: boolean;
+  readonly onChangeSource: (value: string) => void;
+  readonly onSave?: () => void;
+  readonly onDisable?: () => void;
+  readonly onLoadMore?: () => void;
+};
+
+export type AssistantEditorModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly closeLabel: string;
+  readonly privacyHint: string;
+  readonly impactHint?: string;
+  readonly nameLabel: string;
+  readonly nameValue: string;
+  readonly dutiesLabel: string;
+  readonly dutiesValue: string;
+  readonly environmentLabel: string;
+  readonly environmentHint: string;
+  readonly environmentValue: string;
+  readonly environmentOptions: readonly SelectMenuOption[];
+  readonly environmentDisabled?: boolean;
+  readonly modelLabel?: string;
+  readonly modelHint?: string;
+  readonly modelValue?: string;
+  readonly modelOptions?: readonly SelectMenuOption[];
+  readonly modelDisabled?: boolean;
+  readonly sharingLabel?: string;
+  readonly sharingHint?: string;
+  readonly sharingReadOnlyText?: string;
+  readonly sharingValue?: string;
+  readonly sharingOptions?: readonly SelectMenuOption[];
+  readonly sharingDisabled?: boolean;
+  readonly e2bUnavailableText?: string;
+  readonly phonebook?: ValdiPhonebookSection;
+  readonly threadGrant?: ValdiThreadGrantSection;
+  readonly memoryActionLabel?: string;
+  readonly runLogActionLabel?: string;
+  readonly pauseActionLabel?: string;
+  readonly secondaryActionsDisabled?: boolean;
+  readonly errorText?: string;
+  readonly retryLabel?: string;
+  readonly cancelLabel: string;
+  readonly submitLabel: string;
+  readonly submitDisabled?: boolean;
+  readonly submitting?: boolean;
+  readonly busy?: boolean;
+  readonly onChangeName: (value: string) => void;
+  readonly onChangeDuties: (value: string) => void;
+  readonly onChangeEnvironment: (value: string) => void;
+  readonly onChangeModel?: (value: string) => void;
+  readonly onChangeSharing?: (value: string) => void;
+  readonly onTogglePhonebookMember?: (actorId: string, next: boolean) => void;
+  readonly onOpenMemory?: () => void;
+  readonly onOpenRunLog?: () => void;
+  readonly onTogglePause?: () => void;
+  readonly onRetry?: () => void;
+  readonly onCancel: () => void;
+  readonly onSubmit: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const AssistantEditorModalSurface: ValdiComponentConstructor<AssistantEditorModalProps>;
+
+export type ValdiMemoryRowItem = {
+  readonly id: string;
+  readonly kindBadge: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly selected?: boolean;
+  readonly disabled?: boolean;
+};
+
+export type ValdiMemorySourceItem = {
+  readonly id: string;
+  readonly text: string;
+  readonly metaText: string;
+};
+
+export type AssistantMemoryModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly privacyHint: string;
+  readonly closeLabel: string;
+  readonly mode: "facts" | "documents";
+  readonly factsTabLabel: string;
+  readonly documentsTabLabel: string;
+  readonly searchPlaceholder: string;
+  readonly clearSearchLabel?: string;
+  readonly searchQuery: string;
+  readonly kindLabel: string;
+  readonly kindValue: string;
+  readonly kindOptions: readonly SelectMenuOption[];
+  readonly refreshLabel: string;
+  readonly refreshing?: boolean;
+  readonly offlineHint?: string;
+  readonly noticeText?: string;
+  readonly newerText?: string;
+  readonly errorText?: string;
+  readonly retryLabel?: string;
+  readonly countText?: string;
+  readonly loading?: boolean;
+  readonly emptyText: string;
+  readonly rows: readonly ValdiMemoryRowItem[];
+  readonly loadMoreLabel?: string;
+  readonly hasMore?: boolean;
+  readonly detailOpen?: boolean;
+  readonly backLabel: string;
+  readonly detailHeading?: string;
+  readonly detailValue?: string;
+  readonly detailMeta?: string;
+  readonly originalActionLabel?: string;
+  readonly sourcesActionLabel?: string;
+  readonly correctActionLabel?: string;
+  readonly forgetActionLabel?: string;
+  readonly writable?: boolean;
+  readonly saving?: boolean;
+  readonly draftValue?: string;
+  readonly missingDraftError?: string;
+  readonly latestCompareTitle?: string;
+  readonly latestCompareValue?: string;
+  readonly latestCompareHint?: string;
+  readonly adoptLatestLabel?: string;
+  readonly saveCorrectionLabel?: string;
+  readonly saveCorrectionDisabled?: boolean;
+  readonly readLatestLabel?: string;
+  readonly cancelEditLabel?: string;
+  readonly confirmForgetPrompt?: string;
+  readonly confirmForgetLabel?: string;
+  readonly documentHeading?: string;
+  readonly documentMeta?: string;
+  readonly documentContent?: string;
+  readonly documentMoreLabel?: string;
+  readonly sourcesHeading?: string;
+  readonly sourcesHint?: string;
+  readonly sources?: readonly ValdiMemorySourceItem[];
+  readonly onModeChange: (mode: "facts" | "documents") => void;
+  readonly onSearchChange: (value: string) => void;
+  readonly onSubmitSearch: () => void;
+  readonly onKindChange: (value: string) => void;
+  readonly onRefresh: () => void;
+  readonly onSelectRow: (id: string) => void;
+  readonly onLoadMore?: () => void;
+  readonly onBackToList: () => void;
+  readonly onReadOriginal?: () => void;
+  readonly onReadSources?: () => void;
+  readonly onStartCorrect?: () => void;
+  readonly onStartForget?: () => void;
+  readonly onChangeDraft?: (value: string) => void;
+  readonly onAdoptLatest?: () => void;
+  readonly onSaveCorrection?: () => void;
+  readonly onReadLatest?: () => void;
+  readonly onCancelDraft?: () => void;
+  readonly onConfirmForget?: () => void;
+  readonly onCancelForget?: () => void;
+  readonly onLoadMoreDocument?: () => void;
+  readonly onClose: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const AssistantMemoryModalSurface: ValdiComponentConstructor<AssistantMemoryModalProps>;
+
+export type TeamStartModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly closeLabel: string;
+  readonly inputLabel: string;
+  readonly inputValue: string;
+  readonly inputPlaceholder?: string;
+  readonly errorText?: string;
+  readonly cancelLabel: string;
+  readonly submitLabel: string;
+  readonly submitDisabled?: boolean;
+  readonly busy?: boolean;
+  readonly onChangeInput: (value: string) => void;
+  readonly onCancel: () => void;
+  readonly onSubmit: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const TeamStartModalSurface: ValdiComponentConstructor<TeamStartModalProps>;
+
+export type ValdiTeamAgentRowItem = {
+  readonly actorId: string;
+  readonly displayName: string;
+  readonly contactsActionLabel?: string;
+  readonly removeLabel: string;
+  readonly busy?: boolean;
+};
+
+export type ValdiTeamCandidateRowItem = {
+  readonly actorId: string;
+  readonly displayName: string;
+  readonly addLabel: string;
+  readonly busy?: boolean;
+};
+
+export type TeamSettingsModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly closeLabel: string;
+  readonly doneLabel: string;
+  readonly inviteTitle: string;
+  readonly inviteDescription: string;
+  readonly inviteCreateLabel: string;
+  readonly inviteCreating?: boolean;
+  readonly invitationUrl?: string;
+  readonly copyLabel: string;
+  readonly copiedLabel: string;
+  readonly copied?: boolean;
+  readonly agentsTitle: string;
+  readonly agentsDescription: string;
+  readonly agents: readonly ValdiTeamAgentRowItem[];
+  readonly candidates: readonly ValdiTeamCandidateRowItem[];
+  readonly emptyAgentsText?: string;
+  readonly createTeamAssistantLabel?: string;
+  readonly phonebook?: ValdiPhonebookSection;
+  readonly openContactTitle: string;
+  readonly openContactDescription: string;
+  readonly openContactValue: boolean;
+  readonly openContactDisabled?: boolean;
+  readonly onCreateInvite: () => void;
+  readonly onCopyInvite: () => void;
+  readonly onToggleAgentContacts: (actorId: string) => void;
+  readonly onRemoveAgent: (actorId: string) => void;
+  readonly onAddAgent: (actorId: string) => void;
+  readonly onCreateTeamAssistant?: () => void;
+  readonly onTogglePhonebookMember?: (actorId: string, next: boolean) => void;
+  readonly onChangeOpenContact: (next: boolean) => void;
+  readonly onClose: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const TeamSettingsModalSurface: ValdiComponentConstructor<TeamSettingsModalProps>;
+
+export type ValdiGroupOptionItem = {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly checked: boolean;
+};
+
+export type ValdiGroupCandidateItem = {
+  readonly actorId: string;
+  readonly displayName: string;
+  readonly kindLabel: string;
+  readonly isBot?: boolean;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+};
+
+export type CreateGroupModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly closeLabel: string;
+  readonly nameLabel: string;
+  readonly nameValue: string;
+  readonly namePlaceholder?: string;
+  readonly options: readonly ValdiGroupOptionItem[];
+  readonly selectedTitle?: string;
+  readonly selectedMembers: readonly ValdiGroupCandidateItem[];
+  readonly removeLabel: string;
+  readonly searchLabel: string;
+  readonly searchQuery: string;
+  readonly clearSearchLabel?: string;
+  readonly candidatesTitle: string;
+  readonly candidatesLoading?: boolean;
+  readonly candidatesFailed?: boolean;
+  readonly candidatesEmptyText: string;
+  readonly retryLabel: string;
+  readonly candidates: readonly ValdiGroupCandidateItem[];
+  readonly cancelLabel: string;
+  readonly createLabel: string;
+  readonly createDisabled?: boolean;
+  readonly busy?: boolean;
+  readonly onChangeName: (value: string) => void;
+  readonly onToggleOption: (id: string, next: boolean) => void;
+  readonly onChangeSearch: (value: string) => void;
+  readonly onToggleCandidate: (actorId: string, next: boolean) => void;
+  readonly onRetryCandidates: () => void;
+  readonly onCancel: () => void;
+  readonly onCreate: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const CreateGroupModalSurface: ValdiComponentConstructor<CreateGroupModalProps>;
+
+export type ValdiDeskConversationItem = {
+  readonly actorId: string;
+  readonly displayName: string;
+  readonly isBot?: boolean;
+  readonly selected?: boolean;
+};
+
+export type ValdiDeskTaskItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly statusLabel: string;
+};
+
+export type ValdiDeskMessageItem = {
+  readonly id: string;
+  readonly authorName: string;
+  readonly isAssistant: boolean;
+  readonly timeText: string;
+  readonly text: string;
+};
+
+export type ValdiDeskOperationItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly timeText: string;
+  readonly behalfText: string;
+};
+
+export type CrewDeskModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly closeLabel: string;
+  readonly environmentLabel?: string;
+  readonly environmentValue?: string;
+  readonly modelLabel?: string;
+  readonly modelValue?: string;
+  readonly contactsLabel?: string;
+  readonly contactsValue?: string;
+  readonly loading?: boolean;
+  readonly statusMessage?: string;
+  readonly isError?: boolean;
+  readonly retryLabel?: string;
+  readonly conversationsTitle: string;
+  readonly conversations: readonly ValdiDeskConversationItem[];
+  readonly operationsNavLabel?: string;
+  readonly auditing?: boolean;
+  readonly tasksTitle: string;
+  readonly noTasksText: string;
+  readonly tasks: readonly ValdiDeskTaskItem[];
+  readonly operationsAbout?: string;
+  readonly noOperationsText?: string;
+  readonly operations?: readonly ValdiDeskOperationItem[];
+  readonly messages: readonly ValdiDeskMessageItem[];
+  readonly onSelectConversation: (actorId: string) => void;
+  readonly onSelectOperations?: () => void;
+  readonly onRetry?: () => void;
+  readonly onClose: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const CrewDeskModalSurface: ValdiComponentConstructor<CrewDeskModalProps>;
 
 export type ModelServiceConnectionItem = {
   readonly id: string;
@@ -1648,6 +2117,393 @@ export type ModelServicesSurfaceProps = {
 };
 
 export declare const ModelServicesSurface: ValdiComponentConstructor<ModelServicesSurfaceProps>;
+
+export type WorkbenchSidebarEntryItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: IconName;
+  readonly active?: boolean;
+  readonly badge?: string;
+  readonly badgeTone?: "accent" | "neutral";
+  readonly subtitle?: string;
+};
+
+export type WorkbenchSidebarSettingsGroup = {
+  readonly id: string;
+  readonly title?: string;
+  readonly items: readonly WorkbenchSidebarEntryItem[];
+};
+
+export type WorkbenchSidebarTaskRowItem = {
+  readonly kind: "thread";
+  readonly key: string;
+  readonly domId: string;
+  readonly conversationKey: string;
+  readonly hostId: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly leadingEmoji?: string;
+  readonly leadingIcon?: IconName;
+  readonly leadingColor?: string;
+  readonly depth: number;
+  readonly indicator: "goal" | "running" | "attention" | "unread" | "none";
+  readonly stateLabel?: string;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+  readonly pinned?: boolean;
+  readonly privateScope?: boolean;
+  readonly hasSchedule?: boolean;
+  readonly hasActions?: boolean;
+  readonly forking?: boolean;
+};
+
+export type WorkbenchSidebarDraftRowItem = {
+  readonly kind: "draft";
+  readonly key: string;
+  readonly domId: string;
+  readonly draftKey: string;
+  readonly title: string;
+  readonly active: boolean;
+};
+
+export type WorkbenchSidebarSubheadingItem = {
+  readonly kind: "subheading";
+  readonly key: string;
+  readonly label: string;
+};
+
+export type WorkbenchSidebarChildOverflowItem = {
+  readonly kind: "child-overflow";
+  readonly key: string;
+  readonly parentIdentity: string;
+  readonly label: string;
+  readonly expanded: boolean;
+};
+
+export type WorkbenchSidebarPaginationItem = {
+  readonly kind: "pagination";
+  readonly key: string;
+  readonly sectionId: string;
+  readonly projectKey?: string;
+  readonly showMoreLabel?: string;
+  readonly showLessLabel?: string;
+};
+
+export type WorkbenchSidebarListItem =
+  | WorkbenchSidebarTaskRowItem
+  | WorkbenchSidebarDraftRowItem
+  | WorkbenchSidebarSubheadingItem
+  | WorkbenchSidebarChildOverflowItem
+  | WorkbenchSidebarPaginationItem;
+
+export type WorkbenchSidebarSectionItem = {
+  readonly key: string;
+  readonly id: string;
+  readonly title: string;
+  readonly icon: IconName;
+  readonly flat: boolean;
+  readonly collapsed: boolean;
+  readonly runningCount?: number;
+  readonly attentionCount?: number;
+  readonly unreadCount?: number;
+  readonly items: readonly WorkbenchSidebarListItem[];
+};
+
+export type WorkbenchSidebarCatalogFeedback = {
+  readonly key: string;
+  readonly message: string;
+  readonly retryLabel?: string;
+  readonly hostId?: string;
+  readonly isDiscovery?: boolean;
+};
+
+export type WorkbenchSidebarMenuActionItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly icon?: IconName;
+  readonly section: "identity" | "organize" | "lifecycle";
+  readonly destructive?: boolean;
+  readonly disabled?: boolean;
+};
+
+export type WorkbenchSidebarFilterModeOption = {
+  readonly id: string;
+  readonly label: string;
+};
+
+export type WorkbenchSidebarServerOption = {
+  readonly id: string;
+  readonly label: string;
+};
+
+export type WorkbenchSidebarUsageModel = {
+  readonly open: boolean;
+  readonly title: string;
+  readonly summary: string;
+  readonly warning?: boolean;
+  readonly offline?: boolean;
+  readonly machineLabel?: string;
+  readonly machines?: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  readonly selectedMachineId?: string;
+  readonly providerLabel: string;
+  readonly providers: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  readonly selectedProviderId: string;
+  readonly planText?: string;
+  readonly accountText?: string;
+  readonly refreshLabel: string;
+  readonly refreshDisabled?: boolean;
+  readonly statusMessage?: string;
+  readonly windows: readonly TokenUsageWindowItem[];
+  readonly conversationHeading?: string;
+  readonly conversationProvider?: string;
+  readonly contextLabel?: string;
+  readonly contextDetail?: string;
+  readonly contextProgress?: number;
+  readonly conversationFallback?: string;
+  readonly metrics: readonly TokenUsageMetricItem[];
+  readonly observedAtText?: string;
+  readonly viewAllLabel?: string;
+  readonly onToggleOpen: () => void;
+  readonly onSelectMachine?: (id: string) => void;
+  readonly onSelectProvider: (id: string) => void;
+  readonly onRefresh: () => void;
+  readonly onViewAll?: () => void;
+};
+
+export type WorkbenchSidebarAccountSignInOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+};
+
+export type WorkbenchSidebarAccountModel = {
+  readonly anonymous: boolean;
+  readonly label: string;
+  readonly planLabel?: string;
+  readonly avatarUrl?: string;
+  readonly avatarInitial?: string;
+  readonly usageText?: string;
+  readonly directOpenOnTap?: boolean;
+  readonly signInPending?: boolean;
+  readonly signInError?: string;
+  readonly signInOptions?: readonly WorkbenchSidebarAccountSignInOption[];
+  readonly accountActionLabel: string;
+  readonly settingsActionLabel: string;
+  readonly signOutActionLabel?: string;
+  readonly signingOut?: boolean;
+  readonly onOpenAccount: () => void;
+  readonly onSelectSignInOption?: (id: string) => void;
+  readonly onSignOut?: () => void;
+};
+
+export type WorkbenchSidebarDockModel = {
+  readonly label: string;
+  readonly items: readonly SidebarDockTabItem[];
+  readonly activeId: string | null;
+  readonly settingsLabel: string;
+  readonly settingsActive?: boolean;
+  readonly updateNoticeTitle?: string;
+  readonly updateAvailable?: boolean;
+  readonly account?: WorkbenchSidebarAccountModel | null;
+  readonly onSelectItem: (id: string) => void;
+  readonly onOpenSettings: () => void;
+  readonly onOpenUpdates?: () => void;
+};
+
+export type WorkbenchSidebarProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly mobileDrawer?: boolean;
+  readonly destinationMode?: "context" | "applications" | "settings" | "empty";
+  readonly applicationsTitle?: string;
+  readonly applicationsReturnLabel?: string;
+  readonly returnToChatLabel?: string;
+  readonly dismissOverlaysToken?: number;
+  readonly onOverlayOpenChange?: (open: boolean) => void;
+  readonly applicationsEmptyText?: string;
+  readonly applicationItems?: readonly WorkbenchSidebarEntryItem[];
+  readonly onSelectApplication?: (id: string) => void;
+  readonly settingsTitle?: string;
+  readonly settingsGroups?: readonly WorkbenchSidebarSettingsGroup[];
+  readonly onSelectSetting?: (id: string) => void;
+  readonly onReturnToContext?: () => void;
+
+  readonly showNewTask?: boolean;
+  readonly newTaskTitle: string;
+  readonly newTaskShortcut?: string;
+  readonly topEntries: readonly WorkbenchSidebarEntryItem[];
+  readonly onNewTask: () => void;
+  readonly onSelectEntry: (id: string) => void;
+
+  readonly tasksHeading: string;
+  readonly busyCatalog?: boolean;
+  readonly showInlineSearch?: boolean;
+  readonly searchPlaceholder: string;
+  readonly clearSearchLabel: string;
+  readonly searchQuery: string;
+  readonly onSearchChange: (query: string) => void;
+
+  readonly filtersLabel: string;
+  readonly activeFilterChip?: string;
+  readonly filterActive?: boolean;
+  readonly scopeLabel: string;
+  readonly recentScopeLabel: string;
+  readonly privateScopeLabel: string;
+  readonly accessScope: "recent" | "private";
+  readonly onChangeAccessScope: (scope: "recent" | "private") => void;
+  readonly groupingModeHeading?: string;
+  readonly groupingModes?: readonly WorkbenchSidebarFilterModeOption[];
+  readonly activeGroupingMode?: string | null;
+  readonly onSelectGroupingMode?: (id: string) => void;
+  readonly participationFilterLabel?: string;
+  readonly participationFilterEnabled?: boolean;
+  readonly onToggleParticipationFilter?: () => void;
+  readonly serverFilterHeading: string;
+  readonly serverOptions: readonly WorkbenchSidebarServerOption[];
+  readonly selectedServerId: string;
+  readonly onSelectServerFilter: (serverId: string) => void;
+  readonly onClearActiveFilter?: () => void;
+
+  readonly groupingNotice?: string;
+  readonly sections: readonly WorkbenchSidebarSectionItem[];
+  readonly emptyText?: string;
+  readonly catalogFeedbacks: readonly WorkbenchSidebarCatalogFeedback[];
+
+  readonly activeMenuRowKey?: string | null;
+  readonly activeMenuRowTitle?: string;
+  readonly activeMenuActions?: readonly WorkbenchSidebarMenuActionItem[];
+  readonly cancelLabel: string;
+  readonly onOpenRowMenu: (rowKey: string) => void;
+  readonly onDismissRowMenu: () => void;
+  readonly onInvokeRowAction: (actionId: string) => void;
+
+  readonly onToggleSection: (sectionKey: string) => void;
+  readonly onSelectThread: (hostId: string, threadId: string) => void;
+  readonly onSelectDraft: (draftKey: string) => void;
+  readonly onToggleSubtree: (parentIdentity: string) => void;
+  readonly onShowMore: (sectionId: string, projectKey?: string) => void;
+  readonly onShowLess: (sectionId: string, projectKey?: string) => void;
+  readonly onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => void;
+
+  readonly usage?: WorkbenchSidebarUsageModel | null;
+  readonly dock?: WorkbenchSidebarDockModel | null;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const WorkbenchSidebarSurface: ValdiComponentConstructor<WorkbenchSidebarProps>;
+
+export type RenameThreadModalProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly fieldLabel: string;
+  readonly placeholder?: string;
+  readonly clearLabel?: string;
+  readonly value: string;
+  readonly cancelLabel: string;
+  readonly saveLabel: string;
+  readonly saving?: boolean;
+  readonly onChange: (value: string) => void;
+  readonly onCancel: () => void;
+  readonly onSubmit: () => void;
+};
+
+export declare const RenameThreadModalSurface: ValdiComponentConstructor<RenameThreadModalProps>;
+
+export type ConversationSearchResultItem = {
+  readonly key: string;
+  readonly index: number;
+  readonly selectableIndex: number;
+  readonly title: string;
+  readonly snippet?: string;
+  readonly serverLabel: string;
+  readonly icon?: IconName;
+  readonly iconColor?: string;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+};
+
+export type ConversationSearchSourceRowItem = {
+  readonly key: string;
+  readonly text: string;
+  readonly actionLabel?: string;
+};
+
+export type ConversationSearchSurfaceProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly placeholder: string;
+  readonly clearLabel: string;
+  readonly closeLabel: string;
+  readonly query: string;
+  readonly sectionHeading: string;
+  readonly scopeLabel: string;
+  readonly statusText: string;
+  readonly busy?: boolean;
+  readonly items: readonly ConversationSearchResultItem[];
+  readonly sourceRows?: readonly ConversationSearchSourceRowItem[];
+  readonly onQueryChange: (value: string) => void;
+  readonly onHoverItem: (selectableIndex: number) => void;
+  readonly onSelectItem: (index: number) => void;
+  readonly onSubmitSelected: () => void;
+  readonly onSourceAction?: (sourceKey: string) => void;
+  readonly onClose: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const ConversationSearchSurface: ValdiComponentConstructor<ConversationSearchSurfaceProps>;
+
+export type MachineListRowItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly statusLabel: string;
+  readonly statusTone: "active" | "inactive" | "warning" | "danger";
+  readonly icon: IconName;
+  readonly showUpdate?: boolean;
+  readonly updating?: boolean;
+};
+
+export type PendingPersonalMachineRowItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly statusLabel: string;
+  readonly revoking?: boolean;
+};
+
+export type PersonalMachinesSectionModel = {
+  readonly title: string;
+  readonly description: string;
+  readonly addLabel: string;
+  readonly revokeLabel: string;
+  readonly noEntranceMessage?: string;
+  readonly onAdd: () => void;
+  readonly onRevoke: (id: string) => void;
+};
+
+export type MachinesSettingsProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly connectServerLabel: string;
+  readonly cloudGroupTitle: string;
+  readonly emptyTitle: string;
+  readonly openLabel: string;
+  readonly updateLabel: string;
+  readonly busy?: boolean;
+  readonly localMachines: readonly MachineListRowItem[];
+  readonly cloudMachines: readonly MachineListRowItem[];
+  readonly pendingMachines: readonly PendingPersonalMachineRowItem[];
+  readonly personalSection?: PersonalMachinesSectionModel | null;
+  readonly onConnectServer: () => void;
+  readonly onOpenMachine: (machineId: string) => void;
+  readonly onUpdateMachine?: (machineId: string) => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const MachinesSettingsSurface: ValdiComponentConstructor<MachinesSettingsProps>;
 
 export declare const lightColors: ColorTokens;
 export declare const darkColors: ColorTokens;

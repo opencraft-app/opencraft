@@ -1,5 +1,6 @@
 import { prepareStartupCode } from "./runtime/startup-code-preparation";
 import { startAfterWorkbenchPaint } from "./runtime/optional-feature-startup";
+import { subscribeWorkbenchReinitialize } from "./runtime/cloud-relay-banner-state";
 import { serverWorkbenchExtensions } from "./runtime/server-product-extensions";
 import "./runtime/web-crypto-compat";
 import ReactDOM from "react-dom/client";
@@ -96,6 +97,14 @@ interface WorkbenchBootstrap {
 
 function ApplicationBootstrap({ deploymentAppHost, retirePreparation }: WorkbenchBootstrap) {
   const [state, setState] = useState<BootstrapState>({ phase: "loading" });
+  const [reinitEpoch, setReinitEpoch] = useState(0);
+
+  useEffect(() => {
+    return subscribeWorkbenchReinitialize(() => {
+      setState({ phase: "loading" });
+      setReinitEpoch((prev) => prev + 1);
+    });
+  }, []);
 
   useEffect(() => {
     const preparation = new AbortController();
@@ -188,7 +197,7 @@ function ApplicationBootstrap({ deploymentAppHost, retirePreparation }: Workbenc
       if (application !== null) void application.dispose().catch(error => reportRuntimeError(error, "application-disposal"));
       if (preferences !== null) void preferences.close().catch(error => reportRuntimeError(error, "application-disposal"));
     };
-  }, [deploymentAppHost, retirePreparation]);
+  }, [deploymentAppHost, retirePreparation, reinitEpoch]);
 
   useEffect(() => {
     if (state.phase !== "ready") return;

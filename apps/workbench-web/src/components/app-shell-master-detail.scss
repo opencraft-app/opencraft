@@ -7,8 +7,9 @@
   > * { min-inline-size: 0; min-block-size: 0; outline: none; }
   &[data-presentation="split"] > .app-shell-master-detail__master { border-inline-end: 1px solid var(--color-border-subtle); }
   // Keep layout/scroll checkpoints and the exact editor DOM while inaccessible.
-  // Unlike display:none, the retained plane still has a measured aperture.
-  > [data-visible="false"] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+  // Unlike display:none, the retained plane still has a measured aperture;
+  // opacity:0 prevents descendants with inline visibility:visible (e.g. Valdi) from painting.
+  > [data-visible="false"] { position: absolute; inset: 0; visibility: hidden; opacity: 0; pointer-events: none; }
   > .app-shell-master-detail__master[data-visible="false"] { inline-size: min(100%, var(--master-detail-navigation-width)); }
 }
 

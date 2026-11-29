@@ -43,7 +43,24 @@ export type IconName =
   | "bell"
   | "puzzle"
   | "key"
-  | "lock";
+  | "lock"
+  | "compose"
+  | "folder"
+  | "pin"
+  | "clock"
+  | "target"
+  | "more"
+  | "filter"
+  | "edit"
+  | "fork"
+  | "archive"
+  | "trash"
+  | "layers"
+  | "login"
+  | "logout"
+  | "spinner"
+  | "keyboard"
+  | "mic";
 
 type Props = {
   name: IconName;
@@ -121,6 +138,34 @@ const paths: Record<IconName, string> = {
     '<rect x="4.5" y="10.5" width="6" height="9" rx="1.75" stroke="black" stroke-width="1.65"/><rect x="4.5" y="4.5" width="6" height="3" rx="1.25" stroke="black" stroke-width="1.65"/><rect x="13.5" y="4.5" width="6" height="9" rx="1.75" stroke="black" stroke-width="1.65"/><rect x="13.5" y="16.5" width="6" height="3" rx="1.25" stroke="black" stroke-width="1.65"/>',
   key: '<circle cx="8" cy="15" r="4.25" stroke="black" stroke-width="1.65"/><path d="M11.1 11.9 19.5 3.5m-2.5 2.5 2.5 2.5M14.5 8.5l2 2" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
   lock: '<rect x="5.25" y="10.5" width="13.5" height="9.25" rx="2.75" stroke="black" stroke-width="1.65"/><path d="M8.25 10.5V7.75a3.75 3.75 0 0 1 7.5 0v2.75" stroke="black" stroke-width="1.65" stroke-linecap="round"/>',
+  compose:
+    '<path d="M12 4.75H6.75A2.25 2.25 0 0 0 4.5 7v10.25a2.25 2.25 0 0 0 2.25 2.25H17a2.25 2.25 0 0 0 2.25-2.25V12" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="m17.4 3.85 2.75 2.75L12.5 14.25l-3.5.75.75-3.5 7.65-7.65Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  folder:
+    '<path d="M3.75 7.25A2.25 2.25 0 0 1 6 5h3.6a1.8 1.8 0 0 1 1.35.6l1.3 1.4H18a2.25 2.25 0 0 1 2.25 2.25v7.5A2.25 2.25 0 0 1 18 19H6a2.25 2.25 0 0 1-2.25-2.25v-9.5Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  pin: '<path d="M9 4.75h6l-.75 4.5 2.5 2.25v1.5H7.25v-1.5l2.5-2.25L9 4.75ZM12 13v6.25" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  clock:
+    '<circle cx="12" cy="12" r="8" stroke="black" stroke-width="1.65"/><path d="M12 7.75V12l3 2" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  target:
+    '<circle cx="12" cy="12" r="8" stroke="black" stroke-width="1.65"/><circle cx="12" cy="12" r="4.25" stroke="black" stroke-width="1.55"/><circle cx="12" cy="12" r="1.35" fill="black"/>',
+  more: '<circle cx="6" cy="12" r="1.45" fill="black"/><circle cx="12" cy="12" r="1.45" fill="black"/><circle cx="18" cy="12" r="1.45" fill="black"/>',
+  filter: '<path d="M4.5 7h15M7.5 12h9M10.25 17h3.5" stroke="black" stroke-width="1.7" stroke-linecap="round"/>',
+  edit: '<path d="m16.25 4.5 3.25 3.25-10.5 10.5-4.25 1 1-4.25 10.5-10.5Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  fork: '<circle cx="7" cy="6" r="2.25" stroke="black" stroke-width="1.65"/><circle cx="17" cy="6" r="2.25" stroke="black" stroke-width="1.65"/><circle cx="12" cy="18" r="2.25" stroke="black" stroke-width="1.65"/><path d="M7 8.25v1.5A2.25 2.25 0 0 0 9.25 12h5.5A2.25 2.25 0 0 0 17 9.75v-1.5M12 12v3.75" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  archive:
+    '<rect x="3.75" y="4.75" width="16.5" height="4" rx="1.25" stroke="black" stroke-width="1.65"/><path d="M5.25 8.75v8.5A2.25 2.25 0 0 0 7.5 19.5h9a2.25 2.25 0 0 0 2.25-2.25v-8.5M10 13h4" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  trash:
+    '<path d="M4.75 7h14.5M9.25 7V5.25A1.25 1.25 0 0 1 10.5 4h3a1.25 1.25 0 0 1 1.25 1.25V7m-8 0 .85 11.1A2 2 0 0 0 9.6 20h4.8a2 2 0 0 0 2-1.9L17.25 7M10.25 11v5M13.75 11v5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  layers:
+    '<path d="M12 4.25 20 8.5l-8 4.25L4 8.5 12 4.25ZM4.25 12.25 12 16.5l7.75-4.25M4.25 16 12 20.25 19.75 16" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  login:
+    '<path d="M10.5 4.75h6A2.25 2.25 0 0 1 18.75 7v10a2.25 2.25 0 0 1-2.25 2.25h-6M4.75 12h9.5m-3.25-3.5L14.5 12l-3.5 3.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  logout:
+    '<path d="M13.5 4.75h-6A2.25 2.25 0 0 0 5.25 7v10a2.25 2.25 0 0 0 2.25 2.25h6M9.75 12h9.5m-3.25-3.5L19.5 12l-3.5 3.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  spinner:
+    '<circle cx="12" cy="12" r="8" stroke="black" stroke-width="2.1" opacity="0.22"/><path d="M12 4a8 8 0 0 1 8 8" stroke="black" stroke-width="2.1" stroke-linecap="round"/>',
+  keyboard:
+    '<rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="black" stroke-width="1.65"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8.5 14.25h7" stroke="black" stroke-width="1.85" stroke-linecap="round"/>',
+  mic: '<rect x="9" y="4" width="6" height="10" rx="3" stroke="black" stroke-width="1.65"/><path d="M6.25 11a5.75 5.75 0 0 0 11.5 0M12 16.75V20m-2.75 0h5.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 
 function svgUri(name: IconName): string {
@@ -163,6 +208,23 @@ const nativeGlyphs: Record<string, string> = {
   puzzle: "\u2756",
   key: "\u26BF",
   lock: "\u29BF",
+  compose: "\u270E",
+  folder: "\u25A1",
+  pin: "\u25C8",
+  clock: "\u25F7",
+  target: "\u25CE",
+  more: "\u22EF",
+  filter: "\u2261",
+  edit: "\u270E",
+  fork: "\u2442",
+  archive: "\u25A3",
+  trash: "\u2715",
+  layers: "\u25EC",
+  login: "\u2192",
+  logout: "\u2192",
+  spinner: "\u25DC",
+  keyboard: "\u2328",
+  mic: "\u25CF",
 };
 
 const isWeb = typeof (globalThis as { document?: unknown }).document !== "undefined";
