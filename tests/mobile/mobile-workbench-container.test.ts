@@ -49,7 +49,7 @@ test("native boundary rejects old documents, unknown versions, malformed and ove
     assert.equal(parseMobileContainerRequest(JSON.stringify(value), identity.runtimeId), null);
   }
   assert.equal(parseMobileContainerRequest("{", identity.runtimeId), null);
-  assert.equal(parseMobileContainerRequest(" ".repeat(16385), identity.runtimeId), null);
+  assert.equal(parseMobileContainerRequest(" ".repeat(65537), identity.runtimeId), null);
   assert.equal(parseMobileContainerRequest(JSON.stringify({ ...identity, type: "ready" }), identity.runtimeId)?.type, "ready");
 });
 test("external navigation cannot execute code, open private files, pass URL credentials or replace the packaged origin", () => {
@@ -330,4 +330,31 @@ test("BrowserTurnNotifications delegates permission, delivery, click routing, an
   stopClicks();
   notifications.dispose();
   assert.equal(sent.at(-1)?.type, "dismiss-notifications");
+});
+
+test("model picker sheet requests and events preserve typed runtime boundaries", () => {
+  const sheetIdentity = {
+    version: 1 as const,
+    runtimeId: "model-sheet-doc",
+    capabilities: { valdi: true, valdiModelSheet: true },
+  };
+  const presentReq = {
+    ...sheetIdentity,
+    type: "model-picker-present",
+    sessionId: "1",
+    viewModel: { layer: "models", families: [{ id: "deepseek-v4", label: "DeepSeek V4" }] },
+  };
+  assert.equal(parseMobileContainerRequest(JSON.stringify(presentReq), sheetIdentity.runtimeId)?.type, "model-picker-present");
+  assert.equal(parseMobileContainerRequest(JSON.stringify({ ...presentReq, sessionId: "bad" }), sheetIdentity.runtimeId), null);
+  assert.equal(
+    isMobileContainerEvent(
+      { ...sheetIdentity, type: "model-picker-action", sessionId: "1", action: "select-family", value: "deepseek-v4" },
+      sheetIdentity.runtimeId,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileContainerEvent({ ...sheetIdentity, type: "model-picker-dismissed", sessionId: "1" }, sheetIdentity.runtimeId),
+    true,
+  );
 });

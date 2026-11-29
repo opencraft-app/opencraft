@@ -52,7 +52,6 @@ export {
   MobileNativePageShell,
   type MobileNativePageKind,
   type MobileNativePageShellProps,
-  type MobileSettingsHubProps,
 } from "./MobileNativePageShell";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
 export {

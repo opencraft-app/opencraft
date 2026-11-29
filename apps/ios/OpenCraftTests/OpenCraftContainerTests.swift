@@ -450,43 +450,47 @@ final class OpenCraftContainerTests: XCTestCase {
     }
 
     @MainActor
-    func testNativeValdiNavigationStackMountsPureUIViewsWithoutWebView() async throws {
-        guard ValdiNativeShellNavigationController.isAvailable() else {
+    func testLiveRuntimeModelPickerSheetMountsPureValdiUIViews() async throws {
+        let validPresent = ##"{"version":1,"runtimeId":"current-document","type":"model-picker-present","sessionId":"7","viewModel":{"dark":false,"touch":true,"layer":"models","reasoningLabel":"Reasoning","effortOptions":[],"currentModelLabel":"DeepSeek V4","changeModelAriaLabel":"Change model","machineTabs":[],"agentSectionLabel":"Agent","agentTabs":[{"id":"dsh","label":"DSH","icon":"sparkle","currentConversation":true}],"selectedAgentId":"dsh","searchLabel":"Search models","query":"","modelsHeading":"Model","families":[{"id":"deepseek-v4","label":"DeepSeek V4","selected":true}]}}"##
+        guard case .modelPickerPresent(let sid, let vmJSON) = MobileContainerProtocol.parseRequest(validPresent, expectedRuntimeId: activeRuntime) else {
+            XCTFail("Expected model-picker-present request to parse")
+            return
+        }
+        XCTAssertEqual(sid, "7")
+
+        guard ValdiModelPickerSheetController.isAvailable() else {
             if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
-                XCTFail("Expected ValdiNativeShellNavigationController to be available when OpenCraftValdi is linked")
+                XCTFail("Expected ValdiModelPickerSheetController to be available when OpenCraftValdi is linked")
             }
             return
         }
 
-        let nav = ValdiNativeShellNavigationController(initialSourceKind: "bundled", sourceURL: "")
+        let rawProps = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(vmJSON.utf8)) as? [String: Any])
+        let sheetVC = try XCTUnwrap(ValdiModelPickerSheetController(sessionId: sid, rawProps: rawProps))
+        var recordedAction: (String, String?)?
+        sheetVC.onAction = { action, value in
+            recordedAction = (action, value)
+        }
+
+        let hostVC = UIViewController()
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
         if scene == nil {
             window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         }
-        window.rootViewController = nav
+        window.rootViewController = hostVC
         window.makeKeyAndVisible()
-
-        try await Task.sleep(nanoseconds: 600_000_000)
+        hostVC.present(sheetVC, animated: false)
+        try await Task.sleep(nanoseconds: 450_000_000)
 
         func containsWebView(_ view: UIView) -> Bool {
             if view is WKWebView { return true }
             for sub in view.subviews where containsWebView(sub) { return true }
             return false
         }
-
-        XCTAssertEqual(nav.mountedNativeValdiPageCount(), 1, "Root Welcome screen must be a native SCValdiDefaultContainerViewController")
-        XCTAssertFalse(containsWebView(nav.view), "Pure native Valdi shell must mount zero WKWebViews on Welcome screen")
-
-        nav.pushNativePage("settings-hub")
-        try await Task.sleep(nanoseconds: 350_000_000)
-        XCTAssertEqual(nav.mountedNativeValdiPageCount(), 2, "Pushing settings-hub should add a second SCValdiDefaultContainerViewController")
-        XCTAssertFalse(containsWebView(nav.view), "Settings hub must be pure UIKit UIViews with zero WKWebViews")
-
-        nav.pushNativePage("appearance")
-        try await Task.sleep(nanoseconds: 650_000_000)
-        XCTAssertEqual(nav.mountedNativeValdiPageCount(), 3, "Pushing appearance should mount AppearanceSettingsSurface as native UIViews")
-        XCTAssertFalse(containsWebView(nav.view), "Appearance settings must be pure UIKit UIViews with zero WKWebViews")
+        XCTAssertFalse(containsWebView(sheetVC.view), "Native Valdi model picker sheet must inflate pure UIViews with zero WKWebViews")
+        XCTAssertGreaterThan(sheetVC.view.subviews.count, 0, "Expected SCValdiRootView subview inside sheet")
+        XCTAssertNil(recordedAction)
 
         if let nativeSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_VALDI"] {
             let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
@@ -497,5 +501,6 @@ final class OpenCraftContainerTests: XCTestCase {
                 try? png.write(to: URL(fileURLWithPath: nativeSnapshotPath))
             }
         }
+        sheetVC.dismiss(animated: false)
     }
 }

@@ -5,6 +5,7 @@ export interface MobileContainerCapabilities {
   readonly qrScanner?: boolean;
   readonly valdi?: boolean;
   readonly valdiNativeOverlay?: boolean;
+  readonly valdiModelSheet?: boolean;
   readonly notifications?: boolean;
 }
 export type MobileNotificationPermission = "default" | "granted" | "denied";
@@ -64,6 +65,9 @@ export type MobileContainerRequest = MobileContainerIdentity & (
       readonly status: MobileTurnCompletionStatus;
     }
   | { readonly type: "dismiss-notifications" }
+  | { readonly type: "model-picker-present"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
+  | { readonly type: "model-picker-update"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
+  | { readonly type: "model-picker-dismiss"; readonly sessionId: string }
 );
 export type MobileContainerEvent = MobileContainerIdentity & (
   | { readonly type: "back" }
@@ -82,6 +86,8 @@ export type MobileContainerEvent = MobileContainerIdentity & (
       readonly turnId: string;
       readonly status: MobileTurnCompletionStatus;
     }
+  | { readonly type: "model-picker-action"; readonly sessionId: string; readonly action: string; readonly value?: string }
+  | { readonly type: "model-picker-dismissed"; readonly sessionId: string }
 );
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const validRequestId = (value: unknown): value is string => typeof value === "string" && /^[1-9][0-9]{0,8}$/.test(value);
@@ -96,6 +102,7 @@ export function isMobileContainerCapabilities(value: unknown): value is MobileCo
     && (value.qrScanner === undefined || typeof value.qrScanner === "boolean")
     && (value.valdi === undefined || typeof value.valdi === "boolean")
     && (value.valdiNativeOverlay === undefined || typeof value.valdiNativeOverlay === "boolean")
+    && (value.valdiModelSheet === undefined || typeof value.valdiModelSheet === "boolean")
     && (value.notifications === undefined || typeof value.notifications === "boolean");
 }
 export function isMobileContainerIdentity(value: unknown): value is MobileContainerIdentity {
@@ -172,7 +179,7 @@ export function mobileNavigationDisposition(url: string, isTopFrame: boolean, in
   return externalMobileUrl(url) ? "external" : "reject";
 }
 export function parseMobileContainerRequest(raw: string, runtimeId: string): MobileContainerRequest | null {
-  if (raw.length > 16384) return null;
+  if (raw.length > 65536) return null;
   try {
     const value: unknown = JSON.parse(raw);
     if (!isMobileContainerIdentity(value) || value.runtimeId !== runtimeId || !record(value)) return null;
@@ -180,6 +187,7 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
       ? {
           ...(value.capabilities.valdi === undefined ? {} : { valdi: value.capabilities.valdi }),
           ...(value.capabilities.valdiNativeOverlay === undefined ? {} : { valdiNativeOverlay: value.capabilities.valdiNativeOverlay }),
+          ...(value.capabilities.valdiModelSheet === undefined ? {} : { valdiModelSheet: value.capabilities.valdiModelSheet }),
           ...(value.capabilities.qrScanner === undefined ? {} : { qrScanner: value.capabilities.qrScanner }),
           ...(value.capabilities.notifications === undefined ? {} : { notifications: value.capabilities.notifications }),
         }
@@ -278,6 +286,14 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
     if (value.type === "dismiss-notifications") {
       return { ...base, type: "dismiss-notifications" };
     }
+    if ((value.type === "model-picker-present" || value.type === "model-picker-update")
+      && validRequestId(value.sessionId)
+      && record(value.viewModel)) {
+      return { ...base, type: value.type, sessionId: value.sessionId, viewModel: value.viewModel };
+    }
+    if (value.type === "model-picker-dismiss" && validRequestId(value.sessionId)) {
+      return { ...base, type: "model-picker-dismiss", sessionId: value.sessionId };
+    }
   } catch { /* Unknown messages never reach native capabilities. */ }
   return null;
 }
@@ -306,6 +322,14 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
       && validShortText(value.threadId, 180)
       && validShortText(value.turnId, 180)
       && validTurnStatus(value.status);
+  }
+  if (value.type === "model-picker-action") {
+    return validRequestId(value.sessionId)
+      && validShortText(value.action, 60)
+      && (value.value === undefined || (typeof value.value === "string" && value.value.length <= 240));
+  }
+  if (value.type === "model-picker-dismissed") {
+    return validRequestId(value.sessionId);
   }
   return false;
 }

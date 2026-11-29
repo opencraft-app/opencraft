@@ -76,6 +76,9 @@ public enum MobileContainerRequest: Equatable, Sendable {
     case notificationPermission(requestId: String, prompt: Bool)
     case notify(notificationId: String, title: String, body: String, hostId: String, threadId: String, turnId: String, status: String)
     case dismissNotifications
+    case modelPickerPresent(sessionId: String, viewModelJSON: String)
+    case modelPickerUpdate(sessionId: String, viewModelJSON: String)
+    case modelPickerDismiss(sessionId: String)
 }
 
 public enum MobileInboundLink: Equatable, Sendable {
@@ -93,6 +96,8 @@ public enum MobileContainerEvent: Equatable, Sendable {
     case actionSheetResult(requestId: String, actionId: String?)
     case notificationPermissionResult(requestId: String, permission: String)
     case notificationClick(notificationId: String, hostId: String, threadId: String, turnId: String, status: String)
+    case modelPickerAction(sessionId: String, action: String, value: String?)
+    case modelPickerDismissed(sessionId: String)
 
     public func serializedPayload(runtimeId: String) -> String? {
         var dict: [String: Any] = [
@@ -138,6 +143,16 @@ public enum MobileContainerEvent: Equatable, Sendable {
             dict["threadId"] = threadId
             dict["turnId"] = turnId
             dict["status"] = status
+        case .modelPickerAction(let sessionId, let action, let value):
+            dict["type"] = "model-picker-action"
+            dict["sessionId"] = sessionId
+            dict["action"] = action
+            if let value {
+                dict["value"] = value
+            }
+        case .modelPickerDismissed(let sessionId):
+            dict["type"] = "model-picker-dismissed"
+            dict["sessionId"] = sessionId
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else {
             return nil
@@ -314,7 +329,7 @@ public enum MobileContainerProtocol {
     }
 
     public static func parseRequest(_ raw: String, expectedRuntimeId: String) -> MobileContainerRequest? {
-        guard raw.utf8.count <= 16384,
+        guard raw.utf8.count <= 65536,
               isValidRuntimeId(expectedRuntimeId),
               let data = raw.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -490,6 +505,25 @@ public enum MobileContainerProtocol {
             )
         case "dismiss-notifications":
             return .dismissNotifications
+        case "model-picker-present", "model-picker-update":
+            guard let sessionId = object["sessionId"] as? String,
+                  sessionId.range(of: requestIdPattern, options: .regularExpression) != nil,
+                  let vmDict = object["viewModel"] as? [String: Any],
+                  let vmData = try? JSONSerialization.data(withJSONObject: vmDict),
+                  let vmJSON = String(data: vmData, encoding: .utf8)
+            else {
+                return nil
+            }
+            return type == "model-picker-present"
+                ? .modelPickerPresent(sessionId: sessionId, viewModelJSON: vmJSON)
+                : .modelPickerUpdate(sessionId: sessionId, viewModelJSON: vmJSON)
+        case "model-picker-dismiss":
+            guard let sessionId = object["sessionId"] as? String,
+                  sessionId.range(of: requestIdPattern, options: .regularExpression) != nil
+            else {
+                return nil
+            }
+            return .modelPickerDismiss(sessionId: sessionId)
         default:
             return nil
         }

@@ -19,21 +19,15 @@ export type MobileWelcomeProps = {
   tabAppearance?: string;
   tabComponents?: string;
   connectGroupTitle: string;
+  scanQrTitle?: string;
   connectServerTitle: string;
-  connectServerDetail: string;
+  connectServerDetail?: string;
   exploreOfflineTitle: string;
-  exploreOfflineDetail: string;
+  exploreOfflineDetail?: string;
   sourceSettingsTitle: string;
-  sourceSettingsDetail: string;
+  sourceSettingsDetail?: string;
   quickActionsBtn?: string;
   openStyleLabBtn?: string;
-  styleLabDetail?: string;
-  styleLabGroupTitle?: string;
-  openModelPickerTitle?: string;
-  openModelPickerDetail?: string;
-  openWorkbenchTitle?: string;
-  openWorkbenchDetail?: string;
-  nativeEngineBadge?: string;
   appearanceModeTitle?: string;
   lightLabel?: string;
   darkLabel?: string;
@@ -44,11 +38,10 @@ export type MobileWelcomeProps = {
   bannerTitle?: string;
   bannerMessage?: string;
   cancelLabel?: string;
+  onScanQr?: () => void;
   onConnect: () => void;
   onExplore: () => void;
   onOpenStyleLab?: () => void;
-  onOpenModelPicker?: () => void;
-  onOpenWorkbench?: () => void;
   onOpenSourceSettings?: () => void;
   onThemePreferenceChange?: (preference: "light" | "dark" | "system") => void;
   onHaptic?: (style: string) => void;
@@ -99,34 +92,18 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
         >
           {/* OpenCraft Brand Header */}
           <view gap={12}>
-            <view flexDirection="row" alignItems="center" justifyContent="space-between" gap={9}>
-              <view flexDirection="row" alignItems="center" gap={9}>
-                <view
-                  width={30}
-                  height={30}
-                  borderRadius={8}
-                  backgroundColor={c.primaryButton}
-                  alignItems="center"
-                  justifyContent="center"
-                >
-                  <label value={emblem} font={systemSemiboldFont(15)} color={c.primaryButtonForeground} />
-                </view>
-                <label value={vm.brandLabel ?? vm.heroBadge ?? "OpenCraft"} font={systemSemiboldFont(15)} color={c.ink} />
+            <view flexDirection="row" alignItems="center" gap={9}>
+              <view
+                width={30}
+                height={30}
+                borderRadius={8}
+                backgroundColor={c.primaryButton}
+                alignItems="center"
+                justifyContent="center"
+              >
+                <label value={emblem} font={systemSemiboldFont(15)} color={c.primaryButtonForeground} />
               </view>
-              {vm.nativeEngineBadge && (
-                <view
-                  paddingLeft={10}
-                  paddingRight={10}
-                  paddingTop={4}
-                  paddingBottom={4}
-                  borderRadius={999}
-                  backgroundColor={c.trackSoft}
-                  borderWidth={0.5}
-                  borderColor={c.border}
-                >
-                  <label value={vm.nativeEngineBadge} font={m.fonts.caption} color={c.muted} />
-                </view>
-              )}
+              <label value={vm.brandLabel ?? vm.heroBadge ?? "OpenCraft"} font={systemSemiboldFont(15)} color={c.ink} />
             </view>
             <view gap={6}>
               <label
@@ -142,27 +119,26 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
 
           {/* Core Actions */}
           <SettingsGroup title={vm.connectGroupTitle} touch={touch} dark={dark}>
+            {vm.scanQrTitle && vm.onScanQr && (
+              <SettingsRow
+                id="welcome-scan-qr-row"
+                title={vm.scanQrTitle}
+                accessibilityLabel={vm.scanQrTitle}
+                touch={touch}
+                dark={dark}
+                onSelect={vm.onScanQr}
+              />
+            )}
             <SettingsRow
               id="welcome-connect-row"
               title={vm.connectServerTitle}
               accessibilityLabel={vm.connectServerTitle}
               detail={vm.connectServerDetail}
+              divider={Boolean(vm.scanQrTitle && vm.onScanQr)}
               touch={touch}
               dark={dark}
               onSelect={vm.onConnect}
             />
-            {vm.openWorkbenchTitle && vm.onOpenWorkbench && (
-              <SettingsRow
-                id="welcome-workbench-row"
-                title={vm.openWorkbenchTitle}
-                accessibilityLabel={vm.openWorkbenchTitle}
-                detail={vm.openWorkbenchDetail}
-                divider={true}
-                touch={touch}
-                dark={dark}
-                onSelect={vm.onOpenWorkbench}
-              />
-            )}
             <SettingsRow
               id="welcome-explore-row"
               title={vm.exploreOfflineTitle}
@@ -186,34 +162,6 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               />
             )}
           </SettingsGroup>
-
-          {((vm.openModelPickerTitle && vm.onOpenModelPicker) || (vm.openStyleLabBtn && vm.onOpenStyleLab)) && (
-            <SettingsGroup title={vm.styleLabGroupTitle} touch={touch} dark={dark}>
-              {vm.openModelPickerTitle && vm.onOpenModelPicker && (
-                <SettingsRow
-                  id="welcome-model-picker-row"
-                  title={vm.openModelPickerTitle}
-                  accessibilityLabel={vm.openModelPickerTitle}
-                  detail={vm.openModelPickerDetail}
-                  touch={touch}
-                  dark={dark}
-                  onSelect={vm.onOpenModelPicker}
-                />
-              )}
-              {vm.openStyleLabBtn && vm.onOpenStyleLab && (
-                <SettingsRow
-                  id="welcome-style-lab-row"
-                  title={vm.openStyleLabBtn}
-                  accessibilityLabel={vm.openStyleLabBtn}
-                  detail={vm.styleLabDetail}
-                  divider={Boolean(vm.openModelPickerTitle && vm.onOpenModelPicker)}
-                  touch={touch}
-                  dark={dark}
-                  onSelect={vm.onOpenStyleLab}
-                />
-              )}
-            </SettingsGroup>
-          )}
         </view>
       </scroll>
     </view>;

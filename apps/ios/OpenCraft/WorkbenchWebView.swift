@@ -77,6 +77,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private let onStateChange: (_ ready: Bool, _ opening: Bool, _ failed: Bool) -> Void
     private let onSourceSettings: () -> Void
     private let onScanQR: () -> Void
+    private let onCommitSource: ((MobileContentSource) -> Result<Void, ContentSourceError>)?
 
     private let valdiOverlay = ValdiOverlayView(frame: .zero)
     private var webView: WKWebView?
@@ -94,6 +95,8 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private var pendingPairingURL: String?
     private var activeValdiConfirmId: String?
     private var activeValdiSheetId: String?
+    private var activeValdiSourceSettings = false
+    private weak var activeModelPickerSheet: ValdiModelPickerSheetController?
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
     private var lastTouchPoint: CGPoint?
     private var lastTouchTimestamp: TimeInterval = 0
@@ -128,7 +131,8 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         onAppearance: @escaping (MobileAppearance) -> Void,
         onStateChange: @escaping (_ ready: Bool, _ opening: Bool, _ failed: Bool) -> Void,
         onSourceSettings: @escaping () -> Void,
-        onScanQR: @escaping () -> Void = {}
+        onScanQR: @escaping () -> Void = {},
+        onCommitSource: ((MobileContentSource) -> Result<Void, ContentSourceError>)? = nil
     ) {
         self.source = source
         self.authentication = authentication
@@ -136,6 +140,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         self.onStateChange = onStateChange
         self.onSourceSettings = onSourceSettings
         self.onScanQR = onScanQR
+        self.onCommitSource = onCommitSource
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -298,7 +303,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     }
 
     @objc private func handleSourceSettingsShortcut() {
-        onSourceSettings()
+        presentWorkspaceSourceSettings(prefillURL: nil)
     }
 
     private func dispatchWebShortcut(
@@ -375,11 +380,14 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         valdiOverlay.frame = view.bounds
         valdiOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         valdiOverlay.onOpenSourceSettings = { [weak self] in
-            self?.onSourceSettings()
+            self?.presentWorkspaceSourceSettings(prefillURL: nil)
         }
         valdiOverlay.onCloseOverlay = { [weak self] in
             guard let self else { return }
-            if let requestId = self.activeValdiConfirmId {
+            if self.activeValdiSourceSettings {
+                self.activeValdiSourceSettings = false
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+            } else if let requestId = self.activeValdiConfirmId {
                 self.activeValdiConfirmId = nil
                 self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
                 self.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: false))
@@ -387,6 +395,29 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 self.activeValdiSheetId = nil
                 self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
                 self.publishEvent(.actionSheetResult(requestId: requestId, actionId: nil))
+            }
+        }
+        valdiOverlay.onSaveSource = { [weak self] kind, rawURL in
+            guard let self, let onCommitSource = self.onCommitSource else { return }
+            let next: MobileContentSource
+            if kind == "self-hosted" {
+                do {
+                    next = try MobileContentSource.selfHosted(from: rawURL)
+                } catch {
+                    self.valdiOverlay.triggerHapticStyle("warning")
+                    self.presentValdiGlassSourceSheet(prefillURL: rawURL, errorMessage: self.strings.invalid)
+                    return
+                }
+            } else {
+                next = .bundled
+            }
+            switch onCommitSource(next) {
+            case .success:
+                self.activeValdiSourceSettings = false
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+            case .failure:
+                self.valdiOverlay.triggerHapticStyle("warning")
+                self.presentValdiGlassSourceSheet(prefillURL: rawURL, errorMessage: self.strings.saveFailed)
             }
         }
         valdiOverlay.onConfirmResult = { [weak self] confirmed in
@@ -504,6 +535,10 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         startupTimer?.invalidate()
         startupTimer = nil
         endBackgroundGraceTask()
+        if let sheet = activeModelPickerSheet {
+            activeModelPickerSheet = nil
+            sheet.dismiss(animated: false)
+        }
         isActiveRuntime = false
         isReady = false
         canNavigateBack = false
@@ -552,11 +587,11 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             controller.add(WeakBridgeHandler(target: self), name: Self.bridgeHandlerName)
             controller.addScriptMessageHandler(WeakResourceReplyHandler(target: self), contentWorld: .page, name: Self.resourceHandlerName)
 
-            // Keep valdiNativeOverlay false so iPad Split View preserves its two-column Sidebar + MobileWelcomeSurface
-            // layout, while ValdiOverlayView.isRuntimeLinked() upgrades modal confirm-dialog & action-sheet to 120Hz UIKit.
+            let hasValdiModelSheet = ValdiModelPickerSheetController.isAvailable()
+            let valdiModelSheetLiteral = hasValdiModelSheet ? "true" : "false"
             let bridgeBootstrap = """
             (() => {
-              const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, qrScanner: true, notifications: true });
+              const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, valdiModelSheet: \(valdiModelSheetLiteral), qrScanner: true, notifications: true });
               const identity = Object.freeze({ version: \(MobileContainerConstants.version), runtimeId: "\(nextRuntimeId)", capabilities });
               const bridge = Object.freeze({
                 postMessage(raw) {
@@ -585,7 +620,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             config.userContentController = controller
 
             let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: false)
-            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"qrScanner\":true,\"notifications\":true}};"
+            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"valdiModelSheet\":\(valdiModelSheetLiteral),\"qrScanner\":true,\"notifications\":true}};"
             let hydratedHTML = manifest.html.replacingOccurrences(of: "/*OPENCRAFT_MOBILE_IDENTITY*/", with: identityScript)
             wv.loadHTMLString(hydratedHTML, baseURL: URL(string: "\(MobileContainerConstants.origin)/"))
 
@@ -728,8 +763,14 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             }
         case .dismissNotifications:
             MobileNotificationCenter.shared.dismissDelivered()
+        case .modelPickerPresent(let sessionId, let viewModelJSON):
+            presentNativeModelPickerSheet(sessionId: sessionId, viewModelJSON: viewModelJSON)
+        case .modelPickerUpdate(let sessionId, let viewModelJSON):
+            updateNativeModelPickerSheet(sessionId: sessionId, viewModelJSON: viewModelJSON)
+        case .modelPickerDismiss(let sessionId):
+            dismissNativeModelPickerSheet(sessionId: sessionId)
         case .sourceSettings:
-            onSourceSettings()
+            presentWorkspaceSourceSettings(prefillURL: nil)
         case .scanQR:
             onScanQR()
         case .reload:
@@ -1028,6 +1069,99 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         presenter.present(activityVC, animated: true)
     }
 
+    func presentWorkspaceSourceSettings(prefillURL: String?) {
+        guard ValdiOverlayView.isRuntimeLinked(), onCommitSource != nil else {
+            onSourceSettings()
+            return
+        }
+        presentValdiGlassSourceSheet(prefillURL: prefillURL, errorMessage: nil)
+    }
+
+    private func presentValdiGlassSourceSheet(prefillURL: String?, errorMessage: String?) {
+        activeValdiSourceSettings = true
+        let currentURL: String
+        let currentKind: String
+        switch source {
+        case .bundled:
+            currentKind = prefillURL != nil ? "self-hosted" : "bundled"
+            currentURL = prefillURL ?? ""
+        case .selfHosted(let url):
+            currentKind = "self-hosted"
+            currentURL = prefillURL ?? url.absoluteString
+        }
+        var state: [String: Any] = [
+            "mode": "source-settings",
+            "dark": isDarkAppearance,
+            "sourceKind": currentKind,
+            "sourceUrl": currentURL,
+            "sourceLabel": strings.source,
+            "sourceDescription": strings.description,
+            "bundledLabel": strings.bundled,
+            "selfHostedLabel": "HTTPS",
+            "urlLabel": strings.url,
+            "urlPlaceholder": "https://opencraft.example.com",
+            "clearLabel": "×",
+            "applyLabel": strings.apply,
+            "cancelLabel": strings.cancel,
+        ]
+        if let errorMessage {
+            state["sourceError"] = errorMessage
+        }
+        valdiOverlay.applyState(state, interactiveModal: true, floatingControlVisible: false)
+    }
+
+    private func presentNativeModelPickerSheet(sessionId: String, viewModelJSON: String) {
+        guard ValdiModelPickerSheetController.isAvailable(),
+              let data = viewModelJSON.data(using: .utf8),
+              let rawProps = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return
+        }
+        if let existing = activeModelPickerSheet {
+            if existing.sessionId == sessionId {
+                existing.update(withRawProps: rawProps)
+                return
+            }
+            activeModelPickerSheet = nil
+            existing.dismiss(animated: false)
+        }
+        guard let sheetVC = ValdiModelPickerSheetController(sessionId: sessionId, rawProps: rawProps) else {
+            return
+        }
+        sheetVC.onAction = { [weak self] action, value in
+            self?.publishEvent(.modelPickerAction(sessionId: sessionId, action: action, value: value))
+        }
+        sheetVC.onInteractiveDismiss = { [weak self] in
+            guard let self else { return }
+            if self.activeModelPickerSheet?.sessionId == sessionId {
+                self.activeModelPickerSheet = nil
+            }
+            self.publishEvent(.modelPickerDismissed(sessionId: sessionId))
+        }
+        activeModelPickerSheet = sheetVC
+        var presenter: UIViewController = self
+        while let next = presenter.presentedViewController, !next.isBeingDismissed {
+            presenter = next
+        }
+        presenter.present(sheetVC, animated: true)
+    }
+
+    private func updateNativeModelPickerSheet(sessionId: String, viewModelJSON: String) {
+        guard let sheet = activeModelPickerSheet, sheet.sessionId == sessionId,
+              let data = viewModelJSON.data(using: .utf8),
+              let rawProps = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return
+        }
+        sheet.update(withRawProps: rawProps)
+    }
+
+    private func dismissNativeModelPickerSheet(sessionId: String) {
+        guard let sheet = activeModelPickerSheet, sheet.sessionId == sessionId else { return }
+        activeModelPickerSheet = nil
+        sheet.dismiss(animated: true)
+    }
+
     private func presentConfirmDialog(
         requestId: String,
         title: String,
@@ -1233,23 +1367,31 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
     let source: MobileContentSource
     let reloadTrigger: Int
     let pairingDelivery: WorkbenchPairingDelivery?
+    let prefillSourceDelivery: WorkbenchPairingDelivery?
     let backgroundColor: UIColor
     let onAppearance: (MobileAppearance) -> Void
     let onStateChange: (_ ready: Bool, _ opening: Bool, _ failed: Bool) -> Void
     let onSourceSettings: () -> Void
     let onScanQR: () -> Void
+    let onCommitSource: (MobileContentSource) -> Result<Void, ContentSourceError>
 
     final class Coordinator {
         var lastReloadTrigger: Int
         var lastPairingSequence: Int
-        init(reloadTrigger: Int, pairingSequence: Int) {
+        var lastPrefillSequence: Int
+        init(reloadTrigger: Int, pairingSequence: Int, prefillSequence: Int) {
             self.lastReloadTrigger = reloadTrigger
             self.lastPairingSequence = pairingSequence
+            self.lastPrefillSequence = prefillSequence
         }
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(reloadTrigger: reloadTrigger, pairingSequence: pairingDelivery?.sequence ?? 0)
+        Coordinator(
+            reloadTrigger: reloadTrigger,
+            pairingSequence: pairingDelivery?.sequence ?? 0,
+            prefillSequence: prefillSourceDelivery?.sequence ?? 0
+        )
     }
 
     func makeUIViewController(context: Context) -> WorkbenchHostViewController {
@@ -1259,11 +1401,15 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
             onAppearance: onAppearance,
             onStateChange: onStateChange,
             onSourceSettings: onSourceSettings,
-            onScanQR: onScanQR
+            onScanQR: onScanQR,
+            onCommitSource: onCommitSource
         )
         vc.backgroundColor = backgroundColor
         if let pairingDelivery {
             vc.deliverPairingURL(pairingDelivery.url)
+        }
+        if let prefillSourceDelivery {
+            vc.presentWorkspaceSourceSettings(prefillURL: prefillSourceDelivery.url)
         }
         return vc
     }
@@ -1277,6 +1423,10 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
         if let pairingDelivery, context.coordinator.lastPairingSequence != pairingDelivery.sequence {
             context.coordinator.lastPairingSequence = pairingDelivery.sequence
             uiViewController.deliverPairingURL(pairingDelivery.url)
+        }
+        if let prefillSourceDelivery, context.coordinator.lastPrefillSequence != prefillSourceDelivery.sequence {
+            context.coordinator.lastPrefillSequence = prefillSourceDelivery.sequence
+            uiViewController.presentWorkspaceSourceSettings(prefillURL: prefillSourceDelivery.url)
         }
     }
 }

@@ -144,12 +144,13 @@ export type MobileWelcomeProps = {
   readonly tabAppearance?: string;
   readonly tabComponents?: string;
   readonly connectGroupTitle: string;
+  readonly scanQrTitle?: string;
   readonly connectServerTitle: string;
-  readonly connectServerDetail: string;
+  readonly connectServerDetail?: string;
   readonly exploreOfflineTitle: string;
-  readonly exploreOfflineDetail: string;
+  readonly exploreOfflineDetail?: string;
   readonly sourceSettingsTitle: string;
-  readonly sourceSettingsDetail: string;
+  readonly sourceSettingsDetail?: string;
   readonly quickActionsBtn?: string;
   readonly openStyleLabBtn?: string;
   readonly appearanceModeTitle?: string;
@@ -162,6 +163,7 @@ export type MobileWelcomeProps = {
   readonly bannerTitle?: string;
   readonly bannerMessage?: string;
   readonly cancelLabel?: string;
+  readonly onScanQr?: () => void;
   readonly onConnect: () => void;
   readonly onExplore: () => void;
   readonly onOpenStyleLab?: () => void;

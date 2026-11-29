@@ -11855,6 +11855,9 @@ html[data-window-host="browser"] body {
   padding: 0;
   overflow: hidden;
 }
+.opencraft-composer-model-browser-surface:has(> [data-native-valdi-sheet="true"]) {
+  display: none !important;
+}
 // The effort layer keeps the former compact quick-picker footprint: the shared
 // slider tokens are unchanged, only this consumer narrows the surface.
 .opencraft-composer-model-browser-surface:has(> .opencraft-composer-model-browser[data-layer="effort"]) {
