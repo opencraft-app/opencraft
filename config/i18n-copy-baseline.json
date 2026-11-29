@@ -544,42 +544,6 @@
       "count": 1
     },
     {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "label",
-      "text": "Review changed files",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-expression",
-      "text": "1 file changed",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-expression",
-      "text": "${…} files changed",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-text",
-      "text": "Read-only review",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "aria-label",
-      "text": "Changed files",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-text",
-      "text": "All files",
-      "count": 1
-    },
-    {
       "file": "apps/workbench-web/src/components/conversation-renderers/activity/agent-activity-renderers.tsx",
       "kind": "jsx-text",
       "text": "Worked",

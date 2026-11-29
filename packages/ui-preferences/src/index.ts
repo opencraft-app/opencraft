@@ -197,7 +197,7 @@ export const uiPreferenceDefinitions = Object.freeze({
   "shell.contextSidebarWidth": {
     key: "shell.contextSidebarWidth",
     scope: "installation",
-    defaultValue: 275,
+    defaultValue: 240,
     parse: widthValue,
   },
 } as const satisfies { readonly [Key in UiPreferenceKey]: UiPreferenceDefinition<Key> });

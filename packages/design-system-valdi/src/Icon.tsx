@@ -60,7 +60,8 @@ export type IconName =
   | "logout"
   | "spinner"
   | "keyboard"
-  | "mic";
+  | "mic"
+  | "shield";
 
 type Props = {
   name: IconName;
@@ -166,6 +167,8 @@ const paths: Record<IconName, string> = {
   keyboard:
     '<rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="black" stroke-width="1.65"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8.5 14.25h7" stroke="black" stroke-width="1.85" stroke-linecap="round"/>',
   mic: '<rect x="9" y="4" width="6" height="10" rx="3" stroke="black" stroke-width="1.65"/><path d="M6.25 11a5.75 5.75 0 0 0 11.5 0M12 16.75V20m-2.75 0h5.5" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  shield:
+    '<path d="M12 3.75 5.25 6.5v5.25c0 4.35 2.88 7.52 6.75 8.75 3.87-1.23 6.75-4.4 6.75-8.75V6.5L12 3.75Z" stroke="black" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 
 function svgUri(name: IconName): string {
@@ -225,6 +228,7 @@ const nativeGlyphs: Record<string, string> = {
   spinner: "\u25DC",
   keyboard: "\u2328",
   mic: "\u25CF",
+  shield: "\u25C8",
 };
 
 const isWeb = typeof (globalThis as { document?: unknown }).document !== "undefined";

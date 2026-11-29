@@ -3,6 +3,7 @@ import { codexBridgeStackEnabled } from "./codex-bridge-default.js";
 import { CONNECT_DESKTOP_SERVER, isDesktopServerConnectMessage } from "@opencraft/app-host-protocol/desktop-server";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
   isWindowAppearanceMessage,
@@ -46,6 +47,14 @@ import { createAccountRouteProxy } from "./account-route-proxy.js";
 import { registerExtensionDataIpc } from "./extension-data-ipc.js";
 import { workbenchWindowMetrics } from "@opencraft/workbench-runtime/window-metrics";
 import {
+  bindMainWindowFramePersistence,
+  collectDisplayWorkAreas,
+  readStoredMainWindowFrame,
+  resolveInitialWindowPlacement,
+  windowConstructorBounds,
+  type WindowFramePersistenceBinding,
+} from "./window-bounds.js";
+import {
   browserMetadataKeys as browserMetadataIdentity,
   normalizeBrowserMetadata,
 } from "@opencraft/workbench-runtime/browser-metadata-identity";
@@ -68,6 +77,7 @@ import {
   nativeTheme,
   powerMonitor,
   powerSaveBlocker,
+  screen,
   shell,
   session,
   type MessagePortMain,
@@ -102,7 +112,13 @@ const directoryPlan = resolveDesktopDirectoryPlan({
 let desktopPaths!: DesktopDirectoryPlan;
 
 const thinServer = app.commandLine.getSwitchValue("server-url");
+const devWorktreeLabel = !app.isPackaged ? process.env.OPENCRAFT_DEV_WORKTREE_LABEL?.trim() || null : null;
+const devRendererOrigin = !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/u.test(process.env.OPENCRAFT_DEV_RENDERER_ORIGIN?.trim() ?? "")
+  ? process.env.OPENCRAFT_DEV_RENDERER_ORIGIN!.trim()
+  : null;
+const devLoopbackStateFile = !app.isPackaged ? process.env.OPENCRAFT_DEV_LOOPBACK_STATE_FILE?.trim() || null : null;
 let mainWindow: BrowserWindow | null = null;
+let mainWindowFrameBinding: WindowFramePersistenceBinding | null = null;
 const remoteWindows = new Set<BrowserWindow>();
 let mainWebContents: WebContents | null = null;
 let browserGuests: ReturnType<typeof installBrowserGuests> | null = null;
@@ -1027,6 +1043,13 @@ function getMacWindowButtonPosition(windowZoom = 1): { x: number; y: number } {
   };
 }
 
+function syncMacWindowButtonPosition(window: BrowserWindow): void {
+  if (process.platform !== "darwin" || window.isDestroyed() || window.isFullScreen()) return;
+  window.setWindowButtonPosition(
+    getMacWindowButtonPosition(window.webContents.getZoomFactor()),
+  );
+}
+
 function applyWindowAppearance(window: BrowserWindow, appearance: WindowAppearanceMessage): void {
   if (window.isDestroyed()) return;
   currentWindowAppearance = appearance;
@@ -1041,9 +1064,9 @@ ipcMain.on("opencraft:set-window-appearance", (event, payload: unknown) => {
 });
 
 function rendererRoot(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, "renderer")
-    : join(app.getAppPath(), "../workbench-web/dist-electron");
+  if (app.isPackaged) return join(process.resourcesPath, "renderer");
+  if (devRendererOrigin !== null) return join(app.getAppPath(), "../workbench-web/public");
+  return join(app.getAppPath(), "../workbench-web/dist-electron");
 }
 
 async function openRemoteWindow(input: string, primary = false): Promise<void> {
@@ -1052,10 +1075,15 @@ async function openRemoteWindow(input: string, primary = false): Promise<void> {
     "persist:opencraft-server-" + createHash("sha256").update(origin).digest("hex"),
   );
   partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  const initialPlacement = resolveInitialWindowPlacement(
+    primary ? readStoredMainWindowFrame(productStorage) : null,
+    collectDisplayWorkAreas(screen),
+  );
   const window = new BrowserWindow({
     title: `OpenCraft · ${origin}`,
-    width: 1440,
-    height: 960,
+    ...windowConstructorBounds(initialPlacement),
+    minWidth: workbenchWindowMetrics.minimumWidth,
+    minHeight: workbenchWindowMetrics.minimumHeight,
     webPreferences: {
       session: partition,
       sandbox: true,
@@ -1066,9 +1094,16 @@ async function openRemoteWindow(input: string, primary = false): Promise<void> {
     },
   });
   remoteWindows.add(window);
+  let frameBinding: WindowFramePersistenceBinding | null = null;
   if (primary) {
     mainWindow = window;
     lifecycle.bindWindow(window);
+    mainWindowFrameBinding?.dispose();
+    frameBinding = bindMainWindowFramePersistence(window, productStorage, {
+      preserveUntilUserChange: initialPlacement.usedDisplayFallback,
+    });
+    mainWindowFrameBinding = frameBinding;
+    if (initialPlacement.maximized) window.maximize();
   }
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//u.test(url)) void shell.openExternal(url);
@@ -1079,6 +1114,10 @@ async function openRemoteWindow(input: string, primary = false): Promise<void> {
   });
   window.once("closed", () => {
     remoteWindows.delete(window);
+    if (frameBinding) {
+      if (mainWindowFrameBinding === frameBinding) mainWindowFrameBinding = null;
+      frameBinding.dispose();
+    }
     if (mainWindow === window) mainWindow = null;
   });
   try {
@@ -1101,7 +1140,11 @@ async function ensureLoopbackHost(): Promise<string> {
       accountService: createAccountRouteProxy(() => accountAttachment?.endpoint ?? null),
     });
     const address = await loopbackHost.listen({ host: "127.0.0.1", port: 0 });
-    rendererOrigin = `http://127.0.0.1:${address.port}`;
+    const loopbackOrigin = `http://127.0.0.1:${address.port}`;
+    if (devLoopbackStateFile) {
+      await writeFile(devLoopbackStateFile, `${JSON.stringify({ loopbackOrigin })}\n`, "utf8");
+    }
+    rendererOrigin = devRendererOrigin ?? loopbackOrigin;
     await attachDesktopAccount(rendererOrigin);
     return rendererOrigin;
   } catch (error) {
@@ -1174,11 +1217,15 @@ async function createMainWindow(): Promise<void> {
       : nativeTheme.shouldUseDarkColors
         ? DARK_OPAQUE_WINDOW_BACKGROUND
         : LIGHT_OPAQUE_WINDOW_BACKGROUND;
+  const initialPlacement = resolveInitialWindowPlacement(
+    readStoredMainWindowFrame(productStorage),
+    collectDisplayWorkAreas(screen),
+  );
 
+  const initialWindowTitle = devWorktreeLabel ? `OpenCraft [${devWorktreeLabel}]` : "OpenCraft";
   const window = new BrowserWindow({
-    title: "OpenCraft",
-    width: 1440,
-    height: 960,
+    title: initialWindowTitle,
+    ...windowConstructorBounds(initialPlacement),
     minWidth: workbenchWindowMetrics.minimumWidth,
     minHeight: workbenchWindowMetrics.minimumHeight,
     // AppKit owns the material plane while the window is active. The focus
@@ -1234,6 +1281,12 @@ async function createMainWindow(): Promise<void> {
   });
   mainWindow = window;
   lifecycle.bindWindow(window);
+  mainWindowFrameBinding?.dispose();
+  const frameBinding = bindMainWindowFramePersistence(window, productStorage, {
+    preserveUntilUserChange: initialPlacement.usedDisplayFallback,
+  });
+  mainWindowFrameBinding = frameBinding;
+  if (initialPlacement.maximized) window.maximize();
   mainWebContents = webContents;
   webContents.once("destroyed", () => desktopServers.releaseRenderer());
   webContents.on("render-process-gone", () => desktopServers.releaseRenderer());
@@ -1269,7 +1322,10 @@ async function createMainWindow(): Promise<void> {
     }
   };
   const publishEnteredFullscreen = () => publishFullscreen(true);
-  const publishLeftFullscreen = () => publishFullscreen(false);
+  const publishLeftFullscreen = () => {
+    syncMacWindowButtonPosition(window);
+    publishFullscreen(false);
+  };
   window.on("enter-full-screen", publishEnteredFullscreen);
   window.on("leave-full-screen", publishLeftFullscreen);
 
@@ -1280,11 +1336,27 @@ async function createMainWindow(): Promise<void> {
   webContents.on("will-navigate", (event, url) => {
     if (url !== `${origin}/` && !url.startsWith(`${origin}/`)) event.preventDefault();
   });
-  webContents.once("did-finish-load", () => {
-    if (!webContents.isDestroyed()) webContents.setZoomLevel(0);
+  webContents.on("zoom-changed", () => {
+    syncMacWindowButtonPosition(window);
   });
+  webContents.once("did-finish-load", () => {
+    if (!webContents.isDestroyed()) {
+      webContents.setZoomLevel(0);
+      syncMacWindowButtonPosition(window);
+    }
+  });
+  if (devWorktreeLabel) {
+    const titleSuffix = ` [${devWorktreeLabel}]`;
+    window.on("page-title-updated", (event, nextTitle) => {
+      if (nextTitle.endsWith(titleSuffix)) return;
+      event.preventDefault();
+      window.setTitle(`${nextTitle || "OpenCraft"}${titleSuffix}`);
+    });
+  }
   window.once("closed", () => {
     desktopProductSession?.cancelInteractions();
+    if (mainWindowFrameBinding === frameBinding) mainWindowFrameBinding = null;
+    frameBinding.dispose();
     window.off("focus", refreshWindowAppearance);
     window.off("blur", refreshWindowAppearance);
     window.off("show", refreshWindowAppearance);
@@ -1329,6 +1401,7 @@ const lifecycle = new DesktopLifecycle({
       },
     }),
   stopRuntime: async () => {
+    mainWindowFrameBinding?.flush();
     stopRelayStatusPolling();
     stopRelaySleepBlocker();
     desktopPowerSave.close();
@@ -1415,6 +1488,9 @@ async function bootstrap(): Promise<void> {
   });
 
   await app.whenReady();
+  if (process.platform === "darwin" && devWorktreeLabel) {
+    app.dock?.setBadge(devWorktreeLabel.slice(0, 18));
+  }
   for (const value of process.argv) if (value.startsWith("opencraft://")) receiveProductUrl(value);
   if (startupCallbackFlight && (await startupCallbackFlight)) {
     // A callback-only launch must not put an anonymous second window in front

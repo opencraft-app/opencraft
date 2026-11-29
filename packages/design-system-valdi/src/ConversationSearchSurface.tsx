@@ -115,11 +115,8 @@ export class ConversationSearchSurface extends StatefulComponent<
             contentType="noSuggestions"
             autocapitalization="none"
             returnKeyText="search"
-            willLoseFocusOnReturn={false}
             onChange={(val) => vm.onQueryChange(val.text)}
-            onEditEnd={(e) => {
-              if (e.reason === 1) vm.onSubmitSelected();
-            }}
+            onReturn={() => vm.onSubmitSelected()}
           />
 
           {vm.query.length > 0 && (

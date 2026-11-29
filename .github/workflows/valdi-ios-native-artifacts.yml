@@ -1,0 +1,62 @@
+name: Valdi iOS native artifacts
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - apps/ios/scripts/valdi-manifest.json
+      - apps/ios/scripts/valdi-artifact-fingerprint.mjs
+      - apps/ios/scripts/build-valdi-ios.mjs
+      - packages/design-system-valdi/**
+      - .github/workflows/valdi-ios-native-artifacts.yml
+      - .github/actions/valdi-ios-xcframework/action.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: valdi-ios-native-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: ./.github/actions/valdi-ios-xcframework
+        with:
+          mode: build
+          use-cache: 'true'
+
+      - name: Stage verified OpenCraftValdi artifact bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          fingerprint="$(node apps/ios/scripts/valdi-artifact-fingerprint.mjs)"
+          cache_entry="$HOME/.cache/opencraft/valdi-ios/$fingerprint"
+          out_dir="$RUNNER_TEMP/opencraft-valdi-ios-artifact"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+          cp "$cache_entry/OpenCraftValdi_ios.xcframework.zip" "$out_dir/OpenCraftValdi_ios.xcframework.zip"
+          cp "$cache_entry/OpenCraftValdi.xcframework.sha256" "$out_dir/OpenCraftValdi.xcframework.sha256"
+          cp "$cache_entry/opencraft-valdi-artifact.json" "$out_dir/opencraft-valdi-artifact.json"
+          (cd "$out_dir" && shasum -a 256 -c OpenCraftValdi.xcframework.sha256)
+          node apps/ios/scripts/build-valdi-ios.mjs --verify-only
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencraft-valdi-ios-xcframework
+          path: ${{ runner.temp }}/opencraft-valdi-ios-artifact/*
+          if-no-files-found: error
+          retention-days: 90

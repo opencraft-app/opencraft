@@ -4,6 +4,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface ValdiOverlayView : UIView
 
++ (BOOL)isRuntimeLinked;
++ (nullable id)sharedRuntime;
+
 @property (nonatomic, copy, nullable) void (^onOpenSourceSettings)(void);
 @property (nonatomic, copy, nullable) void (^onCloseOverlay)(void);
 @property (nonatomic, copy, nullable) void (^onSaveSource)(NSString *kind, NSString *url);

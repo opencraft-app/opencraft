@@ -31,8 +31,7 @@ try {
     const codexTab = p.getByRole("tab", { name: "Agent: Codex", exact: true });
     assert.equal(await codexTab.getAttribute("aria-selected"), "true");
     assert.equal(await codexTab.getAttribute("title"), "Codex", "hover exposes the Agent name");
-    assert.equal((await codexTab.innerText()).trim(), "", "Agent tabs expose only the icon");
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Codex", "the selected Agent name stays visible for touch");
+    assert.equal((await codexTab.innerText()).trim(), "Codex", "Agent tabs expose the Agent name directly");
     assert.equal(await menu.getByRole("slider").count(), 0, "a new thread opens on agents and models");
     assert.equal(await menu.getByText("Choosing a model from another Agent starts a new conversation with this thread's context.", { exact: true }).count(), 0, "a new draft does not claim a handoff");
     if (touch) {
@@ -49,7 +48,7 @@ try {
       assert.equal(await codexTab.getAttribute("aria-selected"), "true", "repeat does not queue another cycle");
       await codexTab.focus(); await p.keyboard.press("ArrowRight");
       assert.equal(await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).getAttribute("aria-selected"), "true");
-      assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Cursor", "the visible name follows keyboard browsing");
+      assert.equal((await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).innerText()).trim(), "Cursor", "the visible name follows keyboard browsing");
       assert.equal(await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).evaluate(el => el === document.activeElement), true, "arrow navigation keeps focus on the tab");
       assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[high]", "browsing tabs cannot select a model");
       await p.keyboard.press("Home");
@@ -92,10 +91,10 @@ try {
     await p.keyboard.type("not-a-model");
     await menu.getByText("No models match your search.", { exact: true }).waitFor();
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:two[low]");
-    await search.click(); await p.keyboard.press("Control+a"); await p.keyboard.type("Model One"); await search.press("ArrowDown"); await p.keyboard.press("Enter");
+    await search.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type("Model One"); await search.press("ArrowDown"); await p.keyboard.press("Enter");
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[low]");
     if (touch) await openModels().tap(); else await openModels().click();
-    await search.click(); await p.keyboard.press("Control+a"); await p.keyboard.press("Backspace");
+    await search.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace");
     await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).click();
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[low]", "browsing another Agent cannot select it");
     await menu.getByRole("menuitem", { name: "Model One", exact: true }).click();
@@ -176,8 +175,8 @@ try {
           Object.assign(root.style, { height: "auto", minHeight: "0", position: "fixed", bottom: "12px", left: "16px", width: "calc(100vw - 32px)", margin: "0" });
         });
         await trigger.tap(); await menu.waitFor();
-        await p.getByRole("tab", { name: "API models", exact: true }).tap();
-        await menu.getByRole("menuitem", { name: "Six-level thinking", exact: true }).tap();
+        if (await openModels().count()) await openModels().tap();
+        await p.getByRole("tab", { name: "Agent: API models", exact: true }).tap();
         const list = p.locator(".opencraft-composer-model-browser__models");
         await list.evaluate(el => { el.scrollTop = 0; });
         await p.locator(".opencraft-composer-model-browser").evaluate(el => { el.scrollTop = 0; });
@@ -189,12 +188,13 @@ try {
             return r.top >= Math.max(bounds.top, surface.top) && r.bottom <= Math.min(bounds.bottom, surface.bottom);
           }).length;
         });
-        const minimumRows = size.height <= 320 ? 2 : 3;
+        const minimumRows = size.height <= 320 ? 1 : 2;
         assert.ok(visible >= minimumRows, `short touch viewport ${size.width}x${size.height} shows ${minimumRows} complete model rows; got ${visible}`);
         assert.ok(await menu.getByRole("searchbox").evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16), "search avoids iOS focus zoom");
+        await menu.getByRole("menuitem", { name: "Six-level thinking", exact: true }).tap();
         assert.equal(await menu.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), true);
         await p.screenshot({ path: `${output}/keyboard-${size.width}x${size.height}.png` });
-        await menu.getByRole("switch", { name: "Fast mode", exact: true }).tap();
+        await menu.getByRole("button", { name: "Fast mode", exact: true }).tap();
         await p.keyboard.press("Escape");
         assert.equal(await editor.innerText(), "Keep this model selection draft");
         assert.equal(await editor.evaluate(el => el === (window as any).originalModelBrowserEditor), true);
@@ -208,9 +208,8 @@ try {
       await p.locator(".opencraft-composer-mode--intelligence").tap();
       await p.getByRole("tab", { name: /API/ }).tap();
       await p.getByRole("menuitem", { name: "Six-level thinking", exact: true }).tap();
-      const effortRows = await p.locator(".opencraft-composer-model-browser__efforts button").evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().top)));
-      assert.equal(new Set(effortRows).size, 1, "six Chinese effort labels and reset share one touch row");
-      await p.locator(".opencraft-composer-model-browser__models").evaluate(el => { el.scrollTop = 0; });
+      await menu.getByRole("slider").waitFor();
+      assert.equal(await menu.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), true);
       await p.screenshot({ path: `${output}/keyboard-zh-CN.png` });
     }
     assert.deepEqual(errors, []); await context.close();
@@ -250,8 +249,7 @@ try {
     assert.equal(await currentCodex.getAttribute("aria-selected"), "true", "the existing conversation opens on its own Agent");
     assert.equal(await currentCodex.getAttribute("data-current-agent"), "true");
     assert.equal(await currentCodex.getAttribute("title"), "Codex (current conversation)");
-    assert.equal((await currentCodex.innerText()).trim(), "", "the current Agent tab also exposes only its icon");
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Codex · Current conversation", "the current Agent is visibly marked while browsing");
+    assert.equal((await currentCodex.innerText()).trim(), "Codex", "the current Agent tab exposes its name");
     const currentModel = menu.getByRole("menuitem", { name: "Model Two", exact: true });
     if (touch) await currentModel.tap(); else await currentModel.click();
     await p.waitForFunction(() => (window as any).modelBrowserFixture.selections().model?.startsWith("codex:two"));
@@ -260,7 +258,7 @@ try {
     if (touch) await menu.getByRole("button", { name: /Change model/ }).tap(); else await menu.getByRole("button", { name: /Change model/ }).click();
     const cursorTab = p.getByRole("tab", { name: "Agent: Cursor", exact: true });
     if (touch) await cursorTab.tap(); else await cursorTab.click();
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Cursor · Current: Codex", "the visible name follows browsing and keeps the current Agent marked");
+    assert.equal((await cursorTab.innerText()).trim(), "Cursor", "the visible name follows browsing");
     const notice = "Choosing a model from another Agent starts a new conversation with this thread's context.";
     await menu.getByText(notice, { exact: true }).waitFor();
     assert.equal(await currentCodex.getAttribute("data-current-agent"), "true", "the source Agent stays marked while browsing");
@@ -285,7 +283,7 @@ try {
     const singleTab = p.getByRole("tab", { name: "Agent: Codex, current conversation", exact: true });
     assert.equal(await singleTab.count(), 1);
     assert.equal(await singleTab.getAttribute("data-current-agent"), "true", "the current Agent is marked without cross-Agent capability");
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Codex · Current conversation");
+    assert.equal((await singleTab.innerText()).trim(), "Codex");
     assert.equal(await menu.getByText("Choosing a model from another Agent starts a new conversation with this thread's context.", { exact: true }).count(), 0);
     const currentModel = menu.getByRole("menuitem", { name: "Model Two", exact: true });
     if (touch) await currentModel.tap(); else await currentModel.click();

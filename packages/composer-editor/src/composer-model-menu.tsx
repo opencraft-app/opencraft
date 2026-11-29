@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, IconButton } from "@opencraft/design-system-web/button";
-import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
+import { isTouchInteraction, isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { AgentBrandIcon, type AgentBrand } from "@opencraft/design-system-web/action-icons";
 import {
   CheckIcon,
@@ -29,6 +29,7 @@ import type {
   ComposerSelectionCatalog,
 } from "./composer-editor";
 import { composerAgentBrands } from "./agent-menu-sources";
+import { hasNativeValdiModelSheet, useNativeValdiModelSheet } from "./native-model-picker-bridge";
 
 const brands: Record<string, { brand: AgentBrand; name: string }> = composerAgentBrands;
 
@@ -46,6 +47,39 @@ const LazyValdiReadinessMount = lazy(async () => {
   }
   return { default: ReadinessMount };
 });
+
+const LazyValdiModelPickerMount = lazy(async () => {
+  const mod = await import("@opencraft/design-system-web/valdi");
+  function ModelPickerMount({ viewModel }: { readonly viewModel: import("@opencraft/design-system-web/valdi").ModelPickerSurfaceProps }) {
+    return (
+      <mod.ValdiSurface
+        component={mod.ModelPickerSurface}
+        viewModel={viewModel}
+        className="opencraft-composer-valdi-model-picker"
+        data-testid="composer-valdi-model-picker"
+      />
+    );
+  }
+  return { default: ModelPickerMount };
+});
+
+function hasValdiContainerHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as Window & { opencraftMobile?: { capabilities?: { valdi?: boolean } } };
+  return w.opencraftMobile?.capabilities?.valdi === true;
+}
+
+function postValdiHaptic(style: string): void {
+  if (typeof window === "undefined") return;
+  const w = window as Window & {
+    opencraftMobile?: { version: number; runtimeId: string; capabilities?: { valdi?: boolean } };
+    opencraftMobileHost?: { postMessage(raw: string): void };
+  };
+  if (w.opencraftMobile?.capabilities?.valdi === true && typeof w.opencraftMobileHost?.postMessage === "function") {
+    const normalized = style === "warning" ? "warning" : style === "light" ? "light" : "selection";
+    w.opencraftMobileHost.postMessage(JSON.stringify({ ...w.opencraftMobile, type: "haptic", style: normalized }));
+  }
+}
 
 const NOOP_UNSUBSCRIBE = () => () => {};
 const FALSE_VALUE = () => false;
@@ -244,6 +278,42 @@ function depthFor(models: readonly ComposerModelOption[], selectedId: string | n
   return { family, current, variants, options, active, defaultEffort, fast, label: family?.label ?? current?.label ?? "" };
 }
 
+function EmptyComposerModelMenu({
+  root,
+  catalog,
+  onConfigure,
+}: {
+  readonly root: React.RefObject<HTMLDivElement | null>;
+  readonly catalog?: ComposerSelectionCatalog;
+  readonly onConfigure?: () => void;
+}) {
+  return (
+    <div className="opencraft-composer-model-browser" ref={root}>
+      <ModelCatalogStatus
+        emptyTitle={
+          catalog?.agentsDisabled ? (
+            <FormattedMessage
+              id="composer.agent.none"
+              defaultMessage="No enabled agents have available models. Enable an agent or check its setup in settings."
+            />
+          ) : undefined
+        }
+        emptyHint={catalog?.agentsDisabled ? null : undefined}
+      />
+      {catalog?.onConfigureAgents ? (
+        <Menu.Item className="opencraft-composer-selection-menu__item" onSelect={catalog.onConfigureAgents}>
+          <FormattedMessage id="composer.agent.manage" defaultMessage="Manage agents…" />
+        </Menu.Item>
+      ) : null}
+      {onConfigure ? (
+        <Menu.Item className="opencraft-composer-selection-menu__item" onSelect={onConfigure}>
+          <FormattedMessage id="workIn.manageModels" defaultMessage="Manage models…" />
+        </Menu.Item>
+      ) : null}
+    </div>
+  );
+}
+
 /** Browsing sources/search is local. Only an explicit choice writes a model. */
 export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffortChange, serviceTier, onServiceTierChange,
   switchingAgentId, agentSelectionError, onConfigure, agentCycleRequest, preferEffortLayer, onEffortLayerArmed }: {
@@ -263,6 +333,9 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
   readonly onEffortLayerArmed?: () => void;
 }) {
   const intl = useIntl();
+  const valdiTouch = useComposerTouchDensity();
+  const valdiDark = useComposerDarkMode();
+  const useValdiPicker = hasValdiContainerHost();
   const root = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const apiLabel = intl.formatMessage({ id: "composer.model.api", defaultMessage: "API models" });
@@ -353,7 +426,7 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
   sources.sort((left, right) => {
     const leftMachine = machineOrder.get(left.group.machineId ?? left.group.id) ?? 0;
     const rightMachine = machineOrder.get(right.group.machineId ?? right.group.id) ?? 0;
-    if (leftMachine !== rightMachine) return leftMachine - rightMachine;
+    if (multiMachine && leftMachine !== rightMachine) return leftMachine - rightMachine;
     return (brandOrder[left.brand ?? ""] ?? 5) - (brandOrder[right.brand ?? ""] ?? 5);
   });
   const hasSelection = (item: Source) => item.models.some(model => model.value === selected || model.id === selected);
@@ -386,16 +459,20 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
     if (!node) return;
     const active = node.ownerDocument.activeElement;
     if (!(active instanceof Node) || !node.contains(active)) return;
-    node.querySelector<HTMLElement>(view === "effort" ? '[role="slider"]' : 'input[type="search"]')?.focus({ preventScroll: true });
+    const touchMode = isTouchInteraction(node.ownerDocument) || isTouchPresentation(node.ownerDocument);
+    const selector = view === "effort"
+      ? '[role="slider"]'
+      : touchMode
+        ? '[role="menuitem"][data-selected], [role="menuitem"]:not([data-disabled])'
+        : 'input[type="search"]';
+    node.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   }, [view]);
   const sourceIcon = (brand: AgentBrand | undefined) => brand
     ? <AgentBrandIcon agent={brand} size={16} />
     : <ModelIcon size={16} aria-hidden="true" />;
-  if (!source) return <div className="opencraft-composer-model-browser" ref={root}>
-    <ModelCatalogStatus emptyTitle={catalog?.agentsDisabled ? <FormattedMessage id="composer.agent.none" defaultMessage="No enabled agents have available models. Enable an agent or check its setup in settings." /> : undefined} emptyHint={catalog?.agentsDisabled ? null : undefined} />
-    {catalog?.onConfigureAgents ? <Menu.Item className="opencraft-composer-selection-menu__item" onSelect={catalog.onConfigureAgents}><FormattedMessage id="composer.agent.manage" defaultMessage="Manage agents…" /></Menu.Item> : null}
-    {onConfigure ? <Menu.Item className="opencraft-composer-selection-menu__item" onSelect={onConfigure}><FormattedMessage id="workIn.manageModels" defaultMessage="Manage models…" /></Menu.Item> : null}
-  </div>;
+  if (!source) {
+    return <EmptyComposerModelMenu root={root} catalog={catalog} onConfigure={onConfigure} />;
+  }
 
   const machineSections = (() => {
     const sections = new Map<string, {
@@ -427,7 +504,7 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
     }
     return [...sections.values()];
   })();
-  const showMachineSections = machineSections.length > 1 && machineSections.some(section => Boolean(section.label));
+  const showMachineSections = multiMachine && machineSections.length > 1;
   const selectedMachineKey = source.group.machineId ?? source.group.id;
   const selectedMachineSection = showMachineSections
     ? (machineSections.find(section => section.key === selectedMachineKey) ?? machineSections[0])
@@ -473,7 +550,7 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
   const fast = depth.fast;
   const showEffort = view === "effort" && hasDepth;
   const modelButtonLabel = depth.label || intl.formatMessage({ id: "chat.model", defaultMessage: "Model" });
-  return <div className="opencraft-composer-model-browser" ref={root} data-layer={showEffort ? "effort" : "models"} data-multi-machine={!showEffort && showMachineSections ? "true" : undefined}>
+  const legacyPickerBody = <>
     {showEffort ? <div className="opencraft-composer-effort">
       <DiscreteSlider appearance="capsule" options={depth.options.map(option => ({ value: option.value, label: modelEffortLabel(intl, option.value, option.label) }))}
         value={depth.active} label={reasoningLabel}
@@ -611,5 +688,169 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
         : <FormattedMessage id="workIn.manageModels" defaultMessage="Manage models…" />}
     </Menu.Item> : null}
     </>}
+  </>;
+
+  const requestCloseMenu = useCallback(() => {
+    root.current?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  }, []);
+
+  const canUseValdiPicker = useValdiPicker && !showInlineSetup;
+  const activeEffortOption = depth.options.find(opt => opt.value === depth.active);
+  const activeEffortDisplay = activeEffortOption
+    ? modelEffortLabel(intl, activeEffortOption.value, activeEffortOption.label)
+    : intl.formatMessage({ id: "composer.effort.unset", defaultMessage: "Select reasoning" });
+  const unavailableSelected = !source.group.loading && !source.group.error && source.models.length > 0 && selected !== null
+    && !groups.some(group => group.active && group.models.some(model => model.value === selected || model.id === selected));
+  const statusMessage = agentSelectionError?.id === source.group.id
+    ? agentSelectionError.message
+    : switchingAgentId === source.group.id
+      ? intl.formatMessage({ id: "workIn.switchingAgent", defaultMessage: "Switching Agent…" })
+      : source.group.error
+        ? String(source.group.error)
+        : unavailableSelected
+          ? intl.formatMessage({ id: "composer.model.unavailable", defaultMessage: "The selected model is unavailable. Choose another model." })
+          : undefined;
+
+  const valdiPickerViewModel: import("@opencraft/design-system-web/valdi").ModelPickerSurfaceProps | null = canUseValdiPicker
+    ? {
+        dark: valdiDark,
+        touch: valdiTouch || true,
+        layer: showEffort ? "effort" : "models",
+        reasoningLabel,
+        activeEffortId: depth.active,
+        activeEffortDisplayLabel: activeEffortDisplay,
+        effortOptions: depth.options.map(opt => ({
+          id: opt.value,
+          label: modelEffortLabel(intl, opt.value, opt.label),
+        })),
+        currentModelLabel: modelButtonLabel,
+        changeModelAriaLabel: intl.formatMessage({ id: "composer.model.change", defaultMessage: "Change model, {model}" }, { model: modelButtonLabel }),
+        fastModeAvailable: Boolean(fast),
+        fastModeActive: Boolean(fast && serviceTier === fast.id),
+        fastModeLabel: intl.formatMessage({ id: "composer.model.fastMode", defaultMessage: "Fast mode" }),
+        canResetEffort: Boolean(depth.defaultEffort && depth.options.some(option => option.value === depth.defaultEffort)),
+        resetEffortLabel: intl.formatMessage({ id: "composer.resetEffort", defaultMessage: "Reset reasoning to model default" }),
+        effortDisabled: !!switchingAgentId || depth.current?.policyRestricted === true,
+        machineSectionLabel: showMachineSections
+          ? intl.formatMessage({ id: "composer.model.machineSection", defaultMessage: "Execution machine" })
+          : undefined,
+        machineTabs: showMachineSections
+          ? machineSections.map(section => ({
+              id: section.key,
+              label: section.label,
+              badgeLabel: section.isLocal
+                ? intl.formatMessage({ id: "composer.model.localMachine", defaultMessage: "Local" })
+                : intl.formatMessage({ id: "settings.agents.remote", defaultMessage: "Remote" }),
+              icon: section.isLocal || section.role === "local" ? "laptop" : "server",
+              activeTarget: section.isActiveTarget,
+            }))
+          : [],
+        selectedMachineId: selectedMachineSection?.key,
+        agentSectionLabel: intl.formatMessage({ id: "composer.agent.label", defaultMessage: "Agent" }),
+        agentTabs: visibleSources.map(item => ({
+          id: item.id,
+          label: showMachineSections ? item.agentLabel : item.label,
+          icon: item.brand === "codex" || item.brand === "cursor" ? "terminal" : item.brand ? "bot" : "sparkle",
+          currentConversation: currentAgent(item),
+          unready: item.models.length === 0 && Boolean(item.setup),
+        })),
+        selectedAgentId: source.id,
+        crossMachineNotice: source.group.crossDevice && !selectedMachineSection?.isActiveTarget
+          ? intl.formatMessage({
+              id: "composer.model.crossMachineHint",
+              defaultMessage: "Only conversation context (JSONL) is synced. Execution machine and system environment will change, so tasks may not run as before.",
+            })
+          : undefined,
+        handoffNotice: showHandoffNotice
+          ? intl.formatMessage({
+              id: "composer.agent.newThreadNotice",
+              defaultMessage: "Choosing a model from another Agent starts a new conversation with this thread's context.",
+            })
+          : undefined,
+        searchLabel,
+        clearSearchLabel: intl.formatMessage({ id: "mobile.connection.clear", defaultMessage: "Clear" }),
+        query,
+        modelsHeading: intl.formatMessage({ id: "chat.model", defaultMessage: "Model" }),
+        families: matches.map(family => ({
+          id: family.id,
+          label: family.label,
+          backupLabel: family.models.some(m => m.configuredRole === "fallback")
+            ? intl.formatMessage({ id: "composer.model.fallbackShort", defaultMessage: "Backup" })
+            : undefined,
+          selected: family === selectedFamily,
+          disabled: !!switchingAgentId || family.models.every(m => m.policyRestricted),
+        })),
+        emptySearchText: query.trim() && !matches.length && families.length
+          ? intl.formatMessage({ id: "composer.model.noResults", defaultMessage: "No models match your search." })
+          : undefined,
+        statusMessage,
+        statusError: Boolean(agentSelectionError?.id === source.group.id || source.group.error || unavailableSelected),
+        retryLabel: source.group.retry ? intl.formatMessage({ id: "onboard.agent.retry", defaultMessage: "Retry" }) : undefined,
+        configureLabel: onConfigure
+          ? (groups.find(g => g.active)?.models.length === 0
+              ? intl.formatMessage({ id: "composer.model.add", defaultMessage: "Add a model…" })
+              : intl.formatMessage({ id: "workIn.manageModels", defaultMessage: "Manage models…" }))
+          : undefined,
+        busy: Boolean(switchingAgentId),
+        onSwitchToModels: () => setView("models"),
+        onSelectEffort: effortId => applyEffort(effortId),
+        onToggleFastMode: fast ? () => onServiceTierChange(serviceTier === fast.id ? null : fast.id) : undefined,
+        onResetEffort: depth.defaultEffort ? () => applyEffort(depth.defaultEffort!) : undefined,
+        onSelectMachine: machineId => {
+          const target = machineSections.find(s => s.key === machineId);
+          if (target) selectMachineSection(target);
+        },
+        onSelectAgent: agentId => {
+          const next = visibleSources.find(item => item.id === agentId);
+          if (next) {
+            browse(next);
+            setQuery("");
+          }
+        },
+        onQueryChange: next => setQuery(next),
+        onSelectFamily: familyId => {
+          const target = matches.find(f => f.id === familyId);
+          if (target) choose(chooseFamilyModel(target, selected));
+        },
+        onRetry: source.group.retry,
+        onConfigure: onConfigure
+          ? () => {
+              requestCloseMenu();
+              onConfigure();
+            }
+          : undefined,
+        onHaptic: postValdiHaptic,
+      }
+    : null;
+
+  const delegatedToNativeSheet = useNativeValdiModelSheet(
+    canUseValdiPicker && hasNativeValdiModelSheet(),
+    valdiPickerViewModel,
+    requestCloseMenu,
+  );
+
+  if (delegatedToNativeSheet) {
+    return <div ref={root} data-native-valdi-sheet="true" hidden />;
+  }
+
+  if (valdiPickerViewModel) {
+    return (
+      <div
+        className="opencraft-composer-model-browser"
+        ref={root}
+        data-layer={showEffort ? "effort" : "models"}
+        onKeyDown={event => {
+          if (event.key !== "Escape") event.stopPropagation();
+        }}
+      >
+        <Suspense fallback={legacyPickerBody}>
+          <LazyValdiModelPickerMount viewModel={valdiPickerViewModel} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  return <div className="opencraft-composer-model-browser" ref={root} data-layer={showEffort ? "effort" : "models"} data-multi-machine={!showEffort && showMachineSections ? "true" : undefined}>
+    {legacyPickerBody}
   </div>;
 }

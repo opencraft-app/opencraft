@@ -74,9 +74,10 @@ export type IconName =
   | "logout"
   | "spinner"
   | "keyboard"
-  | "mic";
+  | "mic"
+  | "shield";
 
-export type HapticStyle = "selection" | "light" | "medium";
+export type HapticStyle = "selection" | "light" | "medium" | "warning";
 
 export type ColorTokens = {
   readonly canvas: string;
@@ -158,12 +159,13 @@ export type MobileWelcomeProps = {
   readonly tabAppearance?: string;
   readonly tabComponents?: string;
   readonly connectGroupTitle: string;
+  readonly scanQrTitle?: string;
   readonly connectServerTitle: string;
-  readonly connectServerDetail: string;
+  readonly connectServerDetail?: string;
   readonly exploreOfflineTitle: string;
-  readonly exploreOfflineDetail: string;
+  readonly exploreOfflineDetail?: string;
   readonly sourceSettingsTitle: string;
-  readonly sourceSettingsDetail: string;
+  readonly sourceSettingsDetail?: string;
   readonly quickActionsBtn?: string;
   readonly openStyleLabBtn?: string;
   readonly appearanceModeTitle?: string;
@@ -176,6 +178,7 @@ export type MobileWelcomeProps = {
   readonly bannerTitle?: string;
   readonly bannerMessage?: string;
   readonly cancelLabel?: string;
+  readonly onScanQr?: () => void;
   readonly onConnect: () => void;
   readonly onExplore: () => void;
   readonly onOpenStyleLab?: () => void;
@@ -202,6 +205,7 @@ export type ServerConnectionProps = {
   readonly privacyMessage: string;
   readonly connectLabel: string;
   readonly connectingLabel: string;
+  readonly scanQrLabel?: string;
   readonly cancelLabel?: string;
   readonly initialUrl?: string;
   readonly initialName?: string;
@@ -209,6 +213,7 @@ export type ServerConnectionProps = {
   readonly error?: string;
   readonly connectedMessage?: string;
   readonly onConnect: (url: string, displayName: string) => void;
+  readonly onScanQr?: () => void;
   readonly onInputChange?: () => void;
   readonly onCancel?: () => void;
   readonly onHaptic?: (style: string) => void;
@@ -767,11 +772,12 @@ export declare const ConfirmDialog: ValdiComponentConstructor<{
   onCancel: () => void;
 }>;
 export declare const EmptyState: ValdiComponentConstructor<{
-  id: string;
+  id?: string;
   icon?: IconName;
   title: string;
   description?: string;
   actionTitle?: string;
+  touch?: boolean;
   dark?: boolean;
   onAction?: () => void;
 }>;
@@ -2503,7 +2509,149 @@ export type MachinesSettingsProps = {
   readonly onHaptic?: (style: string) => void;
 };
 
+export type ModelPickerMachineTab = {
+  readonly id: string;
+  readonly label: string;
+  readonly badgeLabel: string;
+  readonly icon: IconName;
+  readonly activeTarget?: boolean;
+};
+
+export type ModelPickerAgentTab = {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly currentConversation?: boolean;
+  readonly unready?: boolean;
+};
+
+export type ModelPickerFamilyItem = {
+  readonly id: string;
+  readonly label: string;
+  readonly backupLabel?: string;
+  readonly selected?: boolean;
+  readonly disabled?: boolean;
+};
+
+export type ModelPickerEffortOption = {
+  readonly id: string;
+  readonly label: string;
+};
+
+export type ModelPickerSurfaceProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly layer: "models" | "effort";
+  readonly reasoningLabel: string;
+  readonly activeEffortId?: string | null;
+  readonly activeEffortDisplayLabel?: string;
+  readonly effortOptions: readonly ModelPickerEffortOption[];
+  readonly currentModelLabel: string;
+  readonly changeModelAriaLabel: string;
+  readonly fastModeAvailable?: boolean;
+  readonly fastModeActive?: boolean;
+  readonly fastModeLabel?: string;
+  readonly canResetEffort?: boolean;
+  readonly resetEffortLabel?: string;
+  readonly effortDisabled?: boolean;
+  readonly machineSectionLabel?: string;
+  readonly machineTabs: readonly ModelPickerMachineTab[];
+  readonly selectedMachineId?: string;
+  readonly agentSectionLabel: string;
+  readonly agentTabs: readonly ModelPickerAgentTab[];
+  readonly selectedAgentId?: string;
+  readonly crossMachineNotice?: string;
+  readonly handoffNotice?: string;
+  readonly searchLabel: string;
+  readonly clearSearchLabel?: string;
+  readonly query: string;
+  readonly modelsHeading: string;
+  readonly families: readonly ModelPickerFamilyItem[];
+  readonly emptySearchText?: string;
+  readonly statusMessage?: string;
+  readonly statusError?: boolean;
+  readonly retryLabel?: string;
+  readonly configureLabel?: string;
+  readonly busy?: boolean;
+  readonly onSwitchToModels: () => void;
+  readonly onSelectEffort: (effortId: string) => void;
+  readonly onToggleFastMode?: () => void;
+  readonly onResetEffort?: () => void;
+  readonly onSelectMachine: (machineId: string) => void;
+  readonly onSelectAgent: (agentId: string) => void;
+  readonly onQueryChange: (query: string) => void;
+  readonly onSelectFamily: (familyId: string) => void;
+  readonly onRetry?: () => void;
+  readonly onConfigure?: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export type SidebarValdiThreadRow = {
+  readonly key: string;
+  readonly hostId: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly dateHeading?: string;
+  readonly selected?: boolean;
+  readonly unread?: boolean;
+  readonly statusTone?: "running" | "attention" | "error" | "idle";
+  readonly pinned?: boolean;
+  readonly scheduled?: boolean;
+  readonly isDraft?: boolean;
+  readonly depth?: number;
+  readonly disabled?: boolean;
+  readonly hasActions?: boolean;
+};
+
+export type SidebarValdiSection = {
+  readonly id: string;
+  readonly title: string;
+  readonly icon?: IconName;
+  readonly collapsed?: boolean;
+  readonly flat?: boolean;
+  readonly badgeCount?: number;
+  readonly rows: readonly SidebarValdiThreadRow[];
+  readonly hasMore?: boolean;
+  readonly canShowLess?: boolean;
+};
+
+export type SidebarThreadsSurfaceProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly headerTitle: string;
+  readonly searchPlaceholder: string;
+  readonly clearSearchLabel: string;
+  readonly query: string;
+  readonly showSearch?: boolean;
+  readonly scopeValue: "recent" | "private";
+  readonly recentScopeLabel: string;
+  readonly privateScopeLabel: string;
+  readonly filterActive?: boolean;
+  readonly filterLabel?: string;
+  readonly emptyTitle: string;
+  readonly showMoreLabel: string;
+  readonly showLessLabel: string;
+  readonly moreActionsLabel: string;
+  readonly busy?: boolean;
+  readonly noticeText?: string;
+  readonly errorBanners?: readonly { readonly id: string; readonly message: string; readonly retryLabel?: string }[];
+  readonly sections: readonly SidebarValdiSection[];
+  readonly onQueryChange: (query: string) => void;
+  readonly onScopeChange: (scope: "recent" | "private") => void;
+  readonly onOpenFilterMenu?: () => void;
+  readonly onToggleSection: (sectionId: string) => void;
+  readonly onSelectRow: (key: string) => void;
+  readonly onOpenRowActions?: (key: string) => void;
+  readonly onShowMore?: (sectionId: string) => void;
+  readonly onShowLess?: (sectionId: string) => void;
+  readonly onRetryCatalog?: (id: string) => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
 export declare const MachinesSettingsSurface: ValdiComponentConstructor<MachinesSettingsProps>;
+export declare const ModelPickerSurface: ValdiComponentConstructor<ModelPickerSurfaceProps>;
+export declare const SidebarThreadsSurface: ValdiComponentConstructor<SidebarThreadsSurfaceProps>;
 
 export declare const lightColors: ColorTokens;
 export declare const darkColors: ColorTokens;

@@ -2,8 +2,14 @@
 export const MOBILE_CONTAINER_VERSION = 1 as const;
 export const MOBILE_CONTAINER_ORIGIN = "https://opencraft.invalid";
 export interface MobileContainerCapabilities {
+  readonly qrScanner?: boolean;
   readonly valdi?: boolean;
+  readonly valdiNativeOverlay?: boolean;
+  readonly valdiModelSheet?: boolean;
+  readonly notifications?: boolean;
 }
+export type MobileNotificationPermission = "default" | "granted" | "denied";
+export type MobileTurnCompletionStatus = "completed" | "failed" | "interrupted";
 export interface MobileContainerIdentity {
   readonly version: typeof MOBILE_CONTAINER_VERSION;
   readonly runtimeId: string;
@@ -21,6 +27,7 @@ export interface MobileActionSheetItem {
 export type MobileContainerRequest = MobileContainerIdentity & (
   | { readonly type: "ready" }
   | { readonly type: "source-settings" }
+  | { readonly type: "scan-qr" }
   | { readonly type: "startup-error" }
   | { readonly type: "reload" }
   | { readonly type: "resource"; readonly requestId: string; readonly resourceId: string }
@@ -46,23 +53,57 @@ export type MobileContainerRequest = MobileContainerIdentity & (
       readonly cancelLabel: string;
       readonly actions: readonly MobileActionSheetItem[];
     }
+  | { readonly type: "notification-permission"; readonly requestId: string; readonly prompt: boolean }
+  | {
+      readonly type: "notify";
+      readonly notificationId: string;
+      readonly title: string;
+      readonly body: string;
+      readonly hostId: string;
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly status: MobileTurnCompletionStatus;
+    }
+  | { readonly type: "dismiss-notifications" }
+  | { readonly type: "model-picker-present"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
+  | { readonly type: "model-picker-update"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
+  | { readonly type: "model-picker-dismiss"; readonly sessionId: string }
 );
 export type MobileContainerEvent = MobileContainerIdentity & (
   | { readonly type: "back" }
   | { readonly type: "visibility"; readonly active: boolean }
+  | { readonly type: "pair"; readonly url: string }
   | { readonly type: "navigate-settings"; readonly section: string }
   | { readonly type: "theme-preference"; readonly preference: "light" | "dark" | "system" }
   | { readonly type: "confirm-dialog-result"; readonly requestId: string; readonly confirmed: boolean }
   | { readonly type: "action-sheet-result"; readonly requestId: string; readonly actionId: string | null }
+  | { readonly type: "notification-permission-result"; readonly requestId: string; readonly permission: MobileNotificationPermission }
+  | {
+      readonly type: "notification-click";
+      readonly notificationId: string;
+      readonly hostId: string;
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly status: MobileTurnCompletionStatus;
+    }
+  | { readonly type: "model-picker-action"; readonly sessionId: string; readonly action: string; readonly value?: string }
+  | { readonly type: "model-picker-dismissed"; readonly sessionId: string }
 );
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const validRequestId = (value: unknown): value is string => typeof value === "string" && /^[1-9][0-9]{0,8}$/.test(value);
 const validShortText = (value: unknown, max = 240): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const validOptionalText = (value: unknown, max = 600): value is string | undefined =>
   value === undefined || (typeof value === "string" && value.length <= max);
+const validTurnStatus = (value: unknown): value is MobileTurnCompletionStatus =>
+  value === "completed" || value === "failed" || value === "interrupted";
 
 export function isMobileContainerCapabilities(value: unknown): value is MobileContainerCapabilities {
-  return record(value) && (value.valdi === undefined || typeof value.valdi === "boolean");
+  return record(value)
+    && (value.qrScanner === undefined || typeof value.qrScanner === "boolean")
+    && (value.valdi === undefined || typeof value.valdi === "boolean")
+    && (value.valdiNativeOverlay === undefined || typeof value.valdiNativeOverlay === "boolean")
+    && (value.valdiModelSheet === undefined || typeof value.valdiModelSheet === "boolean")
+    && (value.notifications === undefined || typeof value.notifications === "boolean");
 }
 export function isMobileContainerIdentity(value: unknown): value is MobileContainerIdentity {
   return record(value) && value.version === MOBILE_CONTAINER_VERSION
@@ -87,23 +128,79 @@ export function externalMobileUrl(value: unknown): string | null {
       && !url.username && !url.password && url.origin !== MOBILE_CONTAINER_ORIGIN ? url.href : null;
   } catch { return null; }
 }
+export function resolveMobileServerWebSocketUrl(
+  raw: string,
+  options?: { readonly allowInsecureLoopback?: boolean },
+): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  try {
+    let candidate = trimmed;
+    if (candidate.toLowerCase().startsWith("opencraft:")) {
+      const deepLink = new URL(candidate);
+      if (deepLink.protocol !== "opencraft:" || deepLink.username || deepLink.password || deepLink.hash) return null;
+      const hostAction = deepLink.hostname.toLowerCase();
+      const pathAction = deepLink.pathname.replace(/^\/+/u, "").toLowerCase();
+      const action = hostAction || pathAction;
+      if ((action !== "pair" && action !== "connect") || (hostAction !== "" && pathAction !== "")) return null;
+      const keys = [...deepLink.searchParams.keys()];
+      const urls = deepLink.searchParams.getAll("url");
+      if (keys.length !== 1 || keys[0] !== "url" || urls.length !== 1 || !urls[0]?.trim()) return null;
+      candidate = urls[0].trim();
+      if (candidate.toLowerCase().startsWith("opencraft:")) return null;
+    }
+    if (candidate.split("/", 3).join("/").includes("@")) return null;
+    const endpoint = new URL(candidate);
+    if (!endpoint.hostname || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return null;
+    const host = endpoint.hostname.toLowerCase();
+    if (host === "opencraft.invalid") return null;
+    const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    const allowLoopback = Boolean(options?.allowInsecureLoopback) && isLoopback;
+    if (endpoint.protocol === "wss:") return endpoint.href;
+    if (endpoint.protocol === "ws:") return allowLoopback ? endpoint.href : null;
+    if (endpoint.protocol === "https:") {
+      endpoint.protocol = "wss:";
+      if (endpoint.pathname === "" || endpoint.pathname === "/") endpoint.pathname = "/appserver";
+      return endpoint.href;
+    }
+    if (endpoint.protocol === "http:" && allowLoopback) {
+      endpoint.protocol = "ws:";
+      if (endpoint.pathname === "" || endpoint.pathname === "/") endpoint.pathname = "/appserver";
+      return endpoint.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 export function mobileNavigationDisposition(url: string, isTopFrame: boolean, initial: boolean): "allow" | "external" | "reject" {
   if (!isTopFrame) return ["about:blank", "about:srcdoc"].includes(url) || url.startsWith("blob:") || url.startsWith("data:") ? "allow" : "reject";
   if (initial && ["about:blank", MOBILE_CONTAINER_ORIGIN + "/"].includes(url)) return "allow";
   return externalMobileUrl(url) ? "external" : "reject";
 }
 export function parseMobileContainerRequest(raw: string, runtimeId: string): MobileContainerRequest | null {
-  if (raw.length > 16384) return null;
+  if (raw.length > 65536) return null;
   try {
     const value: unknown = JSON.parse(raw);
     if (!isMobileContainerIdentity(value) || value.runtimeId !== runtimeId || !record(value)) return null;
+    const capabilities = value.capabilities
+      ? {
+          ...(value.capabilities.valdi === undefined ? {} : { valdi: value.capabilities.valdi }),
+          ...(value.capabilities.valdiNativeOverlay === undefined ? {} : { valdiNativeOverlay: value.capabilities.valdiNativeOverlay }),
+          ...(value.capabilities.valdiModelSheet === undefined ? {} : { valdiModelSheet: value.capabilities.valdiModelSheet }),
+          ...(value.capabilities.qrScanner === undefined ? {} : { qrScanner: value.capabilities.qrScanner }),
+          ...(value.capabilities.notifications === undefined ? {} : { notifications: value.capabilities.notifications }),
+        }
+      : undefined;
     const base = {
       version: value.version,
       runtimeId: value.runtimeId,
-      ...(value.capabilities ? { capabilities: { ...(value.capabilities.valdi === undefined ? {} : { valdi: value.capabilities.valdi }) } } : {}),
+      ...(capabilities && Object.keys(capabilities).length > 0 ? { capabilities } : {}),
     };
     if (value.type === "ready") return { ...base, type: "ready" };
-    if (value.type === "source-settings" || value.type === "startup-error" || value.type === "reload") return { ...base, type: value.type };
+    if (value.type === "source-settings" || value.type === "scan-qr" || value.type === "startup-error" || value.type === "reload") {
+      return { ...base, type: value.type };
+    }
     if (value.type === "resource" && validRequestId(value.requestId)
       && typeof value.resourceId === "string" && /^[a-f0-9]{64}$/.test(value.resourceId)) {
       return { ...base, type: "resource", requestId: value.requestId, resourceId: value.resourceId };
@@ -163,6 +260,40 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
         actions,
       };
     }
+    if (value.type === "notification-permission" && validRequestId(value.requestId) && typeof value.prompt === "boolean") {
+      return { ...base, type: "notification-permission", requestId: value.requestId, prompt: value.prompt };
+    }
+    if (value.type === "notify"
+      && validShortText(value.notificationId, 180)
+      && validShortText(value.title, 240)
+      && typeof value.body === "string" && value.body.length <= 600
+      && validShortText(value.hostId, 180)
+      && validShortText(value.threadId, 180)
+      && validShortText(value.turnId, 180)
+      && validTurnStatus(value.status)) {
+      return {
+        ...base,
+        type: "notify",
+        notificationId: value.notificationId,
+        title: value.title,
+        body: value.body,
+        hostId: value.hostId,
+        threadId: value.threadId,
+        turnId: value.turnId,
+        status: value.status,
+      };
+    }
+    if (value.type === "dismiss-notifications") {
+      return { ...base, type: "dismiss-notifications" };
+    }
+    if ((value.type === "model-picker-present" || value.type === "model-picker-update")
+      && validRequestId(value.sessionId)
+      && record(value.viewModel)) {
+      return { ...base, type: value.type, sessionId: value.sessionId, viewModel: value.viewModel };
+    }
+    if (value.type === "model-picker-dismiss" && validRequestId(value.sessionId)) {
+      return { ...base, type: "model-picker-dismiss", sessionId: value.sessionId };
+    }
   } catch { /* Unknown messages never reach native capabilities. */ }
   return null;
 }
@@ -170,6 +301,9 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
   if (!isMobileContainerIdentity(value) || value.runtimeId !== runtimeId || !record(value)) return false;
   if (value.type === "back") return true;
   if (value.type === "visibility") return typeof value.active === "boolean";
+  if (value.type === "pair") {
+    return typeof value.url === "string" && resolveMobileServerWebSocketUrl(value.url, { allowInsecureLoopback: true }) !== null;
+  }
   if (value.type === "navigate-settings") return validShortText(value.section, 80);
   if (value.type === "theme-preference") {
     return value.preference === "light" || value.preference === "dark" || value.preference === "system";
@@ -177,6 +311,25 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
   if (value.type === "confirm-dialog-result") return validRequestId(value.requestId) && typeof value.confirmed === "boolean";
   if (value.type === "action-sheet-result") {
     return validRequestId(value.requestId) && (value.actionId === null || validShortText(value.actionId, 80));
+  }
+  if (value.type === "notification-permission-result") {
+    return validRequestId(value.requestId)
+      && (value.permission === "default" || value.permission === "granted" || value.permission === "denied");
+  }
+  if (value.type === "notification-click") {
+    return validShortText(value.notificationId, 180)
+      && validShortText(value.hostId, 180)
+      && validShortText(value.threadId, 180)
+      && validShortText(value.turnId, 180)
+      && validTurnStatus(value.status);
+  }
+  if (value.type === "model-picker-action") {
+    return validRequestId(value.sessionId)
+      && validShortText(value.action, 60)
+      && (value.value === undefined || (typeof value.value === "string" && value.value.length <= 240));
+  }
+  if (value.type === "model-picker-dismissed") {
+    return validRequestId(value.sessionId);
   }
   return false;
 }

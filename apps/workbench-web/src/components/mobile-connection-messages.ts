@@ -11,6 +11,7 @@ export const mobileConnectionMessages = defineMessages({
   nameLabel: { id: "mobile.connection.nameLabel", defaultMessage: "Display name (optional)" },
   namePlaceholder: { id: "mobile.connection.namePlaceholder", defaultMessage: "Team or home server" },
   clear: { id: "mobile.connection.clear", defaultMessage: "Clear" },
+  scanQr: { id: "mobile.connection.scanQr", defaultMessage: "Scan QR code" },
   privacyTitle: { id: "mobile.connection.privacyTitle", defaultMessage: "End-to-end TLS & server-owned credentials" },
   privacyMessage: { id: "mobile.connection.privacyMessage", defaultMessage: "Model keys and workspace files remain on your server; only encrypted RPC frames cross this link." },
   connecting: { id: "mobile.connection.connecting", defaultMessage: "Connecting…" },

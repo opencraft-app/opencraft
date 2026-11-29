@@ -418,7 +418,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     const showUsageRow = Boolean(vm.usage && !isSettingsMode);
     const dockRowReserve = (showDesktopDock ? (m.touch ? 52 : 46) : 8) + (showUsageRow ? (m.touch ? 42 : 36) : 0);
 
-    <view width="100%" height="100%" flexDirection="column" justifyContent="space-between" overflow="hidden">
+    <view width="100%" height="100%" flexDirection="column" justifyContent="space-between">
       {/* MAIN BODY: Settings Categories OR Applications Catalog OR Unified Context Stream */}
       {isSettingsMode ? (
         <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} flexDirection="column">
@@ -1956,15 +1956,14 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
             {vm.dock.account.anonymous ? (
               <view gap={4}>
                 {vm.dock.account.signInError && (
-                  <label
-                    value={vm.dock.account.signInError}
-                    font={systemFont(12)}
-                    color={c.danger}
-                    paddingLeft={8}
-                    paddingRight={8}
-                    paddingTop={4}
-                    numberOfLines={0}
-                  />
+                  <view paddingLeft={8} paddingRight={8} paddingTop={4}>
+                    <label
+                      value={vm.dock.account.signInError}
+                      font={systemFont(12)}
+                      color={c.danger}
+                      numberOfLines={0}
+                    />
+                  </view>
                 )}
                 {(vm.dock.account.signInOptions ?? []).length > 0 ? (
                   (vm.dock.account.signInOptions ?? []).forEach((opt) => {

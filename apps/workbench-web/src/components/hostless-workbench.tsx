@@ -14,7 +14,7 @@ import { ScheduledTaskCatalogContext, type ScheduledTaskCatalog } from "../runti
 import { useIntl } from "@opencraft/i18n/react";
 import {
   mobileContainer,
-  mobileContainerSupportsValdi,
+  mobileContainerSupportsValdiNativeOverlay,
   reloadMobileWorkbench,
   reportMobileSurfaceState,
 } from "../runtime/mobile-container";
@@ -369,7 +369,7 @@ export function HostlessWorkbench({
   useEffect(() => {
     reportMobileSurfaceState(isMobileWelcomeSurface ? "welcome" : "workbench");
   }, [isMobileWelcomeSurface]);
-  const nativeValdiOwnsWelcome = isMobileWelcomeSurface && mobileContainerSupportsValdi();
+  const nativeValdiOwnsWelcome = isMobileWelcomeSurface && mobileContainerSupportsValdiNativeOverlay();
 
   if (isStandaloneRemoteWelcome) {
     return (

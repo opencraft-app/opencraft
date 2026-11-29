@@ -28,7 +28,7 @@ test("UI preference defaults keep Applications unpinned", async () => {
   assert.equal(runtime.get("shell.accountPinned"), false);
   assert.equal(runtime.get("shell.navigationDetent"), "expanded");
   assert.equal(runtime.get("shell.navigationWidth"), 137);
-  assert.equal(runtime.get("shell.contextSidebarWidth"), 275);
+  assert.equal(runtime.get("shell.contextSidebarWidth"), 240);
   await runtime.close();
 });
 

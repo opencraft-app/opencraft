@@ -1,0 +1,8 @@
+Build/
+DerivedData/
+Vendor/
+WebBundle/
+release/
+xcuserdata/
+*.xcworkspace/
+OpenCraft/Assets.xcassets/AppIcon.appiconset/icon-1024.png

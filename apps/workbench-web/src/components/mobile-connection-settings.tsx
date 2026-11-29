@@ -1,11 +1,12 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
 import { useIntl } from "@opencraft/i18n/react";
 import { SettingsPageHeader, type ProvisionHostInput } from "@opencraft/extension-react";
 import type { HostConnectionProfile } from "@opencraft/workbench-runtime";
 import { remoteServerOrigin } from "@opencraft/plugin-local-account/connections";
 import { useAppearanceTheme } from "../appearance-theme";
+import { canScanMobileQr, consumePendingMobilePairingUrl, openMobileQrScanner, subscribeMobilePairing } from "../runtime/mobile-container";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
-import { useOptionalAsyncNotices } from "./async-notices";
 import { mobileConnectionMessages } from "./mobile-connection-messages";
 import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
 import "./valdi-surfaces.scss";
@@ -45,19 +46,33 @@ export function MobileConnectionSettings({
   const intl = useIntl();
   const appearance = useAppearanceTheme();
   const touch = useValdiTouchDensity();
-  const notices = useOptionalAsyncNotices();
   const [pending, setPending] = useState(false);
+  const [pairedInitialUrl, setPairedInitialUrl] = useState<string | undefined>(undefined);
   const [errorText, setErrorText] = useState<string | undefined>(undefined);
   const [connectedText, setConnectedText] = useState<string | undefined>(undefined);
+  const busyRef = useRef(false);
+  const qrAvailable = canScanMobileQr();
 
   const handleConnect = useCallback(
     async (rawUrl: string, rawName: string) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setPending(true);
       setErrorText(undefined);
       setConnectedText(undefined);
       try {
-        const origin = remoteServerOrigin(rawUrl.trim());
-        const wsEndpoint = new URL("/appserver", origin.replace(/^https:/u, "wss:"));
+        const trimmed = rawUrl.trim();
+        const smartWs = resolveMobileServerWebSocketUrl(trimmed, {
+          allowInsecureLoopback: typeof window !== "undefined" && window.location.protocol === "http:",
+        });
+        let resolvedWsHref: string;
+        if (smartWs) {
+          resolvedWsHref = smartWs;
+        } else {
+          const origin = remoteServerOrigin(trimmed);
+          resolvedWsHref = new URL("/appserver", origin.replace(/^https:/u, "wss:")).href;
+        }
+        const wsEndpoint = new URL(resolvedWsHref);
         const profile = await onProvisionHost({
           displayName: rawName.trim() || wsEndpoint.host,
           providerId: "opencraft.websocket",
@@ -69,13 +84,25 @@ export function MobileConnectionSettings({
       } catch {
         const msg = intl.formatMessage(mobileConnectionMessages.failed);
         setErrorText(msg);
-        notices?.error({ key: "mobile-connection-save", message: msg });
       } finally {
+        busyRef.current = false;
         setPending(false);
       }
     },
-    [intl, notices, onConnected, onProvisionHost],
+    [intl, onConnected, onProvisionHost],
   );
+
+  useEffect(() => {
+    const initial = consumePendingMobilePairingUrl();
+    if (initial) {
+      setPairedInitialUrl(initial);
+      void handleConnect(initial, "");
+    }
+    return subscribeMobilePairing((pairedUrl) => {
+      setPairedInitialUrl(pairedUrl);
+      void handleConnect(pairedUrl, "");
+    });
+  }, [handleConnect]);
 
   const viewModel = useMemo(
     (): import("@opencraft/design-system-web/valdi").ServerConnectionProps => ({
@@ -96,13 +123,20 @@ export function MobileConnectionSettings({
       privacyMessage: intl.formatMessage(mobileConnectionMessages.privacyMessage),
       connectLabel: intl.formatMessage(mobileConnectionMessages.title),
       connectingLabel: intl.formatMessage(mobileConnectionMessages.connecting),
+      scanQrLabel: qrAvailable ? intl.formatMessage(mobileConnectionMessages.scanQr) : undefined,
       cancelLabel: onCancel ? intl.formatMessage({ id: "mobile.cancel", defaultMessage: "Cancel" }) : undefined,
+      initialUrl: pairedInitialUrl,
       pending,
       error: errorText,
       connectedMessage: connectedText,
       onConnect: (url, name) => {
         void handleConnect(url, name);
       },
+      onScanQr: qrAvailable
+        ? () => {
+            openMobileQrScanner();
+          }
+        : undefined,
       onInputChange: () => {
         setErrorText((prev) => (prev === undefined ? prev : undefined));
         setConnectedText((prev) => (prev === undefined ? prev : undefined));
@@ -112,7 +146,7 @@ export function MobileConnectionSettings({
         requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
       },
     }),
-    [appearance.resolvedTheme, compact, connectedText, errorText, handleConnect, intl, onCancel, pending, touch],
+    [appearance.resolvedTheme, compact, connectedText, errorText, handleConnect, intl, onCancel, pairedInitialUrl, pending, qrAvailable, touch],
   );
 
   return (

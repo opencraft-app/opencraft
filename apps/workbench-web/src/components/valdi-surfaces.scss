@@ -102,6 +102,14 @@ button:active > .valdi-sidebar-orb-host {
 .valdi-shortcuts-settings-surface,
 .valdi-archived-threads-surface,
 .valdi-voice-input-settings-surface,
-.valdi-remote-access-settings-surface {
+.valdi-remote-access-settings-surface,
+.valdi-machines-settings-surface {
   width: 100%;
+}
+
+.valdi-sidebar-threads-surface,
+.valdi-model-picker-surface {
+  width: 100%;
+  height: auto;
+  flex-shrink: 0;
 }

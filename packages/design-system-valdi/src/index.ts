@@ -86,7 +86,20 @@ export {
   type PersonalMachinesSectionModel,
 } from "./MachinesSettingsSurface";
 export { MobileNativeOverlay, type MobileNativeOverlayProps, type MobileOverlayMode } from "./MobileNativeOverlay";
+export {
+  MobileNativePageShell,
+  type MobileNativePageKind,
+  type MobileNativePageShellProps,
+} from "./MobileNativePageShell";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
+export {
+  ModelPickerSurface,
+  type ModelPickerAgentTab,
+  type ModelPickerEffortOption,
+  type ModelPickerFamilyItem,
+  type ModelPickerMachineTab,
+  type ModelPickerSurfaceProps,
+} from "./ModelPickerSurface";
 export {
   ModelServicesSurface,
   type ModelServiceConnectionItem,
@@ -128,6 +141,12 @@ export {
   type TokenUsageProps,
   type TokenUsageWindowItem,
 } from "./SidebarDockSurface";
+export {
+  SidebarThreadsSurface,
+  type SidebarThreadsSurfaceProps,
+  type SidebarValdiSection,
+  type SidebarValdiThreadRow,
+} from "./SidebarThreadsSurface";
 export { SettingsFormRow, SettingsGroup, SettingsListItem, SettingsPageHeader, SettingsRow } from "./SettingsGroup";
 export {
   ShortcutsSettingsSurface,

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { externalMobileUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport } from "@opencraft/client-product/mobile-container";
-import { bindMobileContainer, mobileContainer, mobileContainerSupportsValdi, openMobileSourceSettings, reloadMobileWorkbench } from "../../apps/workbench-web/src/runtime/mobile-container";
+import { externalMobileUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
+import { bindMobileContainer, canScanMobileQr, consumePendingMobilePairingUrl, mobileContainer, mobileContainerSupportsValdi, openMobileQrScanner, openMobileSourceSettings, reloadMobileWorkbench, subscribeMobilePairing } from "../../apps/workbench-web/src/runtime/mobile-container";
 import { requestMobileActionSheet, requestMobileConfirmDialog } from "../../apps/workbench-web/src/runtime/mobile-valdi-bridge";
+import { BrowserTurnNotifications } from "../../apps/workbench-web/src/runtime/browser-turn-notifications";
 import { readWindowPresentation } from "../../apps/workbench-web/src/runtime/window-presentation";
 
 const identity = { version: 1, runtimeId: "current-document" };
@@ -48,7 +49,7 @@ test("native boundary rejects old documents, unknown versions, malformed and ove
     assert.equal(parseMobileContainerRequest(JSON.stringify(value), identity.runtimeId), null);
   }
   assert.equal(parseMobileContainerRequest("{", identity.runtimeId), null);
-  assert.equal(parseMobileContainerRequest(" ".repeat(16385), identity.runtimeId), null);
+  assert.equal(parseMobileContainerRequest(" ".repeat(65537), identity.runtimeId), null);
   assert.equal(parseMobileContainerRequest(JSON.stringify({ ...identity, type: "ready" }), identity.runtimeId)?.type, "ready");
 });
 test("external navigation cannot execute code, open private files, pass URL credentials or replace the packaged origin", () => {
@@ -92,6 +93,83 @@ test("container events use the existing navigation owner and teardown rejects la
   assert.equal(publish, null);
   send({ ...identity, type: "back" });
   assert.equal(backs, 1);
+});
+test("smart server URL resolution normalizes HTTPS and pairing deep links while rejecting credentials or query smuggling", () => {
+  assert.equal(resolveMobileServerWebSocketUrl("https://Server.Example.org"), "wss://server.example.org/appserver");
+  assert.equal(resolveMobileServerWebSocketUrl("https://server.example.org:8443/"), "wss://server.example.org:8443/appserver");
+  assert.equal(resolveMobileServerWebSocketUrl("https://server.example.org/custom/ws"), "wss://server.example.org/custom/ws");
+  assert.equal(resolveMobileServerWebSocketUrl("wss://server.example.org/appserver"), "wss://server.example.org/appserver");
+  assert.equal(
+    resolveMobileServerWebSocketUrl("opencraft://pair?url=https%3A%2F%2Fserver.example.org"),
+    "wss://server.example.org/appserver",
+  );
+  assert.equal(
+    resolveMobileServerWebSocketUrl("opencraft://connect?url=wss%3A%2F%2Fserver.example.org%2Fappserver"),
+    "wss://server.example.org/appserver",
+  );
+  assert.equal(resolveMobileServerWebSocketUrl("http://127.0.0.1:5187"), null);
+  assert.equal(
+    resolveMobileServerWebSocketUrl("http://127.0.0.1:5187", { allowInsecureLoopback: true }),
+    "ws://127.0.0.1:5187/appserver",
+  );
+  for (const invalid of [
+    "",
+    "http://server.example.org",
+    "ws://server.example.org/appserver",
+    "https://user:pass@server.example.org",
+    "https://server.example.org?token=secret",
+    "https://server.example.org#frag",
+    "https://opencraft.invalid",
+    "opencraft://pair?url=https%3A%2F%2Fserver.example.org&extra=1",
+    "opencraft://pair?url=opencraft%3A%2F%2Fpair%3Furl%3Dhttps%3A%2F%2Fserver.example.org",
+    "opencraft://source?url=https%3A%2F%2Fserver.example.org",
+  ]) {
+    assert.equal(resolveMobileServerWebSocketUrl(invalid), null, invalid);
+  }
+});
+test("QR scanner capability and inbound pairing events stay scoped to the active container runtime", () => {
+  const qrIdentity = { version: 1 as const, runtimeId: "qr-runtime", capabilities: { qrScanner: true } };
+  assert.equal(parseMobileContainerRequest(JSON.stringify({ ...qrIdentity, type: "scan-qr" }), qrIdentity.runtimeId)?.type, "scan-qr");
+  assert.equal(isMobileContainerEvent({ ...qrIdentity, type: "pair", url: "wss://server.example.org/appserver" }, qrIdentity.runtimeId), true);
+  assert.equal(isMobileContainerEvent({ ...qrIdentity, type: "pair", url: "javascript:alert(1)" }, qrIdentity.runtimeId), false);
+
+  const target = new EventTarget() as Window;
+  const document = new EventTarget();
+  const messages: Array<Record<string, unknown>> = [];
+  let openedSection: string | undefined;
+  Object.assign(target, {
+    document,
+    opencraftMobile: qrIdentity,
+    ReactNativeWebView: { postMessage(raw: string) { messages.push(JSON.parse(raw)); } },
+  });
+  assert.equal(canScanMobileQr(target), true);
+  assert.equal(openMobileQrScanner(target), true);
+  assert.equal(messages.at(-1)?.type, "scan-qr");
+
+  const navigation = {
+    getSnapshot: () => ({ canGoBack: false }),
+    back() {},
+    openSettings(slug?: string) { openedSection = slug; },
+    subscribe() { return () => {}; },
+  };
+  const binding = bindMobileContainer(navigation as unknown as Parameters<typeof bindMobileContainer>[0], target);
+  const dispatch = (detail: unknown) => {
+    const event = new Event("opencraft-mobile");
+    Object.assign(event, { detail });
+    target.dispatchEvent(event);
+  };
+
+  dispatch({ ...qrIdentity, type: "pair", url: "wss://first.example.org/appserver" });
+  assert.equal(openedSection, "mobile-connection");
+  assert.equal(consumePendingMobilePairingUrl(target), "wss://first.example.org/appserver");
+  assert.equal(consumePendingMobilePairingUrl(target), null);
+
+  const received: string[] = [];
+  const unsubscribe = subscribeMobilePairing(url => received.push(url), target);
+  dispatch({ ...qrIdentity, type: "pair", url: "wss://second.example.org/appserver" });
+  assert.deepEqual(received, ["wss://second.example.org/appserver"]);
+  unsubscribe();
+  binding.dispose();
 });
 
 test("host-neutral opencraftMobileHost transport and Valdi dialog delegation work without ReactNativeWebView", async () => {
@@ -142,4 +220,141 @@ test("host-neutral opencraftMobileHost transport and Valdi dialog delegation wor
   assert.equal(parseMobileContainerRequest(JSON.stringify({ ...valdiIdentity, type: "surface-state", surface: "welcome" }), valdiIdentity.runtimeId)?.type, "surface-state");
   assert.equal(isMobileContainerEvent({ ...valdiIdentity, type: "navigate-settings", section: "valdi-ui-kit" }, valdiIdentity.runtimeId), true);
   assert.equal(isMobileContainerEvent({ ...valdiIdentity, type: "theme-preference", preference: "dark" }, valdiIdentity.runtimeId), true);
+});
+
+test("BrowserTurnNotifications delegates permission, delivery, click routing, and dismissal to mobile container when Web Notification API is absent", async () => {
+  const notifyIdentity = {
+    version: 1 as const,
+    runtimeId: "ios-notification-doc",
+    capabilities: { valdi: true, notifications: true },
+  };
+  const target = new EventTarget() as Window;
+  const sent: Array<Record<string, unknown>> = [];
+  let nativePermission: "default" | "granted" | "denied" = "default";
+  let focused = 0;
+
+  Object.assign(target, {
+    top: target,
+    navigator: {},
+    opencraftMobile: notifyIdentity,
+    opencraftMobileHost: {
+      postMessage(raw: string) {
+        const parsed = parseMobileContainerRequest(raw, notifyIdentity.runtimeId);
+        assert.notEqual(parsed, null, `Expected valid mobile container request: ${raw}`);
+        sent.push(parsed as unknown as Record<string, unknown>);
+        if (parsed?.type === "notification-permission") {
+          if (parsed.prompt) nativePermission = "granted";
+          queueMicrotask(() => {
+            const reply = new Event("opencraft-mobile");
+            Object.assign(reply, {
+              detail: {
+                ...notifyIdentity,
+                type: "notification-permission-result",
+                requestId: parsed.requestId,
+                permission: nativePermission,
+              },
+            });
+            target.dispatchEvent(reply);
+          });
+        }
+      },
+    },
+  });
+
+  const notifications = new BrowserTurnNotifications({
+    secure: true,
+    notification: null,
+    serviceWorkers: null,
+    targetWindow: target,
+    pageUrl: () => "https://opencraft.invalid/",
+    focus: () => { focused++; },
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(notifications.getSnapshot().supported, true);
+  assert.equal(notifications.getSnapshot().permission, "default");
+  assert.equal(sent[0]?.type, "notification-permission");
+  assert.equal(sent[0]?.prompt, false);
+
+  const granted = await notifications.requestPermission();
+  assert.equal(granted, "granted");
+  assert.equal(notifications.getSnapshot().permission, "granted");
+  assert.equal(sent.at(-1)?.prompt, true);
+
+  const observedClicks: Array<{ hostId: string; threadId: string; turnId: string; status: string }> = [];
+  const stopClicks = notifications.observeClicks((completion) => {
+    observedClicks.push(completion);
+  });
+
+  await notifications.show(
+    { hostId: "mac-studio", threadId: "thread-42", turnId: "turn-7", status: "completed" },
+    "Refactor ready · OpenCraft",
+    "Tap to return to the conversation.",
+    () => true,
+    () => { observedClicks.push({ hostId: "duplicate", threadId: "dup", turnId: "dup", status: "completed" }); },
+  );
+
+  const notifyRequest = sent.at(-1) as {
+    type: string;
+    notificationId: string;
+    title: string;
+    body: string;
+    hostId: string;
+    threadId: string;
+    turnId: string;
+    status: string;
+  };
+  assert.equal(notifyRequest.type, "notify");
+  assert.equal(notifyRequest.hostId, "mac-studio");
+  assert.equal(notifyRequest.threadId, "thread-42");
+
+  const clickEvent = new Event("opencraft-mobile");
+  Object.assign(clickEvent, {
+    detail: {
+      ...notifyIdentity,
+      type: "notification-click",
+      notificationId: notifyRequest.notificationId,
+      hostId: notifyRequest.hostId,
+      threadId: notifyRequest.threadId,
+      turnId: notifyRequest.turnId,
+      status: notifyRequest.status,
+    },
+  });
+  target.dispatchEvent(clickEvent);
+
+  assert.equal(focused, 1);
+  assert.deepEqual(observedClicks, [
+    { hostId: "mac-studio", threadId: "thread-42", turnId: "turn-7", status: "completed" },
+  ]);
+
+  stopClicks();
+  notifications.dispose();
+  assert.equal(sent.at(-1)?.type, "dismiss-notifications");
+});
+
+test("model picker sheet requests and events preserve typed runtime boundaries", () => {
+  const sheetIdentity = {
+    version: 1 as const,
+    runtimeId: "model-sheet-doc",
+    capabilities: { valdi: true, valdiModelSheet: true },
+  };
+  const presentReq = {
+    ...sheetIdentity,
+    type: "model-picker-present",
+    sessionId: "1",
+    viewModel: { layer: "models", families: [{ id: "deepseek-v4", label: "DeepSeek V4" }] },
+  };
+  assert.equal(parseMobileContainerRequest(JSON.stringify(presentReq), sheetIdentity.runtimeId)?.type, "model-picker-present");
+  assert.equal(parseMobileContainerRequest(JSON.stringify({ ...presentReq, sessionId: "bad" }), sheetIdentity.runtimeId), null);
+  assert.equal(
+    isMobileContainerEvent(
+      { ...sheetIdentity, type: "model-picker-action", sessionId: "1", action: "select-family", value: "deepseek-v4" },
+      sheetIdentity.runtimeId,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileContainerEvent({ ...sheetIdentity, type: "model-picker-dismissed", sessionId: "1" }, sheetIdentity.runtimeId),
+    true,
+  );
 });

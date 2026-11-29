@@ -85,10 +85,10 @@ export class SettingsGroup extends Component<GroupProps> {
             ) : null}
             {description ? <label value={description} color={c.muted} font={m.fonts.detail} numberOfLines={0} /> : null}
           </view>
-          {hasAction ? (
+          {actionTitle && onAction ? (
             <Button
               id={actionId ?? "oc-group-action"}
-              title={actionTitle!}
+              title={actionTitle}
               accessibilityLabel={actionAccessibilityLabel}
               variant={actionVariant}
               size="sm"
@@ -147,15 +147,16 @@ export class SettingsFormRow extends Component<FormRowProps> {
         paddingTop={stacked ? 16 : m.sizes.rowPaddingY}
         paddingBottom={stacked ? 16 : m.sizes.rowPaddingY}
         flexDirection={stacked ? "column" : "row"}
+        flexWrap={stacked ? "no-wrap" : "wrap"}
         alignItems={stacked ? "stretch" : "center"}
         justifyContent="space-between"
-        gap={stacked ? 12 : 20}
+        gap={stacked ? 12 : 16}
       >
-        <view flexGrow={1} flexShrink={1} minWidth={0} gap={4}>
+        <view flexGrow={1} flexShrink={1} minWidth={stacked ? 0 : 140} gap={4}>
           <label value={title} font={m.fonts.rowTitle} color={c.ink} numberOfLines={0} />
           {description ? <label value={description} font={m.fonts.detail} color={c.muted} numberOfLines={0} /> : null}
         </view>
-        <view flexShrink={0} alignItems={stacked ? "stretch" : "center"} justifyContent="flex-end">
+        <view flexShrink={stacked ? 1 : 0} maxWidth="100%" alignItems={stacked ? "stretch" : "center"} justifyContent="flex-end">
           <slot />
         </view>
       </view>
@@ -293,6 +294,7 @@ export class SettingsListItem extends Component<ListItemProps> {
 type RowProps = {
   id: string;
   title: string;
+  accessibilityLabel?: string;
   detail?: string;
   selected?: boolean;
   disabled?: boolean;
@@ -308,7 +310,7 @@ export class SettingsRow extends StatefulComponent<RowProps, RowState> {
   state: RowState = { pressing: false };
 
   onRender(): void {
-    const { id, title, detail, selected, disabled, divider, touch, dark, onSelect } = this.viewModel;
+    const { id, title, accessibilityLabel, detail, selected, disabled, divider, touch, dark, onSelect } = this.viewModel;
     const c = themeColors(dark);
     const m = themeMetrics(touch);
     const pressing = this.state.pressing && !disabled;
@@ -330,7 +332,7 @@ export class SettingsRow extends StatefulComponent<RowProps, RowState> {
           alignItems="center"
           backgroundColor={pressing ? c.trackSubtle : undefined}
           accessibilityId={id}
-          accessibilityLabel={detail ? `${title}, ${detail}` : title}
+          accessibilityLabel={accessibilityLabel ?? (detail ? `${title}, ${detail}` : title)}
           accessibilityCategory="button"
           accessibilityStateSelected={selected}
           accessibilityStateDisabled={disabled}

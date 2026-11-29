@@ -87,7 +87,7 @@ export const recoveryPlaceholderShimmerMotion = {
   cycleMs: 3_000,
 } as const;
 
-const sidebarListDefaultWidth = 275;
+const sidebarListDefaultWidth = 240;
 const sidebarListMinimumWidth = 240;
 // 44px targets retain about 8px breathing room on either side.
 const sidebarIconRailWidth = 60;

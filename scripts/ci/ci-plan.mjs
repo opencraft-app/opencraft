@@ -75,7 +75,7 @@ export function planChanges(paths, { event = 'pull_request', unknownDiff = false
       if (!path.startsWith('apps/workbench-web/src/') || /\/web-updates[^/]*\./.test(path)) managedWeb = true;
       continue;
     }
-    if (/^apps\/mobile\//.test(path)) { web(); continue; }
+    if (/^apps\/(?:mobile|ios)\//.test(path)) { web(); continue; }
     if (/^apps\/(desktop|opencraft-daemon|local-agent-host)\//.test(path) || path.startsWith('runtime/dsh/')) {
       headlessTests = true;
       continue;
@@ -125,7 +125,7 @@ export function planRun(paths, { eventName, event, unknownDiff = false, fullMatr
   const quickTests = [];
   if (plan.targets.includes('web-browser')) quickTests.push('chat');
   if (plan.headlessTests) quickTests.push('appserver-client');
-  if (plan.managedWeb || paths.some(path => /^apps\/(?:desktop|mobile)\//.test(path))) quickTests.push('startup');
+  if (plan.managedWeb || paths.some(path => /^apps\/(?:desktop|mobile|ios)\//.test(path))) quickTests.push('startup');
   if (plan.extensions) quickTests.push('extensions');
   return {
     ...plan,

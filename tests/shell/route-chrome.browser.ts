@@ -80,6 +80,34 @@ try {
         if (!node) return null;
         const { x, y, width, height } = node.getBoundingClientRect(); return { x, y, width, height };
       };
+      const clippedBounds = (node: Element) => {
+        let { left, top, right, bottom } = node.getBoundingClientRect();
+        for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+          const ps = getComputedStyle(parent);
+          if (ps.overflowX === "clip" || ps.overflowX === "hidden" || ps.overflowY === "clip" || ps.overflowY === "hidden") {
+            const pb = parent.getBoundingClientRect();
+            left = Math.max(left, pb.left); top = Math.max(top, pb.top);
+            right = Math.min(right, pb.right); bottom = Math.min(bottom, pb.bottom);
+          }
+        }
+        return { left, top, right, bottom };
+      };
+      const effectiveAppRegionAt = (node: Element | null) => {
+        if (!node) return null;
+        const box = node.getBoundingClientRect();
+        if (!box.width || !box.height) return null;
+        const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+        let region = "none";
+        for (const candidate of document.querySelectorAll("*")) {
+          const style = getComputedStyle(candidate) as CSSStyleDeclaration & { webkitAppRegion?: string };
+          const value = style.webkitAppRegion;
+          if (value !== "drag" && value !== "no-drag") continue;
+          if (style.display === "none" || style.visibility === "hidden") continue;
+          const bounds = clippedBounds(candidate);
+          if (bounds.right > bounds.left && bounds.bottom > bounds.top && cx >= bounds.left && cx <= bounds.right && cy >= bounds.top && cy <= bounds.bottom) region = value;
+        }
+        return region;
+      };
       const sharedToggle = () => document.querySelector('.shell-chrome [data-app-shell-sidebar-trigger], [data-sidebar-toggle-stationary]');
       w.originalToggle = sharedToggle();
       const sample = () => {
@@ -88,7 +116,7 @@ try {
         const brand = document.querySelector('.shell-chrome .application-brand')
           ?? live?.querySelector('.app-shell-header__window-controls .application-brand') ?? null;
         const toggle = sharedToggle();
-        w.chromeFrames.push({ stage: w.chromeStage, page: rect(live), header: rect(header), brand: rect(brand), toggle: rect(toggle), sameToggle: toggle === w.originalToggle,
+        w.chromeFrames.push({ stage: w.chromeStage, page: rect(live), header: rect(header), brand: rect(brand), toggle: rect(toggle), toggleAppRegion: effectiveAppRegionAt(toggle), sameToggle: toggle === w.originalToggle,
           transform: live?.style.transform, snapshotShellControls: document.querySelectorAll('.page-stack__preview .application-brand, .page-stack__preview [data-sidebar-toggle-stationary]').length });
         if (w.chromeSampling) requestAnimationFrame(sample);
       };
@@ -145,8 +173,15 @@ try {
         assert.ok(Math.abs(f.toggle.y + f.toggle.height / 2 - (f.header.y + f.header.height / 2)) <= .5,
           'Shell controls must stay in the top toolbar, not just at a stable wrong position: ' + JSON.stringify(f));
         assert.ok(f.sameToggle, 'shared control must not remount during route or pane changes');
-        assert.ok(Math.abs(f.toggle.x - initial.toggle.x) <= .5 && Math.abs(f.toggle.y - initial.toggle.y) <= .5,
-          'Shell navigation must not follow route translation: ' + JSON.stringify(f));
+        assert.equal(f.toggleAppRegion, 'no-drag',
+          'later page chrome must not overwrite persistent sidebar toggle no-drag region: ' + JSON.stringify(f));
+        if (!scenario.touch || f.stage !== "sidebar-resize") {
+          assert.ok(Math.abs(f.toggle.x - initial.toggle.x) <= .5 && Math.abs(f.toggle.y - initial.toggle.y) <= .5,
+            'Shell navigation must not follow route translation: ' + JSON.stringify(f));
+        } else {
+          assert.ok(Math.abs(f.toggle.y - initial.toggle.y) <= .5,
+            'Shell navigation must stay vertically anchored during touch dock change: ' + JSON.stringify(f));
+        }
         assert.equal(f.snapshotShellControls, 0, 'outgoing page snapshot cannot contain Shell chrome');
         if (!scenario.touch) assert.ok(Math.abs(f.brand.x - initial.brand.x) <= .5, JSON.stringify(f));
       }

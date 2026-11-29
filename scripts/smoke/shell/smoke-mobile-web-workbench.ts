@@ -155,14 +155,16 @@ try {
     } else {
       await connect.waitFor();
       await explore.tap();
-      const language = page.locator("#workbench-language");
+      const language = page.locator("#oc-appearance-language");
+      await language.waitFor();
       await language.focus();
-      await language.selectOption("zh-CN");
+      await language.click();
+      await page.locator("#oc-appearance-language-option-zh-CN").click();
       await page.getByRole("heading", { name: "外观", exact: true }).waitFor();
-      assert.equal(await language.evaluate(select => document.activeElement === select), true);
       await page.evaluate(identity => window.dispatchEvent(new CustomEvent("opencraft-mobile", { detail: { ...identity, type: "back" } })), identity);
       await page.getByRole("button", { name: "先体验，无需服务器", exact: true }).tap();
-      await language.selectOption("en-US");
+      await language.click();
+      await page.locator("#oc-appearance-language-option-en-US").click();
       await page.getByRole("heading", { name: "Appearance", exact: true }).waitFor();
       await page.evaluate(identity => window.dispatchEvent(new CustomEvent("opencraft-mobile", { detail: { ...identity, type: "back" } })), identity);
       await connect.waitFor();
@@ -171,10 +173,10 @@ try {
       await page.evaluate(identity => window.dispatchEvent(new CustomEvent("opencraft-mobile", { detail: { ...identity, type: "back" } })), identity);
       await connect.waitFor();
       await connect.tap();
-      await page.getByText("Use the full secure WebSocket address provided by your server administrator.", { exact: true }).waitFor();
-      await page.getByRole("textbox", { name: "Secure WebSocket address" }).fill("https://example.org");
-      await page.locator("form").getByRole("button", { name: "Connect a server", exact: true }).click();
-      await page.getByText("The connection could not be saved. Check the address and try again.", { exact: true }).waitFor();
+      await page.getByText("Enter an HTTPS server address without a path or sign-in details.", { exact: true }).waitFor();
+      await page.getByRole("textbox", { name: "Server address" }).fill("http://example.org");
+      await page.locator("#oc-server-connect-submit").click();
+      await page.getByTestId("valdi-server-connection-surface").getByText("The connection could not be saved. Check the address and try again.", { exact: true }).waitFor();
       await page.screenshot({ path: path.join(output, `${label}-connection.png`) });
       await page.evaluate(identity => window.dispatchEvent(new CustomEvent("opencraft-mobile", { detail: { ...identity, type: "back" } })), identity);
       await connect.waitFor();
@@ -194,8 +196,10 @@ try {
     evidence.push({ width, configured, errors, executableRequests, websocketRequests, hasEditor, startupModules, startupModuleBytes, loadedModules: resourceReads.length, totalModules: packagedIds.size, resourcePolicy, messages: await page.evaluate(() => (window as any).__mobileMessages.map((message: any) => message.type)), text: (await page.locator("body").innerText()).slice(0, 1200) });
     if (!configured) {
       await connect.click();
-      await page.getByRole("textbox", { name: "Secure WebSocket address" }).fill("wss://preview.example.test/appserver");
-      await page.locator("form").getByRole("button", { name: "Connect a server", exact: true }).click();
+      await page.getByRole("textbox", { name: "Server address" }).fill(
+        width === 1024 ? "https://preview.example.test" : "wss://preview.example.test/appserver",
+      );
+      await page.locator("#oc-server-connect-submit").click();
       await page.waitForFunction(() => (window as any).__mobileMessages.some((message: any) => message.type === "reload"));
     }
     await context.close();

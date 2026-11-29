@@ -257,7 +257,7 @@
   // Keeping the value at the root lets the transcript and Composer consume
   // one reading axis instead of copying unrelated pixel constants.
   --padding-toolbar: calc(var(--spacing) * 4);
-  --opencraft-sidebar-preferred-width: 275px;
+  --opencraft-sidebar-preferred-width: 240px;
   --spacing-token-sidebar: clamp(240px, var(--opencraft-sidebar-preferred-width), min(520px, calc(100vw - 320px)));
   --opencraft-right-panel-preferred-width: 600px;
   --thread-content-max-width: 48rem;

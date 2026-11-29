@@ -15,6 +15,7 @@ export function SidebarNavigationItem({
   return (
     <NavigationItem
       className="sidebar-navigation-item"
+      inset="sidebar"
       type="button"
       aria-current={active ? "page" : undefined}
       onClick={onInvoke}

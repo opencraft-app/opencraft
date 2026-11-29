@@ -14,7 +14,19 @@ interface MobileWindow extends Window {
   readonly opencraftMobileHost?: { postMessage(raw: string): void };
   readonly ReactNativeWebView?: { postMessage(raw: string): void };
 }
-
+interface MobilePairingChannel {
+  pendingUrl: string | null;
+  readonly listeners: Set<(url: string) => void>;
+}
+const pairingChannels = new WeakMap<object, MobilePairingChannel>();
+function pairingChannel(target: Window): MobilePairingChannel {
+  let channel = pairingChannels.get(target);
+  if (!channel) {
+    channel = { pendingUrl: null, listeners: new Set() };
+    pairingChannels.set(target, channel);
+  }
+  return channel;
+}
 export function mobileContainer(target: Window = window): MobileContainerIdentity | null {
   const host = target as MobileWindow;
   return isMobileContainerIdentity(host.opencraftMobile) && resolveMobileContainerTransport(host) !== null
@@ -23,10 +35,36 @@ export function mobileContainer(target: Window = window): MobileContainerIdentit
 export function mobileContainerSupportsValdi(target: Window = window): boolean {
   return mobileContainer(target)?.capabilities?.valdi === true;
 }
+export function mobileContainerSupportsValdiNativeOverlay(target: Window = window): boolean {
+  return mobileContainer(target)?.capabilities?.valdiNativeOverlay === true;
+}
 export function openMobileSourceSettings(target: Window = window): void {
   const identity = mobileContainer(target);
   const transport = resolveMobileContainerTransport(target);
   if (identity && transport) transport.postMessage(JSON.stringify({ ...identity, type: "source-settings" }));
+}
+export function canScanMobileQr(target: Window = window): boolean {
+  return mobileContainer(target)?.capabilities?.qrScanner === true;
+}
+export function openMobileQrScanner(target: Window = window): boolean {
+  const identity = mobileContainer(target);
+  const transport = resolveMobileContainerTransport(target);
+  if (!identity || !transport || identity.capabilities?.qrScanner !== true) return false;
+  transport.postMessage(JSON.stringify({ ...identity, type: "scan-qr" }));
+  return true;
+}
+export function consumePendingMobilePairingUrl(target: Window = window): string | null {
+  const channel = pairingChannel(target);
+  const next = channel.pendingUrl;
+  channel.pendingUrl = null;
+  return next;
+}
+export function subscribeMobilePairing(listener: (url: string) => void, target: Window = window): () => void {
+  const channel = pairingChannel(target);
+  channel.listeners.add(listener);
+  return () => {
+    channel.listeners.delete(listener);
+  };
 }
 export function reloadMobileWorkbench(target: Window = window): boolean {
   const identity = mobileContainer(target);
@@ -60,7 +98,16 @@ export function bindMobileContainer(
     const value: unknown = (event as CustomEvent).detail;
     if (!isMobileContainerEvent(value, identity.runtimeId)) return;
     if (value.type === "back") { if (navigation.getSnapshot().canReturn) navigation.returnToParent(); else navigation.back(); }
-    else if (value.type === "navigate-settings") { navigation.openSettings(value.section); }
+    else if (value.type === "pair") {
+      const channel = pairingChannel(target);
+      navigation.openSettings?.("mobile-connection");
+      if (channel.listeners.size > 0) {
+        for (const listener of [...channel.listeners]) listener(value.url);
+      } else {
+        channel.pendingUrl = value.url;
+      }
+    }
+    else if (value.type === "navigate-settings") { navigation.openSettings?.(value.section); }
     else if (value.type === "theme-preference") {
       void import("../appearance-theme").then(({ setThemePreference }) => setThemePreference(value.preference));
     }

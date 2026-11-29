@@ -14,6 +14,9 @@ export function startPackagedModules(manifest) {
     else request.reject(new Error("Packaged resource unavailable"));
   };
   const read = resourceId => {
+    if (identity && typeof window.__opencraftNativeReadResource === "function") {
+      return window.__opencraftNativeReadResource(identity.runtimeId, resourceId);
+    }
     if (identity && window.ReactNativeWebView) return new Promise((resolve, reject) => {
       const requestId = String(++sequence);
       const timer = setTimeout(() => {

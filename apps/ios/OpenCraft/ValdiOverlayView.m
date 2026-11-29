@@ -1,5 +1,7 @@
 #import "ValdiOverlayView.h"
 
+#if defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) && OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK && __has_include(<OpenCraftValdi/SCValdiRuntime.h>)
+#define OPENCRAFT_HAS_VALDI_RUNTIME 1
 #import <OpenCraftValdi/SCValdiConfiguration.h>
 #import <OpenCraftValdi/SCValdiContextProtocol.h>
 #import <OpenCraftValdi/SCValdiFunctionWithBlock.h>
@@ -7,7 +9,29 @@
 #import <OpenCraftValdi/SCValdiRuntime.h>
 #import <OpenCraftValdi/SCValdiRuntimeManager.h>
 #import <OpenCraftValdi/UIView+ValdiObjects.h>
+#else
+#define OPENCRAFT_HAS_VALDI_RUNTIME 0
+#endif
 
+static void PerformSystemHaptic(NSString *style) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([style isEqualToString:@"warning"]) {
+            UINotificationFeedbackGenerator *gen = [UINotificationFeedbackGenerator new];
+            [gen notificationOccurred:UINotificationFeedbackTypeWarning];
+        } else if ([style isEqualToString:@"light"]) {
+            UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+            [gen impactOccurred];
+        } else if ([style isEqualToString:@"medium"]) {
+            UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+            [gen impactOccurred];
+        } else {
+            UISelectionFeedbackGenerator *gen = [UISelectionFeedbackGenerator new];
+            [gen selectionChanged];
+        }
+    });
+}
+
+#if OPENCRAFT_HAS_VALDI_RUNTIME
 static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     static SCValdiRuntimeManager *manager;
     static dispatch_once_t once;
@@ -29,21 +53,7 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     });
     return manager.mainRuntime;
 }
-
-static void PerformSystemHaptic(NSString *style) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if ([style isEqualToString:@"light"]) {
-            UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-            [gen impactOccurred];
-        } else if ([style isEqualToString:@"medium"]) {
-            UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-            [gen impactOccurred];
-        } else {
-            UISelectionFeedbackGenerator *gen = [UISelectionFeedbackGenerator new];
-            [gen selectionChanged];
-        }
-    });
-}
+#endif
 
 @implementation ValdiOverlayView {
     UIView *_valdiContent;
@@ -56,12 +66,30 @@ static void PerformSystemHaptic(NSString *style) {
     BOOL _floatingControlVisible;
 }
 
++ (BOOL)isRuntimeLinked {
+#if OPENCRAFT_HAS_VALDI_RUNTIME
+    return YES;
+#else
+    return NO;
+#endif
+}
+
++ (id)sharedRuntime {
+#if OPENCRAFT_HAS_VALDI_RUNTIME
+    return OpenCraftValdiMainRuntime();
+#else
+    return nil;
+#endif
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.opaque = NO;
+        self.userInteractionEnabled = NO;
         _lastState = @{@"mode": @"idle"};
+#if OPENCRAFT_HAS_VALDI_RUNTIME
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillChangeFrameNotification
@@ -70,6 +98,7 @@ static void PerformSystemHaptic(NSString *style) {
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillHideNotification
                                                    object:nil];
+#endif
     }
     return self;
 }
@@ -82,6 +111,7 @@ static void PerformSystemHaptic(NSString *style) {
     PerformSystemHaptic(style ?: @"selection");
 }
 
+#if OPENCRAFT_HAS_VALDI_RUNTIME
 - (NSDictionary<NSString *, id> *)buildMergedViewModel {
     NSMutableDictionary<NSString *, id> *vm = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
     vm[@"safeAreaTop"] = @(_safeTop);
@@ -134,11 +164,12 @@ static void PerformSystemHaptic(NSString *style) {
         return YES;
     }];
     vm[@"onActionSheetResult"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
-        NSString *actionId = [SCValdiMarshallerGetString(marshaller, 0) copy];
+        NSString *raw = [SCValdiMarshallerGetString(marshaller, 0) copy];
+        NSString *resolved = (raw.length > 0) ? raw : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (strongSelf && strongSelf.onActionSheetResult) {
-                strongSelf.onActionSheetResult(actionId.length > 0 ? actionId : nil);
+                strongSelf.onActionSheetResult(resolved);
             }
         });
         return YES;
@@ -197,10 +228,9 @@ static void PerformSystemHaptic(NSString *style) {
         _valdiContent.opaque = NO;
         _valdiContent.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self addSubview:_valdiContent];
-    } else {
-        NSLog(@"[OpenCraftNative] Failed to mount Valdi MobileNativeOverlay: %@", error);
     }
 }
+#endif
 
 - (void)applyState:(NSDictionary<NSString *, id> *)state
   interactiveModal:(BOOL)interactiveModal
@@ -208,6 +238,7 @@ floatingControlVisible:(BOOL)floatingControlVisible {
     _lastState = [state copy] ?: @{};
     _interactiveModal = interactiveModal;
     _floatingControlVisible = floatingControlVisible;
+#if OPENCRAFT_HAS_VALDI_RUNTIME
     BOOL needsDisplay = interactiveModal || floatingControlVisible;
     if (needsDisplay) {
         [self ensureValdiMounted];
@@ -217,9 +248,13 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         _valdiContent.hidden = !needsDisplay;
     }
     self.userInteractionEnabled = needsDisplay;
+#else
+    self.userInteractionEnabled = NO;
+#endif
 }
 
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+#if OPENCRAFT_HAS_VALDI_RUNTIME
     if (!self.userInteractionEnabled || self.hidden) {
         return NO;
     }
@@ -227,7 +262,6 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         return [super pointInside:point withEvent:event];
     }
     if (_floatingControlVisible) {
-        // Only intercept touches around the right-edge 44x44 floating pill so WKWebView receives all other touches.
         CGFloat pillSize = 56.0;
         CGRect hitRect = CGRectMake(
             MAX(0.0, self.bounds.size.width - _safeRight - 10.0 - pillSize),
@@ -237,9 +271,11 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         );
         return CGRectContainsPoint(hitRect, point);
     }
+#endif
     return NO;
 }
 
+#if OPENCRAFT_HAS_VALDI_RUNTIME
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
     UIEdgeInsets insets = self.safeAreaInsets;
@@ -270,5 +306,6 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         _valdiContent.valdiContext.viewModel = [self buildMergedViewModel];
     }
 }
+#endif
 
 @end

@@ -2,7 +2,7 @@ import { lazy, Suspense, useId, useMemo } from "react";
 import { useIntl } from "@opencraft/i18n/react";
 import { Button } from "@opencraft/design-system-web/button";
 import { useAppearanceTheme } from "../appearance-theme";
-import { mobileContainer, openMobileSourceSettings } from "../runtime/mobile-container";
+import { canScanMobileQr, mobileContainer, openMobileQrScanner, openMobileSourceSettings } from "../runtime/mobile-container";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import { mobileConnectionMessages } from "./mobile-connection-messages";
 import "./mobile-workbench-welcome.scss";
@@ -37,6 +37,7 @@ export function MobileWorkbenchWelcome({
   const appearance = useAppearanceTheme();
   const titleId = useId();
   const isNativeContainer = mobileContainer() !== null;
+  const qrScannerAvailable = canScanMobileQr();
 
   const viewModel = useMemo(
     () => ({
@@ -52,15 +53,15 @@ export function MobileWorkbenchWelcome({
         id: "settings.groups.application",
         defaultMessage: "Application",
       }),
+      scanQrTitle: qrScannerAvailable ? intl.formatMessage(mobileConnectionMessages.scanQr) : undefined,
       connectServerTitle: intl.formatMessage(mobileConnectionMessages.title),
-      connectServerDetail: "HTTPS",
       exploreOfflineTitle: intl.formatMessage({
         id: "mobile.welcome.explore",
         defaultMessage: "Explore without a server",
       }),
       exploreOfflineDetail: intl.formatMessage({ id: "settings.appearance", defaultMessage: "Appearance" }),
       sourceSettingsTitle: intl.formatMessage({ id: "mobile.source", defaultMessage: "Workspace source" }),
-      sourceSettingsDetail: "Host",
+      onScanQr: qrScannerAvailable ? () => { openMobileQrScanner(); } : undefined,
       onConnect,
       onExplore,
       onOpenSourceSettings: isNativeContainer ? () => openMobileSourceSettings() : undefined,
@@ -68,7 +69,7 @@ export function MobileWorkbenchWelcome({
         requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
       },
     }),
-    [appearance.resolvedTheme, intl, isNativeContainer, onConnect, onExplore],
+    [appearance.resolvedTheme, intl, isNativeContainer, onConnect, onExplore, qrScannerAvailable],
   );
 
   const fallbackChoices = (

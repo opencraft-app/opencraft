@@ -25,6 +25,7 @@ export type ServerConnectionProps = {
   privacyMessage: string;
   connectLabel: string;
   connectingLabel: string;
+  scanQrLabel?: string;
   cancelLabel?: string;
   initialUrl?: string;
   initialName?: string;
@@ -32,6 +33,7 @@ export type ServerConnectionProps = {
   error?: string;
   connectedMessage?: string;
   onConnect: (url: string, displayName: string) => void;
+  onScanQr?: () => void;
   onInputChange?: () => void;
   onCancel?: () => void;
   onHaptic?: (style: string) => void;
@@ -204,6 +206,23 @@ export class ServerConnectionSurface extends StatefulComponent<ServerConnectionP
                 onPress={() => {
                   triggerHaptic("selection");
                   vm.onCancel?.();
+                }}
+              />
+            </view>
+          )}
+          {vm.scanQrLabel && vm.onScanQr && (
+            <view flexGrow={m.touch ? 1 : 0} flexBasis={m.touch ? 0 : undefined}>
+              <Button
+                id="oc-server-connect-scan-qr"
+                title={vm.scanQrLabel}
+                variant="secondary"
+                leadingIcon="grid"
+                touch={vm.touch}
+                disabled={vm.pending}
+                dark={dark}
+                onPress={() => {
+                  triggerHaptic("light");
+                  vm.onScanQr?.();
                 }}
               />
             </view>

@@ -1,6 +1,5 @@
 import { StatefulComponent } from "valdi_core/src/Component";
 import { systemSemiboldFont } from "valdi_core/src/SystemFont";
-import { Button } from "./Button";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
 import { registerHapticHandler } from "./haptics";
 import { ColorTokens, themeColors, themeMetrics } from "./tokens";
@@ -20,12 +19,13 @@ export type MobileWelcomeProps = {
   tabAppearance?: string;
   tabComponents?: string;
   connectGroupTitle: string;
+  scanQrTitle?: string;
   connectServerTitle: string;
-  connectServerDetail: string;
+  connectServerDetail?: string;
   exploreOfflineTitle: string;
-  exploreOfflineDetail: string;
+  exploreOfflineDetail?: string;
   sourceSettingsTitle: string;
-  sourceSettingsDetail: string;
+  sourceSettingsDetail?: string;
   quickActionsBtn?: string;
   openStyleLabBtn?: string;
   appearanceModeTitle?: string;
@@ -38,6 +38,7 @@ export type MobileWelcomeProps = {
   bannerTitle?: string;
   bannerMessage?: string;
   cancelLabel?: string;
+  onScanQr?: () => void;
   onConnect: () => void;
   onExplore: () => void;
   onOpenStyleLab?: () => void;
@@ -75,8 +76,10 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
     const m = themeMetrics(touch);
     const emblem = "O";
 
-    <view width="100%" height="100%" backgroundColor={c.canvas}>
-      <scroll flexGrow={1} flexBasis={0} minHeight={0}>
+    const standaloneOverlay = vm.safeAreaTop !== undefined;
+
+    <view width="100%" height="100%" backgroundColor={standaloneOverlay ? c.canvas : undefined}>
+      <scroll flexGrow={1} flexBasis={0} minHeight={0} bounces={true}>
         <view
           width="100%"
           maxWidth={460}
@@ -116,10 +119,22 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
 
           {/* Core Actions */}
           <SettingsGroup title={vm.connectGroupTitle} touch={touch} dark={dark}>
+            {vm.scanQrTitle && vm.onScanQr && (
+              <SettingsRow
+                id="welcome-scan-qr-row"
+                title={vm.scanQrTitle}
+                accessibilityLabel={vm.scanQrTitle}
+                touch={touch}
+                dark={dark}
+                onSelect={vm.onScanQr}
+              />
+            )}
             <SettingsRow
               id="welcome-connect-row"
               title={vm.connectServerTitle}
+              accessibilityLabel={vm.connectServerTitle}
               detail={vm.connectServerDetail}
+              divider={Boolean(vm.scanQrTitle && vm.onScanQr)}
               touch={touch}
               dark={dark}
               onSelect={vm.onConnect}
@@ -127,6 +142,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
             <SettingsRow
               id="welcome-explore-row"
               title={vm.exploreOfflineTitle}
+              accessibilityLabel={vm.exploreOfflineTitle}
               detail={vm.exploreOfflineDetail}
               divider={true}
               touch={touch}
@@ -137,6 +153,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               <SettingsRow
                 id="welcome-source-row"
                 title={vm.sourceSettingsTitle}
+                accessibilityLabel={vm.sourceSettingsTitle}
                 detail={vm.sourceSettingsDetail}
                 divider={true}
                 touch={touch}
@@ -145,25 +162,6 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               />
             )}
           </SettingsGroup>
-
-          <view gap={8}>
-            <Button
-              id="welcome-primary-connect"
-              title={vm.connectServerTitle}
-              variant="primary"
-              touch={touch}
-              dark={dark}
-              onPress={vm.onConnect}
-            />
-            <Button
-              id="welcome-explore-btn"
-              title={vm.exploreOfflineTitle}
-              variant="quiet"
-              touch={touch}
-              dark={dark}
-              onPress={vm.onExplore}
-            />
-          </view>
         </view>
       </scroll>
     </view>;

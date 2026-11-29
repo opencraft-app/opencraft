@@ -1,4 +1,4 @@
-export type HapticStyle = "light" | "medium" | "selection";
+export type HapticStyle = "light" | "medium" | "selection" | "warning";
 
 type HapticHost = { __ocHaptic?: (style: string) => void };
 

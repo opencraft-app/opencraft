@@ -34,6 +34,7 @@ export {
   TeamSettingsModalSurface,
   TeamStartModalSurface,
   MobileWelcomeSurface,
+  ModelPickerSurface,
   ModelServicesSurface,
   PageControl,
   PluginsSettingsSurface,
@@ -51,6 +52,7 @@ export {
   ShortcutsSettingsSurface,
   SidebarDockSurface,
   SidebarOrbSurface,
+  SidebarThreadsSurface,
   Slider,
   Stepper,
   TabBar,
@@ -131,6 +133,11 @@ export {
   type MachineListRowItem,
   type MachinesSettingsProps,
   type MobileWelcomeProps,
+  type ModelPickerAgentTab,
+  type ModelPickerEffortOption,
+  type ModelPickerFamilyItem,
+  type ModelPickerMachineTab,
+  type ModelPickerSurfaceProps,
   type ModelServiceConnectionItem,
   type ModelServiceModelItem,
   type ModelServicesSurfaceProps,
@@ -153,6 +160,9 @@ export {
   type SidebarDockProps,
   type SidebarDockTabItem,
   type SidebarOrbProps,
+  type SidebarThreadsSurfaceProps,
+  type SidebarValdiSection,
+  type SidebarValdiThreadRow,
   type TabBarItem,
   type TokenUsageBarItem,
   type TokenUsageDashboardProps,
@@ -268,6 +278,10 @@ input:focus-visible {
 input {
   min-width: 0;
   caret-color: var(--color-text-accent, var(--color-text, currentColor));
+}
+
+:host-context(:root[data-ui-density="touch"]) input {
+  font-size: var(--typography-input-editable-size, 16px) !important;
 }
 
 .oc-liquid-glass {
@@ -689,6 +703,13 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
   const synchronize = () => {
     syncScheduled = false;
     if (disposed) return;
+
+    for (const heading of Array.from(root.querySelectorAll<HTMLElement>('[aria-roledescription="header"]'))) {
+      setAttrIfChanged(heading, "role", "heading");
+      if (!heading.hasAttribute("aria-level")) {
+        setAttrIfChanged(heading, "aria-level", "2");
+      }
+    }
 
     for (const element of Array.from(root.querySelectorAll<HTMLElement>(ACTION_SELECTOR))) {
       const isSegmentOption = element.classList.contains("oc-segment-option");
