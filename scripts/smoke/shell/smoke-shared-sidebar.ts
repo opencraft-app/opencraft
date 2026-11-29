@@ -161,10 +161,11 @@ createRoot(document.getElementById('root')).render(<Drawer/>);`;
           // Expand through the production pagination handler without moving
           // the viewport. The actual pointer and tap checks run at the end.
           const rows = page.locator('.sidebar-activity-item');
-          const more = page.getByRole('button', { name: 'Show more', exact: true });
+          const more = page.getByRole('menuitem', { name: 'Show more', exact: true });
           let visibleRows = await rows.count();
           while (visibleRows < managedThreadCount) {
-            await more.evaluate(button => (button as HTMLButtonElement).click());
+            await page.getByRole('button', { name: 'Filters', exact: true }).tap();
+            await more.tap();
             await page.waitForFunction(previous => document.querySelectorAll('.sidebar-activity-item').length > previous, visibleRows);
             visibleRows = await rows.count();
           }

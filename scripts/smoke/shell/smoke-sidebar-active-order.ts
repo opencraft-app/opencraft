@@ -63,11 +63,13 @@ try {
     await patch('older-run',{status:'ready',updatedAt:1});
     await page.waitForFunction(()=>document.querySelector('[aria-label="Recent"] .sidebar-activity-item')?.textContent?.includes('Newer running'));
     assert.ok(!(await order()).some(t=>t.includes('Older running')),'completed old row falls outside first page');
-    // Activate pagination without combining it with a scroll to the footer.
-    await recent.getByRole('button',{name:'Show more',exact:true}).evaluate((button: HTMLButtonElement) => button.click());
+    const filters = page.getByRole('button',{name:'Filters',exact:true});
+    await filters.click();
+    await page.getByRole('menuitem',{name:'Show more',exact:true}).click();
     await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Recent"] .sidebar-activity-item').length===14);
     assert.equal(await rows.count(),14);assert.match((await order()).at(-1)!,/Older running/);
-    await recent.getByRole('button',{name:'Show less',exact:true}).evaluate((button: HTMLButtonElement) => button.click());
+    await filters.click();
+    await page.getByRole('menuitem',{name:'Show less',exact:true}).click();
     await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Recent"] .sidebar-activity-item').length===10);
     assert.equal(await rows.count(),10);
     assert.equal(await page.locator('[data-selected]').textContent(),'done0');

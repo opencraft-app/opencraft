@@ -375,7 +375,7 @@ visibility checks consume the viewport actually used by the current presentation
 
 ### Sidebar matching-results continuation
 
-The footer offers Show more only when there are additional rows in the current
+The list menu offers Show more only when there are additional rows in the current
 search/server/personal-filter result. Continuing preserves the filter and leaves
 product grouping, which owns its own rows, independent of the standard Recent
 pagination.
@@ -871,7 +871,7 @@ sticky-heading paint ownership remain intact; this is not list virtualization.
 
 Recent retains running-first ordering and canonical recency. Its first page
 starts at ten rows and grows when the Sidebar scrollport has room for more.
-Explicit continuation adds ten rows at a time. Its leading running run has one quiet `In progress` heading,
+Continuation appends ten rows at a time at the scroll boundary or from the list menu, without adding a footer. Its leading running run has one quiet `In progress` heading,
 not dates. Only non-running history receives local-day headings. This is a
 presentation within the existing flat keyed list, not another disclosure, data
 owner, copy of a conversation or running lease for an idle active goal. Completing

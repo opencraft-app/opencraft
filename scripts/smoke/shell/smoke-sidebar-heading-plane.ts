@@ -71,7 +71,10 @@ try {
     const recent = page.getByRole("region", { name: "Recent", exact: true });
     const heading = recent.locator(".sidebar-thread-group-heading");
     await heading.waitFor({ timeout: 120000 }); await page.evaluate(() => document.fonts.ready);
-    for (let i = 0; i < 5; i++) await recent.getByRole("button", { name: "Show more", exact: true }).click();
+    for (let i = 0; i < 5; i++) {
+      await page.getByRole("button", { name: "Filters", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Show more", exact: true }).click();
+    }
     if (c.ab.includes("no-clip")) await page.addStyleTag({ content: ".sidebar-activity-group__items{clip-path:none!important}" });
     if (c.ab.includes("no-cv")) await page.addStyleTag({ content: ".sidebar-activity-row{content-visibility:visible!important}" });
     const track = page.locator(c.touch ? ".shell-sidebar__scroll" : ".sidebar-activity-list");
