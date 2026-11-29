@@ -45,6 +45,20 @@ public struct MobileActionSheetItem: Equatable, Sendable {
     }
 }
 
+public struct MobileAnchorRect: Equatable, Sendable {
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
 public enum MobileContainerRequest: Equatable, Sendable {
     case ready
     case sourceSettings
@@ -58,7 +72,7 @@ public enum MobileContainerRequest: Equatable, Sendable {
     case haptic(style: String)
     case surfaceState(surface: String)
     case confirmDialog(requestId: String, title: String, message: String?, confirmLabel: String, cancelLabel: String, destructive: Bool)
-    case actionSheet(requestId: String, title: String?, message: String?, cancelLabel: String, actions: [MobileActionSheetItem])
+    case actionSheet(requestId: String, title: String?, message: String?, cancelLabel: String, actions: [MobileActionSheetItem], anchorRect: MobileAnchorRect? = nil)
 }
 
 public enum MobileInboundLink: Equatable, Sendable {
@@ -413,7 +427,19 @@ public enum MobileContainerProtocol {
                 }
                 parsedActions.append(MobileActionSheetItem(id: id, label: label, destructive: destructive, disabled: disabled))
             }
-            return .actionSheet(requestId: requestId, title: title, message: message, cancelLabel: cancelLabel, actions: parsedActions)
+            var parsedAnchor: MobileAnchorRect?
+            if let anchorRaw = object["anchorRect"] {
+                guard let dict = anchorRaw as? [String: Any],
+                      let x = (dict["x"] as? NSNumber)?.doubleValue, x.isFinite,
+                      let y = (dict["y"] as? NSNumber)?.doubleValue, y.isFinite,
+                      let width = (dict["width"] as? NSNumber)?.doubleValue, width.isFinite, width >= 0,
+                      let height = (dict["height"] as? NSNumber)?.doubleValue, height.isFinite, height >= 0
+                else {
+                    return nil
+                }
+                parsedAnchor = MobileAnchorRect(x: x, y: y, width: width, height: height)
+            }
+            return .actionSheet(requestId: requestId, title: title, message: message, cancelLabel: cancelLabel, actions: parsedActions, anchorRect: parsedAnchor)
         default:
             return nil
         }

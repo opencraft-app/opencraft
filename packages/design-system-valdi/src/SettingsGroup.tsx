@@ -110,15 +110,16 @@ export class SettingsFormRow extends Component<FormRowProps> {
         paddingTop={stacked ? 16 : m.sizes.rowPaddingY}
         paddingBottom={stacked ? 16 : m.sizes.rowPaddingY}
         flexDirection={stacked ? "column" : "row"}
+        flexWrap={stacked ? "nowrap" : "wrap"}
         alignItems={stacked ? "stretch" : "center"}
         justifyContent="space-between"
-        gap={stacked ? 12 : 20}
+        gap={stacked ? 12 : 16}
       >
-        <view flexGrow={1} flexShrink={1} minWidth={0} gap={4}>
+        <view flexGrow={1} flexShrink={1} minWidth={stacked ? 0 : 140} gap={4}>
           <label value={title} font={m.fonts.rowTitle} color={c.ink} numberOfLines={0} />
           {description ? <label value={description} font={m.fonts.detail} color={c.muted} numberOfLines={0} /> : null}
         </view>
-        <view flexShrink={0} alignItems={stacked ? "stretch" : "center"} justifyContent="flex-end">
+        <view flexShrink={stacked ? 1 : 0} maxWidth="100%" alignItems={stacked ? "stretch" : "center"} justifyContent="flex-end">
           <slot />
         </view>
       </view>

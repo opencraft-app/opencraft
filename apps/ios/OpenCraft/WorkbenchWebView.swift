@@ -64,13 +64,15 @@ struct PackagedBundleManifest: Sendable {
 }
 
 @MainActor
-final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
+final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, UIGestureRecognizerDelegate {
     private static let bridgeHandlerName = "opencraftBridge"
     private static let resourceHandlerName = "opencraftResource"
     private static let maxProcessRecoveriesPerMinute = 2
+    private static let freshTouchAnchorWindowSeconds: TimeInterval = 1.5
 
     private let source: MobileContentSource
     private let authentication: SelfHostedAuthentication?
+    private let strings = MobileStrings.current()
     private let onAppearance: (MobileAppearance) -> Void
     private let onStateChange: (_ ready: Bool, _ opening: Bool, _ failed: Bool) -> Void
     private let onSourceSettings: () -> Void
@@ -81,6 +83,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private var runtimeId: String = ""
     private var isActiveRuntime = false
     private var isReady = false
+    private(set) var canNavigateBack = false
     private var isDarkAppearance = false
     private var packagedManifest: PackagedBundleManifest?
     private var startupTimer: Timer?
@@ -90,6 +93,25 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private var activeValdiConfirmId: String?
     private var activeValdiSheetId: String?
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    private var lastTouchPoint: CGPoint?
+    private var lastTouchTimestamp: TimeInterval = 0
+
+    private lazy var passiveAnchorTapRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handlePassiveAnchorTap(_:)))
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+
+    private lazy var leftEdgeBackGesture: UIScreenEdgePanGestureRecognizer = {
+        let recognizer = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleLeftEdgeBackPan(_:)))
+        recognizer.edges = .left
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = self
+        return recognizer
+    }()
 
     var backgroundColor: UIColor = .systemBackground {
         didSet {
@@ -124,8 +146,212 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         super.viewDidLoad()
         view.backgroundColor = backgroundColor
         setupValdiOverlay()
+        view.addGestureRecognizer(passiveAnchorTapRecognizer)
+        view.addGestureRecognizer(leftEdgeBackGesture)
         observeAppLifecycle()
         startFreshRuntime()
+    }
+
+    override var canBecomeFirstResponder: Bool {
+        true
+    }
+
+    var canPerformBackNavigation: Bool {
+        switch source {
+        case .bundled:
+            return isActiveRuntime && isReady && canNavigateBack
+        case .selfHosted:
+            return isActiveRuntime && (webView?.canGoBack == true)
+        }
+    }
+
+    @discardableResult
+    func performBackNavigation() -> Bool {
+        switch source {
+        case .bundled:
+            guard isActiveRuntime, isReady, canNavigateBack else { return false }
+            publishEvent(.back)
+            return true
+        case .selfHosted:
+            guard isActiveRuntime, let webView, webView.canGoBack else { return false }
+            webView.goBack()
+            return true
+        }
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        if performBackNavigation() {
+            valdiOverlay.triggerHapticStyle("light")
+            return true
+        }
+        return super.accessibilityPerformEscape()
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands: [UIKeyCommand] = []
+
+        let newChat = UIKeyCommand(
+            title: strings.shortcutNewChat,
+            action: #selector(handleNewChatShortcut),
+            input: "o",
+            modifierFlags: [.command, .shift]
+        )
+        commands.append(newChat)
+
+        let search = UIKeyCommand(
+            title: strings.shortcutSearch,
+            action: #selector(handleSearchShortcut),
+            input: "k",
+            modifierFlags: .command
+        )
+        commands.append(search)
+
+        let toggleSidebar = UIKeyCommand(
+            title: strings.shortcutToggleSidebar,
+            action: #selector(handleToggleSidebarShortcut),
+            input: "b",
+            modifierFlags: .command
+        )
+        commands.append(toggleSidebar)
+
+        let settings = UIKeyCommand(
+            title: strings.shortcutSettings,
+            action: #selector(handleSettingsShortcut),
+            input: ",",
+            modifierFlags: .command
+        )
+        commands.append(settings)
+
+        if canPerformBackNavigation {
+            let back = UIKeyCommand(
+                title: strings.shortcutBack,
+                action: #selector(handleBackShortcut),
+                input: "[",
+                modifierFlags: .command
+            )
+            commands.append(back)
+        }
+
+        let reload = UIKeyCommand(
+            title: strings.shortcutReload,
+            action: #selector(handleReloadShortcut),
+            input: "r",
+            modifierFlags: .command
+        )
+        commands.append(reload)
+
+        let sourceCmd = UIKeyCommand(
+            title: strings.source,
+            action: #selector(handleSourceSettingsShortcut),
+            input: "s",
+            modifierFlags: [.command, .shift]
+        )
+        commands.append(sourceCmd)
+
+        return commands
+    }
+
+    @objc private func handleNewChatShortcut() {
+        dispatchWebShortcut(key: "O", code: "KeyO", shiftKey: true)
+    }
+
+    @objc private func handleSearchShortcut() {
+        dispatchWebShortcut(key: "k", code: "KeyK", shiftKey: false)
+    }
+
+    @objc private func handleToggleSidebarShortcut() {
+        dispatchWebShortcut(key: "b", code: "KeyB", shiftKey: false)
+    }
+
+    @objc private func handleSettingsShortcut() {
+        dispatchWebShortcut(key: ",", code: "Comma", shiftKey: false) { [weak self] handled in
+            guard let self, !handled, case .bundled = self.source, self.isReady else { return }
+            self.publishEvent(.navigateSettings(section: "appearance"))
+        }
+    }
+
+    @objc private func handleBackShortcut() {
+        if performBackNavigation() {
+            valdiOverlay.triggerHapticStyle("light")
+        }
+    }
+
+    @objc private func handleReloadShortcut() {
+        retry()
+    }
+
+    @objc private func handleSourceSettingsShortcut() {
+        onSourceSettings()
+    }
+
+    private func dispatchWebShortcut(
+        key: String,
+        code: String,
+        shiftKey: Bool,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        guard isActiveRuntime, let webView else {
+            completion?(false)
+            return
+        }
+        let escapedKey = key.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedCode = code.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let shiftLiteral = shiftKey ? "true" : "false"
+        let script = """
+        (() => {
+          const target = document.activeElement || document.body || window;
+          const ev = new KeyboardEvent("keydown", {
+            key: "\(escapedKey)",
+            code: "\(escapedCode)",
+            metaKey: true,
+            shiftKey: \(shiftLiteral),
+            bubbles: true,
+            cancelable: true
+          });
+          target.dispatchEvent(ev);
+          return ev.defaultPrevented;
+        })()
+        """
+        webView.evaluateJavaScript(script) { result, _ in
+            let handled = (result as? Bool) == true
+            completion?(handled)
+        }
+    }
+
+    func recordTouchPoint(_ point: CGPoint, at timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        lastTouchPoint = point
+        lastTouchTimestamp = timestamp
+    }
+
+    @objc private func handlePassiveAnchorTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
+        recordTouchPoint(recognizer.location(in: view))
+    }
+
+    @objc private func handleLeftEdgeBackPan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
+        let translation = recognizer.translation(in: view)
+        let velocity = recognizer.velocity(in: view)
+        guard translation.x >= 56.0 || velocity.x >= 500.0 else { return }
+        if performBackNavigation() {
+            valdiOverlay.triggerHapticStyle("light")
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === leftEdgeBackGesture {
+            // Narrow viewports (<= 768pt) delegate interactive 120fps edge drag directly
+            // to Web's useMobileSidebarGesture; wide iPad / landscape viewports use native edge back.
+            return source == .bundled && isReady && canNavigateBack && view.bounds.width > 768.0
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        gestureRecognizer === passiveAnchorTapRecognizer || gestureRecognizer === leftEdgeBackGesture
     }
 
     private func setupValdiOverlay() {
@@ -218,6 +444,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         startupTimer = nil
         isActiveRuntime = false
         isReady = false
+        canNavigateBack = false
         if let existing = webView {
             existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridgeHandlerName)
             existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.resourceHandlerName)
@@ -390,8 +617,8 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 pendingPairingURL = nil
                 publishEvent(.pair(url: queuedPairing))
             }
-        case .navigation:
-            break
+        case .navigation(let canGoBack):
+            canNavigateBack = canGoBack
         case .appearance(let appearance):
             isDarkAppearance = (appearance.resolvedTheme == .dark)
             onAppearance(appearance)
@@ -408,13 +635,14 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 cancelLabel: cancelLabel,
                 destructive: destructive
             )
-        case .actionSheet(let requestId, let title, let message, let cancelLabel, let actions):
+        case .actionSheet(let requestId, let title, let message, let cancelLabel, let actions, let anchorRect):
             presentActionSheet(
                 requestId: requestId,
                 title: title,
                 message: message,
                 cancelLabel: cancelLabel,
-                actions: actions
+                actions: actions,
+                anchorRect: anchorRect
             )
         case .sourceSettings:
             onSourceSettings()
@@ -754,12 +982,46 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         presenter.present(alert, animated: true)
     }
 
+    nonisolated static func resolvedPopoverSourceRect(
+        explicitAnchor: MobileAnchorRect?,
+        recentTouch: CGPoint?,
+        isRecentTouchFresh: Bool,
+        containerBounds: CGRect
+    ) -> (rect: CGRect, permittedDirections: UIPopoverArrowDirection) {
+        let safeBounds = containerBounds.insetBy(dx: 8, dy: 8)
+        let clampX = { (x: CGFloat) -> CGFloat in
+            guard safeBounds.width > 0 else { return containerBounds.midX }
+            return min(max(x, safeBounds.minX), safeBounds.maxX)
+        }
+        let clampY = { (y: CGFloat) -> CGFloat in
+            guard safeBounds.height > 0 else { return containerBounds.midY }
+            return min(max(y, safeBounds.minY), safeBounds.maxY)
+        }
+
+        if let explicitAnchor {
+            let w = max(1.0, min(CGFloat(explicitAnchor.width), max(1.0, safeBounds.width)))
+            let h = max(1.0, min(CGFloat(explicitAnchor.height), max(1.0, safeBounds.height)))
+            let x = clampX(CGFloat(explicitAnchor.x))
+            let y = clampY(CGFloat(explicitAnchor.y))
+            return (CGRect(x: x, y: y, width: w, height: h), .any)
+        }
+
+        if isRecentTouchFresh, let recentTouch {
+            let x = clampX(recentTouch.x)
+            let y = clampY(recentTouch.y)
+            return (CGRect(x: x - 14.0, y: y - 14.0, width: 28.0, height: 28.0), [.up, .down])
+        }
+
+        return (CGRect(x: containerBounds.midX, y: containerBounds.midY, width: 1.0, height: 1.0), [])
+    }
+
     private func presentActionSheet(
         requestId: String,
         title: String?,
         message: String?,
         cancelLabel: String,
-        actions: [MobileActionSheetItem]
+        actions: [MobileActionSheetItem],
+        anchorRect: MobileAnchorRect? = nil
     ) {
         valdiOverlay.triggerHapticStyle("light")
         if ValdiOverlayView.isRuntimeLinked() {
@@ -799,8 +1061,17 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         })
         if let popover = sheet.popoverPresentationController {
             popover.sourceView = presenter.view
-            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
-            popover.permittedArrowDirections = []
+            let now = ProcessInfo.processInfo.systemUptime
+            let isFresh = lastTouchPoint != nil && (now - lastTouchTimestamp) <= Self.freshTouchAnchorWindowSeconds
+            let touchInPresenter = lastTouchPoint.map { view.convert($0, to: presenter.view) }
+            let resolved = Self.resolvedPopoverSourceRect(
+                explicitAnchor: anchorRect,
+                recentTouch: touchInPresenter,
+                isRecentTouchFresh: isFresh,
+                containerBounds: presenter.view.bounds
+            )
+            popover.sourceRect = resolved.rect
+            popover.permittedArrowDirections = resolved.permittedDirections
         }
         presenter.present(sheet, animated: true)
     }

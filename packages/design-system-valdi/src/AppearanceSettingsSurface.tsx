@@ -220,6 +220,7 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
             title={vm.touchTitle}
             description={vm.touchDescription}
             divider={true}
+            stacked={singleColumn}
             touch={vm.touch}
             dark={dark}
           >
@@ -241,6 +242,7 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
               title={vm.mobileSourceTitle}
               description={vm.mobileSourceDescription}
               divider={true}
+              stacked={singleColumn}
               touch={vm.touch}
               dark={dark}
             >
@@ -261,6 +263,7 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
             title={vm.modeTitle}
             description={vm.modeDescription}
             divider={true}
+            stacked={singleColumn}
             touch={vm.touch}
             dark={dark}
           >

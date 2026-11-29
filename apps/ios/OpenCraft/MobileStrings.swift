@@ -22,6 +22,12 @@ public struct MobileStrings: Sendable {
     public let pasteLink: String
     public let cameraUnavailable: String
     public let invalidQR: String
+    public let shortcutNewChat: String
+    public let shortcutSearch: String
+    public let shortcutSettings: String
+    public let shortcutToggleSidebar: String
+    public let shortcutBack: String
+    public let shortcutReload: String
 
     public static func current(preferredLanguages: [String] = Locale.preferredLanguages) -> MobileStrings {
         for tag in preferredLanguages {
@@ -63,7 +69,13 @@ public struct MobileStrings: Sendable {
         scanInstructions: "Point the camera at an OpenCraft server QR code, or paste a pairing link.",
         pasteLink: "Paste pairing link",
         cameraUnavailable: "Camera access is unavailable on this device. You can paste a server link below.",
-        invalidQR: "No valid OpenCraft server address was found."
+        invalidQR: "No valid OpenCraft server address was found.",
+        shortcutNewChat: "New chat",
+        shortcutSearch: "Search conversations",
+        shortcutSettings: "Settings",
+        shortcutToggleSidebar: "Toggle sidebar",
+        shortcutBack: "Back",
+        shortcutReload: "Reload workspace"
     )
 
     public static let zhCN = MobileStrings(
@@ -87,7 +99,13 @@ public struct MobileStrings: Sendable {
         scanInstructions: "将摄像头对准 OpenCraft 服务器二维码，或粘贴配对链接。",
         pasteLink: "粘贴配对链接",
         cameraUnavailable: "当前设备无法使用摄像头，可在下方直接粘贴服务器链接。",
-        invalidQR: "未识别到有效的 OpenCraft 服务器地址。"
+        invalidQR: "未识别到有效的 OpenCraft 服务器地址。",
+        shortcutNewChat: "新建对话",
+        shortcutSearch: "搜索会话",
+        shortcutSettings: "设置",
+        shortcutToggleSidebar: "切换侧边栏",
+        shortcutBack: "返回",
+        shortcutReload: "重新加载工作台"
     )
 
     public static let msMY = MobileStrings(
@@ -111,7 +129,13 @@ public struct MobileStrings: Sendable {
         scanInstructions: "Halakan kamera ke kod QR pelayan OpenCraft, atau tampal pautan gandingan.",
         pasteLink: "Tampal pautan gandingan",
         cameraUnavailable: "Akses kamera tidak tersedia pada peranti ini. Anda boleh menampal pautan pelayan di bawah.",
-        invalidQR: "Tiada alamat pelayan OpenCraft yang sah ditemui."
+        invalidQR: "Tiada alamat pelayan OpenCraft yang sah ditemui.",
+        shortcutNewChat: "Sembang baharu",
+        shortcutSearch: "Cari perbualan",
+        shortcutSettings: "Tetapan",
+        shortcutToggleSidebar: "Togol bar sisi",
+        shortcutBack: "Kembali",
+        shortcutReload: "Muat semula ruang kerja"
     )
 
     public static let thTH = MobileStrings(
@@ -135,6 +159,12 @@ public struct MobileStrings: Sendable {
         scanInstructions: "เล็งกล้องไปที่คิวอาร์โค้ดเซิร์ฟเวอร์ OpenCraft หรือวางลิงก์จับคู่",
         pasteLink: "วางลิงก์จับคู่",
         cameraUnavailable: "ไม่สามารถใช้กล้องบนอุปกรณ์นี้ได้ คุณสามารถวางลิงก์เซิร์ฟเวอร์ด้านล่าง",
-        invalidQR: "ไม่พบที่อยู่เซิร์ฟเวอร์ OpenCraft ที่ถูกต้อง"
+        invalidQR: "ไม่พบที่อยู่เซิร์ฟเวอร์ OpenCraft ที่ถูกต้อง",
+        shortcutNewChat: "แชทใหม่",
+        shortcutSearch: "ค้นหาการสนทนา",
+        shortcutSettings: "การตั้งค่า",
+        shortcutToggleSidebar: "สลับแถบด้านข้าง",
+        shortcutBack: "ย้อนกลับ",
+        shortcutReload: "โหลดพื้นที่ทำงานใหม่"
     )
 }

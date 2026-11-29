@@ -16,6 +16,7 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   const pbxproj = readFileSync(path.join(iosRoot, "OpenCraft.xcodeproj/project.pbxproj"), "utf8");
 
   assert.match(plist, /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/u);
+  assert.match(plist, /<key>UIApplicationSupportsMultipleScenes<\/key>\s*<true\/>/u);
   assert.match(plist, /<string>opencraft<\/string>/u);
   assert.match(plist, /<key>UISupportedInterfaceOrientations~ipad<\/key>/u);
   const usageKeys = [...plist.matchAll(/<key>(NS[A-Za-z]+UsageDescription)<\/key>/gu)].map(match => match[1]).sort();
