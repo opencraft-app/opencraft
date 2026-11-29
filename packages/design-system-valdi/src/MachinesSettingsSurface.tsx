@@ -81,7 +81,6 @@ export class MachinesSettingsSurface extends StatefulComponent<MachinesSettingsP
           key={item.id}
           id={`oc-machine-row-${item.id}`}
           title={item.title}
-          openLabel={vm.openLabel}
           description={item.description}
           metadata={item.statusLabel}
           icon={item.icon}

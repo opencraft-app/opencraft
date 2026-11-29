@@ -35,9 +35,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 )), __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: !0 }), mod);
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js
 var require_ValdiWebWorker = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebWorker.js"(exports, module) {
     module.path = "web_renderer/src/ValdiWebWorker";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createValdiWebWorker = exports.registerValdiWebWorker = void 0;
@@ -78,9 +78,9 @@ var require_ValdiWebWorker = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/WebRendererRoot.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebRendererRoot.js
 var require_WebRendererRoot = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/WebRendererRoot.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebRendererRoot.js"(exports, module) {
     module.path = "web_renderer/src/WebRendererRoot";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setWebRendererLayoutDirection = exports.registerWebRendererLayoutRoot = exports.createIsolatedWebRendererRoot = void 0;
@@ -137,9 +137,9 @@ var require_WebRendererRoot = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ValdiWebTracing.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ValdiWebTracing.js
 var require_ValdiWebTracing = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ValdiWebTracing.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ValdiWebTracing.js"(exports, module) {
     module.path = "web_renderer/src/tracing/ValdiWebTracing";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.valdiWebTraceArguments = exports.valdiWebTraceName = exports.makeValdiWebTraceProxy = exports.instantValdiWebTrace = exports.endValdiWebTrace = exports.beginValdiWebTrace = exports.isValdiWebTracingEnabled = exports.setValdiWebTracing = void 0;
@@ -220,9 +220,9 @@ var require_ValdiWebTracing = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/path-browserify-shim.cjs
+// valdi-stage/path-browserify-shim.cjs
 var require_path_browserify_shim = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/path-browserify-shim.cjs"(exports, module) {
+  "valdi-stage/path-browserify-shim.cjs"(exports, module) {
     function parts(value) {
       return String(value || "").split("/").filter(Boolean);
     }
@@ -243,9 +243,9 @@ var require_path_browserify_shim = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/Palette.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/Palette.js
 var require_Palette = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/Palette.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/Palette.js"(exports, module) {
     module.path = "web_renderer/src/core/Palette";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.COLOR_PALETTE_MANAGER = exports.ColorPaletteManager = void 0;
@@ -290,9 +290,9 @@ var require_Palette = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssScanner.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssScanner.js
 var require_cssScanner = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssScanner.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssScanner.js"(exports, module) {
     module.path = "web_renderer/src/utils/cssScanner";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.parseCssFunction = exports.parseCssFunctionCall = exports.consumeLiteral = exports.readPreviousWhitespaceSeparatedToken = exports.readWhitespaceSeparatedToken = exports.isPlainCssNumber = exports.readCssNumber = exports.consumeCssNumber = exports.trimCssEndIndex = exports.trimCssStartIndex = exports.skipTrailingCssWhitespace = exports.skipCssWhitespace = exports.isCssWhitespaceCode = exports.isAsciiAlphaCode = exports.isAsciiDigitCode = void 0;
@@ -466,9 +466,9 @@ var require_cssScanner = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/assetSource.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/assetSource.js
 var require_assetSource = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/assetSource.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/assetSource.js"(exports, module) {
     module.path = "web_renderer/src/utils/assetSource";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.resolveRenderableAssetSource = exports.resolveAssetSourceUrl = void 0;
@@ -540,9 +540,9 @@ var require_assetSource = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/coreutils/web/Base64Native.js
+// valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/Base64Native.js
 var require_Base64Native = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/coreutils/web/Base64Native.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/Base64Native.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.decodeFromBase64 = exports.encodeToBase64 = void 0;
@@ -580,16 +580,16 @@ var require_Base64Native = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/Base64Native.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64Native.js
 var require_Base64Native2 = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/Base64Native.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64Native.js"(exports, module) {
     module.exports = require_Base64Native();
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/Base64.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64.js
 var require_Base64 = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/Base64.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Base64.js"(exports, module) {
     module.path = "coreutils/src/Base64";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Base64 = void 0;
@@ -615,9 +615,9 @@ var require_Base64 = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageSource.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageSource.js
 var require_imageSource = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageSource.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageSource.js"(exports, module) {
     module.path = "web_renderer/src/utils/imageSource";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.svgViewBoxIntrinsicSize = exports.decodeTextDataUrl = exports.detectImageMimeType = void 0;
@@ -691,9 +691,9 @@ var require_imageSource = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/LayoutObserverController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/LayoutObserverController.js
 var require_LayoutObserverController = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/LayoutObserverController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/LayoutObserverController.js"(exports, module) {
     module.path = "web_renderer/src/LayoutObserverController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LayoutObserverController = exports.measureElementFrame = void 0;
@@ -949,9 +949,9 @@ var require_LayoutObserverController = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/VisibilityObserverController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/VisibilityObserverController.js
 var require_VisibilityObserverController = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/VisibilityObserverController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/VisibilityObserverController.js"(exports, module) {
     module.path = "web_renderer/src/VisibilityObserverController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.VisibilityObserverController = void 0;
@@ -1071,9 +1071,9 @@ var require_VisibilityObserverController = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/AnimationOptions.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/AnimationOptions.js
 var require_AnimationOptions = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/AnimationOptions.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/AnimationOptions.js"(exports, module) {
     module.path = "valdi_core/src/AnimationOptions";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SPRING_DEFAULT_DAMPING = exports.SPRING_DEFAULT_STIFFNESS = exports.AnimationAppearance = exports.AnimationCurve = void 0;
@@ -1099,9 +1099,9 @@ var require_AnimationOptions = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationTimingFunctions.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationTimingFunctions.js
 var require_AnimationTimingFunctions = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationTimingFunctions.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationTimingFunctions.js"(exports, module) {
     module.path = "web_renderer/src/animations/AnimationTimingFunctions";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.makeAnimationTimingFunction = void 0;
@@ -1147,9 +1147,9 @@ var require_AnimationTimingFunctions = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationController.js
 var require_AnimationController = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/AnimationController.js"(exports, module) {
     module.path = "web_renderer/src/animations/AnimationController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AnimationController = void 0;
@@ -1293,9 +1293,9 @@ var require_AnimationController = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/Animator.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/Animator.js
 var require_Animator = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/Animator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/Animator.js"(exports, module) {
     module.path = "web_renderer/src/animations/Animator";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Animator = void 0;
@@ -1379,9 +1379,9 @@ var require_Animator = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssFunction.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssFunction.js
 var require_cssFunction = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssFunction.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssFunction.js"(exports, module) {
     module.path = "web_renderer/src/utils/cssFunction";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.parseCssFunction = void 0;
@@ -1392,9 +1392,9 @@ var require_cssFunction = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeApplierHelpers.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeApplierHelpers.js
 var require_AttributeApplierHelpers = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeApplierHelpers.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeApplierHelpers.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributeApplierHelpers";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.resolveValdiGradientAngles = exports.parseOptionalCssLength = exports.parseCssLength = exports.parseString = exports.parseBoolean = exports.parseNumber = void 0;
@@ -1489,9 +1489,9 @@ var require_AttributeApplierHelpers = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesBinder.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesBinder.js
 var require_AttributesBinder = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesBinder.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesBinder.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributesBinder";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AttributesBinder = exports.MIN_VISIBLE_CHANGE_PIXEL = exports.MIN_VISIBLE_CHANGE_COLOR = exports.MIN_VISIBLE_CHANGE_ALPHA = void 0;
@@ -1687,9 +1687,9 @@ var require_AttributesBinder = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/KeyAnimation.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/KeyAnimation.js
 var require_KeyAnimation = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/KeyAnimation.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/KeyAnimation.js"(exports, module) {
     module.path = "web_renderer/src/animations/KeyAnimation";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.KeyAnimation = void 0;
@@ -1718,9 +1718,9 @@ var require_KeyAnimation = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/LayoutAnimation.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/LayoutAnimation.js
 var require_LayoutAnimation = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/LayoutAnimation.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/animations/LayoutAnimation.js"(exports, module) {
     module.path = "web_renderer/src/animations/LayoutAnimation";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.captureLayoutSnapshot = exports.LayoutAnimation = exports.LayoutAnimationPass = void 0;
@@ -1930,9 +1930,9 @@ var require_LayoutAnimation = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementState.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementState.js
 var require_ViewElementState = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementState.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementState.js"(exports, module) {
     module.path = "web_renderer/src/elements/ViewElementState";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setViewPaintElement = exports.getViewPaintElement = exports.getViewPresentationState = void 0;
@@ -1962,9 +1962,9 @@ var require_ViewElementState = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/BorderRadiusAttribute.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/BorderRadiusAttribute.js
 var require_BorderRadiusAttribute = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/BorderRadiusAttribute.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/BorderRadiusAttribute.js"(exports, module) {
     module.path = "web_renderer/src/attributes/BorderRadiusAttribute";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createBorderRadiusAttributeApplier = void 0;
@@ -2139,9 +2139,9 @@ var require_BorderRadiusAttribute = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ElementClass.js
 var require_ElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ElementClass.js"(exports, module) {
     module.path = "web_renderer/src/core/ElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ElementClass = void 0;
@@ -2180,9 +2180,9 @@ var require_ElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/parseFontStyle.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/parseFontStyle.js
 var require_parseFontStyle = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/parseFontStyle.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/parseFontStyle.js"(exports, module) {
     module.path = "web_renderer/src/styles/parseFontStyle";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.parseFontStyle = exports.isWeightToken = void 0;
@@ -2261,9 +2261,9 @@ var require_parseFontStyle = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassSupport.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassSupport.js
 var require_ElementClassSupport = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassSupport.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassSupport.js"(exports, module) {
     module.path = "web_renderer/src/elements/ElementClassSupport";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.srcAttributeApplier = exports.resolveRenderableSrc = exports.borderAttributeApplier = exports.setFont = exports.replaceEventListener = exports.setApplierCleanup = exports.applyFontString = exports.SYSTEM_FONT_FAMILY = exports.createBaseLayoutItemElement = exports.createBaseElement = exports.getActiveElement = exports.assignStyles = void 0;
@@ -2397,9 +2397,9 @@ var require_ElementClassSupport = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/BlurElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/BlurElementClass.js
 var require_BlurElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/BlurElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/BlurElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/BlurElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.BlurElementClass = void 0;
@@ -2462,9 +2462,9 @@ var require_BlurElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js
 var require_WebViewClassRegistry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js"(exports, module) {
     module.path = "web_renderer/src/WebViewClassRegistry";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getWebViewClassFactory = exports.registerWebViewClass = exports.getRegistry = exports.addRegistrationCallback = void 0;
@@ -2514,9 +2514,9 @@ var require_WebViewClassRegistry = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CustomViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CustomViewElementClass.js
 var require_CustomViewElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CustomViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CustomViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/CustomViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CustomViewElementClass = void 0;
@@ -2606,9 +2606,9 @@ var require_CustomViewElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/DatePickerElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/DatePickerElementClass.js
 var require_DatePickerElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/DatePickerElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/DatePickerElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/DatePickerElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.DatePickerElementClass = void 0;
@@ -2624,9 +2624,9 @@ var require_DatePickerElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/GlassElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/GlassElementClass.js
 var require_GlassElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/GlassElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/GlassElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/GlassElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.GlassElementClass = void 0;
@@ -2673,9 +2673,9 @@ var require_GlassElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssColor.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssColor.js
 var require_cssColor = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssColor.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/cssColor.js"(exports, module) {
     module.path = "web_renderer/src/utils/cssColor";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.applyCssColorOpacity = exports.parseCssColor = void 0;
@@ -2761,9 +2761,9 @@ var require_cssColor = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageFilterOperations.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageFilterOperations.js
 var require_imageFilterOperations = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageFilterOperations.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/imageFilterOperations.js"(exports, module) {
     module.path = "web_renderer/src/utils/imageFilterOperations";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.applyTintToImageData = exports.applyColorMatrixToImageData = exports.parseImageFilterOperations = void 0;
@@ -2835,9 +2835,9 @@ var require_imageFilterOperations = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CanvasImageRenderer.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CanvasImageRenderer.js
 var require_CanvasImageRenderer = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CanvasImageRenderer.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/CanvasImageRenderer.js"(exports, module) {
     module.path = "web_renderer/src/elements/CanvasImageRenderer";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CanvasImageRenderer = exports.isRtlForImage = exports.isQuarterTurnRotation = exports.calculateObjectFitDrawSize = exports.getImageDisplaySize = exports.getImageLogicalSize = exports.getDecodedImageSize = exports.WEB_IMAGE_NATURAL_SCALE = void 0;
@@ -2922,9 +2922,9 @@ var require_CanvasImageRenderer = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElement.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElement.js
 var require_ImageElement = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElement.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElement.js"(exports, module) {
     module.path = "web_renderer/src/elements/ImageElement";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ImageElement = void 0;
@@ -3122,9 +3122,9 @@ var require_ImageElement = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElementClass.js
 var require_ImageElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ImageElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ImageElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ImageElementClass = void 0;
@@ -3285,9 +3285,9 @@ var require_ImageElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationTypes.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationTypes.js
 var require_TextAnimationTypes = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationTypes.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationTypes.js"(exports, module) {
     module.path = "web_renderer/src/utils/TextAnimationTypes";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.normalizeTextAnimationTransform = exports.isTextAnimationAttachmentSpan = exports.markTextAnimationAttachmentSpan = exports.textAnimationTransformForSpan = exports.setTextAnimationTransform = void 0;
@@ -3332,9 +3332,9 @@ var require_TextAnimationTypes = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationController.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationController.js
 var require_TextAnimationController = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationController.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationController.js"(exports, module) {
     module.path = "web_renderer/src/utils/TextAnimationController";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextAnimationParticipant = exports.TextAnimationGroupController = exports.easeOutTextAnimationProgress = void 0;
@@ -3695,9 +3695,9 @@ var require_TextAnimationController = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationRegistry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationRegistry.js
 var require_TextAnimationRegistry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationRegistry.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/TextAnimationRegistry.js"(exports, module) {
     module.path = "web_renderer/src/utils/TextAnimationRegistry";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.unregisterTextAnimationParticipant = exports.registerTextAnimationParticipant = exports.setTextAnimationGroupFlushMultiplier = exports.setTextAnimationGroupFlushDurationThreshold = exports.unregisterTextAnimationGroup = exports.registerTextAnimationGroup = void 0;
@@ -3762,9 +3762,9 @@ var require_TextAnimationRegistry = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/parseAttributedText.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/parseAttributedText.js
 var require_parseAttributedText = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/parseAttributedText.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/parseAttributedText.js"(exports, module) {
     module.path = "web_renderer/src/utils/parseAttributedText";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.registerAttributedTextLayouts = exports.unregisterAttributedTextLayouts = exports.dispatchAttributedTextLayouts = exports.renderAttributedText = exports.ParsedAttributedText = exports.isAttributedText = void 0;
@@ -4027,9 +4027,9 @@ var require_parseAttributedText = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/textStyle.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/textStyle.js
 var require_textStyle = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/textStyle.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/textStyle.js"(exports, module) {
     module.path = "web_renderer/src/utils/textStyle";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.textShadowCssValue = void 0;
@@ -4056,9 +4056,9 @@ var require_textStyle = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LabelElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LabelElementClass.js
 var require_LabelElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LabelElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LabelElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/LabelElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LabelElementClass = void 0;
@@ -4231,9 +4231,9 @@ var require_LabelElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LayoutElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LayoutElementClass.js
 var require_LayoutElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LayoutElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/LayoutElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/LayoutElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LayoutElementClass = void 0;
@@ -4413,9 +4413,9 @@ var require_LayoutElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/scrollbar.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/scrollbar.js
 var require_scrollbar = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/scrollbar.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/scrollbar.js"(exports, module) {
     module.path = "web_renderer/src/styles/scrollbar";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.injectScrollbarStyles = void 0;
@@ -4441,9 +4441,9 @@ var require_scrollbar = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ScrollElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ScrollElementClass.js
 var require_ScrollElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ScrollElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ScrollElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ScrollElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ScrollElementClass = void 0;
@@ -4742,9 +4742,9 @@ var require_ScrollElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/GeometricPath.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/GeometricPath.js
 var require_GeometricPath = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/GeometricPath.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/GeometricPath.js"(exports, module) {
     module.path = "valdi_core/src/GeometricPath";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.visitGeometricPath = exports.GeometricPathBuilder = void 0;
@@ -4887,9 +4887,9 @@ var require_GeometricPath = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/geometricPath.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/geometricPath.js
 var require_geometricPath = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/geometricPath.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/geometricPath.js"(exports, module) {
     module.path = "web_renderer/src/utils/geometricPath";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.geometricPathToSvgPath = exports.isGeometricPathValue = void 0;
@@ -4956,9 +4956,9 @@ var require_geometricPath = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ShapeElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ShapeElementClass.js
 var require_ShapeElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ShapeElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ShapeElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ShapeElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ShapeElementClass = void 0;
@@ -5063,9 +5063,9 @@ var require_ShapeElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/SpinnerElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/SpinnerElementClass.js
 var require_SpinnerElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/SpinnerElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/SpinnerElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/SpinnerElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SpinnerElementClass = void 0;
@@ -5156,9 +5156,9 @@ var require_SpinnerElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextAnimationGroupElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextAnimationGroupElementClass.js
 var require_TextAnimationGroupElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextAnimationGroupElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextAnimationGroupElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/TextAnimationGroupElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextAnimationGroupElementClass = void 0;
@@ -5194,9 +5194,9 @@ var require_TextAnimationGroupElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextFieldElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextFieldElementClass.js
 var require_TextFieldElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextFieldElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextFieldElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/TextFieldElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextFieldElementClass = void 0;
@@ -5410,9 +5410,9 @@ var require_TextFieldElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextViewElementClass.js
 var require_TextViewElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/TextViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/TextViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextViewElementClass = void 0;
@@ -5769,9 +5769,9 @@ var require_TextViewElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/VideoElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/VideoElementClass.js
 var require_VideoElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/VideoElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/VideoElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/VideoElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.VideoElementClass = void 0;
@@ -5835,9 +5835,9 @@ var require_VideoElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/touchAreaExtension.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/touchAreaExtension.js
 var require_touchAreaExtension = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/touchAreaExtension.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/styles/touchAreaExtension.js"(exports, module) {
     module.path = "web_renderer/src/styles/touchAreaExtension";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.injectTouchAreaStyles = void 0;
@@ -5863,9 +5863,9 @@ var require_touchAreaExtension = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementAttributes.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementAttributes.js
 var require_ViewElementAttributes = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementAttributes.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementAttributes.js"(exports, module) {
     module.path = "web_renderer/src/elements/ViewElementAttributes";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.viewCompositeAttributes = exports.buildViewAttributeAppliers = void 0;
@@ -6464,9 +6464,9 @@ var require_ViewElementAttributes = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementClass.js
 var require_ViewElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/ViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ViewElementClass = void 0;
@@ -6513,9 +6513,9 @@ var require_ViewElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/WebViewElementClass.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/WebViewElementClass.js
 var require_WebViewElementClass = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/WebViewElementClass.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/WebViewElementClass.js"(exports, module) {
     module.path = "web_renderer/src/elements/WebViewElementClass";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.WebViewElementClass = void 0;
@@ -6552,9 +6552,9 @@ var require_WebViewElementClass = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassRegistry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassRegistry.js
 var require_ElementClassRegistry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassRegistry.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/elements/ElementClassRegistry.js"(exports, module) {
     module.path = "web_renderer/src/elements/ElementClassRegistry";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.registerElementClassAlias = exports.getElementClassForViewClass = void 0;
@@ -6604,9 +6604,9 @@ var require_ElementClassRegistry = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeOwner.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeOwner.js
 var require_AttributeOwner = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeOwner.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeOwner.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributeOwner";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getNativeOverrideAttributeOwner = exports.getAppearanceAttributeOwner = void 0;
@@ -6628,9 +6628,9 @@ var require_AttributeOwner = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/IndexedRecord.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/IndexedRecord.js
 var require_IndexedRecord = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/IndexedRecord.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/IndexedRecord.js"(exports, module) {
     module.path = "web_renderer/src/utils/IndexedRecord";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.IndexedRecord = void 0;
@@ -6679,9 +6679,9 @@ var require_IndexedRecord = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeAnimation.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeAnimation.js
 var require_AttributeAnimation = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeAnimation.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributeAnimation.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributeAnimation";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AttributeAnimation = void 0;
@@ -6734,9 +6734,9 @@ var require_AttributeAnimation = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesApplier.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesApplier.js
 var require_AttributesApplier = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesApplier.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/attributes/AttributesApplier.js"(exports, module) {
     module.path = "web_renderer/src/attributes/AttributesApplier";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AttributesApplier = exports.AttributeSetResult = void 0;
@@ -7092,9 +7092,9 @@ var require_AttributesApplier = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNode.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNode.js
 var require_ViewNode = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNode.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNode.js"(exports, module) {
     module.path = "web_renderer/src/core/ViewNode";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ViewNode = void 0;
@@ -7555,9 +7555,9 @@ var require_ViewNode = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNodeTree.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNodeTree.js
 var require_ViewNodeTree = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNodeTree.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/core/ViewNodeTree.js"(exports, module) {
     module.path = "web_renderer/src/core/ViewNodeTree";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ViewNodeTree = void 0;
@@ -7839,16 +7839,16 @@ var require_ViewNodeTree = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_image_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/_image_registry.js
 var require_image_registry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_image_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_image_registry.js"() {
     var __r = globalThis.__valdiImageRegistry = globalThis.__valdiImageRegistry || {};
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-en.json
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-en.json
 var require_strings_en = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-en.json"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-en.json"(exports, module) {
     module.exports = {
       l10nsvc: "sourcefile",
       my_first: {
@@ -7861,9 +7861,9 @@ var require_strings_en = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-fr-FR.json
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-fr-FR.json
 var require_strings_fr_FR = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-fr-FR.json"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_test/strings/strings-fr-FR.json"(exports, module) {
     module.exports = {
       l10nsvc: "sourcefile",
       my_first: {
@@ -7876,9 +7876,9 @@ var require_strings_fr_FR = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/_module_entry_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/_module_entry_registry.js
 var require_module_entry_registry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/_module_entry_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/_module_entry_registry.js"() {
     var __r = globalThis.__valdiModuleEntryRegistry = globalThis.__valdiModuleEntryRegistry || {};
     __r.valdi_test = __r.valdi_test || {};
     __r.valdi_test["strings/strings-en.json"] = function() {
@@ -7891,9 +7891,9 @@ var require_module_entry_registry = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoader.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoader.js
 var require_ModuleLoader = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoader.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.create = exports.ModuleLoader = void 0;
@@ -8262,9 +8262,9 @@ var require_ModuleLoader = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Long.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Long.js
 var require_Long = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Long.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Long.js"(exports, module) {
     module.path = "valdi_core/src/Long.js";
     module.exports = Long2;
     function Long2(low, high, unsigned) {
@@ -8620,9 +8620,9 @@ var require_Long = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/tslib.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/tslib.js
 var require_tslib = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/tslib.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/tslib.js"(exports, module) {
     module.path = "valdi_core/src/tslib.js";
     var __extends, __assign, __rest, __decorate, __param, __esDecorate, __runInitializers, __propKey, __setFunctionName, __metadata, __awaiter, __generator, __exportStar, __values, __read, __spread, __spreadArrays, __spreadArray, __await, __asyncGenerator, __asyncDelegator, __asyncValues, __makeTemplateObject, __importStar, __importDefault, __classPrivateFieldGet, __classPrivateFieldSet, __classPrivateFieldIn, __createBinding, __addDisposableResource, __disposeResources;
     (function(factory) {
@@ -8972,9 +8972,9 @@ var require_tslib = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/LazyImport.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/LazyImport.js
 var require_LazyImport = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/LazyImport.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/LazyImport.js"(exports, module) {
     module.path = "valdi_core/src/LazyImport";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.lazyImport = void 0;
@@ -8993,9 +8993,9 @@ var require_LazyImport = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/ArrayUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/ArrayUtils.js
 var require_ArrayUtils = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/ArrayUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/ArrayUtils.js"(exports, module) {
     module.path = "coreutils/src/ArrayUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.remove = exports.groupBy = exports.exponentialSearch = exports.binarySearchRange = exports.binarySearch = exports.lazyMap = exports.arrayEquals = void 0;
@@ -9096,9 +9096,9 @@ var require_ArrayUtils = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/Uint8ArrayUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Uint8ArrayUtils.js
 var require_Uint8ArrayUtils = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/Uint8ArrayUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/Uint8ArrayUtils.js"(exports, module) {
     module.path = "coreutils/src/Uint8ArrayUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.stringToArray = exports.arrayToString = void 0;
@@ -9116,9 +9116,9 @@ var require_Uint8ArrayUtils = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/source_map/src/VLQ.js
+// valdi-stage/opencraft_valdi_web_npm/src/source_map/src/VLQ.js
 var require_VLQ = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/source_map/src/VLQ.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/source_map/src/VLQ.js"(exports, module) {
     module.path = "source_map/src/VLQ";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.encode = exports.decode = void 0;
@@ -9167,9 +9167,9 @@ var require_VLQ = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/source_map/src/SourceMap.js
+// valdi-stage/opencraft_valdi_web_npm/src/source_map/src/SourceMap.js
 var require_SourceMap = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/source_map/src/SourceMap.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/source_map/src/SourceMap.js"(exports, module) {
     module.path = "source_map/src/SourceMap";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LineOffsetSourceMap = exports.SourceMap = void 0;
@@ -9266,9 +9266,9 @@ var require_SourceMap = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/source_map/src/StackSymbolicator.js
+// valdi-stage/opencraft_valdi_web_npm/src/source_map/src/StackSymbolicator.js
 var require_StackSymbolicator = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/source_map/src/StackSymbolicator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/source_map/src/StackSymbolicator.js"(exports, module) {
     module.path = "source_map/src/StackSymbolicator";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.symbolicateStack = exports.symbolicateStackWithFrames = exports.symbolicateStackFrames = exports.parseStackFrames = void 0;
@@ -9370,9 +9370,9 @@ var require_StackSymbolicator = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoaderGlobal.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoaderGlobal.js
 var require_ModuleLoaderGlobal = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoaderGlobal.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ModuleLoaderGlobal.js"(exports, module) {
     module.path = "valdi_core/src/ModuleLoaderGlobal";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getModuleLoader = void 0;
@@ -9383,9 +9383,9 @@ var require_ModuleLoaderGlobal = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/StackAttribution.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StackAttribution.js
 var require_StackAttribution = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/StackAttribution.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StackAttribution.js"(exports, module) {
     module.path = "valdi_core/src/StackAttribution";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.bundleNameFromStackFrames = void 0;
@@ -9412,9 +9412,9 @@ var require_StackAttribution = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Symbolicator.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Symbolicator.js
 var require_Symbolicator = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Symbolicator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Symbolicator.js"(exports, module) {
     module.path = "valdi_core/src/Symbolicator";
     var _a;
     Object.defineProperty(exports, "__esModule", { value: !0 });
@@ -9441,9 +9441,9 @@ var require_Symbolicator = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/StringUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/StringUtils.js
 var require_StringUtils = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/StringUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/StringUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/StringUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.titleCase = exports.debugStringify = exports.capitalize = exports.toCamelCase = void 0;
@@ -9573,9 +9573,9 @@ var require_StringUtils = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Console.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Console.js
 var require_Console = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Console.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Console.js"(exports, module) {
     module.path = "valdi_core/src/Console";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Console = void 0;
@@ -9613,9 +9613,9 @@ var require_Console = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/SetTimeout.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SetTimeout.js
 var require_SetTimeout = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/SetTimeout.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SetTimeout.js"(exports, module) {
     module.path = "valdi_core/src/SetTimeout";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setTimeoutConfigurable = exports.setTimeoutInterruptible = exports.setTimeoutUninterruptible = void 0;
@@ -9642,9 +9642,9 @@ var require_SetTimeout = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Promise.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Promise.js
 var require_Promise = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Promise.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Promise.js"(exports, module) {
     module.path = "valdi_core/src/Promise.js";
     (function(t, r) {
       typeof exports == "object" && typeof module < "u" ? module.exports = r() : typeof define == "function" && define.amd ? define(r) : t.ES6Promise = r();
@@ -9852,9 +9852,9 @@ var require_Promise = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/PromisePolyfill.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PromisePolyfill.js
 var require_PromisePolyfill = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/PromisePolyfill.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PromisePolyfill.js"(exports, module) {
     module.path = "valdi_core/src/PromisePolyfill";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.polyfillPromise = exports.arePromiseUtterlyBroken = void 0;
@@ -9891,9 +9891,9 @@ var require_PromisePolyfill = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/TsnHelper.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/TsnHelper.js
 var require_TsnHelper = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/TsnHelper.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/TsnHelper.js"(exports, module) {
     module.path = "valdi_core/src/TsnHelper";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.__tsn_get_async_iterator = exports.__tsn_get_iterator = exports.__tsn_async_generator_helper = exports.__tsn_async_helper = void 0;
@@ -9975,9 +9975,9 @@ var require_TsnHelper = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/PostInit.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PostInit.js
 var require_PostInit = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/PostInit.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/PostInit.js"(exports, module) {
     module.path = "valdi_core/src/PostInit";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.postInit = void 0;
@@ -10057,9 +10057,9 @@ var require_PostInit = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/coreutils/web/UnicodeNative.js
+// valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/UnicodeNative.js
 var require_UnicodeNative = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/coreutils/web/UnicodeNative.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/coreutils/web/UnicodeNative.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.decodeIntoString = exports.encodeString = exports.codepointsToStr = exports.strToCodepoints = void 0;
@@ -10211,16 +10211,16 @@ var require_UnicodeNative = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/UnicodeNative.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/UnicodeNative.js
 var require_UnicodeNative2 = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/UnicodeNative.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/UnicodeNative.js"(exports, module) {
     module.exports = require_UnicodeNative();
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/TextCoding.js
+// valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/TextCoding.js
 var require_TextCoding = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/TextCoding.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/coreutils/src/unicode/TextCoding.js"(exports, module) {
     module.path = "coreutils/src/unicode/TextCoding";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextEncoder = exports.TextDecoder = void 0;
@@ -10280,9 +10280,9 @@ var require_TextCoding = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Init.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Init.js
 var require_Init = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Init.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Init.js"() {
     (function() {
       let valdiGlobalThis = globalThis;
       function loadRootModule(jsEvaluator2, path) {
@@ -10305,16 +10305,16 @@ var require_Init = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_tsx/web/JSX.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_tsx/web/JSX.js
 var require_JSX = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_tsx/web/JSX.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_tsx/web/JSX.js"() {
     "use strict";
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/ApplicationBridge.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/ApplicationBridge.js
 var require_ApplicationBridge = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/ApplicationBridge.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/ApplicationBridge.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getAppVersion = exports.isIntegrationTestEnvironment = exports.isForegrounded = exports.observeKeyboardHeight = exports.observeEnteredForeground = exports.observeEnteredBackground = void 0;
@@ -10352,9 +10352,9 @@ var require_ApplicationBridge = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/DeviceBridge.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/DeviceBridge.js
 var require_DeviceBridge = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/DeviceBridge.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/DeviceBridge.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setBackButtonObserver = exports.isWeb = exports.isDesktop = exports.observeDarkMode = exports.observeDisplaySizeChange = exports.observeDisplayInsetChange = exports.performHapticFeedback = exports.getUptimeMs = exports.getTimeZoneDstSecondsFromGMT = exports.getTimeZoneRawSecondsFromGMT = exports.getTimeZoneName = exports.getLocaleUsesMetricSystem = exports.getDeviceLocales = exports.getDisplayBottomInset = exports.getDisplayTopInset = exports.getDisplayRightInset = exports.getDisplayLeftInset = exports.getWindowHeight = exports.getWindowWidth = exports.getDynamicTypeScale = exports.getDisplayScale = exports.getDisplayHeight = exports.getDisplayWidth = exports.getModel = exports.getSystemVersion = exports.getSystemType = exports.copyToClipBoard = void 0;
@@ -10570,9 +10570,9 @@ var require_DeviceBridge = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/NumberFormatting.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/NumberFormatting.js
 var require_NumberFormatting = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/NumberFormatting.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/NumberFormatting.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.formatNumberWithCurrency = exports.formatNumber = void 0;
@@ -10596,9 +10596,9 @@ var require_NumberFormatting = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/Strings.js
+// valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/Strings.js
 var require_Strings = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/valdi_core/web/Strings.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/valdi_core/web/Strings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getLocalizedString = void 0;
@@ -10609,9 +10609,9 @@ var require_Strings = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/file_system/web/FileSystem.js
+// valdi-stage/opencraft_valdi_web_npm/native/file_system/web/FileSystem.js
 var require_FileSystem = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/native/file_system/web/FileSystem.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/native/file_system/web/FileSystem.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.setFileSystem = exports.fileSystem = void 0;
@@ -10701,9 +10701,9 @@ var require_FileSystem = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/RegisterNativeModules.js
+// valdi-stage/opencraft_valdi_web_npm/src/RegisterNativeModules.js
 var require_RegisterNativeModules = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/RegisterNativeModules.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/RegisterNativeModules.js"() {
     var _cbs = globalThis.__valdiWebViewClassRegistryCallbacks = globalThis.__valdiWebViewClassRegistryCallbacks || [];
     function _registerWebPolyglotViews(views) {
       var registry = globalThis.__valdiWebViewClassRegistry;
@@ -10740,9 +10740,9 @@ var require_RegisterNativeModules = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js
 var require_ValdiWebRuntime = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     var __valdiRuntimeProvider = require_ValdiRuntimeProvider(), ValdiWebWorker_1 = require_ValdiWebWorker(), WebRendererRoot_1 = require_WebRendererRoot(), ValdiWebTracing_1 = require_ValdiWebTracing(), path = require_path_browserify_shim(), cachedColorPaletteManager, cachedResolveAssetSourceUrl, cachedBase64FromByteArray, cachedDetectImageMimeType, cachedGetViewNodeTreeForContextId, valdiGlobalThis = globalThis, originalTimingFunctions = {
@@ -11209,9 +11209,9 @@ var require_ValdiWebRuntime = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js
 var require_ValdiRuntimeProvider = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ValdiRuntimeProvider.js"(exports, module) {
     module.path = "valdi_core/src/ValdiRuntimeProvider";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getValdiRuntime = void 0;
@@ -11227,9 +11227,9 @@ var require_ValdiRuntimeProvider = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js
 var require_RenderedVirtualNodeUtils = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RenderedVirtualNodeUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/RenderedVirtualNodeUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.computeUniqueId = exports.toXML = exports.getNodeTag = void 0;
@@ -11283,9 +11283,9 @@ var require_RenderedVirtualNodeUtils = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/CapturedNode.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CapturedNode.js
 var require_CapturedNode = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/CapturedNode.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CapturedNode.js"(exports, module) {
     module.path = "valdi_core/src/CapturedNode";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CapturedRenderedElement = exports.CapturedRenderedVirtualNode = void 0;
@@ -11376,9 +11376,9 @@ var require_CapturedNode = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPrototype.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPrototype.js
 var require_ComponentPrototype = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPrototype.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPrototype.js"(exports, module) {
     module.path = "valdi_core/src/ComponentPrototype";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ComponentPrototype = void 0;
@@ -11397,9 +11397,9 @@ var require_ComponentPrototype = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Callback.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Callback.js
 var require_Callback = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Callback.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Callback.js"(exports, module) {
     module.path = "valdi_core/src/utils/Callback";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createReusableCallback = exports.CALLBACK_KEY = exports.OWNER_KEY = void 0;
@@ -11415,9 +11415,9 @@ var require_Callback = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/CallbackInternal.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/CallbackInternal.js
 var require_CallbackInternal = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/CallbackInternal.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/CallbackInternal.js"(exports, module) {
     module.path = "valdi_core/src/utils/CallbackInternal";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.tryReuseCallback = void 0;
@@ -11441,9 +11441,9 @@ var require_CallbackInternal = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ClassNames.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ClassNames.js
 var require_ClassNames = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ClassNames.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ClassNames.js"(exports, module) {
     module.path = "valdi_core/src/utils/ClassNames";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.classNames = void 0;
@@ -11469,9 +11469,9 @@ var require_ClassNames = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PropertyList.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PropertyList.js
 var require_PropertyList = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PropertyList.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PropertyList.js"(exports, module) {
     module.path = "valdi_core/src/utils/PropertyList";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.propertyListToObject = exports.hasProperty = exports.removeProperty = exports.enumeratePropertyList = void 0;
@@ -11527,9 +11527,9 @@ var require_PropertyList = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RendererError.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RendererError.js
 var require_RendererError = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RendererError.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/RendererError.js"(exports, module) {
     module.path = "valdi_core/src/utils/RendererError";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RendererError = void 0;
@@ -11542,9 +11542,9 @@ var require_RendererError = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Trace.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Trace.js
 var require_Trace = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Trace.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Trace.js"(exports, module) {
     module.path = "valdi_core/src/utils/Trace";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TraceMethod = exports.Trace = exports.installTraceProxy = exports.trace = exports.instantTraceWithArgs = exports.instantTrace = exports.endTrace = exports.beginTrace = exports.isTracingSupported = exports.stopTraceRecordingWithStats = exports.stopTraceRecording = exports.startTraceRecording = exports.decodeTraceRecordingResultWithNativeStats = exports.decodeLegacyTraceRecordingResult = exports.MAX_SERIALIZED_TRACE_EVENTS_BYTES = void 0;
@@ -11708,9 +11708,9 @@ var require_Trace = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Renderer.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Renderer.js
 var require_Renderer = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Renderer.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Renderer.js"(exports, module) {
     module.path = "valdi_core/src/Renderer";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getRenderer = exports.Renderer = void 0;
@@ -13266,9 +13266,9 @@ var require_Renderer = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ViewFactory.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ViewFactory.js
 var require_ViewFactory = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ViewFactory.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ViewFactory.js"(exports, module) {
     module.path = "web_renderer/src/ViewFactory";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createViewFactory = exports.WebViewFactory = void 0;
@@ -13285,9 +13285,9 @@ var require_ViewFactory = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/DebuggerValueSnapshot.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/DebuggerValueSnapshot.js
 var require_DebuggerValueSnapshot = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/DebuggerValueSnapshot.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/DebuggerValueSnapshot.js"(exports, module) {
     module.path = "web_renderer/src/debug/DebuggerValueSnapshot";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.captureDebuggerPropertiesSnapshotWithReflectionLimit = exports.captureDebuggerPropertiesSnapshot = void 0;
@@ -13516,9 +13516,9 @@ var require_DebuggerValueSnapshot = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/ComponentHierarchySnapshot.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/ComponentHierarchySnapshot.js
 var require_ComponentHierarchySnapshot = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/ComponentHierarchySnapshot.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/ComponentHierarchySnapshot.js"(exports, module) {
     module.path = "web_renderer/src/debug/ComponentHierarchySnapshot";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.captureComponentHierarchySnapshot = void 0;
@@ -13897,9 +13897,9 @@ var require_ComponentHierarchySnapshot = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRendererDelegate.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRendererDelegate.js
 var require_ValdiWebRendererDelegate = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRendererDelegate.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRendererDelegate.js"(exports, module) {
     module.path = "web_renderer/src/ValdiWebRendererDelegate";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ValdiWebRendererDelegate = exports.MAX_WEB_DEBUGGER_SERIALIZED_CHARACTERS = void 0;
@@ -14319,9 +14319,9 @@ var require_ValdiWebRendererDelegate = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/LocationQuery.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/LocationQuery.js
 var require_LocationQuery = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/LocationQuery.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/utils/LocationQuery.js"(exports, module) {
     module.path = "web_renderer/src/utils/LocationQuery";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.hasSingleWebLocationQueryParameter = exports.hasWebLocationQueryParameter = void 0;
@@ -14361,9 +14361,9 @@ var require_LocationQuery = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/WebDebuggerBridge.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/WebDebuggerBridge.js
 var require_WebDebuggerBridge = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/WebDebuggerBridge.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/debug/WebDebuggerBridge.js"(exports, module) {
     module.path = "web_renderer/src/debug/WebDebuggerBridge";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.WebDebuggerBridge = void 0;
@@ -14744,9 +14744,9 @@ var require_WebDebuggerBridge = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/navigation/WebNavigator.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/navigation/WebNavigator.js
 var require_WebNavigator = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/navigation/WebNavigator.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/navigation/WebNavigator.js"(exports, module) {
     module.path = "web_renderer/src/navigation/WebNavigator";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.WebNavigator = exports.WebNavigationHost = void 0;
@@ -15038,9 +15038,9 @@ var require_WebNavigator = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ChromeDevToolsTracing.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ChromeDevToolsTracing.js
 var require_ChromeDevToolsTracing = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ChromeDevToolsTracing.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/ChromeDevToolsTracing.js"(exports, module) {
     module.path = "web_renderer/src/tracing/ChromeDevToolsTracing";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.createBrowserChromeDevToolsTracing = exports.ChromeDevToolsTracing = void 0;
@@ -15070,9 +15070,9 @@ var require_ChromeDevToolsTracing = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/WebTracingConfiguration.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/WebTracingConfiguration.js
 var require_WebTracingConfiguration = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/WebTracingConfiguration.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/tracing/WebTracingConfiguration.js"(exports, module) {
     module.path = "web_renderer/src/tracing/WebTracingConfiguration";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.configureValdiWebTracingFromLocation = void 0;
@@ -15084,38 +15084,38 @@ var require_WebTracingConfiguration = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_navigation_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/_navigation_registry.js
 var require_navigation_registry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_navigation_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_navigation_registry.js"() {
     var __r = globalThis.__valdiNavigationPages = globalThis.__valdiNavigationPages || {};
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_worker_registry.js
+// valdi-stage/opencraft_valdi_web_npm/src/_worker_registry.js
 var require_worker_registry = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_worker_registry.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_worker_registry.js"() {
     var __r = globalThis.__valdiWorkerModules = globalThis.__valdiWorkerModules || {};
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_web_worker_factories.mjs
+// valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.mjs
 var web_worker_factories_exports = {};
 var import_ValdiWebWorker, registerValdiWebWorker, init_web_worker_factories = __esm({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_web_worker_factories.mjs"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.mjs"() {
     import_ValdiWebWorker = __toESM(require_ValdiWebWorker(), 1), { registerValdiWebWorker } = import_ValdiWebWorker.default;
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_web_worker_factories.js
+// valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.js
 var require_web_worker_factories = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/_web_worker_factories.js"() {
+  "valdi-stage/opencraft_valdi_web_npm/src/_web_worker_factories.js"() {
     init_web_worker_factories();
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js
+// valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js
 var require_ValdiWebRenderer = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js"(exports) {
+  "valdi-stage/opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ValdiWebRenderer = exports.createViewFactory = void 0;
@@ -15201,9 +15201,9 @@ var require_ValdiWebRenderer = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/StringCache.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StringCache.js
 var require_StringCache = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/StringCache.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/StringCache.js"(exports, module) {
     module.path = "valdi_core/src/StringCache";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.StringCache = void 0;
@@ -15220,9 +15220,9 @@ var require_StringCache = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/BuildType.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/BuildType.js
 var require_BuildType = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/BuildType.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/BuildType.js"(exports, module) {
     module.path = "valdi_core/src/BuildType";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.isInternalBuild = exports.isDevBuild = exports.isProdBuild = exports.getBuildType = exports.BuildType = void 0;
@@ -15252,9 +15252,9 @@ var require_BuildType = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPath.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPath.js
 var require_ComponentPath = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPath.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ComponentPath.js"(exports, module) {
     module.path = "valdi_core/src/ComponentPath";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.resolveComponentConstructor = exports.parseComponentPath = void 0;
@@ -15297,9 +15297,9 @@ var require_ComponentPath = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/IdentifyableObject.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/IdentifyableObject.js
 var require_IdentifyableObject = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/IdentifyableObject.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/IdentifyableObject.js"(exports, module) {
     module.path = "valdi_core/src/utils/IdentifyableObject";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.getObjectId = exports.setObjectId = void 0;
@@ -15316,9 +15316,9 @@ var require_IdentifyableObject = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ElementLayoutDispatcher.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ElementLayoutDispatcher.js
 var require_ElementLayoutDispatcher = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/ElementLayoutDispatcher.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/ElementLayoutDispatcher.js"(exports, module) {
     module.path = "valdi_core/src/ElementLayoutDispatcher";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ElementLayoutDispatcher = void 0;
@@ -15390,9 +15390,9 @@ var require_ElementLayoutDispatcher = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Style.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Style.js
 var require_Style = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Style.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Style.js"(exports, module) {
     module.path = "valdi_core/src/Style";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Style = void 0;
@@ -15427,9 +15427,9 @@ var require_Style = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Buffer.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Buffer.js
 var require_Buffer = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Buffer.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/Buffer.js"(exports, module) {
     module.path = "valdi_core/src/utils/Buffer";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Buffer = void 0;
@@ -15492,9 +15492,9 @@ var require_Buffer = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXRendererDelegate.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXRendererDelegate.js
 var require_JSXRendererDelegate = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXRendererDelegate.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXRendererDelegate.js"(exports, module) {
     module.path = "valdi_core/src/JSXRendererDelegate";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.JSXRendererDelegate = void 0;
@@ -15722,9 +15722,9 @@ var require_JSXRendererDelegate = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/NodePrototype.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/NodePrototype.js
 var require_NodePrototype = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/NodePrototype.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/NodePrototype.js"(exports, module) {
     module.path = "valdi_core/src/NodePrototype";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.DeferredNodePrototype = exports.NodePrototype = void 0;
@@ -15743,9 +15743,9 @@ var require_NodePrototype = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/Messages.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/Messages.js
 var require_Messages = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/Messages.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/Messages.js"(exports, module) {
     module.path = "valdi_core/src/debugging/Messages";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Messages = exports.isAnyResponse = exports.truncatePerformanceTraceError = exports.isPerformanceTraceContextIdWithinLimit = exports.truncateDebuggerString = exports.MAX_PERFORMANCE_TRACE_ERROR_BYTES = exports.MAX_PERFORMANCE_TRACE_CONTEXT_ID_BYTES = exports.MAX_PERFORMANCE_TRACE_MESSAGE_BYTES = void 0;
@@ -15969,9 +15969,9 @@ var require_Messages = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/DaemonClientManager.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/DaemonClientManager.js
 var require_DaemonClientManager = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/DaemonClientManager.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/debugging/DaemonClientManager.js"(exports, module) {
     module.path = "valdi_core/src/debugging/DaemonClientManager";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.DaemonClientManager = exports.ReceivedDaemonClientMessage = void 0;
@@ -16094,9 +16094,9 @@ var require_DaemonClientManager = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ErrorUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ErrorUtils.js
 var require_ErrorUtils = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ErrorUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/ErrorUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/ErrorUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.toError = void 0;
@@ -16107,9 +16107,9 @@ var require_ErrorUtils = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXBootstrap.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXBootstrap.js
 var require_JSXBootstrap = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXBootstrap.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSXBootstrap.js"(exports, module) {
     module.path = "valdi_core/src/JSXBootstrap";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.jsx = void 0;
@@ -16365,9 +16365,9 @@ var require_JSXBootstrap = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/JSX.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSX.js
 var require_JSX2 = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/JSX.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/JSX.js"(exports, module) {
     module.path = "valdi_core/src/JSX";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.jsx = void 0;
@@ -16378,9 +16378,9 @@ var require_JSX2 = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/CancellableAnimationPromise.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CancellableAnimationPromise.js
 var require_CancellableAnimationPromise = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/CancellableAnimationPromise.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/CancellableAnimationPromise.js"(exports, module) {
     module.path = "valdi_core/src/CancellableAnimationPromise";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CancellableAnimationPromise = void 0;
@@ -16409,9 +16409,9 @@ var require_CancellableAnimationPromise = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PartialUtils.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PartialUtils.js
 var require_PartialUtils = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PartialUtils.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/utils/PartialUtils.js"(exports, module) {
     module.path = "valdi_core/src/utils/PartialUtils";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.mergePartial = void 0;
@@ -16429,17 +16429,17 @@ var require_PartialUtils = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_tsx/src/JSX.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_tsx/src/JSX.js
 var require_JSX3 = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_tsx/src/JSX.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_tsx/src/JSX.js"(exports, module) {
     module.path = "valdi_tsx/src/JSX";
     Object.defineProperty(exports, "__esModule", { value: !0 });
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Component.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Component.js
 var require_Component = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/Component.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/Component.js"(exports, module) {
     module.path = "valdi_core/src/Component";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.StatefulComponent = exports.Component = void 0;
@@ -16595,9 +16595,9 @@ var require_Component = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/SystemFont.js
+// valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SystemFont.js
 var require_SystemFont = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/valdi_core/src/SystemFont.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/valdi_core/src/SystemFont.js"(exports, module) {
     module.path = "valdi_core/src/SystemFont";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.systemBoldItalicFont = exports.systemSemiboldItalicFont = exports.systemMediumItalicFont = exports.systemItalicFont = exports.systemBoldFont = exports.systemSemiboldFont = exports.systemMediumFont = exports.systemFont = exports.SYSTEM_BOLD_ITALIC_FONT_NAME = exports.SYSTEM_SEMIBOLD_ITALIC_FONT_NAME = exports.SYSTEM_MEDIUM_ITALIC_FONT_NAME = exports.SYSTEM_ITALIC_FONT_NAME = exports.SYSTEM_BOLD_FONT_NAME = exports.SYSTEM_SEMIBOLD_FONT_NAME = exports.SYSTEM_MEDIUM_FONT_NAME = exports.SYSTEM_FONT_NAME = void 0;
@@ -16647,9 +16647,9 @@ var require_SystemFont = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/haptics.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/haptics.js
 var require_haptics = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/haptics.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/haptics.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/haptics";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.registerHapticHandler = exports.triggerHaptic = void 0;
@@ -16665,9 +16665,9 @@ var require_haptics = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/tokens.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/tokens.js
 var require_tokens = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/tokens.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/tokens.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/tokens";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.type = exports.radii = exports.themeMetrics = exports.touchMetrics = exports.desktopMetrics = exports.themeColors = exports.valdiTouch = exports.setValdiTouchDensity = exports.setValdiThemeColors = exports.colors = exports.darkColors = exports.lightColors = void 0;
@@ -16863,9 +16863,9 @@ var require_tokens = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ActionSheet.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ActionSheet.js
 var require_ActionSheet = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ActionSheet.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ActionSheet.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ActionSheet";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ActionSheet = void 0;
@@ -16896,9 +16896,9 @@ var require_ActionSheet = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Icon.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Icon.js
 var require_Icon = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Icon.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Icon.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Icon";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Icon = void 0;
@@ -17047,9 +17047,9 @@ var require_Icon = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Banner.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Banner.js
 var require_Banner = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Banner.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Banner.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Banner";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Banner = void 0;
@@ -17068,9 +17068,9 @@ var require_Banner = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Button.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Button.js
 var require_Button = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Button.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Button.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Button";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Button = void 0;
@@ -17090,9 +17090,9 @@ var require_Button = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SegmentedControl.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SegmentedControl.js
 var require_SegmentedControl = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SegmentedControl.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SegmentedControl.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SegmentedControl";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SegmentedControl = void 0;
@@ -17130,9 +17130,9 @@ var require_SegmentedControl = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SettingsGroup.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SettingsGroup.js
 var require_SettingsGroup = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SettingsGroup.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SettingsGroup.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SettingsGroup";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SettingsRow = exports.SettingsListItem = exports.SettingsFormRow = exports.SettingsGroup = exports.SettingsPageHeader = void 0;
@@ -17183,9 +17183,9 @@ var require_SettingsGroup = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AddMachineSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AddMachineSurface.js
 var require_AddMachineSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AddMachineSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AddMachineSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AddMachineSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AddMachineSurface = void 0;
@@ -17239,9 +17239,9 @@ var require_AddMachineSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TextField.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TextField.js
 var require_TextField = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TextField.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TextField.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/TextField";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TextField = void 0;
@@ -17259,9 +17259,9 @@ var require_TextField = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AgentReadinessSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AgentReadinessSurface.js
 var require_AgentReadinessSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AgentReadinessSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AgentReadinessSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AgentReadinessSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AgentReadinessSurface = void 0;
@@ -17275,9 +17275,9 @@ var require_AgentReadinessSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SelectMenu.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SelectMenu.js
 var require_SelectMenu = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SelectMenu.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SelectMenu.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SelectMenu";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.SelectMenu = void 0;
@@ -17312,9 +17312,9 @@ var require_SelectMenu = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AppearanceSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AppearanceSettingsSurface.js
 var require_AppearanceSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AppearanceSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AppearanceSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AppearanceSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AppearanceSettingsSurface = void 0;
@@ -17367,9 +17367,9 @@ var require_AppearanceSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/EmptyState.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/EmptyState.js
 var require_EmptyState = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/EmptyState.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/EmptyState.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/EmptyState";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.EmptyState = void 0;
@@ -17383,9 +17383,9 @@ var require_EmptyState = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ArchivedThreadsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ArchivedThreadsSurface.js
 var require_ArchivedThreadsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ArchivedThreadsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ArchivedThreadsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ArchivedThreadsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ArchivedThreadsSurface = void 0;
@@ -17418,9 +17418,9 @@ var require_ArchivedThreadsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Toggle.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Toggle.js
 var require_Toggle = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Toggle.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Toggle.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Toggle";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Toggle = void 0;
@@ -17455,9 +17455,9 @@ var require_Toggle = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelServicesSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelServicesSurface.js
 var require_ModelServicesSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelServicesSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ModelServicesSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ModelServicesSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ModelServicesSurface = void 0;
@@ -17522,9 +17522,9 @@ var require_ModelServicesSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssetsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssetsSurface.js
 var require_AssetsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssetsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssetsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AssetsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AssetsSurface = void 0;
@@ -17577,9 +17577,9 @@ ${vm.libraryDetailsTitle}: ${library.compatibleText} \xB7 ${library.verifiedText
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssistantsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssistantsSurface.js
 var require_AssistantsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssistantsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/AssistantsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/AssistantsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.AssistantsSurface = void 0;
@@ -17622,9 +17622,9 @@ ${preset.cardinalityLabel}` : preset.description;
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxSurface.js
 var require_InboxSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/InboxSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.InboxEmptySurface = exports.InboxSurface = void 0;
@@ -17696,9 +17696,9 @@ var require_InboxSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxModalsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxModalsSurface.js
 var require_InboxModalsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxModalsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/InboxModalsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/InboxModalsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.CrewDeskModalSurface = exports.CreateGroupModalSurface = exports.TeamSettingsModalSurface = exports.TeamStartModalSurface = exports.AssistantMemoryModalSurface = exports.AssistantEditorModalSurface = void 0;
@@ -17927,9 +17927,9 @@ var require_InboxModalsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ChatSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ChatSettingsSurface.js
 var require_ChatSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ChatSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ChatSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ChatSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ChatSettingsSurface = void 0;
@@ -17968,9 +17968,9 @@ var require_ChatSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConversationSearchSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConversationSearchSurface.js
 var require_ConversationSearchSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConversationSearchSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConversationSearchSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ConversationSearchSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ConversationSearchSurface = void 0;
@@ -18005,9 +18005,9 @@ var require_ConversationSearchSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConfirmDialog.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConfirmDialog.js
 var require_ConfirmDialog = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConfirmDialog.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ConfirmDialog.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ConfirmDialog";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ConfirmDialog = void 0;
@@ -18035,9 +18035,9 @@ var require_ConfirmDialog = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PageControl.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PageControl.js
 var require_PageControl = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PageControl.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PageControl.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/PageControl";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.PageControl = void 0;
@@ -18054,9 +18054,9 @@ var require_PageControl = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ProgressBar.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ProgressBar.js
 var require_ProgressBar = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ProgressBar.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ProgressBar.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ProgressBar";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ProgressBar = void 0;
@@ -18070,9 +18070,9 @@ var require_ProgressBar = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Slider.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Slider.js
 var require_Slider = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Slider.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Slider.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Slider";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Slider = void 0;
@@ -18123,9 +18123,9 @@ var require_Slider = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Stepper.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Stepper.js
 var require_Stepper = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Stepper.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Stepper.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Stepper";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Stepper = void 0;
@@ -18143,9 +18143,9 @@ var require_Stepper = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/StyleLabData.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/StyleLabData.js
 var require_StyleLabData = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/StyleLabData.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/StyleLabData.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/StyleLabData";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.colorSwatches = exports.resolveStyleLabCopy = void 0;
@@ -18692,9 +18692,9 @@ Preview only \u2014 real host settings are untouched.`,
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TabBar.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TabBar.js
 var require_TabBar = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TabBar.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TabBar.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/TabBar";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TabBar = void 0;
@@ -18729,9 +18729,9 @@ var require_TabBar = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/LabPlaygrounds.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/LabPlaygrounds.js
 var require_LabPlaygrounds = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/LabPlaygrounds.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/LabPlaygrounds.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/LabPlaygrounds";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.LabPlayground = void 0;
@@ -18911,9 +18911,9 @@ var require_LabPlaygrounds = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Gallery.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Gallery.js
 var require_Gallery = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Gallery.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/Gallery.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/Gallery";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.Gallery = void 0;
@@ -19160,9 +19160,9 @@ var require_Gallery = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MachinesSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MachinesSettingsSurface.js
 var require_MachinesSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MachinesSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MachinesSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MachinesSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MachinesSettingsSurface = void 0;
@@ -19179,7 +19179,7 @@ var require_MachinesSettingsSurface = __commonJS({
       renderMachineGroup(groupTitle, rows, vm, dark) {
         __Renderer.beginComponent(SettingsGroup_1.SettingsGroup, __componentSettingsGroup1, void 0, void 0), __Renderer.setViewModelProperty("title", groupTitle), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setUnnamedSlot(() => {
           rows.forEach((item, idx) => {
-            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, item.id, void 0), __Renderer.setViewModelProperty("id", `oc-machine-row-${item.id}`), __Renderer.setViewModelProperty("title", item.title), __Renderer.setViewModelProperty("openLabel", vm.openLabel), __Renderer.setViewModelProperty("description", item.description), __Renderer.setViewModelProperty("metadata", item.statusLabel), __Renderer.setViewModelProperty("icon", item.icon), __Renderer.setViewModelProperty("statusTone", item.statusTone), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", () => vm.onOpenMachine(item.id)), __Renderer.setUnnamedSlot(() => {
+            __Renderer.beginComponent(SettingsGroup_1.SettingsListItem, __componentSettingsListItem1, item.id, void 0), __Renderer.setViewModelProperty("id", `oc-machine-row-${item.id}`), __Renderer.setViewModelProperty("title", item.title), __Renderer.setViewModelProperty("description", item.description), __Renderer.setViewModelProperty("metadata", item.statusLabel), __Renderer.setViewModelProperty("icon", item.icon), __Renderer.setViewModelProperty("statusTone", item.statusTone), __Renderer.setViewModelProperty("divider", idx > 0), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onOpen", () => vm.onOpenMachine(item.id)), __Renderer.setUnnamedSlot(() => {
               __Renderer.beginRender(__nodeView1, void 0), item.showUpdate && vm.onUpdateMachine && (__Renderer.beginComponent(Button_1.Button, __componentButton1, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-update-${item.id}`), __Renderer.setViewModelProperty("title", vm.updateLabel), __Renderer.setViewModelProperty("loading", item.updating), __Renderer.setViewModelProperty("disabled", vm.busy || item.updating), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onUpdateMachine?.(item.id)), __Renderer.endComponent()), __Renderer.beginComponent(Button_1.Button, __componentButton2, void 0, void 0), __Renderer.setViewModelProperty("id", `oc-machine-open-${item.id}`), __Renderer.setViewModelProperty("title", vm.openLabel), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("dark", dark), __Renderer.setViewModelProperty("onPress", () => vm.onOpenMachine(item.id)), __Renderer.endComponent(), __Renderer.endRender();
             }), __Renderer.endComponent();
           });
@@ -19204,9 +19204,9 @@ var require_MachinesSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileWelcomeSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileWelcomeSurface.js
 var require_MobileWelcomeSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileWelcomeSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileWelcomeSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MobileWelcomeSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MobileWelcomeSurface = void 0;
@@ -19234,9 +19234,9 @@ var require_MobileWelcomeSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativeOverlay.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativeOverlay.js
 var require_MobileNativeOverlay = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativeOverlay.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/MobileNativeOverlay.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/MobileNativeOverlay";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.MobileNativeOverlay = void 0;
@@ -19340,9 +19340,9 @@ var require_MobileNativeOverlay = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PluginsSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PluginsSettingsSurface.js
 var require_PluginsSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PluginsSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/PluginsSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/PluginsSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.PluginsSettingsSurface = void 0;
@@ -19403,9 +19403,9 @@ var require_PluginsSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js
 var require_RemoteAccessSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteAccessSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/RemoteAccessSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RemoteAccessSettingsSurface = void 0;
@@ -19502,9 +19502,9 @@ var require_RemoteAccessSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js
 var require_RemoteWorkbenchWelcomeSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/RemoteWorkbenchWelcomeSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RemoteWorkbenchWelcomeSurface = void 0;
@@ -19669,9 +19669,9 @@ var require_RemoteWorkbenchWelcomeSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ServerConnectionSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ServerConnectionSurface.js
 var require_ServerConnectionSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ServerConnectionSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ServerConnectionSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ServerConnectionSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ServerConnectionSurface = void 0;
@@ -19717,9 +19717,9 @@ var require_ServerConnectionSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarDockSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarDockSurface.js
 var require_SidebarDockSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarDockSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/SidebarDockSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/SidebarDockSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TokenUsageSurface = exports.SidebarOrbSurface = exports.SidebarDockSurface = void 0;
@@ -19798,9 +19798,9 @@ var require_SidebarDockSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js
 var require_ShortcutsSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/ShortcutsSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/ShortcutsSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.ShortcutsSettingsSurface = void 0;
@@ -19820,9 +19820,9 @@ var require_ShortcutsSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js
 var require_TokenUsageDashboardSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/TokenUsageDashboardSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/TokenUsageDashboardSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TokenUsageDashboardSurface = void 0;
@@ -19929,9 +19929,9 @@ var require_TokenUsageDashboardSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js
 var require_VoiceInputSettingsSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/VoiceInputSettingsSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/VoiceInputSettingsSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.VoiceInputSettingsSurface = void 0;
@@ -19966,9 +19966,9 @@ var require_VoiceInputSettingsSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/WorkbenchSidebarSurface.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/WorkbenchSidebarSurface.js
 var require_WorkbenchSidebarSurface = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/WorkbenchSidebarSurface.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/WorkbenchSidebarSurface.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/WorkbenchSidebarSurface";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.RenameThreadModalSurface = exports.WorkbenchSidebarSurface = void 0;
@@ -20041,7 +20041,7 @@ var require_WorkbenchSidebarSurface = __commonJS({
         }), __Renderer.setAttributeNumber("minHeight", m.touch ? 34 : 26), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.beginComponent(Icon_1.Icon, __componentIcon1, void 0, void 0), __Renderer.setViewModelProperty("color", c.muted), __Renderer.endComponent(), __Renderer.beginRender(__nodeLabel2, void 0), __Renderer.setAttributeString("value", vm.returnToChatLabel), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(12)), __Renderer.setAttributeString("color", c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender(), __Renderer.beginRender(__nodeScroll1, void 0), __Renderer.beginRender(__nodeView5, void 0), (vm.settingsGroups ?? []).forEach((group) => {
           __Renderer.beginRender(__nodeView6, group.id), group.title && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.beginRender(__nodeLabel3, void 0), __Renderer.setAttributeString("value", group.title), __Renderer.setAttributeString("font", (0, SystemFont_1.systemMediumFont)(m.touch ? 12 : 11.5)), __Renderer.setAttributeString("color", c.disabled), __Renderer.endRender(), __Renderer.endRender()), group.items.forEach((item) => {
             let active = !!item.active;
-            __Renderer.beginRender(__nodeView8, item.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-setting-${item.id}`), __Renderer.setAttributeString("accessibilityLabel", item.title), __Renderer.setAttribute("accessibilityStateSelected", active), __Renderer.setAttributeFunction("onTap", () => {
+            __Renderer.beginRender(__nodeView8, item.id), __Renderer.setAttributeString("accessibilityId", `oc-sidebar-setting-${item.id}`), __Renderer.setAttributeString("accessibilityLabel", item.badge ? `${item.title} ${item.badge}` : item.title), __Renderer.setAttribute("accessibilityStateSelected", active), __Renderer.setAttributeFunction("onTap", () => {
               (0, haptics_1.triggerHaptic)("selection"), vm.onSelectSetting?.(item.id);
             }), __Renderer.setAttributeNumber("minHeight", m.touch ? 44 : 34), __Renderer.setAttributeNumber("borderRadius", m.radii.control), __Renderer.setAttributeString("backgroundColor", active ? c.navCurrent : void 0), __Renderer.beginRender(__nodeView9, void 0), __Renderer.beginComponent(Icon_1.Icon, __componentIcon2, void 0, void 0), __Renderer.setViewModelProperty("name", item.icon), __Renderer.setViewModelProperty("size", m.touch ? 18 : 16.5), __Renderer.setViewModelProperty("color", active ? c.ink : c.muted), __Renderer.endComponent(), __Renderer.endRender(), __Renderer.beginRender(__nodeLabel4, void 0), __Renderer.setAttributeString("value", item.title), __Renderer.setAttributeString("font", active ? (0, SystemFont_1.systemMediumFont)(m.touch ? 14 : 13) : (0, SystemFont_1.systemFont)(m.touch ? 14 : 13)), __Renderer.setAttributeString("color", c.ink), __Renderer.endRender(), item.badge && (__Renderer.beginRender(__nodeView10, void 0), __Renderer.setAttributeString("backgroundColor", item.badgeTone === "accent" ? c.accent : c.trackSoft), __Renderer.beginRender(__nodeLabel5, void 0), __Renderer.setAttributeString("value", item.badge), __Renderer.setAttributeString("font", (0, SystemFont_1.systemSemiboldFont)(10.5)), __Renderer.setAttributeString("color", item.badgeTone === "accent" ? c.accentForeground : c.muted), __Renderer.endRender(), __Renderer.endRender()), __Renderer.endRender();
           }), __Renderer.endRender();
@@ -20176,9 +20176,9 @@ var require_WorkbenchSidebarSurface = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js
+// valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js
 var require_src = __commonJS({
-  "../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js"(exports, module) {
+  "valdi-stage/opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js"(exports, module) {
     module.path = "opencraft_design_valdi/src/index";
     Object.defineProperty(exports, "__esModule", { value: !0 });
     exports.TabBar = exports.resolveStyleLabCopy = exports.colorSwatches = exports.Stepper = exports.Slider = exports.ShortcutsSettingsSurface = exports.SettingsRow = exports.SettingsPageHeader = exports.SettingsListItem = exports.SettingsGroup = exports.SettingsFormRow = exports.TokenUsageSurface = exports.SidebarOrbSurface = exports.SidebarDockSurface = exports.ServerConnectionSurface = exports.SelectMenu = exports.SegmentedControl = exports.ProgressBar = exports.RemoteWorkbenchWelcomeSurface = exports.RemoteAccessSettingsSurface = exports.PluginsSettingsSurface = exports.PageControl = exports.ModelServicesSurface = exports.MobileWelcomeSurface = exports.MobileNativeOverlay = exports.MachinesSettingsSurface = exports.LabPlayground = exports.Icon = exports.Gallery = exports.EmptyState = exports.ConfirmDialog = exports.ConversationSearchSurface = exports.ChatSettingsSurface = exports.Button = exports.Banner = exports.TeamStartModalSurface = exports.TeamSettingsModalSurface = exports.CrewDeskModalSurface = exports.CreateGroupModalSurface = exports.AssistantMemoryModalSurface = exports.AssistantEditorModalSurface = exports.InboxSurface = exports.InboxEmptySurface = exports.AssistantsSurface = exports.AssetsSurface = exports.ArchivedThreadsSurface = exports.AppearanceSettingsSurface = exports.AgentReadinessSurface = exports.AddMachineSurface = exports.ActionSheet = void 0;
@@ -20440,7 +20440,7 @@ var require_src = __commonJS({
   }
 });
 
-// ../.gemini/antigravity/brain/a5cfdbb5-6432-4064-826b-8561dc2c8467/scratch/valdi_stage/entry.mjs
+// valdi-stage/entry.mjs
 var import_ValdiWebRenderer = __toESM(require_ValdiWebRenderer(), 1), import_src = __toESM(require_src(), 1), ValdiWebRenderer = import_ValdiWebRenderer.default.ValdiWebRenderer, ActionSheet = import_src.default.ActionSheet, AddMachineSurface = import_src.default.AddMachineSurface, AgentReadinessSurface = import_src.default.AgentReadinessSurface, AppearanceSettingsSurface = import_src.default.AppearanceSettingsSurface, ArchivedThreadsSurface = import_src.default.ArchivedThreadsSurface, AssetsSurface = import_src.default.AssetsSurface, AssistantsSurface = import_src.default.AssistantsSurface, InboxEmptySurface = import_src.default.InboxEmptySurface, InboxSurface = import_src.default.InboxSurface, AssistantEditorModalSurface = import_src.default.AssistantEditorModalSurface, AssistantMemoryModalSurface = import_src.default.AssistantMemoryModalSurface, CreateGroupModalSurface = import_src.default.CreateGroupModalSurface, CrewDeskModalSurface = import_src.default.CrewDeskModalSurface, TeamSettingsModalSurface = import_src.default.TeamSettingsModalSurface, TeamStartModalSurface = import_src.default.TeamStartModalSurface, Banner = import_src.default.Banner, Button = import_src.default.Button, ChatSettingsSurface = import_src.default.ChatSettingsSurface, ConversationSearchSurface = import_src.default.ConversationSearchSurface, ConfirmDialog = import_src.default.ConfirmDialog, EmptyState = import_src.default.EmptyState, Gallery = import_src.default.Gallery, Icon = import_src.default.Icon, LabPlayground = import_src.default.LabPlayground, MachinesSettingsSurface = import_src.default.MachinesSettingsSurface, MobileNativeOverlay = import_src.default.MobileNativeOverlay, MobileWelcomeSurface = import_src.default.MobileWelcomeSurface, ModelServicesSurface = import_src.default.ModelServicesSurface, PageControl = import_src.default.PageControl, PluginsSettingsSurface = import_src.default.PluginsSettingsSurface, RemoteAccessSettingsSurface = import_src.default.RemoteAccessSettingsSurface, RemoteWorkbenchWelcomeSurface = import_src.default.RemoteWorkbenchWelcomeSurface, ProgressBar = import_src.default.ProgressBar, SegmentedControl = import_src.default.SegmentedControl, SelectMenu = import_src.default.SelectMenu, ServerConnectionSurface = import_src.default.ServerConnectionSurface, SidebarDockSurface = import_src.default.SidebarDockSurface, SidebarOrbSurface = import_src.default.SidebarOrbSurface, TokenUsageSurface = import_src.default.TokenUsageSurface, SettingsFormRow = import_src.default.SettingsFormRow, SettingsGroup = import_src.default.SettingsGroup, SettingsListItem = import_src.default.SettingsListItem, SettingsPageHeader = import_src.default.SettingsPageHeader, SettingsRow = import_src.default.SettingsRow, ShortcutsSettingsSurface = import_src.default.ShortcutsSettingsSurface, Slider = import_src.default.Slider, Stepper = import_src.default.Stepper, colorSwatches = import_src.default.colorSwatches, resolveStyleLabCopy = import_src.default.resolveStyleLabCopy, TabBar = import_src.default.TabBar, TextField = import_src.default.TextField, Toggle = import_src.default.Toggle, TokenUsageDashboardSurface = import_src.default.TokenUsageDashboardSurface, VoiceInputSettingsSurface = import_src.default.VoiceInputSettingsSurface, RenameThreadModalSurface = import_src.default.RenameThreadModalSurface, WorkbenchSidebarSurface = import_src.default.WorkbenchSidebarSurface, colors = import_src.default.colors, darkColors = import_src.default.darkColors, desktopMetrics = import_src.default.desktopMetrics, lightColors = import_src.default.lightColors, radii = import_src.default.radii, setValdiThemeColors = import_src.default.setValdiThemeColors, setValdiTouchDensity = import_src.default.setValdiTouchDensity, themeColors = import_src.default.themeColors, themeMetrics = import_src.default.themeMetrics, touchMetrics = import_src.default.touchMetrics, type = import_src.default.type, valdiTouch = import_src.default.valdiTouch, registerHapticHandler = import_src.default.registerHapticHandler, triggerHaptic = import_src.default.triggerHaptic;
 export {
   ActionSheet,

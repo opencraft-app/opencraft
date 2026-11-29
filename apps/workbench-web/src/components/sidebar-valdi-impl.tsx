@@ -1,7 +1,6 @@
 import { createPortal } from "react-dom";
 import {
   lazy,
-  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -936,7 +935,6 @@ function SidebarInner(props: SidebarProps) {
   const entryActionsMap = useMemo(() => {
     const map = new Map<string, () => void>();
     const list: WorkbenchSidebarEntryItem[] = [];
-    const activeRoute = applicationsBridge?.activeRoute;
 
     for (const action of primaryActions) {
       const id = `primary:${action.id}`;

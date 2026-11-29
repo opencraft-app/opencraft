@@ -484,7 +484,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       key={item.id}
                       class="oc-settings-row"
                       accessibilityId={`oc-sidebar-setting-${item.id}`}
-                      accessibilityLabel={item.title}
+                      accessibilityLabel={item.badge ? `${item.title} ${item.badge}` : item.title}
                       accessibilityCategory="button"
                       accessibilityStateSelected={active}
                       onTap={() => {

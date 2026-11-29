@@ -169,9 +169,11 @@ function useProjectedSettingsDom(probeNode: HTMLDivElement | null, enabled: bool
             title = clone.textContent?.trim() ?? "";
           }
           if (title) {
-            node.dataset.valdiProjectedSettingIndex = String(idx);
+            const stableId = `${currentGroup.title ?? "root"}:${title}:${idx}`;
+            const lookupKey = `${currentGroup.title ?? "root"}:${title}`;
+            node.dataset.valdiProjectedSettingKey = lookupKey;
             currentGroup.items.push({
-              id: String(idx),
+              id: lookupKey || stableId,
               title,
               icon: inferSettingsItemIcon(node, title),
               active: node.getAttribute("aria-current") === "page",
@@ -208,7 +210,7 @@ function useProjectedSettingsDom(probeNode: HTMLDivElement | null, enabled: bool
   const invokeSetting = useCallback(
     (id: string) => {
       const btn = probeNode?.querySelector<HTMLButtonElement>(
-        `button[data-valdi-projected-setting-index="${CSS.escape(id)}"]`,
+        `button[data-valdi-projected-setting-key="${CSS.escape(id)}"]`,
       );
       btn?.click();
     },

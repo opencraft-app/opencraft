@@ -579,7 +579,7 @@ try {
   await shadowClick("oc-sidebar-dock-settings");
   await page.waitForFunction(() => {
     const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
-    return Boolean(host?.shadowRoot?.getElementById("oc-sidebar-setting-0"));
+    return Boolean(host?.shadowRoot?.querySelector('[id^="oc-sidebar-setting-"]'));
   });
   await page.waitForTimeout(120);
   const settingsChooserDock = await captureDockMetrics();
@@ -588,7 +588,11 @@ try {
   assert.equal(settingsChooserDock.settings?.x, baseDock.settings.x, "Settings gear X invariant");
 
   // Click first Settings item (Chat -> /settings/chat route where children=settingsNavigation!)
-  await shadowClick("oc-sidebar-setting-0");
+  const resolvedFirstSettingId = await page.evaluate(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    return host?.shadowRoot?.querySelector('[id^="oc-sidebar-setting-"]')?.id ?? "";
+  });
+  await shadowClick(resolvedFirstSettingId);
   await page.waitForFunction(() => Boolean((window as any).fixture.state().routeSettingsSlug));
   await page.waitForFunction(() => {
     const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
