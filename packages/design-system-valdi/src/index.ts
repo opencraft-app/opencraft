@@ -67,11 +67,24 @@ export {
 export { Banner } from "./Banner";
 export { Button } from "./Button";
 export { ChatSettingsSurface, type ChatSettingsProps } from "./ChatSettingsSurface";
+export {
+  ConversationSearchSurface,
+  type ConversationSearchResultItem,
+  type ConversationSearchSourceRowItem,
+  type ConversationSearchSurfaceProps,
+} from "./ConversationSearchSurface";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { EmptyState } from "./EmptyState";
 export { Gallery, type GalleryProps } from "./Gallery";
 export { Icon, type IconName } from "./Icon";
 export { LabPlayground, type LabState } from "./LabPlaygrounds";
+export {
+  MachinesSettingsSurface,
+  type MachineListRowItem,
+  type MachinesSettingsProps,
+  type PendingPersonalMachineRowItem,
+  type PersonalMachinesSectionModel,
+} from "./MachinesSettingsSurface";
 export { MobileNativeOverlay, type MobileNativeOverlayProps, type MobileOverlayMode } from "./MobileNativeOverlay";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
 export {

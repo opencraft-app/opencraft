@@ -43,6 +43,7 @@ export function ConversationRenameDialog({
       label={title}
       size="compact"
       appearance="utility"
+      showCloseButton={false}
       className="valdi-modal-host-surface conversation-rename-dialog"
       onDismiss={() => {
         if (!pending) onDismiss();

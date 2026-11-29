@@ -96,8 +96,16 @@ function safeHubFolderName(hubId: string): string {
   return cleaned ? `${cleaned.slice(0, 40)}-${sha256Hex(hubId).slice(0, 12)}` : sha256Hex(hubId).slice(0, 24);
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 function normalizeHubOrigin(raw: string, allowLoopbackInsecure: boolean): string {
-  const trimmed = raw.trim().replace(/\/+$/u, "");
+  const trimmed = stripTrailingSlashes(raw.trim());
   const url = new URL(trimmed);
   if (url.origin !== trimmed || url.username || url.password) {
     throw new Error("Invalid Cloud Hub origin");
@@ -222,6 +230,20 @@ export function clampParamsToPermissionCeiling(
   return clone;
 }
 
+function extractInstallScriptOrigin(text: string): string | null {
+  const suffix = "/__opencraft_machines/install.sh";
+  const suffixIdx = text.indexOf(suffix);
+  if (suffixIdx <= 0) return null;
+  let start = suffixIdx;
+  while (start > 0) {
+    const ch = text.charCodeAt(start - 1);
+    if (ch <= 32 || ch === 34 || ch === 39) break;
+    start -= 1;
+  }
+  const candidate = text.slice(start, suffixIdx);
+  return candidate.startsWith("https://") || candidate.startsWith("http://") ? candidate : null;
+}
+
 export function parseCloudHubPairingInput(
   rawInput: string,
   explicitOrigin: string | undefined,
@@ -266,9 +288,9 @@ export function parseCloudHubPairingInput(
   }
 
   // 2. Shell install command: `... https://hub.example/__opencraft_machines/install.sh | bash -s -- <key>`
-  const urlMatch = /(https?:\/\/[^\s'"]+?)\/__opencraft_machines\/install\.sh/u.exec(text);
+  const extractedOrigin = extractInstallScriptOrigin(text);
   const keyMatch = /(?:--\s+|^)([A-Za-z0-9_-]{43})(?:['"\s]|$)/u.exec(text);
-  const resolvedOrigin = urlMatch ? urlMatch[1]! : (explicitOrigin?.trim() ?? "");
+  const resolvedOrigin = extractedOrigin ?? explicitOrigin?.trim() ?? "";
   if (!resolvedOrigin) {
     throw new Error("Cloud Hub address is required when providing a bare pairing token");
   }

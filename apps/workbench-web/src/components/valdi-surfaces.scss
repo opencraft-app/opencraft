@@ -3,6 +3,13 @@
 }
 
 .valdi-modal-host-surface.modal-surface {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  margin: 0;
   width: min(520px, calc(100vw - 24px));
   max-width: 520px;
   padding: 0;
@@ -10,6 +17,17 @@
   border: none;
   box-shadow: none;
   overflow: visible;
+}
+
+.valdi-conversation-search-modal.modal-surface {
+  width: min(620px, calc(100vw - 32px));
+  max-width: 620px;
+}
+
+.valdi-conversation-search-host,
+.valdi-conversation-search-surface,
+.valdi-machines-settings-surface {
+  width: 100%;
 }
 
 .valdi-add-machine-surface {

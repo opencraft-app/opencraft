@@ -209,9 +209,12 @@ export type WorkbenchSidebarProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
   readonly mobileDrawer?: boolean;
-  readonly destinationMode?: "context" | "applications" | "settings";
+  readonly destinationMode?: "context" | "applications" | "settings" | "empty";
   readonly applicationsTitle?: string;
+  readonly applicationsReturnLabel?: string;
   readonly returnToChatLabel?: string;
+  readonly dismissOverlaysToken?: number;
+  readonly onOverlayOpenChange?: (open: boolean) => void;
   readonly applicationsEmptyText?: string;
   readonly applicationItems?: readonly WorkbenchSidebarEntryItem[];
   readonly onSelectApplication?: (id: string) => void;
@@ -326,11 +329,20 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     if (
       nextIdx >= 0 &&
       (!previous ||
-        (previous.dock?.activeId !== this.viewModel.dock?.activeId && nextIdx !== this.state.displayedDockIndex))
+        previous.dock?.activeId !== this.viewModel.dock?.activeId ||
+        nextIdx !== this.state.displayedDockIndex)
     ) {
-      this.animate({ stiffness: 360, damping: 30, beginFromCurrentState: true }, () => {
-        this.setState({ displayedDockIndex: nextIdx });
-      });
+      if (nextIdx !== this.state.displayedDockIndex) {
+        this.animate({ stiffness: 360, damping: 30, beginFromCurrentState: true }, () => {
+          this.setState({ displayedDockIndex: nextIdx });
+        });
+      }
+    }
+    if (previous && previous.dismissOverlaysToken !== this.viewModel.dismissOverlaysToken) {
+      if (this.state.filterOpen || this.state.accountOpen) {
+        this.setState({ filterOpen: false, accountOpen: false });
+        this.viewModel.onOverlayOpenChange?.(false);
+      }
     }
     if (previous?.usage?.open !== this.viewModel.usage?.open) {
       const nextOpen = Boolean(this.viewModel.usage?.open);
@@ -340,24 +352,24 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
           ...(nextOpen ? { filterOpen: false, accountOpen: false } : {}),
         });
       });
+      if (nextOpen && (this.state.filterOpen || this.state.accountOpen)) {
+        this.viewModel.onOverlayOpenChange?.(false);
+      }
     }
     if (this.viewModel.activeMenuRowKey && (this.state.filterOpen || this.state.accountOpen)) {
       this.setState({ filterOpen: false, accountOpen: false });
+      this.viewModel.onOverlayOpenChange?.(false);
     }
   }
 
-  private selectDockItem(index: number, id: string): void {
+  private selectDockItem(_index: number, id: string): void {
     triggerHaptic("selection");
     if (this.state.filterOpen || this.state.accountOpen) {
       this.setState({ filterOpen: false, accountOpen: false });
+      this.viewModel.onOverlayOpenChange?.(false);
     }
     if (this.viewModel.usage?.open) {
       this.viewModel.usage.onToggleOpen();
-    }
-    if (index >= 0 && index !== this.state.displayedDockIndex) {
-      this.animate({ stiffness: 360, damping: 30, beginFromCurrentState: true }, () => {
-        this.setState({ displayedDockIndex: index });
-      });
     }
     this.viewModel.dock?.onSelectItem(id);
   }
@@ -366,10 +378,12 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     triggerHaptic("selection");
     if (this.viewModel.activeMenuRowKey) this.viewModel.onDismissRowMenu();
     if (this.viewModel.usage?.open) this.viewModel.usage.onToggleOpen();
+    const nextFilterOpen = !this.state.filterOpen;
     this.setState({
-      filterOpen: !this.state.filterOpen,
+      filterOpen: nextFilterOpen,
       accountOpen: false,
     });
+    this.viewModel.onOverlayOpenChange?.(nextFilterOpen);
   }
 
   private toggleAccountMenu(): void {
@@ -380,13 +394,16 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     if (this.viewModel.usage?.open) this.viewModel.usage.onToggleOpen();
     if (account.directOpenOnTap) {
       this.setState({ accountOpen: false, filterOpen: false });
+      this.viewModel.onOverlayOpenChange?.(false);
       account.onOpenAccount();
       return;
     }
+    const nextAccountOpen = !this.state.accountOpen;
     this.setState({
-      accountOpen: !this.state.accountOpen,
+      accountOpen: nextAccountOpen,
       filterOpen: false,
     });
+    this.viewModel.onOverlayOpenChange?.(nextAccountOpen);
   }
 
   onRender(): void {
@@ -538,11 +555,11 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               flexShrink={1}
               numberOfLines={1}
             />
-            {vm.onReturnToContext && vm.returnToChatLabel && (
+            {vm.onReturnToContext && (vm.applicationsReturnLabel ?? vm.returnToChatLabel) && (
               <view
                 class="oc-ghost-button"
                 accessibilityId="oc-sidebar-return-context"
-                accessibilityLabel={vm.returnToChatLabel}
+                accessibilityLabel={vm.applicationsReturnLabel ?? vm.returnToChatLabel}
                 accessibilityCategory="button"
                 onTap={() => {
                   triggerHaptic("selection");
@@ -557,7 +574,11 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 gap={4}
               >
                 <Icon name="arrowLeft" size={13} color={c.muted} />
-                <label value={vm.returnToChatLabel} font={systemMediumFont(12)} color={c.muted} />
+                <label
+                  value={vm.applicationsReturnLabel ?? vm.returnToChatLabel}
+                  font={systemMediumFont(12)}
+                  color={c.muted}
+                />
               </view>
             )}
           </view>
@@ -633,6 +654,8 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
             </view>
           </scroll>
         </view>
+      ) : vm.destinationMode === "empty" ? (
+        <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} />
       ) : (
         <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} flexDirection="column">
           {/* 1. Top Primary Navigation Entries */}
@@ -1707,8 +1730,18 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 flexDirection="row"
                 alignItems="center"
                 justifyContent="space-between"
+                gap={6}
               >
-                <label value={vm.usage.viewAllLabel} font={systemMediumFont(12)} color={c.accent} numberOfLines={1} />
+                <view flexDirection="row" alignItems="center" gap={6} flexGrow={1} flexShrink={1} minWidth={0}>
+                  <Icon name="gauge" size={13} color={c.accent} />
+                  <label
+                    value={vm.usage.viewAllLabel}
+                    font={systemMediumFont(12)}
+                    color={c.accent}
+                    flexShrink={1}
+                    numberOfLines={1}
+                  />
+                </view>
                 <Icon name="chevronRight" size={12} color={c.accent} />
               </view>
             )}
@@ -1735,7 +1768,10 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
             left={0}
             right={0}
             bottom={0}
-            onTap={() => this.setState({ filterOpen: false })}
+            onTap={() => {
+              this.setState({ filterOpen: false });
+              this.viewModel.onOverlayOpenChange?.(this.state.accountOpen);
+            }}
             accessibilityNavigation="ignored"
           />
           <glass
@@ -1897,7 +1933,10 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
             left={0}
             right={0}
             bottom={0}
-            onTap={() => this.setState({ accountOpen: false })}
+            onTap={() => {
+              this.setState({ accountOpen: false });
+              this.viewModel.onOverlayOpenChange?.(this.state.filterOpen);
+            }}
             accessibilityNavigation="ignored"
           />
           <glass
@@ -2267,79 +2306,81 @@ export class RenameThreadModalSurface extends Component<RenameThreadModalProps> 
     const glassClass = dark ? "oc-liquid-glass oc-apple-sheet oc-dark" : "oc-liquid-glass oc-apple-sheet";
     const canSubmit = vm.value.trim().length > 0 && !vm.saving;
 
-    <glass
-      class={glassClass}
-      accessibilityId="oc-rename-thread-modal-dialog"
-      accessibilityLabel={vm.title}
-      width="100%"
-      padding={20}
-      borderRadius={24}
-      glassStyle="regular"
-      backgroundColor={c.alert}
-      glassTintColor={c.glassTint}
-      borderWidth={0.5}
-      borderColor={c.glassBorder}
-      gap={16}
-    >
-      <view flexDirection="row" alignItems="center" justifyContent="space-between" gap={12}>
-        <label
-          value={vm.title}
-          font={m.fonts.sectionTitle}
-          color={c.ink}
-          accessibilityCategory="header"
-          flexShrink={1}
-          numberOfLines={1}
-        />
-        <view
-          class="oc-ghost-button"
-          accessibilityId="oc-rename-thread-modal-dialog-close"
-          accessibilityLabel={vm.cancelLabel}
-          accessibilityCategory="button"
-          onTap={vm.saving ? undefined : vm.onCancel}
-          width={28}
-          height={28}
-          borderRadius={14}
-          alignItems="center"
-          justifyContent="center"
-        >
-          <Icon name="close" size={14} color={c.muted} />
+    <view width="100%">
+      <glass
+        class={glassClass}
+        accessibilityId="oc-rename-thread-modal-dialog"
+        accessibilityLabel={vm.title}
+        width="100%"
+        padding={20}
+        borderRadius={24}
+        glassStyle="regular"
+        backgroundColor={c.alert}
+        glassTintColor={c.glassTint}
+        borderWidth={0.5}
+        borderColor={c.glassBorder}
+        gap={16}
+      >
+        <view flexDirection="row" alignItems="center" justifyContent="space-between" gap={12}>
+          <label
+            value={vm.title}
+            font={m.fonts.sectionTitle}
+            color={c.ink}
+            accessibilityCategory="header"
+            flexShrink={1}
+            numberOfLines={1}
+          />
+          <view
+            class="oc-ghost-button"
+            accessibilityId="oc-rename-thread-modal-dialog-close"
+            accessibilityLabel={vm.cancelLabel}
+            accessibilityCategory="button"
+            onTap={vm.saving ? undefined : vm.onCancel}
+            width={28}
+            height={28}
+            borderRadius={14}
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Icon name="close" size={14} color={c.muted} />
+          </view>
         </view>
-      </view>
 
-      <TextField
-        id="oc-rename-thread-input"
-        label={vm.fieldLabel}
-        hideLabel={true}
-        value={vm.value}
-        placeholder={vm.placeholder}
-        clearTitle={vm.clearLabel}
-        disabled={vm.saving}
-        touch={vm.touch}
-        dark={dark}
-        onChange={vm.onChange}
-        onSubmit={canSubmit ? vm.onSubmit : undefined}
-      />
-
-      <view flexDirection="row" justifyContent="flex-end" gap={8}>
-        <Button
-          id="oc-rename-thread-modal-dialog-cancel"
-          title={vm.cancelLabel}
-          variant="quiet"
+        <TextField
+          id="oc-rename-thread-input"
+          label={vm.fieldLabel}
+          hideLabel={true}
+          value={vm.value}
+          placeholder={vm.placeholder}
+          clearTitle={vm.clearLabel}
           disabled={vm.saving}
           touch={vm.touch}
           dark={dark}
-          onPress={vm.onCancel}
+          onChange={vm.onChange}
+          onSubmit={canSubmit ? vm.onSubmit : undefined}
         />
-        <Button
-          id="oc-rename-thread-modal-dialog-confirm"
-          title={vm.saveLabel}
-          variant="primary"
-          disabled={!canSubmit}
-          touch={vm.touch}
-          dark={dark}
-          onPress={vm.onSubmit}
-        />
-      </view>
-    </glass>;
+
+        <view flexDirection="row" justifyContent="flex-end" gap={8}>
+          <Button
+            id="oc-rename-thread-modal-dialog-cancel"
+            title={vm.cancelLabel}
+            variant="quiet"
+            disabled={vm.saving}
+            touch={vm.touch}
+            dark={dark}
+            onPress={vm.onCancel}
+          />
+          <Button
+            id="oc-rename-thread-modal-dialog-confirm"
+            title={vm.saveLabel}
+            variant="primary"
+            disabled={!canSubmit}
+            touch={vm.touch}
+            dark={dark}
+            onPress={vm.onSubmit}
+          />
+        </view>
+      </glass>
+    </view>;
   }
 }

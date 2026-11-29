@@ -114,10 +114,7 @@ export type ColorTokens = {
   readonly alert: string;
 };
 
-export declare function setValdiThemeColors(
-  mode: "light" | "dark",
-  overrides?: Partial<ColorTokens> | null,
-): void;
+export declare function setValdiThemeColors(mode: "light" | "dark", overrides?: Partial<ColorTokens> | null): void;
 export declare function setValdiTouchDensity(touch: boolean): void;
 export declare function valdiTouch(explicit?: boolean): boolean;
 
@@ -2318,9 +2315,12 @@ export type WorkbenchSidebarProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
   readonly mobileDrawer?: boolean;
-  readonly destinationMode?: "context" | "applications" | "settings";
+  readonly destinationMode?: "context" | "applications" | "settings" | "empty";
   readonly applicationsTitle?: string;
+  readonly applicationsReturnLabel?: string;
   readonly returnToChatLabel?: string;
+  readonly dismissOverlaysToken?: number;
+  readonly onOverlayOpenChange?: (open: boolean) => void;
   readonly applicationsEmptyText?: string;
   readonly applicationItems?: readonly WorkbenchSidebarEntryItem[];
   readonly onSelectApplication?: (id: string) => void;
@@ -2410,6 +2410,100 @@ export type RenameThreadModalProps = {
 };
 
 export declare const RenameThreadModalSurface: ValdiComponentConstructor<RenameThreadModalProps>;
+
+export type ConversationSearchResultItem = {
+  readonly key: string;
+  readonly index: number;
+  readonly selectableIndex: number;
+  readonly title: string;
+  readonly snippet?: string;
+  readonly serverLabel: string;
+  readonly icon?: IconName;
+  readonly iconColor?: string;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+};
+
+export type ConversationSearchSourceRowItem = {
+  readonly key: string;
+  readonly text: string;
+  readonly actionLabel?: string;
+};
+
+export type ConversationSearchSurfaceProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly placeholder: string;
+  readonly clearLabel: string;
+  readonly closeLabel: string;
+  readonly query: string;
+  readonly sectionHeading: string;
+  readonly scopeLabel: string;
+  readonly statusText: string;
+  readonly busy?: boolean;
+  readonly items: readonly ConversationSearchResultItem[];
+  readonly sourceRows?: readonly ConversationSearchSourceRowItem[];
+  readonly onQueryChange: (value: string) => void;
+  readonly onHoverItem: (selectableIndex: number) => void;
+  readonly onSelectItem: (index: number) => void;
+  readonly onSubmitSelected: () => void;
+  readonly onSourceAction?: (sourceKey: string) => void;
+  readonly onClose: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const ConversationSearchSurface: ValdiComponentConstructor<ConversationSearchSurfaceProps>;
+
+export type MachineListRowItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly statusLabel: string;
+  readonly statusTone: "active" | "inactive" | "warning" | "danger";
+  readonly icon: IconName;
+  readonly showUpdate?: boolean;
+  readonly updating?: boolean;
+};
+
+export type PendingPersonalMachineRowItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly statusLabel: string;
+  readonly revoking?: boolean;
+};
+
+export type PersonalMachinesSectionModel = {
+  readonly title: string;
+  readonly description: string;
+  readonly addLabel: string;
+  readonly revokeLabel: string;
+  readonly noEntranceMessage?: string;
+  readonly onAdd: () => void;
+  readonly onRevoke: (id: string) => void;
+};
+
+export type MachinesSettingsProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly connectServerLabel: string;
+  readonly cloudGroupTitle: string;
+  readonly emptyTitle: string;
+  readonly openLabel: string;
+  readonly updateLabel: string;
+  readonly busy?: boolean;
+  readonly localMachines: readonly MachineListRowItem[];
+  readonly cloudMachines: readonly MachineListRowItem[];
+  readonly pendingMachines: readonly PendingPersonalMachineRowItem[];
+  readonly personalSection?: PersonalMachinesSectionModel | null;
+  readonly onConnectServer: () => void;
+  readonly onOpenMachine: (machineId: string) => void;
+  readonly onUpdateMachine?: (machineId: string) => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const MachinesSettingsSurface: ValdiComponentConstructor<MachinesSettingsProps>;
 
 export declare const lightColors: ColorTokens;
 export declare const darkColors: ColorTokens;

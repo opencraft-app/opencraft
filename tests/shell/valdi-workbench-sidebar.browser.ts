@@ -15,6 +15,7 @@ import { createIntlTestRoot } from "/tests/fixtures/intl-root.tsx";
 import { AppShell } from "/apps/workbench-web/src/components/app-shell.tsx";
 import { AppShellHeader } from "/apps/workbench-web/src/components/app-shell-header.tsx";
 import { ApplicationsSidebarFrame } from "/apps/workbench-web/src/components/applications-sidebar.tsx";
+import { SettingsSidebarNavigation } from "/apps/workbench-web/src/components/settings-sidebar-navigation.tsx";
 import { Sidebar } from "/apps/workbench-web/src/components/sidebar.tsx";
 import { WorkbenchToolNavigation } from "/apps/workbench-web/src/components/workbench-tool-navigation.tsx";
 import { AgentUsageView } from "/apps/workbench-web/src/components/agent-usage.tsx";
@@ -128,6 +129,7 @@ function Fixture() {
   useEffect(() => bindInteractionDensity(document, preferences), [preferences]);
   const [selected, setSelected] = useState("t-run");
   const [destination, setDestination] = useState("context");
+  const [routeSettingsSlug, setRouteSettingsSlug] = useState(null);
   const [newTaskCount, setNewTaskCount] = useState(0);
   const [openedView, setOpenedView] = useState("");
   const [pinnedIds, setPinnedIds] = useState(["t-pinned"]);
@@ -135,10 +137,33 @@ function Fixture() {
   window.fixture = {
     density: (touch) => preferences.set("interface.touchFriendly", touch ? "on" : "off"),
     theme: setThemePreference,
-    state: () => ({ selected, destination, newTaskCount, openedView, pinnedIds }),
+    state: () => ({ selected, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
   };
 
   const threads = initialThreads.map((t) => ({ ...t, pinned: pinnedIds.includes(t.id) }));
+  const route = routeSettingsSlug !== null ? { kind: "settings", slug: routeSettingsSlug } : { kind: "conversation" };
+  const routeSettingsOpen = routeSettingsSlug !== null;
+  const settingsNavigation = (
+    <SettingsSidebarNavigation
+      section={routeSettingsOpen ? routeSettingsSlug : destination === "settings" ? "" : null}
+      choosingSection={!routeSettingsOpen && destination === "settings"}
+      managementOpen={false}
+      extensionContributions={contributions}
+      profiles={[]}
+      machines={[]}
+      activeHostId="local"
+      onSectionChange={(sec) => {
+        setRouteSettingsSlug(sec);
+        setDestination("context");
+        setOpenedView("settings-section:" + sec);
+      }}
+      onBack={() => {
+        setRouteSettingsSlug(null);
+        setDestination("context");
+      }}
+    />
+  );
+
   const host = {
     platform: "web",
     activeHostId: "local",
@@ -146,9 +171,14 @@ function Fixture() {
     ensureRuntimeReady: async () => {},
     openView: (id) => {
       setOpenedView(id);
+      setRouteSettingsSlug(null);
       setDestination("context");
     },
-    openSettings: (id) => setOpenedView("settings:" + id),
+    openSettings: (id) => {
+      setRouteSettingsSlug(id);
+      setDestination("context");
+      setOpenedView("settings:" + id);
+    },
     registerNavigationGuard: () => () => {},
     pushViewResource: () => {},
     replaceViewResource: () => {},
@@ -158,14 +188,17 @@ function Fixture() {
   const navigation = {
     applicationsInSidebar: true,
     settingsInSidebar: true,
-    settingsActive: false,
+    settingsActive: routeSettingsOpen || destination === "settings",
     actions: [
       {
         id: "shell.home",
         title: "Home",
         icon: "home",
-        active: destination === "context",
-        onInvoke: () => setDestination("context"),
+        active: !routeSettingsOpen && destination === "context",
+        onInvoke: () => {
+          setRouteSettingsSlug(null);
+          setDestination("context");
+        },
       },
       {
         id: "shell.applications",
@@ -196,7 +229,10 @@ function Fixture() {
       onRefresh: async () => {},
       onSignOut: async () => setOpenedView("signed-out"),
     },
-    onOpenSettings: () => setOpenedView("settings"),
+    onOpenSettings: () => {
+      setDestination("settings");
+      setOpenedView("settings");
+    },
   };
 
   return (
@@ -226,85 +262,93 @@ function Fixture() {
         leftPanel={
           <ApplicationsSidebarFrame
             selected={destination === "applications"}
-            onReturnToChat={() => setDestination("context")}
+            settingsContent={!routeSettingsOpen && destination === "settings" ? settingsNavigation : null}
+            onReturnToChat={() => {
+              setRouteSettingsSlug(null);
+              setDestination("context");
+            }}
             contributions={contributions}
             renderers={renderers}
             host={host}
-            route={{ kind: "conversation" }}
+            route={route}
           >
-            <Sidebar
-              threads={threads}
-              activeHostId="local"
-              activeThreadId={selected}
-              sidebarLayout={layout}
-              showNewChat={true}
-              showStart={false}
-              showFooter={false}
-              searchInDialog={true}
-              catalogs={[
-                {
-                  id: "opencraft.im.people.catalog",
-                  title: "Inbox",
-                  presentation: "entry",
-                  content: null,
-                },
-              ]}
-              managementNavigation={
-                <WorkbenchToolNavigation
-                  section={null}
-                  extensionContributions={contributions}
-                  onSectionChange={(sec) => setOpenedView("tool:" + sec)}
-                />
-              }
-              footerAccessory={
-                <AgentUsageView
-                  hostId="local"
-                  threadId={selected}
-                  busy={false}
-                  connected={true}
-                  request={async () => ({
-                    readAt: new Date().toISOString(),
-                    providers: [
-                      {
-                        id: "codex",
-                        status: "ok",
-                        plan: "Plus",
-                        account: "dev@opencraft.ai",
-                        observedAt: new Date().toISOString(),
-                        windows: [
-                          {
-                            kind: "window",
-                            scope: "personal",
-                            durationMinutes: 300,
-                            usedPercent: 38,
-                            resetsAt: new Date(Date.now() + 3600_000).toISOString(),
-                          },
-                        ],
+            {routeSettingsOpen ? (
+              settingsNavigation
+            ) : (
+              <Sidebar
+                threads={threads}
+                activeHostId="local"
+                activeThreadId={selected}
+                sidebarLayout={layout}
+                showNewChat={true}
+                showStart={false}
+                showFooter={false}
+                searchInDialog={true}
+                catalogs={[
+                  {
+                    id: "opencraft.im.people.catalog",
+                    title: "Inbox",
+                    presentation: "entry",
+                    content: null,
+                  },
+                ]}
+                managementNavigation={
+                  <WorkbenchToolNavigation
+                    section={null}
+                    extensionContributions={contributions}
+                    onSectionChange={(sec) => setOpenedView("tool:" + sec)}
+                  />
+                }
+                footerAccessory={
+                  <AgentUsageView
+                    hostId="local"
+                    threadId={selected}
+                    busy={false}
+                    connected={true}
+                    request={async () => ({
+                      readAt: new Date().toISOString(),
+                      providers: [
+                        {
+                          id: "codex",
+                          status: "ok",
+                          plan: "Plus",
+                          account: "dev@opencraft.ai",
+                          observedAt: new Date().toISOString(),
+                          windows: [
+                            {
+                              kind: "window",
+                              scope: "personal",
+                              durationMinutes: 300,
+                              usedPercent: 38,
+                              resetsAt: new Date(Date.now() + 3600_000).toISOString(),
+                            },
+                          ],
+                        },
+                      ],
+                      conversation: {
+                        providerId: "codex",
+                        context: { usedTokens: 24000, limitTokens: 128000 },
+                        total: { totalTokens: 48000, inputTokens: 40000, outputTokens: 8000 },
                       },
-                    ],
-                    conversation: {
-                      providerId: "codex",
-                      context: { usedTokens: 24000, limitTokens: 128000 },
-                      total: { totalTokens: 48000, inputTokens: 40000, outputTokens: 8000 },
-                    },
-                  })}
-                />
-              }
-              threadActions={{
-                onRename: async () => {},
-                onFork: async () => {},
-                onArchive: async () => {},
-                onDelete: async () => {},
-                onSetPinned: async (target, pinned) => {
-                  setPinnedIds((cur) =>
-                    pinned ? [...cur, target.threadId] : cur.filter((id) => id !== target.threadId),
-                  );
-                },
-              }}
-              onSelectThread={(_, id) => setSelected(id)}
-              onNewTask={() => setNewTaskCount((c) => c + 1)}
-              onOpenSettings={() => setOpenedView("settings")}
-            />
+                    })}
+                  />
+                }
+                threadActions={{
+                  onRename: async () => {},
+                  onFork: async () => {},
+                  onArchive: async () => {},
+                  onDelete: async () => {},
+                  onSetPinned: async (target, pinned) => {
+                    setPinnedIds((cur) =>
+                      pinned ? [...cur, target.threadId] : cur.filter((id) => id !== target.threadId),
+                    );
+                  },
+                }}
+                onSelectThread={(_, id) => setSelected(id)}
+                onNewTask={() => setNewTaskCount((c) => c + 1)}
+                onOpenSettings={() => setDestination("settings")}
+              />
+            )}
           </ApplicationsSidebarFrame>
         }
         rightPanel={null}
@@ -336,6 +380,11 @@ const server = await createServer({
   esbuild: { jsx: "automatic", target: "esnext" },
   resolve: { dedupe: ["react", "react-dom", "react-intl", "@tanstack/react-query"] },
   optimizeDeps: {
+    entries: [
+      "apps/workbench-web/src/components/sidebar.tsx",
+      "apps/workbench-web/src/components/applications-sidebar.tsx",
+      "apps/workbench-web/src/components/settings-page.tsx",
+    ],
     include: [
       "react",
       "react-dom/client",
@@ -501,7 +550,18 @@ try {
   await shadowClick("oc-token-usage-disclosure");
   await page.waitForTimeout(80);
 
-  // 7. Test Plan 2 Spring Dock -> Applications mode -> Return to Home
+  // 7. Test Plan 2 Spring Dock -> Applications mode -> Settings mode -> /settings/chat route -> Return to Home
+  const captureDockMetrics = async () => ({
+    home: await shadowRect("oc-sidebar-dock-shell.home"),
+    apps: await shadowRect("oc-sidebar-dock-shell.applications"),
+    search: await shadowRect("oc-sidebar-dock-shell.search"),
+    settings: await shadowRect("oc-sidebar-dock-settings"),
+    account: await shadowRect("oc-sidebar-dock-account"),
+  });
+
+  const baseDock = await captureDockMetrics();
+  assert.ok(baseDock.home && baseDock.settings && baseDock.account, "Dock buttons present in context mode");
+
   await shadowClick("oc-sidebar-dock-shell.applications");
   await page.waitForTimeout(120);
   assert.equal((await page.evaluate(() => (window as any).fixture.state())).destination, "applications");
@@ -509,11 +569,47 @@ try {
     await shadowRect("oc-sidebar-app-miniapp:opencraft.assets.demo"),
     "Applications mode renders mini-apps in same Valdi root",
   );
+  const appsDock = await captureDockMetrics();
+  assert.equal(appsDock.home?.width, baseDock.home.width);
+  assert.equal(appsDock.settings?.width, baseDock.settings.width);
+  assert.equal(appsDock.settings?.x, baseDock.settings.x);
   await page.screenshot({ path: resolve(output, "desktop-applications-mode.png") });
+
+  // Click Settings gear -> sidebarDestination === "settings" (no icon jump!)
+  await shadowClick("oc-sidebar-dock-settings");
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    return Boolean(host?.shadowRoot?.getElementById("oc-sidebar-setting-0"));
+  });
+  await page.waitForTimeout(120);
+  const settingsChooserDock = await captureDockMetrics();
+  assert.equal(settingsChooserDock.home?.width, baseDock.home.width, "Home button width invariant in Settings mode");
+  assert.equal(settingsChooserDock.settings?.width, baseDock.settings.width, "Settings gear width invariant");
+  assert.equal(settingsChooserDock.settings?.x, baseDock.settings.x, "Settings gear X invariant");
+
+  // Click first Settings item (Chat -> /settings/chat route where children=settingsNavigation!)
+  await shadowClick("oc-sidebar-setting-0");
+  await page.waitForFunction(() => Boolean((window as any).fixture.state().routeSettingsSlug));
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    return Boolean(host?.shadowRoot?.getElementById("oc-sidebar-dock-settings"));
+  });
+  await page.waitForTimeout(120);
+  const routeSettingsDock = await captureDockMetrics();
+  assert.ok(routeSettingsDock.settings && routeSettingsDock.home, "Bottom Dock never disappears on /settings/* route");
+  assert.equal(routeSettingsDock.home?.width, baseDock.home.width, "Home button width invariant on /settings/*");
+  assert.equal(
+    routeSettingsDock.settings?.width,
+    baseDock.settings.width,
+    "Settings gear width invariant on /settings/*",
+  );
+  assert.equal(routeSettingsDock.settings?.x, baseDock.settings.x, "Settings gear X invariant on /settings/*");
+  await page.screenshot({ path: resolve(output, "desktop-settings-route-mode.png") });
 
   await shadowClick("oc-sidebar-dock-shell.home");
   await page.waitForTimeout(120);
   assert.equal((await page.evaluate(() => (window as any).fixture.state())).destination, "context");
+  assert.equal((await page.evaluate(() => (window as any).fixture.state())).routeSettingsSlug, null);
 
   assert.deepEqual(errors, []);
   await writeFile(resolve(output, "result.json"), JSON.stringify({ passed: true, matrices: 4 }, null, 2));
