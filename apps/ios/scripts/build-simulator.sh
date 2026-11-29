@@ -15,6 +15,7 @@ derived_data="${OPENCRAFT_IOS_DERIVED_DATA:-$PWD/Build/Simulator}"
 valdi_flags=()
 if [[ -d "$PWD/Vendor/OpenCraftValdi.xcframework" ]]; then
   valdi_flags=(
+    "ARCHS=arm64"
     "OTHER_CFLAGS=\$(inherited) -DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1"
     "OTHER_LDFLAGS=\$(inherited) -framework OpenCraftValdi"
   )

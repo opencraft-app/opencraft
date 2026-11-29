@@ -68,6 +68,14 @@ export_options="$(mktemp -t opencraft-ios-export.XXXXXX.plist)"
 trap 'rm -f "$export_options"; rm -rf "$artifact_dir"' EXIT
 artifact="release/${product_name}-ios-${artifact_kind}.ipa"
 
+valdi_flags=()
+if [[ -d "$PWD/Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework" ]]; then
+  valdi_flags=(
+    "OTHER_CFLAGS=\$(inherited) -DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1"
+    "OTHER_LDFLAGS=\$(inherited) -framework OpenCraftValdi"
+  )
+fi
+
 if [[ "$export_method" == "unsigned" ]]; then
   xcodebuild archive \
     -project OpenCraft.xcodeproj \
@@ -80,6 +88,7 @@ if [[ "$export_method" == "unsigned" ]]; then
     CURRENT_PROJECT_VERSION="$build_number" \
     OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}" \
     OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}" \
+    ${valdi_flags[@]+"${valdi_flags[@]}"} \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
   application="$(find "$archive/Products/Applications" -maxdepth 1 -type d -name '*.app' -print -quit)"
   [[ -n "$application" ]] || { echo "The archive does not contain an application." >&2; exit 1; }
@@ -104,6 +113,7 @@ xcodebuild archive \
   CURRENT_PROJECT_VERSION="$build_number" \
   OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}" \
   OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}" \
+  ${valdi_flags[@]+"${valdi_flags[@]}"} \
   ${archive_signing[@]+"${archive_signing[@]}"}
 
 cat > "$export_options" <<EOF

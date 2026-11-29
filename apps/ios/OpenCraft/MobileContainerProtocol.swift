@@ -73,6 +73,9 @@ public enum MobileContainerRequest: Equatable, Sendable {
     case surfaceState(surface: String)
     case confirmDialog(requestId: String, title: String, message: String?, confirmLabel: String, cancelLabel: String, destructive: Bool)
     case actionSheet(requestId: String, title: String?, message: String?, cancelLabel: String, actions: [MobileActionSheetItem], anchorRect: MobileAnchorRect? = nil)
+    case notificationPermission(requestId: String, prompt: Bool)
+    case notify(notificationId: String, title: String, body: String, hostId: String, threadId: String, turnId: String, status: String)
+    case dismissNotifications
 }
 
 public enum MobileInboundLink: Equatable, Sendable {
@@ -88,6 +91,8 @@ public enum MobileContainerEvent: Equatable, Sendable {
     case themePreference(preference: String)
     case confirmDialogResult(requestId: String, confirmed: Bool)
     case actionSheetResult(requestId: String, actionId: String?)
+    case notificationPermissionResult(requestId: String, permission: String)
+    case notificationClick(notificationId: String, hostId: String, threadId: String, turnId: String, status: String)
 
     public func serializedPayload(runtimeId: String) -> String? {
         var dict: [String: Any] = [
@@ -96,6 +101,7 @@ public enum MobileContainerEvent: Equatable, Sendable {
             "capabilities": [
                 "valdi": true,
                 "qrScanner": true,
+                "notifications": true,
             ],
         ]
         switch self {
@@ -121,6 +127,17 @@ public enum MobileContainerEvent: Equatable, Sendable {
             dict["type"] = "action-sheet-result"
             dict["requestId"] = requestId
             dict["actionId"] = actionId as Any? ?? NSNull()
+        case .notificationPermissionResult(let requestId, let permission):
+            dict["type"] = "notification-permission-result"
+            dict["requestId"] = requestId
+            dict["permission"] = permission
+        case .notificationClick(let notificationId, let hostId, let threadId, let turnId, let status):
+            dict["type"] = "notification-click"
+            dict["notificationId"] = notificationId
+            dict["hostId"] = hostId
+            dict["threadId"] = threadId
+            dict["turnId"] = turnId
+            dict["status"] = status
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else {
             return nil
@@ -440,6 +457,39 @@ public enum MobileContainerProtocol {
                 parsedAnchor = MobileAnchorRect(x: x, y: y, width: width, height: height)
             }
             return .actionSheet(requestId: requestId, title: title, message: message, cancelLabel: cancelLabel, actions: parsedActions, anchorRect: parsedAnchor)
+        case "notification-permission":
+            guard let requestId = object["requestId"] as? String,
+                  requestId.range(of: requestIdPattern, options: .regularExpression) != nil,
+                  let promptRaw = object["prompt"],
+                  CFGetTypeID(promptRaw as CFTypeRef) == CFBooleanGetTypeID(),
+                  let prompt = promptRaw as? Bool
+            else {
+                return nil
+            }
+            return .notificationPermission(requestId: requestId, prompt: prompt)
+        case "notify":
+            guard let notificationId = object["notificationId"] as? String, !notificationId.isEmpty, notificationId.count <= 180,
+                  let title = object["title"] as? String, !title.isEmpty, title.count <= 240,
+                  let body = object["body"] as? String, body.count <= 600,
+                  let hostId = object["hostId"] as? String, !hostId.isEmpty, hostId.count <= 180,
+                  let threadId = object["threadId"] as? String, !threadId.isEmpty, threadId.count <= 180,
+                  let turnId = object["turnId"] as? String, !turnId.isEmpty, turnId.count <= 180,
+                  let status = object["status"] as? String,
+                  ["completed", "failed", "interrupted"].contains(status)
+            else {
+                return nil
+            }
+            return .notify(
+                notificationId: notificationId,
+                title: title,
+                body: body,
+                hostId: hostId,
+                threadId: threadId,
+                turnId: turnId,
+                status: status
+            )
+        case "dismiss-notifications":
+            return .dismissNotifications
         default:
             return nil
         }

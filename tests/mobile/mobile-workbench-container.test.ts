@@ -3,6 +3,7 @@ import test from "node:test";
 import { externalMobileUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
 import { bindMobileContainer, canScanMobileQr, consumePendingMobilePairingUrl, mobileContainer, mobileContainerSupportsValdi, openMobileQrScanner, openMobileSourceSettings, reloadMobileWorkbench, subscribeMobilePairing } from "../../apps/workbench-web/src/runtime/mobile-container";
 import { requestMobileActionSheet, requestMobileConfirmDialog } from "../../apps/workbench-web/src/runtime/mobile-valdi-bridge";
+import { BrowserTurnNotifications } from "../../apps/workbench-web/src/runtime/browser-turn-notifications";
 import { readWindowPresentation } from "../../apps/workbench-web/src/runtime/window-presentation";
 
 const identity = { version: 1, runtimeId: "current-document" };
@@ -219,4 +220,114 @@ test("host-neutral opencraftMobileHost transport and Valdi dialog delegation wor
   assert.equal(parseMobileContainerRequest(JSON.stringify({ ...valdiIdentity, type: "surface-state", surface: "welcome" }), valdiIdentity.runtimeId)?.type, "surface-state");
   assert.equal(isMobileContainerEvent({ ...valdiIdentity, type: "navigate-settings", section: "valdi-ui-kit" }, valdiIdentity.runtimeId), true);
   assert.equal(isMobileContainerEvent({ ...valdiIdentity, type: "theme-preference", preference: "dark" }, valdiIdentity.runtimeId), true);
+});
+
+test("BrowserTurnNotifications delegates permission, delivery, click routing, and dismissal to mobile container when Web Notification API is absent", async () => {
+  const notifyIdentity = {
+    version: 1 as const,
+    runtimeId: "ios-notification-doc",
+    capabilities: { valdi: true, notifications: true },
+  };
+  const target = new EventTarget() as Window;
+  const sent: Array<Record<string, unknown>> = [];
+  let nativePermission: "default" | "granted" | "denied" = "default";
+  let focused = 0;
+
+  Object.assign(target, {
+    top: target,
+    navigator: {},
+    opencraftMobile: notifyIdentity,
+    opencraftMobileHost: {
+      postMessage(raw: string) {
+        const parsed = parseMobileContainerRequest(raw, notifyIdentity.runtimeId);
+        assert.notEqual(parsed, null, `Expected valid mobile container request: ${raw}`);
+        sent.push(parsed as unknown as Record<string, unknown>);
+        if (parsed?.type === "notification-permission") {
+          if (parsed.prompt) nativePermission = "granted";
+          queueMicrotask(() => {
+            const reply = new Event("opencraft-mobile");
+            Object.assign(reply, {
+              detail: {
+                ...notifyIdentity,
+                type: "notification-permission-result",
+                requestId: parsed.requestId,
+                permission: nativePermission,
+              },
+            });
+            target.dispatchEvent(reply);
+          });
+        }
+      },
+    },
+  });
+
+  const notifications = new BrowserTurnNotifications({
+    secure: true,
+    notification: null,
+    serviceWorkers: null,
+    targetWindow: target,
+    pageUrl: () => "https://opencraft.invalid/",
+    focus: () => { focused++; },
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(notifications.getSnapshot().supported, true);
+  assert.equal(notifications.getSnapshot().permission, "default");
+  assert.equal(sent[0]?.type, "notification-permission");
+  assert.equal(sent[0]?.prompt, false);
+
+  const granted = await notifications.requestPermission();
+  assert.equal(granted, "granted");
+  assert.equal(notifications.getSnapshot().permission, "granted");
+  assert.equal(sent.at(-1)?.prompt, true);
+
+  const observedClicks: Array<{ hostId: string; threadId: string; turnId: string; status: string }> = [];
+  const stopClicks = notifications.observeClicks((completion) => {
+    observedClicks.push(completion);
+  });
+
+  await notifications.show(
+    { hostId: "mac-studio", threadId: "thread-42", turnId: "turn-7", status: "completed" },
+    "Refactor ready · OpenCraft",
+    "Tap to return to the conversation.",
+    () => true,
+    () => { observedClicks.push({ hostId: "duplicate", threadId: "dup", turnId: "dup", status: "completed" }); },
+  );
+
+  const notifyRequest = sent.at(-1) as {
+    type: string;
+    notificationId: string;
+    title: string;
+    body: string;
+    hostId: string;
+    threadId: string;
+    turnId: string;
+    status: string;
+  };
+  assert.equal(notifyRequest.type, "notify");
+  assert.equal(notifyRequest.hostId, "mac-studio");
+  assert.equal(notifyRequest.threadId, "thread-42");
+
+  const clickEvent = new Event("opencraft-mobile");
+  Object.assign(clickEvent, {
+    detail: {
+      ...notifyIdentity,
+      type: "notification-click",
+      notificationId: notifyRequest.notificationId,
+      hostId: notifyRequest.hostId,
+      threadId: notifyRequest.threadId,
+      turnId: notifyRequest.turnId,
+      status: notifyRequest.status,
+    },
+  });
+  target.dispatchEvent(clickEvent);
+
+  assert.equal(focused, 1);
+  assert.deepEqual(observedClicks, [
+    { hostId: "mac-studio", threadId: "thread-42", turnId: "turn-7", status: "completed" },
+  ]);
+
+  stopClicks();
+  notifications.dispose();
+  assert.equal(sent.at(-1)?.type, "dismiss-notifications");
 });

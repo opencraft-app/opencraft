@@ -98,6 +98,47 @@ final class OpenCraftContainerTests: XCTestCase {
         let invalidAnchoredSheet = ##"{"version":1,"runtimeId":"current-document","type":"action-sheet","requestId":"15","cancelLabel":"Cancel","actions":[{"id":"pin","label":"Pin"}],"anchorRect":{"x":120,"y":240,"width":-1,"height":36}}"##
         XCTAssertNil(MobileContainerProtocol.parseRequest(invalidAnchoredSheet, expectedRuntimeId: activeRuntime))
 
+        let validNotificationPerm = ##"{"version":1,"runtimeId":"current-document","type":"notification-permission","requestId":"16","prompt":true}"##
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(validNotificationPerm, expectedRuntimeId: activeRuntime),
+            .notificationPermission(requestId: "16", prompt: true)
+        )
+
+        let invalidNotificationPerm = ##"{"version":1,"runtimeId":"current-document","type":"notification-permission","requestId":"16","prompt":"true"}"##
+        XCTAssertNil(MobileContainerProtocol.parseRequest(invalidNotificationPerm, expectedRuntimeId: activeRuntime))
+
+        let validNotify = ##"{"version":1,"runtimeId":"current-document","type":"notify","notificationId":"mac:t1:u1","title":"OpenCraft · Response complete","body":"Tap to open","hostId":"mac","threadId":"t1","turnId":"u1","status":"completed"}"##
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(validNotify, expectedRuntimeId: activeRuntime),
+            .notify(notificationId: "mac:t1:u1", title: "OpenCraft · Response complete", body: "Tap to open", hostId: "mac", threadId: "t1", turnId: "u1", status: "completed")
+        )
+
+        let validDismissNotify = ##"{"version":1,"runtimeId":"current-document","type":"dismiss-notifications"}"##
+        XCTAssertEqual(MobileContainerProtocol.parseRequest(validDismissNotify, expectedRuntimeId: activeRuntime), .dismissNotifications)
+
+        let clickPayload = MobileNotificationCenter.parseClickPayload(userInfo: [
+            "kind": "opencraft-turn",
+            "notificationId": "mac:t1:u1",
+            "hostId": "mac",
+            "threadId": "t1",
+            "turnId": "u1",
+            "status": "completed",
+        ])
+        XCTAssertEqual(
+            clickPayload,
+            MobileNotificationClickPayload(notificationId: "mac:t1:u1", hostId: "mac", threadId: "t1", turnId: "u1", status: "completed")
+        )
+        XCTAssertNil(MobileNotificationCenter.parseClickPayload(userInfo: ["kind": "other"]))
+
+        let clickEventJSON = MobileContainerEvent.notificationClick(
+            notificationId: "mac:t1:u1",
+            hostId: "mac",
+            threadId: "t1",
+            turnId: "u1",
+            status: "completed"
+        ).serializedPayload(runtimeId: activeRuntime)
+        XCTAssertTrue(clickEventJSON?.contains("notification-click") == true)
+
         let pairPayload = MobileContainerEvent.pair(url: "wss://server.example.org/appserver").serializedPayload(runtimeId: activeRuntime)
         XCTAssertNotNil(pairPayload)
         XCTAssertTrue(pairPayload?.contains("wss:\\/\\/server.example.org\\/appserver") == true || pairPayload?.contains("wss://server.example.org/appserver") == true)
@@ -270,6 +311,17 @@ final class OpenCraftContainerTests: XCTestCase {
             XCTAssertEqual(qrCapability, true, "Swift container should advertise QR scanner capability to bundled Web Workbench")
             let valdiCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.valdi === true") as? Bool
             XCTAssertEqual(valdiCapability, true, "Swift container should advertise Valdi capability to bundled Web Workbench")
+            let notificationsCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.notifications === true") as? Bool
+            XCTAssertEqual(notificationsCapability, true, "Swift container should advertise native notification capability to bundled Web Workbench")
+
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                XCTAssertTrue(ValdiOverlayView.isRuntimeLinked(), "Expected OpenCraftValdi.xcframework 120Hz runtime to be linked")
+            }
+
+            hostVC.beginBackgroundGraceTask()
+            XCTAssertNotEqual(hostVC.activeBackgroundTaskId, .invalid, "Ready bundled runtime should acquire background grace task on background transition")
+            hostVC.endBackgroundGraceTask()
+            XCTAssertEqual(hostVC.activeBackgroundTaskId, .invalid, "Foreground transition should cleanly release background grace task")
 
             let readRenderedCopyScript = """
             (() => {

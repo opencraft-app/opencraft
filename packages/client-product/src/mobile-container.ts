@@ -5,7 +5,10 @@ export interface MobileContainerCapabilities {
   readonly qrScanner?: boolean;
   readonly valdi?: boolean;
   readonly valdiNativeOverlay?: boolean;
+  readonly notifications?: boolean;
 }
+export type MobileNotificationPermission = "default" | "granted" | "denied";
+export type MobileTurnCompletionStatus = "completed" | "failed" | "interrupted";
 export interface MobileContainerIdentity {
   readonly version: typeof MOBILE_CONTAINER_VERSION;
   readonly runtimeId: string;
@@ -49,6 +52,18 @@ export type MobileContainerRequest = MobileContainerIdentity & (
       readonly cancelLabel: string;
       readonly actions: readonly MobileActionSheetItem[];
     }
+  | { readonly type: "notification-permission"; readonly requestId: string; readonly prompt: boolean }
+  | {
+      readonly type: "notify";
+      readonly notificationId: string;
+      readonly title: string;
+      readonly body: string;
+      readonly hostId: string;
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly status: MobileTurnCompletionStatus;
+    }
+  | { readonly type: "dismiss-notifications" }
 );
 export type MobileContainerEvent = MobileContainerIdentity & (
   | { readonly type: "back" }
@@ -58,18 +73,30 @@ export type MobileContainerEvent = MobileContainerIdentity & (
   | { readonly type: "theme-preference"; readonly preference: "light" | "dark" | "system" }
   | { readonly type: "confirm-dialog-result"; readonly requestId: string; readonly confirmed: boolean }
   | { readonly type: "action-sheet-result"; readonly requestId: string; readonly actionId: string | null }
+  | { readonly type: "notification-permission-result"; readonly requestId: string; readonly permission: MobileNotificationPermission }
+  | {
+      readonly type: "notification-click";
+      readonly notificationId: string;
+      readonly hostId: string;
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly status: MobileTurnCompletionStatus;
+    }
 );
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const validRequestId = (value: unknown): value is string => typeof value === "string" && /^[1-9][0-9]{0,8}$/.test(value);
 const validShortText = (value: unknown, max = 240): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const validOptionalText = (value: unknown, max = 600): value is string | undefined =>
   value === undefined || (typeof value === "string" && value.length <= max);
+const validTurnStatus = (value: unknown): value is MobileTurnCompletionStatus =>
+  value === "completed" || value === "failed" || value === "interrupted";
 
 export function isMobileContainerCapabilities(value: unknown): value is MobileContainerCapabilities {
   return record(value)
     && (value.qrScanner === undefined || typeof value.qrScanner === "boolean")
     && (value.valdi === undefined || typeof value.valdi === "boolean")
-    && (value.valdiNativeOverlay === undefined || typeof value.valdiNativeOverlay === "boolean");
+    && (value.valdiNativeOverlay === undefined || typeof value.valdiNativeOverlay === "boolean")
+    && (value.notifications === undefined || typeof value.notifications === "boolean");
 }
 export function isMobileContainerIdentity(value: unknown): value is MobileContainerIdentity {
   return record(value) && value.version === MOBILE_CONTAINER_VERSION
@@ -152,7 +179,9 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
     const capabilities = value.capabilities
       ? {
           ...(value.capabilities.valdi === undefined ? {} : { valdi: value.capabilities.valdi }),
+          ...(value.capabilities.valdiNativeOverlay === undefined ? {} : { valdiNativeOverlay: value.capabilities.valdiNativeOverlay }),
           ...(value.capabilities.qrScanner === undefined ? {} : { qrScanner: value.capabilities.qrScanner }),
+          ...(value.capabilities.notifications === undefined ? {} : { notifications: value.capabilities.notifications }),
         }
       : undefined;
     const base = {
@@ -223,6 +252,32 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
         actions,
       };
     }
+    if (value.type === "notification-permission" && validRequestId(value.requestId) && typeof value.prompt === "boolean") {
+      return { ...base, type: "notification-permission", requestId: value.requestId, prompt: value.prompt };
+    }
+    if (value.type === "notify"
+      && validShortText(value.notificationId, 180)
+      && validShortText(value.title, 240)
+      && typeof value.body === "string" && value.body.length <= 600
+      && validShortText(value.hostId, 180)
+      && validShortText(value.threadId, 180)
+      && validShortText(value.turnId, 180)
+      && validTurnStatus(value.status)) {
+      return {
+        ...base,
+        type: "notify",
+        notificationId: value.notificationId,
+        title: value.title,
+        body: value.body,
+        hostId: value.hostId,
+        threadId: value.threadId,
+        turnId: value.turnId,
+        status: value.status,
+      };
+    }
+    if (value.type === "dismiss-notifications") {
+      return { ...base, type: "dismiss-notifications" };
+    }
   } catch { /* Unknown messages never reach native capabilities. */ }
   return null;
 }
@@ -240,6 +295,17 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
   if (value.type === "confirm-dialog-result") return validRequestId(value.requestId) && typeof value.confirmed === "boolean";
   if (value.type === "action-sheet-result") {
     return validRequestId(value.requestId) && (value.actionId === null || validShortText(value.actionId, 80));
+  }
+  if (value.type === "notification-permission-result") {
+    return validRequestId(value.requestId)
+      && (value.permission === "default" || value.permission === "granted" || value.permission === "denied");
+  }
+  if (value.type === "notification-click") {
+    return validShortText(value.notificationId, 180)
+      && validShortText(value.hostId, 180)
+      && validShortText(value.threadId, 180)
+      && validShortText(value.turnId, 180)
+      && validTurnStatus(value.status);
   }
   return false;
 }

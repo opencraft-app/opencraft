@@ -89,6 +89,8 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private var startupTimer: Timer?
     private var processRecoveryTimestamps: [Date] = []
     private var notificationTokens: [NSObjectProtocol] = []
+    private var notificationClickToken: UUID?
+    private(set) var activeBackgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     private var pendingPairingURL: String?
     private var activeValdiConfirmId: String?
     private var activeValdiSheetId: String?
@@ -149,6 +151,21 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         view.addGestureRecognizer(passiveAnchorTapRecognizer)
         view.addGestureRecognizer(leftEdgeBackGesture)
         observeAppLifecycle()
+        notificationClickToken = MobileNotificationCenter.shared.registerClickHandler { [weak self] payload in
+            guard let self, self.isActiveRuntime, self.isReady, case .bundled = self.source else {
+                return false
+            }
+            self.publishEvent(
+                .notificationClick(
+                    notificationId: payload.notificationId,
+                    hostId: payload.hostId,
+                    threadId: payload.threadId,
+                    turnId: payload.turnId,
+                    status: payload.status
+                )
+            )
+            return true
+        }
         startFreshRuntime()
     }
 
@@ -402,9 +419,38 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
 
     deinit {
         startupTimer?.invalidate()
+        let bgTaskId = activeBackgroundTaskId
+        if bgTaskId != .invalid {
+            Task { @MainActor in
+                UIApplication.shared.endBackgroundTask(bgTaskId)
+            }
+        }
+        if let clickToken = notificationClickToken {
+            Task { @MainActor in
+                MobileNotificationCenter.shared.unregisterClickHandler(clickToken)
+            }
+        }
         for token in notificationTokens {
             NotificationCenter.default.removeObserver(token)
         }
+    }
+
+    func beginBackgroundGraceTask() {
+        guard isActiveRuntime, isReady else { return }
+        endBackgroundGraceTask()
+        let taskId = UIApplication.shared.beginBackgroundTask(withName: "OpenCraftTurnStreamGrace") { [weak self] in
+            MainActor.assumeIsolated {
+                self?.endBackgroundGraceTask()
+            }
+        }
+        activeBackgroundTaskId = taskId
+    }
+
+    func endBackgroundGraceTask() {
+        guard activeBackgroundTaskId != .invalid else { return }
+        let taskId = activeBackgroundTaskId
+        activeBackgroundTaskId = .invalid
+        UIApplication.shared.endBackgroundTask(taskId)
     }
 
     func retry() {
@@ -426,7 +472,15 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         notificationTokens.append(
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.endBackgroundGraceTask()
                     self?.publishVisibility(active: true)
+                }
+            }
+        )
+        notificationTokens.append(
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.endBackgroundGraceTask()
                 }
             }
         )
@@ -437,11 +491,19 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 }
             }
         )
+        notificationTokens.append(
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.beginBackgroundGraceTask()
+                }
+            }
+        )
     }
 
     private func teardownWebView() {
         startupTimer?.invalidate()
         startupTimer = nil
+        endBackgroundGraceTask()
         isActiveRuntime = false
         isReady = false
         canNavigateBack = false
@@ -490,11 +552,11 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             controller.add(WeakBridgeHandler(target: self), name: Self.bridgeHandlerName)
             controller.addScriptMessageHandler(WeakResourceReplyHandler(target: self), contentWorld: .page, name: Self.resourceHandlerName)
 
-            let hasValdiNativeOverlay = ValdiOverlayView.isRuntimeLinked()
-            let valdiNativeOverlayLiteral = hasValdiNativeOverlay ? "true" : "false"
+            // Keep valdiNativeOverlay false so iPad Split View preserves its two-column Sidebar + MobileWelcomeSurface
+            // layout, while ValdiOverlayView.isRuntimeLinked() upgrades modal confirm-dialog & action-sheet to 120Hz UIKit.
             let bridgeBootstrap = """
             (() => {
-              const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: \(valdiNativeOverlayLiteral), qrScanner: true });
+              const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, qrScanner: true, notifications: true });
               const identity = Object.freeze({ version: \(MobileContainerConstants.version), runtimeId: "\(nextRuntimeId)", capabilities });
               const bridge = Object.freeze({
                 postMessage(raw) {
@@ -523,7 +585,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             config.userContentController = controller
 
             let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: false)
-            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":\(valdiNativeOverlayLiteral),\"qrScanner\":true}};"
+            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"qrScanner\":true,\"notifications\":true}};"
             let hydratedHTML = manifest.html.replacingOccurrences(of: "/*OPENCRAFT_MOBILE_IDENTITY*/", with: identityScript)
             wv.loadHTMLString(hydratedHTML, baseURL: URL(string: "\(MobileContainerConstants.origin)/"))
 
@@ -617,6 +679,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 pendingPairingURL = nil
                 publishEvent(.pair(url: queuedPairing))
             }
+            MobileNotificationCenter.shared.flushPendingClickIfNeeded()
         case .navigation(let canGoBack):
             canNavigateBack = canGoBack
         case .appearance(let appearance):
@@ -644,6 +707,27 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 actions: actions,
                 anchorRect: anchorRect
             )
+        case .notificationPermission(let requestId, let prompt):
+            let acceptedRuntime = runtimeId
+            Task { @MainActor [weak self] in
+                let permission = await MobileNotificationCenter.shared.queryPermission(prompt: prompt)
+                guard let self, self.isActiveRuntime, self.runtimeId == acceptedRuntime else { return }
+                self.publishEvent(.notificationPermissionResult(requestId: requestId, permission: permission))
+            }
+        case .notify(let notificationId, let title, let body, let hostId, let threadId, let turnId, let status):
+            Task { @MainActor in
+                await MobileNotificationCenter.shared.scheduleTurnNotification(
+                    notificationId: notificationId,
+                    title: title,
+                    body: body,
+                    hostId: hostId,
+                    threadId: threadId,
+                    turnId: turnId,
+                    status: status
+                )
+            }
+        case .dismissNotifications:
+            MobileNotificationCenter.shared.dismissDelivered()
         case .sourceSettings:
             onSourceSettings()
         case .scanQR:

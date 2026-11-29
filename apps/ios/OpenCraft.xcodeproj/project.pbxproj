@@ -20,6 +20,7 @@
 		AA000000000000000000000D /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000D /* QRScannerSheet.swift */; };
 		AA000000000000000000000E /* ValdiOverlayView.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000F /* ValdiOverlayView.m */; };
 		AA0000000000000000000011 /* OpenCraftContainerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000011 /* OpenCraftContainerTests.swift */; };
+		AA0000000000000000000012 /* MobileNotificationCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* MobileNotificationCenter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +52,7 @@
 		BB0000000000000000000010 /* OpenCraft-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "OpenCraft-Bridging-Header.h"; sourceTree = "<group>"; };
 		BB0000000000000000000011 /* OpenCraftContainerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCraftContainerTests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000012 /* OpenCraftTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenCraftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000000000000000000013 /* MobileNotificationCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileNotificationCenter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -94,6 +96,7 @@
 				BB0000000000000000000004 /* WorkbenchWebView.swift */,
 				BB0000000000000000000005 /* ContentSource.swift */,
 				BB0000000000000000000006 /* MobileContainerProtocol.swift */,
+				BB0000000000000000000013 /* MobileNotificationCenter.swift */,
 				BB0000000000000000000007 /* SourceKeychainStore.swift */,
 				BB0000000000000000000008 /* MobileStrings.swift */,
 				BB0000000000000000000009 /* Assets.xcassets */,
@@ -129,6 +132,7 @@
 				DD0000000000000000000003 /* Sources */,
 				DD0000000000000000000002 /* Frameworks */,
 				DD0000000000000000000004 /* Resources */,
+				DD0000000000000000000005 /* Embed Optional Valdi XCFramework */,
 			);
 			buildRules = (
 			);
@@ -206,6 +210,25 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		DD0000000000000000000005 /* Embed Optional Valdi XCFramework */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Optional Valdi XCFramework";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nif [[ \"${PLATFORM_NAME:-}\" == \"iphonesimulator\" ]]; then\n  SLICE=\"ios-arm64-simulator\"\nelse\n  SLICE=\"ios-arm64\"\nfi\nFW_SRC=\"$PROJECT_DIR/Vendor/OpenCraftValdi.xcframework/$SLICE/OpenCraftValdi.framework\"\nif [[ -d \"$FW_SRC\" ]]; then\n  mkdir -p \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\n  rsync -a --delete \"$FW_SRC\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/\"\n  if [[ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ]]; then\n    /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/OpenCraftValdi.framework\"\n  fi\nfi\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		DD0000000000000000000003 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -219,6 +242,7 @@
 				AA0000000000000000000004 /* WorkbenchWebView.swift in Sources */,
 				AA0000000000000000000005 /* ContentSource.swift in Sources */,
 				AA0000000000000000000006 /* MobileContainerProtocol.swift in Sources */,
+				AA0000000000000000000012 /* MobileNotificationCenter.swift in Sources */,
 				AA0000000000000000000007 /* SourceKeychainStore.swift in Sources */,
 				AA0000000000000000000008 /* MobileStrings.swift in Sources */,
 			);
@@ -300,6 +324,16 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor",
 				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OpenCraft/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -327,6 +361,16 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OpenCraft/Info.plist;
@@ -356,6 +400,16 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor",
 				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench.tests;
@@ -376,6 +430,16 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor",
+					"$(PROJECT_DIR)/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.3.0;
