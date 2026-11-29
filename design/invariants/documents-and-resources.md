@@ -145,7 +145,7 @@ Existing group priority, filtering, section paging and ordering remain.
 
 Pinned conversations use presentation-only paging after filtering: six rows initially, six more per Show more, and Show less resets to six. Both controls belong below the last visible pinned row inside the pinned section, disappear with the collapsed section, and do not change catalog membership, selection, or recent pagination.
 
-Recent conversations use the same section-local paging controls as pinned conversations. The first page starts at ten rows and fills available vertical space, keeping already shown rows when the scrollport shrinks. Continuation adds ten rows. Show less returns to the fitted first page. Filtering precedes slicing; selected identity, full task-flow groups, date headings and pin state remain independent of visibility. Both groups use shared small-control/tertiary styling and hide paging controls with their collapsed section.
+Recent conversations start with ten rows and fit additional rows into the available vertical space. Shrinking the viewport keeps rows already shown. Scrolling to the end appends ten more without a paging row; the conversation list menu also offers Show more and Show less while Recent is open. Show less restores the fitted first page. Filtering precedes slicing, and pagination preserves selection, ordering, date headings and pin state.
 
 ### Mermaid diagram geometry and visual presentation (2026-10-17)
 

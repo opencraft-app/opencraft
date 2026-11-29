@@ -7,9 +7,9 @@ interface SidebarPageAction {
 }
 
 /** The retained sidebar uses its active scrollport for both fitting and paging. */
-export function attachSidebarPageReveal(footer: HTMLDivElement, action: () => SidebarPageAction) {
-  const panel = footer.closest<HTMLElement>(".sidebar-panel");
-  const items = footer.parentElement;
+export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => SidebarPageAction) {
+  const panel = marker.closest<HTMLElement>(".sidebar-panel");
+  const items = marker.parentElement;
   if (!panel || !items) return;
   const doc = panel.ownerDocument;
   let touch: { x: number; y: number } | null = null;
@@ -67,11 +67,11 @@ export function attachSidebarPageReveal(footer: HTMLDivElement, action: () => Si
       !root.clientWidth ||
       root.scrollTop !== 0 ||
       root.scrollHeight > root.clientHeight + 1 ||
-      !footer.offsetHeight ||
-      footer.closest('[inert], [aria-hidden="true"]')
+      !items.offsetHeight ||
+      items.closest('[inert], [aria-hidden="true"]')
     )
       return;
-    const lastBlock = footer.previousElementSibling;
+    const lastBlock = marker.previousElementSibling;
     const lastRow = lastBlock?.querySelector(".sidebar-activity-item");
     if (!lastBlock || !lastRow) return;
     const padding = Number.parseFloat(getComputedStyle(root).paddingBottom) || 0;
@@ -79,7 +79,7 @@ export function attachSidebarPageReveal(footer: HTMLDivElement, action: () => Si
     const contentBottom = root.contains(panel)
       ? panel.getBoundingClientRect().bottom
       : Math.max(...Array.from(root.children, (child) => child.getBoundingClientRect().bottom));
-    const free = bottom - Math.max(contentBottom, footer.getBoundingClientRect().bottom);
+    const free = bottom - contentBottom;
     const gap = Number.parseFloat(getComputedStyle(items).rowGap) || 0;
     const rowHeight = lastRow.getBoundingClientRect().height + gap;
     if (rowHeight <= 0 || free < rowHeight) return;
@@ -121,17 +121,17 @@ export function attachSidebarPageReveal(footer: HTMLDivElement, action: () => Si
   observer.observe(panel);
   let lastViewport = viewport();
   let lastScrollTop = lastViewport?.scrollTop ?? 0;
-  const atEnd = () => {
-    const root = viewport();
-    if (!root || !root.clientHeight || footer.closest('[inert], [aria-hidden="true"]')) return false;
+  const atEnd = (root = viewport()) => {
+    if (
+      !root?.clientHeight ||
+      root.scrollHeight - root.scrollTop - root.clientHeight > 2 ||
+      !items.offsetHeight ||
+      items.closest('[inert], [aria-hidden="true"]')
+    )
+      return false;
     const bounds = root.getBoundingClientRect();
-    const end = footer.getBoundingClientRect();
-    return (
-      end.height > 0 &&
-      end.top < bounds.bottom &&
-      end.bottom > bounds.top &&
-      root.scrollHeight - root.scrollTop - root.clientHeight <= 2
-    );
+    const end = items.getBoundingClientRect().bottom;
+    return end > bounds.top && end <= bounds.bottom + 1;
   };
   const tryReveal = () => {
     const { enabled, reveal } = action();
@@ -148,10 +148,10 @@ export function attachSidebarPageReveal(footer: HTMLDivElement, action: () => Si
     lastViewport = root;
     lastScrollTop = root.scrollTop;
     if (root.scrollTop <= 0 || root.scrollTop < previous) {
-      if (!atEnd()) consumed = false;
+      if (consumed && !atEnd(root)) consumed = false;
       return;
     }
-    if (!touch && !atEnd()) consumed = false;
+    if (consumed && !touch && !atEnd(root)) consumed = false;
     if (!hasScrollIntent()) return;
     // Scrollbar drags, keyboard navigation, wheel and touch momentum arrive here.
     // A held touch still consumes at most one page, including its final scroll.
@@ -163,7 +163,9 @@ export function attachSidebarPageReveal(footer: HTMLDivElement, action: () => Si
     (event.target === viewport() || panel.querySelector(".sidebar-activity-list")?.contains(event.target));
   const interactiveTarget = (event: Event) =>
     event.target instanceof Element &&
-    Boolean(event.target.closest('button, a, input, textarea, select, [role="button"], [role="radio"], [contenteditable]'));
+    Boolean(
+      event.target.closest('button, a, input, textarea, select, [role="button"], [role="radio"], [contenteditable]'),
+    );
   const wheel = (event: WheelEvent) => {
     if (!withinList(event)) return;
     downward = event.deltaY > 0 && Math.abs(event.deltaY) > Math.abs(event.deltaX);
