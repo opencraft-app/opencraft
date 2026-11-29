@@ -685,7 +685,18 @@ html[data-opencraft-window-type="browser"] .main-content-top-fade {
     // The row already allocates safe top. Only scroll-under pages bleed back
     // through it; consume that exact allocation, not another viewport offset.
     top: var(--shell-conversation-top-bleed, 0px);
-    &[data-navigation-detached] { padding-left: var(--app-shell-header-left-slot-width); }
+    &[data-navigation-detached] {
+      padding-left: var(--app-shell-header-left-slot-width);
+      // Persistent Shell chrome owns window-drag and action holes inside the
+      // detached leading slot; repeating drag on this full-width box would
+      // overwrite earlier no-drag controls in Blink's DOM-order region pass.
+      -webkit-app-region: none;
+
+      > .app-shell-header__window-controls,
+      > .app-shell-header__context {
+        -webkit-app-region: drag;
+      }
+    }
   }
 
   &[data-app-shell-header-edge-scroll="true"] {

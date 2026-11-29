@@ -918,7 +918,6 @@ function AppShellView({
             aria-label={serverDrawer.open?serverDrawer.closeLabel:serverDrawer.openLabel} aria-expanded={serverDrawer.open}
             onClick={()=>serverDrawer.onOpenChange(!serverDrawer.open)}>{serverDrawer.open?<ChevronLeftIcon size={14}/>:<ChevronRightIcon size={14}/>}</IconButton></motion.div>
         </>:null}
-        <motion.div ref={setNavigationChromeHost} className="shell-chrome-host" style={{ "--app-shell-header-left-slot-width": headerLeftSlotWidth } as MotionStyle} />
         {!sidebarSuppressed && sidebarTransientEnabled && mountFloatingPresenceOwner && typeof document !== "undefined" ? createPortal(
           <div ref={floatingOverlayRef} className="app-shell-floating-overlay-root" data-server-edge-present={Boolean(serverDrawer) || undefined} data-mobile-sidebar={mobileSidebarEnabled || undefined} data-sidebar-dragging={mobileGesture.dragging || undefined} style={{
             ...shellStyle,
@@ -1120,6 +1119,7 @@ function AppShellView({
             </RouteStackMotion>
           </main>
         </MotionSafeLayout>
+        <motion.div ref={setNavigationChromeHost} className="shell-chrome-host" style={{ "--app-shell-header-left-slot-width": headerLeftSlotWidth } as MotionStyle} />
       </ApplicationShellRoot>
       </ShellPageDisplacementContext.Provider>
     </AppShellLayoutMotionContext.Provider>
