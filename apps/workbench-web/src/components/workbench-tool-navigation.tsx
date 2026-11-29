@@ -1,5 +1,5 @@
 import { WorkbenchIcon } from "./ui/workbench-icon";
-import { useMemo, useSyncExternalStore } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { useIntl } from "@opencraft/i18n/react";
 import { isWorkbenchToolPage } from "../runtime/workbench-tool-pages";
 
@@ -7,6 +7,19 @@ import type { ExtensionContributionStore } from "@opencraft/extension-runtime";
 
 import { useInternalDeveloperMode } from "../internal-developer-mode";
 import { SidebarNavigationItem } from "./sidebar-navigation-item";
+
+export interface WorkbenchToolActionItem {
+  readonly id: string;
+  readonly icon?: string;
+  readonly title: string;
+  readonly shortTitle?: string;
+  readonly active: boolean;
+  readonly onInvoke: () => void;
+}
+
+export const WorkbenchToolSinkContext = createContext<
+  ((items: readonly WorkbenchToolActionItem[]) => void) | null
+>(null);
 
 export function useWorkbenchToolActions({
   section,
@@ -48,6 +61,13 @@ export function useWorkbenchToolActions({
 
 export function WorkbenchToolNavigation(props: Parameters<typeof useWorkbenchToolActions>[0]) {
   const actions = useWorkbenchToolActions(props);
+  const sink = useContext(WorkbenchToolSinkContext);
+  useLayoutEffect(() => {
+    if (!sink) return;
+    sink(actions);
+    return () => sink([]);
+  }, [sink, actions]);
+  if (sink) return null;
   if (actions.length === 0) return null;
   return <nav className="workbench-tool-navigation" aria-label="Work tools">
     <div className="workbench-tool-navigation__items">{actions.map(action => <SidebarNavigationItem

@@ -1,56 +1,110 @@
-import { NavigationItem } from "@opencraft/design-system-web/navigation";
-import { NavigationEmpty } from "@opencraft/design-system-web/navigation";
-import { ShellNavigationButton } from "./shell-navigation/navigation-button";
 import { createPortal } from "react-dom";
-import { SidebarContentPortal } from "./shared-sidebar-content";
-import { workbenchIconMetrics } from "@opencraft/design-system/tokens";
-import { ConversationAppearanceIcon } from "./conversation-appearance";
-import { SidebarEmptyIcon, SidebarSectionIcon } from "./sidebar-section-icons";
-import { useStableEvent } from "@opencraft/react-runtime";
-import { Button } from "@opencraft/design-system-web/button";
-import { ChevronDownIcon as ChevronDown, LoadingRingIcon as LoaderCircle, ComposeIcon as SquarePen, SearchIcon as Search, CheckIcon as Check } from "@opencraft/design-system-web/action-icons";
-import { FolderIcon, SettingsGearIcon } from "@opencraft/design-system-web/action-icons";
-import { canHandleWorkbenchShortcut, matchesWorkbenchShortcut, shortcutLabel, shortcutAria } from "../workbench-shortcuts";
-import * as ContextMenu from "@opencraft/design-system-web/context-menu";
-import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
-import { ThreadListModeItems } from "./thread-list-mode-menu";
-import { AvatarImage, SegmentedControl, useIdentityAvatarUrl, type ThreadBadgeContribution, type ThreadListGroup, type ThreadListGroupingContribution, type ThreadListGroupingSnapshot, type ThreadListLabel } from "@opencraft/extension-react";
-import { useWorkbenchPresentationRoot } from "./workbench-presentation-root";
-
-import { useIntl } from "@opencraft/i18n/react";
-import { FilterIcon as ListFilter, PersonIcon as UserRound } from "@opencraft/design-system-web/action-icons";
-import type { ServerRouteLocality, ThreadServerOrigin, WorkbenchThread } from "@opencraft/workbench-runtime";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type {
-  SidebarEntity,
-  SidebarEntityCreationCommand,
-  SidebarLayoutStore,
-} from "@opencraft/sidebar-layout";
-import type { ReactNode, ComponentProps } from "react";
-import { SidebarBots, SidebarEntityDndCoordinator } from "./sidebar-bots";
-import { ThreadActionModals, threadActionKey, useThreadActionOwner, type ThreadActionCallbacks, type ThreadActionCapabilities, type ThreadActionOwner } from "./thread-management";
-import { SidebarThreadMenuStore, type OpenSidebarThreadMenu, type SidebarThreadMenuKind } from "./sidebar-thread-menu-state";
-import { SidebarThreadRowMenu, SidebarThreadBadge, SidebarFiltersMenu, SidebarListContextMenu } from "./sidebar-thread-menu";
-import { sidebarRecentHeadings, sidebarActivityDateLabel, groupThreadsByTaskFlow, groupThreadsByNativeProject, sidebarThreadMetadata, summarizeSidebarActivity } from "../sidebar-activity";
-import { sidebarThreadIdentity, sidebarThreadTree, type SidebarThreadTreeNode } from "../sidebar-thread-tree";
-import { NavigationIcon as SidebarContributionIcon, type NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
-import { useSidebarEndPull } from "./use-sidebar-end-pull";
-import { sidebarScrollViewport, useSidebarAccordion } from "./use-sidebar-accordion";
-import { SidebarBrowserResources } from "./sidebar-browser-resources";
-import { SidebarActivityItem } from "./sidebar-activity-item";
-import { SidebarActivitySummary } from "./sidebar-activity-summary";
-import { SidebarNavigationItem } from "./sidebar-navigation-item";
-import { SidebarThreadChildren } from "./sidebar-thread-children";
-import { useTouchLayout } from "../runtime/use-touch-layout";
-import { SidebarCalendarDayProvider, useSidebarCalendarDay } from "./use-sidebar-calendar-day";
-import { useShellPresentation, useDismissSidebarAfterSelection } from "./shell-presentation";
+  IconName,
+  SidebarDockTabItem,
+  WorkbenchSidebarAccountModel,
+  WorkbenchSidebarCatalogFeedback,
+  WorkbenchSidebarDockModel,
+  WorkbenchSidebarEntryItem,
+  WorkbenchSidebarFilterModeOption,
+  WorkbenchSidebarListItem,
+  WorkbenchSidebarMenuActionItem,
+  WorkbenchSidebarProps,
+  WorkbenchSidebarSectionItem,
+  WorkbenchSidebarUsageModel,
+} from "@opencraft/design-system-web/valdi";
+import type {
+  ThreadBadgeContribution,
+  ThreadListGroupingContribution,
+  ThreadListGroupingSnapshot,
+  ThreadListLabel,
+} from "@opencraft/extension-react";
+import { useIntl } from "@opencraft/i18n/react";
+import { useStableEvent } from "@opencraft/react-runtime";
+import type { SidebarEntity, SidebarEntityCreationCommand, SidebarLayoutStore } from "@opencraft/sidebar-layout";
+import { conversationAppearanceKey, type ConversationIconName } from "@opencraft/ui-preferences";
+import type { ServerRouteLocality, ThreadServerOrigin, WorkbenchThread } from "@opencraft/workbench-runtime";
+import { ComposeIcon as SquarePen } from "@opencraft/design-system-web/action-icons";
+import { useAppearanceTheme } from "../appearance-theme";
+import { requestMobileActionSheet, requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import type { HostThreadCatalogState } from "../runtime/thread-catalog-query";
 import { useUiPreferencesRuntime } from "../runtime/ui-preferences-runtime";
+import { useTouchLayout } from "../runtime/use-touch-layout";
+import { useValdiTouchDensity } from "../runtime/valdi-touch-density";
+import {
+  projectWorkbenchSidebarModel,
+  SIDEBAR_PINNED_PAGE_SIZE,
+  SIDEBAR_PROJECT_PAGE_SIZE,
+  SIDEBAR_RECENT_PAGE_SIZE,
+  type SidebarProjectedThreadItem,
+} from "../sidebar-workbench-model";
+import {
+  canHandleWorkbenchShortcut,
+  matchesWorkbenchShortcut,
+  shortcutAria,
+  shortcutLabel,
+} from "../workbench-shortcuts";
+import { SidebarUsageSinkContext } from "./agent-usage";
+import { useApplicationsSidebarBridge } from "./applications-sidebar";
+import { useConversationAppearanceActions } from "./conversation-appearance";
+import { ShellNavigationButton } from "./shell-navigation/navigation-button";
+import {
+  isAnonymousShellAccount,
+  shellAccountEntranceLabel,
+  type ShellAccount,
+} from "./shell-navigation/navigation-content";
+import { shellNavigationLabels } from "./shell-navigation/navigation-labels";
+import { useDismissSidebarAfterSelection, useShellNavigationBridge, useShellPresentation } from "./shell-presentation";
+import { SidebarEntityDndCoordinator } from "./sidebar-bots";
+import { useThreadAccessAction } from "./thread-access-action";
+import {
+  ThreadActionModals,
+  useThreadActionOwner,
+  type ThreadActionCallbacks,
+  type ThreadActionCapabilities,
+  type ThreadActionTarget,
+} from "./thread-management";
+import { SidebarCalendarDayProvider, useSidebarCalendarDay } from "./use-sidebar-calendar-day";
+import { currentPlatform, hasManagedWebUpdates, useManagedWebUpdateNotice } from "./web-updates-settings";
+import { WorkbenchToolSinkContext, type WorkbenchToolActionItem } from "./workbench-tool-navigation";
+import "./valdi-surfaces.scss";
+
 export type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
+import type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
+
+const LazyValdiWorkbenchSidebarMount = lazy(async () => {
+  const mod = await import("@opencraft/design-system-web/valdi");
+  function WorkbenchSidebarMount({ viewModel }: { readonly viewModel: WorkbenchSidebarProps }) {
+    return (
+      <mod.ValdiSurface
+        component={mod.WorkbenchSidebarSurface}
+        viewModel={viewModel}
+        className="valdi-workbench-sidebar-surface"
+        data-testid="valdi-workbench-sidebar-surface"
+      />
+    );
+  }
+  return { default: WorkbenchSidebarMount };
+});
 
 export interface SidebarThread extends WorkbenchThread {
   readonly schedule?: import("@opencraft/appserver-protocol").ConversationScheduleSummary;
   readonly goalActive?: boolean;
   readonly interactionAvailable?: boolean;
+  readonly offlinePreviewable?: boolean;
   readonly connectionHostId: string;
   readonly connectionHostLabel: string;
   readonly serverOrigin: ThreadServerOrigin;
@@ -58,7 +112,7 @@ export interface SidebarThread extends WorkbenchThread {
 }
 
 export interface SidebarCatalogItem {
-  readonly presentation?: 'section' | 'entry';
+  readonly presentation?: "section" | "entry";
   readonly id: string;
   readonly title: string;
   readonly icon?: string;
@@ -66,11 +120,16 @@ export interface SidebarCatalogItem {
   readonly action?: ReactNode;
   readonly content: ReactNode;
 }
-import { createContext, useContext, memo, useCallback, useEffect, useId, useMemo, useSyncExternalStore, useLayoutEffect, useRef, useState, useTransition } from "react";
 
 interface SidebarProps {
   threads: readonly SidebarThread[];
-  pendingDraftRows?: readonly { key: string; title: string; serverId: string; active: boolean; onSelect: () => Promise<boolean> }[];
+  pendingDraftRows?: readonly {
+    key: string;
+    title: string;
+    serverId: string;
+    active: boolean;
+    onSelect: () => Promise<boolean>;
+  }[];
   activeHostId: string;
   activeThreadId: string;
   pendingHostId?: string | null;
@@ -103,798 +162,1585 @@ interface SidebarProps {
   onRetryThreadCatalogDiscovery?(): void;
 }
 
-function SidebarConversationGroup({
-  title, contentId, collapsed, hasRows, nativeProject, heading, children,
-}: {
-  title: string;
-  contentId: string;
-  collapsed: boolean;
-  hasRows: boolean;
-  nativeProject?: boolean;
-  heading: ReactNode;
-  children: ReactNode;
-}) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const occlusionRef = useRef<HTMLSpanElement>(null);
-  const canOcclude = !collapsed && hasRows;
-
-  useLayoutEffect(() => {
-    const heading = headingRef.current;
-    const occlusion = occlusionRef.current;
-    if (!heading || !occlusion) return;
-    const sizeOcclusion = () => {
-      occlusion.style.setProperty("--sidebar-group-heading-block-size", `${heading.getBoundingClientRect().height}px`);
-    };
-    sizeOcclusion();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(sizeOcclusion);
-    observer.observe(heading, { box: "border-box" });
-    return () => observer.disconnect();
-  }, [canOcclude]);
-
-  return <section className="sidebar-activity-group" aria-label={title} data-collapsed={collapsed}
-    data-native-project={nativeProject || undefined} data-sidebar-sticky={canOcclude || undefined}>
-    <h3 ref={headingRef} className="sidebar-thread-group-heading">{heading}</h3>
-    <div className="sidebar-activity-group__items" id={contentId} hidden={collapsed}>{children}</div>
-    {canOcclude ? <span aria-hidden="true" ref={occlusionRef} className="sidebar-activity-group__occlusion">
-      <span className="sidebar-activity-group__occlusion-fill" />
-    </span> : null}
-  </section>;
+function inferCatalogIcon(id: string, explicitIcon?: string): IconName {
+  if (explicitIcon) return mapSidebarIcon(explicitIcon);
+  const lower = id.toLocaleLowerCase();
+  if (lower.includes("inbox") || lower.includes("people") || lower.includes("im.")) return "inbox";
+  if (lower.includes("asset")) return "layers";
+  if (lower.includes("schedule")) return "clock";
+  if (lower.includes("bot") || lower.includes("agent")) return "bot";
+  return "grid";
 }
 
-
-function ExtensionCatalog({ catalog }: { readonly catalog: SidebarCatalogItem }) {
-  const [collapsed, setCollapsed] = useState(catalog.initiallyCollapsed ?? false);
-  if(catalog.presentation==='entry')return <section data-catalog-presentation="entry" className="sidebar-extension-catalog" aria-label={catalog.title}>{catalog.content}</section>;
-  const heading = (
-      <button
-        className="sidebar-section-heading sidebar-catalog-heading"
-        type="button"
-        aria-expanded={!collapsed}
-        onClick={() => setCollapsed((value) => !value)}
-      >
-        <ChevronDown size={12} data-group-disclosure="" className={collapsed ? "is-collapsed" : undefined} />
-        <SidebarContributionIcon name={catalog.icon} size={13} />
-        <span>{catalog.title}</span>
-      </button>
-  );
-  return (
-    <section className="sidebar-extension-catalog" aria-label={catalog.title}>
-      {catalog.action ? <div className="sidebar-catalog-bar">{heading}{catalog.action}</div> : heading}
-      {collapsed ? null : (
-        <div className="sidebar-extension-catalog__content">{catalog.content}</div>
-      )}
-    </section>
-  );
+interface ProjectedDomCatalogEntry {
+  readonly key: string;
+  readonly catalogId: string;
+  readonly index: number;
+  readonly title: string;
+  readonly icon: IconName;
+  readonly active: boolean;
 }
 
-/** Entry contributions share one DOM owner while Shell moves their navigation slot. */
-function SidebarEntryNavigation({ catalogs }: { catalogs: readonly SidebarCatalogItem[] }) {
-  const shell = useShellPresentation();
-  const [localHost, setLocalHost] = useState<HTMLDivElement | null>(null);
-  return <><div className="sidebar-entry-navigation" ref={setLocalHost} />
-    <SidebarContentPortal name="entry-navigation" target={shell?.sidebarActionHost ? shell.sidebarNavigationHost ?? null : localHost}>
-      {catalogs.map(catalog => <ExtensionCatalog key={catalog.id} catalog={catalog} />)}
-    </SidebarContentPortal>
-  </>;
-}
-
-/** A product URL wins; otherwise the installed identity resolver supplies the photo. */
-function ThreadGroupAvatar({ group }: { group: ThreadListGroup }) {
-  const resolved = useIdentityAvatarUrl(group.identity?.kind ?? "", group.identity?.name);
-  return <span className="sidebar-thread-group-avatar" aria-hidden="true"><AvatarImage src={group.avatarUrl ?? resolved} fallback={<UserRound size={14} />} /></span>;
-}
-const defaultGrouping: ThreadListGroupingSnapshot = { revision: 0, mode: null, modes: [], hideRowBadge: false, notice: null };
-const noThreadActions: ThreadActionCallbacks = { onRename: async () => {}, onFork: async () => {}, onArchive: async () => {}, onDelete: async () => {} };
+const defaultGrouping: ThreadListGroupingSnapshot = {
+  revision: 0,
+  mode: null,
+  modes: [],
+  hideRowBadge: false,
+  notice: null,
+};
+const noThreadActions: ThreadActionCallbacks = {
+  onRename: async () => {},
+  onFork: async () => {},
+  onArchive: async () => {},
+  onDelete: async () => {},
+};
 const noSubscribe = () => () => {};
 const getDefaultGrouping = () => defaultGrouping;
+const EMPTY_TOOL_ITEMS: readonly WorkbenchToolActionItem[] = [];
 
-function SidebarDateHeading({ timestampMs }: { readonly timestampMs: number }) {
-  const day = useSidebarCalendarDay();
-  const intl = useIntl();
-  return <h4 className="sidebar-activity-group__heading">{sidebarActivityDateLabel(timestampMs, day, intl.locale)}</h4>;
+function mapSidebarIcon(name: string | undefined): IconName {
+  switch (name) {
+    case "home":
+      return "home";
+    case "applications":
+    case "grid":
+      return "grid";
+    case "search":
+      return "search";
+    case "inbox":
+    case "mail":
+      return "inbox";
+    case "chat":
+    case "message-circle":
+      return "chat";
+    case "bot":
+    case "people":
+    case "users":
+      return "bot";
+    case "assets":
+    case "layers":
+    case "package":
+    case "cube":
+    case "cloud":
+    case "database":
+      return "layers";
+    case "puzzle":
+    case "extensions":
+    case "plugins":
+      return "puzzle";
+    case "schedules":
+    case "clock":
+    case "calendar":
+      return "clock";
+    case "tasks":
+    case "columns":
+    case "list":
+      return "list";
+    case "sparkles":
+    case "star":
+      return "sparkle";
+    case "terminal":
+    case "code":
+      return "terminal";
+    case "desktop":
+    case "monitor":
+    case "laptop":
+      return "laptop";
+    case "server":
+      return "server";
+    case "folder":
+      return "folder";
+    case "settings":
+    case "gear":
+      return "gear";
+    case "updates":
+    case "refresh":
+      return "refresh";
+    case "user":
+    case "user-round":
+      return "user";
+    case "start":
+    case "write":
+    case "compose":
+      return "compose";
+    default:
+      return "layers";
+  }
 }
 
-const PINNED_PAGE_SIZE = 6;
-const RECENT_PAGE_SIZE = 10;
-
-function sidebarUnread(thread: SidebarThread, grouping: ThreadListGroupingContribution | null) {
-  return Boolean(thread.unread) && (grouping?.isParticipant?.({
-    hostId: thread.connectionHostId, threadId: thread.id, updatedAt: thread.updatedAt, pinned: thread.pinned, createdByViewer: thread.createdByViewer,
-  }) ?? true);
+function mapAppearanceIcon(icon: ConversationIconName): IconName {
+  switch (icon) {
+    case "folder":
+    case "briefcase":
+      return "folder";
+    case "code":
+    case "terminal":
+      return "terminal";
+    case "pencil":
+      return "edit";
+    case "target":
+      return "target";
+    case "calendar":
+      return "clock";
+    case "lightning":
+    case "star":
+    case "palette":
+      return "sparkle";
+    case "brain":
+    case "people":
+      return "bot";
+    case "tool":
+      return "gear";
+    case "chart":
+      return "gauge";
+    case "globe":
+      return "link";
+    default:
+      return "chat";
+  }
 }
 
-function SidebarPagination({ total, visibleCount, pageSize, initialCount = pageSize, onChange, onFill, pullToLoad = false }: {
-  total: number; visibleCount: number; pageSize: number; initialCount?: number;
-  onChange: (count: number) => void; onFill?: (count: number) => void; pullToLoad?: boolean;
+function ManagedWebUpdateBridge({
+  onChange,
+}: {
+  readonly onChange: (state: { visible: boolean; updateAvailable: boolean; latestVersion: string | null }) => void;
 }) {
-  const intl = useIntl();
-  const [pending, startTransition] = useTransition();
-  const footerRef = useRef<HTMLDivElement>(null);
-  // All inputs reveal one page of the existing catalog. The transition owns
-  // pending presentation; it does not introduce a second data/request owner.
-  const reveal = () => {
-    if (!pending && visibleCount < total) startTransition(() => onChange(visibleCount + pageSize));
-  };
-  useSidebarEndPull(footerRef, pullToLoad && !pending && visibleCount < total, reveal,
-    onFill && !pending && visibleCount < total
-      ? additional => onFill(Math.min(total, visibleCount + additional)) : undefined);
-  const moreLabel = intl.formatMessage({ id: "sidebar.catalog.showMore", defaultMessage: "Show more" });
-  return <div className="sidebar-activity-pagination" ref={pullToLoad ? footerRef : undefined} aria-busy={pending} hidden={total <= initialCount}>
-    {visibleCount < total ? <button type="button" className="sidebar-activity-more" onClick={reveal} disabled={pending} aria-label={moreLabel}>
-      {pending ? <LoaderCircle size={14} className="is-spinning" aria-hidden="true" /> : <span>{moreLabel}</span>}
-    </button> : pullToLoad ? <NavigationEmpty className="sidebar-activity-empty">
-      {intl.formatMessage({ id: "sidebar.catalog.end", defaultMessage: "No more conversations" })}
-    </NavigationEmpty> : null}
-    {visibleCount > initialCount ? <button type="button" className="sidebar-activity-more" disabled={pending} onClick={() => onChange(initialCount)}>
-      {intl.formatMessage({ id: "sidebar.catalog.less", defaultMessage: "Show less" })}
-    </button> : null}
-  </div>;
+  const notice = useManagedWebUpdateNotice();
+  useLayoutEffect(() => {
+    onChange({
+      visible: notice.visible,
+      updateAvailable: notice.updateAvailable,
+      latestVersion: notice.latestVersion ?? null,
+    });
+    return () => onChange({ visible: false, updateAvailable: false, latestVersion: null });
+  }, [notice.visible, notice.updateAvailable, notice.latestVersion, onChange]);
+  return null;
 }
 
-const SidebarThreadContent = memo(function SidebarThreadContent({ thread, attention, projectGrouped = false, render }: {
-  thread: SidebarThread;
-  attention: boolean;
-  projectGrouped?: boolean;
-  render: (thread: SidebarThread, attention: boolean, rowId: string, projectGrouped: boolean) => ReactNode;
+function ActiveThreadAccessBridge({
+  target,
+  callbacks,
+  onChange,
+}: {
+  readonly target: ThreadActionTarget;
+  readonly callbacks: ThreadActionCallbacks;
+  readonly onChange: (state: { label: string; pending: boolean; invoke: () => void } | null) => void;
 }) {
-  const rowId = useId();
-  return render(thread, attention, rowId, projectGrouped);
-});
+  const access = useThreadAccessAction(
+    target.hostId,
+    target.threadId,
+    {
+      read: () => callbacks.onReadAccess!(target),
+      set: (mode, revision) => callbacks.onSetAccess!(target, mode, revision),
+    },
+    true,
+  );
+  const accessLabel = access?.label ?? null;
+  const accessPending = access?.pending ?? false;
+  const invokeRef = useRef(access?.invoke);
+  invokeRef.current = access?.invoke;
 
-interface SidebarThreadPresentationProps {
-  thread: SidebarThread; attention: boolean; pending: boolean; active: boolean; selected: boolean;
-  title: string; unread: boolean; activityId: string; disabled: boolean; projectGrouped: boolean; showScheduled: boolean;
-  rename: boolean; archive: boolean; fork: boolean; delete: boolean; pin?: boolean; reference?: boolean;
-  threadBadge: ThreadBadgeContribution | null; threadListGrouping: ThreadListGroupingContribution | null;
-  grouping: ThreadListGroupingSnapshot; menus: SidebarThreadMenuStore; actionOwner: ThreadActionOwner;
-  presentationRoot: HTMLElement | null;
-  openConversation(hostId: string, threadId: string): void;
-}
-// A parent commit still reaches arbitrary badge components even when menu chrome
-// can reuse its semantic row props. No persistent state or second data owner.
-const SidebarParentRenderContext = createContext<unknown>(null);
-function LiveSidebarThreadBadge(props: ComponentProps<typeof SidebarThreadBadge>) {
-  useContext(SidebarParentRenderContext);
-  return <SidebarThreadBadge {...props} />;
-}
-const SidebarThreadPresentation = memo(function SidebarThreadPresentation(props: SidebarThreadPresentationProps) {
-  const { thread, attention, pending, active, selected, title, unread, activityId, disabled,
-    threadBadge, threadListGrouping, grouping, menus, actionOwner, presentationRoot, openConversation } = props;
-  const target = { hostId: thread.connectionHostId, threadId: thread.id, title, pinned: thread.pinned };
-  const capabilities = { rename: props.rename, archive: props.archive, fork: props.fork,
-    delete: props.delete, pin: props.pin, reference: props.reference };
-  const changeOverlay = (kind: OpenSidebarThreadMenu["kind"], open: boolean) => {
-    if (open && disabled) return;
-    menus.update({ hostId: target.hostId, threadId: target.threadId, rowId: activityId, kind }, open);
-  };
-  const badge = threadBadge && !(grouping.mode && grouping.hideRowBadge) ? <LiveSidebarThreadBadge
-    store={menus} rowId={activityId} contribution={threadBadge} hostId={thread.connectionHostId} threadId={thread.id}
-    portalContainer={presentationRoot} onOpenChange={open => changeOverlay("badge", open)}
-    onCloseAutoFocus={event => { if (menus.getSnapshot() !== null) event.preventDefault(); }}
-  /> : null;
-  const metadata = sidebarThreadMetadata(thread);
-  return <SidebarThreadRowMenu key={sidebarThreadIdentity(thread)} store={menus} rowId={activityId} target={target} owner={actionOwner}
-    capabilities={capabilities} disabled={disabled} activityLabelId={activityId}
-    contextMenuExtra={threadListGrouping ? <ThreadListModeItems contribution={threadListGrouping} snapshot={grouping} kind="context" /> : undefined}
-    onOpenMenuChange={(kind, open) => changeOverlay(kind, open)}
-    onCloseAutoFocus={event => { if (menus.getSnapshot() !== null) event.preventDefault(); }}>
-    <SidebarActivityItem conversationKey={sidebarThreadIdentity(thread)} activityId={activityId} active={active} selected={selected} pending={pending}
-      disabled={disabled} title={title} project={props.projectGrouped ? "" : metadata}
-      icon={<ConversationAppearanceIcon hostId={thread.connectionHostId} threadId={thread.id} size={workbenchIconMetrics.core.settings} />}
-      tooltip={[title, metadata, thread.connectionHostLabel].filter(Boolean).join(" · ")}
-      status={thread.status} unread={unread} goalActive={thread.goalActive}
-      schedule={props.showScheduled ? thread.schedule : undefined} twoLine={attention} resources={<SidebarBrowserResources store={menus} rowId={activityId} hostId={thread.connectionHostId} threadId={thread.id} unavailable={disabled}
-        onOpenConversation={() => { openConversation(thread.connectionHostId, thread.id); }} />} badge={badge} badgePlacement={threadBadge?.placement}
-      onInvoke={() => { menus.close(); openConversation(thread.connectionHostId, thread.id); }} />
-  </SidebarThreadRowMenu>;
-});
+  useLayoutEffect(() => {
+    if (!accessLabel) {
+      onChange(null);
+      return;
+    }
+    onChange({
+      label: accessLabel,
+      pending: accessPending,
+      invoke: () => invokeRef.current?.(),
+    });
+    return () => onChange(null);
+  }, [accessLabel, accessPending, onChange]);
 
-export const Sidebar = memo(function Sidebar(props: SidebarProps) {
+  return null;
+}
+
+/** Mobile floating New Chat portal preserved when mobile touch drawer owns bottom floating actions. */
+function MobileFloatingNewChatButton({ onNewTask }: { onNewTask(): void }) {
+  const intl = useIntl();
+  const shell = useShellPresentation();
+  const touch = useTouchLayout();
+  if (!shell?.mobileSidebar || !touch || !shell.sidebarActionHost) return null;
+  const label = intl.formatMessage({ id: "sidebar.newChat", defaultMessage: "New chat" });
+  return createPortal(
+    <ShellNavigationButton
+      type="button"
+      contentLayout="row"
+      surface="floating"
+      aria-label={label}
+      className="sidebar-new-chat shell-sidebar-primary-action"
+      title={`${label} (${shortcutLabel("newChat")})`}
+      aria-keyshortcuts={shortcutAria("newChat")}
+      onClick={() => {
+        onNewTask();
+        shell.dismissSidebarAfterSelection();
+      }}
+    >
+      <SquarePen size={16} aria-hidden="true" />
+      <span data-navigation-label="">{label}</span>
+    </ShellNavigationButton>,
+    shell.sidebarActionHost,
+  );
+}
+
+function SidebarInner(props: SidebarProps) {
   const {
-    threads, activeHostId, activeThreadId, sidebarLayout, onSelectThread, onNewTask, onOpenSettings,
-    pendingHostId = null, pendingThreadId = null, primaryActions = [], footerActions = [], footerAccessory,
-    managementNavigation = null, catalogs = [], bots = [], botCreation = null,
-    showFooter = true, showStart = true, showNewChat = false, showScheduled = true, searchInDialog = false,
-    threadActions, threadBadge = null, threadListGrouping = null, threadCapabilities, pendingTitle, pendingDraftRows = [],
-    threadCatalogs = [], threadCatalogDiscovery = null, onRetryThreadCatalog, onRetryThreadCatalogDiscovery,
+    threads,
+    activeHostId,
+    activeThreadId,
+    sidebarLayout,
+    onSelectThread,
+    onNewTask,
+    onOpenSettings,
+    pendingHostId = null,
+    pendingThreadId = null,
+    primaryActions = [],
+    footerActions = [],
+    footerAccessory,
+    managementNavigation = null,
+    catalogs = [],
+    bots = [],
+    showFooter = true,
+    showStart = true,
+    showNewChat = false,
+    showScheduled = true,
+    searchInDialog = false,
+    threadActions,
+    threadListGrouping = null,
+    threadCapabilities,
+    pendingTitle,
+    pendingDraftRows = [],
+    threadCatalogs = [],
+    threadCatalogDiscovery = null,
+    onRetryThreadCatalog,
+    onRetryThreadCatalogDiscovery,
   } = props;
+
   const intl = useIntl();
-  const presentationRoot = useWorkbenchPresentationRoot();
+  const appearance = useAppearanceTheme();
+  const valdiTouch = useValdiTouchDensity();
+  const touchLayout = useTouchLayout();
+  const shell = useShellPresentation();
+  const shellNavBridge = useShellNavigationBridge();
+  const applicationsBridge = useApplicationsSidebarBridge();
   const dismiss = useDismissSidebarAfterSelection();
   const preferences = useUiPreferencesRuntime();
   const preferenceState = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot, preferences.getSnapshot);
   const serverFilter = preferenceState.values["sidebar.serverFilter"];
+  const conversationAppearances = preferenceState.values["chat.conversationAppearances"];
+  const appearanceActions = useConversationAppearanceActions();
+  const nowMs = useSidebarCalendarDay();
+
   const grouping = useSyncExternalStore(
     threadListGrouping ? (listener) => threadListGrouping.subscribe(listener) : noSubscribe,
     threadListGrouping ? () => threadListGrouping.getSnapshot() : getDefaultGrouping,
     threadListGrouping ? () => threadListGrouping.getSnapshot() : getDefaultGrouping,
   );
+
   const [query, setQuery] = useState("");
-  const [pinnedLimit, setPinnedLimit] = useState(PINNED_PAGE_SIZE);
+  const [pinnedLimit, setPinnedLimit] = useState(SIDEBAR_PINNED_PAGE_SIZE);
   const [projectLimits, setProjectLimits] = useState<Record<string, number>>({});
-  const [recentPage, setRecentPage] = useState({ initial: RECENT_PAGE_SIZE, extra: 0 });
-  const recentLimit = recentPage.initial + recentPage.extra;
-  const setRecentLimit = (count: number) => setRecentPage(current => ({
-    ...current, extra: Math.max(0, count - current.initial),
-  }));
-  const fitRecentLimit = (count: number) => setRecentPage(current =>
-    current.extra || current.initial === count ? current : { ...current, initial: count });
-  const [scheduledLimit, setScheduledLimit] = useState(PINNED_PAGE_SIZE);
-  const [mineLimit, setMineLimit] = useState(RECENT_PAGE_SIZE);
-  const [menus] = useState(() => new SidebarThreadMenuStore());
+  const [recentExtra, setRecentExtra] = useState(0);
+  const [scheduledLimit, setScheduledLimit] = useState(SIDEBAR_PINNED_PAGE_SIZE);
+  const [mineLimit, setMineLimit] = useState(SIDEBAR_RECENT_PAGE_SIZE);
+  const [expandedSubtrees, setExpandedSubtrees] = useState<ReadonlySet<string>>(() => new Set());
+  const [sectionIntent, setSectionIntent] = useState<{ scope: string; key: string | null } | null>(null);
+  const [activeMenuRowKey, setActiveMenuRowKey] = useState<string | null>(null);
+  const [activeAccessAction, setActiveAccessAction] = useState<{
+    label: string;
+    pending: boolean;
+    invoke: () => void;
+  } | null>(null);
+  const [usageModel, setUsageModel] = useState<WorkbenchSidebarUsageModel | null>(null);
+  const [toolItems, setToolItems] = useState<readonly WorkbenchToolActionItem[]>(EMPTY_TOOL_ITEMS);
+  const [domCatalogEntries, setDomCatalogEntries] = useState<readonly ProjectedDomCatalogEntry[]>([]);
+  const entryCatalogProbeRef = useRef<HTMLDivElement | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const claimBridge = shellNavBridge?.setUnifiedValdiClaimed;
+  useLayoutEffect(() => {
+    if (!claimBridge) return;
+    claimBridge(true);
+    return () => claimBridge(false);
+  }, [claimBridge]);
+
+  const entryCatalogs = useMemo(() => catalogs.filter((c) => c.presentation === "entry"), [catalogs]);
+
+  // Observe contributed presentation="entry" catalogs generically (Inbox, Assets, third-party entries)
+  // without hardcoding plugin IDs, respecting async/scoped deferred views and aria-current="page".
+  useLayoutEffect(() => {
+    const host = entryCatalogProbeRef.current;
+    if (!host || entryCatalogs.length === 0) {
+      setDomCatalogEntries((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+
+    const syncEntries = () => {
+      const next: ProjectedDomCatalogEntry[] = [];
+      for (const catalog of entryCatalogs) {
+        const slot = host.querySelector<HTMLElement>(`[data-entry-catalog-slot="${CSS.escape(catalog.id)}"]`);
+        const buttons = slot ? Array.from(slot.querySelectorAll<HTMLButtonElement>("button")) : [];
+        if (buttons.length === 0 && catalog.content === null) {
+          // Synthetic headless test catalog fallback
+          const activeRoute = applicationsBridge?.activeRoute;
+          const active = activeRoute?.kind === "extension-view" && catalog.id.startsWith(activeRoute.viewId);
+          next.push({
+            key: `catalog:${catalog.id}`,
+            catalogId: catalog.id,
+            index: 0,
+            title: catalog.title,
+            icon: inferCatalogIcon(catalog.id, catalog.icon),
+            active: Boolean(active),
+          });
+          continue;
+        }
+        buttons.forEach((btn, idx) => {
+          const labelNode = btn.querySelector<HTMLElement>("[data-navigation-label]");
+          const titleText =
+            labelNode?.textContent?.trim() ||
+            btn.getAttribute("aria-label")?.trim() ||
+            btn.textContent?.trim() ||
+            catalog.title;
+          const active = btn.getAttribute("aria-current") === "page";
+          next.push({
+            key: idx === 0 ? `catalog:${catalog.id}` : `catalog:${catalog.id}:${idx}`,
+            catalogId: catalog.id,
+            index: idx,
+            title: titleText,
+            icon: inferCatalogIcon(catalog.id, catalog.icon),
+            active,
+          });
+        });
+      }
+      setDomCatalogEntries((prev) => {
+        if (
+          prev.length === next.length &&
+          prev.every(
+            (p, i) =>
+              p.key === next[i]!.key &&
+              p.title === next[i]!.title &&
+              p.icon === next[i]!.icon &&
+              p.active === next[i]!.active,
+          )
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    syncEntries();
+    const observer = new MutationObserver(syncEntries);
+    observer.observe(host, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["aria-current", "aria-label"],
+    });
+    return () => observer.disconnect();
+  }, [entryCatalogs, applicationsBridge?.activeRoute]);
+  const [updateNotice, setUpdateNotice] = useState<{
+    visible: boolean;
+    updateAvailable: boolean;
+    latestVersion: string | null;
+  }>({ visible: false, updateAvailable: false, latestVersion: null });
+
   const selectionIntent = useRef<symbol | null>(null);
-  const [selectionReceipt, setSelectionReceipt] = useState<{ intent: symbol; hostId: string; threadId: string } | null>(null);
-  useLayoutEffect(() => () => { selectionIntent.current = null; }, [dismiss]);
+  const [selectionReceipt, setSelectionReceipt] = useState<{
+    intent: symbol;
+    hostId: string;
+    threadId: string;
+  } | null>(null);
+
+  useLayoutEffect(
+    () => () => {
+      selectionIntent.current = null;
+    },
+    [dismiss],
+  );
+
   useLayoutEffect(() => {
     if (!selectionReceipt || selectionIntent.current !== selectionReceipt.intent) return;
     if (pendingHostId !== null || pendingThreadId !== null) return;
     if (activeHostId !== selectionReceipt.hostId || activeThreadId !== selectionReceipt.threadId) return;
-    // Exit belongs to the committed target's render, not the click or connection.
     selectionIntent.current = null;
     dismiss?.();
   }, [selectionReceipt, activeHostId, activeThreadId, pendingHostId, pendingThreadId, dismiss]);
-  const selectThread = useCallback((hostId: string, threadId: string) => {
-    const intent = selectionIntent.current = Symbol('sidebar-selection');
-    menus.close();
-    void Promise.resolve(onSelectThread(hostId, threadId)).then(accepted => {
-      if (accepted !== false && selectionIntent.current === intent) setSelectionReceipt({ intent, hostId, threadId });
-    }).catch(error => console.error('Failed to select sidebar conversation', error));
-  }, [menus, onSelectThread]);
+
+  const selectThread = useCallback(
+    (hostId: string, threadId: string) => {
+      const intent = (selectionIntent.current = Symbol("sidebar-selection"));
+      setActiveMenuRowKey(null);
+      void Promise.resolve(onSelectThread(hostId, threadId))
+        .then((accepted) => {
+          if (accepted !== false && selectionIntent.current === intent) {
+            setSelectionReceipt({ intent, hostId, threadId });
+          }
+        })
+        .catch((error) => console.error("Failed to select sidebar conversation", error));
+    },
+    [onSelectThread],
+  );
+
   const actionOwner = useThreadActionOwner(threadActions ?? noThreadActions);
   useEffect(() => {
     const target = actionOwner.modal?.target;
-    // Regrouping/filtering may hide a row without removing its Thread. Only
-    // authoritative membership of the exact Host/Thread ends the modal lease.
-    if (target && !threads.some(thread => thread.connectionHostId === target.hostId && thread.id === target.threadId)) {
+    if (
+      target &&
+      !threads.some((thread) => thread.connectionHostId === target.hostId && thread.id === target.threadId)
+    ) {
       actionOwner.dismiss();
     }
   }, [threads, actionOwner]);
-  const rowIdPrefix = useId();
-  const activityList = useRef<HTMLDivElement>(null);
-  const contentViewport = useRef<HTMLDivElement>(null);
-  const text = (id: string, defaultMessage: string) => intl.formatMessage({ id, defaultMessage });
-  const label = (value: ThreadListLabel) => typeof value === "string" ? value : intl.formatMessage(value);
-  const identity = sidebarThreadIdentity;
-  const openRowConversation = useStableEvent((hostId: string, threadId: string) => {
-    onSelectThread(hostId, threadId);
-    dismiss?.();
-  });
-  const references = useMemo(() => threads.filter(thread => thread.visibility !== "hidden").map(thread => ({
-    hostId: thread.connectionHostId, threadId: thread.id, updatedAt: thread.updatedAt, pinned: thread.pinned, createdByViewer: thread.createdByViewer,
-  })), [threads]);
+
+  const references = useMemo(
+    () =>
+      threads
+        .filter((thread) => thread.visibility !== "hidden")
+        .map((thread) => ({
+          hostId: thread.connectionHostId,
+          threadId: thread.id,
+          updatedAt: thread.updatedAt,
+          pinned: thread.pinned,
+          createdByViewer: thread.createdByViewer,
+        })),
+    [threads],
+  );
+
   const groupingWatch = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
-    // A contribution can become ready without changing identity. Acquire its
-    // current watch before releasing the previous lease so metadata updates do
-    // not briefly drop the last subscriber or cancel an in-flight read.
     const next = threadListGrouping?.watch(references);
     const previous = groupingWatch.current;
     groupingWatch.current = next;
     previous?.();
   }, [threadListGrouping, references, grouping.revision]);
-  useEffect(() => () => {
-    groupingWatch.current?.();
-    groupingWatch.current = undefined;
-  }, []);
-  useEffect(() => () => menus.close(), [menus]);
-  useLayoutEffect(() => { menus.close(); }, [menus, activeHostId, activeThreadId, pendingHostId, pendingThreadId, grouping.mode, grouping.hideRowBadge]);
+  useEffect(
+    () => () => {
+      groupingWatch.current?.();
+      groupingWatch.current = undefined;
+    },
+    [],
+  );
 
-  const serverOptions = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const thread of threads) names.set(thread.serverOrigin.serverId, thread.serverOrigin.label);
-    if (serverFilter.serverId && !names.has(serverFilter.serverId)) names.set(serverFilter.serverId, serverFilter.label);
-    return [...names].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [threads, serverFilter]);
-  // Contributions may update their filter without replacing the contribution
-  // object. Read it on every commit; only the resulting membership is memoized.
-  const allowedReferences = threadListGrouping?.filterThreads?.(references) ?? references;
-  const allowedKeys = JSON.stringify(allowedReferences.map(ref => [ref.hostId, ref.threadId]));
-  const needle = query.trim().toLocaleLowerCase();
-  const matchingDraftRows = pendingDraftRows.filter(row => (!serverFilter.serverId || row.serverId === serverFilter.serverId)
-    && (!needle || row.title.toLocaleLowerCase().includes(needle)));
-  const rawActiveDraftKey = pendingDraftRows.find(row => row.active)?.key;
-  const activeDraftKey = matchingDraftRows.find(row => row.active)?.key;
-  const { matching, sharedMatching, matchingById, tree, matchingReferences, taskFlow } = useMemo(() => {
-    const allowed = new Set((JSON.parse(allowedKeys) as [string, string][]).map(key => JSON.stringify(key)));
-    const matching = threads.filter(thread => thread.visibility !== "hidden"
-      && (thread.accessMode === "private" || allowed.has(identity(thread)))
-      && (!serverFilter.serverId || thread.serverOrigin.serverId === serverFilter.serverId)
-      && (!needle || thread.title.toLocaleLowerCase().includes(needle)));
-    const matchingById = new Map(matching.map(thread => [identity(thread), thread]));
-    // Access categories have independent trees: a private child of a shared
-    // conversation (or the reverse) remains in its own visible section.
-    const sharedMatching = matching.filter(thread => thread.accessMode !== "private");
-    const sharedTree = sidebarThreadTree(sharedMatching);
-    const mineTree = sidebarThreadTree(matching.filter(thread => thread.accessMode === "private"));
-    const tree = {
-      nodes: new Map([...sharedTree.nodes, ...mineTree.nodes]),
-      rootByIdentity: new Map([...sharedTree.rootByIdentity, ...mineTree.rootByIdentity]),
-    };
-    const roots = sharedTree.roots.map(node => node.thread);
-    const rootIds = new Set(roots.map(identity));
-    const matchingReferences = references.filter(ref => rootIds.has(JSON.stringify([ref.hostId, ref.threadId])));
-    const taskFlow = { ...groupThreadsByTaskFlow(roots), scheduled: showScheduled ? sharedMatching.filter(thread => thread.schedule && thread.schedule.status !== "deleted").sort((a, b) => b.updatedAt - a.updatedAt) : [], mine: mineTree.roots.map(node => node.thread) };
-    return { matching, sharedMatching, matchingById, tree, matchingReferences, taskFlow };
-  }, [threads, references, allowedKeys, needle, serverFilter.serverId, showScheduled]);
-  const selection = pendingHostId !== null && pendingThreadId !== null
-    ? identity({ connectionHostId: pendingHostId, id: pendingThreadId })
-    : identity({ connectionHostId: activeHostId, id: activeThreadId });
-  const groupedSections = grouping.mode && threadListGrouping ? threadListGrouping.project(matchingReferences) : null;
-  const nativeProjects = groupThreadsByNativeProject(taskFlow.recent);
-  const recentWithoutProjects = taskFlow.recent.filter(thread => !thread.nativeProject);
-  const flowKey = (key: string) => `flow:${key}`;
-  const groupKey = (key: string) => `group:${key}`;
-  const selectedRoot = tree.rootByIdentity.get(selection) ?? selection;
-  const containsSelected = (rows: readonly SidebarThread[]) => rows.some(thread => identity(thread) === selectedRoot);
-  const selectedInMine = containsSelected(taskFlow.mine);
-  const selectedThread = threads.find(thread => thread.visibility !== "hidden" && identity(thread) === selection);
-  const selectedScope: "private" | "recent" | null = selectedThread
-    ? (selectedThread.accessMode === "private" ? "private" : "recent")
-    : null;
-  const [accessScope, setAccessScope] = useState<"recent" | "private">(() => (rawActiveDraftKey !== undefined ? "recent" : selectedScope ?? "recent"));
-  const lastSelectionForScope = useRef(selection);
-  const lastSelectedScopeForScope = useRef<"private" | "recent" | null>(selectedScope);
-  const lastActiveDraftKeyForScope = useRef<string | undefined>(rawActiveDraftKey);
+  const text = useCallback((id: string, defaultMessage: string) => intl.formatMessage({ id, defaultMessage }), [intl]);
+  const formatThreadLabel = useCallback(
+    (value: ThreadListLabel) => (typeof value === "string" ? value : intl.formatMessage(value)),
+    [intl],
+  );
+
+  const rawActiveDraftKey = pendingDraftRows.find((row) => row.active)?.key;
+  const initialSelectedThread = threads.find(
+    (t) =>
+      t.visibility !== "hidden" &&
+      t.connectionHostId === (pendingHostId ?? activeHostId) &&
+      t.id === (pendingThreadId ?? activeThreadId),
+  );
+  const [accessScope, setAccessScope] = useState<"recent" | "private">(() =>
+    rawActiveDraftKey !== undefined ? "recent" : initialSelectedThread?.accessMode === "private" ? "private" : "recent",
+  );
+
+  const accordionScope = JSON.stringify([threadListGrouping?.id ?? null, grouping.mode, Boolean(query.trim())]);
+  const openSectionOverride = sectionIntent?.scope === accordionScope ? sectionIntent.key : undefined;
+
+  const projection = useMemo(
+    () =>
+      projectWorkbenchSidebarModel({
+        threads,
+        pendingDraftRows,
+        activeHostId,
+        activeThreadId,
+        pendingHostId,
+        pendingThreadId,
+        query,
+        serverFilter,
+        accessScope,
+        showScheduled,
+        scheduledCollapsedPreference: Boolean(preferenceState.values["sidebar.scheduledCollapsed"]),
+        openSectionKey: openSectionOverride,
+        expandedSubtreeParents: expandedSubtrees,
+        limits: {
+          pinned: pinnedLimit,
+          recentInitial: SIDEBAR_RECENT_PAGE_SIZE,
+          recentExtra,
+          scheduled: scheduledLimit,
+          mine: mineLimit,
+          projects: projectLimits,
+        },
+        nowMs,
+        locale: intl.locale,
+        untitledLabel: text("onboard.history.untitled", "Untitled conversation"),
+        formatLabel: formatThreadLabel,
+        pendingTitle,
+        threadCapabilities,
+        hasThreadActions: Boolean(threadActions),
+        hasPinAction: Boolean(threadActions?.onSetPinned),
+        threadListGrouping,
+        groupingSnapshot: grouping,
+        threadCatalogs,
+        threadCatalogDiscovery,
+      }),
+    [
+      threads,
+      pendingDraftRows,
+      activeHostId,
+      activeThreadId,
+      pendingHostId,
+      pendingThreadId,
+      query,
+      serverFilter,
+      accessScope,
+      showScheduled,
+      preferenceState.values,
+      openSectionOverride,
+      expandedSubtrees,
+      pinnedLimit,
+      recentExtra,
+      scheduledLimit,
+      mineLimit,
+      projectLimits,
+      nowMs,
+      intl.locale,
+      text,
+      formatThreadLabel,
+      pendingTitle,
+      threadCapabilities,
+      threadActions,
+      threadListGrouping,
+      grouping,
+      threadCatalogs,
+      threadCatalogDiscovery,
+    ],
+  );
+
+  // Sync accessScope when selection or search changes
+  const lastSelectionRef = useRef(projection.selectionIdentity);
+  const lastSelectedScopeRef = useRef(projection.selectedScope);
+  const lastRawDraftRef = useRef(projection.rawActiveDraftKey);
   useLayoutEffect(() => {
-    const draftChanged = lastActiveDraftKeyForScope.current !== rawActiveDraftKey;
-    lastActiveDraftKeyForScope.current = rawActiveDraftKey;
-    const selectionChanged = lastSelectionForScope.current !== selection;
-    lastSelectionForScope.current = selection;
-    const selectedScopeChanged = selectedScope !== null && lastSelectedScopeForScope.current !== selectedScope;
-    if (selectionChanged || selectedScope !== null) lastSelectedScopeForScope.current = selectedScope;
-    if ((selectionChanged || selectedScopeChanged) && selectedScope !== null) {
-      setAccessScope(selectedScope);
-    } else if (draftChanged && rawActiveDraftKey !== undefined) {
+    const draftChanged = lastRawDraftRef.current !== projection.rawActiveDraftKey;
+    lastRawDraftRef.current = projection.rawActiveDraftKey;
+    const selectionChanged = lastSelectionRef.current !== projection.selectionIdentity;
+    lastSelectionRef.current = projection.selectionIdentity;
+    const scopeChanged = projection.selectedScope !== null && lastSelectedScopeRef.current !== projection.selectedScope;
+    if (selectionChanged || projection.selectedScope !== null) {
+      lastSelectedScopeRef.current = projection.selectedScope;
+    }
+    if ((selectionChanged || scopeChanged) && projection.selectedScope !== null) {
+      setAccessScope(projection.selectedScope);
+    } else if (draftChanged && projection.rawActiveDraftKey !== undefined) {
       setAccessScope("recent");
     }
-  }, [rawActiveDraftKey, selection, selectedScope]);
-  const sharedMatchCount = sharedMatching.length + matchingDraftRows.length;
-  const searching = Boolean(needle);
-  const wasSearchingForScope = useRef(searching);
+  }, [projection.rawActiveDraftKey, projection.selectionIdentity, projection.selectedScope]);
+
+  const searching = Boolean(query.trim());
+  const wasSearchingRef = useRef(searching);
   useLayoutEffect(() => {
-    const previouslySearching = wasSearchingForScope.current;
-    wasSearchingForScope.current = searching;
+    const prev = wasSearchingRef.current;
+    wasSearchingRef.current = searching;
     if (!searching) {
-      if (!previouslySearching) return;
-      if (rawActiveDraftKey !== undefined) setAccessScope("recent");
-      else if (selectedInMine) setAccessScope("private");
-      else if (matchingById.has(selection)) setAccessScope("recent");
+      if (!prev) return;
+      if (projection.rawActiveDraftKey !== undefined) setAccessScope("recent");
+      else if (projection.selectedInMine) setAccessScope("private");
+      else if (projection.matchingById.has(projection.selectionIdentity)) setAccessScope("recent");
       return;
     }
-    if (accessScope === "recent" && sharedMatchCount === 0 && taskFlow.mine.length > 0) setAccessScope("private");
-    else if (accessScope === "private" && taskFlow.mine.length === 0 && sharedMatchCount > 0) setAccessScope("recent");
-  }, [searching, accessScope, sharedMatchCount, taskFlow.mine.length, rawActiveDraftKey, selectedInMine, matchingById, selection]);
-  const hasSharedSiblings = Boolean(groupedSections) || taskFlow.scheduled.length > 0
-    || taskFlow.attention.length > 0 || taskFlow.pinned.length > 0 || nativeProjects.length > 0;
-  const flatRecent = !hasSharedSiblings;
-  let initialSection: string | null;
-  if (activeDraftKey !== undefined) initialSection = flowKey("recent");
-  else if (!preferenceState.values["sidebar.scheduledCollapsed"] && taskFlow.scheduled.some(thread => identity(thread) === selection)) initialSection = flowKey("scheduled");
-  else if (groupedSections) {
-    const group = groupedSections.find(group => !group.collapsed && group.threads.some(ref => JSON.stringify([ref.hostId, ref.threadId]) === selectedRoot))
-      ?? groupedSections.find(group => !group.collapsed);
-    initialSection = group ? groupKey(group.id) : null;
-  } else {
-    const selectedFlow = (["attention","pinned"] as const).find(key => containsSelected(taskFlow[key]));
-    const selectedProject = nativeProjects.find(group=>containsSelected(group.threads));
-    const fallback = recentWithoutProjects.length ? "recent" : nativeProjects[0] ? `native-project:${nativeProjects[0].key}`
-      : taskFlow.pinned.length ? "pinned" : taskFlow.attention.length ? "attention" : "recent";
-    initialSection=flowKey(selectedFlow ?? (selectedProject ? `native-project:${selectedProject.key}` : fallback));
-  }
-  // Searching is its own disclosure scope: the open group follows the matches
-  // (selection first, then the first non-empty section) instead of a browsing
-  // choice the filter may have emptied, which would leave every result hidden.
-  const accordion = useSidebarAccordion(JSON.stringify([threadListGrouping?.id ?? null, grouping.mode, Boolean(needle)]), initialSection, contentViewport, activityList);
-  const { reveal: revealSection, openKey } = accordion;
-  const lastActiveDraftKey = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => {
-    const previous = lastActiveDraftKey.current;
-    lastActiveDraftKey.current = activeDraftKey;
-    if (activeDraftKey === previous) return;
-    if (activeDraftKey !== undefined) revealSection("flow:recent");
-    else if (openKey === "flow:recent" && initialSection !== null) revealSection(initialSection);
-  }, [activeDraftKey, initialSection, openKey, revealSection]);
-  const sectionCollapsed = (key: string) => accordion.collapsed(flowKey(key));
-  const toggleSection = (key: string, button: HTMLElement) => {
-    const next = accordion.toggle(flowKey(key), button);
-    if (key === "scheduled" || accordion.openKey === flowKey("scheduled")) {
-      void preferences.set("sidebar.scheduledCollapsed", next !== flowKey("scheduled"));
+    if (accessScope === "recent" && projection.sharedMatchCount === 0 && projection.privateCount > 0) {
+      setAccessScope("private");
+    } else if (accessScope === "private" && projection.privateCount === 0 && projection.sharedMatchCount > 0) {
+      setAccessScope("recent");
     }
-  };
-  const selectedPath = useMemo(() => {
-    const path = new Set<string>();
-    let key = selection;
-    while (!path.has(key)) {
-      const node = tree.nodes.get(key);
-      if (!node) break;
-      path.add(key);
-      if (!node.thread.parentThreadId) break;
-      key = identity({ connectionHostId: node.thread.connectionHostId, id: node.thread.parentThreadId });
-    }
-    return path;
-  }, [tree, selection]);
-  const applicableCatalogs = threadCatalogs.filter(catalog => !serverFilter.serverId
-    || catalog.hostId === serverFilter.serverId
-    || threads.some(thread => thread.connectionHostId === catalog.hostId && thread.serverOrigin.serverId === serverFilter.serverId));
-  const busyCatalog = threadCatalogDiscovery === "loading" || applicableCatalogs.some(catalog => catalog.phase === "loading");
-  const catalogErrors = applicableCatalogs.filter(catalog => catalog.phase === "error"
-    || catalog.phase === "ready" && catalog.cachedAt !== undefined);
-  const empty = sharedMatchCount === 0 && !busyCatalog && catalogErrors.length === 0 && threadCatalogDiscovery !== "error";
-  const filtersLabel = text("sidebar.filters", "Filters");
-  const allServersLabel = text("sidebar.allServers", "All servers");
-  const dismissAfter = (action: () => void) => { selectionIntent.current = null; menus.close(); action(); dismiss?.(); };
-  const writeServerFilter = (serverId: string) => {
-    menus.setFiltersOpen(false);
-    const name = serverOptions.find(([id]) => id === serverId)?.[1] ?? "";
-    void preferences.set("sidebar.serverFilter", { serverId, label: name });
-  };
-  const modeItems = (kind: "context" | "dropdown") => <ThreadListModeItems contribution={threadListGrouping} snapshot={grouping} kind={kind}
-    onSelect={kind === "dropdown" ? () => menus.setFiltersOpen(false) : undefined} />;
-  const renderThreadContent = useCallback((thread: SidebarThread, attention: boolean, rowId: string, projectGrouped: boolean) => {
-    const pending = pendingHostId === thread.connectionHostId && pendingThreadId === thread.id;
-    const active = activeHostId === thread.connectionHostId && activeThreadId === thread.id;
-    const selected = pendingHostId !== null && pendingThreadId !== null ? pending : active;
-    const title = pendingTitle?.(thread.connectionHostId, thread.id) ?? thread.title;
-    const activityId = `${rowIdPrefix}-${rowId}`;
-    const disabled = thread.interactionAvailable === false;
-    const capabilities = threadCapabilities?.(thread.connectionHostId, thread.id)
-      ?? { rename: !!threadActions, archive: !!threadActions, fork: !!threadActions, delete: !!threadActions, pin: !!threadActions?.onSetPinned };
-    const unread = sidebarUnread(thread, threadListGrouping);
-    return <SidebarParentRenderContext.Provider value={props}>
-      <SidebarThreadPresentation projectGrouped={projectGrouped} showScheduled={showScheduled} thread={thread} attention={attention} pending={pending} active={active}
-        selected={selected} title={title} unread={unread} activityId={activityId} disabled={disabled}
-        rename={capabilities.rename} archive={capabilities.archive} fork={capabilities.fork}
-        delete={capabilities.delete} pin={capabilities.pin} reference={capabilities.reference}
-        threadBadge={threadBadge} threadListGrouping={threadListGrouping} grouping={grouping} menus={menus}
-        actionOwner={actionOwner} presentationRoot={presentationRoot} openConversation={openRowConversation} />
-    </SidebarParentRenderContext.Provider>;
-  // Parent commits always reevaluate dynamic readers. Scalar row presentation
-  // can reuse menu chrome while the badge still observes parent props updates.
-  }, [props, actionOwner, grouping, presentationRoot, dismiss, menus, rowIdPrefix, openRowConversation, showScheduled]);
-  const renderThread = (thread: SidebarThread, attention = false, projectGrouped = false) => <SidebarThreadContent
-    key={identity(thread)} thread={thread} attention={attention} projectGrouped={projectGrouped} render={renderThreadContent} />;
-  const renderTreeNode = (node: SidebarThreadTreeNode<SidebarThread>, attention: boolean, projectGrouped = false): ReactNode => (
-    <li key={identity(node.thread)} className="sidebar-thread-tree__node"
-      data-thread-id={node.thread.id} data-host-id={node.thread.connectionHostId}>
-      {renderThread(node.thread, attention, projectGrouped)}
-      {node.children.length ? <SidebarThreadChildren children={node.children} selectedPath={selectedPath}
-        selection={selection} searching={Boolean(needle)} renderNode={child => renderTreeNode(child, attention, projectGrouped && child.thread.nativeProject?.id === node.thread.nativeProject?.id)} /> : null}
-    </li>
-  );
-  const renderThreadTree = (thread: SidebarThread, attention = false, projectGrouped = false) => {
-    const node = tree.nodes.get(identity(thread));
-    return node ? <ul className="sidebar-thread-tree" role="list">{renderTreeNode(node, attention, projectGrouped)}</ul> : null;
-  };
-  const renderFlowRows = (key: string, rows: readonly SidebarThread[], limit?: number, update?: (count: number) => void, nativeProject = false) => {
-    const draftRows = key === "recent" ? matchingDraftRows : [];
-    const visible = limit === undefined ? rows : rows.slice(0, limit);
-    const headings = key === "recent" ? sidebarRecentHeadings(visible) : null;
-    const inProgress = () => <h4 className="sidebar-activity-group__heading">
-      {intl.formatMessage({ id: "sidebar.activity.inProgress", defaultMessage: "In progress" })}
-    </h4>;
-    return <>
-      {key === "mine" && !rows.length ? <NavigationEmpty className="sidebar-activity-empty"><SidebarEmptyIcon />{text("sidebar.access.empty", "No private conversations yet")}</NavigationEmpty> : null}
-      {draftRows.length ? inProgress() : null}
-      {draftRows.map(row => {
-        const label = row.title || text("onboard.history.untitled", "Untitled conversation");
-        return <SidebarActivityItem key={row.key} title={label} tooltip={label}
-          conversationKey={`draft:${row.key}`} active={row.active} selected={row.active}
-          pending status="ready" project="" unread={false} onInvoke={() => dismissAfter(row.onSelect)} />;
-      })}
-      {visible.map(thread => {
-        const heading = headings?.get(thread);
-        return <div key={identity(thread)}>
-          {heading === "running" && !draftRows.length ? inProgress()
-            : heading === "date" ? <SidebarDateHeading timestampMs={thread.updatedAt * 1_000} /> : null}
-          {key === "scheduled" ? renderThread(thread) : renderThreadTree(thread, key === "attention", nativeProject)}
-        </div>;
-      })}
-      {limit !== undefined && update ? <SidebarPagination total={rows.length} visibleCount={limit}
-        pageSize={nativeProject ? 6 : key === "pinned" || key === "scheduled" ? PINNED_PAGE_SIZE : RECENT_PAGE_SIZE}
-        initialCount={key === "recent" ? recentPage.initial : undefined}
-        onFill={key === "recent" && !recentPage.extra ? fitRecentLimit : undefined}
-        onChange={update} pullToLoad={key === "recent"} /> : null}
-    </>;
-  };
-  const renderFlowSection = (key: string, title: string, rows: readonly SidebarThread[], limit?: number, update?: (count: number) => void, nativeProject = false) => {
-    const draftRows = key === "recent" ? matchingDraftRows : [];
-    if (!rows.length && !draftRows.length && key !== "mine") return null;
-    const collapsed = sectionCollapsed(key);
-    const visible = limit === undefined ? rows : rows.slice(0, limit);
-    const counts = key === "pinned" || key === "recent" || key === "attention" || nativeProject
-      ? summarizeSidebarActivity(rows.flatMap(thread => { const node = tree.nodes.get(identity(thread)); return node ? [node] : []; }), thread => sidebarUnread(thread, threadListGrouping))
-      : null;
-    const summaryId = `${rowIdPrefix}-summary-${key}`;
-    const hasSummary = counts !== null && (counts.unread + counts.attention + counts.running) > 0;
-    const contentId = `${rowIdPrefix}-flow-${key}`;
-    return <SidebarConversationGroup key={key} title={title} contentId={contentId}
-      collapsed={collapsed} hasRows={visible.length > 0 || draftRows.length > 0} nativeProject={nativeProject}
-      heading={<button type="button" className="sidebar-thread-group-toggle" aria-expanded={!collapsed} aria-controls={contentId}
-        aria-label={title} aria-describedby={hasSummary ? summaryId : undefined}
-        onClick={event => toggleSection(key, event.currentTarget)}>
-        {nativeProject ? <span className="sidebar-native-project-icon" aria-hidden="true"><FolderIcon size={16} /></span> : <SidebarSectionIcon section={key} />}<span className="sidebar-thread-group-label">{title}</span><ChevronDown size={12} data-group-disclosure="" className={collapsed ? "is-collapsed" : undefined} />
-        {counts ? <SidebarActivitySummary id={summaryId} counts={counts} /> : null}
-      </button>}>
-        {renderFlowRows(key, rows, limit, update, nativeProject)}
-    </SidebarConversationGroup>;
-  };
-  const recentSummary = useMemo(
-    () => summarizeSidebarActivity(
-      recentWithoutProjects.flatMap(thread => { const node = tree.nodes.get(identity(thread)); return node ? [node] : []; }),
-      thread => sidebarUnread(thread, threadListGrouping),
-    ),
-    [recentWithoutProjects, tree, threadListGrouping],
-  );
-  const hasRecentSummary = (recentSummary.unread + recentSummary.attention + recentSummary.running) > 0;
-  const visibleSections = accessScope === "private"
-    ? [{
-        id: "mine",
-        collapsed: false,
-        threads: taskFlow.mine.slice(0, mineLimit).map(thread => ({ hostId: thread.connectionHostId, threadId: thread.id })),
-      }]
-    : [
-        ...(groupedSections?.map(group => ({ ...group, collapsed: accordion.collapsed(groupKey(group.id)) })) ?? Object.entries({...taskFlow,recent:recentWithoutProjects}).filter(([id]) => id !== "mine" && id !== "scheduled").map(([id, rows]) => ({
-          id, collapsed: id === "recent" && flatRecent ? false : sectionCollapsed(id),
-          threads: rows.slice(0, id === "pinned" ? pinnedLimit : id === "recent" ? recentLimit : id === "scheduled" ? scheduledLimit : rows.length)
-            .map(thread => ({ hostId: thread.connectionHostId, threadId: thread.id })),
-        }))),
-        ...(!groupedSections ? nativeProjects.map(group => ({ id: `native-project:${group.key}`, collapsed: sectionCollapsed(`native-project:${group.key}`),
-          threads: group.threads.slice(0,projectLimits[group.key]??6).map(thread=>({hostId:thread.connectionHostId,threadId:thread.id})) })) : []),
-        { id: "scheduled", collapsed: sectionCollapsed("scheduled"), threads: taskFlow.scheduled.slice(0, scheduledLimit).map(thread => ({ hostId: thread.connectionHostId, threadId: thread.id })) },
-      ];
-  // Row menus, the badge and the list display menu are one exclusive overlay
-  // owner; an owner whose row is no longer visible or no longer accepts
-  // interaction must not keep the menu open.
-  // A retained menu owner must not outlive its visible, interactive row.
-  // Inspect only the open target on parent commits; menu-channel updates still
-  // render only the affected row and never rebuild the catalog or grouping.
+  }, [
+    searching,
+    accessScope,
+    projection.sharedMatchCount,
+    projection.privateCount,
+    projection.rawActiveDraftKey,
+    projection.selectedInMine,
+    projection.matchingById,
+    projection.selectionIdentity,
+  ]);
+
+  // Reveal active draft section automatically
+  const lastActiveDraftRef = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    const current = menus.getSnapshot();
-    if (!current || !("hostId" in current)) return;
-    const row = current.rowId ? document.getElementById(current.rowId) : null;
-    if (current.rowId && (!row || row.closest("[hidden]"))) { menus.close(); return; }
-    const key = JSON.stringify([current.hostId, current.threadId]);
-    const target = matchingById.get(key);
-    const rootKey = tree.rootByIdentity.get(key) ?? key;
-    const visible = target && target.interactionAvailable !== false && visibleSections.some(group =>
-      !group.collapsed && group.threads.some(ref => JSON.stringify([ref.hostId, ref.threadId]) === (group.id === "scheduled" ? key : rootKey)));
-    if (!visible) menus.close();
-  });
-  const selectedKey = activeDraftKey !== undefined ? `draft:${activeDraftKey}` : JSON.stringify(pendingHostId !== null && pendingThreadId !== null
-    ? [pendingHostId, pendingThreadId] : [activeHostId, activeThreadId]);
+    const prev = lastActiveDraftRef.current;
+    lastActiveDraftRef.current = projection.activeDraftKey;
+    if (projection.activeDraftKey === prev) return;
+    if (projection.activeDraftKey !== undefined) {
+      setSectionIntent({ scope: accordionScope, key: "flow:recent" });
+    } else if (projection.effectiveOpenSectionKey === "flow:recent" && projection.initialSectionKey !== null) {
+      setSectionIntent({ scope: accordionScope, key: projection.initialSectionKey });
+    }
+  }, [projection.activeDraftKey, projection.effectiveOpenSectionKey, projection.initialSectionKey, accordionScope]);
+
+  // Close row menu when active thread or grouping changes
+  useLayoutEffect(() => {
+    setActiveMenuRowKey(null);
+  }, [activeHostId, activeThreadId, pendingHostId, pendingThreadId, grouping.mode]);
+
+  // O(1) Keyboard Conversation Switching (Cmd+[ / Cmd+])
   const onConversationShortcut = useStableEvent((event: KeyboardEvent) => {
     if (!canHandleWorkbenchShortcut(event)) return;
-    const direction = matchesWorkbenchShortcut(event, "conversationPrevious", navigator.platform) ? -1
-      : matchesWorkbenchShortcut(event, "conversationNext", navigator.platform) ? 1 : 0;
-    const list = activityList.current;
-    if (direction === 0 || !list) return;
-
-    // The accordion and each child disclosure own what is rendered. Read the
-    // shown conversation buttons so navigation uses that exact row order.
-    const rows = new Map<string, HTMLButtonElement>();
-    for (const button of list.querySelectorAll<HTMLButtonElement>("button[data-sidebar-conversation]:enabled")) {
-      if (list.contains(button.closest("[hidden]"))) continue;
-      const key = button.dataset.sidebarConversation!;
-      if (!rows.has(key)) rows.set(key, button);
-    }
-    const keys = [...rows.keys()];
-    const index = keys.indexOf(selectedKey);
-    const target = index === -1 ? (direction === 1 ? keys[0] : keys.at(-1)) : keys[index + direction];
-    if (keys.length === 0) return;
+    const direction = matchesWorkbenchShortcut(event, "conversationPrevious", navigator.platform)
+      ? -1
+      : matchesWorkbenchShortcut(event, "conversationNext", navigator.platform)
+        ? 1
+        : 0;
+    if (direction === 0) return;
+    const targets = projection.orderedNavigableTargets;
+    if (targets.length === 0) return;
+    const currentIndex = targets.findIndex((t) => t.conversationKey === projection.selectedConversationKey);
+    const nextTarget =
+      currentIndex === -1 ? (direction === 1 ? targets[0] : targets.at(-1)) : targets[currentIndex + direction];
     event.preventDefault();
-    if (target !== undefined) rows.get(target)?.click();
+    if (!nextTarget) return;
+    if (nextTarget.kind === "draft" && nextTarget.draftKey) {
+      const draftRow = pendingDraftRows.find((r) => r.key === nextTarget.draftKey);
+      if (draftRow) {
+        selectionIntent.current = null;
+        setActiveMenuRowKey(null);
+        void draftRow.onSelect();
+        dismiss?.();
+      }
+    } else if (nextTarget.hostId !== undefined && nextTarget.threadId !== undefined) {
+      selectThread(nextTarget.hostId, nextTarget.threadId);
+    }
   });
+
   useEffect(() => {
     window.addEventListener("keydown", onConversationShortcut);
     return () => window.removeEventListener("keydown", onConversationShortcut);
   }, [onConversationShortcut]);
-  const selectedRootKey = tree.rootByIdentity.get(selectedKey) ?? selectedKey;
-  const containsSelection = (group: typeof visibleSections[number]) => group.threads.some(ref =>
-    JSON.stringify([ref.hostId, ref.threadId]) === (group.id === "scheduled" ? selectedKey : selectedRootKey));
-  const selectedSection = visibleSections.find(group => !group.collapsed && containsSelection(group)) ?? visibleSections.find(containsSelection);
-  const selectedSectionId = activeDraftKey !== undefined ? "recent" : selectedSection?.id;
-  const selectedVisible = activeDraftKey !== undefined ? !sectionCollapsed("recent") : selectedSection !== undefined && !selectedSection.collapsed;
-  const previousSelection = useRef({ key: selectedKey, pinnedLimit, recentLimit, mineLimit, projectLimits });
-  useLayoutEffect(() => {
-    const previous = previousSelection.current;
-    previousSelection.current = { key: selectedKey, pinnedLimit, recentLimit, mineLimit, projectLimits };
-    // Revealing more history is a reading action, not a new navigation intent.
-    if (previous.key === selectedKey && (pinnedLimit > previous.pinnedLimit || recentLimit > previous.recentLimit || mineLimit > previous.mineLimit || Object.entries(projectLimits).some(([key,limit])=>limit>(previous.projectLimits[key]??6)))) return;
-    if (accordion.disclosureChanged || !selectedVisible) return;
-    const content = contentViewport.current;
-    const sectionId = activeDraftKey !== undefined || selectedSectionId === "scheduled" || selectedSectionId === "mine" || !groupedSections
-      ? `${rowIdPrefix}-flow-${selectedSectionId}` : `${rowIdPrefix}-group-${encodeURIComponent(selectedSectionId ?? "")}`;
-    const row = document.getElementById(sectionId)?.querySelector<HTMLElement>(".sidebar-activity-item.is-selected");
-    if (!content || !row) return;
-    const viewport = sidebarScrollViewport(content, activityList.current) ?? content;
-    if (!viewport.isConnected || !viewport.clientHeight || !viewport.clientWidth
-      || viewport.closest('[inert], [aria-hidden="true"]')) return;
-    const bounds = viewport.getBoundingClientRect();
-    const padding = getComputedStyle(viewport);
-    // Explicit selection reveal shares the native sticky disclosure's reading
-    // boundary. This is a selection transaction, not a per-scroll projection.
-    const heading = row.closest(".sidebar-activity-group")?.querySelector(".sidebar-thread-group-heading");
-    const readingTop = bounds.top + (parseFloat(padding.scrollPaddingTop) || 0);
-    // Reserve its height even after the section has left the viewport: revealing
-    // an earlier row can make that same heading sticky again in this transaction.
-    const top = readingTop + (heading?.getBoundingClientRect().height ?? 0);
-    const bottom = bounds.bottom - (parseFloat(padding.scrollPaddingBottom) || 0);
-    const item = row.getBoundingClientRect();
-    if (item.top < top) viewport.scrollTop += item.top - top;
-    else if (item.bottom > bottom) viewport.scrollTop += Math.min(item.bottom - bottom, item.top - top);
-  }, [selectedKey, selectedSectionId, selectedVisible, pinnedLimit, recentLimit, mineLimit, projectLimits]);
-  const navigationAction = (action: SidebarActionItem) => <SidebarNavigationItem key={action.id} title={action.title}
-    active={action.active} icon={<SidebarContributionIcon name={action.icon} />} onInvoke={() => dismissAfter(action.onInvoke)} />;
-  const retryLabel = text("sidebar.catalog.retry", "Retry");
-  const retryFeedback = (key: string, message: string, retry?: () => void) => <div key={key} className="sidebar-catalog-feedback">
-    <span className="sidebar-catalog-feedback__message">{message}</span>
-    {retry ? <button type="button" className="sidebar-catalog-feedback__retry" onClick={retry}>{retryLabel}</button> : null}
-  </div>;
 
-  return <SidebarCalendarDayProvider><SidebarEntityDndCoordinator items={bots} layout={sidebarLayout}>
-    <div className="sidebar-panel">
-      <nav className="sidebar-navigation" aria-label="Primary">
-        {showStart ? <SidebarNavigationItem icon={<SquarePen size={18} />} title={text("sidebar.start", "Start")} onInvoke={() => dismissAfter(onNewTask)} /> : null}
-        {primaryActions.map(navigationAction)}
-      </nav>
-      {managementNavigation ? <div className="sidebar-management-navigation">{managementNavigation}</div> : null}
-      {catalogs.some(catalog => catalog.presentation === "entry") ? <SidebarEntryNavigation catalogs={catalogs.filter(catalog => catalog.presentation === "entry")} /> : null}
-      <div className="sidebar-content-scroll" ref={contentViewport}>
-        {catalogs.filter(catalog => catalog.presentation !== "entry").map(catalog => <ExtensionCatalog key={catalog.id} catalog={catalog} />)}
-        <SidebarBots items={bots} creation={botCreation} />
-        {showNewChat ? <SidebarNewChatButton onNewTask={onNewTask} /> : null}
-        <SidebarListContextMenu store={menus}>
-        <ContextMenu.Trigger asChild><section className="sidebar-tasks" aria-label="Tasks" aria-busy={busyCatalog}>
-          <div className="sidebar-list-toolbar"><span>{text("sidebar.conversations", "Conversations")}</span>
-            <SidebarFiltersMenu store={menus}>
-              <DropdownMenu.Trigger asChild><button type="button" className="sidebar-list-mode-trigger"
-                aria-label={filtersLabel} title={[filtersLabel, ...(grouping.filter?.enabled ? [label(grouping.filter.label)] : []), serverFilter.serverId ? serverFilter.label : allServersLabel].join(" · ")}
-                data-filter-active={serverFilter.serverId !== "" || grouping.filter?.enabled || undefined}><ListFilter size={16} /></button></DropdownMenu.Trigger>
-              <DropdownMenu.Portal container={presentationRoot}><DropdownMenu.Content className="workbench-context-menu" align="end" sideOffset={4}
-                onCloseAutoFocus={event => { if (menus.getSnapshot() !== null) event.preventDefault(); }}>
-                {modeItems("dropdown")}
-                <DropdownMenu.Separator />
-                <DropdownMenu.Label className="sidebar-display-mode-label">{text("sidebar.serverFilter", "Filter by server")}</DropdownMenu.Label>
-                <DropdownMenu.RadioGroup value={serverFilter.serverId} onValueChange={writeServerFilter}>
-                  {[["", allServersLabel], ...serverOptions].map(([id, name]) => <DropdownMenu.RadioItem className="sidebar-list-mode-item" key={id} value={id!}>
-                    <DropdownMenu.ItemIndicator className="sidebar-list-mode-indicator"><Check size={13} aria-hidden="true" /></DropdownMenu.ItemIndicator><span className="sidebar-list-mode-text">{name}</span>
-                  </DropdownMenu.RadioItem>)}
-                </DropdownMenu.RadioGroup>
-              </DropdownMenu.Content></DropdownMenu.Portal>
-            </SidebarFiltersMenu>
-          </div>
-          {!searchInDialog ? <label className="sidebar-list-search"><Search size={14} aria-hidden="true" /><input type="search"
-            aria-label={text("sidebar.search", "Search conversations")} placeholder={text("sidebar.search", "Search conversations")}
-            value={query} onChange={event => setQuery(event.currentTarget.value)} /></label> : null}
-          <SegmentedControl
-            className="sidebar-access-switcher"
-            appearance="inset"
-            width="fill"
-            label={text("sidebar.conversations", "Conversations")}
-            value={accessScope}
-            onValueChange={next => {
-              menus.close();
-              setAccessScope(next === "private" ? "private" : "recent");
-            }}
-            options={[
-              {
-                value: "recent",
-                label: (
-                  <span className="sidebar-access-switcher__option">
-                    <span>{text("sidebar.flow.recent", "Recent")}</span>
-                    {hasRecentSummary ? <SidebarActivitySummary id={`${rowIdPrefix}-scope-summary-recent`} counts={recentSummary} /> : null}
-                  </span>
-                ),
-              },
-              {
-                value: "private",
-                label: (
-                  <span className="sidebar-access-switcher__option">
-                    <span>{text("sidebar.access.mine", "Private")}</span>
-                    {taskFlow.mine.length > 0 ? <span className="sidebar-access-switcher__count">{taskFlow.mine.length}</span> : null}
-                  </span>
-                ),
-              },
-            ]}
-          />
-          <div className="sidebar-activity-list" ref={activityList}>
-            {grouping.notice ? <NavigationEmpty className="sidebar-activity-empty">{label(grouping.notice)}</NavigationEmpty> : null}
-            {accessScope === "private" ? (
-              <section className="sidebar-activity-group sidebar-activity-group--flat" aria-label={text("sidebar.access.mine", "Private")} data-collapsed={false}>
-                <div className="sidebar-activity-group__items" id={`${rowIdPrefix}-flow-mine`}>
-                  {renderFlowRows("mine", taskFlow.mine, mineLimit, setMineLimit)}
-                </div>
-              </section>
-            ) : <>
-              {renderFlowSection("scheduled", text("schedules.catalog.title", "Scheduled tasks"), taskFlow.scheduled, scheduledLimit, setScheduledLimit)}
-              {groupedSections ? groupedSections.map(group => {
-                const key = groupKey(group.id);
-                const collapsed = accordion.collapsed(key);
-                const contentId = `${rowIdPrefix}-group-${encodeURIComponent(group.id)}`;
-                const title = label(group.label);
-                const rows = collapsed ? [] : group.threads.flatMap(ref => {
-                  const thread = matchingById.get(JSON.stringify([ref.hostId, ref.threadId]));
-                  return thread ? [thread] : [];
-                });
-                return <SidebarConversationGroup key={group.id} title={title} contentId={contentId}
-                  collapsed={collapsed} hasRows={rows.length > 0}
-                  heading={<button type="button" className="sidebar-thread-group-toggle" aria-expanded={!collapsed} aria-controls={contentId} onClick={event => {
-                    const next = accordion.toggle(key, event.currentTarget);
-                    if (accordion.openKey === flowKey("scheduled")) void preferences.set("sidebar.scheduledCollapsed", true);
-                    // Product-owned preferences remain product-owned; Shell projects
-                    // their initial intent into its exclusive disclosure layout.
-                    if ((next !== key) !== group.collapsed) threadListGrouping?.toggleGroup(group.id);
-                  }}>
-                    <ThreadGroupAvatar group={group} />
-                    <span className="sidebar-thread-group-label">{title}</span><ChevronDown size={12} data-group-disclosure="" className={collapsed ? "is-collapsed" : undefined} />
-                  </button>}>
-                  {rows.map(thread => <div key={identity(thread)}>{renderThreadTree(thread)}</div>)}
-                </SidebarConversationGroup>;
-              }) : <>
-                {renderFlowSection("attention", text("sidebar.flow.attention", "Needs your attention"), taskFlow.attention)}
-                {renderFlowSection("pinned", text("sidebar.flow.pinned", "Pinned"), taskFlow.pinned, pinnedLimit, setPinnedLimit)}
-              </>}
-              {!groupedSections && nativeProjects.length ? <div className="sidebar-native-projects">
-                <h3 className="sidebar-native-projects__title">{text("sidebar.nativeProjects", "Projects")}</h3>
-                {nativeProjects.map(group => renderFlowSection(`native-project:${group.key}`, group.label, group.threads, projectLimits[group.key] ?? 6,
-                  count => setProjectLimits(current => ({ ...current, [group.key]: count })), true))}
-              </div> : null}
-              {(!groupedSections || matchingDraftRows.length > 0) && (recentWithoutProjects.length > 0 || matchingDraftRows.length > 0) ? (
-                flatRecent ? (
-                  <section className="sidebar-activity-group sidebar-activity-group--flat" aria-label={text("sidebar.flow.recent", "Recent")} data-collapsed={false}>
-                    <div className="sidebar-activity-group__items" id={`${rowIdPrefix}-flow-recent`}>
-                      {renderFlowRows("recent", groupedSections ? [] : recentWithoutProjects, recentLimit, setRecentLimit)}
-                    </div>
-                  </section>
-                ) : renderFlowSection("recent", text("sidebar.flow.recent", "Recent"),
-                  groupedSections ? [] : recentWithoutProjects, recentLimit, setRecentLimit)
-              ) : null}
-              {empty ? <NavigationEmpty className="sidebar-activity-empty">{text("sidebar.empty", "No tasks yet")}</NavigationEmpty> : null}
-            </>}
-            {catalogErrors.map(catalog => retryFeedback(catalog.hostId, intl.formatMessage(catalog.cachedAt !== undefined
-              ? { id: "sidebar.catalog.cached", defaultMessage: "Showing saved {server} conversations; refresh failed" }
-              : { id: "sidebar.catalog.error", defaultMessage: "Couldn't load {server} conversations" }, { server: catalog.label }), onRetryThreadCatalog ? () => onRetryThreadCatalog(catalog.hostId) : undefined))}
-            {threadCatalogDiscovery === "error" ? retryFeedback("discovery", text("sidebar.catalog.discoveryError", "Couldn't load remote connections"), onRetryThreadCatalogDiscovery) : null}
-          </div>
-        </section></ContextMenu.Trigger>
-        <ContextMenu.Portal container={presentationRoot}><ContextMenu.Content className="workbench-context-menu"
-          onCloseAutoFocus={event => { if (menus.getSnapshot() !== null) event.preventDefault(); }}>
-          {modeItems("context")}
-        </ContextMenu.Content></ContextMenu.Portal>
-        </SidebarListContextMenu>
-      </div>
-      {footerAccessory}
-      {showFooter ? <div className="sidebar-panel__footer">
-        {footerActions.map(navigationAction)}
-        <SidebarNavigationItem title={text("settings.title", "Settings")} icon={<SettingsGearIcon size={18} />} onInvoke={() => dismissAfter(onOpenSettings)} />
-      </div> : null}
-      <ThreadActionModals owner={actionOwner} />
-    </div>
-  </SidebarEntityDndCoordinator></SidebarCalendarDayProvider>;
-});
-
-/** Creation occupies the same bottom action row as the other touch entrances. */
-function SidebarNewChatButton({ onNewTask }: { onNewTask(): void }) {
-  const intl = useIntl();
-  const shell = useShellPresentation();
-  const touch = useTouchLayout();
-  const floating = !!shell?.mobileSidebar && touch;
-  const label = intl.formatMessage({ id: "sidebar.newChat", defaultMessage: "New chat" });
-  const props = {
-    type: "button" as const,
-    "aria-label": label,
-    className: `sidebar-new-chat${floating ? " shell-sidebar-primary-action" : ""}`,
-    title: `${label} (${shortcutLabel("newChat")})`,
-    "aria-keyshortcuts": shortcutAria("newChat"),
-    onClick: () => {
-      onNewTask();
-      shell?.dismissSidebarAfterSelection();
+  const dismissAfter = useCallback(
+    (action: () => void) => {
+      selectionIntent.current = null;
+      setActiveMenuRowKey(null);
+      action();
+      dismiss?.();
     },
-    children: <><SquarePen size={16} aria-hidden="true" /><span data-navigation-label="">{label}</span></>,
-  };
-  const button = floating
-    ? <ShellNavigationButton {...props} contentLayout="row" surface="floating" />
-    : <NavigationItem {...props} inset="sidebar" />;
-  return floating ? shell?.sidebarActionHost ? createPortal(button, shell.sidebarActionHost) : null : button;
+    [dismiss],
+  );
+
+  // Locate active menu row item
+  const activeMenuRow = useMemo<SidebarProjectedThreadItem | null>(() => {
+    if (!activeMenuRowKey) return null;
+    for (const sec of projection.sections) {
+      for (const item of sec.items) {
+        if (item.kind === "thread" && item.key === activeMenuRowKey) return item;
+      }
+    }
+    return null;
+  }, [activeMenuRowKey, projection.sections]);
+
+  useEffect(() => {
+    if (activeMenuRowKey && !activeMenuRow) {
+      setActiveMenuRowKey(null);
+    }
+  }, [activeMenuRowKey, activeMenuRow]);
+
+  const activeMenuTarget = useMemo<ThreadActionTarget | null>(
+    () =>
+      activeMenuRow
+        ? {
+            hostId: activeMenuRow.hostId,
+            threadId: activeMenuRow.threadId,
+            title: activeMenuRow.title,
+            pinned: activeMenuRow.pinned,
+          }
+        : null,
+    [activeMenuRow],
+  );
+
+  const buildMenuActionsForRow = useCallback(
+    (
+      row: SidebarProjectedThreadItem,
+      accessOverride?: { label: string; pending: boolean; invoke: () => void } | null,
+    ): readonly WorkbenchSidebarMenuActionItem[] => {
+      const target: ThreadActionTarget = {
+        hostId: row.hostId,
+        threadId: row.threadId,
+        title: row.title,
+        pinned: row.pinned,
+      };
+      const rowBusy = actionOwner.activity(target).busy || Boolean(accessOverride?.pending);
+      const caps = row.capabilities;
+      const items: WorkbenchSidebarMenuActionItem[] = [];
+
+      if (appearanceActions) {
+        items.push({
+          id: "appearance",
+          section: "identity",
+          icon: "sparkle",
+          title: text("chat.appearance.change", "Change icon"),
+          disabled: rowBusy,
+        });
+      }
+      if (accessOverride) {
+        items.push({
+          id: "access",
+          section: "identity",
+          icon: "lock",
+          title: accessOverride.label,
+          disabled: rowBusy,
+        });
+      }
+      if (caps.reference && actionOwner.callbacks.onCopyReference) {
+        items.push({
+          id: "reference",
+          section: "identity",
+          icon: "link",
+          title: text("conversation.reference.copy", "Copy conversation reference"),
+          disabled: rowBusy,
+        });
+      }
+      if (caps.pin && actionOwner.callbacks.onSetPinned) {
+        items.push({
+          id: "pin",
+          section: "organize",
+          icon: "pin",
+          title: row.pinned ? text("sidebar.thread.unpin", "Unpin") : text("sidebar.thread.pin", "Pin"),
+          disabled: rowBusy,
+        });
+      }
+      if (caps.rename) {
+        items.push({
+          id: "rename",
+          section: "organize",
+          icon: "edit",
+          title: text("sidebar.thread.rename", "Rename"),
+          disabled: rowBusy,
+        });
+      }
+      if (caps.fork) {
+        items.push({
+          id: "fork",
+          section: "organize",
+          icon: "fork",
+          title: text("sidebar.thread.fork", "Create branch"),
+          disabled: rowBusy,
+        });
+      }
+      if (caps.archive) {
+        items.push({
+          id: "archive",
+          section: "lifecycle",
+          icon: "archive",
+          title: text("sidebar.thread.archive", "Archive"),
+          disabled: rowBusy,
+        });
+      }
+      if (caps.delete) {
+        items.push({
+          id: "delete",
+          section: "lifecycle",
+          icon: "trash",
+          title: text("sidebar.thread.delete", "Delete"),
+          destructive: true,
+          disabled: rowBusy,
+        });
+      }
+      return items;
+    },
+    [actionOwner, appearanceActions, text],
+  );
+
+  const executeRowAction = useCallback(
+    (row: SidebarProjectedThreadItem, actionId: string) => {
+      const target: ThreadActionTarget = {
+        hostId: row.hostId,
+        threadId: row.threadId,
+        title: row.title,
+        pinned: row.pinned,
+      };
+      setActiveMenuRowKey(null);
+      switch (actionId) {
+        case "appearance":
+          appearanceActions?.open(target);
+          break;
+        case "access":
+          activeAccessAction?.invoke();
+          break;
+        case "reference":
+          if (actionOwner.callbacks.onCopyReference) {
+            void actionOwner.run(target, () => actionOwner.callbacks.onCopyReference!(target), "copy");
+          }
+          break;
+        case "pin":
+          if (actionOwner.callbacks.onSetPinned) {
+            void actionOwner.run(target, () => actionOwner.callbacks.onSetPinned!(target, !row.pinned), "pin");
+          }
+          break;
+        case "rename":
+          actionOwner.beginRename(target);
+          break;
+        case "fork":
+          void actionOwner.run(target, () => actionOwner.callbacks.onFork(target), "fork");
+          break;
+        case "archive":
+          void actionOwner.run(target, () => actionOwner.callbacks.onArchive(target), "archive");
+          break;
+        case "delete":
+          actionOwner.beginDelete(target);
+          break;
+      }
+    },
+    [actionOwner, activeAccessAction, appearanceActions],
+  );
+
+  const handleOpenRowMenu = useCallback(
+    (rowKey: string) => {
+      let found: SidebarProjectedThreadItem | null = null;
+      for (const sec of projection.sections) {
+        for (const item of sec.items) {
+          if (item.kind === "thread" && item.key === rowKey) {
+            found = item;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (!found) return;
+
+      // Delegate to native iOS UIAlertController when hosted inside Valdi iOS container
+      if (valdiTouch) {
+        const actions = buildMenuActionsForRow(found, null);
+        const nativePromise = requestMobileActionSheet({
+          title: found.title,
+          cancelLabel: text("common.cancel", "Cancel"),
+          actions: actions
+            .filter((a) => !a.disabled)
+            .map((a) => ({
+              id: a.id,
+              label: a.title,
+              destructive: a.destructive,
+            })),
+        });
+        if (nativePromise) {
+          const captured = found;
+          void nativePromise.then((chosenId) => {
+            if (chosenId) executeRowAction(captured, chosenId);
+          });
+          return;
+        }
+      }
+
+      setActiveMenuRowKey((prev) => (prev === rowKey ? null : rowKey));
+    },
+    [projection.sections, valdiTouch, buildMenuActionsForRow, text, executeRowAction],
+  );
+
+  const activeMenuActions = useMemo(
+    () => (activeMenuRow ? buildMenuActionsForRow(activeMenuRow, activeAccessAction) : []),
+    [activeMenuRow, activeAccessAction, buildMenuActionsForRow],
+  );
+
+  // Top primary navigation entries (Primary Actions + Inbox Entry + Workbench Tools + Bots)
+  const entryActionsMap = useMemo(() => {
+    const map = new Map<string, () => void>();
+    const list: WorkbenchSidebarEntryItem[] = [];
+    const activeRoute = applicationsBridge?.activeRoute;
+
+    for (const action of primaryActions) {
+      const id = `primary:${action.id}`;
+      map.set(id, () => dismissAfter(action.onInvoke));
+      list.push({
+        id,
+        title: action.title,
+        icon: mapSidebarIcon(action.icon),
+        active: Boolean(action.active),
+        badge: action.badge,
+      });
+    }
+
+    for (const entry of domCatalogEntries) {
+      map.set(entry.key, () => {
+        const host = entryCatalogProbeRef.current;
+        const slot = host?.querySelector<HTMLElement>(`[data-entry-catalog-slot="${CSS.escape(entry.catalogId)}"]`);
+        const btn = slot?.querySelectorAll<HTMLButtonElement>("button")[entry.index];
+        if (btn) {
+          selectionIntent.current = null;
+          setActiveMenuRowKey(null);
+          btn.click();
+          dismiss?.();
+          return;
+        }
+        if (entry.catalogId.endsWith(".catalog")) {
+          const viewId = entry.catalogId.slice(0, -".catalog".length);
+          dismissAfter(() => applicationsBridge?.openView(viewId));
+        }
+      });
+      list.push({
+        id: entry.key,
+        title: entry.title,
+        icon: entry.icon,
+        active: entry.active,
+      });
+    }
+
+    for (const tool of toolItems) {
+      const id = `tool:${tool.id}`;
+      map.set(id, () => dismissAfter(tool.onInvoke));
+      list.push({
+        id,
+        title: tool.title,
+        icon: mapSidebarIcon(tool.icon ?? tool.id),
+        active: tool.active,
+      });
+    }
+
+    for (const bot of bots) {
+      const id = `bot:${bot.key}`;
+      map.set(id, () => dismissAfter(bot.invoke));
+      list.push({
+        id,
+        title: bot.title,
+        subtitle: bot.subtitle,
+        icon: "bot",
+      });
+    }
+
+    if (showFooter) {
+      for (const action of footerActions) {
+        const id = `footer:${action.id}`;
+        map.set(id, () => dismissAfter(action.onInvoke));
+        list.push({
+          id,
+          title: action.title,
+          icon: mapSidebarIcon(action.icon),
+          active: Boolean(action.active),
+        });
+      }
+    }
+
+    return { list, map };
+  }, [
+    primaryActions,
+    domCatalogEntries,
+    toolItems,
+    bots,
+    showFooter,
+    footerActions,
+    applicationsBridge,
+    dismiss,
+    dismissAfter,
+  ]);
+
+  // Applications mode items
+  const valdiApplicationItems = useMemo(() => {
+    const items = applicationsBridge?.items ?? [];
+    return items.map((item): WorkbenchSidebarEntryItem => ({
+      id: item.id,
+      title: item.title,
+      icon: mapSidebarIcon(item.icon),
+      active: item.active,
+    }));
+  }, [applicationsBridge]);
+
+  const handleSelectApplication = useCallback(
+    (id: string) => {
+      const found = applicationsBridge?.items.find((item) => item.id === id);
+      found?.onInvoke();
+    },
+    [applicationsBridge],
+  );
+
+  // Map projected sections into Valdi view-model items
+  const appearanceScope = appearanceActions?.scope ?? "";
+  const valdiSections = useMemo<readonly WorkbenchSidebarSectionItem[]>(() => {
+    const showMoreText = text("sidebar.catalog.showMore", "Show more");
+    const showLessText = text("sidebar.catalog.less", "Show less");
+
+    return projection.sections.map((sec): WorkbenchSidebarSectionItem => {
+      const sectionTitle =
+        sec.kind === "attention"
+          ? text("sidebar.flow.attention", "Needs your attention")
+          : sec.kind === "pinned"
+            ? text("sidebar.flow.pinned", "Pinned")
+            : sec.kind === "scheduled"
+              ? text("schedules.catalog.title", "Scheduled tasks")
+              : sec.kind === "recent"
+                ? text("sidebar.flow.recent", "Recent")
+                : sec.kind === "mine"
+                  ? text("sidebar.access.mine", "Private")
+                  : (sec.label ?? sec.id);
+
+      const sectionIcon: IconName =
+        sec.kind === "attention"
+          ? "warning"
+          : sec.kind === "pinned"
+            ? "pin"
+            : sec.kind === "project"
+              ? "folder"
+              : sec.kind === "scheduled"
+                ? "clock"
+                : sec.kind === "mine"
+                  ? "lock"
+                  : "list";
+
+      const items = sec.items.map((item): WorkbenchSidebarListItem => {
+        if (item.kind === "subheading") {
+          return {
+            kind: "subheading",
+            key: item.key,
+            label:
+              item.subheadingKind === "running"
+                ? text("sidebar.activity.inProgress", "In progress")
+                : (item.dateLabel ?? ""),
+          };
+        }
+        if (item.kind === "draft") {
+          return {
+            kind: "draft",
+            key: item.key,
+            domId: item.domId,
+            draftKey: item.draftKey,
+            title: item.title,
+            active: item.active,
+          };
+        }
+        if (item.kind === "child-overflow") {
+          return {
+            kind: "child-overflow",
+            key: item.key,
+            parentIdentity: item.parentIdentity,
+            label: intl.formatMessage(
+              { id: "sidebar.children.more", defaultMessage: "More sub-agents ({count})" },
+              { count: item.hiddenCount },
+            ),
+            expanded: item.expanded,
+          };
+        }
+        if (item.kind === "pagination") {
+          return {
+            kind: "pagination",
+            key: item.key,
+            sectionId: item.sectionId,
+            projectKey: item.projectKey,
+            showMoreLabel: item.canShowMore ? showMoreText : undefined,
+            showLessLabel: item.canShowLess ? showLessText : undefined,
+          };
+        }
+
+        const customApp = appearanceScope
+          ? conversationAppearances[conversationAppearanceKey(appearanceScope, item.hostId, item.threadId)]
+          : undefined;
+        const rowActivity = actionOwner.activity({ hostId: item.hostId, threadId: item.threadId });
+        const hasActions = item.offlinePreviewable
+          ? Boolean(item.capabilities.reference && actionOwner.callbacks.onCopyReference)
+          : Boolean(appearanceActions) ||
+            Boolean(actionOwner.callbacks.onReadAccess && actionOwner.callbacks.onSetAccess) ||
+            Boolean(item.capabilities.reference && actionOwner.callbacks.onCopyReference) ||
+            Boolean(item.capabilities.pin && actionOwner.callbacks.onSetPinned) ||
+            item.capabilities.rename ||
+            item.capabilities.fork ||
+            item.capabilities.archive ||
+            item.capabilities.delete;
+
+        const stateLabel = item.twoLine
+          ? item.status === "running"
+            ? text("sidebar.status.running", "Running")
+            : item.status === "review"
+              ? text("sidebar.status.review", "Ready for review")
+              : item.status === "error"
+                ? text("sidebar.status.error", "Conversation error")
+                : text("sidebar.status.unread", "New reply")
+          : undefined;
+
+        const subtitle =
+          [item.subtitle, item.offlinePreviewable ? text("sidebar.thread.offlineReadonly", "Offline · Read-only") : ""]
+            .filter(Boolean)
+            .join(" · ") || undefined;
+
+        return {
+          kind: "thread",
+          key: item.key,
+          domId: item.domId,
+          conversationKey: item.conversationKey,
+          hostId: item.hostId,
+          threadId: item.threadId,
+          title: item.title,
+          subtitle,
+          leadingIcon: customApp ? mapAppearanceIcon(customApp.icon) : undefined,
+          leadingColor: customApp?.color.startsWith("#") ? customApp.color : undefined,
+          depth: item.depth,
+          indicator: item.indicator,
+          stateLabel,
+          selected: item.selected,
+          disabled: item.disabled,
+          pinned: item.pinned,
+          privateScope: item.accessMode === "private",
+          hasSchedule: item.hasSchedule,
+          hasActions,
+          forking: rowActivity.forking,
+        };
+      });
+
+      return {
+        key: sec.key,
+        id: sec.id,
+        title: sectionTitle,
+        icon: sectionIcon,
+        flat: sec.flat,
+        collapsed: sec.collapsed,
+        runningCount: sec.summary?.running ?? 0,
+        attentionCount: sec.summary?.attention ?? 0,
+        unreadCount: sec.summary?.unread ?? 0,
+        items,
+      };
+    });
+  }, [projection.sections, text, intl, appearanceScope, conversationAppearances, actionOwner, appearanceActions]);
+
+  // Catalog feedback items
+  const valdiFeedbacks = useMemo<readonly WorkbenchSidebarCatalogFeedback[]>(() => {
+    const retryText = text("sidebar.catalog.retry", "Retry");
+    return projection.catalogFeedbacks.map((fb): WorkbenchSidebarCatalogFeedback => {
+      if (fb.kind === "discovery") {
+        return {
+          key: fb.key,
+          message: text("sidebar.catalog.discoveryError", "Couldn't load remote connections"),
+          retryLabel: onRetryThreadCatalogDiscovery ? retryText : undefined,
+          isDiscovery: true,
+        };
+      }
+      return {
+        key: fb.key,
+        hostId: fb.hostId,
+        message: intl.formatMessage(
+          fb.kind === "cached"
+            ? {
+                id: "sidebar.catalog.cached",
+                defaultMessage: "Showing saved {server} conversations; refresh failed",
+              }
+            : {
+                id: "sidebar.catalog.error",
+                defaultMessage: "Couldn't load {server} conversations",
+              },
+          { server: fb.serverLabel ?? "" },
+        ),
+        retryLabel: onRetryThreadCatalog ? retryText : undefined,
+      };
+    });
+  }, [projection.catalogFeedbacks, text, intl, onRetryThreadCatalog, onRetryThreadCatalogDiscovery]);
+
+  // Filter popover options
+  const allServersLabel = text("sidebar.allServers", "All servers");
+  const valdiServerOptions = useMemo(
+    () => [{ id: "", label: allServersLabel }, ...projection.serverOptions],
+    [allServersLabel, projection.serverOptions],
+  );
+  const valdiGroupingModes = useMemo<readonly WorkbenchSidebarFilterModeOption[] | undefined>(() => {
+    if (!threadListGrouping || grouping.modes.length === 0) return undefined;
+    return [
+      { id: "__default__", label: text("sidebar.displayMode.default", "Task flow") },
+      ...grouping.modes.map((m) => ({ id: m.id, label: formatThreadLabel(m.label) })),
+    ];
+  }, [threadListGrouping, grouping.modes, text, formatThreadLabel]);
+
+  const activeFilterChip = useMemo(() => {
+    const parts: string[] = [];
+    if (accessScope === "private") {
+      parts.push(
+        projection.privateCount > 0
+          ? `${text("sidebar.access.mine", "Private")} ${projection.privateCount}`
+          : text("sidebar.access.mine", "Private"),
+      );
+    }
+    if (serverFilter.serverId) {
+      parts.push(serverFilter.label || serverFilter.serverId);
+    }
+    if (grouping.filter?.enabled) {
+      parts.push(formatThreadLabel(grouping.filter.label));
+    }
+    return parts.length > 0 ? parts.join(" · ") : undefined;
+  }, [accessScope, projection.privateCount, text, serverFilter, grouping.filter, formatThreadLabel]);
+
+  const clearActiveFilter = useCallback(() => {
+    if (accessScope === "private") setAccessScope("recent");
+    if (serverFilter.serverId) {
+      void preferences.set("sidebar.serverFilter", { serverId: "", label: "" });
+    }
+    if (grouping.filter?.enabled && threadListGrouping?.setFilterEnabled) {
+      threadListGrouping.setFilterEnabled(false);
+    }
+  }, [accessScope, serverFilter.serverId, preferences, grouping.filter, threadListGrouping]);
+
+  // Plan 2 Unified Bottom Dock + Companion Settings & Account Orbs
+  const valdiDock = useMemo<WorkbenchSidebarDockModel | null>(() => {
+    const dockCfg = shellNavBridge?.dockConfig;
+    const footerCfg = shellNavBridge?.footerConfig;
+    const invoke = shellNavBridge?.invokeSidebarAction;
+    if (!dockCfg || !footerCfg || !invoke) {
+      if (!showFooter) return null;
+      return {
+        label: text("navigation.applications", "Applications"),
+        items: [],
+        activeId: null,
+        settingsLabel: text("settings.title", "Settings"),
+        onSelectItem: () => {},
+        onOpenSettings: () => dismissAfter(onOpenSettings),
+      };
+    }
+
+    const items: SidebarDockTabItem[] = dockCfg.actions.map((action) => ({
+      id: action.id,
+      title: shellNavigationLabels(action, intl).full,
+      icon: mapSidebarIcon(action.icon),
+      badge: action.badge,
+    }));
+    const activeId = dockCfg.actions.find((a) => a.active)?.id ?? null;
+
+    const rawAccount: ShellAccount | null = footerCfg.account;
+    let accountModel: WorkbenchSidebarAccountModel | null = null;
+    if (rawAccount) {
+      const anonymous = isAnonymousShellAccount(rawAccount);
+      const entranceLabel = shellAccountEntranceLabel(rawAccount, intl);
+      if (entranceLabel !== null) {
+        const signInOptions =
+          anonymous && rawAccount.signIn
+            ? rawAccount.signIn.options.map((opt) => ({
+                id: opt.id,
+                label: opt.label,
+                description: opt.description,
+              }))
+            : undefined;
+        accountModel = {
+          anonymous,
+          label: entranceLabel,
+          planLabel: rawAccount.snapshot.planLabel ?? undefined,
+          avatarUrl: rawAccount.snapshot.avatarUrl ?? undefined,
+          avatarInitial: rawAccount.snapshot.name?.trim()[0]?.toUpperCase() || "U",
+          usageText:
+            rawAccount.snapshot.usageRemainingPercent !== null
+              ? intl.formatMessage(
+                  { id: "account.remaining", defaultMessage: "{remaining, number, percent} left" },
+                  { remaining: rawAccount.snapshot.usageRemainingPercent / 100 },
+                )
+              : undefined,
+          directOpenOnTap: anonymous && (!rawAccount.signIn || rawAccount.signIn.options.length === 0),
+          signInPending: rawAccount.signIn?.pending,
+          signInError: rawAccount.signIn?.error ?? undefined,
+          signInOptions,
+          accountActionLabel: text("account.title", "Account"),
+          settingsActionLabel: text("settings.title", "Settings"),
+          signOutActionLabel: rawAccount.onSignOut
+            ? signingOut
+              ? text("account.signingOut", "Signing out…")
+              : text("account.signOut", "Sign out")
+            : undefined,
+          signingOut,
+          onOpenAccount: () => invoke(rawAccount.onOpen),
+          onSelectSignInOption: (id: string) => rawAccount.signIn?.select(id),
+          onSignOut: rawAccount.onSignOut
+            ? () => {
+                setSigningOut(true);
+                void rawAccount.onSignOut!()
+                  .then(() => invoke(() => undefined))
+                  .catch(() => undefined)
+                  .finally(() => setSigningOut(false));
+              }
+            : undefined,
+        };
+      }
+    }
+
+    const updateNoticeTitle = updateNotice.visible
+      ? updateNotice.updateAvailable
+        ? intl.formatMessage(
+            { id: "webUpdates.noticeAvailable", defaultMessage: "Update available (v{version}), click to download" },
+            { version: updateNotice.latestVersion ?? "" },
+          )
+        : text("webUpdates.noticeRefresh", "New version ready, click to refresh")
+      : undefined;
+
+    return {
+      label: text("navigation.applications", "Applications"),
+      items,
+      activeId,
+      settingsLabel: text("settings.title", "Settings"),
+      settingsActive: Boolean(footerCfg.settingsActive),
+      updateNoticeTitle,
+      updateAvailable: updateNotice.updateAvailable,
+      account: accountModel,
+      onSelectItem: (id: string) => {
+        const found = dockCfg.actions.find((a) => a.id === id);
+        if (found) invoke(found.onInvoke);
+      },
+      onOpenSettings: () => invoke(footerCfg.onOpenSettings),
+      onOpenUpdates: updateNotice.visible
+        ? () => {
+            if (footerCfg.onOpenUpdates) invoke(footerCfg.onOpenUpdates);
+            else invoke(footerCfg.onOpenSettings);
+          }
+        : undefined,
+    };
+  }, [shellNavBridge, showFooter, text, intl, signingOut, updateNotice, dismissAfter, onOpenSettings]);
+
+  const enrichedUsage = useMemo<WorkbenchSidebarUsageModel | null>(() => {
+    if (!usageModel) return null;
+    if (!applicationsBridge?.openSettings) return usageModel;
+    return {
+      ...usageModel,
+      viewAllLabel: text("agentUsage.viewAllTokenUsage", "View all token usage in Settings"),
+      onViewAll: () => {
+        dismissAfter(() => applicationsBridge.openSettings?.("token-usage"));
+      },
+    };
+  }, [usageModel, applicationsBridge, text, dismissAfter]);
+
+  const mobileFloatingNewChat = Boolean(shell?.mobileSidebar && touchLayout && showNewChat);
+  const showInlineNewTask = Boolean((showNewChat && !mobileFloatingNewChat) || showStart);
+
+  const viewModel = useMemo<WorkbenchSidebarProps>(
+    () => ({
+      dark: appearance.resolvedTheme === "dark",
+      touch: valdiTouch,
+      mobileDrawer: Boolean(shell?.mobileSidebar),
+      destinationMode: applicationsBridge?.selected ? "applications" : "context",
+      applicationsTitle: applicationsBridge?.title,
+      returnToChatLabel: applicationsBridge?.returnLabel,
+      applicationsEmptyText: applicationsBridge?.emptyText,
+      applicationItems: valdiApplicationItems,
+      onSelectApplication: handleSelectApplication,
+      onReturnToContext: applicationsBridge?.onReturnToChat,
+
+      showNewTask: showInlineNewTask,
+      newTaskTitle: showStart && !showNewChat ? text("sidebar.start", "Start") : text("sidebar.newChat", "New chat"),
+      newTaskShortcut: shortcutLabel("newChat"),
+      topEntries: entryActionsMap.list,
+      onNewTask: () => dismissAfter(onNewTask),
+      onSelectEntry: (id: string) => entryActionsMap.map.get(id)?.(),
+
+      tasksHeading: text("sidebar.tasks", "Tasks"),
+      busyCatalog: projection.busyCatalog,
+      showInlineSearch: !searchInDialog,
+      searchPlaceholder: text("sidebar.search", "Search conversations"),
+      clearSearchLabel: text("settings.remoteAccess.clearInput", "Clear"),
+      searchQuery: query,
+      onSearchChange: setQuery,
+
+      filtersLabel: text("sidebar.filters", "Filters"),
+      activeFilterChip,
+      filterActive: accessScope === "private" || serverFilter.serverId !== "" || Boolean(grouping.filter?.enabled),
+      scopeLabel: text("sidebar.access.categories", "Conversation categories"),
+      recentScopeLabel: text("sidebar.flow.recent", "Recent"),
+      privateScopeLabel:
+        projection.privateCount > 0
+          ? `${text("sidebar.access.mine", "Private")} (${projection.privateCount})`
+          : text("sidebar.access.mine", "Private"),
+      accessScope,
+      onChangeAccessScope: (next) => {
+        setActiveMenuRowKey(null);
+        setAccessScope(next);
+      },
+      groupingModeHeading: text("sidebar.displayMode", "Display mode"),
+      groupingModes: valdiGroupingModes,
+      activeGroupingMode: grouping.mode ?? "__default__",
+      onSelectGroupingMode: valdiGroupingModes
+        ? (id: string) => {
+            threadListGrouping?.setMode(id === "__default__" ? null : id);
+          }
+        : undefined,
+      participationFilterLabel: grouping.filter ? formatThreadLabel(grouping.filter.label) : undefined,
+      participationFilterEnabled: grouping.filter?.enabled,
+      onToggleParticipationFilter:
+        grouping.filter && threadListGrouping?.setFilterEnabled
+          ? () => threadListGrouping.setFilterEnabled!(!grouping.filter?.enabled)
+          : undefined,
+      serverFilterHeading: text("sidebar.serverFilter", "Filter by server"),
+      serverOptions: valdiServerOptions,
+      selectedServerId: serverFilter.serverId,
+      onSelectServerFilter: (serverId: string) => {
+        const found = projection.serverOptions.find((s) => s.id === serverId);
+        void preferences.set("sidebar.serverFilter", {
+          serverId,
+          label: found?.label ?? "",
+        });
+      },
+      onClearActiveFilter: activeFilterChip ? clearActiveFilter : undefined,
+
+      groupingNotice: projection.groupingNotice ?? undefined,
+      sections: valdiSections,
+      emptyText:
+        projection.emptyState === "private"
+          ? text("sidebar.access.empty", "No private conversations yet")
+          : projection.emptyState === "tasks"
+            ? text("sidebar.empty", "No tasks yet")
+            : undefined,
+      catalogFeedbacks: valdiFeedbacks,
+
+      activeMenuRowKey,
+      activeMenuRowTitle: activeMenuRow?.title,
+      activeMenuActions,
+      cancelLabel: text("common.cancel", "Cancel"),
+      onOpenRowMenu: handleOpenRowMenu,
+      onDismissRowMenu: () => setActiveMenuRowKey(null),
+      onInvokeRowAction: (actionId: string) => {
+        if (activeMenuRow) executeRowAction(activeMenuRow, actionId);
+      },
+
+      onToggleSection: (sectionKey: string) => {
+        const next = projection.effectiveOpenSectionKey === sectionKey ? null : sectionKey;
+        setSectionIntent({ scope: accordionScope, key: next });
+        if (sectionKey === "flow:scheduled" || projection.effectiveOpenSectionKey === "flow:scheduled") {
+          void preferences.set("sidebar.scheduledCollapsed", next !== "flow:scheduled");
+        }
+        if (sectionKey.startsWith("group:")) {
+          const groupId = sectionKey.slice("group:".length);
+          threadListGrouping?.toggleGroup(groupId);
+        }
+      },
+      onSelectThread: selectThread,
+      onSelectDraft: (draftKey: string) => {
+        const draftRow = pendingDraftRows.find((r) => r.key === draftKey);
+        if (draftRow) {
+          dismissAfter(() => {
+            void draftRow.onSelect();
+          });
+        }
+      },
+      onToggleSubtree: (parentIdentity: string) => {
+        setExpandedSubtrees((prev) => {
+          const next = new Set(prev);
+          if (next.has(parentIdentity)) next.delete(parentIdentity);
+          else next.add(parentIdentity);
+          return next;
+        });
+      },
+      onShowMore: (sectionId: string, projectKey?: string) => {
+        if (sectionId === "pinned") setPinnedLimit((v) => v + SIDEBAR_PINNED_PAGE_SIZE);
+        else if (sectionId === "scheduled") setScheduledLimit((v) => v + SIDEBAR_PINNED_PAGE_SIZE);
+        else if (sectionId === "mine") setMineLimit((v) => v + SIDEBAR_RECENT_PAGE_SIZE);
+        else if (sectionId === "project" && projectKey) {
+          setProjectLimits((cur) => ({
+            ...cur,
+            [projectKey]: (cur[projectKey] ?? SIDEBAR_PROJECT_PAGE_SIZE) + SIDEBAR_PROJECT_PAGE_SIZE,
+          }));
+        } else {
+          setRecentExtra((v) => v + SIDEBAR_RECENT_PAGE_SIZE);
+        }
+      },
+      onShowLess: (sectionId: string, projectKey?: string) => {
+        if (sectionId === "pinned") setPinnedLimit(SIDEBAR_PINNED_PAGE_SIZE);
+        else if (sectionId === "scheduled") setScheduledLimit(SIDEBAR_PINNED_PAGE_SIZE);
+        else if (sectionId === "mine") setMineLimit(SIDEBAR_RECENT_PAGE_SIZE);
+        else if (sectionId === "project" && projectKey) {
+          setProjectLimits((cur) => ({ ...cur, [projectKey]: SIDEBAR_PROJECT_PAGE_SIZE }));
+        } else {
+          setRecentExtra(0);
+        }
+      },
+      onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => {
+        if (isDiscovery) onRetryThreadCatalogDiscovery?.();
+        else if (hostId) onRetryThreadCatalog?.(hostId);
+      },
+
+      usage: enrichedUsage,
+      dock: valdiDock,
+      onHaptic: (style: string) => {
+        requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
+      },
+    }),
+    [
+      appearance.resolvedTheme,
+      valdiTouch,
+      shell?.mobileSidebar,
+      applicationsBridge,
+      valdiApplicationItems,
+      handleSelectApplication,
+      showInlineNewTask,
+      showStart,
+      showNewChat,
+      text,
+      entryActionsMap,
+      dismissAfter,
+      onNewTask,
+      projection.busyCatalog,
+      projection.privateCount,
+      projection.groupingNotice,
+      projection.emptyState,
+      projection.serverOptions,
+      projection.effectiveOpenSectionKey,
+      searchInDialog,
+      query,
+      activeFilterChip,
+      accessScope,
+      serverFilter.serverId,
+      grouping.filter,
+      grouping.mode,
+      valdiGroupingModes,
+      threadListGrouping,
+      formatThreadLabel,
+      valdiServerOptions,
+      preferences,
+      clearActiveFilter,
+      valdiSections,
+      valdiFeedbacks,
+      activeMenuRowKey,
+      activeMenuRow,
+      activeMenuActions,
+      handleOpenRowMenu,
+      executeRowAction,
+      accordionScope,
+      selectThread,
+      pendingDraftRows,
+      onRetryThreadCatalogDiscovery,
+      onRetryThreadCatalog,
+      enrichedUsage,
+      valdiDock,
+    ],
+  );
+
+  const canObserveManagedUpdates =
+    Boolean(shellNavBridge?.footerConfig) && currentPlatform() === "web" && hasManagedWebUpdates();
+
+  return (
+    <SidebarEntityDndCoordinator items={bots} layout={sidebarLayout}>
+      <div className="valdi-workbench-sidebar-host" data-valdi-unified-sidebar="true">
+        {/* Hidden generic bridge for contributed presentation="entry" catalogs (Inbox, Assets, etc.) */}
+        {entryCatalogs.length > 0 ? (
+          <div ref={entryCatalogProbeRef} hidden aria-hidden="true">
+            {entryCatalogs.map((catalog) => (
+              <div key={catalog.id} data-entry-catalog-slot={catalog.id}>
+                {catalog.content}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Headless bridges for contributed tools, agent usage, web updates, and active row access */}
+        <WorkbenchToolSinkContext.Provider value={setToolItems}>
+          {managementNavigation}
+        </WorkbenchToolSinkContext.Provider>
+        <SidebarUsageSinkContext.Provider value={setUsageModel}>{footerAccessory}</SidebarUsageSinkContext.Provider>
+        {canObserveManagedUpdates ? <ManagedWebUpdateBridge onChange={setUpdateNotice} /> : null}
+        {activeMenuTarget && actionOwner.callbacks.onReadAccess && actionOwner.callbacks.onSetAccess ? (
+          <ActiveThreadAccessBridge
+            key={`${activeMenuTarget.hostId}:${activeMenuTarget.threadId}`}
+            target={activeMenuTarget}
+            callbacks={actionOwner.callbacks}
+            onChange={setActiveAccessAction}
+          />
+        ) : null}
+        {showNewChat ? <MobileFloatingNewChatButton onNewTask={onNewTask} /> : null}
+
+        {/* Single Unified Valdi Sidebar Root */}
+        <Suspense fallback={null}>
+          <LazyValdiWorkbenchSidebarMount viewModel={viewModel} />
+        </Suspense>
+
+        <ThreadActionModals owner={actionOwner} />
+      </div>
+    </SidebarEntityDndCoordinator>
+  );
 }
+
+export const Sidebar = memo(function Sidebar(props: SidebarProps) {
+  return (
+    <SidebarCalendarDayProvider>
+      <SidebarInner {...props} />
+    </SidebarCalendarDayProvider>
+  );
+});

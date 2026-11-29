@@ -23,6 +23,10 @@ import { AssistantCurrentWork, ChatSwitcher, ChatAvatar, ConversationAvatar, Cha
 import {ChannelGallery, channelGalleryItems, isChannelImage} from './channel-gallery';
 import {ChannelMedia, channelMediaKind} from './channel-media';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { InboxEmptySurface, ValdiSurface } from '@opencraft/design-system-web/valdi';
+import { CrewDeskButton } from './crew-desk-button';
+import { formatAssistantDisplayName, normalizeAssistantActor } from './assistant-actors';
+import { ValdiCrewDeskModal, useValdiTouch } from './inbox-valdi-modals';
 import { CHANNELS_HOST_ID, type ChannelMessage, type ChannelSummary } from '@opencraft/appserver-protocol';
 import { createConversationKey, encodeConversationKey } from '@opencraft/chat-core';
 import { MessageTimeline } from '@opencraft/chat-render-web/message-timeline';
@@ -208,18 +212,94 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
   const avatarId = observation?.assistant?.actorId ?? peer?.id ?? group.id;
   const Header = regions?.Header;
   const ComposerActions = regions?.ComposerActions;
-  const titleText = observation?.assistant ? intl.formatMessage({id:'im.direct.assistant',defaultMessage:'My assistant'}) : group.title;
-  const openPeople = () => host.openView('opencraft.im.agents');
+  const [deskOpen, setDeskOpen] = useState(false);
+  const assistantsSnapshot = useSyncExternalStore(
+    channelRuntime.assistants.subscribe,
+    channelRuntime.assistants.get,
+    channelRuntime.assistants.get,
+  );
+  const teamsSnapshot = useSyncExternalStore(
+    channelRuntime.teams.subscribe,
+    channelRuntime.teams.get,
+    channelRuntime.teams.get,
+  );
+  const personalLabel = intl.formatMessage({ id: 'agents.personal', defaultMessage: 'Personal assistant' });
+  const observedActor = observation ? normalizeAssistantActor(observation) : null;
+  const titleText = observedActor
+    ? observedActor.isSingletonPreset && (!observedActor.rawName || observedActor.rawName === 'Personal assistant')
+      ? intl.formatMessage({ id: 'im.direct.assistant', defaultMessage: 'My assistant' })
+      : formatAssistantDisplayName(observedActor, personalLabel)
+    : group.title;
+  const directPeerActorId = observation?.assistant?.actorId ?? group.participants?.[0]?.actorId ?? peer?.id ?? null;
+  const isTeamSessionPeer = Boolean(
+    direct &&
+      bot &&
+      directPeerActorId &&
+      (teamsSnapshot.value ?? []).some(t => t.members.some(m => m.actorId === directPeerActorId && m.kind === 'session')),
+  );
+  const openPeople = () => host.openView('opencraft.im.people');
   const mentionCatalog = useMemo<ComposerCatalog | undefined>(() => groupActions ? {
     async search(query, signal) {
       if (query.kind !== 'mention' || !signal) return [];
       const { members } = await client.members(group.id, signal);
       const term = query.query.toLocaleLowerCase();
-      return members.filter(member => (member.actorKind==='human'||member.actorKind==='session') && (member.displayName.toLocaleLowerCase().includes(term)||member.actorId.toLocaleLowerCase().includes(term)))
-        .slice(0, query.limit).map(member => ({ id: member.actorId, kind: 'mention', label: member.displayName,
-          detail: [intl.formatMessage(member.actorKind==='human'?{id:'im.channels.member',defaultMessage:'Member'}:member.canWake?{id:'im.channels.bot',defaultMessage:'Bot'}:{id:'im.channels.botMentionOnly',defaultMessage:"Bot · reference only; won't start"}),member.mentionDelivery==='native-only'?intl.formatMessage({id:'im.channels.nativeOnlyMention',defaultMessage:'Native-only mention'}):''].filter(Boolean).join(' · '), uri: null, metadata: { mentionKind: member.actorKind==='human'?'person':'agent', channelId: group.id,canWake:member.canWake===true,mentionDelivery:member.mentionDelivery } }));
+      const ownedByActor = new Map(
+        (assistantsSnapshot.value ?? [])
+          .map(r => normalizeAssistantActor(r))
+          .filter((a): a is NonNullable<typeof a> => a !== null)
+          .map(a => [a.actorId, a] as const),
+      );
+      return members
+        .map(member => {
+          const owned = ownedByActor.get(member.actorId);
+          const resolvedName = owned ? formatAssistantDisplayName(owned, personalLabel) : member.displayName;
+          return { member, resolvedName };
+        })
+        .filter(({ member, resolvedName }) =>
+          (member.actorKind === 'human' || member.actorKind === 'session') &&
+          (resolvedName.toLocaleLowerCase().includes(term) ||
+            member.displayName.toLocaleLowerCase().includes(term) ||
+            member.actorId.toLocaleLowerCase().includes(term)),
+        )
+        .slice(0, query.limit)
+        .map(({ member, resolvedName }) => {
+          const roleDetail =
+            member.actorKind === 'human'
+              ? intl.formatMessage({ id: 'im.channels.member', defaultMessage: 'Member' })
+              : member.canWake
+                ? intl.formatMessage({ id: 'im.channels.botWakeReady', defaultMessage: 'Assistant · @ to run' })
+                : member.wakeHint === 'no_model'
+                  ? intl.formatMessage({ id: 'im.channels.botWakeNoModel', defaultMessage: 'Assistant · Choose a model first' })
+                  : member.wakeHint === 'paused'
+                    ? intl.formatMessage({ id: 'im.channels.botWakePaused', defaultMessage: 'Assistant · Paused' })
+                    : member.wakeHint === 'private_dm_only'
+                      ? intl.formatMessage({ id: 'im.channels.botWakePrivateOnly', defaultMessage: 'Assistant · Share with team to @ in groups' })
+                      : member.wakeHint === 'host_offline'
+                        ? intl.formatMessage({ id: 'im.channels.botWakeStarting', defaultMessage: 'Assistant · Runtime starting' })
+                        : intl.formatMessage({ id: 'im.channels.botMentionOnly', defaultMessage: "Bot · reference only; won't start" });
+          return {
+            id: member.actorId,
+            kind: 'mention' as const,
+            label: resolvedName,
+            detail: [
+              roleDetail,
+              member.mentionDelivery === 'native-only'
+                ? intl.formatMessage({ id: 'im.channels.nativeOnlyMention', defaultMessage: 'Native-only mention' })
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            uri: null,
+            metadata: {
+              mentionKind: member.actorKind === 'human' ? 'person' : 'agent',
+              channelId: group.id,
+              canWake: member.canWake === true,
+              mentionDelivery: member.mentionDelivery,
+            },
+          };
+        });
     },
-  } : undefined, [client, group.id, groupActions,intl]);
+  } : undefined, [client, group.id, groupActions, intl, assistantsSnapshot.value, personalLabel]);
 
   const mentionPayload=useMemo(()=>channelComposerPayload(composer.draft.document,group.id),[composer.draft.document,group.id]);
   const acknowledgeVisibleMention=useCallback((id:string)=>setMessages(previous=>previous?.map(message=>message.messageId===id?{...message,mentions:message.mentions?.map(m=>m.isSelf?{...m,isUnread:false}:m)}:message)??null),[]);
@@ -479,10 +559,32 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
       aria-label={intl.formatMessage({id:'im.direct.available',defaultMessage:'Assistant available'})} />}
     <div className="im-channel-chat__heading-actions">
       <span role="status">{loadState === 'stale' ? t('stale') : null}</span>
-      {focusSequence ? <Button variant="secondary" onClick={()=>onSelect(group)}>{intl.formatMessage({id:'im.search.latest',defaultMessage:'Latest messages'})}</Button> : direct ? <ChatMenu onSettings={openPeople} /> : null}
+      {!focusSequence && isTeamSessionPeer && directPeerActorId ? (
+        <CrewDeskButton
+          bot={{ actorId: directPeerActorId, displayName: titleText, kind: 'session' }}
+          onOpen={() => setDeskOpen(true)}
+        />
+      ) : null}
+      {focusSequence ? <Button variant="secondary" onClick={()=>onSelect(group)}>{intl.formatMessage({id:'im.search.latest',defaultMessage:'Latest messages'})}</Button> : direct && observation?.assistant ? <ChatMenu onSettings={openPeople} /> : null}
       {groupActions && authoritative && <GroupMembersButton regions={regions} client={client} group={group} reportError={reportError} onRemoved={()=>{onDeparted?.();host.openView('opencraft.im.people');}} />}
     </div></div>;
+  const valdiTouch = useValdiTouch();
+  const emptyAssistantNeedsModel = direct && runtime?.phase === 'config_required';
+  const emptyAssistantHint =
+    direct && messages?.length === 0 && authoritative && runtime?.phase === 'config_required'
+      ? intl.formatMessage({ id: 'im.assistant.model', defaultMessage: 'Choose an assistant model in Agents' })
+      : '';
   return <ChannelGallery pictures={pictures} items={channelGalleryItems(group.id,messages??[])} active={authoritative}><section tabIndex={-1} className="im-channel-chat__conversation" data-presentation={direct ? 'direct' : 'group'} aria-label={titleText}>
+    {deskOpen && directPeerActorId ? (
+      <ValdiCrewDeskModal
+        rpc={channelRuntime.rpc}
+        bot={{ actorId: directPeerActorId, displayName: titleText, kind: 'session' }}
+        open
+        onOpenChange={next => {
+          if (!next) setDeskOpen(false);
+        }}
+      />
+    ) : null}
     {actions.dialog}{actions.feedback?<p className="im-message-action-feedback" role="status">{actions.feedback}</p>:null}
     {Header ? <Header>{heading}</Header> : <header>{heading}</header>}
     {loadState === 'denied' ? <div className="message-timeline-plane"><div className="im-channel-chat__timeline"><p>{t('denied')}</p></div><div className="thread-scroll-footer message-timeline-dock">{dock}</div></div>
@@ -494,9 +596,27 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
         onLoadEarlier={() => { if (hasEarlier) void earlier(); }}
         renderEntry={entry => entry.index === -1 ? <div className="im-channel-chat__history">
           {hasEarlier && <Button loading={loadingEarlier} variant="secondary" onClick={() => void earlier()}>{t('earlier')}</Button>}
-          {messages === null ? <ConversationHistoryStatus presentation={historyPresentation}>{loadState==='stale'?t('stale'):null}</ConversationHistoryStatus> : messages.length === 0 && authoritative ? <p>{t('emptyMessages')}</p> : null}
+          {messages === null ? <ConversationHistoryStatus presentation={historyPresentation}>{loadState==='stale'?t('stale'):null}</ConversationHistoryStatus> : messages.length === 0 && authoritative ? (
+            <div className="im-channel-chat__empty-valdi">
+              <ValdiSurface
+                component={InboxEmptySurface}
+                style={{ width: '100%' }}
+                viewModel={{
+                  touch: valdiTouch,
+                  title: t('emptyMessages'),
+                  description: emptyAssistantHint,
+                  ...(emptyAssistantNeedsModel && observation?.assistant
+                    ? {
+                        actionTitle: intl.formatMessage({ id: 'people.manage', defaultMessage: 'Assistant settings' }),
+                        onAction: openPeople,
+                      }
+                    : {}),
+                }}
+              />
+            </div>
+          ) : null}
         </div> : entry.index === -2 ? <>
-          {direct && authoritative && <AssistantActivity runtime={runtime} avatarId={avatarId} />}
+          {direct && authoritative && !(messages?.length === 0 && emptyAssistantNeedsModel) && <AssistantActivity runtime={runtime} avatarId={avatarId} />}
         </> : renderMessage(entry.message!, entry.previousAt)} />}
   </section></ChannelGallery>;
 }

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import { defineMessages } from "@opencraft/i18n";
 import { useIntl } from "@opencraft/i18n/react";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
-import { SettingsPageHeader } from "@opencraft/extension-react";
+import { SettingsButton, SettingsGroup, SettingsPageHeader, SettingsRow } from "@opencraft/extension-react";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import { encodeQrMatrix, qrMatrixToSvgDataUri } from "../utils/qr-code";
 
@@ -129,6 +129,14 @@ export const remoteAccessMessages = defineMessages({
   deviceActiveNow: { id: "settings.remoteAccess.deviceActiveNow", defaultMessage: "Connected now" },
   deviceApprovedAt: { id: "settings.remoteAccess.deviceApprovedAt", defaultMessage: "Authorized {time}" },
   revokeDevice: { id: "settings.remoteAccess.revokeDevice", defaultMessage: "Remove" },
+  cloudHubCrossHint: {
+    id: "settings.remoteAccess.cloudHubCrossHint",
+    defaultMessage: "Need to connect this Mac's compute to a 24/7 Cloud Hub with folder isolation?",
+  },
+  cloudHubCrossAction: {
+    id: "settings.remoteAccess.cloudHubCrossAction",
+    defaultMessage: "Open Machines Settings",
+  },
 });
 
 interface DesktopRelayBridge {
@@ -201,7 +209,13 @@ const LazyValdiRemoteAccessSettings = lazy(async () => {
   return { default: RemoteAccessSettingsMount };
 });
 
-export function RemoteAccessSettings({ resolvedTheme }: { readonly resolvedTheme: "light" | "dark" }) {
+export function RemoteAccessSettings({
+  resolvedTheme,
+  onSectionChange,
+}: {
+  readonly resolvedTheme: "light" | "dark";
+  readonly onSectionChange?: (section: string) => void;
+}) {
   const intl = useIntl();
   const touch = useTouchPresentationState();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -444,7 +458,7 @@ export function RemoteAccessSettings({ resolvedTheme }: { readonly resolvedTheme
     setErrorMessage(undefined);
     try {
       if (status?.hubClaimed) {
-        await bridge.invoke("open-hub");
+        await bridge.invoke("open-portal");
       } else {
         await bridge.invoke("open-claim-url");
       }
@@ -724,6 +738,17 @@ export function RemoteAccessSettings({ resolvedTheme }: { readonly resolvedTheme
       <Suspense fallback={<SettingsPageHeader title={title} />}>
         <LazyValdiRemoteAccessSettings viewModel={viewModel} />
       </Suspense>
+      {onSectionChange ? (
+        <div style={{ marginTop: "calc(var(--spacing) * 4)" }}>
+          <SettingsGroup>
+            <SettingsRow label={intl.formatMessage(remoteAccessMessages.cloudHubCrossHint)}>
+              <SettingsButton variant="quiet" onClick={() => onSectionChange("machines")}>
+                {intl.formatMessage(remoteAccessMessages.cloudHubCrossAction)}
+              </SettingsButton>
+            </SettingsRow>
+          </SettingsGroup>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -17,9 +17,10 @@ const labels = {
 };
 
 /** One observation owner per open DM. A stale observation loses work/presence immediately. */
-export function useAssistantObservation(runtime: ChannelRuntime, channelId: string | null) {
-  const state=useSyncExternalStore(runtime.assistant.subscribe,runtime.assistant.get,runtime.assistant.get);
-  return state.authoritative&&state.value?.channelId===channelId?state.value:null;
+export function useAssistantObservation(runtime: ChannelRuntime, channelId: string | null): PersonalAssistantStatus | null {
+  const state = useSyncExternalStore(runtime.assistants.subscribe, runtime.assistants.get, runtime.assistants.get);
+  if (!channelId || !state.authoritative || !state.value) return null;
+  return state.value.find(row => row.channelId === channelId) ?? null;
 }
 
 export function AssistantActivity({runtime, avatarId}: {runtime: PersonalAssistantRuntimeState | null; avatarId: string}) {

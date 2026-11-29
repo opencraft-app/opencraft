@@ -1,4 +1,5 @@
 import { browserServerContext, serverFetch } from './server-context';
+import { isStandalonePortalDeployment } from './web-deployment-config';
 import type { PushMessages } from './pwa-turn-push';
 export type NotificationFailure = 'address'|'account'|'forbidden'|'unavailable'|'storage'|'limit'|'missing'|'im'|'rate'|'delivery'|'network'|'timeout'|'unknown';
 export class NotificationOperationError extends Error {
@@ -26,6 +27,7 @@ export class NotificationDestinationsController {
   private abort:AbortController|null=null;
   private retry:ReturnType<typeof setTimeout>|undefined;
   private defaultActor:string|null=null;
+  private endpointMissing=false;
   constructor(private readonly fetcher:typeof fetch=serverFetch) {}
   getSnapshot=()=>this.snapshot;
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
@@ -33,6 +35,7 @@ export class NotificationDestinationsController {
   configure(locale:string,messages:PushMessages){this.locale=locale;this.messages=messages;void this.refresh();}
   refresh=async()=>{
     if(this.disposed || this.snapshot.busy)return;
+    if(this.endpointMissing || isStandalonePortalDeployment()){this.publish({phase:'unavailable',configuration:null});return;}
     clearTimeout(this.retry);
     const generation=++this.generation;
     this.abort?.abort();const abort=this.abort=new AbortController();
@@ -40,7 +43,13 @@ export class NotificationDestinationsController {
     try {
       const response=await this.fetcher('/__opencraft_notifications',{credentials:'same-origin',signal:abort.signal});
       if(generation!==this.generation || this.disposed)return;
-      if([401,403,404].includes(response.status)){this.publish({phase:'unavailable',configuration:null});return;}
+      const contentType=response.headers.get('content-type');
+      const missing=response.status===404 || (response.ok && contentType!==null && !contentType.includes('application/json'));
+      if(missing || response.status===401 || response.status===403){
+        if(missing)this.endpointMissing=true;
+        this.publish({phase:'unavailable',configuration:null});
+        return;
+      }
       if(!response.ok)throw Error('notifications_unavailable');
       const value=await response.json();
       if(generation!==this.generation || this.disposed)return;

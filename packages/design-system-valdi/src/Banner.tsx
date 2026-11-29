@@ -53,6 +53,7 @@ export class Banner extends Component<Props> {
     const icon = toneIcons[tone];
 
     <view
+      class={tone === "danger" ? "oc-banner oc-banner-danger" : "oc-banner"}
       accessibilityId={id}
       paddingLeft={12}
       paddingRight={12}

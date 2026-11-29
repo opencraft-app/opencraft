@@ -1304,6 +1304,105 @@ export default {
         });
       }
 
+      // Upgrade an already QR-paired & approved browser session directly into the caller's Passkey Personal Hub
+      if (pathname === "/__opencraft_cloud/machines/claim-paired" && request.method === "POST") {
+        if (!caller.deviceThumbprint) {
+          return json(401, { error: "dpop_proof_required" });
+        }
+        const body = (await request.json().catch(() => null)) as {
+          machineId?: unknown;
+          pairedToken?: unknown;
+          browserLabel?: unknown;
+        } | null;
+        if (
+          !body ||
+          typeof body.machineId !== "string" ||
+          !isValidRelayMachineId(body.machineId) ||
+          typeof body.pairedToken !== "string"
+        ) {
+          return json(400, { error: "invalid_claim_paired_request" });
+        }
+        const pairedClaims = await verifyRelaySessionToken(
+          env.OPENCRAFT_RELAY_SIGNING_KEY,
+          body.pairedToken,
+          env.OPENCRAFT_RELAY_ORIGIN,
+        );
+        if (!pairedClaims || pairedClaims.sub.startsWith("guest_") || pairedClaims.cnf !== caller.deviceThumbprint) {
+          return json(403, { error: "invalid_paired_owner_session" });
+        }
+        const inspectRes = await machineStub(env, body.machineId).fetch(
+          new Request("https://machine-relay.internal/internal/inspect", internalInit("GET")),
+        );
+        if (!inspectRes.ok) return json(404, { error: "machine_unavailable" });
+        const inspected = (await inspectRes.json()) as {
+          ownerActorId?: string | null;
+          ownerDeviceThumbprint?: string | null;
+          displayName?: string;
+          approvedDevices?: ReadonlyArray<{ thumbprint: string }>;
+        };
+        const deviceApproved = (inspected.approvedDevices ?? []).some((d) => d.thumbprint === caller.deviceThumbprint);
+        if (
+          !inspected.ownerActorId ||
+          !inspected.ownerDeviceThumbprint ||
+          inspected.ownerActorId !== pairedClaims.sub ||
+          !deviceApproved
+        ) {
+          return json(403, { error: "paired_device_not_authorized" });
+        }
+
+        const transferRes = await machineStub(env, body.machineId).fetch(
+          new Request(
+            "https://machine-relay.internal/internal/transfer-owner",
+            internalInit("POST", {
+              newOwnerActorId: actorId,
+              ownerDeviceThumbprint: inspected.ownerDeviceThumbprint,
+              ...(inspected.displayName ? { displayName: inspected.displayName } : {}),
+              approvedBrowserThumbprint: caller.deviceThumbprint,
+              ...(typeof body.browserLabel === "string" ? { approvedBrowserLabel: body.browserLabel } : {}),
+            }),
+          ),
+        );
+        if (!transferRes.ok) return transferRes;
+        const transferred = (await transferRes.json()) as {
+          prevOwnerActorId: string;
+          secretHash: string;
+          approvalRequired: boolean;
+          displayName: string;
+        };
+
+        const adoptRes = await userStub(env, actorId).fetch(
+          new Request(
+            "https://user-relay.internal/machines/adopt",
+            internalInit("POST", {
+              machineId: body.machineId,
+              displayName: transferred.displayName,
+              secretHash: transferred.secretHash,
+              approvalRequired: transferred.approvalRequired,
+            }),
+          ),
+        );
+        if (!adoptRes.ok) return adoptRes;
+
+        if (transferred.prevOwnerActorId && transferred.prevOwnerActorId !== actorId) {
+          await userStub(env, transferred.prevOwnerActorId)
+            .fetch(
+              new Request(
+                "https://user-relay.internal/machines/detach",
+                internalInit("POST", { machineId: body.machineId }),
+              ),
+            )
+            .catch(() => undefined);
+        }
+
+        return json(200, {
+          ok: true,
+          actorId,
+          machineId: body.machineId,
+          displayName: transferred.displayName,
+          prevOwnerActorId: transferred.prevOwnerActorId,
+        });
+      }
+
       const threadIdxMatch = /^\/__opencraft_cloud\/machines\/([0-9a-f-]{36})\/thread-index$/u.exec(pathname);
       if (threadIdxMatch && request.method === "POST") {
         const body = (await request.json().catch(() => null)) as { threads?: unknown } | null;

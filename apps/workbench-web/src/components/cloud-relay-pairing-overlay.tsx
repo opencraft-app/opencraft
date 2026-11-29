@@ -35,9 +35,37 @@ const pairingOverlayMessages = defineMessages({
     id: "remoteWelcome.hubMachinesTitle",
     defaultMessage: "My Computers",
   },
+  cancelPairing: {
+    id: "cloudRelay.pairing.cancelPairing",
+    defaultMessage: "Cancel pairing",
+  },
   dismiss: {
     id: "cloudRelay.pairing.dismiss",
     defaultMessage: "Dismiss",
+  },
+  errorInvalidCode: {
+    id: "cloudRelay.pairing.errorInvalidCode",
+    defaultMessage: "This pairing code is invalid or expired. Scan or copy a fresh link from your computer.",
+  },
+  errorShareExpired: {
+    id: "cloudRelay.pairing.errorShareExpired",
+    defaultMessage: "This collaborator share link has expired or been revoked.",
+  },
+  errorRateLimited: {
+    id: "cloudRelay.pairing.errorRateLimited",
+    defaultMessage: "Too many connection attempts. Wait a moment and try again.",
+  },
+  errorNetwork: {
+    id: "cloudRelay.pairing.errorNetwork",
+    defaultMessage: "Could not reach the relay service. Check your network connection and try again.",
+  },
+  errorApprovalTimeout: {
+    id: "cloudRelay.pairing.errorApprovalTimeout",
+    defaultMessage: "Confirmation timed out. Refresh the QR code on your computer and try again.",
+  },
+  errorGeneric: {
+    id: "cloudRelay.pairing.errorGeneric",
+    defaultMessage: "Could not connect to your computer. Try scanning or pasting a fresh link.",
   },
 });
 
@@ -94,7 +122,7 @@ export function CloudRelayPairingOverlay({ isHostless = false }: { readonly isHo
         tone: "warning",
         title: `${intl.formatMessage(pairingOverlayMessages.pendingTitle)}: ${state.shortCode ?? ""}`,
         message: intl.formatMessage(pairingOverlayMessages.pendingDetail),
-        actionTitle: intl.formatMessage(pairingOverlayMessages.dismiss),
+        actionTitle: intl.formatMessage(pairingOverlayMessages.cancelPairing),
         onAction: dismissCloudRelayPairingState,
         dark,
       };
@@ -122,10 +150,22 @@ export function CloudRelayPairingOverlay({ isHostless = false }: { readonly isHo
         dark,
       };
     }
+    const localizedError =
+      state.errorCode === "invalid_or_expired_code"
+        ? intl.formatMessage(pairingOverlayMessages.errorInvalidCode)
+        : state.errorCode === "share_expired"
+          ? intl.formatMessage(pairingOverlayMessages.errorShareExpired)
+          : state.errorCode === "rate_limited"
+            ? intl.formatMessage(pairingOverlayMessages.errorRateLimited)
+            : state.errorCode === "network"
+              ? intl.formatMessage(pairingOverlayMessages.errorNetwork)
+              : state.errorCode === "approval_timeout"
+                ? intl.formatMessage(pairingOverlayMessages.errorApprovalTimeout)
+                : intl.formatMessage(pairingOverlayMessages.errorGeneric);
     return {
       id: "oc-cloud-relay-pairing-banner",
       tone: "danger",
-      title: state.errorMessage ?? "Pairing failed",
+      title: localizedError,
       actionTitle: intl.formatMessage(pairingOverlayMessages.dismiss),
       onAction: dismissCloudRelayPairingState,
       dark,

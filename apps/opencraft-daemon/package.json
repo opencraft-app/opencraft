@@ -82,6 +82,7 @@
     "./workspace-execution-transport": "./src/workspace-execution-transport.ts",
     "./opencraft-host-state-database": "./src/opencraft-host-state-database.ts",
     "./provisional-threads": "./src/provisional-threads.ts",
-    "./relay-enrollment": "./src/relay-enrollment.ts"
+    "./relay-enrollment": "./src/relay-enrollment.ts",
+    "./cloud-hub-machine": "./src/cloud-hub-machine.ts"
   }
 }

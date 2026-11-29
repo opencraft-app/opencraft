@@ -3,7 +3,7 @@ import { shellNavigationLabels } from "./navigation-labels";
 import { ShellNavigationButton } from "./navigation-button";
 import * as Popover from "@radix-ui/react-popover";
 import { useWorkbenchPresentationRoot } from "../workbench-presentation-root";
-import { useShellPresentation } from "../shell-presentation";
+import { useShellPresentation, useShellNavigationBridge } from "../shell-presentation";
 import { useIntl } from "@opencraft/i18n/react";
 import { NavigationIcon } from "./navigation-action";
 import { AccountSignInMenu } from "./account-sign-in-menu";
@@ -31,6 +31,8 @@ export function ShellSidebarNavigation({ config, onInvoke }: {
   onInvoke: (action: () => void) => void;
 }) {
   const mobile = useShellPresentation()?.mobileSidebar ?? false;
+  const navBridge = useShellNavigationBridge();
+  if (!mobile && navBridge?.unifiedValdiClaimed) return null;
   const fallback = <NavigationStrip>
     <NavigationContent config={config} surface="applications" compact includeSettings={false}
       shortLabel tooltipSide="top" onInvoke={onInvoke} />
@@ -53,6 +55,8 @@ export function ShellNavigationFooter({ config, visible, mobile, entranceId, onI
   onInvoke: (action: () => void) => void;
 }) {
   const intl = useIntl();
+  const navBridge = useShellNavigationBridge();
+  if (!mobile && navBridge?.unifiedValdiClaimed) return null;
   const mobileApplications = mobile && config.applicationsInSidebar
     ? config.actions.find(action => action.id === "shell.applications") : undefined;
   const managedUpdateEntrance = currentPlatform() === "web" && hasManagedWebUpdates()

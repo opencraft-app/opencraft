@@ -51,6 +51,7 @@ export function SidebarActivityItem({
   icon,
   active,
   disabled = false,
+  inactive = false,
   twoLine = false,
   badge = null,
   resources = null,
@@ -72,6 +73,7 @@ export function SidebarActivityItem({
   readonly schedule?: import("@opencraft/appserver-protocol").ConversationScheduleSummary;
   readonly active: boolean;
   readonly disabled?: boolean;
+  readonly inactive?: boolean;
   readonly twoLine?: boolean;
   readonly badge?: ReactNode;
   readonly resources?: ReactNode;
@@ -105,6 +107,7 @@ export function SidebarActivityItem({
         selected ? "is-selected" : "",
         active ? "is-active" : "",
         pending ? "is-pending" : "",
+        inactive ? "is-inactive" : "",
       ].filter(Boolean).join(" ")}
       onClick={onInvoke}
       aria-current={selected ? "page" : undefined}

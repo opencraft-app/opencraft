@@ -80,14 +80,15 @@ function WorkbenchContent({
     };
   }, [application.supervisor.mode, isHostedRemoteWeb]);
 
-  if (application.supervisor.mode === "hostless") {
+  const supervisor = application.supervisor;
+  if (supervisor.mode === "hostless") {
     return (
       <TurnNotificationsProvider
-        source={application.supervisor.turnCompletions}
-        notifications={application.supervisor.turnNotifications}
+        source={supervisor.turnCompletions}
+        notifications={supervisor.turnNotifications}
         openConversation={async () => false}
       >
-        <HostlessWorkbench supervisor={application.supervisor} />
+        <HostlessWorkbench supervisor={supervisor} />
       </TurnNotificationsProvider>
     );
   }
@@ -97,9 +98,13 @@ function WorkbenchContent({
       <main className="remote-welcome-standalone-stage">
         <Suspense fallback={null}>
           <LazyRemoteWorkbenchWelcome
-            hostProfiles={application.supervisor.hostProfiles}
+            hostProfiles={supervisor.hostProfiles}
             hasConnectedHost={true}
             onClosePortal={closeCloudRelayStandalonePortal}
+            onSelectConnectedHost={async (hostId) => {
+              await supervisor.commands.selectHost(hostId);
+              closeCloudRelayStandalonePortal();
+            }}
           />
         </Suspense>
       </main>
@@ -117,7 +122,7 @@ function WorkbenchContent({
       <WorkbenchPanelRuntimeProvider runtime={application.panelRuntime}>
         <WebChatRenderRuntimeProvider runtime={application.chatRenderRuntime}>
           <TimelineBlockRendererProvider registry={application.timelineRenderers}>
-            <AppServerRuntimeProvider supervisor={application.supervisor}>
+            <AppServerRuntimeProvider supervisor={supervisor}>
               <App conversationPresentation={application.conversationPresentation} />
             </AppServerRuntimeProvider>
           </TimelineBlockRendererProvider>

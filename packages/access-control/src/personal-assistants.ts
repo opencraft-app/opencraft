@@ -105,10 +105,39 @@ export class PersonalAssistants {
     this.db.prepare('INSERT INTO actor_collaboration_audit(id,action,actor_id,resource_id,detail,happened_at) VALUES(?,?,?,?,?,?)')
       .run(randomUUID(),'personal-assistant.'+action,c.actorId,String(r.bot_id),JSON.stringify({ownerHumanId:r.owner_human_id,epoch:r.epoch,source}),this.service.now());
   }
+  private byActor(actorId: string): Row | undefined {
+    return this.db.prepare('SELECT * FROM personal_assistants WHERE actor_id=?').get(actorId);
+  }
+  /** Inspects group-wake readiness for a managed session Actor without mutating state. */
+  inspectGroupWake(c: ActorContext, actorId: string): { managed: false } | {
+    managed: true;
+    ownerHumanId: string;
+    isDefault: boolean;
+    paused: boolean;
+    hasModel: boolean;
+    provisioned: boolean;
+  } {
+    const r = this.byActor(actorId);
+    if (!r) return { managed: false };
+    const owner = this.service.actors.get(String(r.owner_human_id));
+    const ownerValid = !!owner?.enabled && owner.kind === 'human' && owner.generation === r.owner_generation && this.service.admittedActor(owner.id);
+    const paused = !ownerValid || !!r.paused || r.state !== 'claimed';
+    const hasModel = Boolean(r.model_selection);
+    const provisioned = !paused && hasModel && typeof r.credential_id === 'string' && r.credential_id.length > 0;
+    void c;
+    return {
+      managed: true,
+      ownerHumanId: String(r.owner_human_id),
+      isDefault: r.is_default !== 0,
+      paused,
+      hasModel,
+      provisioned,
+    };
+  }
   private row(c: ActorContext): Row {
     if (!this.service.actors.isCurrent(c) || !this.service.admittedActor(c.actorId)
       || this.service.actors.get(c.actorId)?.kind !== 'session') fail();
-    const r = this.db.prepare('SELECT * FROM personal_assistants WHERE actor_id=?').get(c.actorId);
+    const r = this.byActor(c.actorId);
     const owner = r && this.service.actors.get(String(r.owner_human_id));
     if (!r || r.paused || r.state !== 'claimed' || r.credential_id!==c.credentialId || !owner?.enabled || owner.kind !== 'human' || owner.generation !== r.owner_generation
       || !this.service.admittedActor(owner.id)) fail();

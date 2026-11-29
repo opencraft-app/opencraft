@@ -1,4 +1,5 @@
 import { Component, StatefulComponent } from "valdi_core/src/Component";
+import { Button } from "./Button";
 import { triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { themeColors, themeMetrics } from "./tokens";
@@ -32,6 +33,12 @@ export class SettingsPageHeader extends Component<PageHeaderProps> {
 type GroupProps = {
   title: string;
   description?: string;
+  actionId?: string;
+  actionTitle?: string;
+  actionAccessibilityLabel?: string;
+  actionVariant?: "primary" | "secondary" | "ghost";
+  actionDisabled?: boolean;
+  onAction?: () => void;
   appearance?: "card" | "plain";
   clip?: boolean;
   zIndex?: number;
@@ -42,25 +49,55 @@ type GroupProps = {
 /** OpenCraft Settings section + grouped card container matching `.settings-control-section` / `.settings-control-group`. */
 export class SettingsGroup extends Component<GroupProps> {
   onRender(): void {
-    const { title, description, appearance = "card", clip = true, zIndex, touch, dark } = this.viewModel;
+    const {
+      title,
+      description,
+      actionId,
+      actionTitle,
+      actionAccessibilityLabel,
+      actionVariant = "secondary",
+      actionDisabled,
+      onAction,
+      appearance = "card",
+      clip = true,
+      zIndex,
+      touch,
+      dark,
+    } = this.viewModel;
     const c = themeColors(dark);
     const m = themeMetrics(touch);
-    const hasHeading = Boolean(title || description);
+    const hasAction = Boolean(actionTitle && onAction);
+    const hasHeading = Boolean(title || description || hasAction);
     const isPlain = appearance === "plain";
 
-    <view width="100%" gap={hasHeading ? 12 : 0} zIndex={zIndex}>
+    <view width="100%" gap={hasHeading ? 10 : 0} zIndex={zIndex}>
       {hasHeading && (
-        <view width="100%" gap={4}>
-          {title ? (
-            <label
-              value={title}
-              color={c.ink}
-              font={m.fonts.sectionTitle}
-              accessibilityCategory="header"
-              numberOfLines={0}
+        <view width="100%" flexDirection="row" alignItems="center" justifyContent="space-between" gap={12}>
+          <view flexGrow={1} flexShrink={1} minWidth={0} gap={3}>
+            {title ? (
+              <label
+                value={title}
+                color={c.ink}
+                font={m.fonts.sectionTitle}
+                accessibilityCategory="header"
+                numberOfLines={0}
+              />
+            ) : null}
+            {description ? <label value={description} color={c.muted} font={m.fonts.detail} numberOfLines={0} /> : null}
+          </view>
+          {hasAction ? (
+            <Button
+              id={actionId ?? "oc-group-action"}
+              title={actionTitle!}
+              accessibilityLabel={actionAccessibilityLabel}
+              variant={actionVariant}
+              size="sm"
+              disabled={actionDisabled}
+              touch={touch}
+              dark={dark}
+              onPress={onAction}
             />
           ) : null}
-          {description ? <label value={description} color={c.muted} font={m.fonts.detail} numberOfLines={0} /> : null}
         </view>
       )}
       {isPlain ? (

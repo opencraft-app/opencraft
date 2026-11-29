@@ -11,6 +11,8 @@
   "desktop.quitConfirm.tasks.title": "当前有 {count, plural, other {# 个本地任务正在执行}}",
   "desktop.quitConfirm.trayTasks.detail": "彻底退出将立即终止正在执行的本地任务。",
   "desktop.server.signIn": "登录你的服务器",
+  "desktop.tray.cloudHub.connecting": "◐ 云端空间算力接入：连接中…",
+  "desktop.tray.cloudHub.online": "● 云端空间算力接入：已连接 {count, plural, other {# 个}}",
   "desktop.tray.menuBarOnly": "关窗时隐藏程序坞图标",
   "desktop.tray.openAtLogin": "开机自动启动",
   "desktop.tray.relay.connecting": "◐ 远程控制：连接中…",

@@ -9,7 +9,7 @@ import { uploadWorkbenchAssets, workbenchAssetsConfig } from "./workbench-assets
 export const DEFAULT_WEB_APP_WORKER = "opencraft-web-app";
 export const DEFAULT_WEB_APP_DOMAIN = "my.opencraft.app";
 
-const STANDALONE_WEB_WORKER_SOURCE = `export default {
+export const STANDALONE_WEB_WORKER_SOURCE = `export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -19,12 +19,37 @@ const STANDALONE_WEB_WORKER_SOURCE = `export default {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       });
     }
+    if (
+      pathname === "/__opencraft" ||
+      pathname.startsWith("/__opencraft_") ||
+      pathname.startsWith("/__opencraft/") ||
+      pathname === "/setup" ||
+      pathname === "/appserver" ||
+      pathname === "/apphost" ||
+      pathname === "/ssh-apphost"
+    ) {
+      return new Response(JSON.stringify({ error: "not_found" }), {
+        status: 404,
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+      });
+    }
     if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
-      const wrapHead = (res) =>
+      const wrapHtmlShell = (res) => {
+        const headers = new Headers(res.headers);
+        headers.set("cache-control", "no-store, max-age=0");
+        return new Response(request.method === "HEAD" ? null : res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        });
+      };
+      const wrapAsset = (res) =>
         request.method === "HEAD" ? new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers }) : res;
       const targetPath = pathname === "/" ? "/index.html" : pathname;
       const assetRes = await env.ASSETS.fetch(new Request(new URL(targetPath, url.origin), { method: "GET" }));
-      if (assetRes.status !== 404) return wrapHead(assetRes);
+      if (assetRes.status !== 404) {
+        return targetPath === "/index.html" || pathname === "/version.json" ? wrapHtmlShell(assetRes) : wrapAsset(assetRes);
+      }
       const lastSegment = pathname.slice(pathname.lastIndexOf("/") + 1);
       const isSpaRoute =
         !lastSegment.includes(".") ||
@@ -34,12 +59,12 @@ const STANDALONE_WEB_WORKER_SOURCE = `export default {
         Boolean(request.headers.get("accept")?.includes("text/html"));
       if (isSpaRoute) {
         const spaRes = await env.ASSETS.fetch(new Request(new URL("/index.html", url.origin), { method: "GET" }));
-        return wrapHead(spaRes);
+        return wrapHtmlShell(spaRes);
       }
     }
     return new Response(JSON.stringify({ error: "not_found" }), {
       status: 404,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
   },
 };

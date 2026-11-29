@@ -110,24 +110,22 @@ export class AssistantsSurface extends StatefulComponent<AssistantsSurfaceProps,
         </Banner>
       ) : null}
 
-      <SettingsGroup title={vm.myAgentsTitle} description={vm.myAgentsDescription} touch={vm.touch} dark={dark}>
-        <view width="100%" padding={16} flexDirection="row" alignItems="center" justifyContent="space-between" gap={12}>
-          <view flexGrow={1} flexShrink={1} minWidth={0}>
-            {vm.actors.length === 0 && !showSkeleton && !vm.errorText ? (
-              <label value={vm.emptyMineText} font={m.fonts.detail} color={c.muted} numberOfLines={0} />
-            ) : null}
+      <SettingsGroup
+        title={vm.myAgentsTitle}
+        description={vm.myAgentsDescription}
+        actionId="oc-assistant-create"
+        actionTitle={vm.createLabel}
+        actionVariant="primary"
+        actionDisabled={vm.createDisabled}
+        onAction={vm.onCreateActor}
+        touch={vm.touch}
+        dark={dark}
+      >
+        {vm.actors.length === 0 && !showSkeleton && !vm.errorText ? (
+          <view width="100%" padding={16}>
+            <label value={vm.emptyMineText} font={m.fonts.detail} color={c.muted} numberOfLines={0} />
           </view>
-          <Button
-            id="oc-assistant-create"
-            title={vm.createLabel}
-            variant="primary"
-            size="sm"
-            disabled={vm.createDisabled}
-            touch={vm.touch}
-            dark={dark}
-            onPress={vm.onCreateActor}
-          />
-        </view>
+        ) : null}
 
         {showSkeleton ? (
           <view
@@ -149,7 +147,7 @@ export class AssistantsSurface extends StatefulComponent<AssistantsSurfaceProps,
         ) : null}
 
         {vm.actors.length > 0
-          ? vm.actors.forEach((actor) => {
+          ? vm.actors.forEach((actor, idx) => {
               const titleParts = [actor.title];
               if (actor.badgeText) titleParts.push(actor.badgeText);
               const titleText = titleParts.join(" · ");
@@ -166,7 +164,7 @@ export class AssistantsSurface extends StatefulComponent<AssistantsSurfaceProps,
                   icon="bot"
                   title={titleText}
                   description={detailText}
-                  divider
+                  divider={idx > 0}
                   touch={vm.touch}
                   dark={dark}
                 >

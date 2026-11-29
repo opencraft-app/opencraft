@@ -912,6 +912,7 @@ export function useMultiHostThreadCatalog(): {
         unread: application.threadAttention.unread(host.hostId, thread.id),
         connectionHostId: host.hostId,
         interactionAvailable: phases[index] === "ready" && admitted[index] && confirmed,
+        offlinePreviewable: host.hostId.startsWith("personal:") || host.hostId.startsWith("relay:"),
         connectionHostLabel: host.label,
         ...server,
       };

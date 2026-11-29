@@ -22,6 +22,7 @@ import { ConnectionLabel, ConnectionStatus, TargetConnectionStatus } from "./tar
 import { executionEndpoint } from "./execution-endpoint";
 import { mobileConnectionMessages } from "./mobile-connection-messages";
 import { machineSettingsSection } from "../runtime/settings-machine-route";
+import { CloudHubMachineUplinkSettings } from "./cloud-hub-machine-uplink-settings";
 
 const LazyAddMachineModal = lazy(() =>
   import("./add-machine-modal").then((module) => ({ default: module.AddMachineModal })),
@@ -340,6 +341,14 @@ export function SettingsMachines({
       })}
       {machines.length === 0 && pendingMachines.length === 0 ? (
         <SettingsSection title={intl.formatMessage({ id: "settings.machines.empty", defaultMessage: "No machines" })} />
+      ) : null}
+      {platform === "electron" ? (
+        <CloudHubMachineUplinkSettings
+          personalMachines={personalMachines}
+          directory={directory}
+          onSectionChange={onSectionChange}
+          reportError={reportError}
+        />
       ) : null}
       {personalMachines && directory ? (
         <SettingsSection

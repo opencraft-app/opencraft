@@ -12,6 +12,10 @@ export interface DesktopTrayState {
     readonly sleepProtectionMode: TraySleepProtectionMode;
     readonly sleepBlockerActive: boolean;
   };
+  readonly cloudHubMachines?: {
+    readonly activeCount: number;
+    readonly connectedCount: number;
+  };
   readonly activeTaskCount?: number;
   readonly taskKeepAwakeActive?: boolean;
   readonly openAtLogin?: boolean;
@@ -77,6 +81,22 @@ export function buildDesktopTrayTemplate(
                 defaultMessage: "○ Remote Control: Off",
               });
       template.push({ label: relayLabel, enabled: false });
+    }
+    if (state.cloudHubMachines && state.cloudHubMachines.activeCount > 0) {
+      const hubLabel =
+        state.cloudHubMachines.connectedCount > 0
+          ? intl.formatMessage(
+              {
+                id: "desktop.tray.cloudHub.online",
+                defaultMessage: "● Cloud Hub Compute: {count, plural, one {# connected} other {# connected}}",
+              },
+              { count: state.cloudHubMachines.connectedCount },
+            )
+          : intl.formatMessage({
+              id: "desktop.tray.cloudHub.connecting",
+              defaultMessage: "◐ Cloud Hub Compute: Connecting…",
+            });
+      template.push({ label: hubLabel, enabled: false });
     }
     if (activeTaskCount > 0) {
       template.push({

@@ -12,6 +12,7 @@ export type SelectMenuOption = {
 export type SelectMenuProps = {
   id: string;
   label: string;
+  triggerAccessibilityLabel?: string;
   value: string;
   options: readonly SelectMenuOption[];
   open?: boolean;
@@ -50,6 +51,7 @@ export class SelectMenu extends StatefulComponent<SelectMenuProps, State> {
     const {
       id,
       label,
+      triggerAccessibilityLabel,
       value,
       options,
       disabled,
@@ -80,7 +82,7 @@ export class SelectMenu extends StatefulComponent<SelectMenuProps, State> {
       <view
         class="oc-pill-button oc-select-trigger"
         accessibilityId={id}
-        accessibilityLabel={`${label}: ${selectedOption?.title ?? ""}`}
+        accessibilityLabel={triggerAccessibilityLabel ?? `${label}: ${selectedOption?.title ?? ""}`}
         accessibilityCategory="button"
         accessibilityStateDisabled={disabled}
         accessibilityStateSelected={open}
@@ -120,7 +122,7 @@ export class SelectMenu extends StatefulComponent<SelectMenuProps, State> {
 
       {open && (
         <glass
-          class={`${glassClass} oc-select-menu`}
+          class={`${glassClass} oc-select-menu ui-choice-select__menu`}
           position="absolute"
           top={triggerHeight + 6}
           left={align === "left" ? 0 : undefined}

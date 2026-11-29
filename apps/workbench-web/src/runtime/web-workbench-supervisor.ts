@@ -514,7 +514,7 @@ export async function createWebWorkbenchApplicationSupervisor(
       ).default;
       signal?.throwIfAborted();
       return createVoiceInputExtension(options.speechInputProvider, options.speechInputProvider
-        ? {} : platform === "web" ? { webSpeech: { usePreferences: useVoiceInputPreference, fetcher: serverFetch } } : {});
+        ? {} : platform === "web" && !websiteConfig?.standalonePortal ? { webSpeech: { usePreferences: useVoiceInputPreference, fetcher: serverFetch } } : {});
     });
     const requestSettingsHost: Parameters<(typeof import("@opencraft/plugin-builtin-agents"))["createBuiltinAgentsExtension"]>[0]["requestHost"] = async (hostId, method, params) => {
       const result = await agentRuntimes.request(hostId, method, params);
@@ -712,6 +712,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     ? configuredHostProfiles
     : new EnvironmentProfileStore(configuredHostProfiles, environmentDirectory);
   startupRollback.push(() => hostProfiles.close());
+  let connectedCommands: ReturnType<typeof createWebWorkbenchCommands> | null = null;
   if (!fixedPresentation) {
     const isRelayEntryUrl = window.location.pathname.startsWith("/pair") || window.location.pathname.startsWith("/s/");
     const desktopRelayBridge = (globalThis as typeof globalThis & {
@@ -724,6 +725,8 @@ export async function createWebWorkbenchApplicationSupervisor(
     }).opencraftDesktop?.relay;
     if (isRelayEntryUrl || (platform === "electron" && desktopRelayBridge)) {
       const loadRelayClient = () => import("./cloud-relay-client");
+      const { closeCloudRelayStandalonePortal, getCloudRelayPairingState, openCloudRelayStandalonePortal, requestWorkbenchReinitialize } =
+        await import("./cloud-relay-banner-state");
       let relayBootstrapCompleted = false;
       const activatePairedSession = async (
         session: import("./cloud-relay-client").StoredCloudRelaySession,
@@ -735,13 +738,23 @@ export async function createWebWorkbenchApplicationSupervisor(
         try {
           window.sessionStorage.setItem("opencraft.hub-entered-session", "1");
         } catch {}
+        closeCloudRelayStandalonePortal();
         if (isBrowserEntry && relayBootstrapCompleted) {
-          window.location.reload();
+          if (connectedCommands) {
+            await connectedCommands.selectHost(nextHostId).catch(() => requestWorkbenchReinitialize());
+          } else {
+            requestWorkbenchReinitialize();
+          }
         }
       };
       if (isRelayEntryUrl) {
         const mod = await loadRelayClient();
-        await mod.redeemCloudRelayUrl(initialBrowserEntryHref, (session) => activatePairedSession(session, true));
+        const immediateSession = await mod.redeemCloudRelayUrl(initialBrowserEntryHref, (session) =>
+          activatePairedSession(session, true),
+        );
+        if (!immediateSession && getCloudRelayPairingState().phase !== "idle") {
+          openCloudRelayStandalonePortal();
+        }
         relayBootstrapCompleted = true;
       }
       if (platform === "electron" && desktopRelayBridge) {
@@ -1342,6 +1355,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     connectionProviders: connectionProviders.providers,
     onThreadCreated: (intent, receipt) => taskConversationFlow?.created(intent, receipt) ?? Promise.resolve(),
   });
+  connectedCommands = commands;
   const retiringDesktopServers = new Set<string>();
   retireDesktopServer = connection => {
     for (const profile of hostProfiles.getSnapshot().profiles) {
