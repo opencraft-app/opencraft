@@ -729,23 +729,11 @@ export class ConnectedAgentHost {
       const added = nextReady.filter((id) => !this.ready.includes(id));
       const removed = this.ready.filter((id) => !nextReady.includes(id));
       this.ready = nextReady;
-      this.probedAt = Date.now();
       for (const removedId of removed) {
         this.discovered.delete(removedId);
       }
       for (const changedId of [...added, ...removed]) {
         for (const listener of this.listeners) listener("opencraft/agents/models/changed", { agentId: changedId });
-      }
-      if (added.length > 0 && !this.closed) {
-        void Promise.allSettled(
-          added.map(async (id) => {
-            const before = JSON.stringify(this.discovered.get(id));
-            await this.ensureAgentModels(id);
-            if (!this.closed && JSON.stringify(this.discovered.get(id)) !== before) {
-              for (const listener of this.listeners) listener("opencraft/agents/models/changed", { agentId: id });
-            }
-          }),
-        );
       }
     }
   }
