@@ -831,20 +831,59 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     });
   });
 
+  const hasValdiFilterOptions = Boolean(
+    serverOptions.length > 0
+    || (threadListGrouping && (grouping.modes.length > 0 || (grouping.filter && threadListGrouping.setFilterEnabled))),
+  );
+
   const openValdiServerFilter = useStableEvent(() => {
-    const actions = [["", allServersLabel], ...serverOptions].map(([id, name]) => ({
-      id: id ? `server:${id}` : "server:__all__",
-      label: id === serverFilter.serverId ? `✓ ${name}` : name!,
-    }));
+    const actions: Array<{ id: string; label: string }> = [];
+    if (threadListGrouping && grouping.modes.length > 0) {
+      const defaultModeLabel = intl.formatMessage({ id: "sidebar.displayMode.default", defaultMessage: "Task flow" });
+      for (const mode of [{ id: "", label: defaultModeLabel as ThreadListLabel }, ...grouping.modes]) {
+        const textLabel = label(mode.label);
+        const activeMode = (grouping.mode ?? "") === mode.id;
+        actions.push({
+          id: mode.id ? `mode:${mode.id}` : "mode:__default__",
+          label: activeMode ? `✓ ${textLabel}` : textLabel,
+        });
+      }
+    }
+    if (grouping.filter && threadListGrouping?.setFilterEnabled) {
+      const mineText = intl.formatMessage({ id: "sidebar.onlyMine", defaultMessage: "Only my conversations" });
+      actions.push({
+        id: "filter:only-mine",
+        label: grouping.filter.enabled ? `✓ ${mineText}` : mineText,
+      });
+    }
+    if (serverOptions.length > 0) {
+      for (const [id, name] of [["", allServersLabel], ...serverOptions]) {
+        actions.push({
+          id: id ? `server:${id}` : "server:__all__",
+          label: id === serverFilter.serverId ? `✓ ${name}` : name!,
+        });
+      }
+    }
+    if (!actions.length) return;
     const sheetPromise = requestMobileActionSheet({
-      title: text("sidebar.serverFilter", "Filter by server"),
+      title: filtersLabel,
       cancelLabel: intl.formatMessage({ id: "mobile.cancel", defaultMessage: "Cancel" }),
       actions,
     });
     if (!sheetPromise) return;
     void sheetPromise.then(chosen => {
       if (!chosen) return;
-      writeServerFilter(chosen === "server:__all__" ? "" : chosen.slice("server:".length));
+      if (chosen === "mode:__default__") {
+        threadListGrouping?.setMode(null);
+      } else if (chosen.startsWith("mode:")) {
+        threadListGrouping?.setMode(chosen.slice("mode:".length));
+      } else if (chosen === "filter:only-mine") {
+        threadListGrouping?.setFilterEnabled?.(!grouping.filter?.enabled);
+      } else if (chosen === "server:__all__") {
+        writeServerFilter("");
+      } else if (chosen.startsWith("server:")) {
+        writeServerFilter(chosen.slice("server:".length));
+      }
     });
   });
 
@@ -1035,7 +1074,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
       privateScopeLabel: taskFlow.mine.length > 0
         ? `${intl.formatMessage({ id: "sidebar.access.mine", defaultMessage: "Private" })} (${taskFlow.mine.length})`
         : intl.formatMessage({ id: "sidebar.access.mine", defaultMessage: "Private" }),
-      filterActive: serverFilter.serverId !== "" || Boolean(grouping.filter?.enabled),
+      filterActive: serverFilter.serverId !== "" || Boolean(grouping.mode) || Boolean(grouping.filter?.enabled),
       filterLabel: filtersLabel,
       emptyTitle: accessScope === "private"
         ? intl.formatMessage({ id: "sidebar.access.empty", defaultMessage: "No private conversations yet" })
@@ -1070,7 +1109,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         menus.close();
         setAccessScope(next);
       },
-      onOpenFilterMenu: serverOptions.length > 0 ? openValdiServerFilter : undefined,
+      onOpenFilterMenu: hasValdiFilterOptions ? openValdiServerFilter : undefined,
       onToggleSection: sectionId => {
         if (sectionId.startsWith("group:")) {
           const next = accordion.toggle(sectionId, null);
@@ -1125,12 +1164,12 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     };
   }, [
     accessScope, accordion, activeHostId, activeThreadId, appearance.resolvedTheme, busyCatalog,
-    catalogErrors, filtersLabel, flatRecent, groupedSections, grouping.filter?.enabled, grouping.notice, intl,
+    catalogErrors, filtersLabel, flatRecent, groupedSections, grouping.filter?.enabled, grouping.mode, grouping.notice, hasValdiFilterOptions, intl,
     matchingById, matchingDraftRows, menus, mineLimit, nativeProjects, needle, onRetryThreadCatalog,
     onRetryThreadCatalogDiscovery, openValdiServerFilter, openValdiThreadActions, pendingHostId, pendingThreadId,
     pendingTitle, pinnedLimit, preferences, projectLimits, query, recentLimit, recentPage.initial,
     recentWithoutProjects, retryLabel, scheduledLimit, searchInDialog, selectThread, selectedPath, serverFilter.serverId,
-    serverOptions.length, taskFlow.attention, taskFlow.mine, taskFlow.pinned, taskFlow.scheduled, threadActions,
+    taskFlow.attention, taskFlow.mine, taskFlow.pinned, taskFlow.scheduled, threadActions,
     threadCapabilities, threadCatalogDiscovery, threadListGrouping, tree.nodes, valdiTouch,
   ]);
 

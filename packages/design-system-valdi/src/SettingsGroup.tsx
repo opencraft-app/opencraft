@@ -256,6 +256,7 @@ export class SettingsListItem extends Component<ListItemProps> {
 type RowProps = {
   id: string;
   title: string;
+  accessibilityLabel?: string;
   detail?: string;
   selected?: boolean;
   disabled?: boolean;
@@ -271,7 +272,7 @@ export class SettingsRow extends StatefulComponent<RowProps, RowState> {
   state: RowState = { pressing: false };
 
   onRender(): void {
-    const { id, title, detail, selected, disabled, divider, touch, dark, onSelect } = this.viewModel;
+    const { id, title, accessibilityLabel, detail, selected, disabled, divider, touch, dark, onSelect } = this.viewModel;
     const c = themeColors(dark);
     const m = themeMetrics(touch);
     const pressing = this.state.pressing && !disabled;
@@ -293,7 +294,7 @@ export class SettingsRow extends StatefulComponent<RowProps, RowState> {
           alignItems="center"
           backgroundColor={pressing ? c.trackSubtle : undefined}
           accessibilityId={id}
-          accessibilityLabel={detail ? `${title}, ${detail}` : title}
+          accessibilityLabel={accessibilityLabel ?? (detail ? `${title}, ${detail}` : title)}
           accessibilityCategory="button"
           accessibilityStateSelected={selected}
           accessibilityStateDisabled={disabled}

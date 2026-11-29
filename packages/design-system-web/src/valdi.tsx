@@ -225,6 +225,10 @@ input {
   caret-color: var(--color-text-accent, var(--color-text, currentColor));
 }
 
+:host-context(:root[data-ui-density="touch"]) input {
+  font-size: var(--typography-input-editable-size, 16px) !important;
+}
+
 .oc-liquid-glass {
   background: linear-gradient(
     168deg,

@@ -7,7 +7,6 @@ import { remoteServerOrigin } from "@opencraft/plugin-local-account/connections"
 import { useAppearanceTheme } from "../appearance-theme";
 import { canScanMobileQr, consumePendingMobilePairingUrl, openMobileQrScanner, subscribeMobilePairing } from "../runtime/mobile-container";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
-import { useOptionalAsyncNotices } from "./async-notices";
 import { mobileConnectionMessages } from "./mobile-connection-messages";
 import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
 import "./valdi-surfaces.scss";
@@ -47,7 +46,6 @@ export function MobileConnectionSettings({
   const intl = useIntl();
   const appearance = useAppearanceTheme();
   const touch = useValdiTouchDensity();
-  const notices = useOptionalAsyncNotices();
   const [pending, setPending] = useState(false);
   const [pairedInitialUrl, setPairedInitialUrl] = useState<string | undefined>(undefined);
   const [errorText, setErrorText] = useState<string | undefined>(undefined);
@@ -86,13 +84,12 @@ export function MobileConnectionSettings({
       } catch {
         const msg = intl.formatMessage(mobileConnectionMessages.failed);
         setErrorText(msg);
-        notices?.error({ key: "mobile-connection-save", message: msg });
       } finally {
         busyRef.current = false;
         setPending(false);
       }
     },
-    [intl, notices, onConnected, onProvisionHost],
+    [intl, onConnected, onProvisionHost],
   );
 
   useEffect(() => {

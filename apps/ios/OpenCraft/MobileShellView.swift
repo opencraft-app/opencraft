@@ -119,7 +119,7 @@ struct MobileShellView: View {
                     }
                 )
                 .id(source.identity)
-                .ignoresSafeArea()
+                .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
 
                 if failed {
                     statusOverlay(
@@ -161,15 +161,21 @@ struct MobileShellView: View {
                             activeSheet = .sourceSettings(prefill: nil)
                         } label: {
                             ChainLinkIcon()
-                                .foregroundStyle(.primary)
-                                .frame(width: 44, height: 44)
+                                .foregroundStyle(.primary.opacity(0.85))
+                                .frame(width: 38, height: 38)
                                 .background(.ultraThinMaterial, in: Circle())
-                                .shadow(color: .black.opacity(isDark ? 0.28 : 0.08), radius: 12, y: 4)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                )
+                                .shadow(color: .black.opacity(isDark ? 0.28 : 0.08), radius: 10, y: 3)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityLabel(strings.source)
-                        .padding(.trailing, 8)
+                        .padding(.trailing, 10)
+                        .padding(.bottom, 10)
                     }
-                    Spacer()
                 }
             }
         }

@@ -389,7 +389,7 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
   sources.sort((left, right) => {
     const leftMachine = machineOrder.get(left.group.machineId ?? left.group.id) ?? 0;
     const rightMachine = machineOrder.get(right.group.machineId ?? right.group.id) ?? 0;
-    if (leftMachine !== rightMachine) return leftMachine - rightMachine;
+    if (multiMachine && leftMachine !== rightMachine) return leftMachine - rightMachine;
     return (brandOrder[left.brand ?? ""] ?? 5) - (brandOrder[right.brand ?? ""] ?? 5);
   });
   const hasSelection = (item: Source) => item.models.some(model => model.value === selected || model.id === selected);
@@ -469,7 +469,7 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
     }
     return [...sections.values()];
   })();
-  const showMachineSections = machineSections.length > 1 && machineSections.some(section => Boolean(section.label));
+  const showMachineSections = multiMachine && machineSections.length > 1;
   const selectedMachineKey = source.group.machineId ?? source.group.id;
   const selectedMachineSection = showMachineSections
     ? (machineSections.find(section => section.key === selectedMachineKey) ?? machineSections[0])
@@ -772,11 +772,23 @@ export function ComposerModelMenu({ catalog, selected, onSelect, effort, onEffor
         if (target) choose(chooseFamilyModel(target, selected));
       },
       onRetry: source.group.retry,
-      onConfigure,
+      onConfigure: onConfigure
+        ? () => {
+            root.current?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            onConfigure();
+          }
+        : undefined,
       onHaptic: postValdiHaptic,
     };
     return (
-      <div className="opencraft-composer-model-browser" ref={root} data-layer={showEffort ? "effort" : "models"}>
+      <div
+        className="opencraft-composer-model-browser"
+        ref={root}
+        data-layer={showEffort ? "effort" : "models"}
+        onKeyDown={event => {
+          if (event.key !== "Escape") event.stopPropagation();
+        }}
+      >
         <Suspense fallback={legacyPickerBody}>
           <LazyValdiModelPickerMount viewModel={valdiPickerViewModel} />
         </Suspense>

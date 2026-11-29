@@ -12046,7 +12046,7 @@ html[data-window-host="browser"] body {
     border-bottom: .5px solid var(--color-border-subtle);
     color: var(--color-text-secondary);
     input {
-      @include typography.role(control, primary);
+      @include typography.role(input, primary);
       width: 100%;
       min-width: 0;
       min-height: var(--size-control-hit-min);

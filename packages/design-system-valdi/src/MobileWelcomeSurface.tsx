@@ -1,6 +1,5 @@
 import { StatefulComponent } from "valdi_core/src/Component";
 import { systemSemiboldFont } from "valdi_core/src/SystemFont";
-import { Button } from "./Button";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
 import { registerHapticHandler } from "./haptics";
 import { ColorTokens, themeColors, themeMetrics } from "./tokens";
@@ -75,7 +74,9 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
     const m = themeMetrics(touch);
     const emblem = "O";
 
-    <view width="100%" height="100%" backgroundColor={c.canvas}>
+    const standaloneOverlay = vm.safeAreaTop !== undefined;
+
+    <view width="100%" height="100%" backgroundColor={standaloneOverlay ? c.canvas : undefined}>
       <scroll flexGrow={1} flexBasis={0} minHeight={0}>
         <view
           width="100%"
@@ -119,6 +120,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
             <SettingsRow
               id="welcome-connect-row"
               title={vm.connectServerTitle}
+              accessibilityLabel={vm.connectServerTitle}
               detail={vm.connectServerDetail}
               touch={touch}
               dark={dark}
@@ -127,6 +129,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
             <SettingsRow
               id="welcome-explore-row"
               title={vm.exploreOfflineTitle}
+              accessibilityLabel={vm.exploreOfflineTitle}
               detail={vm.exploreOfflineDetail}
               divider={true}
               touch={touch}
@@ -137,6 +140,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               <SettingsRow
                 id="welcome-source-row"
                 title={vm.sourceSettingsTitle}
+                accessibilityLabel={vm.sourceSettingsTitle}
                 detail={vm.sourceSettingsDetail}
                 divider={true}
                 touch={touch}
@@ -145,25 +149,6 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               />
             )}
           </SettingsGroup>
-
-          <view gap={8}>
-            <Button
-              id="welcome-primary-connect"
-              title={vm.connectServerTitle}
-              variant="primary"
-              touch={touch}
-              dark={dark}
-              onPress={vm.onConnect}
-            />
-            <Button
-              id="welcome-explore-btn"
-              title={vm.exploreOfflineTitle}
-              variant="quiet"
-              touch={touch}
-              dark={dark}
-              onPress={vm.onExplore}
-            />
-          </view>
         </view>
       </scroll>
     </view>;
