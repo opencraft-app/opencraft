@@ -22,6 +22,7 @@ import {
   deriveAndroidVersionCode,
   parseReleaseChannelDocument,
   parseReleaseVersion,
+  trimTrailingSlashes,
   type ReleaseChannelDocument,
   type ReleaseChannelName,
   type ReleaseChannelPlatforms,
@@ -142,7 +143,7 @@ export function buildPlatformsMap(input: {
   readonly clientArtifactNames: readonly string[];
 } {
   const { version, tag, publicOrigin, artifacts } = input;
-  const base = publicOrigin.replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(publicOrigin);
   const byName = new Map(artifacts.map((item) => [item.name, item]));
   const expected: Record<keyof ReleaseChannelPlatforms, string> = {
     darwinUniversalDmg: `OpenCraft-${version}-universal.dmg`,
@@ -804,7 +805,7 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
       contentLength: serialized.byteLength,
       bodyFactory: () => serialized,
     });
-    purgedUrls.push(`${options.publicOrigin.replace(/\/+$/u, "")}/${key}`);
+    purgedUrls.push(`${trimTrailingSlashes(options.publicOrigin)}/${key}`);
     log(`advanced ${key} -> ${doc.tag} (androidVersionCode=${doc.androidVersionCode})`);
   }
 

@@ -239,11 +239,19 @@ export function parseReleaseChannelDocument(
   };
 }
 
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function buildReleaseChannelUrl(
   channel: ReleaseChannelName,
   releasesOrigin: string = DEFAULT_RELEASES_ORIGIN,
 ): string {
-  const base = releasesOrigin.replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(releasesOrigin);
   return `${base}/channels/${channel}.json`;
 }
 

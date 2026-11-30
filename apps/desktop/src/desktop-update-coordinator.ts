@@ -16,6 +16,7 @@ import {
   parseReleaseChannelDocument,
   parseReleasePlatformArtifact,
   parseReleaseVersion,
+  trimTrailingSlashes,
   type ClientUpdateAvailableRelease,
   type ClientUpdateDisabledReason,
   type ClientUpdateErrorCode,
@@ -264,7 +265,7 @@ export class DesktopUpdateCoordinator {
   constructor(private readonly options: DesktopUpdateCoordinatorOptions) {
     this.stateFilePath = join(options.updatesDirectory, "update-state.json");
     this.downloadsDir = join(options.updatesDirectory, "downloads");
-    this.releasesOrigin = (options.releasesOrigin ?? DEFAULT_RELEASES_ORIGIN).replace(/\/+$/u, "");
+    this.releasesOrigin = trimTrailingSlashes(options.releasesOrigin ?? DEFAULT_RELEASES_ORIGIN);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.allowHttpLoopback = Boolean(options.allowHttpLoopback);
   }
