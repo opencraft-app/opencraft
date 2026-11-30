@@ -5,7 +5,7 @@ Follow the [repository instructions](../AGENTS.md) and see the [website README](
 
 ## Source and behavior
 
-- Keep the homepage usable as static HTML. [render.mjs](render.mjs) owns the copy and page template. English is the published language. Add future locales through the message catalog and route so the build can generate language navigation, metadata, and sitemap entries together.
+- Keep every page usable as static HTML. [render.mjs](render.mjs) owns the copy and templates for the homepage (`/`), download portal (`/download/`), and changelog (`/changelog/`) in English and Simplified Chinese (`/zh/`, `/zh/download/`, `/zh/changelog/`). Add future locales through the message catalog and route map so the build generates language navigation, metadata, and sitemap entries together.
 - [build.mjs](build.mjs) produces `dist/` from the source, static assets, and shared [OpenCraft icon](../apps/workbench-web/public/opencraft-icon.svg). Edit the source and commit the website's own lockfile for dependency changes.
 - Treat Motion and the deferred Three.js scene as enhancements. Keep the primary content and links usable with JavaScript disabled, reduced motion enabled, or WebGL unavailable.
 - Use the current product documentation as the source for capability claims. Use the repository's GitHub Releases and maintained guides for download and self-hosting links.
