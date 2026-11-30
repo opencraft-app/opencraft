@@ -98,6 +98,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (request.method === "session/archive" || request.method === "session/unarchive") {
+    if (process.env.REQUIRE_ARCHIVE_BINDING && !sessions.has(p.threadId)) {
+      output({ id: request.id, error: { code: -32006, kind: "explicit-reject", message: "Session must be bound" } });
+      return;
+    }
     reply({});
     return;
   }

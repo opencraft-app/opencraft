@@ -3671,3 +3671,74 @@ for (const outcome of ["superseded", "unknown", "restart"] as const) {
       outcome === "superseded" ? ["thread/archived"] : []);
   });
 }
+
+test("a legacy Codex provider can archive an active session immediately after host restart", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-legacy-archive-"));
+  const path = join(root, "host.db"), executions = join(root, "executions");
+  const artifact = resolve("tests/agent-bridge/fixtures/queue-bridge.mjs");
+  const fixture = await config(root);
+  const provider = {
+    ...fixture.provider, providerId: "codex",
+    capabilities: { ...fixture.provider.capabilities, history: true, lifecycle: true, adoption: true },
+  };
+  const handshake = negotiateHandshake({ protocolVersion: 1, grammarRange: { min: 1, max: 1 } }, provider);
+  assert(handshake.ok);
+  const open = () => BridgeHost.open({ path, policy, backend: localTestBackend() });
+  let host = await open();
+  t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
+  await host.add({
+    ...fixture, provider, artifact, digest: createHash("sha256").update(await readFile(artifact)).digest("hex"),
+    launch: { cwd: root, command: [process.execPath, artifact],
+      env: { EXECUTIONS: executions, HANDSHAKE: JSON.stringify(handshake.result), REQUIRE_ARCHIVE_BINDING: "1" } },
+  });
+  await host.activate("g1", "");
+  await host.accept(command("create"));
+  await accepted(host, "create");
+  await host.close();
+  host = await open();
+  await host.accept(command("archive", "session/archive"));
+  await accepted(host, "archive");
+  assert.equal((await host.snapshot()).routes[0].archive_state, "archived");
+  assert.equal(await readFile(executions, "utf8"), 'adopt:native-["server-1","thread-1"]\n');
+});
+
+test("detached migration applies the target lifecycle and discards passive callbacks from the previous owner", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-archive-migration-"));
+  const store = new Storage(join(root, "host.db"), "host");
+  t.after(async () => { await store.close(); await rm(root, { recursive: true, force: true }); });
+  await store.ready;
+  await store.call("add", await config(root, "g1"));
+  await store.call("add", await config(root, "g2"));
+  await store.call("activate", { id: "g1", expected: "" });
+  const routeFor = (threadId: string) => JSON.stringify(["server-1", threadId]);
+  const route = routeFor("thread-1"), other = routeFor("other");
+  for (const threadId of ["thread-1", "other"]) {
+    await store.call("admit", {
+      route: routeFor(threadId), command: command(threadId, "session/create", {}, threadId),
+      digest: threadId, maxSpoolBytes: 1 << 20,
+    });
+    await store.call("dispatch", { id: threadId });
+    await store.call("settle", { id: threadId, state: "accepted" });
+  }
+  const notify = (generation: string, id: string, method: string, threadId = route) =>
+    store.call("callback", { generation, id, method: "thread/notification",
+      params: { threadId, method, params: {} } });
+  await notify("g1", "archive", "thread/archived");
+  await store.call("activate", { id: "g2", expected: "g1" });
+  await store.call("beginArchiveMigration", { route, from: "g1", to: "g2" });
+  await notify("g2", "unarchive", "thread/unarchived");
+  assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, false);
+  await store.call("rebindRoute", { route, from: "g1", to: "g2", detachedArchive: true });
+  await store.call("endArchiveMigration", { route });
+  assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, true);
+
+  const nameUpdated = "thread/name/updated";
+  await notify("g1", "stale", nameUpdated);
+  await notify("g2", "new-owner", nameUpdated);
+  await notify("g1", "other-route", nameUpdated, other);
+  const events = await store.call<OutboxEvent[]>("events", { cursor: 0, limit: 10 });
+  assert.deepEqual(events.map(event => [event.route, event.generation, (event.payload as { method: string }).method]), [
+    [route, "g1", "thread/archived"], [route, "g2", "thread/unarchived"],
+    [route, "g2", nameUpdated], [other, "g1", nameUpdated],
+  ]);
+});

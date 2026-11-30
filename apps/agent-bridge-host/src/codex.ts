@@ -189,9 +189,9 @@ export class CodexBridge {
     if (deltas.length) this.emit(threadId, deltas);
   }
   /** Native deletion first; the binding is dropped only once native confirmed it. */
-  async delete(threadId: string): Promise<unknown> {
-    const session = this.idle(threadId, "delete");
-    const result = await this.owner.request("thread/delete", { threadId: session.nativeId });
+  async delete(threadId: string, nativeId: string): Promise<unknown> {
+    if (this.sessions.has(threadId)) this.idle(threadId, "delete");
+    const result = await this.owner.request("thread/delete", { threadId: nativeId });
     this.sessions.delete(threadId);
     this.emit(threadId, [{ op: "session.ended", scope: { threadId } }]);
     return result;

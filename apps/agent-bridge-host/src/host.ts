@@ -653,14 +653,17 @@ export class BridgeHost {
    * process before using the live session. A detached archive keeps its marker
    * until unarchive and a later active use can restore execution.
    */
-  private bound(peer: Peer, route: string, epoch: number): Promise<boolean> {
+  private bound(peer: Peer, route: string, epoch: number, admittingArchive = false): Promise<boolean> {
     if (!this.rebinding.has(route)) return Promise.resolve(true);
     const pending = this.rebinds.get(route);
-    if (pending?.peer === peer) return pending.operation;
+    if (pending?.peer === peer) {
+      if (!admittingArchive) return pending.operation;
+      return pending.operation.then(bound => bound || this.bound(peer, route, epoch, admittingArchive));
+    }
     const operation = (async () => {
       const codex = peer.config.provider.providerId === "codex";
       const retained = codex ? await this.retainedRoute(route) : undefined;
-      if (retained && (retained.archiveState !== "active" || retained.archivePending)) return false;
+      if (retained && (retained.archiveState !== "active" || (retained.archivePending && !admittingArchive))) return false;
       const state = await this.storage.call<{
         state: { openTurns?: Record<string, unknown> };
         nativeSession: { native_id: string; restorable: number } | null;
@@ -734,12 +737,23 @@ export class BridgeHost {
         if (this.generations.get(from)?.provider.providerId !== "codex") return;
         const target = await this.peer(to);
         if (!target.supportsRetainedArchives) return;
-        const inspected = await target.request(`host-migrate:${randomUUID()}`, "history/read", {
-          threadId: route, view: "thread", includeTurns: false, retainedNativeSessionId: state.nativeId,
-        });
-        if (!successful(inspected) || object(object(inspected.result).thread).id !== state.nativeId) return;
-        await this.storage.call("rebindRoute", { route, from, to, detachedArchive: true });
-        this.rebinding.add(route);
+        await this.storage.call("beginArchiveMigration", { route, from, to });
+        try {
+          const inspected = await target.request(`host-migrate:${randomUUID()}`, "history/read", {
+            threadId: route, view: "thread", includeTurns: false, retainedNativeSessionId: state.nativeId,
+          });
+          if (!successful(inspected) || object(object(inspected.result).thread).id !== state.nativeId) return;
+          const notification = await this.storage.call<{ high: number; active: boolean } | undefined>(
+            "rebindRoute", { route, from, to, detachedArchive: true },
+          );
+          this.rebinding.add(route);
+          if (notification) {
+            this.notifyOutbox(notification.high);
+            if (notification.active) this.queue.schedule(route);
+          }
+        } finally {
+          await this.storage.call("endArchiveMigration", { route });
+        }
         if (!(await this.retireUnused(from))) this.draining.add(from);
         return;
       }
@@ -916,15 +930,18 @@ export class BridgeHost {
         return;
       }
       const codexArchive = peer.config.provider.providerId === "codex" && isArchiveCommand(command.method);
+      const retainedDelete = peer.supportsRetainedArchives && command.method === "session/delete"
+        ? await this.retainedRoute(receipt.route) : undefined;
+      const detachedDeleteId = retainedDelete?.archiveState === "archived" ? retainedDelete.nativeId : null;
       let archiveRoute: RetainedRoute | undefined;
       if (codexArchive && peer.supportsRetainedArchives) {
         // Archive changes operate on the recorded rollout before any live
         // recovery. Let a recovery that already started settle first.
         await this.rebinds.get(receipt.route)?.operation.catch(() => undefined);
         archiveRoute = await this.retainedRoute(receipt.route);
-      } else if (!["session/create", "session/fork", "session/adopt"].includes(command.method)) {
+      } else if (!detachedDeleteId && !["session/create", "session/fork", "session/adopt"].includes(command.method)) {
         try {
-          if (!(await this.bound(peer, receipt.route, receipt.epoch)))
+          if (!(await this.bound(peer, receipt.route, receipt.epoch, codexArchive)))
             throw Error("Thread archive state prevents session recovery");
         } catch (error) {
           // Nothing was sent for this command: the session was not bound.
@@ -1055,7 +1072,7 @@ export class BridgeHost {
       if (!dispatched) await recordDispatch();
       const start = command.method === "turn/start" ? { observed: false, commandId: command.commandId } : undefined;
       if (start) this.cliStarts.set(receipt.route, start);
-      const retainedNativeSessionId = archiveRoute?.nativeId ?? undefined;
+      const retainedNativeSessionId = archiveRoute?.nativeId ?? detachedDeleteId ?? undefined;
       let response = await peer.request(`host-command:${command.commandId}`, command.method, {
         ...providerParams,
         ...(retainedNativeSessionId !== undefined ? { retainedNativeSessionId } : {}),

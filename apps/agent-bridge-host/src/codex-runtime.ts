@@ -226,6 +226,7 @@ export class CodexBridgeRuntime {
       const bound = this.adapter.route(nativeId);
       const route = bound ?? this.archiveRoutes.get(nativeId);
       if (route !== undefined) {
+        this.retainArchiveRoute(route, nativeId);
         if (method === "thread/archived" && bound !== undefined) this.archivedBindings.add(bound);
         const attachmentDetached = method === "thread/unarchived" && this.archivedBindings.delete(route);
         if (attachmentDetached) this.adapter.forgetBinding(route);
@@ -272,6 +273,16 @@ export class CodexBridgeRuntime {
       throw new CodexBridgeError("explicit-reject", "Native archive route already belongs to another session");
     this.archiveRoutes.set(nativeId, threadId);
   }
+  private async readNativeThread(nativeId: string): Promise<Record<string, unknown>> {
+    const result = object(await this.readHistory("thread/read", { threadId: nativeId, includeTurns: false }));
+    const thread = object(result.thread);
+    if (thread.id !== nativeId) throw new CodexBridgeError("explicit-reject", "Native session identity changed");
+    return thread;
+  }
+  private async assertNativeIdle(nativeId: string, action: "archive" | "delete"): Promise<void> {
+    if (!["idle", "notLoaded"].includes(String(object((await this.readNativeThread(nativeId)).status).type)))
+      throw new CodexBridgeError("explicit-reject", `Active session cannot ${action}`);
+  }
   private async changeArchive(threadId: string, params: Record<string, unknown>, archive: boolean): Promise<unknown> {
     const boundId = this.adapter.boundNativeSession(threadId);
     const nativeId = params.retainedNativeSessionId === undefined
@@ -281,23 +292,16 @@ export class CodexBridgeRuntime {
       throw new CodexBridgeError("explicit-reject", "Recorded native session no longer matches the binding");
 
     this.retainArchiveRoute(threadId, nativeId);
-    const readThread = async () => {
-      const result = object(await this.readHistory("thread/read", { threadId: nativeId, includeTurns: false }));
-      const thread = object(result.thread);
-      if (thread.id !== nativeId) throw new CodexBridgeError("explicit-reject", "Native session identity changed");
-      return thread;
-    };
     if (archive) {
       if (boundId !== undefined) this.adapter.idle(threadId, "archive");
-      else if (!["idle", "notLoaded"].includes(String(object((await readThread()).status).type)))
-        throw new CodexBridgeError("explicit-reject", "Active session cannot archive");
+      else await this.assertNativeIdle(nativeId, "archive");
     }
     let result: unknown;
     try {
       result = await this.owner.request(archive ? "thread/archive" : "thread/unarchive", { threadId: nativeId });
     } catch (error) {
       if (!(error instanceof CodexBridgeError) || error.kind !== "explicit-reject") throw error;
-      const thread = await readThread().catch(() => undefined);
+      const thread = await this.readNativeThread(nativeId).catch(() => undefined);
       const state = thread && rolloutArchiveState(thread);
       if (!state) throw error;
       const detached = state === "active" && (thread.status as { type?: unknown } | undefined)?.type === "notLoaded";
@@ -498,8 +502,14 @@ export class CodexBridgeRuntime {
       case "session/unarchive":
         return this.changeArchive(threadId, p, false);
       case "session/delete": {
-        const nativeId = this.adapter.nativeSession(threadId);
-        const result = await this.adapter.delete(threadId);
+        const boundId = this.adapter.boundNativeSession(threadId);
+        const nativeId = p.retainedNativeSessionId === undefined
+          ? this.adapter.nativeSession(threadId)
+          : identifier(p.retainedNativeSessionId);
+        if (boundId !== undefined && boundId !== nativeId)
+          throw new CodexBridgeError("explicit-reject", "Recorded native session no longer matches the binding");
+        if (boundId === undefined) await this.assertNativeIdle(nativeId, "delete");
+        const result = await this.adapter.delete(threadId, nativeId);
         this.archiveRoutes.delete(nativeId);
         this.archivedBindings.delete(threadId);
         return result;

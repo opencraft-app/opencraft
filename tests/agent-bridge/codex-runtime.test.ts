@@ -427,3 +427,27 @@ test("Codex forwards a new native archive after unarchive and before execution r
   });
   assert.deepEqual(nativeCalls, ["thread/unarchive"]);
 });
+
+test("Codex keeps routing native lifecycle events after an externally initiated unarchive", async t => {
+  const frames: BridgeWireMessage[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request(method) {
+      assert.equal(method, "thread/start");
+      return { thread: { id: "native-external" } };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  t.after(() => runtime.close());
+  await runtime.handle({ jsonrpc: "2.0", id: "init", method: "initialize",
+    params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  await runtime.handle({ jsonrpc: "2.0", id: "create", method: "session/create",
+    params: { threadId: "public-external", native: { cwd: process.cwd() } } });
+  assert.ok(frames.some(frame => frame.id === "create" && "result" in frame));
+  const lifecycle = ["thread/archived", "thread/unarchived", "thread/archived", "thread/unarchived"];
+  for (const method of lifecycle) runtime.notification(method, { threadId: "native-external" });
+  assert.deepEqual(frames.flatMap(frame => "method" in frame && frame.method === "thread/notification"
+    ? [frame.params] : []), lifecycle.map((method, index) => ({
+      threadId: "public-external", method, params: { threadId: "public-external" },
+      ...(index === 1 ? { attachmentDetached: true } : {}),
+    })));
+});

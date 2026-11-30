@@ -211,6 +211,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         } }));
         return;
       }
+      if (frame.method === "thread/delete") {
+        const current = sessions.get(frame.params.threadId)!;
+        lifecycleRequests.push(frame.method);
+        await rm(rollout(current.id, current.archived));
+        sessions.delete(current.id);
+        socket.send(JSON.stringify({ id: frame.id, result: {} }));
+        return;
+      }
       if (frame.method === "thread/name/set") {
         const current = sessions.get(frame.params.threadId);
         if (current) current.name = frame.params.name;
@@ -529,6 +537,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.deepEqual(await archive(), { ref, archived: true });
     await readFile(rollout(nativeId, true));
     await assert.rejects(readFile(rollout(nativeId, false)), { code: "ENOENT" });
+    const childRef = { ...ref, threadId: child1.threadId };
+    assert.deepEqual(await execution.setArchived!(childRef, "archive", writeContext), { ref: childRef, archived: true });
 
     await restart();
     await bridgeHost.add({ ...generation, id: "codex-2" });
@@ -548,6 +558,17 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       code: -32071,
     });
     assert.deepEqual(lifecycleRequests, [], "archive reads do not resume native execution");
+    await rt.test("an archived thread can be deleted after migrating to a new generation", async () => {
+      const childRoute = JSON.stringify([childRef.serverId, childRef.threadId]);
+      assert.equal((await execution.metadata!(childRef)).archived, true);
+      const snapshot = await bridgeHost.snapshot();
+      const native = snapshot.nativeSessions.find((row: { route: string }) => row.route === childRoute);
+      assert.equal(native.generation, "codex-2");
+      await readFile(rollout(native.native_id, true));
+      await rpc("archived-delete", "thread/delete", { threadId: childRef.threadId }, aliceContext);
+      await assert.rejects(readFile(rollout(native.native_id, true)), { code: "ENOENT" });
+      assert.deepEqual(lifecycleRequests.splice(0), ["thread/delete"]);
+    });
     await assert.rejects(archive(), { code: "archive_state_conflict" });
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
