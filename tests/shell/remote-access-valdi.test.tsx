@@ -556,6 +556,50 @@ testScenariosOnMiniflare("remote-access-p0p1-workerd", [
           },
         });
         assert.equal(restoredRoutes.status, 200);
+
+        // 9. Self-certifying NodeKey + Pause/Enable separation + Hub-claimed re-enrollment + Reset Identity:
+        //    - Toggling OFF (`pause()`) keeps NodeKey, Personal Hub claim, and paired iPhone intact;
+        //    - Toggling ON (`enable()`) resumes immediately with identical `machineId` and `hubClaimed === true`;
+        //    - Even after wiping `relay-enrollment.json` (or calling `unenroll()`), re-enabling with the same
+        //      self-certifying `relay-node-key.json` succeeds without `502 machine_configuration_failed`;
+        //    - `resetIdentity()` rotates a fresh NodeKey and derives a brand-new self-certifying `machineId`.
+        assert.notEqual(
+          enrA.machineId,
+          "11111111-1111-4111-8111-111111111111",
+          "Relay machineId must be self-certifying from Ed25519 NodeKey, not raw local machine-id",
+        );
+
+        const pausedStatus = await daemonA.pause();
+        assert.equal(pausedStatus.enrolled, false);
+        assert.equal(pausedStatus.hasIdentity, true);
+        assert.equal(pausedStatus.machineId, enrA.machineId);
+
+        const resumedStatus = await daemonA.enable({ relayOrigin: testRelayOrigin });
+        assert.equal(resumedStatus.enrolled, true);
+        assert.equal(resumedStatus.machineId, enrA.machineId);
+        assert.equal(resumedStatus.hubClaimed, true);
+        assert.equal(resumedStatus.actorId, loggedIn.actorId);
+        assert.equal((resumedStatus.approvedDevices ?? []).length, 1, "Paired iPhone remains authorized across pause/resume");
+
+        // Re-running full `enrollSovereignMachine` while claimed by a Passkey Personal Hub preserves Hub ownership!
+        const reEnrolledClaimed = await daemonA.enrollSovereignMachine({ relayOrigin: testRelayOrigin });
+        assert.equal(reEnrolledClaimed.machineId, enrA.machineId);
+        assert.equal(reEnrolledClaimed.actorId, loggedIn.actorId);
+
+        //Even after `unenroll()` (cloud revoke + local session file deleted), `enable()` cleanly re-enrolls the NodeKey!
+        await daemonA.unenroll();
+        const reEnabledAfterUnenroll = await daemonA.enable({ relayOrigin: testRelayOrigin });
+        assert.equal(reEnabledAfterUnenroll.enrolled, true);
+        assert.equal(reEnabledAfterUnenroll.machineId, enrA.machineId);
+
+        // Explicit `resetIdentity()` rotates a brand-new NodeKey -> brand-new self-certifying `machineId`!
+        const resetStatus = await daemonA.resetIdentity();
+        assert.equal(resetStatus.enrolled, false);
+        assert.ok(resetStatus.machineId && resetStatus.machineId !== enrA.machineId);
+        const enabledFreshIdentity = await daemonA.enable({ relayOrigin: testRelayOrigin });
+        assert.equal(enabledFreshIdentity.enrolled, true);
+        assert.equal(enabledFreshIdentity.machineId, resetStatus.machineId);
+        assert.notEqual(enabledFreshIdentity.machineId, enrA.machineId);
       } finally {
         daemonA.close();
         daemonB.close();

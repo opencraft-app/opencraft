@@ -166,8 +166,15 @@ export class UserRelayDO {
         machineId?: unknown;
         displayName?: unknown;
         approvalRequired?: unknown;
+        nodeThumbprint?: unknown;
         ownerDeviceThumbprint?: unknown;
       };
+      const nodeThumbprint =
+        typeof body.nodeThumbprint === "string"
+          ? body.nodeThumbprint
+          : typeof body.ownerDeviceThumbprint === "string"
+            ? body.ownerDeviceThumbprint
+            : undefined;
       const machineId =
         typeof body.machineId === "string" && isValidRelayMachineId(body.machineId)
           ? body.machineId
@@ -189,7 +196,8 @@ export class UserRelayDO {
       if (!enrolled.ok) return json(429, { error: enrolled.error, limit: profile.machineLimit });
 
       const hint = (request.headers.get("x-opencraft-location-hint") ?? undefined) as
-        DurableObjectLocationHint | undefined;
+        | DurableObjectLocationHint
+        | undefined;
       const configRes = await this.#machineStub(machineId, hint).fetch(
         new Request("https://machine-relay.internal/internal/configure", {
           method: "POST",
@@ -204,15 +212,17 @@ export class UserRelayDO {
             secretHash,
             approvalRequired,
             maxBlobBytes: profile.maxBlobBytes,
-            ...(typeof body.ownerDeviceThumbprint === "string"
-              ? { ownerDeviceThumbprint: body.ownerDeviceThumbprint }
-              : {}),
+            ...(nodeThumbprint ? { nodeThumbprint } : {}),
           }),
         }),
       );
       if (!configRes.ok) {
+        const reasonBody = (await configRes.json().catch(() => ({}))) as { error?: string };
         this.#store.revokeMachine(machineId, now);
-        return json(502, { error: "machine_configuration_failed" });
+        return json(configRes.status === 409 ? 409 : 502, {
+          error: "machine_configuration_failed",
+          ...(reasonBody.error ? { reason: reasonBody.error } : {}),
+        });
       }
 
       const pairSecret = randomBase64Url(24);

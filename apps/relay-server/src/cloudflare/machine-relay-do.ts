@@ -228,13 +228,18 @@ export class MachineRelayDO {
         secretHash: string;
         approvalRequired: boolean;
         maxBlobBytes?: number;
+        nodeThumbprint?: string;
         ownerDeviceThumbprint?: string;
       };
+      const nodeThumbprint = body.nodeThumbprint ?? body.ownerDeviceThumbprint;
       try {
-        const doc = await this.#authority.configure(body);
-        if (body.ownerDeviceThumbprint) {
+        const doc = await this.#authority.configure({
+          ...body,
+          ...(nodeThumbprint ? { nodeThumbprint } : {}),
+        });
+        if (nodeThumbprint) {
           await this.#authority.registerDeviceOrQueueApproval({
-            thumbprint: body.ownerDeviceThumbprint,
+            thumbprint: nodeThumbprint,
             label: "Owner Workstation",
             forceApprove: true,
             ownerBootstrap: true,
@@ -242,7 +247,12 @@ export class MachineRelayDO {
             now,
           });
         }
-        return json(200, { ok: true, generation: doc.generation });
+        return json(200, {
+          ok: true,
+          generation: doc.generation,
+          ownerActorId: doc.ownerActorId,
+          hubClaimed: doc.hubClaimed === true,
+        });
       } catch (err) {
         return json(409, { error: err instanceof Error ? err.message : "conflict" });
       }
@@ -327,7 +337,7 @@ export class MachineRelayDO {
       }
       const doc = await this.#authority.read();
       if (!doc || doc.revoked || doc.ownerActorId !== body.actorId) return json(403, { error: "access_denied" });
-      if (doc.ownerDeviceThumbprint && body.thumbprint === doc.ownerDeviceThumbprint) {
+      if (doc.nodeThumbprint && body.thumbprint === doc.nodeThumbprint) {
         return json(400, { error: "cannot_revoke_owner_workstation" });
       }
       const removed = await this.#authority.revokeDevice(body.thumbprint, now);
@@ -370,7 +380,7 @@ export class MachineRelayDO {
         ? Object.values(doc.approvedDevices)
             .filter(
               (d) =>
-                d.thumbprint !== doc.ownerDeviceThumbprint &&
+                d.thumbprint !== doc.nodeThumbprint &&
                 !(doc.revokedDevices && doc.revokedDevices[d.thumbprint]) &&
                 d.label !== "Owner Workstation",
             )
@@ -386,8 +396,11 @@ export class MachineRelayDO {
         : [];
       return json(200, {
         online: host !== null,
+        revoked: doc?.revoked === true,
+        hubClaimed: doc?.hubClaimed === true,
         ownerActorId: doc?.ownerActorId ?? null,
-        ownerDeviceThumbprint: doc?.ownerDeviceThumbprint ?? null,
+        nodeThumbprint: doc?.nodeThumbprint ?? null,
+        ownerDeviceThumbprint: doc?.nodeThumbprint ?? null,
         displayName: doc?.displayName ?? "",
         generation: host?.generation ?? doc?.generation ?? null,
         activeWsStreams: activeSockets.length,
@@ -402,25 +415,32 @@ export class MachineRelayDO {
     if (url.pathname === "/internal/transfer-owner" && request.method === "POST") {
       const body = (await request.json()) as {
         newOwnerActorId?: unknown;
+        nodeThumbprint?: unknown;
         ownerDeviceThumbprint?: unknown;
         displayName?: unknown;
         approvedBrowserThumbprint?: unknown;
         approvedBrowserLabel?: unknown;
       };
-      if (typeof body.newOwnerActorId !== "string" || typeof body.ownerDeviceThumbprint !== "string") {
+      const nodeThumbprint =
+        typeof body.nodeThumbprint === "string"
+          ? body.nodeThumbprint
+          : typeof body.ownerDeviceThumbprint === "string"
+            ? body.ownerDeviceThumbprint
+            : null;
+      if (typeof body.newOwnerActorId !== "string" || !nodeThumbprint) {
         return json(400, { error: "invalid_transfer_request" });
       }
       const doc = await this.#authority.read();
       if (!doc || doc.revoked) return json(404, { error: "machine_unavailable" });
-      const expectedSovereignActor = `actor_${deterministicUuidFromHex(body.ownerDeviceThumbprint)}`;
+      const expectedSovereignActor = `actor_${deterministicUuidFromHex(nodeThumbprint)}`;
       const matchesRecordedThumbprint =
-        doc.ownerDeviceThumbprint === body.ownerDeviceThumbprint || doc.ownerActorId === expectedSovereignActor;
+        doc.nodeThumbprint === nodeThumbprint || doc.ownerActorId === expectedSovereignActor;
       if (!matchesRecordedThumbprint) {
         return json(403, { error: "invalid_machine_owner_proof" });
       }
       const transferred = await this.#authority.transferOwner({
         newOwnerActorId: body.newOwnerActorId,
-        ownerDeviceThumbprint: body.ownerDeviceThumbprint,
+        nodeThumbprint,
         ...(typeof body.displayName === "string" ? { displayName: body.displayName } : {}),
         ...(typeof body.approvedBrowserThumbprint === "string"
           ? { approvedBrowserThumbprint: body.approvedBrowserThumbprint }

@@ -492,34 +492,70 @@ export default {
           approvalRequired?: unknown;
           licenseKey?: unknown;
         };
-        const actorId = `actor_${deterministicUuidFromHex(proof.thumbprint)}`;
+        const selfCertifyingMachineId = deterministicUuidFromHex(proof.thumbprint);
+        if (
+          typeof body.machineId === "string" &&
+          body.machineId.trim() !== "" &&
+          body.machineId.trim() !== selfCertifyingMachineId
+        ) {
+          return json(400, { error: "self_certifying_machine_id_mismatch" });
+        }
+        const sovereignActorId = `actor_${selfCertifyingMachineId}`;
         const hint = inferLocationHint(request, env);
         const displayName =
           typeof body.displayName === "string" && body.displayName.trim()
             ? body.displayName.trim().slice(0, 128)
             : "My Workstation";
 
-        const profileRes = await userStub(env, actorId, hint).fetch(
-          new Request("https://user-relay.internal/ensure-profile", internalInit("POST", { actorId, displayName })),
+        // If this physical workstation (`proof.thumbprint`) was already claimed by a
+        // Human Personal Hub, preserve that Human Actor instead of splitting authority!
+        let effectiveActorId = sovereignActorId;
+        let hubClaimed = false;
+        const inspectRes = await machineStub(env, selfCertifyingMachineId, hint)
+          .fetch(new Request("https://machine-relay.internal/internal/inspect", internalInit("GET")))
+          .catch(() => null);
+        if (inspectRes?.ok) {
+          const inspected = (await inspectRes.json()) as {
+            revoked?: boolean;
+            hubClaimed?: boolean;
+            ownerActorId?: string | null;
+            nodeThumbprint?: string | null;
+          };
+          if (
+            !inspected.revoked &&
+            inspected.hubClaimed &&
+            inspected.ownerActorId &&
+            inspected.nodeThumbprint === proof.thumbprint
+          ) {
+            effectiveActorId = inspected.ownerActorId;
+            hubClaimed = true;
+          }
+        }
+
+        const profileRes = await userStub(env, effectiveActorId, hint).fetch(
+          new Request(
+            "https://user-relay.internal/ensure-profile",
+            internalInit("POST", { actorId: effectiveActorId, displayName }),
+          ),
         );
         if (!profileRes.ok) return json(503, { error: "profile_creation_failed" });
         const { profile } = (await profileRes.json()) as { profile: { sessionEpoch: number } };
 
         if (typeof body.licenseKey === "string" && body.licenseKey.trim()) {
-          const lic = await applyVerifiedLicenseToActor(env, actorId, body.licenseKey.trim(), hint);
+          const lic = await applyVerifiedLicenseToActor(env, effectiveActorId, body.licenseKey.trim(), hint);
           if (!lic.ok) return json(lic.status, { error: lic.error });
         }
 
-        const enrollRes = await userStub(env, actorId, hint).fetch(
+        const enrollRes = await userStub(env, effectiveActorId, hint).fetch(
           new Request(
             "https://user-relay.internal/machines/enroll",
             internalInit(
               "POST",
               {
-                ...(typeof body.machineId === "string" ? { machineId: body.machineId } : {}),
+                machineId: selfCertifyingMachineId,
                 displayName,
                 approvalRequired: body.approvalRequired === true,
-                ownerDeviceThumbprint: proof.thumbprint,
+                nodeThumbprint: proof.thumbprint,
               },
               hint ? { "x-opencraft-location-hint": hint } : {},
             ),
@@ -529,7 +565,7 @@ export default {
         const enrolledBody = (await enrollRes.json()) as Record<string, unknown>;
         const now = Date.now();
         const token = await issueRelaySessionToken(env.OPENCRAFT_RELAY_SIGNING_KEY, {
-          sub: actorId,
+          sub: effectiveActorId,
           ver: profile.sessionEpoch,
           iat: now,
           exp: now + SESSION_TTL_MS,
@@ -537,7 +573,8 @@ export default {
           cnf: proof.thumbprint,
         });
         return json(201, {
-          actorId,
+          actorId: effectiveActorId,
+          hubClaimed,
           token,
           ownerThumbprint: proof.thumbprint,
           ...enrolledBody,

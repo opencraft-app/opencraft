@@ -129,6 +129,34 @@ export const remoteAccessMessages = defineMessages({
   deviceActiveNow: { id: "settings.remoteAccess.deviceActiveNow", defaultMessage: "Connected now" },
   deviceApprovedAt: { id: "settings.remoteAccess.deviceApprovedAt", defaultMessage: "Authorized {time}" },
   revokeDevice: { id: "settings.remoteAccess.revokeDevice", defaultMessage: "Remove" },
+  resetIdentityTitle: {
+    id: "settings.remoteAccess.resetIdentityTitle",
+    defaultMessage: "Reset remote identity",
+  },
+  resetIdentityDescription: {
+    id: "settings.remoteAccess.resetIdentityDescription",
+    defaultMessage: "Rotate this Mac's device key and unbind all authorized phones, Passkeys, and share links.",
+  },
+  resetIdentityAction: {
+    id: "settings.remoteAccess.resetIdentityAction",
+    defaultMessage: "Reset identity",
+  },
+  resetIdentityDone: {
+    id: "settings.remoteAccess.resetIdentityDone",
+    defaultMessage: "Remote identity reset. Turn on Remote Control to pair devices again.",
+  },
+  errorGeneric: {
+    id: "settings.remoteAccess.errorGeneric",
+    defaultMessage: "Couldn't complete the Remote Control action. Please try again.",
+  },
+  errorQuota: {
+    id: "settings.remoteAccess.errorQuota",
+    defaultMessage: "Device limit reached for this account. Remove an unused device first.",
+  },
+  errorNetwork: {
+    id: "settings.remoteAccess.errorNetwork",
+    defaultMessage: "Couldn't reach the relay server. Check your network connection and try again.",
+  },
   cloudHubCrossHint: {
     id: "settings.remoteAccess.cloudHubCrossHint",
     defaultMessage: "Need to connect this Mac's compute to a 24/7 Cloud Hub with folder isolation?",
@@ -152,6 +180,7 @@ export function getDesktopRelayBridge(): DesktopRelayBridge | null {
 
 interface RelayStatusSnapshot {
   readonly enrolled: boolean;
+  readonly hasIdentity?: boolean;
   readonly connected: boolean;
   readonly activeWatchers: number;
   readonly relayOrigin: string | null;
@@ -245,16 +274,39 @@ export function RemoteAccessSettings({
     return () => observer.disconnect();
   }, []);
 
-  const refreshStatus = useCallback(async (ensureInvite = false) => {
-    const bridge = getDesktopRelayBridge();
-    if (!bridge) return;
-    try {
-      const next = (await bridge.invoke("status", { ensureInvite })) as RelayStatusSnapshot;
-      setStatus(next);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    }
-  }, []);
+  const formatRelayError = useCallback(
+    (error: unknown): string => {
+      const raw = error instanceof Error ? error.message : String(error);
+      if (/machine_limit_reached/iu.test(raw)) {
+        return intl.formatMessage(remoteAccessMessages.errorQuota);
+      }
+      if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network/iu.test(raw)) {
+        return intl.formatMessage(remoteAccessMessages.errorNetwork);
+      }
+      if (/Error invoking remote method|machine_configuration_failed|self_certifying_machine_id/iu.test(raw)) {
+        return intl.formatMessage(remoteAccessMessages.errorGeneric);
+      }
+      const stripped = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, "").trim();
+      return stripped && !/^[a-z0-9_]+$/u.test(stripped)
+        ? stripped
+        : intl.formatMessage(remoteAccessMessages.errorGeneric);
+    },
+    [intl],
+  );
+
+  const refreshStatus = useCallback(
+    async (ensureInvite = false) => {
+      const bridge = getDesktopRelayBridge();
+      if (!bridge) return;
+      try {
+        const next = (await bridge.invoke("status", { ensureInvite })) as RelayStatusSnapshot;
+        setStatus(next);
+      } catch (error) {
+        setErrorMessage(formatRelayError(error));
+      }
+    },
+    [formatRelayError],
+  );
 
   useEffect(() => {
     void refreshStatus(true);
@@ -264,17 +316,20 @@ export function RemoteAccessSettings({
     return () => window.clearInterval(timer);
   }, [refreshStatus]);
 
-  const commitDeviceName = useCallback(async (rawName: string) => {
-    const bridge = getDesktopRelayBridge();
-    if (!bridge) return;
-    try {
-      const next = (await bridge.invoke("set-device-name", { displayName: rawName })) as RelayStatusSnapshot;
-      setStatus(next);
-      setDeviceNameDraft(null);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    }
-  }, []);
+  const commitDeviceName = useCallback(
+    async (rawName: string) => {
+      const bridge = getDesktopRelayBridge();
+      if (!bridge) return;
+      try {
+        const next = (await bridge.invoke("set-device-name", { displayName: rawName })) as RelayStatusSnapshot;
+        setStatus(next);
+        setDeviceNameDraft(null);
+      } catch (error) {
+        setErrorMessage(formatRelayError(error));
+      }
+    },
+    [formatRelayError],
+  );
 
   const handleChangeDeviceName = useCallback(
     (value: string) => {
@@ -304,6 +359,7 @@ export function RemoteAccessSettings({
       if (!bridge) return;
       setBusy(true);
       setErrorMessage(undefined);
+      setNoticeMessage(undefined);
       try {
         if (next) {
           const enrolled = (await bridge.invoke("enable", {
@@ -317,13 +373,30 @@ export function RemoteAccessSettings({
           setLatestShareUrl(undefined);
         }
       } catch (error) {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
+        setErrorMessage(formatRelayError(error));
       } finally {
         setBusy(false);
       }
     },
-    [deviceNameDraft],
+    [deviceNameDraft, formatRelayError],
   );
+
+  const handleResetIdentity = useCallback(async () => {
+    const bridge = getDesktopRelayBridge();
+    if (!bridge) return;
+    setBusy(true);
+    setErrorMessage(undefined);
+    try {
+      const reset = (await bridge.invoke("reset-identity")) as RelayStatusSnapshot;
+      setStatus(reset);
+      setLatestShareUrl(undefined);
+      setNoticeMessage(intl.formatMessage(remoteAccessMessages.resetIdentityDone));
+    } catch (error) {
+      setErrorMessage(formatRelayError(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [formatRelayError, intl]);
 
   const handleRefreshRoutes = useCallback(async () => {
     const bridge = getDesktopRelayBridge();
@@ -334,11 +407,11 @@ export function RemoteAccessSettings({
       const next = (await bridge.invoke("refresh-routes")) as RelayStatusSnapshot;
       setStatus(next);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setErrorMessage(formatRelayError(error));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [formatRelayError]);
 
   const handleRefreshQr = useCallback(async () => {
     const bridge = getDesktopRelayBridge();
@@ -349,11 +422,11 @@ export function RemoteAccessSettings({
       await bridge.invoke("pair-invite", { approvalRequired: status?.approvalRequired === true });
       await refreshStatus(false);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setErrorMessage(formatRelayError(error));
     } finally {
       setBusy(false);
     }
-  }, [refreshStatus, status?.approvalRequired]);
+  }, [formatRelayError, refreshStatus, status?.approvalRequired]);
 
   const handleChangeRequireApproval = useCallback(
     async (next: boolean) => {
@@ -365,55 +438,64 @@ export function RemoteAccessSettings({
         await bridge.invoke("pair-invite", { approvalRequired: next });
         await refreshStatus(false);
       } catch (error) {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
+        setErrorMessage(formatRelayError(error));
       } finally {
         setBusy(false);
       }
     },
-    [refreshStatus],
+    [formatRelayError, refreshStatus],
   );
 
-  const handleApproveDevice = useCallback(async (shortCode: string) => {
-    const bridge = getDesktopRelayBridge();
-    if (!bridge) return;
-    setBusy(true);
-    setErrorMessage(undefined);
-    try {
-      const next = (await bridge.invoke("approve-device", { shortCode })) as RelayStatusSnapshot;
-      setStatus(next);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const handleApproveDevice = useCallback(
+    async (shortCode: string) => {
+      const bridge = getDesktopRelayBridge();
+      if (!bridge) return;
+      setBusy(true);
+      setErrorMessage(undefined);
+      try {
+        const next = (await bridge.invoke("approve-device", { shortCode })) as RelayStatusSnapshot;
+        setStatus(next);
+      } catch (error) {
+        setErrorMessage(formatRelayError(error));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [formatRelayError],
+  );
 
-  const handleRevokeDevice = useCallback(async (thumbprint: string) => {
-    const bridge = getDesktopRelayBridge();
-    if (!bridge) return;
-    setBusy(true);
-    setErrorMessage(undefined);
-    try {
-      const next = (await bridge.invoke("revoke-device", { thumbprint })) as RelayStatusSnapshot;
-      setStatus(next);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const handleRevokeDevice = useCallback(
+    async (thumbprint: string) => {
+      const bridge = getDesktopRelayBridge();
+      if (!bridge) return;
+      setBusy(true);
+      setErrorMessage(undefined);
+      try {
+        const next = (await bridge.invoke("revoke-device", { thumbprint })) as RelayStatusSnapshot;
+        setStatus(next);
+      } catch (error) {
+        setErrorMessage(formatRelayError(error));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [formatRelayError],
+  );
 
-  const handleChangeSleepProtection = useCallback(async (mode: "ac" | "always" | "off") => {
-    const bridge = getDesktopRelayBridge();
-    if (!bridge) return;
-    setErrorMessage(undefined);
-    try {
-      const next = (await bridge.invoke("set-sleep-protection", { mode })) as RelayStatusSnapshot;
-      setStatus(next);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    }
-  }, []);
+  const handleChangeSleepProtection = useCallback(
+    async (mode: "ac" | "always" | "off") => {
+      const bridge = getDesktopRelayBridge();
+      if (!bridge) return;
+      setErrorMessage(undefined);
+      try {
+        const next = (await bridge.invoke("set-sleep-protection", { mode })) as RelayStatusSnapshot;
+        setStatus(next);
+      } catch (error) {
+        setErrorMessage(formatRelayError(error));
+      }
+    },
+    [formatRelayError],
+  );
 
   const handleCreateShare = useCallback(async () => {
     const bridge = getDesktopRelayBridge();
@@ -430,26 +512,29 @@ export function RemoteAccessSettings({
       window.setTimeout(() => setShareCopied(false), 2_200);
       await refreshStatus(false);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setErrorMessage(formatRelayError(error));
     } finally {
       setCreatingShare(false);
     }
-  }, [refreshStatus, shareMode]);
+  }, [formatRelayError, refreshStatus, shareMode]);
 
-  const handleRevokeShare = useCallback(async (grantId: string) => {
-    const bridge = getDesktopRelayBridge();
-    if (!bridge) return;
-    setBusy(true);
-    setErrorMessage(undefined);
-    try {
-      const next = (await bridge.invoke("revoke-share", { grantId })) as RelayStatusSnapshot;
-      setStatus(next);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const handleRevokeShare = useCallback(
+    async (grantId: string) => {
+      const bridge = getDesktopRelayBridge();
+      if (!bridge) return;
+      setBusy(true);
+      setErrorMessage(undefined);
+      try {
+        const next = (await bridge.invoke("revoke-share", { grantId })) as RelayStatusSnapshot;
+        setStatus(next);
+      } catch (error) {
+        setErrorMessage(formatRelayError(error));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [formatRelayError],
+  );
 
   const handleHubAction = useCallback(async () => {
     const bridge = getDesktopRelayBridge();
@@ -463,11 +548,11 @@ export function RemoteAccessSettings({
         await bridge.invoke("open-claim-url");
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setErrorMessage(formatRelayError(error));
     } finally {
       setClaimingHub(false);
     }
-  }, [status?.hubClaimed]);
+  }, [formatRelayError, status?.hubClaimed]);
 
   const handleHubRebindAction = useCallback(async () => {
     const bridge = getDesktopRelayBridge();
@@ -477,11 +562,11 @@ export function RemoteAccessSettings({
     try {
       await bridge.invoke("open-claim-url");
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setErrorMessage(formatRelayError(error));
     } finally {
       setClaimingHub(false);
     }
-  }, []);
+  }, [formatRelayError]);
 
   const pairingUrl = status?.latestInvite?.httpsPairingUrl ?? "";
   const isDark = resolvedTheme === "dark";
@@ -738,14 +823,26 @@ export function RemoteAccessSettings({
       <Suspense fallback={<SettingsPageHeader title={title} />}>
         <LazyValdiRemoteAccessSettings viewModel={viewModel} />
       </Suspense>
-      {onSectionChange ? (
+      {Boolean(status?.hasIdentity || status?.enrolled || onSectionChange) ? (
         <div style={{ marginTop: "calc(var(--spacing) * 4)" }}>
           <SettingsGroup>
-            <SettingsRow label={intl.formatMessage(remoteAccessMessages.cloudHubCrossHint)}>
-              <SettingsButton variant="quiet" onClick={() => onSectionChange("machines")}>
-                {intl.formatMessage(remoteAccessMessages.cloudHubCrossAction)}
-              </SettingsButton>
-            </SettingsRow>
+            {Boolean(status?.hasIdentity || status?.enrolled) ? (
+              <SettingsRow
+                label={intl.formatMessage(remoteAccessMessages.resetIdentityTitle)}
+                description={intl.formatMessage(remoteAccessMessages.resetIdentityDescription)}
+              >
+                <SettingsButton variant="danger" disabled={busy} onClick={() => void handleResetIdentity()}>
+                  {intl.formatMessage(remoteAccessMessages.resetIdentityAction)}
+                </SettingsButton>
+              </SettingsRow>
+            ) : null}
+            {onSectionChange ? (
+              <SettingsRow label={intl.formatMessage(remoteAccessMessages.cloudHubCrossHint)}>
+                <SettingsButton variant="quiet" onClick={() => onSectionChange("machines")}>
+                  {intl.formatMessage(remoteAccessMessages.cloudHubCrossAction)}
+                </SettingsButton>
+              </SettingsRow>
+            ) : null}
           </SettingsGroup>
         </div>
       ) : null}

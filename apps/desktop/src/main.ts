@@ -628,6 +628,7 @@ const ALLOWED_RELAY_ACTIONS = new Set([
   "status",
   "enable",
   "disable",
+  "reset-identity",
   "pair-invite",
   "approve-device",
   "revoke-device",
