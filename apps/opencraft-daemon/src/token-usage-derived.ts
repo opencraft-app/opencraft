@@ -84,6 +84,8 @@ export class RolloutDerivedTokenUsage {
   private readonly dirtyAgain = new Set<string>();
   private fileAfter = "";
   private roundProgress = false;
+  /** Last size:dev:ino that already failed as source-replaced. Same bytes are not reread. */
+  private readonly steadyReplacement = new Map<string, string>();
   private readonly hadCache: boolean;
   private closed = false;
   private actualEnabled = true;
@@ -320,7 +322,16 @@ export class RolloutDerivedTokenUsage {
         // A complete file with unchanged size and inode has no new bytes to read.
         // Paths are re-resolved per read, which asks Codex Core for its directory
         // (and health without generations), so polling every file each second was
-        // a steady request loop. Shrinking or replaced files still take the full path.
+        // a steady request loop. Shrinking or a new dev:ino still takes the full path.
+        // Repeating one source-replaced failure used to reproject every pass and
+        // grow token-usage-derived.sqlite-wal; remember that size:dev:ino and skip
+        // until the source changes again.
+        if (file.complete === 1 && file.error === "source-replaced") {
+          const current = await stat8(String(file.path)).catch(() => null);
+          if (this.closed) return false;
+          const fingerprint = current ? `${current.size}:${current.dev}:${current.ino}` : "missing";
+          if (this.steadyReplacement.get(thread) === fingerprint) return true;
+        }
         if (file.complete === 1 && file.error === null && file.identity !== null) {
           const current = await stat8(String(file.path)).catch(() => null);
           if (this.closed) return false;
@@ -333,6 +344,7 @@ export class RolloutDerivedTokenUsage {
         if (this.closed) return false;
         const result = await readUsageIncrement({ path: String(file.path), nativeHome: this.options.nativeHome, source, threadId: thread, cursor: Number(file.cursor), identity: file.identity as string | null });
         if (this.closed) return false;
+        this.steadyReplacement.delete(thread);
         if(result.events.some(row=>row.event.kind==="session"&&row.event.data[0]!==thread))throw new Error("Usage session identity mismatch");
         const recoveredAvailability=file.error==="source-replaced"&&!result.more&&!result.missing;
         const changed=result.cursor!==Number(file.cursor)||result.identity!==file.identity||result.missing||file.complete!==(result.more?0:1)||recoveredAvailability;
@@ -354,8 +366,18 @@ export class RolloutDerivedTokenUsage {
           this.statement(this.database, "UPDATE token_usage_scopes SET enabled=? WHERE server_id=?").run(this.actualEnabled?1:0,this.options.serverId);
         });
         if (result.events.length || result.cursor > Number(file.cursor)) { this.roundProgress=true;return true; }
-      } catch {
+      } catch (error) {
         if (this.closed) return false;
+        if (error instanceof Error && (error.message === "Rollout source replaced" || (error as { code?: string }).code === "ENOENT")) {
+          const current = await stat8(String(file.path)).catch(() => null);
+          if (this.closed) return false;
+          this.steadyReplacement.set(thread, current ? `${current.size}:${current.dev}:${current.ino}` : "missing");
+          // Already recorded: keep the gap, but do not reproject this failure again.
+          if (file.complete === 1 && file.error === "source-replaced") {
+            this.gap(`file:${thread}`, thread, "source-replaced");
+            return true;
+          }
+        } else this.steadyReplacement.delete(thread);
         this.statement(this.retained, "UPDATE usage_files SET error='source-replaced',complete=1 WHERE thread_id=?").run(thread);
         this.gap(`file:${thread}`, thread, "source-replaced");
         this.ledger.commitReplayBatch(() => {

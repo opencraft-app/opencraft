@@ -280,6 +280,32 @@ for (const mode of ["truncate", "replace"] as const) {
  }));
 }
 
+test("a preset source-replaced rollout with a changed inode is not rewritten on later passes, and a later readable source still updates",()=>fixture(async f=>{
+ await writeFile(f.path,start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2));
+ const d=f.open();await drain(d);assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,false);
+ await rename(f.path,f.path+".orig");
+ await writeFile(f.path,start()+count("999","999"));
+ const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"));
+ retained.prepare("UPDATE usage_files SET error='source-replaced', complete=1 WHERE thread_id=?").run(thread);retained.close();
+ await drain(d);
+ const probe=new DatabaseSync(join(f.directory,"token-usage-derived.sqlite"),{readOnly:true});
+ const version=()=>Number(probe.prepare("PRAGMA data_version").get()!.data_version);
+ try{
+  const marked=version();
+  for(let i=0;i<3;i++)await drain(d);
+  assert.equal(version(),marked,"steady source-replaced passes must not write token-usage-derived.sqlite");
+  assert.equal(snapshot(d).summary.tokens,"5","replacement bytes are not adopted");
+  assert.equal(snapshot(d).coverage.partial,true);
+  await rm(f.path);await rename(f.path+".orig",f.path);
+  await appendFile(f.path,count("9","4",3)+line("event_msg",{type:"task_complete",turn_id:turn},4));
+  await drain(d);
+  assert.equal(snapshot(d).summary.tokens,"9");assert.equal(snapshot(d).summary.categories.settled,"9");assert.equal(snapshot(d).coverage.partial,false);
+  const recovered=version();
+  await drain(d);
+  assert.equal(version(),recovered,"a recovered rollout is not rewritten on the next pass");
+ }finally{probe.close();}
+}));
+
 test("close during the unchanged-file stat does not access a closed database",()=>fixture(async f=>{
  await writeFile(f.path,start()+count("5","5"));const d=f.open();await drain(d);
  const pending=d.step();d.close();assert.equal(await pending,false);
