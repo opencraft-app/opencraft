@@ -11,7 +11,7 @@ import { BridgeHost } from '../../apps/agent-bridge-host/src/host.js';
 import type { Storage } from '../../apps/agent-bridge-host/src/storage.js';
 import { attachGateway } from '../../apps/agent-bridge-host/src/server.js';
 import { codexDeclaration } from '../../apps/agent-bridge-host/src/codex-declaration.js';
-import { createServerCodexBridge } from '../../apps/opencraft-daemon/src/bridge-execution-admission';
+import { BridgeExecutionAdmissionTransport, createServerCodexBridge } from '../../apps/opencraft-daemon/src/bridge-execution-admission';
 import { CodexProviderBridge } from '../../apps/opencraft-daemon/src/codex-provider-bridge.js';
 import { CodexProviderBridgeSession } from '../../apps/opencraft-daemon/src/codex-provider-bridge-session.js';
 import { BridgeGatewaySession, BridgeOutboxReadError } from '../../apps/agent-bridge-host/src/gateway-session.js';
@@ -1401,6 +1401,73 @@ for (const proven of [true, false]) test(`model catalog category crosses the Hos
     assert.equal(error.data.creationRejectionCode, proven ? 'model_catalog_unavailable' : undefined);
   } finally { await session.close(); }
 });
+
+for (const disconnectBeforeStart of [true, false]) {
+  test(`another client can continue a Bridge Thread after an unobserved completion (disconnectBeforeStart=${disconnectBeforeStart})`, async () => {
+    const threadId = 'bridge:codex:offline-completion';
+    const startedInputs: string[] = [];
+    const dispatchedInputs: string[] = [];
+    const replies = new Map<string, { result?: unknown; error?: unknown }>();
+    let completed = 0;
+    let publish!: (threadId: string, frame: unknown) => void;
+    const session = new CodexProviderBridgeSession({
+      status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+      subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+    }, deliver => {
+      publish = deliver;
+      const gateway = new BridgeGatewaySession({
+        serverId: 'fixture', async request() { assert.fail('Unexpected Host request'); },
+        inbox: {
+          async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+          async readPendingInteractions() { return []; }, async pull() {}, async close() {},
+        },
+      }, deliver);
+      gateway.reserve(threadId);
+      gateway.command = async (_thread, _id, method, params) => {
+        assert.equal(method, 'turn/start');
+        const { clientUserMessageId } = params.native as { clientUserMessageId: string };
+        dispatchedInputs.push(clientUserMessageId);
+        return { turn: { id: clientUserMessageId, status: 'inProgress' } };
+      };
+      return gateway;
+    });
+    const transport = new BridgeExecutionAdmissionTransport(session, {
+      async admit(_threadId, inputId) {
+        return { serverId: 'fixture', threadId, execution: { inputId, executionId: inputId } };
+      },
+      sign: () => 'signed',
+      started(_threadId, inputId) { startedInputs.push(inputId); },
+      completed() { completed++; },
+    });
+    transport.subscribeMessage(raw => {
+      const reply = JSON.parse(raw);
+      if (typeof reply.id === 'string') replies.set(reply.id, reply);
+      assert.notEqual(reply.method, 'turn/completed', 'offline events must not be forwarded to a client');
+    });
+    const send = (client: string, method: string, id: string, params = {}) =>
+      transport.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: client }),
+        { sender: null, commitExecution: () => true });
+    const nativeStart = () => publish(threadId, { method: 'turn/started',
+      params: { threadId, turn: { id: 'initial', status: 'inProgress' } } });
+    try {
+      await send('initial-client', 'initialize', 'init-1');
+      await send('initial-client', 'turn/start', 'first', { threadId, clientUserMessageId: 'initial', input: [] });
+      assert.ok(replies.get('first')?.result);
+      if (!disconnectBeforeStart) nativeStart();
+      await send('initial-client', 'runtime/client/disconnect', 'disconnect');
+      if (disconnectBeforeStart) nativeStart();
+      publish(threadId, { method: 'turn/completed',
+        params: { threadId, turn: { id: 'initial', status: 'completed' } } });
+      await send('new-client', 'initialize', 'init-2');
+      await send('new-client', 'turn/start', 'next', { threadId, clientUserMessageId: 'follow-up', input: [] });
+      assert.equal(replies.get('next')?.error, undefined);
+      assert.ok(replies.get('next')?.result);
+      assert.deepEqual(dispatchedInputs, ['initial', 'follow-up']);
+      assert.deepEqual(startedInputs, ['initial']);
+      assert.equal(completed, 1);
+    } finally { await transport.close(); }
+  });
+}
 
 test('CodexProviderBridge pauses 100ms outbox polling while SSE stream is connected and wakes immediately on outbox events', async t => {
   const root = await mkdtemp(join(tmpdir(), 'bridge-sse-idle-'));
