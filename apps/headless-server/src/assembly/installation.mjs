@@ -266,6 +266,10 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       accountManagement?.useOwnerWrites(identityWrites);
       return actorAccess;
     },
+    membershipWrites() {
+      if (!membership || !identityWrites) throw new Error("Instance membership owner is unavailable");
+      return identityWrites;
+    },
     /** Server spaces, thread access over them, and shared thread notes. */
     async openSpaces() {
       serverSpaces = new ServerSpacesRuntime({ owner: serverStorage, bootstrapInstance: true });

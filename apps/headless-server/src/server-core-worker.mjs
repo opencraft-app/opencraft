@@ -9,6 +9,7 @@ import { sharedMemoryCommitFence } from "@opencraft/access-control/commit-fence/
 import { installCommunicationExtension } from "@opencraft/access-control/communication-extension";
 import { workerData } from "node:worker_threads";
 import { serverCoreDomains } from "./server-core-domains.mjs";
+import { MembershipStore } from "@opencraft/access-control";
 
 // The network thread's communication extension, as the standalone orchestration
 // Worker installed it. Trusted parent-owned data; no request selects the module.
@@ -21,9 +22,12 @@ serveServerCoreOwner((owner, data) => {
   const domains = serverCoreDomains(owner, {
     identityFence: data.identityFence ? sharedMemoryCommitFence(data.identityFence) : undefined,
   });
+  const membership = new MembershipStore(owner, { permissionProjection: false });
   return {
     methods: {
       ...domains.methods,
+      listInstanceMemberships: () => ({ members: membership.list(), actors: membership.listActors() }),
+      readInstanceAccessAudit: () => ({ events: membership.audit() }),
       // Node-only: both catalogs read a policy or gateway database by path.
       projectModelCatalog,
       filterGatewayModelCatalog: (path, actorId, models) => {
@@ -43,6 +47,12 @@ serveServerCoreOwner((owner, data) => {
         }
       },
     },
-    close: domains.close,
+    close: async () => {
+      try {
+        membership.close();
+      } finally {
+        await domains.close();
+      }
+    },
   };
 });

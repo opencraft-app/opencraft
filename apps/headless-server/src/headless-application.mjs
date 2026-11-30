@@ -106,6 +106,7 @@ import { openLoginAdmissionPolicy } from '@opencraft/plugin-login-admission/serv
 import { startHeadlessRuntimePlugins, validateRuntimePluginOptions } from "./runtime-plugins.mjs";
 import { installHeadlessExtensions, loadHeadlessExtensions, validateHeadlessExtensions } from "./headless-extensions.mjs";
 import { createHubController } from '@opencraft/hub-network/controller';
+import { startAccessOperator } from './access-operator.ts';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -145,6 +146,7 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
   let sshAccessFile;
   let sshRequireAccessKey = false;
   let accessControl = false;
+  let accessOperator = false;
   const accessMemberProviders = [];
   let relayConnectFile;
   let humanAuthConfig;
@@ -197,6 +199,8 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
       if (!localAccessFile?.startsWith('/')) throw new Error('--local-access-file requires an absolute private file');
     } else if (argument === '--access-control') {
       accessControl = true;
+    } else if (argument === '--access-operator') {
+      accessOperator = true;
     } else if (argument === '--access-member-provider') {
       const provider = argv[++index];
       if (typeof provider !== 'string' || !/^[a-z][a-z0-9._-]{0,127}$/u.test(provider) || accessMemberProviders.includes(provider)) throw new Error('--access-member-provider requires a unique provider identifier');
@@ -254,6 +258,7 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
     ...(isolateBrowserStorage ? { isolateBrowserStorage } : {}),
     ...(sshConfig ? { sshConfig } : {}),
     ...(accessControl ? { accessControl } : {}), ...(relayConnectFile ? { relayConnectFile } : {}),
+    ...(accessOperator ? { accessOperator } : {}),
     ...(humanAuthConfig ? { humanAuthConfig } : {}),
     ...(localAccessFile ? { localAccessFile } : {}),
     ...(imConfigFile ? { imConfigFile } : {}),
@@ -380,6 +385,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   let capabilitiesReadyResolve;
   const capabilitiesReady = new Promise(resolve => { capabilitiesReadyResolve = resolve; });
   let hubController;
+  let accessOperator;
   let usageQueries;
   // Explicit ports for shutdown state and for values constructed after the
   // closures that read them; assembly modules receive these instead of the
@@ -416,6 +422,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       results.push(...await Promise.allSettled(disposers.map(dispose => Promise.resolve().then(dispose))));
     };
     capabilitiesReadyResolve();
+    await settle([() => accessOperator?.close()]);
     workspaceHost.closeResourceReconciliation();
     await settle([workspaceHost.closeConversationResources]);
     let entryClosing;
@@ -513,6 +520,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       readSetupToken: humanConfiguration?.setupTokenFile ? () => readPrivateJson(humanConfiguration.setupTokenFile) : undefined,
       openLoginAdmission: loginAdmissionScope
         ? () => openLoginAdmissionPolicy({ ...loginAdmissionScope, path: join(dataDirectory, 'login-admission.sqlite') }) : undefined });
+    if (options.accessOperator === true && !instanceAccess) throw new Error('--access-operator requires instance membership');
     const { assetsStorage, botAdmission, installedBotProvider, workspaceRouting: deliveryRouting, assetsService,
       gitExecutionOwner, humanGitExecution, environmentLaunch, codexEnvironmentLaunch } = await workspaceHost.openExecutionDelivery({
       identity, workspaceExecution, workspaceRouting, coreEnvironmentLaunch, environmentIssuer: options.environmentIssuer,
@@ -1012,6 +1020,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     lateImPlugins.bind(await startImPlugins(imConfiguration,{dataDirectory,capabilities,prepareCapabilities: tools => capabilityMcp.prepare(tools),actors:actorStore,collaboration:actorCollaboration,actorAccess,getAppHost:() => appHostServer,admittedActor:actorId => !instanceAccess || instanceAccess.admitsActor(actorId),...await createChannelSyncDependencies(composition,channelSyncContext({collaboration:actorCollaboration,relayConnectFile:relayConfiguration ? options.relayConnectFile : undefined}))}));
     await nodeLocal.startAvailabilityNotification({ configFile: process.env.OPENCRAFT_AVAILABILITY_NOTIFICATION_CONFIG,
       getImService: () => lateImPlugins.current() });
+    if (options.accessOperator === true) {
+      accessOperator = await startAccessOperator(dataDirectory, {
+        actors: actorStore, writes: installation.membershipWrites(),
+        listInstanceMemberships: serverStorage.call.listInstanceMemberships,
+        readInstanceAccessAudit: serverStorage.call.readInstanceAccessAudit,
+      });
+    }
     capabilitiesReadyResolve();
     return { url: `http://127.0.0.1:${address.port}`, listenHost, listenPort: address.port, close };
   } catch (error) {
@@ -1026,6 +1041,7 @@ export async function runHeadlessCli({ parseArguments = parseHeadlessArguments, 
       process.stdout.write('Optional IM server plugins: --im-config ABSOLUTE_PRIVATE_JSON (also OPENCRAFT_IM_CONFIG_FILE); requires verified human sender bindings.\n');
       process.stdout.write('Optional instance-owned membership: --access-control (opencraft-server.sqlite under --data-dir); administer with access-admin. --access-member-provider PROVIDER admits verified identities from that provider as ordinary members; explicit revocations and admin roles remain authoritative. --relay-connect-file ABSOLUTE_PRIVATE_JSON enables an outbound relay and requires instance membership.\n');
       process.stdout.write('Optional human login (bundled opencraft.account plugin for local accounts): --human-auth-config ABSOLUTE_PRIVATE_JSON (local accounts and OIDC); initialize new instances at /setup with a private setupTokenFile, or recover with human-account. setupTokenFile enables instance membership; otherwise add --access-control explicitly.\n');
+      process.stdout.write('Optional live instance membership administration: --access-operator enables the private Unix socket for runtime/access-operator.mjs. Requires instance membership.\n');
       process.stdout.write('Optional same-machine managed Web workspace: --local-access-file ABSOLUTE_PRIVATE_FILE (also OPENCRAFT_LOCAL_ACCESS_FILE); the same private key file must be configured at the outer managed Web entry.\n');
       for (const line of help) process.stdout.write(line + '\n');
       process.stdout.write("Usage: opencraft-server [--host 127.0.0.1|0.0.0.0] [--port 10000] [--hub-target-port PORT] [--data-dir PATH] [--isolate-browser-storage] [--machine-name NAME] [--codex-agent-bridge-config PRIVATE_JSON] [--engines dsh,pi|pi|dsh] [--default-engine dsh|pi] [--ssh-servers PRIVATE_JSON] [--ssh-public-origin HTTPS_ORIGIN | --ssh-public-access] [--ssh-require-access-key] [--ssh-access-file PRIVATE_FILE] [--allow-unauthenticated-public] [--local-desktop | --trusted-internal-desktop] [--desktop-control]\nDefault: loopback only; SSH management uses shared installation access without an extra key. --ssh-require-access-key or --ssh-access-file enables key protection. Public SSH requires explicit opt-in; every permitted visitor can use saved connections in shared mode. HTTP provides no transport encryption. Desktop requires an installed verified observer. Trusted-internal desktop trusts everyone able to access this deployment; operator-owned network admission is required. Optional desktop control requires a separate installed private native executor.\n");

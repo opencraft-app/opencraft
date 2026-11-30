@@ -27,6 +27,7 @@
     "src/actor-ssh-keys.ts",
     "src/actor-ssh-keys-http.ts",
     "src/actor-ssh-key-import.ts",
+    "src/access-operator.ts",
     "src/environment-launch-admission.ts",
     "src/codex-environment-launch.ts",
     "src/personal-mcp-provider.ts",
