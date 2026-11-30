@@ -17,18 +17,28 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import {
   DEFAULT_RELEASES_ORIGIN,
+  RELEASE_ARCHIVE_SCHEMA_VERSION,
   RELEASE_CHANNEL_SCHEMA_VERSION,
   compareReleaseVersions,
   deriveAndroidVersionCode,
+  parseReleaseArchiveIndex,
   parseReleaseChannelDocument,
   parseReleaseVersion,
   trimTrailingSlashes,
+  type ReleaseArchiveEntry,
+  type ReleaseArchiveIndex,
   type ReleaseChannelDocument,
   type ReleaseChannelName,
   type ReleaseChannelPlatforms,
   type ReleasePlatformArtifact,
 } from "../../packages/app-host-protocol/src/client-updates.ts";
 import { CloudflareApi } from "./cloudflare-runtime.ts";
+import {
+  DEFAULT_RELEASES_PORTAL_WORKER,
+  buildReleasesPortalWorkerSource,
+  createEmptyReleaseArchiveIndex,
+  renderReleasesPortalHtml,
+} from "./releases-portal-page.ts";
 
 export const DEFAULT_RELEASES_BUCKET = "opencraft-releases";
 export const DEFAULT_RELEASES_DOMAIN = "releases.opencraft.app";
@@ -62,9 +72,13 @@ export interface PublishReleaseChannelOptions {
   readonly bucket: string;
   readonly customDomain: string;
   readonly publicOrigin: string;
+  readonly portalWorker?: string;
   readonly tag?: string;
   readonly candidateDir?: string;
   readonly changelogPath?: string;
+  readonly notesFile?: string;
+  readonly publishedAt?: string;
+  readonly skipExistingBinaries?: boolean;
   readonly rolloutPercent: number;
   readonly revokeVersions: readonly string[];
 }
@@ -559,14 +573,77 @@ async function getExistingChannelDocument(options: {
   return parseReleaseChannelDocument(raw);
 }
 
+async function getExistingArchiveIndex(options: {
+  readonly accountId: string;
+  readonly token: string;
+  readonly bucket: string;
+}): Promise<ReleaseArchiveIndex> {
+  const key = "releases/index.json";
+  const encodedKey = key.split("/").map(encodeURIComponent).join("/");
+  const url = `${API_BASE}/accounts/${options.accountId}/r2/buckets/${encodeURIComponent(options.bucket)}/objects/${encodedKey}`;
+  const response = await fetch(url, {
+    headers: { authorization: `Bearer ${options.token}` },
+  });
+  if (response.status === 404) return createEmptyReleaseArchiveIndex();
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 300);
+    throw new Error(`R2 GET ${key} failed (HTTP ${response.status}): ${detail}`);
+  }
+  const raw = (await response.json()) as unknown;
+  return parseReleaseArchiveIndex(raw);
+}
+
+export function upsertReleaseArchiveIndex(input: {
+  readonly existing: ReleaseArchiveIndex;
+  readonly entry: ReleaseArchiveEntry;
+  readonly latestStableVersion: string | null;
+  readonly latestBetaVersion: string | null;
+  readonly revokedVersions: ReadonlySet<string>;
+  readonly updatedAt?: string;
+}): ReleaseArchiveIndex {
+  const byTag = new Map<string, ReleaseArchiveEntry>();
+  for (const prev of input.existing.releases) {
+    byTag.set(prev.tag, {
+      ...prev,
+      revoked: prev.revoked || input.revokedVersions.has(prev.version),
+    });
+  }
+  byTag.set(input.entry.tag, {
+    ...input.entry,
+    revoked: input.entry.revoked || input.revokedVersions.has(input.entry.version),
+  });
+  const sorted = [...byTag.values()].sort((a, b) => compareReleaseVersions(b.version, a.version));
+  return {
+    schemaVersion: RELEASE_ARCHIVE_SCHEMA_VERSION,
+    updatedAt: input.updatedAt ?? new Date().toISOString(),
+    latestStableVersion: input.latestStableVersion,
+    latestBetaVersion: input.latestBetaVersion,
+    releases: sorted,
+  };
+}
+
+interface WorkerCustomDomainRecord {
+  readonly id: string;
+  readonly hostname: string;
+  readonly service: string;
+}
+
 export async function provisionReleaseBucket(options: {
   readonly accountId: string;
   readonly token: string;
   readonly bucket: string;
   readonly customDomain: string;
+  readonly portalWorker?: string;
   readonly log?: (line: string) => void;
 }): Promise<{ readonly zoneId: string | null }> {
-  const { accountId, token, bucket, customDomain, log = (line) => console.log(`[releases:r2] ${line}`) } = options;
+  const {
+    accountId,
+    token,
+    bucket,
+    customDomain,
+    portalWorker = DEFAULT_RELEASES_PORTAL_WORKER,
+    log = (line) => console.log(`[releases:r2] ${line}`),
+  } = options;
   const api = new CloudflareApi(accountId, token);
 
   const existingBuckets = await api.listBuckets();
@@ -595,33 +672,62 @@ export async function provisionReleaseBucket(options: {
   });
   log(`configured public GET/HEAD/Range CORS on R2 bucket ${bucket}`);
 
+  // Deploy / update the lightweight Edge Portal Worker (`opencraft-releases-portal`)
+  // serving `/` (`index.html`), `/releases/index.json`, `/channels/*.json`, and `/releases/*` with RFC 9110 Range.
+  const workerMetadata = {
+    main_module: "worker.mjs",
+    compatibility_date: "2025-02-01",
+    bindings: [{ type: "r2_bucket", name: "RELEASES_BUCKET", bucket_name: bucket }],
+  };
+  const workerForm = new FormData();
+  workerForm.set("metadata", new Blob([JSON.stringify(workerMetadata)], { type: "application/json" }));
+  workerForm.set(
+    "worker.mjs",
+    new Blob([buildReleasesPortalWorkerSource()], { type: "application/javascript+module" }),
+    "worker.mjs",
+  );
+  await api.call("PUT", `/workers/scripts/${portalWorker}`, workerForm);
+  log(`deployed portal Worker: ${portalWorker}`);
+
   const zone = customDomain ? await findZoneForHostname(token, accountId, customDomain) : null;
   if (!zone) {
     log(`zone for ${customDomain} not found on account; skipping custom domain attachment`);
     return { zoneId: null };
   }
 
-  const domainList = await api.call<{ domains: R2CustomDomainRecord[] }>(
+  // If `customDomain` was previously attached directly as an R2 Custom Domain, detach it
+  // before binding the Workers Custom Domain so `/` serves the archive portal cleanly.
+  const r2DomainList = await api.call<{ domains: R2CustomDomainRecord[] }>(
     "GET",
     `/r2/buckets/${encodeURIComponent(bucket)}/domains/custom`,
   );
-  const existingDomain = domainList.domains.find((d) => d.domain.toLowerCase() === customDomain.toLowerCase());
-  if (!existingDomain) {
-    await api.call("POST", `/r2/buckets/${encodeURIComponent(bucket)}/domains/custom`, {
-      domain: customDomain,
-      enabled: true,
-      zoneId: zone.id,
-    });
-    log(`attached R2 custom domain https://${customDomain} (zone ${zone.name})`);
-  } else if (!existingDomain.enabled) {
-    await api.call(
-      "PUT",
-      `/r2/buckets/${encodeURIComponent(bucket)}/domains/custom/${encodeURIComponent(customDomain)}`,
-      { enabled: true },
+  const legacyR2Domain = r2DomainList.domains.find((d) => d.domain.toLowerCase() === customDomain.toLowerCase());
+  if (legacyR2Domain) {
+    await fetch(
+      `${API_BASE}/accounts/${accountId}/r2/buckets/${encodeURIComponent(bucket)}/domains/custom/${encodeURIComponent(customDomain)}`,
+      {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${token}` },
+      },
     );
-    log(`re-enabled R2 custom domain https://${customDomain}`);
+    log(`migrated ${customDomain} off direct R2 custom domain to Worker custom domain`);
+  }
+
+  const workerDomains = await api.call<WorkerCustomDomainRecord[]>("GET", "/workers/domains");
+  const boundWorkerDomain = workerDomains.find((d) => d.hostname.toLowerCase() === customDomain.toLowerCase());
+  if (boundWorkerDomain && boundWorkerDomain.service !== portalWorker) {
+    throw new Error(`Custom domain ${customDomain} is already bound to another Worker (${boundWorkerDomain.service})`);
+  }
+  if (!boundWorkerDomain) {
+    await api.call("PUT", "/workers/domains", {
+      zone_id: zone.id,
+      hostname: customDomain,
+      service: portalWorker,
+      environment: "production",
+    });
+    log(`bound Worker custom domain https://${customDomain} -> ${portalWorker}`);
   } else {
-    log(`verified R2 custom domain https://${customDomain} is attached`);
+    log(`verified Worker custom domain https://${customDomain} -> ${portalWorker}`);
   }
 
   return { zoneId: zone.id };
@@ -651,10 +757,30 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
     token: options.token,
     bucket: options.bucket,
     customDomain: options.customDomain,
+    ...(options.portalWorker ? { portalWorker: options.portalWorker } : {}),
     log,
   });
 
-  if (options.mode === "provision") return;
+  if (options.mode === "provision") {
+    const archive = await getExistingArchiveIndex({
+      accountId: options.accountId,
+      token: options.token,
+      bucket: options.bucket,
+    });
+    const htmlBytes = Buffer.from(renderReleasesPortalHtml(archive), "utf8");
+    await putR2Object({
+      accountId: options.accountId,
+      token: options.token,
+      bucket: options.bucket,
+      key: "index.html",
+      contentType: "text/html; charset=utf-8",
+      cacheControl: "public, max-age=30, s-maxage=60, stale-while-revalidate=300",
+      contentLength: htmlBytes.byteLength,
+      bodyFactory: () => htmlBytes,
+    });
+    log(`refreshed portal index.html (${archive.releases.length} archived release(s))`);
+    return;
+  }
 
   if (!options.tag || !options.candidateDir) {
     throw new Error("--tag and --candidate-dir are required in publish mode");
@@ -691,6 +817,18 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
         throw new Error(`Local artifact digest mismatch for ${artifactName}`);
       }
       const key = `releases/${options.tag}/${artifactName}`;
+      if (options.skipExistingBinaries) {
+        const headCheck = await fetch(
+          `${trimTrailingSlashes(options.publicOrigin)}/${key.split("/").map(encodeURIComponent).join("/")}`,
+          {
+            method: "HEAD",
+          },
+        ).catch(() => null);
+        if (headCheck?.ok && Number(headCheck.headers.get("content-length")) === actual.size) {
+          log(`reusing existing ${key} (${(actual.size / (1024 * 1024)).toFixed(1)} MiB)`);
+          continue;
+        }
+      }
       log(`uploading ${key} (${(actual.size / (1024 * 1024)).toFixed(1)} MiB)...`);
       if (actual.size > SINGLE_PUT_MAX_BYTES) {
         multipartSession ??= await openEphemeralR2MultipartSession({
@@ -739,7 +877,14 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
   });
 
   let notes = "";
-  if (options.changelogPath) {
+  if (options.notesFile) {
+    try {
+      notes = (await readFile(options.notesFile, "utf8")).trim();
+    } catch {
+      notes = "";
+    }
+  }
+  if (!notes && options.changelogPath) {
     try {
       const changelogRaw = await readFile(options.changelogPath, "utf8");
       notes = extractChangelogSection(changelogRaw, options.tag);
@@ -751,7 +896,7 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
     notes = `OpenCraft ${options.tag} (${manifest.commit.slice(0, 12)})`;
   }
 
-  const [existingStable, existingBeta] = await Promise.all([
+  const [existingStable, existingBeta, existingArchive] = await Promise.all([
     getExistingChannelDocument({
       accountId: options.accountId,
       token: options.token,
@@ -764,14 +909,24 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
       bucket: options.bucket,
       channel: "beta",
     }),
+    getExistingArchiveIndex({
+      accountId: options.accountId,
+      token: options.token,
+      bucket: options.bucket,
+    }),
   ]);
+
+  const publishedAt =
+    options.publishedAt && !Number.isNaN(Date.parse(options.publishedAt))
+      ? new Date(options.publishedAt).toISOString()
+      : new Date().toISOString();
 
   const candidateDoc: Omit<ReleaseChannelDocument, "channel"> = {
     schemaVersion: RELEASE_CHANNEL_SCHEMA_VERSION,
     tag: options.tag,
     version,
     commit: manifest.commit,
-    publishedAt: new Date().toISOString(),
+    publishedAt,
     androidVersionCode: deriveAndroidVersionCode(version),
     rolloutPercent: options.rolloutPercent,
     revokedVersions: [],
@@ -786,6 +941,7 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
     extraRevokedVersions: options.revokeVersions,
   });
 
+  const baseOrigin = trimTrailingSlashes(options.publicOrigin);
   const purgedUrls: string[] = [];
   for (const [channelName, doc] of [
     ["stable", next.stable],
@@ -805,9 +961,65 @@ export async function publishReleaseChannel(options: PublishReleaseChannelOption
       contentLength: serialized.byteLength,
       bodyFactory: () => serialized,
     });
-    purgedUrls.push(`${trimTrailingSlashes(options.publicOrigin)}/${key}`);
+    purgedUrls.push(`${baseOrigin}/${key}`);
     log(`advanced ${key} -> ${doc.tag} (androidVersionCode=${doc.androidVersionCode})`);
   }
+
+  const effectiveStable = next.stable ?? existingStable;
+  const effectiveBeta = next.beta ?? existingBeta;
+  const allRevoked = new Set<string>([
+    ...(effectiveStable?.revokedVersions ?? []),
+    ...(effectiveBeta?.revokedVersions ?? []),
+    ...options.revokeVersions,
+  ]);
+
+  const archiveEntry: ReleaseArchiveEntry = {
+    tag: options.tag,
+    version,
+    channel: version.includes("-beta.") ? "beta" : "stable",
+    commit: manifest.commit,
+    publishedAt,
+    androidVersionCode: candidateDoc.androidVersionCode,
+    revoked: allRevoked.has(version),
+    notes,
+    manifestUrl: `${baseOrigin}/releases/${encodeURIComponent(options.tag)}/release-manifest.json`,
+    platforms,
+  };
+
+  const nextArchive = upsertReleaseArchiveIndex({
+    existing: existingArchive,
+    entry: archiveEntry,
+    latestStableVersion: effectiveStable?.version ?? null,
+    latestBetaVersion: effectiveBeta?.version ?? null,
+    revokedVersions: allRevoked,
+  });
+  parseReleaseArchiveIndex(nextArchive);
+
+  const archiveBytes = Buffer.from(JSON.stringify(nextArchive, null, 2) + "\n", "utf8");
+  await putR2Object({
+    accountId: options.accountId,
+    token: options.token,
+    bucket: options.bucket,
+    key: "releases/index.json",
+    contentType: "application/json; charset=utf-8",
+    cacheControl: "public, max-age=30, s-maxage=60, stale-while-revalidate=300",
+    contentLength: archiveBytes.byteLength,
+    bodyFactory: () => archiveBytes,
+  });
+
+  const portalHtmlBytes = Buffer.from(renderReleasesPortalHtml(nextArchive), "utf8");
+  await putR2Object({
+    accountId: options.accountId,
+    token: options.token,
+    bucket: options.bucket,
+    key: "index.html",
+    contentType: "text/html; charset=utf-8",
+    cacheControl: "public, max-age=30, s-maxage=60, stale-while-revalidate=300",
+    contentLength: portalHtmlBytes.byteLength,
+    bodyFactory: () => portalHtmlBytes,
+  });
+  purgedUrls.push(`${baseOrigin}/`, `${baseOrigin}/index.html`, `${baseOrigin}/releases/index.json`);
+  log(`updated archive releases/index.json & portal index.html (${nextArchive.releases.length} total release(s))`);
 
   if (zoneId && purgedUrls.length > 0) {
     await purgeZoneUrls(options.token, zoneId, purgedUrls);
@@ -825,6 +1037,9 @@ export async function parsePublishArgs(
   let tag: string | undefined;
   let candidateDir: string | undefined;
   let changelogPath: string | undefined = resolve("CHANGELOG.md");
+  let notesFile: string | undefined;
+  let publishedAt: string | undefined;
+  let skipExistingBinaries = false;
   let rolloutPercent = 100;
   const revokeVersions: string[] = [];
 
@@ -832,6 +1047,10 @@ export async function parsePublishArgs(
     const flag = argv[i];
     if (flag === "--provision") {
       mode = "provision";
+      continue;
+    }
+    if (flag === "--skip-existing-binaries") {
+      skipExistingBinaries = true;
       continue;
     }
     const val = argv[i + 1];
@@ -842,6 +1061,8 @@ export async function parsePublishArgs(
     else if (flag === "--tag") tag = val;
     else if (flag === "--candidate-dir") candidateDir = resolve(val);
     else if (flag === "--changelog") changelogPath = resolve(val);
+    else if (flag === "--notes-file") notesFile = resolve(val);
+    else if (flag === "--published-at") publishedAt = val;
     else if (flag === "--rollout-percent") rolloutPercent = Number(val);
     else if (flag === "--revoke-version") revokeVersions.push(val);
     else throw new Error(`Unknown flag: ${flag}`);
@@ -865,6 +1086,9 @@ export async function parsePublishArgs(
     ...(tag ? { tag } : {}),
     ...(candidateDir ? { candidateDir } : {}),
     ...(changelogPath ? { changelogPath } : {}),
+    ...(notesFile ? { notesFile } : {}),
+    ...(publishedAt ? { publishedAt } : {}),
+    ...(skipExistingBinaries ? { skipExistingBinaries: true } : {}),
     rolloutPercent,
     revokeVersions,
   };

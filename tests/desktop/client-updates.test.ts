@@ -18,6 +18,7 @@ import {
   compareReleaseVersions,
   deriveAndroidVersionCode,
   evaluateReleaseAvailability,
+  parseReleaseArchiveIndex,
   parseReleaseChannelDocument,
   type ClientUpdateState,
   type ReleaseChannelDocument,
@@ -39,7 +40,13 @@ import {
   buildPlatformsMap,
   extractChangelogSection,
   selectUpdatedChannels,
+  upsertReleaseArchiveIndex,
 } from "../../scripts/cloudflare/publish-release-channel";
+import {
+  createEmptyReleaseArchiveIndex,
+  parseHttpByteRange,
+  renderReleasesPortalHtml,
+} from "../../scripts/cloudflare/releases-portal-page";
 
 test("release version ordering and Android versionCode derivation handle betas and stables", () => {
   assert.ok(compareReleaseVersions("0.3.0-beta.2", "0.3.0-beta.1") > 0);
@@ -785,4 +792,66 @@ test("OpenCraftDaemonClientManager retires a running daemon from a previous bina
 
   await manager.ensureStarted();
   assert.equal(shutdownRequestedCount, 1);
+});
+
+test("releases portal archive index orders versions newest-first, escapes seed JSON safely, and resolves HTTP byte ranges", () => {
+  assert.deepEqual(parseHttpByteRange(null, 1000), { kind: "full" });
+  assert.deepEqual(parseHttpByteRange("bytes=0-99", 1000), { kind: "partial", offset: 0, length: 100 });
+  assert.deepEqual(parseHttpByteRange("bytes=900-", 1000), { kind: "partial", offset: 900, length: 100 });
+  assert.deepEqual(parseHttpByteRange("bytes=-10", 1000), { kind: "partial", offset: 990, length: 10 });
+  assert.deepEqual(parseHttpByteRange("bytes=1000-1010", 1000), { kind: "unsatisfiable" });
+  assert.deepEqual(parseHttpByteRange("bytes=500-200", 1000), { kind: "unsatisfiable" });
+
+  let archive = createEmptyReleaseArchiveIndex("2026-11-30T00:00:00.000Z");
+  archive = upsertReleaseArchiveIndex({
+    existing: archive,
+    entry: {
+      tag: "v0.2.0",
+      version: "0.2.0",
+      channel: "stable",
+      commit: "1".repeat(40),
+      publishedAt: "2026-11-23T04:44:41.000Z",
+      androidVersionCode: 20099,
+      revoked: false,
+      notes: "Initial </script> & safe notes",
+      manifestUrl: "https://releases.opencraft.app/releases/v0.2.0/release-manifest.json",
+      platforms: {},
+    },
+    latestStableVersion: "0.2.0",
+    latestBetaVersion: "0.2.0",
+    revokedVersions: new Set(),
+    updatedAt: "2026-11-30T01:00:00.000Z",
+  });
+  archive = upsertReleaseArchiveIndex({
+    existing: archive,
+    entry: {
+      tag: "v0.3.0-beta.4",
+      version: "0.3.0-beta.4",
+      channel: "beta",
+      commit: "2".repeat(40),
+      publishedAt: "2026-11-30T02:00:00.000Z",
+      androidVersionCode: 30004,
+      revoked: false,
+      notes: "Beta 4",
+      manifestUrl: "https://releases.opencraft.app/releases/v0.3.0-beta.4/release-manifest.json",
+      platforms: {},
+    },
+    latestStableVersion: "0.2.0",
+    latestBetaVersion: "0.3.0-beta.4",
+    revokedVersions: new Set(),
+    updatedAt: "2026-11-30T02:00:00.000Z",
+  });
+
+  const parsed = parseReleaseArchiveIndex(archive);
+  assert.deepEqual(
+    parsed.releases.map((r) => r.tag),
+    ["v0.3.0-beta.4", "v0.2.0"],
+  );
+  assert.equal(parsed.latestStableVersion, "0.2.0");
+  assert.equal(parsed.latestBetaVersion, "0.3.0-beta.4");
+
+  const html = renderReleasesPortalHtml(parsed);
+  assert.ok(html.includes("OpenCraft Releases"));
+  assert.ok(!html.includes("Initial </script>"), "Embedded script seed must escape </script> sequences");
+  assert.ok(html.includes("Initial \\u003c/script\\u003e"));
 });

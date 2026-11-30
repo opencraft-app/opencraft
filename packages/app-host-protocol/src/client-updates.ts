@@ -335,6 +335,136 @@ export interface ClientUpdateState {
   readonly errorMessage: string | null;
 }
 
+export const RELEASE_ARCHIVE_SCHEMA_VERSION = 1 as const;
+
+export interface ReleaseArchiveEntry {
+  readonly tag: string;
+  readonly version: string;
+  readonly channel: ReleaseChannelName;
+  readonly commit: string;
+  readonly publishedAt: string;
+  readonly androidVersionCode: number;
+  readonly revoked: boolean;
+  readonly notes: string;
+  readonly manifestUrl: string;
+  readonly platforms: ReleaseChannelPlatforms;
+}
+
+export interface ReleaseArchiveIndex {
+  readonly schemaVersion: typeof RELEASE_ARCHIVE_SCHEMA_VERSION;
+  readonly updatedAt: string;
+  readonly latestStableVersion: string | null;
+  readonly latestBetaVersion: string | null;
+  readonly releases: readonly ReleaseArchiveEntry[];
+}
+
+export function parseReleaseArchiveIndex(
+  value: unknown,
+  options?: { readonly allowHttpLoopback?: boolean },
+): ReleaseArchiveIndex {
+  if (!isRecord(value)) throw new Error("Invalid release archive index");
+  if (value.schemaVersion !== RELEASE_ARCHIVE_SCHEMA_VERSION) {
+    throw new Error("Unsupported release archive schemaVersion");
+  }
+  if (typeof value.updatedAt !== "string" || Number.isNaN(Date.parse(value.updatedAt))) {
+    throw new Error("Invalid release archive updatedAt");
+  }
+  const latestStableVersion =
+    value.latestStableVersion === null || value.latestStableVersion === undefined
+      ? null
+      : typeof value.latestStableVersion === "string" && parseReleaseVersion(value.latestStableVersion)
+        ? value.latestStableVersion
+        : (() => {
+            throw new Error("Invalid latestStableVersion in release archive");
+          })();
+  const latestBetaVersion =
+    value.latestBetaVersion === null || value.latestBetaVersion === undefined
+      ? null
+      : typeof value.latestBetaVersion === "string" && parseReleaseVersion(value.latestBetaVersion)
+        ? value.latestBetaVersion
+        : (() => {
+            throw new Error("Invalid latestBetaVersion in release archive");
+          })();
+  if (!Array.isArray(value.releases) || value.releases.length > 1000) {
+    throw new Error("Invalid releases list in release archive");
+  }
+  const releases: ReleaseArchiveEntry[] = value.releases.map((item) => {
+    if (!isRecord(item)) throw new Error("Invalid release archive entry");
+    if (!isReleaseChannelName(item.channel)) throw new Error("Invalid release archive entry channel");
+    if (typeof item.version !== "string" || !parseReleaseVersion(item.version)) {
+      throw new Error("Invalid release archive entry version");
+    }
+    if (typeof item.tag !== "string" || item.tag !== `v${item.version}`) {
+      throw new Error("Invalid release archive entry tag");
+    }
+    if (typeof item.commit !== "string" || !COMMIT_PATTERN.test(item.commit)) {
+      throw new Error("Invalid release archive entry commit");
+    }
+    if (typeof item.publishedAt !== "string" || Number.isNaN(Date.parse(item.publishedAt))) {
+      throw new Error("Invalid release archive entry publishedAt");
+    }
+    if (
+      typeof item.androidVersionCode !== "number" ||
+      !Number.isSafeInteger(item.androidVersionCode) ||
+      item.androidVersionCode < 1
+    ) {
+      throw new Error("Invalid release archive entry androidVersionCode");
+    }
+    if (typeof item.revoked !== "boolean") {
+      throw new Error("Invalid release archive entry revoked flag");
+    }
+    if (typeof item.notes !== "string" || item.notes.length > 65_536) {
+      throw new Error("Invalid release archive entry notes");
+    }
+    if (typeof item.manifestUrl !== "string") {
+      throw new Error("Invalid release archive entry manifestUrl");
+    }
+    let parsedManifestUrl: URL;
+    try {
+      parsedManifestUrl = new URL(item.manifestUrl);
+    } catch {
+      throw new Error("Invalid release archive entry manifestUrl");
+    }
+    const allowLoopback = Boolean(options?.allowHttpLoopback);
+    const isLoopbackHttp =
+      allowLoopback &&
+      parsedManifestUrl.protocol === "http:" &&
+      (parsedManifestUrl.hostname === "127.0.0.1" || parsedManifestUrl.hostname === "localhost");
+    if (parsedManifestUrl.protocol !== "https:" && !isLoopbackHttp) {
+      throw new Error("Release archive manifestUrl must use HTTPS");
+    }
+    if (!isRecord(item.platforms)) {
+      throw new Error("Invalid release archive entry platforms");
+    }
+    const platforms: Partial<Record<(typeof PLATFORM_KEYS)[number], ReleasePlatformArtifact>> = {};
+    for (const key of PLATFORM_KEYS) {
+      const entry = item.platforms[key];
+      if (entry !== undefined) {
+        platforms[key] = parseReleasePlatformArtifact(entry, options);
+      }
+    }
+    return {
+      tag: item.tag,
+      version: item.version,
+      channel: item.channel,
+      commit: item.commit,
+      publishedAt: item.publishedAt,
+      androidVersionCode: item.androidVersionCode,
+      revoked: item.revoked,
+      notes: item.notes,
+      manifestUrl: parsedManifestUrl.href,
+      platforms,
+    };
+  });
+  return {
+    schemaVersion: RELEASE_ARCHIVE_SCHEMA_VERSION,
+    updatedAt: value.updatedAt,
+    latestStableVersion,
+    latestBetaVersion,
+    releases,
+  };
+}
+
 export type DesktopUpdateAction =
   | { readonly type: "check"; readonly manual?: boolean }
   | { readonly type: "download" }
