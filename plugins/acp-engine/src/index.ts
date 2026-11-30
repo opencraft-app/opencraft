@@ -15,6 +15,7 @@ import { permissionModeProfileId, type NativeConversationProject } from "@opencr
 import type { HostInputPort, HostInputReceipt } from "@opencraft/appserver-protocol/host-inputs";
 import { AcpStdioTransport, AcpProtocolError, type AcpObject as Value } from "./transport.js";
 import { codexBaseModelId, splitModelVariant } from "./model-variant.js";
+import { prepareAcpPromptContent, type PreparedAcpPrompt, type StagedAttachmentLocation } from "./prompt-content.js";
 
 export interface AcpEngineOptions {
   executionCli?: ScopedExecutionCliPort;
@@ -40,6 +41,8 @@ export interface AcpEngineOptions {
   };
   permission?: "allow-once" | "reject";
   reconnectWindowMs?: number;
+  resolveStagedAttachment?: (name: string, path: string) => Promise<StagedAttachmentLocation | null>;
+  onAuthFailure?: () => void;
 }
 interface Session {
   schemaVersion: 1; id: string; nativeId: string; cwd: string; model: string | null; name: string | null;
@@ -76,6 +79,19 @@ interface Creation {
 const value = (input: unknown): Value => input && typeof input === "object" && !Array.isArray(input) ? input as Value : {};
 const fault = (message: string, code = -32602): never => { throw new AppServerRpcError({ code, message }); };
 const safeId = (id: unknown): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/u.test(id);
+function isAcpAuthError(error: unknown): boolean {
+  if (error instanceof AcpProtocolError) {
+    const category = value(error.data).category;
+    if (category === "auth") return true;
+  }
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /\b401\b|\bunauthorized\b|\bauthentication required\b|\bsign[- ]in required\b/iu.test(message);
+}
+function isAcpAuthMessageText(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0 && trimmed.length <= 160
+    && /^(?:error:\s*)?(?:401\s+unauthorized|http\s+401\b|unauthorized\s*\(401\))/iu.test(trimmed);
+}
 
 /** A long-lived ACP owner shared by standard ACP peers, DSH ACP and Claude ACP.
  * A provider is enabled only with an explicit installed command; no CLI is
@@ -646,8 +662,13 @@ export class AcpEngine implements ExecutionEngineProvider {
       if (params.effort != null || params.reasoningEffort != null) await this.setReasoning(session, params.effort ?? params.reasoningEffort);
       if (Object.hasOwn(params, "serviceTier")) await this.setServiceTier(session, params.serviceTier);
       runtime.owner = client;
-      const userPrompt = continuing ? [{ type: "text", text: "Continue." }] : this.promptContent(params.input);
-      return this.prompt(session, this.promptWithContext(userPrompt, params.additionalContext), typeof params.__opencraftDelegationId === "string" ? params.__opencraftDelegationId : null, params.clientUserMessageId, userPrompt, typeof params.__opencraftExecutionCli === "string" ? params.__opencraftExecutionCli : undefined);
+      const userPrompt: PreparedAcpPrompt = continuing
+        ? { prompt: [{ type: "text", text: "Continue." }], userContent: [{ type: "text", text: "Continue.", text_elements: [] }], visibleText: "Continue." }
+        : await prepareAcpPromptContent(params.input, {
+            cwd: session.cwd,
+            resolveStagedAttachment: this.options.resolveStagedAttachment,
+          });
+      return this.prompt(session, this.promptWithContext(userPrompt.prompt, params.additionalContext), typeof params.__opencraftDelegationId === "string" ? params.__opencraftDelegationId : null, params.clientUserMessageId, userPrompt, typeof params.__opencraftExecutionCli === "string" ? params.__opencraftExecutionCli : undefined);
     }
     if (method === "turn/interrupt") {
       if (runtime.active && params.turnId && params.turnId !== runtime.active.id) return fault("ACP turn changed", -32000);
@@ -716,10 +737,6 @@ export class AcpEngine implements ExecutionEngineProvider {
       if (!tool || typeof tool.name !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/u.test(tool.name) || names.has(tool.name) || !tool.inputSchema || typeof tool.inputSchema !== "object") return fault("Invalid ACP dynamic tool");
       names.add(tool.name); return { name: tool.name, description: String(tool.description ?? ""), inputSchema: tool.inputSchema };
     });
-  }
-  private promptContent(input: unknown): Value[] {
-    if (!Array.isArray(input) || !input.length) return fault("ACP input must contain text");
-    return input.map(item => { if (!item || item.type !== "text" || typeof item.text !== "string") return fault("This ACP adapter supports text input only"); return { type: "text", text: item.text }; });
   }
   private captureModels(session: Session, result: Value): void {
     const options: Value[] = Array.isArray(result.configOptions) ? result.configOptions : [];
@@ -944,7 +961,7 @@ export class AcpEngine implements ExecutionEngineProvider {
       if (cursor) cursors.add(cursor);
     } while (cursor && !this.closed);
   }
-  private async prompt(session: Session, prompt: Value[], delegationId: string | null, inputId?: string, userPrompt: Value[] = prompt, cliCredential?: string): Promise<any> {
+  private async prompt(session: Session, prompt: Value[], delegationId: string | null, inputId?: string, userPrompt?: PreparedAcpPrompt, cliCredential?: string): Promise<any> {
     await this.resume(session, inputId); const runtime = this.state(session.id);
     const advertisedEffort = this.id === "cursor" || (session.reasoningConfig && !this.variantReasoningCatalog(session))
       ? session.reasoningConfig?.currentValue ?? null : null;
@@ -964,9 +981,9 @@ export class AcpEngine implements ExecutionEngineProvider {
     runtime.active = { id: `acp-turn-${randomUUID()}`, delegationId, ...(inputId ? { inputId } : {}), items: [], status: "inProgress", startedAtMs: Date.now() };
     const active = runtime.active;
     active.items.push({ id: `${active.id}:user`, type: "userMessage", clientId: inputId ?? null,
-      content: userPrompt.map(item => ({ type: "text", text: item.text, text_elements: [] })) });
+      content: userPrompt?.userContent ?? prompt.map(item => ({ type: "text", text: item.text, text_elements: [] })) });
     session.lastTurn = { id: active.id, status: active.status };
-    const firstText = userPrompt.map(item => item.text).join(" ").replace(/\s+/gu, " ").trim();
+    const firstText = (userPrompt?.visibleText ?? prompt.map(item => item.text).join(" ")).replace(/\s+/gu, " ").trim();
     if (!session.preview && firstText) session.preview = Array.from(firstText).slice(0, 160).join("");
     const initialTitle = !session.name && session.nameOrigin !== "manual" && firstText
       ? Array.from(firstText).slice(0, 80).join("") : null;
@@ -976,20 +993,29 @@ export class AcpEngine implements ExecutionEngineProvider {
     this.notify("turn/started", { threadId: session.id, turn: this.turn(runtime), ...(inputId ? { clientMessageId: inputId } : {}) });
     void this.native(session).request("session/prompt", { sessionId: session.nativeId, prompt: nativePrompt }, 0).then(result => {
       if (runtime.active !== active || active.status !== "inProgress") return;
+      const agentMessages = active.items.filter(item => item.type === "agentMessage");
+      const hasOtherWork = active.items.some(item => item.type !== "userMessage" && item.type !== "agentMessage");
+      if (!hasOtherWork && agentMessages.length > 0 && isAcpAuthMessageText(agentMessages.map(item => String(item.text ?? "")).join("\n"))) {
+        this.options.onAuthFailure?.();
+        void this.failPrompt(session, runtime, "acpAuthRequired").catch(() => { this.persistenceFailed = true; });
+        return;
+      }
       active.status = result.stopReason === "cancelled" ? "interrupted" : "completed";
       session.lastTurn = { id: active.id, status: active.status }; void this.save(session).catch(() => {});
       for (const item of active.items) if (item.type === "agentMessage" || item.type === "reasoning") this.notify("item/completed", { threadId: session.id, turnId: active.id, item });
       this.notify("turn/completed", { threadId: session.id, turn: this.turn(runtime) });
       for (const key of this.callbacks.keys()) if (key.startsWith(`${this.incarnation}:${session.id}:${active.id}:`)) this.callbacks.delete(key);
-    }, () => {
+    }, error => {
       if (runtime.active !== active || active.status !== "inProgress") return;
-      const code = this.nativeOutcomeUnknown ? "acpPromptUnconfirmed" : "acpPromptFailed";
+      const authFailed = isAcpAuthError(error);
+      if (authFailed) this.options.onAuthFailure?.();
+      const code = this.nativeOutcomeUnknown ? "acpPromptUnconfirmed" : authFailed ? "acpAuthRequired" : "acpPromptFailed";
       void this.failPrompt(session, runtime, code).catch(() => { this.persistenceFailed = true; });
     }).finally(() => cli?.revoke()).catch(() => { this.persistenceFailed = true; });
     return { turn: this.turn(runtime) };
     } catch (error) { await cli?.revoke(); throw error; }
   }
-  private async failPrompt(session: Session, runtime: Runtime, code: "acpPromptFailed" | "acpPromptUnconfirmed"): Promise<void> {
+  private async failPrompt(session: Session, runtime: Runtime, code: "acpPromptFailed" | "acpPromptUnconfirmed" | "acpAuthRequired"): Promise<void> {
     const active = runtime.active; if (!active || active.status !== "inProgress") return;
     active.status = "failed";
     active.error = { message: code, codexErrorInfo: "other", additionalDetails: null };

@@ -148,6 +148,7 @@ function publicConfiguration(value) {
         return { hostId: host.hostId, label: host.label, kind: host.kind, url: host.url };
       }),
       builtinAgents: input.builtinAgents === true, hypernode: input.hypernode === true,
+      ...(input.standalonePortal === true ? { standalonePortal: true } : {}),
       ...(Array.isArray(input.extensions) ? { extensions: input.extensions.filter(id => typeof id === "string" && /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id)) } : {}),
     };
   }

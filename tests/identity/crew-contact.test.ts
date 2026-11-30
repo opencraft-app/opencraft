@@ -691,3 +691,76 @@ test("the Inbox lists teams to their members and lets only the owner manage Agen
     ["Team", "member"],
   ]);
 });
+
+test("group @mentions report specific wake hints, open crew work on shared Bots, and mirror replies back to the group", async (t) => {
+  const f = await fixture(t);
+  const alice = f.actors.get(f.alice.actorId)!;
+  const now = Date.now();
+  f.storage.database
+    .prepare(
+      `INSERT INTO personal_assistants(bot_id,actor_id,owner_human_id,owner_generation,assignment_id,epoch,state,created_at,credential_id,is_default,paused)
+       VALUES('bot-loner',?,?,?,'assignment-loner','1','claimed',?,NULL,0,0),
+             ('bot-alan',?,?,?,'assignment-alan','1','claimed',?,NULL,0,0)`,
+    )
+    .run(f.loner.id, alice.id, alice.generation, now, f.alan.id, alice.id, alice.generation, now);
+
+  const group = (await f.call(f.alice, "opencraft/channels/group/create", {
+    title: "Frontend Squad",
+    memberActorIds: [f.bob.actorId, f.alan.id, f.loner.id],
+    clientRequestId: "create-squad",
+  })) as { id: string };
+
+  const listMembers = async (who: typeof f.alice) =>
+    (
+      (await f.call(who, "opencraft/channels/group/members/list", { channelId: group.id })) as {
+        members: { actorId: string; canWake: boolean; wakeHint?: string }[];
+      }
+    ).members;
+
+  const beforeProvision = await listMembers(f.bob);
+  assert.equal(beforeProvision.find((m) => m.actorId === f.loner.id)?.canWake, false);
+  assert.equal(beforeProvision.find((m) => m.actorId === f.loner.id)?.wakeHint, "private_dm_only");
+  assert.equal(beforeProvision.find((m) => m.actorId === f.alan.id)?.canWake, false);
+  assert.equal(beforeProvision.find((m) => m.actorId === f.alan.id)?.wakeHint, "no_model");
+
+  f.storage.database
+    .prepare(`UPDATE personal_assistants SET model_selection = ?, credential_id = ? WHERE actor_id = ?`)
+    .run(JSON.stringify({ providerId: "openai", modelId: "gpt-5" }), f.alan.context.credentialId, f.alan.id);
+
+  const afterProvision = await listMembers(f.bob);
+  assert.equal(afterProvision.find((m) => m.actorId === f.alan.id)?.canWake, true);
+  assert.equal(afterProvision.find((m) => m.actorId === f.alan.id)?.wakeHint, undefined);
+
+  const sent = (await f.call(f.bob, "opencraft/channels/messages/send", {
+    channelId: group.id,
+    clientMessageId: "mention-alan-1",
+    parts: [{ type: "text", text: "@Alan please review PR #42" }],
+    wakeActorIds: [f.alan.id],
+  })) as { receipt: { messageId: string } };
+
+  const works = (
+    (await f.call(f.alan.context, "opencraft/crew/work/list", {})) as {
+      works: { id: string; messageId: string; requesterId: string; request: string }[];
+    }
+  ).works;
+  assert.equal(works.length, 1);
+  assert.equal(works[0]!.messageId, sent.receipt.messageId);
+  assert.equal(works[0]!.requesterId, f.bob.actorId);
+
+  await f.call(f.alan.context, "opencraft/crew/work/message", {
+    workId: works[0]!.id,
+    targetActorId: f.bob.actorId,
+    content: "Reviewed PR #42 — LGTM!",
+    idempotencyKey: "alan-group-reply-1",
+  });
+
+  const history = (await f.call(f.bob, "opencraft/channels/messages/list", {
+    channelId: group.id,
+  })) as {
+    messages: { sender?: { id: string }; text: string; replyToMessageId?: string }[];
+  };
+  const reply = history.messages.find((m) => m.sender?.id === f.alan.id);
+  assert.ok(reply, "Bot reply should be posted back into the originating group channel");
+  assert.equal(reply.text, "Reviewed PR #42 — LGTM!");
+  assert.equal(reply.replyToMessageId, sent.receipt.messageId);
+});

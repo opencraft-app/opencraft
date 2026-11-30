@@ -332,6 +332,15 @@ export async function startEngineHost(options: {
             if (!options.legacy) throw new Error("Skill catalog execution engine is unavailable");
             reply(await callLegacy("skills/list", native, clientId)); return;
           }
+          if (method === "opencraft/agents/usage") {
+            if (!options.legacy) {
+              throw new AppServerRpcError({ code: -32601, message: "Agent usage is unavailable on this Host" });
+            }
+            const usageParams = typeof params.threadId === "string" && options.providers.some(provider => provider.ownsThread(params.threadId))
+              ? { ...(params.force !== undefined ? { force: params.force } : {}) }
+              : params;
+            reply(await callLegacy(method, usageParams, clientId)); return;
+          }
           const legacyModel = typeof params.model === "string" && options.legacy?.models?.some(prefix => params.model.startsWith(prefix));
           const provider = typeof params.threadId === "string" ? options.providers.find(provider => provider.ownsThread(params.threadId))
             : typeof params.model === "string" ? options.providers.find(provider => provider.ownsModel(params.model))

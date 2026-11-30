@@ -95,12 +95,18 @@ test("bridge queue: Actor input needs its own trusted admission and stays immuta
 });
 
 test("bridge queue: a person deleting Actor input cancels the request instead", async () => {
-  const rows = [{ id: "q1", clientUserMessageId: "actor-input:r1", state: "queued", targetTurnId: null }];
+  const rows = [
+    { id: "q1", clientUserMessageId: "actor-input:r1", state: "queued", targetTurnId: null },
+    { id: "q2", clientUserMessageId: "ordinary", state: "queued", targetTurnId: null },
+  ];
   const { run, calls } = guard(rows);
   assert.deepEqual(await run("thread/queue/delete", { queuedSubmissionId: "q1" }, actor), {
     result: { deleted: true },
   });
   assert.deepEqual(calls, [["command", { action: "cancel", requestId: "r1" }]]);
+  const trusted = { collaborationRequestId: "r1" };
+  assert.equal(await run("thread/queue/delete", { queuedSubmissionId: "q1" }, trusted), null);
+  await assert.rejects(run("thread/queue/delete", { queuedSubmissionId: "q2" }, trusted), /trusted admission/u);
 });
 
 test("bridge queue: collaboration receipts come from the Host queue rows", async () => {
@@ -113,4 +119,17 @@ test("bridge queue: collaboration receipts come from the Host queue rows", async
   assert.deepEqual(await run("thread/queue/collaborationReceipt", {}, { collaborationRequestId: "r9" }), {
     result: { receipt: null },
   });
+});
+
+test("bridge completion is requested only after trusted Actor admission", async () => {
+  const row = { id: "q", clientUserMessageId: "actor-input:r", state: "delivered", targetTurnId: "turn" };
+  const check = collaborationQueueGuard({});
+  let reads = 0;
+  const completion = { version: 1 as const, turnId: "turn", status: "completed" as const, text: "Exact reply", truncated: false };
+  const read = async () => { reads++; return completion; };
+  await assert.rejects(check("thread", "thread/queue/collaborationReceipt", { includeCompletion: true }, {}, async () => row, read), /Trusted Actor admission/u);
+  assert.equal(reads, 0);
+  const result = await check("thread", "thread/queue/collaborationReceipt", { includeCompletion: true }, { collaborationRequestId: "r" }, async () => row, read);
+  assert.deepEqual(result, { result: { receipt: { id: "q", state: "delivered", targetTurnId: "turn", completion } } });
+  assert.equal(reads, 1);
 });

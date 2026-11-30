@@ -1,8 +1,10 @@
 import { DisclosureButton } from "@opencraft/design-system-web/button";
 import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
+import { isTouchInteraction, isTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { ModelIcon, LightningIcon } from "@opencraft/design-system-web/action-icons";
 import { useIntl } from "@opencraft/i18n/react";
 import { useRef, type ReactNode } from "react";
+import { hasNativeValdiModelSheet } from "./native-model-picker-bridge";
 import type { useInputAuxiliaryMenuFocus } from "./use-input-auxiliary-menu-focus";
 
 /** The same menu owns source browsing, model choices and supported controls. */
@@ -22,13 +24,21 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
 }) {
   const intl = useIntl();
   const content = useRef<HTMLDivElement | null>(null);
+  const nativeSheet = hasNativeValdiModelSheet();
   const contentFocus = { ...focus.contentProps, onOpenAutoFocus(event: Event) {
     focus.contentProps.onOpenAutoFocus(event);
     if (!event.defaultPrevented) {
-      event.preventDefault(); content.current?.querySelector<HTMLElement>('[role="slider"], input[type="search"], [role="menuitem"]:not([data-disabled])')?.focus({ preventScroll: true });
+      event.preventDefault();
+      if (nativeSheet) return;
+      const doc = content.current?.ownerDocument;
+      const touchMode = Boolean(doc && (isTouchInteraction(doc) || isTouchPresentation(doc)));
+      const selector = touchMode
+        ? '[role="slider"], [role="menuitem"][data-selected], [role="menuitem"]:not([data-disabled])'
+        : '[role="slider"], input[type="search"], [role="menuitem"]:not([data-disabled])';
+      (content.current?.querySelector<HTMLElement>(selector) ?? content.current)?.focus({ preventScroll: true });
     }
   } };
-  return <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
+  return <DropdownMenu.Root open={open} onOpenChange={onOpenChange} dismissOnWindowBlur={!nativeSheet}>
     <div className="opencraft-composer-picker opencraft-composer-picker--intelligence">
       <DropdownMenu.Trigger asChild>
         <DisclosureButton {...focus.triggerProps} className="opencraft-composer-mode opencraft-composer-mode--intelligence opencraft-composer-mode--depth"

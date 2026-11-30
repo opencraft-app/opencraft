@@ -10,7 +10,7 @@ import { deploymentPaths, readPrivateToken } from './paths.mjs';
 import { openGatewayWorkspace } from './gateway-workspace.mjs';
 import { loadGatewayWebRelease } from './gateway-web-release.mjs';
 
-export async function startContainerGateway(composition = {}, compositionSha256) {
+export async function startContainerGateway(composition = {}, compositionSha256, workbenchAssetsPlugin) {
   // Malformed composition fails before any deployment owner is contacted.
   validateHeadlessExtensions(composition.extensions);
   // This delivery attaches existing owners. It never starts an execution engine.
@@ -28,9 +28,9 @@ export async function startContainerGateway(composition = {}, compositionSha256)
   if (!home.startsWith('/')) throw new Error('Gateway home must be absolute');
   await mkdir(home, { recursive: true, mode: 0o700 });
   process.env.HOME = home;
-  // Codex runs through the Gateway's own Engine Host by default (OPENCRAFT_CODEX_BRIDGE=0 keeps the
-  // legacy path). Its provider takes broker auth from the account Core and reaches the workspace's
-  // native AppServer (Brain) through the codex-native endpoint; native commands still run in Hands.
+  // Codex runs exclusively through the Gateway's own Engine Host. Its provider takes broker auth
+  // from the account Core and reaches the workspace's native AppServer (Brain) through the
+  // codex-native endpoint; native commands still run in Hands.
   const bridgePrograms = await codexBridgePrograms(root, options, process.env, 'runtime/codex-bridge');
   // Brain and Hands owners are workspace endpoints, reached through the configured
   // provider; a missing or unready workspace fails startup like a missing owner did.
@@ -39,10 +39,11 @@ export async function startContainerGateway(composition = {}, compositionSha256)
   try {
     await Promise.all([workspace.codexHealth(), readEngineHostIdentity(workspace.piDescriptor), readDshHostIdentity(workspace.dshDescriptor)]);
     app = await startHeadlessServer({
-      ...options, root, webRoot: web?.webRoot ?? join(root, 'web'),
+      ...options, root, workbenchAssetsPlugin, webRoot: web?.webRoot ?? join(root, 'web'),
       ...(web ? { productPluginRelease: { root: web.root, metadata: web.productPlugins } } : {}),
       // The vault owner publishes its issuer where Brain pins it into DSH, Pi and the Codex AppServer.
       ...(paths.environmentDelivery ? { environmentIssuer: { ...options.environmentIssuer, publish: paths.environmentIssuerFile } } : {}),
+      ...(paths.environmentDelivery ? { awaitEnvironmentPin: issuer => workspace.awaitEnvironmentPin(issuer) } : {}),
       runtimeDirectory: paths.runtimeDirectory,
       threadCliDirectory: paths.threadCliDirectory,
       terminalOwner: { directory: join(home, 'terminal'), endpoint: workspace.sockets.terminal, tokenFile: workspace.tokenFiles.terminal },

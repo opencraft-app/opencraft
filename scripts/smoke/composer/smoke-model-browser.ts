@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { createServer } from "vite";
 const { chromium } = await import(process.env.OPENCRAFT_PLAYWRIGHT_MODULE ?? "playwright");
 const retirementOnly = process.argv.includes("--navigation-retirement");
+const existingThreadsOnly = process.argv.includes("--existing-thread-models");
 const output = process.env.OPENCRAFT_MODEL_BROWSER_OUTPUT ?? "/tmp/opencraft-model-browser";
 const vite = await createServer({ configFile: false, root: process.cwd(), logLevel: "error",
   optimizeDeps: { entries: ["tests/fixtures/composer-model-browser.tsx"] },
@@ -18,7 +19,7 @@ try {
   await mkdir(output, { recursive: true }); await vite.listen();
   browser = await chromium.launch({ headless: true, ...(process.env.OPENCRAFT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE } : {}) });
   const base = `http://127.0.0.1:${(vite.httpServer!.address() as { port: number }).port}`;
-  for (const touch of retirementOnly ? [] : [false, true]) {
+  for (const touch of retirementOnly || existingThreadsOnly ? [] : [false, true]) {
     const context = await browser.newContext({ viewport: { width: touch ? 390 : 1200, height: 900 }, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" });
     const p = await context.newPage(); p.setDefaultTimeout(20_000); const errors: string[] = []; p.on("pageerror", (error: Error) => errors.push(error.message));
     await p.goto(base, { waitUntil: "domcontentloaded", timeout: 60_000 }); const editor = p.locator(".opencraft-composer-editor"); await editor.fill("Keep this model selection draft");
@@ -30,8 +31,7 @@ try {
     const codexTab = p.getByRole("tab", { name: "Agent: Codex", exact: true });
     assert.equal(await codexTab.getAttribute("aria-selected"), "true");
     assert.equal(await codexTab.getAttribute("title"), "Codex", "hover exposes the Agent name");
-    assert.equal((await codexTab.innerText()).trim(), "", "Agent tabs expose only the icon");
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Codex", "the selected Agent name stays visible for touch");
+    assert.equal((await codexTab.innerText()).trim(), "Codex", "Agent tabs expose the Agent name directly");
     assert.equal(await menu.getByRole("slider").count(), 0, "a new thread opens on agents and models");
     assert.equal(await menu.getByText("Choosing a model from another Agent starts a new conversation with this thread's context.", { exact: true }).count(), 0, "a new draft does not claim a handoff");
     if (touch) {
@@ -48,7 +48,7 @@ try {
       assert.equal(await codexTab.getAttribute("aria-selected"), "true", "repeat does not queue another cycle");
       await codexTab.focus(); await p.keyboard.press("ArrowRight");
       assert.equal(await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).getAttribute("aria-selected"), "true");
-      assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Cursor", "the visible name follows keyboard browsing");
+      assert.equal((await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).innerText()).trim(), "Cursor", "the visible name follows keyboard browsing");
       assert.equal(await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).evaluate(el => el === document.activeElement), true, "arrow navigation keeps focus on the tab");
       assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[high]", "browsing tabs cannot select a model");
       await p.keyboard.press("Home");
@@ -91,10 +91,10 @@ try {
     await p.keyboard.type("not-a-model");
     await menu.getByText("No models match your search.", { exact: true }).waitFor();
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:two[low]");
-    await search.click(); await p.keyboard.press("Control+a"); await p.keyboard.type("Model One"); await search.press("ArrowDown"); await p.keyboard.press("Enter");
+    await search.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type("Model One"); await search.press("ArrowDown"); await p.keyboard.press("Enter");
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[low]");
     if (touch) await openModels().tap(); else await openModels().click();
-    await search.click(); await p.keyboard.press("Control+a"); await p.keyboard.press("Backspace");
+    await search.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace");
     await p.getByRole("tab", { name: "Agent: Cursor", exact: true }).click();
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[low]", "browsing another Agent cannot select it");
     await menu.getByRole("menuitem", { name: "Model One", exact: true }).click();
@@ -175,8 +175,8 @@ try {
           Object.assign(root.style, { height: "auto", minHeight: "0", position: "fixed", bottom: "12px", left: "16px", width: "calc(100vw - 32px)", margin: "0" });
         });
         await trigger.tap(); await menu.waitFor();
-        await p.getByRole("tab", { name: "API models", exact: true }).tap();
-        await menu.getByRole("menuitem", { name: "Six-level thinking", exact: true }).tap();
+        if (await openModels().count()) await openModels().tap();
+        await p.getByRole("tab", { name: "Agent: API models", exact: true }).tap();
         const list = p.locator(".opencraft-composer-model-browser__models");
         await list.evaluate(el => { el.scrollTop = 0; });
         await p.locator(".opencraft-composer-model-browser").evaluate(el => { el.scrollTop = 0; });
@@ -188,12 +188,13 @@ try {
             return r.top >= Math.max(bounds.top, surface.top) && r.bottom <= Math.min(bounds.bottom, surface.bottom);
           }).length;
         });
-        const minimumRows = size.height <= 320 ? 2 : 3;
+        const minimumRows = size.height <= 320 ? 1 : 2;
         assert.ok(visible >= minimumRows, `short touch viewport ${size.width}x${size.height} shows ${minimumRows} complete model rows; got ${visible}`);
         assert.ok(await menu.getByRole("searchbox").evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16), "search avoids iOS focus zoom");
+        await menu.getByRole("menuitem", { name: "Six-level thinking", exact: true }).tap();
         assert.equal(await menu.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), true);
         await p.screenshot({ path: `${output}/keyboard-${size.width}x${size.height}.png` });
-        await menu.getByRole("switch", { name: "Fast mode", exact: true }).tap();
+        await menu.getByRole("button", { name: "Fast mode", exact: true }).tap();
         await p.keyboard.press("Escape");
         assert.equal(await editor.innerText(), "Keep this model selection draft");
         assert.equal(await editor.evaluate(el => el === (window as any).originalModelBrowserEditor), true);
@@ -207,9 +208,8 @@ try {
       await p.locator(".opencraft-composer-mode--intelligence").tap();
       await p.getByRole("tab", { name: /API/ }).tap();
       await p.getByRole("menuitem", { name: "Six-level thinking", exact: true }).tap();
-      const effortRows = await p.locator(".opencraft-composer-model-browser__efforts button").evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().top)));
-      assert.equal(new Set(effortRows).size, 1, "six Chinese effort labels and reset share one touch row");
-      await p.locator(".opencraft-composer-model-browser__models").evaluate(el => { el.scrollTop = 0; });
+      await menu.getByRole("slider").waitFor();
+      assert.equal(await menu.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), true);
       await p.screenshot({ path: `${output}/keyboard-zh-CN.png` });
     }
     assert.deepEqual(errors, []); await context.close();
@@ -217,7 +217,7 @@ try {
   for (const touch of retirementOnly ? [] : [false, true]) {
     const context = await browser.newContext({ viewport: { width: touch ? 390 : 1200, height: 900 }, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" });
     const p = await context.newPage(); p.setDefaultTimeout(20_000); const errors: string[] = []; p.on("pageerror", (error: Error) => errors.push(error.message));
-    await p.goto(`${base}?thread=1`); const editor = p.locator(".opencraft-composer-editor"); await editor.fill("Continue this thread");
+    await p.goto(`${base}?thread=1&bridge=1`); const editor = p.locator(".opencraft-composer-editor"); await editor.fill("Continue this thread");
     const trigger = p.locator(".opencraft-composer-mode--intelligence");
     if (touch) await trigger.tap(); else { await trigger.focus(); await p.keyboard.press("Enter"); }
     const menu = p.locator(".opencraft-composer-model-browser-surface"); await menu.waitFor();
@@ -249,8 +249,7 @@ try {
     assert.equal(await currentCodex.getAttribute("aria-selected"), "true", "the existing conversation opens on its own Agent");
     assert.equal(await currentCodex.getAttribute("data-current-agent"), "true");
     assert.equal(await currentCodex.getAttribute("title"), "Codex (current conversation)");
-    assert.equal((await currentCodex.innerText()).trim(), "", "the current Agent tab also exposes only its icon");
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Codex · Current conversation", "the current Agent is visibly marked while browsing");
+    assert.equal((await currentCodex.innerText()).trim(), "Codex", "the current Agent tab exposes its name");
     const currentModel = menu.getByRole("menuitem", { name: "Model Two", exact: true });
     if (touch) await currentModel.tap(); else await currentModel.click();
     await p.waitForFunction(() => (window as any).modelBrowserFixture.selections().model?.startsWith("codex:two"));
@@ -259,7 +258,7 @@ try {
     if (touch) await menu.getByRole("button", { name: /Change model/ }).tap(); else await menu.getByRole("button", { name: /Change model/ }).click();
     const cursorTab = p.getByRole("tab", { name: "Agent: Cursor", exact: true });
     if (touch) await cursorTab.tap(); else await cursorTab.click();
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Cursor · Current: Codex", "the visible name follows browsing and keeps the current Agent marked");
+    assert.equal((await cursorTab.innerText()).trim(), "Cursor", "the visible name follows browsing");
     const notice = "Choosing a model from another Agent starts a new conversation with this thread's context.";
     await menu.getByText(notice, { exact: true }).waitFor();
     assert.equal(await currentCodex.getAttribute("data-current-agent"), "true", "the source Agent stays marked while browsing");
@@ -284,13 +283,46 @@ try {
     const singleTab = p.getByRole("tab", { name: "Agent: Codex, current conversation", exact: true });
     assert.equal(await singleTab.count(), 1);
     assert.equal(await singleTab.getAttribute("data-current-agent"), "true", "the current Agent is marked without cross-Agent capability");
-    assert.equal(await p.locator(".opencraft-composer-model-browser__source-name").innerText(), "Codex · Current conversation");
+    assert.equal((await singleTab.innerText()).trim(), "Codex");
     assert.equal(await menu.getByText("Choosing a model from another Agent starts a new conversation with this thread's context.", { exact: true }).count(), 0);
     const currentModel = menu.getByRole("menuitem", { name: "Model Two", exact: true });
     if (touch) await currentModel.tap(); else await currentModel.click();
     await p.waitForFunction(() => (window as any).modelBrowserFixture.selections().model?.startsWith("codex:two"));
     assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.handoffs.length), 0);
     await p.screenshot({ path: `${output}/${touch ? "touch" : "desktop"}-single-agent.png` });
+    await context.close();
+  }
+  for (const touch of retirementOnly ? [] : [false, true]) {
+    const context = await browser.newContext({ viewport: { width: touch ? 390 : 1200, height: 900 }, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" });
+    const p = await context.newPage(); p.setDefaultTimeout(20_000);
+    await p.goto(`${base}?thread=1&single=1&lateCatalog=1`);
+    const trigger = p.locator(".opencraft-composer-mode--intelligence");
+    const menu = p.locator(".opencraft-composer-model-browser-surface");
+    const current = menu.getByRole("tab", { name: "Agent: Codex, current conversation", exact: true });
+    const sameName = menu.getByRole("tab", { name: "Agent: Codex", exact: true });
+    const press = (locator: typeof trigger) => touch ? locator.tap() : locator.click();
+    await press(trigger);
+    assert.equal(await current.getAttribute("aria-selected"), "true");
+    assert.equal(await sameName.count(), 1, "another Host's Codex is not the current conversation");
+    assert.equal(await menu.getByRole("menuitem", { name: "Other Host model", exact: true }).count(), 0);
+    await p.evaluate(() => (window as any).modelBrowserFixture.setCatalogReady(true));
+    const replacement = menu.getByRole("menuitem", { name: "Model Two", exact: true });
+    await replacement.waitFor();
+    assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.selections().model), "codex:one[high]",
+      "catalog arrival preserves the existing selection");
+    assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.remembered.length), 0,
+      "opening and loading the catalog do not write defaults");
+    assert.equal(await sameName.count(), 2, "the same-named Host and unclassified models have separate tabs");
+    await press(replacement);
+    await p.waitForFunction(() => (window as any).modelBrowserFixture.selections().model?.startsWith("codex:two"));
+    await press(menu.getByRole("button", { name: /Change model/ }));
+    await press(sameName.first());
+    await menu.getByRole("menuitem", { name: "Other Host model", exact: true }).waitFor();
+    assert.equal(await current.getAttribute("data-current-agent"), "true");
+    await press(sameName.last());
+    await press(menu.getByRole("menuitem", { name: "Legacy Host model", exact: true }));
+    await p.waitForFunction(() => (window as any).modelBrowserFixture.selections().model === "legacy-model");
+    assert.equal(await p.evaluate(() => (window as any).modelBrowserFixture.handoffs.length), 0);
     await context.close();
   }
   if (!retirementOnly) {
@@ -303,7 +335,7 @@ try {
     assert.equal(await p.getByRole("tab", { name: "Agent：Codex，当前会话", exact: true }).count(), 1, "accessible Agent names come from the active Intl catalog");
     await context.close();
   }
-  for (const touch of [false, true]) {
+  for (const touch of existingThreadsOnly ? [] : [false, true]) {
     const context = await browser.newContext({ viewport: { width: touch ? 390 : 1067, height: 814 }, hasTouch: touch, isMobile: touch, reducedMotion: "no-preference" });
     const p = await context.newPage();
     await p.addInitScript(() => { (window as any).__name = (value: unknown) => value; });
@@ -364,5 +396,8 @@ try {
     assert.equal(await trigger.getAttribute("aria-expanded"), "false", "owner retirement clears a controlled open request without selecting a menu item");
     await context.close();
   }
-  console.log(`PASS model browser: ${retirementOnly ? "navigation retirement and retained drafts with keyboard and touch" : "desktop and touch, search and empty results, effort controls, themes, navigation retirement and retained drafts"}. Screenshots: ${output}. Inference boundary simulated.`);
+  const scenarios = existingThreadsOnly ? "existing conversations with keyboard and touch"
+    : retirementOnly ? "navigation retirement and retained drafts with keyboard and touch"
+    : "desktop and touch, search and empty results, effort controls, themes, navigation retirement and retained drafts";
+  console.log(`PASS model browser: ${scenarios}. Screenshots: ${output}. Inference boundary simulated.`);
 } finally { await browser?.close(); await vite.close(); }

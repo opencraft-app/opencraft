@@ -16,12 +16,14 @@
     "./model-config/assistant": "./src/model-config/assistant.ts",
     "./process-service": "./src/process-service.ts",
     "./durable-process-service": "./src/durable-process-service.ts",
+    "./terminal-owner-link": "./src/terminal-owner-link.ts",
     "./engine-host": "./src/engine-host.ts",
     "./model-capability-transport": "./src/model-capability-transport.ts",
     "./model-gateway-settings-transport": "./src/model-gateway-settings-transport.ts",
     "./image-model-transport": "./src/image-model-transport.ts",
     "./model-config/image-generation": "./src/model-config/image-generation.ts",
     "./model-config/pi-adapter": "./src/model-config/pi-adapter.ts",
+    "./model-config/document": "./src/model-config/model-document.ts",
     "./desktop/native-control": "./src/desktop/native-control.ts",
     "./model-config/repository": "./src/model-config/repository.ts",
     "./model-config/provider-credentials": "./src/model-config/provider-credentials.ts",
@@ -34,7 +36,8 @@
     "./sandbox-conversation-binding": "./src/sandbox-conversation-binding.ts",
     "./sandbox-browser-owner": "./src/sandbox-browser-owner.ts",
     "./sandbox-process-service": "./src/sandbox-process-service.ts",
-    "./ordinary-workspace-selection": "./src/ordinary-workspace-selection.ts"
+    "./ordinary-workspace-selection": "./src/ordinary-workspace-selection.ts",
+    "./model-config/gateway-contributions": "./src/model-config/gateway-contributions.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
@@ -50,7 +53,6 @@
     "@opencraft/appserver-protocol": "0.1.0",
     "@opencraft/composer-core": "^0.1.0",
     "node-pty": "1.1.0",
-    "proper-lockfile": "^4.1.2",
     "ws": "^8.23.0",
     "yaml": "^2.9.1",
     "@opencraft/sqlite-node": "0.1.0",
@@ -68,13 +70,13 @@
     "@opencraft/sandbox-node": "0.1.0",
     "@opencraft/agent-bridge-host": "0.1.0",
     "@opencraft/access-control": "0.1.0",
+    "@opencraft/relay-protocol": "0.1.0",
     "@opencraft/observability-contract": "0.1.0",
     "@opencraft/execution-environment": "0.1.0",
     "@opencraft/agent-bridge-protocol": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "@types/proper-lockfile": "^4.1.4",
     "@types/ws": "^8.18.2",
     "typescript": "^6.0.3"
   }

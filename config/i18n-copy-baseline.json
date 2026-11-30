@@ -544,42 +544,6 @@
       "count": 1
     },
     {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "label",
-      "text": "Review changed files",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-expression",
-      "text": "1 file changed",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-expression",
-      "text": "${…} files changed",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-text",
-      "text": "Read-only review",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "aria-label",
-      "text": "Changed files",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/conversation/turn-diff-review-dialog.tsx",
-      "kind": "jsx-text",
-      "text": "All files",
-      "count": 1
-    },
-    {
       "file": "apps/workbench-web/src/components/conversation-renderers/activity/agent-activity-renderers.tsx",
       "kind": "jsx-text",
       "text": "Worked",
@@ -1282,198 +1246,6 @@
       "count": 1
     },
     {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "aria-label",
-      "text": "扩展管理",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "条无效插件安装记录已隔离。",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "返回扩展列表",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "label",
-      "text": "运行状态",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "label",
-      "text": "启用意图",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "description",
-      "text": "已启用",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "description",
-      "text": "已停用",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "label",
-      "text": "当前贡献",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "description",
-      "text": "当前没有已注册的公开贡献",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "label",
-      "text": "安装来源",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "label",
-      "text": "上次操作未完成",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "description",
-      "text": "当前版本仍在运行",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-expression",
-      "text": "停用",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-expression",
-      "text": "启用",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "从来源更新",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "移除扩展",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "内建扩展随应用更新，暂不支持单独停用或移除。",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "aria-label",
-      "text": "搜索扩展",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "placeholder",
-      "text": "搜索扩展",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "aria-label",
-      "text": "扩展来源",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "全部来源",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "内建",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "用户安装",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "aria-label",
-      "text": "查看 ${…} 详情",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "详情",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-expression",
-      "text": "没有匹配的扩展。",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-expression",
-      "text": "暂无扩展。",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "从 URL 安装可信扩展",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "placeholder",
-      "text": "https://example.com/extension.mjs",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "安装",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "label",
-      "text": "移除扩展",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/extensions/extension-library.tsx",
-      "kind": "jsx-text",
-      "text": "移除此扩展并撤销其贡献。已保存的扩展数据将保留。",
-      "count": 1
-    },
-    {
       "file": "apps/workbench-web/src/components/host-profile-storage-notice.tsx",
       "kind": "jsx-text",
       "text": "本地连接配置暂时无法读取，已保存的配置会保留。当前可继续使用服务器连接。",
@@ -1691,12 +1463,6 @@
     },
     {
       "file": "apps/workbench-web/src/components/settings-page.tsx",
-      "kind": "aria-label",
-      "text": "Theme",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/settings-page.tsx",
       "kind": "title",
       "text": "Laboratory",
       "count": 1
@@ -1906,18 +1672,6 @@
       "count": 1
     },
     {
-      "file": "apps/workbench-web/src/components/sidebar.tsx",
-      "kind": "aria-label",
-      "text": "Primary",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/sidebar.tsx",
-      "kind": "aria-label",
-      "text": "Tasks",
-      "count": 1
-    },
-    {
       "file": "apps/workbench-web/src/components/sidecar.tsx",
       "kind": "aria-label",
       "text": "Sidecar",
@@ -2068,24 +1822,6 @@
       "count": 1
     },
     {
-      "file": "apps/workbench-web/src/components/token-usage-dashboard.tsx",
-      "kind": "jsx-expression",
-      "text": "${…} · ${…} tokens · ${…} ${…}",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/token-usage-dashboard.tsx",
-      "kind": "jsx-text",
-      "text": "ms ·",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/token-usage-dashboard.tsx",
-      "kind": "jsx-text",
-      "text": "ms",
-      "count": 1
-    },
-    {
       "file": "apps/workbench-web/src/components/turn-render-error-boundary.tsx",
       "kind": "jsx-text",
       "text": "This turn couldn&apos;t render",
@@ -2107,12 +1843,6 @@
       "file": "apps/workbench-web/src/components/user-message-navigation-rail.tsx",
       "kind": "aria-label",
       "text": "Jump to user message ${…}",
-      "count": 1
-    },
-    {
-      "file": "apps/workbench-web/src/components/user-message-navigation-rail.tsx",
-      "kind": "jsx-expression",
-      "text": "(No content)",
       "count": 1
     },
     {

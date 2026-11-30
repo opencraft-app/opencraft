@@ -1,9 +1,10 @@
 import { ensureNativeCreationIndex } from "./native-empty-thread-index.js";
 import { collaborationQueueGuard, type CodexBridgeOwners } from "./codex-bridge-owners.js";
+import type { CodexRollbackHistory } from "./codex-rollback-history.js";
 import { prepareHistoryImages } from "./history-image-resources.js";
 import { readInputCompletion } from "./input-completion.js";
 import { CodexAccountOperationError, classifyAccountFailure, logAccountFailure } from "@opencraft/account-pool-host";
-import { inputExecutionEnded, isThreadGoalPauseRequest } from "@opencraft/appserver-protocol";
+import { inputExecutionEnded, isThreadGoalPauseRequest, THREAD_QUEUE_RECEIPT_TURN_LIMIT } from "@opencraft/appserver-protocol";
 import { bindModelGatewaySponsor, requiresModelGateway, configuredModelGatewayPath, ModelGatewayStore, ModelGatewayError } from "@opencraft/account-pool-host";
 import { captureGeneratedOutputs } from "@opencraft/local-agent-host/artifacts/tool-output";
 import { generatedFileRootsFromEnvironment } from "@opencraft/local-agent-host/artifacts/host-capture";
@@ -13,7 +14,7 @@ import { SERVER_REQUEST_CANCEL, SERVER_REQUEST_CANCELLATION_EXTENSION } from '@o
 import { assertModelPolicy, readPolicy, resolvePolicySelection, ModelPolicyError } from '@opencraft/model-usage-policy/native';
 import { ProvisionalThreads } from "./provisional-threads.js";
 import { nativeEmptyCreation } from "./native-empty-creation.js";
-import { HostInteractions, InteractionFault } from "@opencraft/app-host-server/interactions";
+import { HostInteractions, InteractionFault, InteractionResponseNotDispatched } from "@opencraft/app-host-server/interactions";
 import { COLLABORATION_CAPABILITIES, type CollaborationCapabilities } from '@opencraft/appserver-protocol/collaboration';
 import { SHARED_INTERACTIONS_EXTENSION, SHARED_INTERACTIONS_CHANGED, SHARED_INTERACTIONS_READ, SHARED_INTERACTIONS_RESPOND, isHumanInteraction, type InteractionSourceRequest } from "@opencraft/appserver-protocol";
 import { projectThreadTopologyResult } from "./thread-orchestration-projection.js";
@@ -62,6 +63,7 @@ import { TokenUsageTelemetry } from "./token-usage-telemetry.js";
 import { TokenUsageQueryService } from "./token-usage-query-service.js";
 import { TokenUsageQueryError } from "./token-usage-query.js";
 import { COLLABORATION_METHOD, CONVERSATION_TOOLS, THREAD_ORCHESTRATION_TOOLS, type ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
+import { routedCodexScheduleExecution } from "./codex-schedules-service.js";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionPort, type ScheduleExecutionEvent } from "./conversation-schedules.js";
 import { CONVERSATION_SCHEDULES, CONVERSATION_SCHEDULES_EXTENSION, type ConversationScheduleRun } from "@opencraft/appserver-protocol";
 import type { DatabaseOutcome } from "@opencraft/sqlite-node";
@@ -90,7 +92,7 @@ import { CodexCoreBridge } from "./codex-core-bridge.js";
 import { CODEX_MAINTENANCE_READ, CODEX_MAINTENANCE_EXTENSION, CODEX_MAINTENANCE_CAPABILITY, codexAdmissionKey, codexAdmissionPaused, codexMaintenanceError, isCodexAdmission, type CodexMaintenanceSnapshot } from "./codex-maintenance.js";
 import { CodexNativeCoreTransport, reportedCodexExecution, type CodexRuntimeEndpoints } from "./codex-native-core-transport.js";
 import { TasksService, TasksFault } from "@opencraft/plugin-tasks/server";
-import { CODEX_NATIVE_SHARED_METHODS, discoverNativeCodexGoalCapability, projectSharedNativeCodexInitialize } from "./codex-native-surface.js";
+import { CODEX_NATIVE_SHARED_METHODS, discoverNativeCodexGoalCapability, projectNativeCodexModelCatalog, projectSharedNativeCodexInitialize } from "./codex-native-surface.js";
 import { projectThreadAttachmentNotification, projectThreadAttachmentResult } from "./thread-message-attachment-projection.js";
 import { readHistoryResourceMetadata } from "./history-resource-metadata.js";
 
@@ -226,6 +228,10 @@ class SessionMcpPreparationFailure extends Error {
 // contain credentials, environment values or paths and never cross this boundary.
 function sessionMcpReason(cause: unknown): string {
   if (cause instanceof SessionMcpRecoveryPending) return "reconfiguration-pending";
+  const rpc = record(cause);
+  const data = record(rpc.data);
+  if (rpc.code === -32073 && data.code === "HISTORY_READ_UNAVAILABLE" && data.retryable === true)
+    return "history-read-unavailable";
   const message = cause instanceof Error ? cause.message : "";
   switch (message) {
     case "Wait until the Codex thread is idle before changing its tools": return "thread-busy";
@@ -239,17 +245,17 @@ function sessionMcpReason(cause: unknown): string {
     case "Session tools require an attested execution": return "execution-unattested";
     case "Cannot preserve this Codex sandbox while refreshing tools": return "sandbox-unsupported";
     default:
-      if (typeof record(cause).code === "number") {
+      if (typeof rpc.code === "number") {
         if (/(?:permission denied|\bEACCES\b|os error 13)/i.test(message)) return "workspace-access-denied";
         if (/exec-server[^\n]*(?:no such file or directory|\bENOENT\b)/i.test(message)) return "execution-start-unavailable";
       }
       if (/^Codex thread\/(?:read|resume|unsubscribe|settings\/update) delivery outcome is unknown after timeout$/.test(message)) return "preparation-timeout";
-      return typeof record(cause).code === "number" ? "native-rpc-failed" : "preparation-failed";
+      return typeof rpc.code === "number" ? "native-rpc-failed" : "preparation-failed";
   }
 }
 function sessionMcpRetryable(cause: unknown): boolean {
   return ["thread-busy", "connection-closed", "connection-not-ready", "connection-expired",
-    "preparation-timeout", "reconfiguration-pending"].includes(sessionMcpReason(cause));
+    "preparation-timeout", "reconfiguration-pending", "history-read-unavailable"].includes(sessionMcpReason(cause));
 }
 interface SharedCodexRoutingOptions {
   readonly artifactDirectory?: string;
@@ -364,6 +370,10 @@ interface LocalCodexEngineOptions extends SharedCodexRoutingOptions {
   readonly coreRuntime?: CodexRuntimeEndpoints;
   /** Headless owns downstream overlays while the independent core owns only native/accounts. */
   readonly coreHostOverlays?: boolean;
+  /** Public identities retained by a Gateway with its Bridge Engine Host shut down. */
+  readonly rollbackHistory?: CodexRollbackHistory;
+  /** Uses the public Thread router for scheduled work owned by a provider bridge. */
+  readonly bridgeThreadRequest?: (method: string, params: Record<string, unknown>, commitExecution?: () => boolean) => Promise<unknown>;
   /** Trusted in-process native transport decoration; never supplied by an RPC. */
   readonly decorateNativeTransport?: (transport: DuplexTransport,
     admission: (requestId: string | number) => CodexNativeRequestAdmission | null) => DuplexTransport;
@@ -484,7 +494,7 @@ export class CodexEngineAdapter implements DuplexTransport {
   private readonly collaborationCalls = new Map<string, symbol>();
   private readonly nativeToolCalls = new Map<string, { threadId: string; turnId: string; abort: AbortController }>();
   private readonly serverRequests = new Map<string, PendingServerRequest>();
-  private readonly humanInteractions = new HostInteractions();
+  private readonly humanInteractions = new HostInteractions({ isolateLegacyIds: true });
   private readonly sharedInteractionClients = new Set<string>();
   private readonly removeHumanInteractionListener = this.humanInteractions.subscribe(threadId => {
     for (const clientId of this.threadTargets(threadId)) this.publishHumanInteractions(threadId, clientId);
@@ -570,6 +580,7 @@ export class CodexEngineAdapter implements DuplexTransport {
   private tokenUsageQueries: TokenUsageQueryService | null = null;
   private identity: ThreadIdentity | null = null;
   private get messageSenders() { return this.identity?.senders ?? null; }
+  private get rollbackHistory() { return this.options.kind === "remote" ? undefined : this.options.rollbackHistory; }
   private get threadMetadata() { return this.identity?.metadata ?? null; }
   private readonly catalogChanges = new ThreadCatalogPublisher((method, params) => {
     const change = params.change;
@@ -689,7 +700,11 @@ export class CodexEngineAdapter implements DuplexTransport {
     });
     if (options.kind !== "remote" && options.coreHostOverlays && !options.coreEndpoint) throw new Error("Host overlays require an explicit core endpoint");
     this.nativeCore = options.kind !== "remote" && options.coreEndpoint && options.coreHostOverlays
-      ? new CodexNativeCoreTransport(options.coreEndpoint, options.coreAuthToken ?? "", createHash("sha256").update(options.dataDirectory).digest("hex"), options.coreRuntime) : null;
+      ? new CodexNativeCoreTransport(options.coreEndpoint, options.coreAuthToken ?? "", createHash("sha256").update(options.dataDirectory).digest("hex"), options.coreRuntime,
+        options.rollbackHistory ? {
+          identities: options.rollbackHistory,
+          methodFor: id => (this.pending.get(String(id)) ?? this.internalRequests.get(String(id)))?.method,
+        } : undefined) : null;
     this.nativeTransport = this.nativeCore
       ? options.kind !== "remote" && options.decorateNativeTransport ? options.decorateNativeTransport(this.nativeCore, id => this.pending.get(String(id))?.nativeAdmission ?? this.internalRequests.get(String(id))?.nativeAdmission ?? null) : this.nativeCore : null;
     this.coreBridge = options.kind !== "remote" && options.coreEndpoint !== undefined && !options.coreHostOverlays
@@ -999,7 +1014,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       prepareImageResources: this.historyImageResourcesEnabled ? (threadId, turns, signal) =>
         prepareHistoryImages(this.attachmentStaging!.catalog, threadId, turns, this.options.prepareArtifact!, signal) : undefined,
       get nativeHome() { return string(record(adapter.initializeResult).codexHome) || runtimeRoot; },
-      resolveSource: (threadId, path) => nativeStorage.resolve(threadId, path),
+      resolveSource: (threadId, path) => nativeStorage.resolve(this.rollbackHistory?.toNative(threadId) ?? threadId, path),
       listTurnItems: async (threadId, turnId, signal, path) => {
         try { return await listTurnItems(threadId, turnId, signal, path); }
         catch (error) {
@@ -1216,7 +1231,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
     if (this.coreBridge) {
       if (context.sender !== null) throw new Error("Codex core mode does not support verified sender attribution");
-      return this.coreBridge.send(frame);
+      return this.coreBridge.sendWithContext(frame, context);
     }
     if (this.statusValue.state !== "open" || !this.physicalAvailable || this.coreReinitializing) throw new Error("Codex Engine is not connected");
     const message = record(JSON.parse(frame));
@@ -1227,9 +1242,36 @@ export class CodexEngineAdapter implements DuplexTransport {
     finally { if (admission !== null) this.admissionsInFlight.delete(admission); }
   }
 
+  private observesInteraction(threadId: string, clientId: string): boolean {
+    return this.initializedClients.has(clientId) &&
+      (this.threadClients.get(threadId)?.has(clientId) === true || this.historyWatchers.get(threadId)?.has(clientId) === true);
+  }
+
+  private interactionWriter(threadId: string, clientId: string, resourceOwner: TransportSubmissionContext["resourceOwner"], legacyId?: string | number) {
+    const epoch = this.clientEpoch(clientId);
+    return (source: InteractionSourceRequest, result: RpcRecord, assertCurrent: () => void) => {
+      try {
+        if (this.clientEpoch(clientId) !== epoch || !this.observesInteraction(threadId, clientId) ||
+            (legacyId !== undefined && (this.sharedInteractionClients.has(clientId) || !this.humanInteractions.wasOffered(legacyId, clientId))))
+          throw new Error("Interaction subscription expired");
+        resourceOwner?.assertCurrent();
+        assertCurrent();
+      } catch (cause) {
+        throw new InteractionResponseNotDispatched(cause);
+      }
+      return this.writePhysical({ id: source.id, result, __opencraftInteractionKey: source.__opencraftInteractionKey });
+    };
+  }
+
   private async sendClientMessage(message: RpcRecord, context: TransportSubmissionContext): Promise<void> {
     delete message[EXECUTION_ENVIRONMENT_FIELD]; delete record(message.params)[EXECUTION_ENVIRONMENT_FIELD];
     const params = record(message.params);
+    const rollbackRefusal = this.rollbackHistory?.rejection(string(message.method), params);
+    if (rollbackRefusal) {
+      if (responseId(message.id) !== null)
+        this.emit({ id: message.id, error: rollbackRefusal }, string(message[LOGICAL_CLIENT_FIELD]));
+      return;
+    }
     // The durable collaboration ledger is the authority for this queue
     // admission. No creator credentials exist for the internal connection;
     // the Host verifies the request before accepting it, and dispatch later
@@ -1239,7 +1281,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       && typeof context.collaborationRequestId === 'string'
       && params.clientUserMessageId === `actor-input:${context.collaborationRequestId}`;
     try {
-      if (this.options.executionEnvironment && requiresEnvironmentAuthority(string(message.method)) && !collaborationQueueAdmission) {
+      if (this.options.executionEnvironment && requiresEnvironmentAuthority(string(message.method), context.collaborationRequestId) && !collaborationQueueAdmission) {
         const scope = this.options.executionEnvironment.scope(context, 'local-codex', params);
         if (requiresCurrentEnvironmentAuthority(string(message.method), message.params)) this.assertCurrentEnvironmentOwner(scope);
         else if (['turn/steer', 'thread/queue/steer'].includes(string(message.method)) && !this.options.sharedTurnInput)
@@ -1294,31 +1336,25 @@ export class CodexEngineAdapter implements DuplexTransport {
     const id = responseId(message.id);
     if (id !== null && (message.method === SHARED_INTERACTIONS_READ || message.method === SHARED_INTERACTIONS_RESPOND)) {
       const p = record(message.params), threadId = string(p.threadId);
-      const reader = this.threadClients.get(threadId)?.has(clientId) || this.historyWatchers.get(threadId)?.has(clientId);
-      if (!this.initializedClients.has(clientId) || !reader) { this.emit({ id, error: { code: 403, message: "Conversation subscription required" } }, clientId); return; }
+      if (!this.observesInteraction(threadId, clientId)) { this.emit({ id, error: { code: 403, message: "Conversation subscription required" } }, clientId); return; }
       // A read subscription does not start execution. Answering an existing
       // human wait is an explicit command under the instance's current access.
-      const canRespond = reader === true;
       const epoch = this.clientEpoch(clientId);
       try {
         if (message.method === SHARED_INTERACTIONS_READ) {
-          this.emit({ id, result: this.humanInteractions.snapshot(threadId, canRespond) }, clientId); return;
+          this.emit({ id, result: this.humanInteractions.snapshot(threadId, true) }, clientId); return;
         }
-        context.resourceOwner?.assertCurrent();
-        if (!canRespond) throw new InteractionFault({ code: "READ_ONLY" }, "This subscription cannot answer interactions");
         if (!string(p.interactionId) || !string(p.submissionId) || !p.result || typeof p.result !== "object" || Array.isArray(p.result))
           throw new InteractionFault({ code: "INVALID_RESPONSE" }, "Invalid interaction response");
-        const disposition = await this.humanInteractions.respond(threadId, string(p.interactionId), string(p.submissionId), record(p.result),
-          async (source, result) => {
-            if (!this.initializedClients.has(clientId) || this.clientEpoch(clientId) !== epoch || !(this.threadClients.get(threadId)?.has(clientId) || this.historyWatchers.get(threadId)?.has(clientId))) throw new Error("Interaction subscription expired");
-            context.resourceOwner?.assertCurrent();
-            await this.writePhysical({ id: source.id, result, __opencraftInteractionKey: source.__opencraftInteractionKey });
-          });
+        const writer = this.interactionWriter(threadId, clientId, context.resourceOwner);
+        context.resourceOwner?.assertCurrent();
+        const disposition = await this.humanInteractions.respond(threadId, string(p.interactionId), string(p.submissionId), record(p.result), writer);
         if (this.initializedClients.has(clientId) && this.clientEpoch(clientId) === epoch)
           this.emit({ id, result: { disposition, snapshot: this.humanInteractions.snapshot(threadId, true) } }, clientId);
       } catch (cause) {
         if (this.initializedClients.has(clientId) && this.clientEpoch(clientId) === epoch) this.emit({ id, error: { code: cause instanceof InteractionFault ? cause.rpcCode : -32000,
-          message: cause instanceof Error ? cause.message : "Interaction submission failed" } }, clientId);
+          message: cause instanceof Error ? cause.message : "Interaction submission failed",
+          ...(cause instanceof InteractionResponseNotDispatched ? { data: { ...cause.domainData, submissionOutcome: "rejected" } } : {}) } }, clientId);
       }
       return;
     }
@@ -1475,11 +1511,11 @@ export class CodexEngineAdapter implements DuplexTransport {
       return;
     }
     if (id !== null && message.method === undefined && ("result" in message || "error" in message)) {
-      const humanThread = this.humanInteractions.threadForNative(id);
+      const humanThread = this.humanInteractions.threadForLegacy(id);
       if (humanThread !== null) {
         if (!this.initializedClients.has(clientId) || !this.humanInteractions.wasOffered(id, clientId) || this.sharedInteractionClients.has(clientId)) return;
-        if ("result" in message) await this.humanInteractions.respondNative(id, `legacy:${clientId}:${JSON.stringify(id)}`, record(message.result),
-          (source, result) => this.writePhysical({ id: source.id, result, __opencraftInteractionKey: source.__opencraftInteractionKey }));
+        if ("result" in message) await this.humanInteractions.respondLegacy(id, clientId, `legacy:${clientId}:${JSON.stringify(id)}`, record(message.result),
+          this.interactionWriter(humanThread, clientId, context.resourceOwner, id));
         return;
       }
       const request = this.serverRequests.get(JSON.stringify(id));
@@ -2469,6 +2505,9 @@ export class CodexEngineAdapter implements DuplexTransport {
           outcome: "error" in message ? "rpc-error" : "acknowledged",
           ...("error" in message ? { rpcCode: record(message.error).code } : { status: record(record(message.result).goal).status }),
         });
+        if (pending.method === "model/list" && "result" in message) {
+          message = { ...message, result: projectNativeCodexModelCatalog(message.result) };
+        }
         const gatewayPath=configuredModelGatewayPath();
         if(pending.method==="model/list" && gatewayPath && Array.isArray(record(message.result).data)) {
           const filter = this.options.filterGatewayModelCatalog;
@@ -2562,12 +2601,8 @@ export class CodexEngineAdapter implements DuplexTransport {
           } else if (pending.method === "thread/goal/clear" && record(message.result).cleared === true) {
             this.noteGoal(string(pending.params.threadId), null);
           }
-          if (pending.method === "thread/fork") {
-            const source=string(pending.params.threadId),target=string(record(record(message.result).thread).id);
-            this.messageAttachments?.cloneThread(source,target);
-            if (source && target && this.attachmentStaging instanceof LocalAttachmentStagingService)
-              this.attachmentStaging.catalog.cloneReferences(JSON.stringify(['thread',source]),JSON.stringify(['thread',target]));
-          }
+          if (pending.method === "thread/fork")
+            this.cloneThreadAttachments(string(pending.params.threadId), string(record(record(message.result).thread).id));
           this.noteNativeSubscription(pending, message.result);
           this.commitThreadSubscription(pending, message.result);
           if (pending.method === "thread/archive" || pending.method === "thread/delete") this.schedules?.suspend(string(pending.params.threadId));
@@ -2633,6 +2668,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
     nodeObserver(this.options.observationComponent ?? 'gateway').execution('codex', String(message.method), message.params);
     const threadId = string(record(message.params).threadId) || string(record(record(message.params).thread).id);
+    let legacyResolutions: string[] | undefined;
     try { this.tokenUsage?.notification(string(message.method),record(message.params)); } catch { this.diagnostic({event:"token-usage-partial",category:"notification"}); }
     if (["item/started", "item/completed"].includes(string(message.method))) {
       const p = record(message.params), item = record(p.item);
@@ -2671,7 +2707,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       const gatewayPath=configuredModelGatewayPath();
       if(gatewayPath) {const ledger=new ModelGatewayStore(gatewayPath);try {if(string(turn.id))ledger.finishedExecution(threadId,string(turn.id));}finally{ledger.close();}}
       if (['completed', 'failed', 'interrupted'].includes(string(turn.status))) this.cancelTurnTools(threadId, string(turn.id));
-      this.humanInteractions.resolveTurn(threadId, string(turn.id));
+      legacyResolutions = this.humanInteractions.resolveTurn(threadId, endedId);
       this.executionLeases?.finished(threadId, string(turn.id));
       this.options.executionAuthority?.ended(threadId, string(turn.id));
       this.recovery?.finished(threadId, string(turn.id));
@@ -2702,7 +2738,8 @@ export class CodexEngineAdapter implements DuplexTransport {
     if ((message.method === "thread/archived" || message.method === "thread/deleted") && threadId) this.providerRetry?.handled(threadId);
     if (message.method === "serverRequest/resolved") {
       const rawId = responseId(record(message.params).requestId);
-      if (rawId !== null) this.humanInteractions.resolveNative(rawId, threadId);
+      const legacyId = rawId === null ? undefined : this.humanInteractions.resolveNative(rawId, threadId);
+      if (legacyId) legacyResolutions = [legacyId];
       const requestId = responseId(record(message.params).requestId);
       if (requestId !== null) {
         const key = JSON.stringify(requestId);
@@ -2721,14 +2758,20 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
     if (message.method === "thread/goal/updated" && threadId) this.noteGoal(threadId, record(message.params).goal);
     if (message.method === "thread/goal/cleared" && threadId) this.noteGoal(threadId, null);
-    try { this.threadMetadata?.observeNotification(message); }
-    catch { this.diagnostic({ event: "thread-metadata-observation-failed" }); }
+    this.observeThreadIdentityNotification(message);
     if (this.messageSenders) message = projectThreadMessageNotification(this.projectSender, message);
     if (this.messageAttachments) message = projectThreadAttachmentNotification(this.messageAttachments, message);
     const targets = threadId ? this.threadTargets(threadId) : [];
     if (threadId && targets.length === 0) return;
     if (targets.length === 0) this.emit(message);
-    else for (const target of targets) this.emit(message, target);
+    else for (const target of targets) {
+      if (!this.sharedInteractionClients.has(target) && legacyResolutions?.length) {
+        for (const requestId of legacyResolutions)
+          this.emit({ method: "serverRequest/resolved", params: { threadId, requestId } }, target);
+        if (message.method === "serverRequest/resolved") continue;
+      }
+      this.emit(message, target);
+    }
   };
 
   private observeUsageAttempt(attemptId:string|undefined,method:string,params:RpcRecord,message:RpcRecord):void {
@@ -3381,6 +3424,8 @@ export class CodexEngineAdapter implements DuplexTransport {
   }
 
   private async requestPhysical(method: string, params: RpcRecord, timeoutMs = 30_000, signal?: AbortSignal, usageIdentity?:UsageSubmission, admit?: () => boolean, context?:TransportSubmissionContext): Promise<unknown> {
+    const rollbackRefusal = this.rollbackHistory?.rejection(method, params);
+    if (rollbackRefusal) throw this.rpcError(rollbackRefusal);
     if (this.statusValue.state !== "open" || !this.physicalAvailable || !this.physicalInitialized && method !== "initialize") {
       return Promise.reject(method === "turn/start" || method === "turn/steer" ? new RecoveryNotSubmitted("Codex AppServer is not initialized") : new Error("Codex AppServer is not initialized"));
     }
@@ -3498,9 +3543,19 @@ export class CodexEngineAdapter implements DuplexTransport {
    * Stage attachments for a Thread this Host does not execute (a bridge Thread):
    * the same model-readable locator as local Threads, recorded for display.
    */
-  private async prepareExternalInput(threadId: string, clientId: string | undefined, input: readonly unknown[], context?: TransportSubmissionContext): Promise<unknown[]> {
+  private async prepareExternalInput(
+    threadId: string,
+    clientId: string | undefined,
+    input: readonly unknown[],
+    context: TransportSubmissionContext,
+    purpose?: "queue-edit",
+  ): Promise<unknown[]> {
+    if (purpose === "queue-edit") {
+      assertSubmissionIdentity(context);
+      return (await this.modelVisibleAttachmentInput(input, threadId, undefined, context)).input;
+    }
     // Attribution is recorded before anything is staged, exactly as for this Host's own Threads.
-    if (context && (clientId || context.sender)) {
+    if (clientId || context.sender) {
       if (!this.identity) {
         if (context.sender) throw new Error("Message sender storage is unavailable");
       } else this.identity.recordSubmission({ threadId, clientUserMessageId: clientId ?? "" }, context);
@@ -3511,7 +3566,70 @@ export class CodexEngineAdapter implements DuplexTransport {
   }
   /** A bridge Thread's live notification with the sender recorded by prepareExternalInput. */
   private projectExternalNotification(message: RpcRecord): RpcRecord {
-    return this.messageSenders ? projectThreadMessageNotification(this.projectSender, message) as RpcRecord : message;
+    this.observeThreadIdentityNotification(message);
+    const params = record(message.params);
+    const turn = record(params.turn);
+    const threadId = string(params.threadId), turnId = string(turn.id);
+    if (this.bridgeThreadRequest(threadId)) {
+      if (message.method === "turn/started" && turnId) {
+        this.recovery?.started(threadId, turnId);
+        this.providerRetry?.started(threadId, turnId);
+      } else if (message.method === "provider/recovery" && params.kind === "restartRecommended") {
+        this.recovery?.lost(threadId);
+        this.recovery?.wake();
+      } else if (message.method === "turn/completed" && turnId) {
+        if (turn.status === "interrupted") {
+          if (this.recovery?.snapshot(threadId)?.turnId === turnId) {
+            this.recovery.lost(threadId);
+            this.recovery.wake();
+          }
+        } else {
+          this.recovery?.finished(threadId, turnId);
+          if (turn.status === "failed") void this.scheduleProviderFailure(threadId, turnId, turn.error);
+          else {
+            this.providerRetry?.finished(threadId, turnId);
+            this.scheduleGoalContinuation(threadId);
+          }
+        }
+      } else if (message.method === "thread/goal/updated") this.noteGoal(threadId, params.goal);
+      else if (message.method === "thread/goal/cleared") this.noteGoal(threadId, null);
+    }
+    if (message.method === "turn/completed" && string(turn.id) && ["completed", "failed", "interrupted"].includes(string(turn.status))) {
+      for (const listener of this.scheduleObservers) listener({
+        threadId: string(params.threadId), turnId: string(turn.id),
+        state: turn.status === "completed" && !turn.error ? "completed" : "failed",
+      });
+    }
+    if (message.method === "item/completed") this.captureArtifactOutput(string(params.threadId), record(params.item), string(params.turnId));
+    const attributed = this.messageSenders ? projectThreadMessageNotification(this.projectSender, message) as RpcRecord : message;
+    const attachments = this.messageAttachments;
+    return attachments
+      ? projectThreadAttachmentNotification({ list: (threadId, clientId) => attachments.peek(threadId, clientId) }, attributed)
+      : attributed;
+  }
+  private observeThreadIdentityNotification(message: RpcRecord): void {
+    try { this.identity?.observeNotification(message); }
+    catch { this.diagnostic({ event: "thread-metadata-observation-failed" }); }
+  }
+  private observeExternalIdentityResult(
+    method: string,
+    params: RpcRecord,
+    result: unknown,
+    sender?: TransportSubmissionContext["sender"],
+  ): void {
+    try {
+      if (method === "thread/fork") this.cloneThreadAttachments(string(params.threadId), string(record(record(result).thread).id));
+      const threadId = string(params.threadId);
+      if (method === "thread/goal/set" || method === "thread/goal/get") this.noteGoal(threadId, record(result).goal);
+      if (method === "thread/goal/clear") this.noteGoal(threadId, null);
+      if (method === "thread/archive" || method === "thread/delete") {
+        this.schedules?.suspend(threadId);
+        this.noteGoal(threadId, null);
+        this.recovery?.handled(threadId);
+        this.providerRetry?.handled(threadId);
+      }
+      this.threadMetadata?.observeResult(method, params, result, sender);
+    } catch { this.diagnostic({ event: "thread-metadata-observation-failed" }); }
   }
   /** The trusted submission lookup for collection, which names bridge Threads by their native session. */
   private usageSubmissionByRecord() {
@@ -3528,6 +3646,47 @@ export class CodexEngineAdapter implements DuplexTransport {
     return {threadId:recordThreadId,inputId,actorId:trusted?.sourceKind==="system"?trusted.actorId:actor?.id??trusted?.actorId??null,
       actorKind:trusted?.sourceKind==="system"?trusted.actorKind:actor?.kind??trusted?.actorKind??"unknown",mode,
       sourceKind:trusted?.sourceKind === "system" ? "system" : actor?.kind === "human" ? "human":actor?.kind === "session" ? "system":trusted?.sourceKind??"unknown",submittedAt:Date.now()};
+  }
+  private async prepareBridgeGit(threadId: string, inputId: string, context: TransportSubmissionContext) {
+    const leases = this.executionLeases;
+    const git = this.executionGit;
+    if (!leases || !git) throw Error("git_execution_unavailable");
+    this.validateSubmissionContext(context);
+    leases.capture(threadId, inputId, snapshotExecutionSubmission(context));
+    await this.beginExecution(threadId, inputId);
+    try {
+      const snapshot = await git.reserve({ hostId: "local-codex", threadId, inputId });
+      await snapshot.ready();
+      this.validateSubmissionContext(context);
+      return {
+        environment: snapshot.overlay(),
+        settle: (outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) => {
+          try {
+            if (outcome === "accepted" && nativeTurnId) leases.started(threadId, nativeTurnId, inputId);
+            else leases.outcome(threadId, inputId, outcome === "rejected");
+          } catch { this.diagnostic({ event: "execution-lease-reconciliation-pending" }); }
+        },
+      };
+    } catch {
+      leases.outcome(threadId, inputId, true);
+      throw Error("git_execution_unavailable");
+    }
+  }
+  private observeBridgeGit(method: string, params: RpcRecord): void {
+    const threadId = string(params.threadId), turnId = string(params.turnId);
+    const leases = this.executionLeases;
+    if (!leases || !threadId || !turnId) return;
+    try {
+      if (method === "turn/started" || method === "turn/completed") {
+        // Retain end evidence even if the command receipt has not arrived yet.
+        leases.observedStart(threadId, turnId);
+        if (method === "turn/completed") leases.finished(threadId, turnId);
+      } else {
+        const inputId = originalExecutionInputIds({ items: [params.item] })[0];
+        if (inputId && leases.unsettledTargets(threadId).some(target => target.inputId === inputId && target.turnId === null))
+          leases.observedInput(threadId, turnId, inputId);
+      }
+    } catch { this.diagnostic({ event: "execution-lease-reconciliation-pending" }); }
   }
   /** A bridge Thread's turn notification, with native session and turn identities, for usage collection. */
   private observeExternalUsage(method: string, params: RpcRecord): void {
@@ -3579,22 +3738,40 @@ export class CodexEngineAdapter implements DuplexTransport {
    */
   bridgeOwners(): CodexBridgeOwners {
     return {
-      prepareInput: (threadId, clientId, input, context) => this.prepareExternalInput(threadId, clientId, input, context),
+      prepareInput: (threadId, clientId, input, context, purpose) => this.prepareExternalInput(threadId, clientId, input, context, purpose),
       projectHistory: (method, params, result) => this.projectExternalHistory(method, params, result),
       projectNotification: (message) => this.projectExternalNotification(message),
       observeTitle: (method, params, result) => this.observeExternalTitle(method, params, result),
+      observeIdentityResult: (method, params, result, sender) => this.observeExternalIdentityResult(method, params, result, sender),
+      beforeUserInput: (method, threadId) => {
+        if (!this.bridgeThreadRequest(threadId)) return;
+        this.recovery?.handled(threadId, method === "turn/interrupt" ? "user_stop" : "user_input");
+        this.providerRetry?.handled(threadId);
+      },
       // The Host opens its sender storage when it connects, after a bridge is assembled.
       senderAttribution: () => this.externalSenderAttribution,
+      ...(this.executionGit ? { executionGit: {
+        prepare: (nativeThreadId, inputId, context) => this.prepareBridgeGit(nativeThreadId, inputId, context),
+        notification: (method, params) => this.observeBridgeGit(method, params),
+      } } : {}),
       usage: {
         notification: (method, params) => this.observeExternalUsage(method, params),
         begin: (nativeThreadId, publicThreadId, inputId, mode, context) => this.beginExternalUsage(nativeThreadId, publicThreadId, inputId, mode, context),
         settle: (attemptId, outcome, nativeThreadId, inputId, nativeTurnId) => this.settleExternalUsage(attemptId, outcome, nativeThreadId, inputId, nativeTurnId),
       },
       queueGuard: collaborationQueueGuard(this.options),
+      ...(this.options.collaboration?.topology ? { topology: (id: string) => this.options.collaboration!.topology!(id) } : {}),
       releaseForAdoption: (threadId) => this.releaseForAdoption(threadId),
       bindThreadIdentities: (identities) => this.bindExternalThreadIdentities(identities),
     };
   }
+  private cloneThreadAttachments(source: string, target: string): void {
+    if (!source || !target) return;
+    this.messageAttachments?.cloneThread(source, target);
+    if (this.attachmentStaging instanceof LocalAttachmentStagingService)
+      this.attachmentStaging.catalog.cloneReferences(JSON.stringify(["thread", source]), JSON.stringify(["thread", target]));
+  }
+
   /** Attachments recorded by prepareExternalInput, projected onto that Thread's history. */
   private projectExternalHistory(method: string, params: RpcRecord, result: unknown): unknown {
     const attached = this.messageAttachments ? projectThreadAttachmentResult(this.messageAttachments, method, params, result) : result;
@@ -3728,17 +3905,51 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
   }
 
+  private bridgeThreadRequest(threadId: string) {
+    return this.options.kind !== "remote" && (threadId.startsWith("bridge:codex:") ||
+      this.externalThreadIdentities?.toNative(threadId) !== undefined) ? this.options.bridgeThreadRequest : undefined;
+  }
+
+  private continuationRequest(method: string, threadId: string, params: RpcRecord = {}) {
+    const bridge = this.bridgeThreadRequest(threadId);
+    return bridge ? bridge(method, { ...params, threadId }) : this.requestPhysical(method, { ...params, threadId });
+  }
+
+  private async bridgeQueuePending(threadId: string): Promise<boolean> {
+    const queue = record(await this.continuationRequest("thread/queue/list", threadId));
+    return (Array.isArray(queue.data) && queue.data.length > 0) ||
+      (Array.isArray(queue.steering) && queue.steering.length > 0);
+  }
+
+  private async continueBridgeTurn(turn: { threadId: string; turnId: string; inputId?: string | null },
+    request: NonNullable<LocalCodexEngineOptions["bridgeThreadRequest"]>, current: () => boolean, admit: () => boolean): Promise<string | null> {
+    if (!current()) return null;
+    const inputId = turn.inputId!;
+    this.options.collaboration?.continuing?.(turn.threadId, turn.turnId, inputId);
+    try {
+      const result = record(await request("turn/start", { threadId: turn.threadId, input: [], clientUserMessageId: inputId }, admit));
+      return string(record(result.turn).id) || null;
+    } catch (cause) {
+      if (record(record(cause).data).submissionOutcome === "rejected")
+        throw new RecoveryNotSubmitted("Bridge continuation was rejected before dispatch", { cause });
+      throw cause;
+    }
+  }
+
   private async inspectInterruptedTurn(turn: Readonly<RecoveryTurn>): Promise<"live" | "lost" | "finished" | "handled" | "unknown"> {
     if (!this.physicalInitialized || this.statusValue.state !== "open") return "unknown";
-    const queued=this.queue?.firstUnsettled(turn.threadId);
+    const bridge = this.bridgeThreadRequest(turn.threadId);
+    if (bridge && await this.bridgeQueuePending(turn.threadId)) return "handled";
+    const queued = bridge ? null : this.queue?.firstUnsettled(turn.threadId);
     if (queued && !(await this.knownSystemInput(turn.threadId,queued.clientUserMessageId))) return "handled";
-    const result = record(await this.requestPhysical("thread/read", { threadId: turn.threadId, includeTurns: false }));
+    const result = record(await this.continuationRequest("thread/read", turn.threadId, { includeTurns: false }));
     const thread = record(result.thread);
     if (thread.ephemeral || thread.archived || thread.canAcceptDirectInput === false) return "handled";
-    if (!await this.queueThreadIsIdle(turn.threadId, false, undefined, turn.turnId)) return "live";
-    const goal = record(await this.requestPhysical("thread/goal/get", { threadId: turn.threadId }));
+    if (bridge ? !["idle", "notLoaded"].includes(string(record(thread.status).type)) :
+      !await this.queueThreadIsIdle(turn.threadId, false, undefined, turn.turnId)) return "live";
+    const goal = record(await this.continuationRequest("thread/goal/get", turn.threadId));
     if (record(goal.goal).status === "active") { this.noteGoal(turn.threadId, goal.goal); this.scheduleGoalContinuation(turn.threadId); return "handled"; }
-    const page = record(await this.requestPhysical("thread/turns/list", { threadId: turn.threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }));
+    const page = record(await this.continuationRequest("thread/turns/list", turn.threadId, { limit: 1, sortDirection: "desc", itemsView: "notLoaded" }));
     const latest = record(Array.isArray(page.data) ? page.data[0] : null);
     if (!latest.id) return "unknown";
     if (latest.id !== turn.turnId) return "handled";
@@ -3788,13 +3999,19 @@ export class CodexEngineAdapter implements DuplexTransport {
       void this.withThreadOperation(threadId, async () => {
         if (this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
           || !this.activeGoalThreads.has(threadId) || this.activeTurns.has(threadId)) return;
-        if (this.queue?.firstAwaitingAdmission(threadId)) return;
-        if (!(await this.queueThreadIsIdle(threadId))) return;
-        const result = record(await this.requestPhysical("thread/goal/get", { threadId }));
+        if (this.bridgeThreadRequest(threadId)) {
+          if (await this.bridgeQueuePending(threadId)) return;
+          const thread = record(record(await this.continuationRequest("thread/read", threadId, { includeTurns: false })).thread);
+          if (thread.archived || thread.ephemeral || thread.canAcceptDirectInput === false ||
+              !["idle", "notLoaded"].includes(string(record(thread.status).type))) return;
+        } else {
+          if (this.queue?.firstAwaitingAdmission(threadId) || !await this.queueThreadIsIdle(threadId)) return;
+        }
+        const result = record(await this.continuationRequest("thread/goal/get", threadId));
         this.noteGoal(threadId, result.goal);
         if (this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
           || !this.activeGoalThreads.has(threadId) || this.activeTurns.has(threadId)) return;
-        await this.requestPhysical("thread/goal/set", { threadId, status: "active" });
+        await this.continuationRequest("thread/goal/set", threadId, { status: "active" });
       }).catch(error => this.diagnostic({ event: "goal-continuation-failed", threadId, reason: errorMessage(error) }));
     }, 150);
     timer.unref();
@@ -3815,7 +4032,7 @@ export class CodexEngineAdapter implements DuplexTransport {
         if (this.closeOperation || this.providerRetry !== owner || JSON.stringify(this.recovery?.snapshot(threadId)) !== intent) return;
         // Pool routing owns readiness; native global quotas can belong to another account.
         failure.retryAt = pooledRetryAt(accounts, Date.now());
-        const page = record(await this.requestPhysical("thread/turns/list", { threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }));
+        const page = record(await this.continuationRequest("thread/turns/list", threadId, { limit: 1, sortDirection: "desc", itemsView: "notLoaded" }));
         const latest = record(Array.isArray(page.data) ? page.data[0] : null);
         if (latest.id === turnId && latest.status === "failed") owner.failed(threadId, turnId, failure);
       } catch { this.diagnostic({ event: "provider-retry-skipped", threadId, reason: "pool-unavailable" }); }
@@ -3824,12 +4041,14 @@ export class CodexEngineAdapter implements DuplexTransport {
 
   private async inspectProviderRetry(turn: Readonly<ProviderRetry>): Promise<"live" | "finished" | "handled" | "unknown" | { failure: ProviderFailure }> {
     if (!this.physicalInitialized || !this.physicalAvailable || this.admissionPaused()) return "unknown";
-    if (this.queue?.firstUnsettled(turn.threadId)) return "handled";
-    const result = record(await this.requestPhysical("thread/read", { threadId: turn.threadId, includeTurns: false }));
+    const bridge = this.bridgeThreadRequest(turn.threadId);
+    if (bridge ? await this.bridgeQueuePending(turn.threadId) : this.queue?.firstUnsettled(turn.threadId)) return "handled";
+    const result = record(await this.continuationRequest("thread/read", turn.threadId, { includeTurns: false }));
     const thread = record(result.thread);
     if (thread.ephemeral || thread.archived || thread.canAcceptDirectInput === false) return "handled";
-    if (!await this.queueThreadIsIdle(turn.threadId, true, undefined, turn.turnId)) return "live";
-    const page = record(await this.requestPhysical("thread/turns/list", { threadId: turn.threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }));
+    if (bridge ? !["idle", "notLoaded", "systemError"].includes(string(record(thread.status).type)) :
+      !await this.queueThreadIsIdle(turn.threadId, true, undefined, turn.turnId)) return "live";
+    const page = record(await this.continuationRequest("thread/turns/list", turn.threadId, { limit: 1, sortDirection: "desc", itemsView: "notLoaded" }));
     const latest = record(Array.isArray(page.data) ? page.data[0] : null);
     if (!latest.id) return "unknown";
     if (latest.id !== turn.turnId) return "handled";
@@ -3861,9 +4080,11 @@ export class CodexEngineAdapter implements DuplexTransport {
       partial ||= coverage.coverage === "partial" || coverage.coverage === "unknown" || coverage.state === "error" || coverage.state === "warming";
       if (!Array.isArray(response.data)) throw new Error("Codex Thread list has no data");
       for (const thread of response.data) {
-        const threadId = string(record(thread).id);
-        if (!threadId || this.ephemeralThreads.has(threadId)) continue;
-        const result = record(await this.requestPhysical("thread/goal/get", { threadId }));
+        const nativeId = string(record(thread).id);
+        const threadId = this.externalThreadIdentities?.toPublic?.(nativeId) ?? nativeId;
+        if (!threadId || this.ephemeralThreads.has(threadId)
+          || this.rollbackHistory?.rejection("thread/goal/get", { threadId })) continue;
+        const result = record(await this.continuationRequest("thread/goal/get", threadId));
         this.noteGoal(threadId, result.goal);
         if (this.activeGoalThreads.has(threadId)) this.scheduleGoalContinuation(threadId);
       }
@@ -3888,6 +4109,8 @@ export class CodexEngineAdapter implements DuplexTransport {
     if (!threadId || this.queue === null || this.initializeResult === null) return;
     void this.withThreadOperation(threadId, () => this.maintainQueue(threadId)).catch(error => {
       this.diagnostic({ event: "queue-maintenance-failed", threadId, reason: errorMessage(error) });
+      if (sessionMcpReason(error) === "history-read-unavailable" && this.queue?.firstAwaitingAdmission(threadId))
+        this.scheduleQueuePreparationRetry(threadId);
     });
   }
 
@@ -3896,6 +4119,8 @@ export class CodexEngineAdapter implements DuplexTransport {
       serialize: (threadId, operation) => this.withThreadOperation(threadId, operation),
       inspect: turn => this.inspectInterruptedTurn(turn),
       continue: async (turn, current, admit) => {
+        const bridge = this.bridgeThreadRequest(turn.threadId);
+        if (bridge) return this.continueBridgeTurn(turn, bridge, current, admit);
         await this.prepareSessionMcp(turn.threadId);
         if (!current()) return null;
         const inputId = turn.inputId!;
@@ -3922,6 +4147,12 @@ export class CodexEngineAdapter implements DuplexTransport {
       serialize: (threadId, operation) => this.withThreadOperation(threadId, operation),
       inspect: turn => this.inspectProviderRetry(turn),
       continue: async (turn, current, admit) => {
+        const bridge = this.bridgeThreadRequest(turn.threadId);
+        if (bridge) {
+          const turnId = await this.continueBridgeTurn(turn, bridge, current, admit);
+          if (turnId) this.options.collaboration?.continued?.(turn.threadId, turn.turnId, turnId);
+          return turnId;
+        }
         await this.prepareSessionMcp(turn.threadId);
         if (!current()) return null;
         const inputId = turn.inputId!;
@@ -3949,10 +4180,21 @@ export class CodexEngineAdapter implements DuplexTransport {
   /** Adapter only: scheduling policy and persistence live outside Codex. */
   private readonly scheduleObservers = new Set<(event: ScheduleExecutionEvent) => void>();
   private scheduleExecutionPort(): ScheduleExecutionPort {
+    const subscribe: ScheduleExecutionPort["subscribe"] = listener => {
+      this.scheduleObservers.add(listener);
+      return () => { this.scheduleObservers.delete(listener); };
+    };
+    const request = this.options.kind === "remote" ? undefined : this.options.bridgeThreadRequest;
+    const bridge = request ? routedCodexScheduleExecution((method, params) => request(method, params), {
+      request: (method, params) => this.requestPhysical(method, params),
+    }, () => !this.admissionPaused() && !this.closeOperation, subscribe) : undefined;
+    const ownsBridgeThread = (threadId: string) => !!this.bridgeThreadRequest(threadId);
     return {
-      subscribe: listener => { this.scheduleObservers.add(listener); return () => { this.scheduleObservers.delete(listener); }; },
-      validate: threadId => this.assertDurableQueueThread(threadId),
+      subscribe,
+      validate: threadId => bridge && ownsBridgeThread(threadId)
+        ? bridge.validate(threadId) : this.assertDurableQueueThread(threadId),
       permissionProfiles: async threadId => {
+        if (bridge && ownsBridgeThread(threadId)) return bridge.permissionProfiles?.(threadId) ?? [];
         const { thread } = record(await this.requestPhysical("thread/read", { threadId, includeTurns: false }));
         const profiles: OpenCraftPermissionProfile[] = [];
         let cursor: string | null = null;
@@ -3966,7 +4208,8 @@ export class CodexEngineAdapter implements DuplexTransport {
         }
         throw new Error("Codex permission catalog is too long");
       },
-      submit: (run, prompt, canAdmit) => this.withThreadOperation(run.threadId, async () => {
+      submit: (run, prompt, canAdmit) => bridge && ownsBridgeThread(run.threadId)
+        ? bridge.submit(run, prompt, canAdmit) : this.withThreadOperation(run.threadId, async () => {
         const queue = this.queueStore();
         const prior = queue.findByClientId(run.threadId, run.id);
         if (prior) {
@@ -3990,7 +4233,7 @@ export class CodexEngineAdapter implements DuplexTransport {
           return { state: "unknown" };
         }
       }),
-      inspect: async run => this.inspectScheduledRun(run),
+      inspect: run => bridge && ownsBridgeThread(run.threadId) ? bridge.inspect(run) : this.inspectScheduledRun(run),
     };
   }
 
@@ -4348,6 +4591,8 @@ export class CodexEngineAdapter implements DuplexTransport {
       const actorRequest = context.collaborationRequestId;
       const selected = string(params.queuedSubmissionId) ? queue.find(threadId, string(params.queuedSubmissionId)) : null;
       const actorClientId = selected?.clientUserMessageId ?? string(params.clientUserMessageId);
+      if (method === 'thread/queue/delete' && actorRequest && selected?.clientUserMessageId !== `actor-input:${actorRequest}`)
+        throw new OpenCraftQueueRpcError(-32600, 'Actor input requires its trusted admission');
       if (selected && actorClientId.startsWith('actor-input:') && method === 'thread/queue/delete'
           && !actorRequest && context.actorContext && this.options.collaboration) {
         await this.options.collaboration.command(context.actorContext, {
@@ -4376,7 +4621,7 @@ export class CodexEngineAdapter implements DuplexTransport {
         const limit = params.limit == null ? 50 : Number(params.limit);
         if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1) throw new OpenCraftQueueRpcError(-32602, "Invalid queue pagination");
         const receiptTurnIds = params.receiptTurnIds;
-        if (receiptTurnIds !== undefined && (!Array.isArray(receiptTurnIds) || receiptTurnIds.length>1000
+        if (receiptTurnIds !== undefined && (!Array.isArray(receiptTurnIds) || receiptTurnIds.length > THREAD_QUEUE_RECEIPT_TURN_LIMIT
           || receiptTurnIds.some(id=>typeof id!=="string"||!id))) throw new OpenCraftQueueRpcError(-32602,"Invalid receipt Turn scope");
         await this.withThreadOperation(threadId, () => this.reconcileQueue(threadId,receiptTurnIds as string[] | undefined));
         const rows = queue.list(threadId,receiptTurnIds as string[] | undefined);
@@ -4547,8 +4792,8 @@ export class CodexEngineAdapter implements DuplexTransport {
   private readonly sessionMcpCreations = new Map<string, SessionMcpCreation>();
   private readonly sessionMcpInitial = new Map<string, { reservation: SessionMcpCreation; inputId?: string }>();
   private readonly sessionMcpRetirements = new Map<string,
-    | { settings: RpcRecord; phase: "retiring" }
-    | { settings: RpcRecord; phase: "restoring"; configuration: unknown; environmentKey: string | undefined }
+    | { settings: RpcRecord | null; phase: "retiring" }
+    | { settings: RpcRecord | null; phase: "restoring"; configuration: unknown; environmentKey: string | undefined }
   >();
   private readonly sessionMcpConfigurations = new Map<string, unknown>();
   // A recovered creation attests its owner, but not a freshly applied configuration key.
@@ -4878,17 +5123,18 @@ export class CodexEngineAdapter implements DuplexTransport {
         && isDeepStrictEqual(retirement.configuration, configuration)
         && retirement.environmentKey === environment?.key && !delivered;
       stage = "capture-settings";
-      const live = retirement?.settings ?? (status === "notLoaded" ? {} : record(await request("thread/resume", { threadId, excludeTurns: true })));
+      // Cold resume uses the Native owner's saved settings, as Bridge adoption does.
+      // For older sessions without a saved profile Native uses its configured default.
+      const live = retirement ? retirement.settings : status === "notLoaded" ? null
+        : record(await request("thread/resume", { threadId, excludeTurns: true }));
       const resume: RpcRecord = {};
       for (const key of ["model", "modelProvider", "serviceTier", "cwd", "runtimeWorkspaceRoots", "approvalPolicy", "approvalsReviewer"])
-        if (live[key] !== undefined) resume[key] = live[key];
+        if (live?.[key] !== undefined) resume[key] = live[key];
       stage = "preserve-permissions";
-      const profile = string(record(live.activePermissionProfile).id);
+      const profile = string(record(live?.activePermissionProfile).id);
       if (profile) resume.permissions = profile;
-      else {
+      else if (live) {
         const sandbox = record(live.sandbox), modes: Record<string, string> = { dangerFullAccess: "danger-full-access", readOnly: "read-only", workspaceWrite: "workspace-write" };
-        // An unloaded Native owner cannot supply live settings. Omitting sandbox
-        // here would apply its current default, which may be more permissive.
         const mode = Object.hasOwn(modes, string(sandbox.type)) ? modes[string(sandbox.type)] : undefined;
         if (!mode) throw new Error("Cannot preserve this Codex sandbox while refreshing tools");
         resume.sandbox = mode;
@@ -4913,7 +5159,7 @@ export class CodexEngineAdapter implements DuplexTransport {
         }, ...(delivered ? { [ENVIRONMENT_LAUNCH_FIELD]: { locator: delivered.locator, key: delivered.key } } : {}) });
         this.sessionMcpRetirements.set(threadId, { settings: live, phase: "restoring", configuration, environmentKey: environment?.key });
       }
-      if (Object.keys(live).length) {
+      if (live) {
         const settings: RpcRecord = { threadId };
         if (profile) settings.permissions = profile;
         else if (live.sandbox) settings.sandboxPolicy = live.sandbox;

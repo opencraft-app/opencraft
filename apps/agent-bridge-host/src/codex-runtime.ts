@@ -1,7 +1,10 @@
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
+import { isHumanInteraction } from "@opencraft/appserver-protocol";
 import {
+  BRIDGE_ERROR_CODES,
   negotiateHandshake,
+  type BridgeDelta,
   type BridgeWireMessage,
   type BridgeRequest,
   type BridgeInitializeParams,
@@ -9,6 +12,25 @@ import {
 } from "@opencraft/agent-bridge-protocol";
 import { CodexBridge, CodexBridgeError, type CodexOwnerPort } from "./codex.js";
 import { codexDeclaration } from "./codex-declaration.js";
+import { EPHEMERAL_THREAD_NOTIFICATIONS } from "./types.js";
+
+export const DEFAULT_CODEX_STREAM_COALESCE_MS = 10;
+export const MAX_COALESCED_STREAM_BYTES = 256 * 1024;
+const COALESCED_OUTPUT_NOTIFICATIONS: ReadonlySet<string> = new Set([
+  "item/commandExecution/outputDelta",
+  "item/fileChange/outputDelta",
+  "item/reasoning/summaryTextDelta",
+]);
+type BufferedTextDelta = Extract<BridgeDelta, { op: "item.textDelta" }>;
+type BufferedStreamEntry =
+  | { kind: "delta"; threadId: string; deltas: BufferedTextDelta[] }
+  | { kind: "notification"; threadId: string; method: string; params: Record<string, unknown> };
+
+function canMergeOutputNotification(previous: Record<string, unknown>, next: Record<string, unknown>): boolean {
+  const keys = Object.keys(previous);
+  if (keys.length !== Object.keys(next).length) return false;
+  return keys.every((key) => key === "delta" || previous[key] === next[key]);
+}
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -30,20 +52,129 @@ export class CodexBridgeRuntime {
   private initialized = false;
   private creating = new Set<string>();
   private interactions = new Map<string, { threadId: string; nativeId: string | number }>();
+  private bufferedStreams: BufferedStreamEntry[] = [];
+  private bufferedStreamBytes = 0;
+  private flushTimer: ReturnType<typeof setTimeout> | undefined;
   constructor(
     private owner: CodexRuntimeOwner,
     private send: (message: BridgeWireMessage) => void,
+    private readonly nativeProjectless = false,
+    private readonly coalesceMs = DEFAULT_CODEX_STREAM_COALESCE_MS,
   ) {
     this.adapter = new CodexBridge(
       owner,
-      (threadId, deltas) => this.callback("thread/delta", { threadId, deltas }),
-      (threadId, method, params) => this.callback("thread/notification", { threadId, method, params }),
+      (threadId, deltas) => {
+        if (deltas.length > 0 && deltas.every((delta): delta is BufferedTextDelta => delta.op === "item.textDelta")) {
+          this.enqueueTextDeltas(threadId, deltas);
+          return;
+        }
+        this.callback("thread/delta", { threadId, deltas });
+      },
+      (threadId, method, params) => this.forwardNotification(threadId, method, params),
     );
   }
+  private scheduleFlush(): void {
+    if (this.flushTimer !== undefined) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      this.flush();
+    }, this.coalesceMs);
+    this.flushTimer.unref?.();
+  }
+  /** Synchronously emit any coalesced streaming deltas before structural boundaries or shutdown. */
+  flush(): void {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
+    if (this.bufferedStreams.length === 0) return;
+    const batch = this.bufferedStreams.splice(0);
+    this.bufferedStreamBytes = 0;
+    for (const entry of batch) {
+      if (entry.kind === "delta") {
+        this.ephemeralCallback("thread/delta", { threadId: entry.threadId, deltas: entry.deltas });
+      } else {
+        this.ephemeralCallback("thread/notification", {
+          threadId: entry.threadId,
+          method: entry.method,
+          params: entry.params,
+        });
+      }
+    }
+  }
+  close(): void {
+    this.flush();
+  }
+  private enqueueTextDeltas(threadId: string, deltas: readonly BufferedTextDelta[]): void {
+    if (this.coalesceMs <= 0) {
+      this.ephemeralCallback("thread/delta", { threadId, deltas: [...deltas] });
+      return;
+    }
+    for (const delta of deltas) {
+      const chunkBytes = Buffer.byteLength(delta.text);
+      if (this.bufferedStreamBytes > 0 && this.bufferedStreamBytes + chunkBytes > MAX_COALESCED_STREAM_BYTES) {
+        this.flush();
+      }
+      const tail = this.bufferedStreams.at(-1);
+      if (tail?.kind === "delta" && tail.threadId === threadId) {
+        const last = tail.deltas.at(-1);
+        if (
+          last &&
+          last.nativeTurnId === delta.nativeTurnId &&
+          last.nativeKey === delta.nativeKey &&
+          last.channel === delta.channel &&
+          last.contentIndex === delta.contentIndex
+        ) {
+          tail.deltas[tail.deltas.length - 1] = { ...last, text: last.text + delta.text };
+        } else {
+          tail.deltas.push(delta);
+        }
+      } else {
+        this.bufferedStreams.push({ kind: "delta", threadId, deltas: [delta] });
+      }
+      this.bufferedStreamBytes += chunkBytes;
+      if (this.bufferedStreamBytes >= MAX_COALESCED_STREAM_BYTES) this.flush();
+      else this.scheduleFlush();
+    }
+  }
+  private forwardNotification(threadId: string, method: string, params: Record<string, unknown>): void {
+    if (this.coalesceMs > 0 && COALESCED_OUTPUT_NOTIFICATIONS.has(method) && typeof params.delta === "string") {
+      const chunkBytes = Buffer.byteLength(params.delta);
+      if (this.bufferedStreamBytes > 0 && this.bufferedStreamBytes + chunkBytes > MAX_COALESCED_STREAM_BYTES) {
+        this.flush();
+      }
+      const tail = this.bufferedStreams.at(-1);
+      if (
+        tail?.kind === "notification" &&
+        tail.threadId === threadId &&
+        tail.method === method &&
+        canMergeOutputNotification(tail.params, params)
+      ) {
+        tail.params = { ...tail.params, delta: String(tail.params.delta) + params.delta };
+      } else {
+        this.bufferedStreams.push({ kind: "notification", threadId, method, params });
+      }
+      this.bufferedStreamBytes += chunkBytes;
+      if (this.bufferedStreamBytes >= MAX_COALESCED_STREAM_BYTES) this.flush();
+      else this.scheduleFlush();
+      return;
+    }
+    if (EPHEMERAL_THREAD_NOTIFICATIONS.has(method)) {
+      this.flush();
+      this.ephemeralCallback("thread/notification", { threadId, method, params });
+      return;
+    }
+    this.callback("thread/notification", { threadId, method, params });
+  }
+  private ephemeralCallback(method: string, params: unknown): void {
+    this.send({ jsonrpc: "2.0", method, params });
+  }
   private callback(method: string, params: unknown): void {
+    this.flush();
     this.send({ jsonrpc: "2.0", id: `codex-event:${randomUUID()}`, method, params });
   }
   lost(): void {
+    this.flush();
     for (const [id, interaction] of this.interactions)
       this.retireInteraction(id, interaction.threadId, "connection-lost");
     for (const threadId of this.adapter.boundThreads())
@@ -73,16 +204,7 @@ export class CodexBridgeRuntime {
     this.adapter.notification(method, params);
   }
   interaction(nativeId: string | number, method: string, raw: unknown): void {
-    if (
-      ![
-        "item/commandExecution/requestApproval",
-        "item/fileChange/requestApproval",
-        "item/tool/requestUserInput",
-        "mcpServer/elicitation/request",
-        // The client's own dynamic tools (declared at thread/start) are answered by that client.
-        "item/tool/call",
-      ].includes(method)
-    ) {
+    if (method !== "item/tool/call" && !isHumanInteraction(method, raw)) {
       this.owner.reject?.(nativeId);
       return;
     }
@@ -101,26 +223,57 @@ export class CodexBridgeRuntime {
         ? "approval"
         : method === "item/tool/call"
           ? "codex/dynamic-tool"
-          : "question",
+            : "question",
       payload: { method, params },
       providerNativeIds: true,
     });
   }
+  private readHistory(method: string, params: Record<string, unknown>): Promise<unknown> {
+    return this.owner.readHistory?.(method, params) ?? this.owner.request(method, params);
+  }
+  private async readOpenTurnOutcomes(nativeId: string, open: readonly string[], discoverActive = false) {
+    const statuses = new Map<string, string>();
+    const remaining = new Set(open);
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const response = object(await this.readHistory("thread/turns/list", {
+        threadId: nativeId, cursor, limit: 20, sortDirection: "desc", itemsView: "notLoaded",
+      }));
+      if (!Array.isArray(response.data)) throw new CodexBridgeError("unknown-outcome", "Native Turn page unavailable");
+      for (const value of response.data) {
+        const turn = object(value);
+        if (typeof turn.id !== "string" || typeof turn.status !== "string") continue;
+        if (remaining.delete(turn.id) || (discoverActive && page === 0 && turn.status === "inProgress"))
+          statuses.set(turn.id, turn.status);
+      }
+      if (!remaining.size || response.nextCursor == null) {
+        if (!discoverActive) for (const id of remaining) statuses.set(id, "interrupted");
+        return [...statuses].map(([nativeTurnId, status]) => ({ nativeTurnId, status }));
+      }
+      if (typeof response.nextCursor !== "string" || response.nextCursor === cursor)
+        throw new CodexBridgeError("unknown-outcome", "Native Turn pagination did not advance");
+      cursor = response.nextCursor;
+    }
+    throw new CodexBridgeError("unknown-outcome", "Native Turn reconciliation exceeded its page limit");
+  }
   async handle(request: BridgeRequest): Promise<void> {
     try {
-      this.send({ jsonrpc: "2.0", id: request.id, result: await this.command(request.method, request.params) });
+      const result = await this.command(request.method, request.params);
+      this.flush();
+      this.send({ jsonrpc: "2.0", id: request.id, result });
     } catch (error) {
-      const kind: BridgeErrorKind = error instanceof CodexBridgeError ? error.kind : "unknown-outcome";
-      const code =
-        kind === "stale-target"
-          ? -32002
-          : kind === "invalid"
-            ? -32602
-            : kind === "unsupported"
-              ? -32001
-              : kind === "explicit-reject"
-                ? -32006
-                : -32005;
+      this.flush();
+      // An oversized mutation receipt does not prove the mutation was rejected.
+      const kind: BridgeErrorKind = error instanceof CodexBridgeError
+        && (error.kind !== "frame-too-large" || request.method === "history/read") ? error.kind : "unknown-outcome";
+      const codes: Partial<Record<BridgeErrorKind, number>> = {
+        "frame-too-large": BRIDGE_ERROR_CODES.frameTooLarge,
+        "stale-target": BRIDGE_ERROR_CODES.staleTarget,
+        invalid: BRIDGE_ERROR_CODES.invalidParams,
+        unsupported: BRIDGE_ERROR_CODES.unsupportedCapability,
+        "explicit-reject": BRIDGE_ERROR_CODES.explicitReject,
+      };
+      const code = codes[kind] ?? BRIDGE_ERROR_CODES.unknownOutcome;
       this.send({
         jsonrpc: "2.0",
         id: request.id,
@@ -128,6 +281,10 @@ export class CodexBridgeRuntime {
           code,
           kind,
           message: error instanceof CodexBridgeError ? error.message : "Native command outcome unknown",
+          ...(request.method === "session/create" && error instanceof CodexBridgeError && error.nativeCreateFailure
+            ? { data: { nativeCreateFailure: error.nativeCreateFailure,
+              ...(kind === "explicit-reject" && error.nativeCreateFailure.notAllocated ? { creationOutcome: "not-allocated",
+                ...(error.nativeCreateFailure.reason === "model-catalog-unavailable" ? { creationRejectionCode: "model_catalog_unavailable" } : {}) } : {}) } } : {}),
         },
       });
     }
@@ -171,13 +328,15 @@ export class CodexBridgeRuntime {
             "shell_environment_policy.set": { ...(configured == null ? {} : object(configured)), ...environment },
           };
           // The attached minimum native supports materialization probes for legacy history.
-          // Respect an explicitly selected history contract.
-          native.historyMode ??= "legacy";
+          // Respect an explicitly selected history contract on new sessions; forks inherit their source's format.
+          if (method === "session/create") native.historyMode ??= "legacy";
         }
         // A fork inherits its source's workspace; only a new session must name one.
         const source = method === "session/fork" ? this.adapter.nativeSession(identifier(p.sourceThreadId)) : undefined;
-        // Absolute on this machine's platform (the provider runs beside native Codex): "/…" or "C:\\…".
-        if (!source && (typeof native.cwd !== "string" || !isAbsolute(native.cwd)))
+        // Workspace deployments may delegate projectless allocation to their fixed AppServer.
+        // Otherwise the provider requires an absolute cwd on this machine's platform.
+        const allocateInNative = this.nativeProjectless && native.cwd == null;
+        if (!source && !allocateInNative && (typeof native.cwd !== "string" || !isAbsolute(native.cwd)))
           throw new CodexBridgeError("invalid", "Explicit absolute workspace required");
         this.creating.add(threadId);
         try {
@@ -196,7 +355,8 @@ export class CodexBridgeRuntime {
         }
       }
       case "session/adopt": {
-        // Only an idle session its previous owner released; the Host pins the public ID to it.
+        // Normal adoption requires an idle session. The Host can recover an
+        // active execution through its own persisted native binding.
         if (this.creating.has(threadId))
           throw new CodexBridgeError("explicit-reject", "Session creation already pending");
         try {
@@ -207,34 +367,34 @@ export class CodexBridgeRuntime {
         }
         const nativeId = identifier(p.providerThreadId);
         this.creating.add(threadId);
+        let recovering = false;
         try {
           const read = object(
             object(await this.owner.request("thread/read", { threadId: nativeId, includeTurns: false })).thread,
           );
           const status = object(read.status).type;
-          if (read.id !== nativeId || !["idle", "notLoaded"].includes(String(status)))
+          const recoverRunning = p.recoverActive === true && status === "active";
+          if (read.id !== nativeId || (!recoverRunning && !["idle", "notLoaded"].includes(String(status))))
             throw new CodexBridgeError("explicit-reject", "Only an idle existing session can be adopted");
+          const open = Array.isArray(p.openTurns) ? p.openTurns.map(identifier) : [];
+          let outcomes = !recoverRunning && open.length ? await this.readOpenTurnOutcomes(nativeId, open) : [];
+          if (recoverRunning) {
+            // Install the route before subscribing to the existing loop so
+            // completion and approval replay can reach it during resume.
+            this.adapter.bind(threadId, nativeId);
+            recovering = true;
+          }
           const result = object(await this.owner.request("thread/resume", { threadId: nativeId, excludeTurns: true }));
           if (object(result.thread).id !== nativeId)
             throw new CodexBridgeError("explicit-reject", "Native session identity changed during adoption");
-          this.adapter.bind(threadId, nativeId);
+          if (recoverRunning) outcomes = await this.readOpenTurnOutcomes(nativeId, open, true);
+          else this.adapter.bind(threadId, nativeId);
           this.callback("thread/identity", { threadId, providerThreadId: nativeId, sessionRestorable: true });
-          const open = Array.isArray(p.openTurns)
-            ? p.openTurns.filter((id): id is string => typeof id === "string")
-            : [];
-          if (open.length) {
-            // The session is idle natively, so each turn the Host held open has ended; use its native outcome.
-            const turns = (object(
-              object(await this.owner.request("thread/read", { threadId: nativeId, includeTurns: true })).thread,
-            ).turns ?? []) as unknown[];
-            const status = (id: string) =>
-              String(object(turns.map(object).find((turn) => turn.id === id)).status ?? "interrupted");
-            this.adapter.recovered(
-              threadId,
-              open.map((nativeTurnId) => ({ nativeTurnId, status: status(nativeTurnId) })),
-            );
-          }
+          if (outcomes.length) this.adapter.recovered(threadId, outcomes);
           return result;
+        } catch (error) {
+          if (recovering) this.adapter.forgetBinding(threadId);
+          throw error;
         } finally {
           this.creating.delete(threadId);
         }
@@ -266,7 +426,13 @@ export class CodexBridgeRuntime {
         const nativeId = this.adapter.nativeSession(threadId);
         // Only this generation's bound session can resume; old legacy sessions
         // cannot be adopted by asking for an arbitrary native session ID.
-        return this.owner.request("thread/resume", { threadId: nativeId, excludeTurns: true });
+        if (p.excludeTurns !== undefined && typeof p.excludeTurns !== "boolean")
+          throw new CodexBridgeError("invalid", "Invalid resume history selection");
+        const native = p.native === undefined ? {} : object(p.native);
+        const overrides = Object.fromEntries(Object.entries(native).filter(([key]) =>
+          ["model", "modelProvider", "serviceTier", "approvalPolicy", "approvalsReviewer", "permissions", "sandbox"].includes(key),
+        ));
+        return this.owner.request("thread/resume", { ...overrides, threadId: nativeId, excludeTurns: p.excludeTurns ?? true });
       }
       case "session/close":
         await this.adapter.close(threadId);
@@ -301,6 +467,13 @@ export class CodexBridgeRuntime {
       case "input/withdraw":
         throw new CodexBridgeError("unsupported", "Native input withdrawal is unavailable");
       case "history/read": {
+        const read = (method: string, params: Record<string, unknown>) =>
+          this.readHistory(method, params);
+        if (p.view === "occurrences") {
+          return read("thread/searchOccurrences", {
+            threadId: this.adapter.nativeSession(threadId), searchTerm: p.searchTerm, limit: p.limit, cursor: p.cursor,
+          });
+        }
         if (p.view === "thread") {
           const nativeId = this.adapter.nativeSession(threadId);
           // Between turn/start and native recording the first user message the session has no
@@ -311,13 +484,13 @@ export class CodexBridgeRuntime {
             error instanceof CodexBridgeError && ["unmaterialized", "turns-unavailable"].includes(error.nativeReason ?? "");
           for (let attempt = 0; ; attempt++) {
             try {
-              return await this.owner.request("thread/read", { threadId: nativeId, includeTurns: p.includeTurns === true });
+              return await read("thread/read", { threadId: nativeId, includeTurns: p.includeTurns === true });
             } catch (error) {
               if (!notYet(error)) throw error;
             }
             try {
-              const read = object(await this.owner.request("thread/read", { threadId: nativeId, includeTurns: false }));
-              return { ...read, thread: { ...object(read.thread), turns: [] } };
+              const metadata = object(await read("thread/read", { threadId: nativeId, includeTurns: false }));
+              return { ...metadata, thread: { ...object(metadata.thread), turns: [] } };
             } catch (error) {
               if (!notYet(error) || attempt >= 9) throw error;
             }
@@ -325,14 +498,15 @@ export class CodexBridgeRuntime {
           }
         }
         const nativeId = this.adapter.nativeSession(threadId);
-        if (p.turnId !== undefined)
-          return this.owner.request("thread/items/list", {
+        if (p.view === "items" || p.turnId != null)
+          return read("thread/items/list", {
             threadId: nativeId,
-            turnId: identifier(p.turnId),
+            ...(p.turnId != null ? { turnId: identifier(p.turnId) } : {}),
             limit: p.limit ?? 100,
             cursor: p.cursor ?? null,
+            ...(p.sortDirection !== undefined ? { sortDirection: p.sortDirection } : {}),
           });
-        return this.owner.request("thread/turns/list", {
+        return read("thread/turns/list", {
           threadId: nativeId,
           limit: p.limit ?? 100,
           cursor: p.cursor ?? null,

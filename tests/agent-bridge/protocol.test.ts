@@ -107,6 +107,22 @@ test("splitLines keeps an incomplete trailing line for the next chunk", () => {
   assert.equal(second.carry, "");
 });
 
+test("splitLines counts UTF-8 across chunks and keeps subsequent lines after overflow", () => {
+  const limits = { maxFrameBytes: 8 };
+  const prefix = splitLines("a\ud83d", undefined, limits);
+  const completed = splitLines("\ude42界\n", prefix, limits);
+  assert.deepEqual(completed.lines, ["a🙂界"]);
+  assert.equal(completed.oversized.length, 0);
+
+  const full = splitLines("\ude42界", prefix, limits);
+  const dropped = splitLines("b", full, limits);
+  assert.equal(dropped.oversized[0]?.kind, "frame-too-large");
+  assert.equal(dropped.carryBytes, 0);
+  const recovered = splitLines("tail\nclean\n", dropped, limits);
+  assert.deepEqual(recovered.lines, ["clean"]);
+  assert.equal(recovered.oversized.length, 0);
+});
+
 test("splitLines drops an over-long incomplete carry as a recoverable frame-too-large", () => {
   const limits = { maxFrameBytes: 64 };
   // A chunk with no newline that grows beyond the limit must be dropped, not
@@ -143,6 +159,20 @@ test("parseDelta is strict at the core (unknown op / missing scope / malformed s
   assert.equal(parseDelta({ op: "input.outcome", inputId: "i", state: "unknown", reason: "eof", version: 1, scope: { threadId: "t" } }).ok, true);
   assert.equal(parseDelta({ op: "item.open", nativeKey: "k", shape: { kind: "command", command: "ls", cwd: "[path:x]", status: "inProgress" }, scope: { threadId: "t" } }).ok, true);
   assert.equal(parseDelta({ op: "item.open", nativeKey: "k", shape: { kind: "command", command: "ls" }, scope: { threadId: "t" } }).ok, false);
+  const item = { op: "item.open", nativeKey: "k", scope: { threadId: "t" } };
+  for (const shape of [
+    { kind: "agentMessage", text: "Invalid", questions: [{ title: "Invalid", options: [123] }] },
+    { kind: "command", command: "ls", cwd: "/", status: "completed", commandActions: [{ type: "read" }] },
+    { kind: "appServerItem", item: { type: "contextCompaction", id: "foreign-item" } },
+    { kind: "appServerItem", item: { type: "webSearch", query: "fixture", action: { type: "search", query: "fixture", queries: [123] } } },
+    { kind: "appServerItem", item: { type: "hookPrompt", fragments: [{ text: "missing run id" }] } },
+  ]) assert.equal(parseDelta({ ...item, shape }).ok, false);
+  const text = { ...item, op: "item.textDelta", channel: "reasoning", text: "Detail" };
+  assert.equal(parseDelta({ ...text, contentIndex: 2 }).ok, true);
+  assert.equal(parseDelta({ ...text, contentIndex: 2, channel: "agentMessage" }).ok, false);
+  for (const contentIndex of [-1, 1.5, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(parseDelta({ ...text, contentIndex }).ok, false);
+  }
 });
 
 test("instance probing can only narrow the declared capabilities", () => {

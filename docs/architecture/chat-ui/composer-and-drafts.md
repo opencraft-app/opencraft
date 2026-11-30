@@ -227,8 +227,12 @@ Task continuity includes new-Draft placement in its existing document envelope,
 not a second storage writer. Browser bootstrap can restore that exact client
 Draft ID and configured, enabled Host before the View hydrates its document.
 Canonical promotion aliases take precedence; old envelopes remain readable.
-Browser edits enqueue local writes immediately rather than leaving the last
-input behind a debounce window. No execution state is inferred from placement.
+The Composer mounts with its View and stays editable during local draft reads.
+A recovered document can fill only the original untouched editor. A pending
+read cannot gate submission or workspace selection, or resurrect or discard
+unread input after the live editor sends a new message. Browser edits enqueue
+local writes without a debounce when their slot is available. No execution state
+is inferred from placement.
 Account service disposal revokes asynchronous authority without rotating the
 persisted credential scope. Only actual identity/credential transitions rotate
 that scope; otherwise every ordinary browser refresh would orphan saved input.
@@ -802,15 +806,15 @@ that deferred native focus cleanup has finished.
 ## Composer connection warning material
 
 The shared Composer projects the host's read-only `isUnstable` state to its
-`data-warning` shell attribute. Workbench derives it from the existing active
-conversation recovery presentation and diagnostic: actual reconnection, an
-observed transport/history failure being retried, or terminal failure. Initial
-connection, ordinary history activation and cached-history refresh project the
-existing `isRecovering` state to `data-loading` while no warning is present.
-This routine loading uses a much fainter static red wash (1–2.5% semantic danger
-color, 7% inset rim, no outer glow) than reconnect/failure (2.5–6.5%, 17% rim).
-Warnings take precedence; ready conversations and new drafts stay neutral.
-Normal AI execution does not activate either recovery tint.
+`data-warning` shell attribute. In a conversation, Workbench uses the Host
+connection phase for reconnection and connection failure. Initial connection
+uses the neutral `isRecovering` material. Automatic retry progress comes from
+the Host connection.
+
+Transcript recovery owns history activation, cached-history refresh and history
+unavailability during workspace sleep. Those states leave Composer connection
+feedback unchanged. A submitted message follows its existing delivery state and
+recovery actions, including when transcript history has yet to become readable.
 Only the existing material pseudo-element receives a static low-saturation red
 tint and faint inset rim using the semantic danger token. Background opacity is
 constant: no breathing, blinking or scaling. Text, caret, controls and geometry
@@ -1074,10 +1078,11 @@ A mixed Host advertises default-engine extensions and a complete extension set
 for each alternate engine. Approval baseline reads and native wait reattachment
 must resolve the original Thread's engine before using shared interactions.
 An engine without shared interactions skips that read; it must not inherit the
-default engine's capability and repeatedly fail history recovery. Engines that
-advertise shared interactions still restore their pending approvals before the
-Replica grants sending authority. Transport recovery, watched history, and exact
-outbox acknowledgement remain owned by their existing services. For already
+default engine's capability and repeatedly fail history recovery. Watched history
+can become visible while shared approvals recover independently. The interaction
+owner verifies the pending request and active subscription before offering an
+answer. Transport recovery, watched history, and exact outbox acknowledgement
+remain owned by their existing services. For already
 loaded older mixed-Host clients, Pi accepts a read-only empty shared-approval
 baseline with no response authority; this does not advertise shared approvals
 or add an approval response method.

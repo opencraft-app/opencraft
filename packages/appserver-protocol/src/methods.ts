@@ -1,4 +1,5 @@
 import type { WorkspacePlacement } from '@opencraft/chat-core';
+import type { PersonalMachinesMethodMap } from "./personal-machines";
 import type { AppServerBotMethodMap } from "./bot-conversations";
 import type { PersonalAssistantMethodMap } from "./personal-assistant";
 import type { ServerSpaceCommand } from "./server-spaces";
@@ -15,7 +16,7 @@ import type { MessageSender } from "./message-sender";
 import type { RuntimeMachineReadResponse } from "./machine";
 import type { AppServerProcessMethodMap } from "./process";
 import type { ThreadPinsMethodMap } from "./thread-pins";
-import type { ThreadCatalogMetadata } from "./thread-catalog";
+import type { ThreadCatalogEntry, ThreadCatalogMetadata } from "./thread-catalog";
 import type { SkillCatalogMethodMap } from "./skill-catalog";
 import type { TasksMethodMap } from "./tasks";
 import type { AppServerAttachmentMethodMap } from "./attachments";
@@ -193,9 +194,11 @@ export type ThreadResumeResponse = ThreadResumeHistoryResponse<AppServerTurn> & 
 export interface ThreadReadParams {
   threadId: string;
   includeTurns: boolean;
+  /** From a retained history view, with thread-lifecycle.openArchivedHistory. */
+  openArchivedHistory?: true;
   /** Passive Host notifications; does not retain a native execution engine. */
   watch?: boolean;
-  /** Optional opencraft/read-history v1 page. Never resumes execution. */
+  /** Optional page negotiated by opencraft/read-history or resume-history.initialReadPage. */
   initialTurnsPage?: import("./resume-history").ThreadTurnsPageRequest;
   historyReadId?: string;
   historyCheckpoint?: import("./resume-history").ThreadHistoryCheckpoint;
@@ -217,6 +220,8 @@ export type ThreadTurnsListResponse = CursorPage<AppServerTurn> & {
 export type ThreadItemsListResponse = CursorPage<ThreadItemPageEntry | AppServerThreadItem>;
 
 export type ThreadStartParams = GeneratedThreadStartParams & {
+  /** The authenticated Host binds the already-open Draft's resources to the resulting Thread. */
+  readonly draftScopeId?: string;
   /** Only with advertised ordinary-workspace placement support. Logical IDs,
    * never provider credentials, sandbox/volume IDs or caller-resolved paths. */
   readonly workspacePlacement?: WorkspacePlacement;
@@ -268,7 +273,7 @@ export type ThreadForkParams = GeneratedThreadForkParams & { workspaceFork?: {ki
 export type ThreadForkResponse = GeneratedThreadForkResponse;
 export type ThreadListParams = GeneratedThreadListParams;
 export type ThreadListResponse = Omit<GeneratedThreadListResponse, "data"> & {
-  data: Array<GeneratedThreadListResponse["data"][number] & { pinned?: boolean }>;
+  data: Array<ThreadCatalogEntry & { pinned?: boolean }>;
   /**
    * Optional aggregate-directory coverage from OpenCraft Hosts. Native
    * AppServers omit it; a partial or unknown page must retain cached rows.
@@ -322,8 +327,10 @@ export interface SteeringSubmission extends QueuedSubmission {
 export interface ThreadQueueAddResponse {
   readonly queuedSubmission: QueuedSubmission;
 }
+/** Maximum closed receipt Turn scope in one queue list request. */
+export const THREAD_QUEUE_RECEIPT_TURN_LIMIT = 1000;
 export type ThreadQueueListParams = GeneratedThreadQueueListParams & {
-  /** Closed Host receipts for loaded timeline Turns only; active queue is unfiltered. */
+  /** Closed Host receipts for up to THREAD_QUEUE_RECEIPT_TURN_LIMIT loaded Turns. Active queue is unfiltered. */
   readonly receiptTurnIds?: readonly string[];
 };
 export interface ThreadQueueListResponse {
@@ -388,7 +395,7 @@ import type {
   McpServerToolCallResponse, ListMcpServerStatusParams, ListMcpServerStatusResponse,
 } from "./generated/v2";
 
-export interface AppServerMethodMap extends AppServerBotMethodMap, ThreadAccessMethodMap, AgentUsageMethodMap, AgentOnboardingMethodMap, ThreadNoteMethodMap, SharedInteractionMethodMap, TurnRecoveryMethodMap, AppServerCodexAccountMethodMap, AppServerProcessMethodMap, AppServerAttachmentMethodMap, ProfileSkillsMethodMap, ThreadPinsMethodMap, TasksMethodMap, ConversationSchedulesMethodMap, SkillCatalogMethodMap, ChannelsMethodMap, PersonalAssistantMethodMap {
+export interface AppServerMethodMap extends PersonalMachinesMethodMap, AppServerBotMethodMap, ThreadAccessMethodMap, AgentUsageMethodMap, AgentOnboardingMethodMap, ThreadNoteMethodMap, SharedInteractionMethodMap, TurnRecoveryMethodMap, AppServerCodexAccountMethodMap, AppServerProcessMethodMap, AppServerAttachmentMethodMap, ProfileSkillsMethodMap, ThreadPinsMethodMap, TasksMethodMap, ConversationSchedulesMethodMap, SkillCatalogMethodMap, ChannelsMethodMap, PersonalAssistantMethodMap {
   "workspace/files/scope": {params: {threadId:string};result: import('./workspace-catalog').WorkspaceFileLocation};
   "workspace/catalog/read": {params: Record<string, never>;result: import('./workspace-catalog').WorkspaceCatalog};
 

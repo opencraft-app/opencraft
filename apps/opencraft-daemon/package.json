@@ -38,6 +38,8 @@
     "@opencraft/observability-contract": "0.1.0",
     "@opencraft/access-control": "0.1.0",
     "@opencraft/execution-environment": "0.1.0",
+    "@opencraft/plugin-relay-connect": "0.1.0",
+    "@opencraft/relay-protocol": "0.1.0",
     "@opencraft/thread-queue": "0.1.0"
   },
   "devDependencies": {
@@ -53,6 +55,7 @@
     "./bridge-execution-admission": "./src/bridge-execution-admission.ts",
     "./codex-bridge-stack": "./src/codex-bridge-stack.ts",
     "./codex-bridge-host": "./src/codex-bridge-host.ts",
+    "./codex-provider-bridge-session": "./src/codex-provider-bridge-session.ts",
     "./codex-bridge-conversation-tools": "./src/codex-bridge-conversation-tools.ts",
     "./codex-host-services": "./src/codex-host-services.ts",
     "./codex-native-reader": "./src/codex-native-reader.ts",
@@ -64,6 +67,7 @@
     "./machine-transport": "./src/machine-transport.ts",
     "./execution-ownership-transport": "./src/execution-ownership-transport.ts",
     "./execution-lease-store": "./src/execution-lease-store.ts",
+    "./workspace-execution-lease-store": "./src/workspace-execution-lease-store.ts",
     "./thread-identity-database": "./src/thread-identity-database.ts",
     "./native-execution-origin": "./src/native-execution-origin.ts",
     "./native-execution-inspector": "./src/native-execution-inspector.ts",
@@ -77,6 +81,8 @@
     "./codex-native-core-transport": "./src/codex-native-core-transport.ts",
     "./workspace-execution-transport": "./src/workspace-execution-transport.ts",
     "./opencraft-host-state-database": "./src/opencraft-host-state-database.ts",
-    "./provisional-threads": "./src/provisional-threads.ts"
+    "./provisional-threads": "./src/provisional-threads.ts",
+    "./relay-enrollment": "./src/relay-enrollment.ts",
+    "./cloud-hub-machine": "./src/cloud-hub-machine.ts"
   }
 }

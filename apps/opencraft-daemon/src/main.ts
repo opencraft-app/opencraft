@@ -22,6 +22,7 @@ import WebSocket from "ws";
 
 import { readDaemonMachineIdentity } from "./machine-identity.js";
 import { MachineIdentityTransport } from "./machine-transport.js";
+import { TurnActivityKeepAwake, type SleepInhibitor } from "./keep-awake.js";
 
 import { CodexProviderBridge } from "./codex-provider-bridge.js";
 import { codexAdmissionPaused } from "./codex-maintenance.js";
@@ -35,6 +36,8 @@ import type { BridgeGatewayOptions } from "@opencraft/agent-bridge-host/gateway"
 import { CodexEngineAdapter } from "./codex-engine-adapter.js";
 import { defaultWorkspace } from "./workspace-host.js";
 import { startOpenCraftDaemonServer } from "./server.js";
+import { DaemonRelayEnrollmentService, DEFAULT_CLOUD_RELAY_ORIGIN } from "./relay-enrollment.js";
+import { DaemonCloudHubMachineService } from "./cloud-hub-machine.js";
 import { createDesktopAccountHost } from '@opencraft/plugin-local-account/desktop';
 import { humanLoginPage } from '@opencraft/plugin-local-account/login-page';
 import { desktopAccountEndpoint, startDesktopAccountServer, type DesktopAccountServer } from './desktop-account-endpoint.js';
@@ -118,6 +121,7 @@ export async function startOpenCraftDaemon(options: {
   readonly createCodexTransport?: (options: ConstructorParameters<typeof CodexEngineAdapter>[0]) => CodexEngineAdapter;
   /** Deployment display name; defaults to the OS computer name. */
   readonly machineName?: string;
+  readonly sleepInhibitor?: SleepInhibitor;
 }) {
   codexCoreOptions(options); // Reject an invalid Core composition before owning any storage.
   nodeObserver("gateway");
@@ -219,6 +223,7 @@ export async function startOpenCraftDaemon(options: {
   let localAgent: Awaited<ReturnType<typeof startLocalAgentHost>> | null = null;
   let localAgentStarting: Promise<Awaited<ReturnType<typeof startLocalAgentHost>>> | null = null;
   const codexAgents = new Set<CodexEngineAdapter>();
+  const keepAwake = new TurnActivityKeepAwake(options.sleepInhibitor ? { inhibitor: options.sleepInhibitor } : {});
   let closing: Promise<void> | null = null;
   let collaboration: Collaboration | null = null;
   let assistantThreads: AssistantThreadCommands | undefined;
@@ -230,7 +235,7 @@ export async function startOpenCraftDaemon(options: {
     createTransport(hostId) {
       if(hostId===CHANNELS_HOST_ID && collaboration) return new ImChannelsAppServer(()=>collaboration);
       if (hostId !== "local" && hostId !== "local-codex") throw new Error(`OpenCraft Daemon does not own Host ${hostId}`);
-      return new MachineIdentityTransport(machineIdentity, hostId === "local" ? "OpenCraft" : "Codex", async () => {
+      const transport = new MachineIdentityTransport(machineIdentity, hostId === "local" ? "OpenCraft" : "Codex", async () => {
       if (hostId === "local") {
         localAgentStarting ??= startLocalAgentHost({
           storage,
@@ -278,8 +283,13 @@ export async function startOpenCraftDaemon(options: {
             backupPath: outcome.backupPath, movedAside: outcome.movedAsidePaths.length > 0,
           })));
         };
-        // With the daemon's own bridge stack every Thread runs on the bridge and no legacy Host is composed.
-        if (options.codexBridgeStack && codex.codexAgentBridge && codex.codexCoreEndpoint && !options.createCodexTransport) {
+        // With the daemon's own bridge stack or managed Engine Host, every Thread runs on the bridge and no legacy Host is composed.
+        if (
+          (options.codexBridgeStack || options.codexEngineHost || codex.codexAgentBridgeAdoptExisting) &&
+          codex.codexAgentBridge &&
+          codex.codexCoreEndpoint &&
+          !options.createCodexTransport
+        ) {
           hostServices = createCodexBridgeHost({
             coreEndpoint: codex.codexCoreEndpoint, coreAuthToken: options.authToken, bridge: codex.codexAgentBridge,
             codexDataDirectory: options.codexDataDirectory, artifactDirectory: join(options.dataDirectory, "artifacts"),
@@ -328,16 +338,41 @@ export async function startOpenCraftDaemon(options: {
       }
       throw new Error(`OpenCraft Daemon does not own Host ${hostId}`);
       });
+      transport.subscribeMessage((frame) => keepAwake.observeFrame(hostId, frame));
+      transport.subscribeStatus((status) => {
+        if (status.state === "closed" || status.state === "failed") keepAwake.releaseHost(hostId);
+      });
+      return transport;
     },
   });
   if(humanAccounts) collaboration=new Collaboration(humanAccounts.storage,humanAccounts.actors,
     createRoutedConversationExecution(()=>appHost,{machineId:machineIdentity.machineId,engines:['dsh'],agentHostId:'local'}),Date.now,humanAccounts.admittedActor,undefined,(c,r)=>threadAccess!.allows(r.serverId,r.threadId,c));
+  if(collaboration&&humanAccounts?.serverSpaces)collaboration.attachSpaces({command:(context,command)=>humanAccounts!.serverSpaces!.command(context,command as never)});
   if(collaboration)assistantThreads=new AssistantThreadCommands(collaboration,createThreadOrchestrationExecution(()=>appHost),threadAccess!);
+  const relayEnrollment = new DaemonRelayEnrollmentService({
+    dataDirectory: options.dataDirectory,
+    appHost,
+    machineIdentity,
+    allowLoopbackInsecure: process.env.OPENCRAFT_ALLOW_INSECURE_LOOPBACK_RELAY === "1",
+  });
+  const cloudHubMachines = new DaemonCloudHubMachineService({
+    dataDirectory: options.dataDirectory,
+    runtimeDirectory: options.runtimeDirectory,
+    dshExecutable: options.dshExecutable,
+    dshCapabilityPlugin: options.dshCapabilityPlugin,
+    modelStorageDirectory: options.modelStorageDirectory,
+    skillsDirectory: options.skillsDirectory,
+    machineIdentity,
+    allowLoopbackInsecure: process.env.OPENCRAFT_ALLOW_INSECURE_LOOPBACK_RELAY === "1",
+  });
   let daemonServer: Awaited<ReturnType<typeof startOpenCraftDaemonServer>>;
   const close = (): Promise<void> => {
     if (closing !== null) return closing;
     let operation!: Promise<void>;
     operation = Promise.resolve().then(async () => {
+      relayEnrollment.close();
+      await cloudHubMachines.close();
+      keepAwake.close();
       await daemonServer.close();
       await personalAssistantHost?.close();
       await assistantThreads?.close();
@@ -385,9 +420,151 @@ export async function startOpenCraftDaemon(options: {
       openRemoteWindow = openRemote;
       return { browserProof: humanAccounts!.browserProof, sessionToken: humanAccounts!.createNativeSession(), endpoint: accountServer!.endpoint };
     } } : {}),
+    handleRelayRequest: async (action: string, payload: unknown) => {
+      const record = payload && typeof payload === "object" && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {};
+      switch (action) {
+        case "status":
+          return record.localOnly === true
+            ? { ...relayEnrollment.status(), ...cloudHubMachines.statusSummary() }
+            : {
+                ...(await relayEnrollment.inspectDetailedStatus({ ensureInvite: record.ensureInvite === true })),
+                ...cloudHubMachines.statusSummary(),
+              };
+        case "hub-machines/list":
+          return {
+            machineIdentity,
+            entries: cloudHubMachines.list(),
+          };
+        case "hub-machines/enroll": {
+          if (typeof record.pairingInput !== "string" || !record.pairingInput.trim()) {
+            throw new Error("Pairing command or token is required");
+          }
+          const enrolled = await cloudHubMachines.enroll({
+            pairingInput: record.pairingInput,
+            ...(typeof record.origin === "string" ? { origin: record.origin } : {}),
+            ...(Array.isArray(record.allowedRoots) ? { allowedRoots: record.allowedRoots } : {}),
+            ...(record.permissionCeiling !== undefined ? { permissionCeiling: record.permissionCeiling } : {}),
+          });
+          return { entry: enrolled, entries: cloudHubMachines.list() };
+        }
+        case "hub-machines/update-policy": {
+          if (typeof record.id !== "string" || !record.id.trim()) {
+            throw new Error("Cloud Hub machine connection id is required");
+          }
+          const updated = await cloudHubMachines.updatePolicy({
+            id: record.id.trim(),
+            ...(typeof record.enabled === "boolean" ? { enabled: record.enabled } : {}),
+            ...(Array.isArray(record.allowedRoots) ? { allowedRoots: record.allowedRoots } : {}),
+            ...(record.permissionCeiling !== undefined ? { permissionCeiling: record.permissionCeiling } : {}),
+          });
+          return { entry: updated, entries: cloudHubMachines.list() };
+        }
+        case "hub-machines/remove": {
+          if (typeof record.id !== "string" || !record.id.trim()) {
+            throw new Error("Cloud Hub machine connection id is required");
+          }
+          await cloudHubMachines.remove(record.id.trim());
+          return { entries: cloudHubMachines.list() };
+        }
+        case "enable": {
+          const relayOrigin = typeof record.relayOrigin === "string" && record.relayOrigin.trim()
+            ? record.relayOrigin.trim()
+            : DEFAULT_CLOUD_RELAY_ORIGIN;
+          return relayEnrollment.enable({
+            relayOrigin,
+            ...(typeof record.displayName === "string" && record.displayName.trim() ? { displayName: record.displayName.trim() } : {}),
+            ...(typeof record.approvalRequired === "boolean" ? { approvalRequired: record.approvalRequired } : {}),
+            ...(typeof record.licenseKey === "string" && record.licenseKey.trim() ? { licenseKey: record.licenseKey.trim() } : {}),
+          });
+        }
+        case "disable":
+          await relayEnrollment.pause();
+          return relayEnrollment.status();
+        case "reset-identity":
+          await relayEnrollment.resetIdentity();
+          return relayEnrollment.status();
+        case "pair-invite":
+          return relayEnrollment.createPairingInvite({
+            ...(typeof record.approvalRequired === "boolean" ? { approvalRequired: record.approvalRequired } : {}),
+            ...(typeof record.ttlMs === "number" ? { ttlMs: record.ttlMs } : {}),
+          });
+        case "approve-device": {
+          if (typeof record.shortCode !== "string" || !record.shortCode.trim()) {
+            throw new Error("Short approval code is required");
+          }
+          await relayEnrollment.approvePendingDevice(record.shortCode.trim());
+          return relayEnrollment.inspectDetailedStatus({ ensureInvite: false });
+        }
+        case "revoke-device": {
+          if (typeof record.thumbprint !== "string" || !record.thumbprint.trim()) {
+            throw new Error("Device thumbprint is required");
+          }
+          await relayEnrollment.revokeApprovedDevice(record.thumbprint.trim());
+          return relayEnrollment.inspectDetailedStatus({ ensureInvite: false });
+        }
+        case "create-share":
+          return relayEnrollment.createShare({
+            allowExecution: record.allowExecution === true,
+            ...(typeof record.ttlMs === "number" ? { ttlMs: record.ttlMs } : {}),
+          });
+        case "revoke-share": {
+          if (typeof record.grantId !== "string" || !record.grantId.trim()) {
+            throw new Error("Share grantId is required");
+          }
+          await relayEnrollment.revokeShare(record.grantId.trim());
+          return relayEnrollment.inspectDetailedStatus({ ensureInvite: false });
+        }
+        case "activate-license": {
+          if (typeof record.licenseKey !== "string" || !record.licenseKey.trim()) {
+            throw new Error("License key is required");
+          }
+          const activated = await relayEnrollment.activateLicense(record.licenseKey.trim());
+          return { ...activated, status: await relayEnrollment.inspectDetailedStatus({ ensureInvite: false }) };
+        }
+        case "refresh-routes":
+          await relayEnrollment.refreshDirectRoutes();
+          return relayEnrollment.inspectDetailedStatus({ ensureInvite: false });
+        case "set-device-name": {
+          const name = typeof record.displayName === "string" ? record.displayName : "";
+          await relayEnrollment.setDeviceName(name);
+          return relayEnrollment.inspectDetailedStatus({ ensureInvite: false });
+        }
+        case "create-claim-url":
+          return relayEnrollment.createClaimUrl();
+        case "publish-thread-index": {
+          const rawThreads = Array.isArray(record.threads) ? record.threads : [];
+          await relayEnrollment.publishThreadIndex(
+            rawThreads as readonly {
+              readonly threadId: string;
+              readonly title: string;
+              readonly status: "idle" | "running" | "waiting" | "failed";
+              readonly updatedAt: number;
+            }[],
+          );
+          return { ok: true };
+        }
+        default:
+          throw new Error(`Unsupported relay action: ${action}`);
+      }
+    },
     onShutdownRequested: () => void close().then(() => process.exit(0), () => process.exit(1)),
   });
+    void relayEnrollment.loadAndResume().catch((error: unknown) => {
+      console.error(
+        `[opencraft-daemon] Cloud Relay resume skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+    void cloudHubMachines.loadAndResume().catch((error: unknown) => {
+      console.error(
+        `[opencraft-daemon] Cloud Hub machine resume skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   } catch (error) {
+    relayEnrollment.close();
+    await cloudHubMachines.close();
+    keepAwake.close();
     await personalAssistantHost?.close();
     await assistantThreads?.close();
     await collaboration?.close();

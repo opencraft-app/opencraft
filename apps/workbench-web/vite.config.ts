@@ -1,4 +1,4 @@
-import { createWorkbenchChunkGroups, type WorkbenchChunkGroupOptions } from "./code-splitting-groups.vite";
+import { createWorkbenchChunkGroups, startupChunking, type WorkbenchChunkGroupOptions } from "./code-splitting-groups.vite";
 import { resolveWorkbenchPresentation, type WorkbenchPresentationOptions } from "./src/workbench-presentation";
 import browserslistToEsbuild from "browserslist-to-esbuild";
 import { browserTargets } from "../../config/browser-compatibility.mjs";
@@ -34,6 +34,7 @@ export interface WorkbenchWebBuildFeatures extends WorkbenchChunkGroupOptions {
   readonly tasks?: boolean;
   /** Presentation may be installed independently; workflow ports stay owned here. */
   readonly tasksPresentation?: boolean;
+  readonly schedulesPresentation?: boolean;
   readonly pluginBranding?: boolean;
 }
 
@@ -69,6 +70,8 @@ export function createWorkbenchWebConfig(
   const includeBuiltinAgentsPlugin = isElectronRenderer || (features.builtinAgents ?? true);
   const includeHeadlessModelServices = process.env.OPENCRAFT_HEADLESS_SERVER_BUILD === "true";
   const releaseMinification = process.env.OPENCRAFT_RELEASE_MINIFY === "standard";
+  const startupChunks = releaseMinification && !isElectronRenderer && !isEmbeddedWorkbenchBuild
+    ? startupChunking(features.startupResourcePolicy) : undefined;
   if (includeHeadlessModelServices) {
     let hosts: unknown;
     try { hosts = JSON.parse(process.env.VITE_APPSERVER_HOSTS_JSON ?? "null"); }
@@ -89,10 +92,12 @@ export function createWorkbenchWebConfig(
   process.env.VITE_OPENCRAFT_PRESENTATION = JSON.stringify(resolveWorkbenchPresentation(features.presentation));
   process.env.VITE_INCLUDE_HYPERNODE_PLUGIN = includeHyperNodePlugin ? "true" : "false";
   process.env.VITE_INCLUDE_BUILTIN_AGENTS_PLUGIN = includeBuiltinAgentsPlugin ? "true" : "false";
-  process.env.VITE_INCLUDE_HEADLESS_MODEL_SERVICES = includeHeadlessModelServices ? "true" : "false";
+  process.env.VITE_INCLUDE_HEADLESS_MODEL_SERVICES = (includeHeadlessModelServices || process.env.VITE_INCLUDE_HEADLESS_MODEL_SERVICES === "true") ? "true" : "false";
   process.env.VITE_INCLUDE_HEADLESS_APPHOST = includeHeadlessModelServices ? "true" : "false";
+  process.env.VITE_INCLUDE_LOCAL_ASSETS = process.env.VITE_INCLUDE_LOCAL_ASSETS === "true" ? "true" : "false";
   process.env.VITE_INCLUDE_TASKS_PLUGIN = !isEmbeddedWorkbenchBuild && (features.tasks ?? true) ? "true" : "false";
-  process.env.VITE_INCLUDE_TASKS_PRESENTATION = features.tasksPresentation === false ? "false" : "true";
+  process.env.VITE_INCLUDE_TASKS_PRESENTATION = (features.tasksPresentation ?? process.env.OPENCRAFT_TASKS_PRESENTATION === "true") ? "true" : "false";
+  process.env.VITE_INCLUDE_SCHEDULES_PRESENTATION = (features.schedulesPresentation ?? process.env.OPENCRAFT_SCHEDULES_PRESENTATION === "true") ? "true" : "false";
 
   interface WebReleaseMetadata {
     readonly schemaVersion: 1;
@@ -189,12 +194,39 @@ export function createWorkbenchWebConfig(
   const developmentAppServer = new URL(process.env.OPENCRAFT_APPSERVER_URL || "ws://127.0.0.1:9988/rpc");
   if (!["ws:", "wss:", "http:", "https:"].includes(developmentAppServer.protocol)
     || developmentAppServer.username || developmentAppServer.password || developmentAppServer.hash) throw new Error("Invalid development AppServer URL");
+  const ownerToken = developmentAppServer.searchParams.get("token");
+  const developmentHubUrl = process.env.OPENCRAFT_HUB_URL?.trim();
+  const hubProxy: Record<string, { target: string; ws?: boolean; changeOrigin: boolean }> = developmentHubUrl ? {
+    "/__opencraft_assets": { target: developmentHubUrl, changeOrigin: false },
+    "/__opencraft_account": { target: developmentHubUrl, changeOrigin: false },
+    "/__opencraft_auth": { target: developmentHubUrl, changeOrigin: false },
+    "/__opencraft_channels": { target: developmentHubUrl, ws: true, changeOrigin: false },
+    "/__opencraft_model_gateway": { target: developmentHubUrl, changeOrigin: false },
+    "/setup": { target: developmentHubUrl, changeOrigin: false },
+  } : {};
   const appServerProxy = {
+    ...hubProxy,
     "/appserver": {
       target: developmentAppServer.origin.replace(/^ws/u, "http"),
       ws: true,
       changeOrigin: true,
       rewrite: () => developmentAppServer.pathname + developmentAppServer.search,
+    },
+    "/__opencraft_machines": {
+      target: developmentAppServer.origin.replace(/^ws/u, "http"),
+      ws: true,
+      changeOrigin: true,
+      configure(proxy: { on(event: string, listener: (proxyReq: { setHeader(name: string, value: string): void; path?: string }) => void): void }) {
+        if (!ownerToken) return;
+        const inject = (proxyReq: { setHeader(name: string, value: string): void; path?: string }) => {
+          const pathPart = proxyReq.path ?? "";
+          if (pathPart.startsWith("/__opencraft_machines/status") || /^\/__opencraft_machines\/[0-9a-f-]{36}\/rpc(?:\?|$)/iu.test(pathPart)) {
+            proxyReq.setHeader("authorization", `Bearer ${ownerToken}`);
+          }
+        };
+        proxy.on("proxyReq", inject);
+        proxy.on("proxyReqWs", inject);
+      },
     },
   } as const;
 
@@ -399,8 +431,9 @@ export function createWorkbenchWebConfig(
       )] : []),
       releaseMetadata(webRelease),
       productPublicAssets(workspaceRoot, process.env.OPENCRAFT_PRODUCT_PUBLIC_DIR),
+      ...(startupChunks ? [startupChunks.plugin] : []),
       ...(!isElectronRenderer ? [startupResources(features.startupResourcePolicy)] : []),
-      ...(!isElectronRenderer && !isEmbeddedWorkbenchBuild ? [startupResourceHints(features.startupResourcePolicy)] : []),
+      ...(!isElectronRenderer && !isEmbeddedWorkbenchBuild ? [startupResourceHints(features.startupResourcePolicy, !!startupChunks)] : []),
       ...(!isElectronRenderer && !isEmbeddedWorkbenchBuild ? [optionalWebAssets()] : []),
       ...(!isEmbeddedWorkbenchBuild ? [previewBridgeAsset()] : []),
       ...(!isElectronRenderer && !isEmbeddedWorkbenchBuild ? [offlineShell(webRelease.buildId)] : []),
@@ -525,13 +558,16 @@ export function createWorkbenchWebConfig(
           // Explicit groups can create chunk cycles; preserve source ESM order.
           strictExecutionOrder: true,
           // Isolate stable third-party runtime from application/plugin hash churn.
-          codeSplitting: { groups: createWorkbenchChunkGroups(features) },
+          codeSplitting: { groups: createWorkbenchChunkGroups(features, startupChunks?.group) },
           entryFileNames: releaseMinification ? "assets/a-[hash].js" : "assets/[name]-[hash].js",
+          // Shared chunks can be named after many consumers. Keep a readable
+          // prefix without repeating the entire consumer list in each import.
+          chunkFileNames: releaseMinification ? "assets/a-[hash].js"
+            : ({ name }) => `assets/${name.slice(0, 40)}-[hash].js`,
           ...(releaseMinification ? {
           // Hardened releases expose only opaque content identities. Human
           // chunk/module names remain available in source builds and private
           // observability metadata, never in the public asset topology.
-          chunkFileNames: "assets/a-[hash].js",
           assetFileNames: "assets/a-[hash][extname]",
           } : {}),
         },

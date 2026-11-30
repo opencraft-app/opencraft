@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 import { useUiPreferencesRuntime } from "../runtime/ui-preferences-runtime";
 import {
@@ -20,18 +20,14 @@ export function usePersistedSidebarWidth(unified = false) {
     preferences.getSnapshot,
     preferences.getSnapshot,
   );
-  const storedWidth = boundedSidebarWidth(snapshot.storedRevisions["shell.contextSidebarWidth"]
-    ? snapshot.values["shell.contextSidebarWidth"] : sidebarWidthMetrics(unified).defaultWidth, unified);
-  const [width, setWidth] = useState(storedWidth);
+  const width = boundedSidebarWidth(
+    snapshot.values["shell.contextSidebarWidth"],
+    unified,
+  );
 
-  useEffect(() => {
-    if (storedWidth !== width) setWidth(storedWidth);
-  }, [storedWidth]);
-
-  const commit = useCallback((nextWidth: number, persist: boolean) => {
-    const bounded = boundedSidebarWidth(nextWidth, unified);
-    setWidth(bounded);
+  const commit = useCallback((nextWidth: number, persist = true) => {
     if (!persist) return;
+    const bounded = boundedSidebarWidth(nextWidth, unified);
     void preferences.set("shell.contextSidebarWidth", bounded).catch((error) => {
       console.error("Could not save sidebar width", error);
     });

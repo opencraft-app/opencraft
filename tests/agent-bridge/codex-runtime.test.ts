@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CodexBridgeRuntime } from '../../apps/agent-bridge-host/src/codex-runtime.js';
+import { CodexBridge } from '../../apps/agent-bridge-host/src/codex.js';
+import { CodexBridgeRuntime, MAX_COALESCED_STREAM_BYTES } from '../../apps/agent-bridge-host/src/codex-runtime.js';
 import { CodexOwnerConnection } from '../../apps/agent-bridge-host/src/codex-owner.js';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,102 @@ import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import type { BridgeWireMessage } from '@opencraft/agent-bridge-protocol';
 import { createBrowserGrantResolver } from '../../apps/headless-server/src/remote-browser/execution-grant.js';
+
+test('failed bounded reconciliation leaves an old Codex session free to reattach on retry', async () => {
+  const frames: any[] = [], reads: any[] = [];
+  const mutations: string[] = [];
+  let failPage = true;
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      assert.notEqual(params.includeTurns, true);
+      if (method === 'thread/resume') mutations.push(method);
+      return { thread: { id: 'native', status: { type: 'idle' }, turns: [] } };
+    },
+    async readHistory(method, params) {
+      assert.equal(method, 'thread/turns/list');
+      assert.equal(params.itemsView, 'notLoaded');
+      reads.push(params);
+      if (failPage) throw Error('Synthetic read interruption');
+      return params.cursor === null
+        ? { data: [{ id: 'newer', status: 'completed' }], nextCursor: 'older' }
+        : { data: [{ id: 'target', status: 'completed' }], nextCursor: null };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  const adopt = (id: string) => runtime.handle({ jsonrpc: '2.0', id, method: 'session/adopt',
+    params: { threadId: 'public', providerThreadId: 'native', openTurns: ['target'] } });
+  await adopt('first');
+  assert.equal(frames.at(-1).error.kind, 'unknown-outcome');
+  assert.throws(() => runtime.adapter.nativeSession('public'), /not bound/);
+  assert.deepEqual(mutations, []);
+  failPage = false;
+  await adopt('second');
+  assert.equal(frames.at(-1).result.thread.id, 'native');
+  assert.deepEqual(reads.map(read => read.cursor), [null, null, 'older']);
+  assert.deepEqual(mutations, ['thread/resume']);
+  assert.ok(frames.some(frame => frame.method === 'thread/delta' &&
+    frame.params.deltas.some((delta: any) => delta.op === 'turn.close' && delta.nativeTurnId === 'target' && delta.status === 'completed')));
+});
+
+test('Codex forwards all native human interactions without changing ordinary tool dispatch', () => {
+  const frames: any[] = [];
+  const denied: unknown[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request() { throw Error('Unexpected native request'); },
+    resolve() {},
+    reject(id) { denied.push(id); },
+  }, frame => frames.push(frame));
+  runtime.adapter.bind('public', 'native');
+  const methods = ['item/permissions/requestApproval', 'item/tool/requestOptionPicker', 'item/tool/requestSetupCodexContextPicker'];
+  for (const method of methods) runtime.interaction(method, method, { threadId: 'native' });
+  assert.deepEqual(frames.map(frame => frame.params.payload.method), methods);
+  runtime.interaction(4, 'item/tool/call', { threadId: 'native', tool: 'fixture-tool' });
+  assert.equal(frames.at(-1).params.kind, 'codex/dynamic-tool');
+  runtime.interaction(5, 'item/unknown', { threadId: 'native' });
+  assert.deepEqual(denied, [5]);
+});
+
+test('Codex recovery subscribes to the active native turn without starting it again', async () => {
+  const frames: any[] = [];
+  const calls: string[] = [];
+  const thread = { id: 'native', status: { type: 'active' } };
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      calls.push(method);
+      if (method === 'thread/read') return { thread };
+      if (method === 'thread/resume') {
+        assert.deepEqual(params, { threadId: 'native', excludeTurns: true });
+        runtime.interaction(1, 'item/permissions/requestApproval', { threadId: 'native' });
+        return { thread };
+      }
+      throw Error(`Unexpected native method: ${method}`);
+    },
+    async readHistory(method) {
+      calls.push(method);
+      return { data: [{ id: 'running', status: 'inProgress' }], nextCursor: null };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  const adopt = (id: string, recoverActive: boolean) => runtime.handle({
+    jsonrpc: '2.0', id, method: 'session/adopt',
+    params: { threadId: 'public', providerThreadId: 'native', recoverActive, openTurns: [] },
+  });
+  await adopt('ordinary', false);
+  assert.equal(frames.at(-1).error.kind, 'explicit-reject');
+  await adopt('recover', true);
+  assert.equal(frames.at(-1).result.thread.id, 'native');
+  assert.ok(frames.some(frame => frame.method === 'interaction/request' && frame.params.threadId === 'public'));
+  const deltas = () => frames.flatMap(frame => frame.method === 'thread/delta' ? frame.params.deltas : []);
+  assert.deepEqual(deltas().map(delta => [delta.op, delta.nativeTurnId]), [['turn.open', 'running']]);
+  await runtime.handle({ jsonrpc: '2.0', id: 'duplicate', method: 'turn/start',
+    params: { threadId: 'public', native: { input: [{ type: 'text', text: 'hello' }] } } });
+  assert.equal(frames.at(-1).error.message, 'Turn already active');
+  runtime.notification('turn/completed', { threadId: 'native', turn: { id: 'running', status: 'completed' } });
+  assert.deepEqual(deltas().map(delta => [delta.op, delta.nativeTurnId]), [['turn.open', 'running'], ['turn.close', 'running']]);
+  assert.deepEqual(calls, ['thread/read', 'thread/read', 'thread/resume', 'thread/turns/list']);
+});
 
 test('history preserves bounded latest-turn queries for browser admission in multi-turn sessions', async () => {
   const calls: any[] = [], frames: any[] = [];
@@ -68,13 +165,15 @@ test('real Unix WebSocket Upgrade attaches existing owner, stale error is typed,
   });
   const ws = new WebSocketServer({ server: native });
   let mutations = 0, refreshed!: (value: unknown) => void;
+  let nativeFault = { code: -32600, message: 'failed to load configuration: private-fixture-value' };
   const refreshResponse = new Promise(resolve => { refreshed = resolve; });
   ws.on('connection', socket => socket.on('message', raw => {
     const frame = JSON.parse(String(raw));
     if (frame.id === 'native-refresh' && frame.result) refreshed(frame.result);
     if (frame.method === 'initialized') socket.send(JSON.stringify({ id: 'native-refresh', method: 'account/chatgptAuthTokens/refresh', params: { reason: 'unauthorized' } }));
-    if (frame.method === 'initialize') socket.send(JSON.stringify({ id: frame.id, result: { userAgent: 'codex/0.167.0' } }));
+    if (frame.method === 'initialize') socket.send(JSON.stringify({ id: frame.id, result: { userAgent: 'codex/0.167.2' } }));
     if (frame.method === 'turn/steer') { mutations++; socket.send(JSON.stringify({ id: frame.id, error: { code: -32602, message: 'no active turn to steer' } })); }
+    if (frame.method === 'thread/start') { mutations++; socket.send(JSON.stringify({ id: frame.id, error: nativeFault })); }
   }));
   await new Promise<void>(resolve => native.listen(join(root, 'native.sock'), resolve));
   await new Promise<void>(resolve => control.listen(join(root, 'control.sock'), resolve));
@@ -83,7 +182,39 @@ test('real Unix WebSocket Upgrade attaches existing owner, stale error is typed,
   await owner.connect();
   assert.deepEqual(await refreshResponse, { accessToken: 'synthetic-test', chatgptAccountId: 'opencraft-account-pool' });
   await assert.rejects(owner.request('turn/steer', { threadId: 'native', expectedTurnId: 'old', input: [] }), (e: any) => e.kind === 'stale-target');
-  assert.equal(mutations, 1);
+  const diagnosticLines: string[] = [];
+  t.mock.method(console, 'warn', (...args: unknown[]) => diagnosticLines.push(JSON.stringify(args)));
+  const frames: BridgeWireMessage[] = [];
+  const runtime = new CodexBridgeRuntime(owner, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  const create = () => runtime.handle({ jsonrpc: '2.0', id: 'create', method: 'session/create', params: { threadId: 'public', native: { cwd: root } } });
+  await create();
+  const rejected = frames.at(-1);
+  assert.ok(rejected && 'error' in rejected);
+  assert.deepEqual(rejected.error.data, {
+    nativeCreateFailure: { code: -32600, reason: 'configuration-load-failed', notAllocated: true },
+    creationOutcome: 'not-allocated',
+  });
+  nativeFault = { code: -32600, message: 'unrecognized after dispatch: private-fixture-value' };
+  await create();
+  const uncertain = frames.at(-1);
+  assert.ok(uncertain && 'error' in uncertain);
+  assert.deepEqual(uncertain.error.data, {
+    nativeCreateFailure: { code: -32600, reason: 'unclassified-native-rejection', notAllocated: false },
+  });
+  nativeFault = { code: -32600, message: 'No models are available. Set `model` explicitly or check your model catalog configuration.' };
+  await create();
+  const noModels = frames.at(-1);
+  assert.ok(noModels && 'error' in noModels);
+  assert.deepEqual(noModels.error.data, {
+    nativeCreateFailure: { code: -32600, reason: 'model-catalog-unavailable', notAllocated: true },
+    creationOutcome: 'not-allocated', creationRejectionCode: 'model_catalog_unavailable',
+  });
+  assert.equal(noModels.error.message, 'Models are temporarily unavailable. Try again later.');
+  assert.throws(() => runtime.adapter.nativeSession('public'), /not bound/);
+  assert.equal(mutations, 4);
+  assert.match(diagnosticLines.join('\n'), /configuration-load-failed/);
+  assert.doesNotMatch(diagnosticLines.join('\n') + JSON.stringify(frames), /private-fixture-value/);
   owner.close();
   assert.equal(native.listening, true); assert.equal(control.listening, true);
 });
@@ -103,7 +234,7 @@ test('an accounts-only Core gives broker auth while the deployment names the nat
   const reached = new Promise<void>(resolve => { initialized = resolve; });
   ws.on('connection', socket => socket.on('message', raw => {
     const frame = JSON.parse(String(raw));
-    if (frame.method === 'initialize') socket.send(JSON.stringify({ id: frame.id, result: { userAgent: 'codex/0.167.0' } }));
+    if (frame.method === 'initialize') socket.send(JSON.stringify({ id: frame.id, result: { userAgent: 'codex/0.167.2' } }));
     if (frame.method === 'initialized') initialized();
   }));
   // A socket elsewhere than the Core's directory, like a Gateway-local workspace endpoint.
@@ -186,4 +317,90 @@ test('an idle existing native session is adopted under its own ID; an active or 
   assert.equal((await adopt('moved')).error.kind, 'explicit-reject');
   assert.throws(() => runtime.adapter.nativeSession('moved'), /not bound/u);
   assert.equal((await adopt('idle')).error.kind, 'explicit-reject', 'adopting twice is refused');
+});
+
+test('Codex Bridge accepts compiled Skill input and text over 64 KiB within the frame budget', async () => {
+  const calls: unknown[] = [];
+  const bridge = new CodexBridge({ async request(method, params) {
+    calls.push({ method, params });
+    return { turn: { id: 'native-turn' } };
+  } }, () => {});
+  bridge.bind('public', 'native');
+  const input = [
+    { type: 'text', text: 'x'.repeat(65_536), text_elements: [] },
+    { type: 'skill', name: 'fixture', path: '/workspace/fixture/SKILL.md' },
+  ];
+  await bridge.start('public', { input });
+  assert.deepEqual(calls, [{ method: 'turn/start', params: { threadId: 'native', summary: 'auto', input } }]);
+});
+
+test('CodexBridgeRuntime coalesces micro-window text and command output deltas as notifications and flushes synchronously before structural events', async () => {
+  const frames: any[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request() { return {}; },
+    resolve() {},
+  }, frame => frames.push(frame), false, 25);
+  runtime.adapter.bind('public', 'native');
+
+  runtime.notification('turn/started', { threadId: 'native', turn: { id: 't1' } });
+  runtime.notification('item/started', {
+    threadId: 'native', turnId: 't1',
+    item: { id: 'msg-1', type: 'agentMessage', text: '' },
+  });
+  assert.equal(frames.length, 2, 'structural events emit immediately with durable request ids');
+  assert.equal(typeof frames[0].id, 'string');
+  assert.equal(typeof frames[1].id, 'string');
+
+  // Burst of 5 text deltas + reasoning section deltas + command output deltas within one micro-window.
+  for (const part of ['Hello', ', ', 'coalesced', ' ', 'world!']) {
+    runtime.notification('item/agentMessage/delta', { threadId: 'native', turnId: 't1', itemId: 'msg-1', delta: part });
+  }
+  runtime.notification('item/reasoning/textDelta', { threadId: 'native', turnId: 't1', itemId: 'rsn-1', delta: 'step-a', contentIndex: 0 });
+  runtime.notification('item/reasoning/textDelta', { threadId: 'native', turnId: 't1', itemId: 'rsn-1', delta: '+b', contentIndex: 0 });
+  runtime.notification('item/reasoning/textDelta', { threadId: 'native', turnId: 't1', itemId: 'rsn-1', delta: 'sec-1', contentIndex: 1 });
+  runtime.notification('item/commandExecution/outputDelta', { threadId: 'native', turnId: 't1', itemId: 'cmd-1', delta: 'line 1\n' });
+  runtime.notification('item/commandExecution/outputDelta', { threadId: 'native', turnId: 't1', itemId: 'cmd-1', delta: 'line 2\n' });
+
+  assert.equal(frames.length, 2, 'deltas stay buffered inside the active micro-window');
+
+  // A structural completion flushes every buffered stream synchronously ahead of item.close.
+  runtime.notification('item/completed', {
+    threadId: 'native', turnId: 't1',
+    item: { id: 'msg-1', type: 'agentMessage', text: 'Hello, coalesced world!' },
+  });
+  assert.equal(frames.length, 5);
+  assert.equal(frames[2].id, undefined, 'coalesced textDelta frame is a lightweight JSON-RPC notification');
+  assert.equal(frames[2].method, 'thread/delta');
+  assert.deepEqual(
+    frames[2].params.deltas.map((d: any) => [d.nativeKey, d.channel, d.contentIndex ?? null, d.text]),
+    [
+      ['msg-1', 'agentMessage', null, 'Hello, coalesced world!'],
+      ['rsn-1', 'reasoning', 0, 'step-a+b'],
+      ['rsn-1', 'reasoning', 1, 'sec-1'],
+    ],
+  );
+  assert.equal(frames[3].id, undefined, 'coalesced outputDelta frame is a lightweight JSON-RPC notification');
+  assert.deepEqual(frames[3].params, {
+    threadId: 'public',
+    method: 'item/commandExecution/outputDelta',
+    params: { threadId: 'public', turnId: 't1', itemId: 'cmd-1', delta: 'line 1\nline 2\n' },
+  });
+  assert.equal(frames[4].method, 'thread/delta');
+  assert.equal(frames[4].params.deltas[0].op, 'item.close', 'structural close arrives strictly after flushed deltas');
+  assert.equal(typeof frames[4].id, 'string');
+
+  // Timer-driven flush without a trailing structural event, plus byte-cap immediate flush.
+  runtime.notification('item/agentMessage/delta', { threadId: 'native', turnId: 't1', itemId: 'msg-2', delta: 'timer-' });
+  runtime.notification('item/agentMessage/delta', { threadId: 'native', turnId: 't1', itemId: 'msg-2', delta: 'flush' });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(frames.at(-1).params.deltas[0].text, 'timer-flush');
+
+  const halfCap = 'x'.repeat(Math.floor(MAX_COALESCED_STREAM_BYTES / 2) + 16);
+  const beforeCap = frames.length;
+  runtime.notification('item/commandExecution/outputDelta', { threadId: 'native', turnId: 't1', itemId: 'cmd-2', delta: halfCap });
+  assert.equal(frames.length, beforeCap);
+  runtime.notification('item/commandExecution/outputDelta', { threadId: 'native', turnId: 't1', itemId: 'cmd-2', delta: halfCap });
+  assert.equal(frames.length, beforeCap + 1, 'exceeding MAX_COALESCED_STREAM_BYTES flushes prior chunk immediately');
+  runtime.close();
+  assert.equal(frames.length, beforeCap + 2, 'close() flushes any remaining buffered chunk');
 });

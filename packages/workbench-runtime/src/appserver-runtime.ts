@@ -1,5 +1,5 @@
 import { openWorkspaceFiles } from './workspace-files';
-import { WORKSPACE_PLACEMENT_EXTENSION, supportsWorkspacePlacement } from '@opencraft/appserver-protocol';
+import { OPENCRAFT_THREAD_FOLLOW_UP_EXTENSION, WORKSPACE_HISTORY_ASLEEP, WORKSPACE_PLACEMENT_EXTENSION, supportsWorkspacePlacement } from '@opencraft/appserver-protocol';
 import type { TransportSendProgressObserver } from "@opencraft/appserver-client/transport";
 import { executionStatusForThread } from "@opencraft/appserver-client/transport";
 import { OPENCRAFT_STEER_EVIDENCE_EXTENSION, OPENCRAFT_STEER_EVIDENCE_NOTIFICATION, parseSteerStatusResult, parseSteerEvidenceCapability } from "@opencraft/appserver-protocol";
@@ -66,11 +66,14 @@ import type {
 import {
   OPENCRAFT_ATTACHMENT_STAGING_EXTENSION,
   OPENCRAFT_THREAD_QUEUE_EXTENSION,
+  THREAD_QUEUE_RECEIPT_TURN_LIMIT,
   OPENCRAFT_THREAD_GOAL_EXTENSION,
   OPENCRAFT_THREAD_LIFECYCLE_EXTENSION,
   OPENCRAFT_THREAD_PINS_EXTENSION,
   supportsThreadPinDiscovery,
   OPENCRAFT_THREAD_START_DURABILITY_EXTENSION,
+  supportsTerminalDraftScope,
+  OPENCRAFT_MODEL_CATALOG_REVALIDATION_EXTENSION,
   OPENCRAFT_SCOPED_MODEL_CATALOG_EXTENSION,
   parseAttachmentStagingCapability,
   parseThreadLifecycleCapability,
@@ -78,6 +81,8 @@ import {
   supportsUnconfirmedSteerDiscard,
   parseThreadGoalCapability,
   allowsAppServerMethod,
+  OPENCRAFT_METHOD_ACCESS_EXTENSION,
+  parseAppServerMethodAccess,
 } from "@opencraft/appserver-protocol";
 import { OPENCRAFT_RESUME_HISTORY_EXTENSION } from "@opencraft/appserver-protocol";
 import { reasoningCapability, modelInputModalities } from "@opencraft/composer-core";
@@ -105,7 +110,6 @@ import {
   createThreadViewReplicaSource,
   createCordisThreadSessionRuntime,
   createThreadViewReplicaProjectionBarrier,
-  reconcileHydratedTurn,
   projectThreadViewForReplica,
   type AppServerHostKind,
   type CordisThreadSessionRuntime,
@@ -434,6 +438,8 @@ export interface AppServerWorkbenchRuntime {
   /** Connects the Host. It never chooses or restores a Thread. */
   connect(): Promise<void>;
   reconnect(): Promise<void>;
+  /** A foreground or transport hint uses the existing automatic recovery policy. */
+  requestRecovery?(): void;
   acquireThread(threadId: string): Promise<AppServerThreadRuntimeLease>;
   /** Borrow an already resident body synchronously, without connecting or admitting I/O. */
   tryAcquireThread(threadId: string): AppServerThreadRuntimeLease | null;
@@ -497,12 +503,14 @@ interface ConversationBinding {
   queueRefreshRequested: boolean;
   refreshQueue: () => Promise<void>;
   retainCount: number;
+  historyViewCount: number;
   visibleCount: number;
   touchedAt: number;
   hydrationOperation: Promise<void> | null;
   cancelHydration: (() => void) | null;
   hydrationForReconnect: boolean;
   hydrationConnectionRevision: number;
+  sleepingHistoryRevision: number | null;
   capabilityRegistrationOperation: Promise<void> | null;
   capabilityRegistrationClient: AppServerClient | null;
   capabilityRegistrationGeneration: number | null;
@@ -959,9 +967,13 @@ export function createAppServerWorkbenchRuntime(
    * hydration can commit independently while every mutation reuses the same
    * readiness boundary.
    */
-  const declaredDynamicTools = () => config.dynamicTools?.filter(tool =>
-    tool.type !== "namespace" || tool.name !== MCP_APPS_NAMESPACE
-    || client?.initializeResult?.capabilities?.extensions?.["opencraft/mcp-app-builder"] !== undefined);
+  const declaredDynamicTools = () => {
+    const extensions = client?.initializeResult?.capabilities?.extensions;
+    if (parseAppServerMethodAccess(extensions?.[OPENCRAFT_METHOD_ACCESS_EXTENSION])?.clientDynamicTools === false)
+      return undefined;
+    return config.dynamicTools?.filter(tool => tool.type !== "namespace" || tool.name !== MCP_APPS_NAMESPACE
+      || extensions?.["opencraft/mcp-app-builder"] !== undefined);
+  };
   const ensureBindingCapabilities = (
     binding: ConversationBinding,
   ): Promise<void> => {
@@ -1141,17 +1153,47 @@ export function createAppServerWorkbenchRuntime(
           && phase === "ready" && connection.snapshot.phase === "usable" && !unavailableThreads.has(threadId)
           && client === currentClient && client === dispatchClient
           && generation === dispatchClient.connectionGeneration && dispatchClient.status.state === "open";
-        if (!canDispatch()) throw new AppServerClientError("NOT_CONNECTED", "The connection changed before the response could be stopped");
+        if (!canDispatch()) throw new AppServerClientError("NOT_CONNECTED", "The connection changed before the command could be sent");
         return operation(canDispatch);
+      };
+      const followUpCapability = () => executionEngineExtension(currentClient.initializeResult?.capabilities?.extensions,
+        threadId, OPENCRAFT_THREAD_FOLLOW_UP_EXTENSION);
+      const admitsDirectTurn = () => {
+        const support = followUpCapability();
+        return support?.version === 1 && support.directTurnStart === true;
+      };
+      const nativeTurnActive = () => currentSession.views.get(threadId)?.turns.some(turn => turn.status === "inProgress") === true;
+      const canStartTurnWithoutHistory = (intent: SubmitIntent) => {
+        const owner = bindings.get(threadId);
+        return (intent.target.type === "existing-thread" || intent.target.type === "enqueue-follow-up")
+          && intent.attachments.length === 0 && intent.context.length === 0
+          && !!owner && !owner.disposed && !unavailableThreads.has(threadId) && admitsDirectTurn()
+          && owner.sleepingHistoryRevision === connectionRevision && owner.acceptedTurnIds.size === 0
+          && !nativeTurnActive();
       };
       const baselineGatedCommands: ConversationCommandPort = {
         ...currentCommandPort,
-        submit: (intent, options) => afterAuthoritativeBaseline(canDispatch => {
-          const followUp = executionEngineExtension(currentClient.initializeResult?.capabilities?.extensions, threadId, "opencraft/thread-follow-up");
-          const dispatched = intent.target.type === "enqueue-follow-up" && followUp?.queue === false
+        submit(intent, options) {
+          const dispatched = intent.target.type === "enqueue-follow-up" && followUpCapability()?.queue === false
             ? { ...intent, target: { type: "existing-thread" as const, key: intent.target.key } } : intent;
-          return currentCommandPort.submit(dispatched, { ...options, canDispatch: () => (options?.canDispatch() ?? true) && canDispatch() });
-        }, true),
+          const send = (canDispatch: () => boolean) => currentCommandPort.submit(dispatched, {
+            ...options, canDispatch: () => (options?.canDispatch() ?? true) && canDispatch(),
+          });
+          const owner = bindings.get(threadId);
+          if (dispatched.target.type === "existing-thread" && owner && admitsDirectTurn()
+            && (owner.runtime.getSnapshot().authoritative || canStartTurnWithoutHistory(dispatched))) {
+            return afterCurrentHost(async canDispatch => {
+              assertMethodAccess("turn/start");
+              const receipt = await send(canDispatch);
+              if (receipt.turnId !== null && canDispatch()) {
+                retainAcceptedTurn(owner, receipt.turnId);
+                if (!owner.runtime.getSnapshot().authoritative) void hydrateBinding(owner, true).catch(() => undefined);
+              }
+              return receipt;
+            });
+          }
+          return afterAuthoritativeBaseline(send, true);
+        },
         interrupt: (key, turnId, provenance, options) => afterCurrentHost(canDispatch => currentCommandPort.interrupt(key, turnId, provenance, {
           canDispatch: () => (options?.canDispatch() ?? true) && canDispatch(),
         })),
@@ -1177,10 +1219,11 @@ export function createAppServerWorkbenchRuntime(
       };
       conversation = createReplicaConversationRuntime({
         localOutbox: localOutbox(threadId) ?? undefined,
+        canStartTurnWithoutHistory,
         canDispatchOutbox: (intent) => config.canDispatchOutbox?.() !== false && phase === "ready" && connection.snapshot.phase === "usable" && currentTransport?.status.state === "open"
           && (intent?.target.type === "steer-active-turn"
-            || executionEngineExtension(currentClient.initializeResult?.capabilities?.extensions, threadId, "opencraft/thread-follow-up")?.queue !== false
-            || !conversation?.getSnapshot().activeTurn),
+            || followUpCapability()?.queue !== false
+            || (admitsDirectTurn() ? !nativeTurnActive() : !conversation?.getSnapshot().activeTurn)),
         canAutoContinueCapacity: () => currentClient.initializeResult?.capabilities?.extensions?.["opencraft/capacity-retry"] === undefined,
         getSubmissionSender: config.getSubmissionSender,
         key: createConversationKey(hostId, threadId),
@@ -1188,7 +1231,7 @@ export function createAppServerWorkbenchRuntime(
         commands: baselineGatedCommands,
         history: {
           loadOlder: async () => {
-            try { await currentSession.resume.loadOlder(threadId); }
+            try { await currentSession.resume.loadOlder(threadId, undefined, archivedHistoryDemand(bindings.get(threadId))); }
             catch (error) {
               // Local history retirement is normal navigation/recovery, not a
               // cached history failure for the next View.
@@ -1203,22 +1246,20 @@ export function createAppServerWorkbenchRuntime(
         createV3ConversationNavigationSource({
           threadId,
           port: {
-            getView: () => currentSession.views.get(threadId),
+            getView: () => currentSession.resume.navigationView(threadId),
             subscribeView: (listener) =>
               currentSession.views.subscribeThread(threadId, listener),
-            listTurns: (params) =>
-              currentClient.request("thread/turns/list", params, {
-                priority: "background", historySource: "navigation",
+            listTurns: (params, signal) =>
+              currentClient.request("thread/turns/list", { ...params, ...archivedHistoryDemand(bindings.get(threadId)) }, {
+                priority: "background", historySource: "navigation", signal,
+              }),
+            listItems: (params, signal) =>
+              currentClient.request("thread/items/list", { ...params, ...archivedHistoryDemand(bindings.get(threadId)) }, {
+                priority: "background", historySource: "navigation", signal,
               }),
             projectionBarrier,
-            commitHydratedTurn: (turn, chronologicalTurnIds, baselineTurn) => {
-              const committedView = currentSession.views.update(
-                threadId,
-                (current) => ({
-                  ...current,
-                  turns: reconcileHydratedTurn(current.turns, turn, chronologicalTurnIds, { turn: baselineTurn }),
-                }),
-              );
+            commitHydratedTurn: (turn, chronologicalTurnIds, baselineTurn, intent) => {
+              const committedView = currentSession.views.hydrateNavigationTurn(threadId, turn, chronologicalTurnIds, baselineTurn, intent);
               return {
                 hostId: committedView.hostId,
                 threadId: committedView.threadId,
@@ -1242,12 +1283,14 @@ export function createAppServerWorkbenchRuntime(
         queueRefreshRequested: false,
         refreshQueue: () => Promise.resolve(),
         retainCount: 0,
+        historyViewCount: 0,
         visibleCount: 0,
         touchedAt: ++logicalClock,
         hydrationOperation: null,
         cancelHydration: null,
         hydrationForReconnect: false,
         hydrationConnectionRevision: connectionRevision,
+        sleepingHistoryRevision: null,
         capabilityRegistrationOperation: null,
         capabilityRegistrationClient: null,
         capabilityRegistrationGeneration: null,
@@ -1307,18 +1350,37 @@ export function createAppServerWorkbenchRuntime(
           interactionRecovery: value.interactionRecovery ?? null,
         });
       });
+      const canReadQueue = () => canRequest("thread/queue/list") &&
+        executionEngineExtension(currentClient.initializeResult?.capabilities?.extensions, threadId, "opencraft/thread-follow-up")?.queue !== false;
       let previousActivity = bindingActivity(binding);
-      let receiptScope = "";
+      let receiptFrames: ConversationRuntimeSnapshot["timeline"]["frames"] = [];
+      let receiptTurnIds: readonly string[] = [];
+      const turnsForReceipts = (frames: typeof receiptFrames) => {
+        if (frames === receiptFrames) return receiptTurnIds;
+        const sameSequence = frames.length === receiptFrames.length &&
+          receiptFrames.every((frame, index) => frame.turnId === frames[index]?.turnId);
+        receiptFrames = frames;
+        if (sameSequence) return receiptTurnIds;
+        const ids = [...new Set(frames.map(frame => String(frame.turnId)))];
+        if (ids.length !== receiptTurnIds.length || ids.some((id, index) => id !== receiptTurnIds[index]))
+          receiptTurnIds = ids;
+        return receiptTurnIds;
+      };
+      let requestedReceiptScope: { turnIds: readonly string[]; loading: boolean } | undefined;
       binding.removeRuntimeListener = conversation.subscribe(() => {
         if (binding.disposed) return;
         const previousAcceptedCount = binding.acceptedTurnIds.size;
         const previousPhase = binding.phase;
         const currentSnapshot = binding.runtime.getSnapshot();
-        const receiptFrames=currentSnapshot.timeline.frames;
-        const nextScope=`${receiptFrames.length}:${receiptFrames[0]?.turnId??''}:${receiptFrames.at(-1)?.turnId??''}:${currentSnapshot.history.loading}`;
-        if (currentSnapshot.authoritative && nextScope!==receiptScope) {
-          receiptScope=nextScope;
-          queueMicrotask(()=>{if(!binding.disposed) void binding.refreshQueue?.().catch(()=>undefined);});
+        if (currentSnapshot.authoritative && canReadQueue()) {
+          const turnIds = turnsForReceipts(currentSnapshot.timeline.frames);
+          const loading = currentSnapshot.history.loading;
+          if (requestedReceiptScope?.turnIds !== turnIds || requestedReceiptScope.loading !== loading) {
+            requestedReceiptScope = { turnIds, loading };
+            queueMicrotask(() => {
+              if (!binding.disposed) void binding.refreshQueue().catch(() => undefined);
+            });
+          }
         }
         for (const turnId of binding.acceptedTurnIds) {
           const frame = currentSnapshot.timeline.frames.find(
@@ -1351,7 +1413,7 @@ export function createAppServerWorkbenchRuntime(
         }
       });
       const refreshQueue = (): Promise<void> => {
-        if (!canRequest("thread/queue/list") || executionEngineExtension(currentClient.initializeResult?.capabilities?.extensions, threadId, "opencraft/thread-follow-up")?.queue === false) return Promise.resolve();
+        if (!canReadQueue()) return Promise.resolve();
         if (binding.queueRefreshOperation !== null) {
           binding.queueRefreshRequested = true;
           return binding.queueRefreshOperation;
@@ -1360,31 +1422,39 @@ export function createAppServerWorkbenchRuntime(
           do {
             binding.queueRefreshRequested = false;
             const queueGeneration = currentClient.connectionGeneration;
+            const stillCurrent = () => !disposed && !binding.disposed && client === currentClient
+              && queueGeneration === currentClient.connectionGeneration && !binding.queueRefreshRequested;
             const submissions: ProtocolQueuedSubmission[] = [];
-            const steering: ProtocolSteeringSubmission[] = [];
+            const steering = new Map<string, ProtocolSteeringSubmission>();
+            const receiptTurnIds = turnsForReceipts(conversation!.getSnapshot().timeline.frames);
+            const readPage = async (cursor: string | null, limit: number, scope: readonly string[]) => {
+              const page: ThreadQueueListResponse = await currentClient.request(
+                "thread/queue/list", { threadId, cursor, limit, receiptTurnIds: scope }, { priority: "background" },
+              );
+              for (const row of page.steering ?? []) steering.set(row.id, row);
+              return page;
+            };
+            const queueCursors = new Set<string>();
             let cursor: string | null = null;
             do {
-              const page: ThreadQueueListResponse = await currentClient.request(
-                "thread/queue/list",
-                {
-                  threadId,
-                  cursor,
-                  limit: 100,
-                  receiptTurnIds: [...new Set(conversation!.getSnapshot().timeline.frames.map(frame => String(frame.turnId)))],
-                },
-                { priority: "background" },
-              );
+              const page = await readPage(cursor, 100, cursor === null ? receiptTurnIds.slice(0, THREAD_QUEUE_RECEIPT_TURN_LIMIT) : []);
+              const next = page.nextCursor;
+              if (next !== null) {
+                if (typeof next !== "string" || !next || queueCursors.has(next))
+                  throw new Error("Invalid or repeated thread/queue/list cursor");
+                queueCursors.add(next);
+              }
               submissions.push(...page.data);
-              steering.push(...(page.steering ?? []));
-              cursor = page.nextCursor;
-            } while (cursor !== null);
-            // A change notification received during this read invalidates its
-            // snapshot. Publish only the next complete read, keeping the current
-            // queue visible while it refreshes (including optimistic additions).
-            if (!disposed && !binding.disposed && client === currentClient
-              && queueGeneration === currentClient.connectionGeneration && !binding.queueRefreshRequested) {
-              conversation!.replaceQueuedSubmissions(submissions, steering);
+              cursor = next;
+            } while (cursor !== null && stillCurrent());
+            // Additional receipt scopes use only the first page. The pending
+            // queue has already been paginated, and active receipts repeat.
+            for (let offset = THREAD_QUEUE_RECEIPT_TURN_LIMIT; offset < receiptTurnIds.length && stillCurrent();
+              offset += THREAD_QUEUE_RECEIPT_TURN_LIMIT) {
+              await readPage(null, 1, receiptTurnIds.slice(offset, offset + THREAD_QUEUE_RECEIPT_TURN_LIMIT));
             }
+            // An overlapping notification invalidates the entire snapshot.
+            if (stillCurrent()) conversation!.replaceQueuedSubmissions(submissions, [...steering.values()]);
           } while (
             binding.queueRefreshRequested &&
             !disposed &&
@@ -1441,6 +1511,13 @@ export function createAppServerWorkbenchRuntime(
     }
   };
 
+  const archivedHistoryDemand = (binding: ConversationBinding | undefined): { openArchivedHistory?: true } => {
+    if (!binding?.historyViewCount) return {};
+    const extensions = client?.initializeResult?.capabilities?.extensions;
+    return parseThreadLifecycleCapability(executionEngineExtension(extensions, binding.threadId, OPENCRAFT_THREAD_LIFECYCLE_EXTENSION))
+      ?.openArchivedHistory === true ? { openArchivedHistory: true } : {};
+  };
+
   const createBinding = (threadId: string): Promise<ConversationBinding> => {
     const existing = bindings.get(threadId);
     if (existing !== undefined) return Promise.resolve(existing);
@@ -1452,6 +1529,15 @@ export function createAppServerWorkbenchRuntime(
     });
     bindingOperations.set(threadId, operation);
     return operation;
+  };
+
+  const reservePendingThreadView = (threadId: string): (() => void) => {
+    pendingViewAcquires.set(threadId, (pendingViewAcquires.get(threadId) ?? 0) + 1);
+    return () => {
+      const remaining = (pendingViewAcquires.get(threadId) ?? 1) - 1;
+      if (remaining > 0) pendingViewAcquires.set(threadId, remaining);
+      else pendingViewAcquires.delete(threadId);
+    };
   };
 
   const markThreadUnavailable = (threadId: string, reason: ThreadUnavailableReason, cause?: AppServerRpcError,
@@ -1501,30 +1587,6 @@ export function createAppServerWorkbenchRuntime(
       }, true).catch(() => undefined);
     }
     publish();
-  };
-
-  const discoverArchivedThread = async (threadId: string) => {
-    if (bindings.has(threadId) || catalogMetadata.has(threadId) || unavailableThreads.has(threadId)) return;
-    const current = requireClient(), generation = current.connectionGeneration;
-    const capability = parseThreadLifecycleCapability(executionEngineExtension(current.initializeResult?.capabilities?.extensions, threadId, OPENCRAFT_THREAD_LIFECYCLE_EXTENSION));
-    if (!capability?.archive) return;
-    const revision = availabilityRevisions.get(threadId) ?? 0;
-    let cursor: string | null = null;
-    const cursors = new Set<string>();
-    do {
-      const page: { data: ProtocolThread[]; nextCursor: string | null } = await current.request("thread/list", { archived: true, limit: 100, cursor });
-      if (disposed || client !== current || current.connectionGeneration !== generation
-        || (availabilityRevisions.get(threadId) ?? 0) !== revision) return;
-      const archived = page.data.find(thread => thread.id === threadId);
-      if (archived) {
-        catalogMetadata.set(threadId, { ...archived, turns: [] });
-        markThreadUnavailable(threadId, "archived");
-        return;
-      }
-      cursor = page.nextCursor;
-      if (cursor !== null && cursors.has(cursor)) throw new Error("Archive catalog did not advance");
-      if (cursor !== null) cursors.add(cursor);
-    } while (cursor !== null);
   };
 
   const captureHistoryCheckpoint = (binding: ConversationBinding) => {
@@ -1628,7 +1690,7 @@ export function createAppServerWorkbenchRuntime(
         try {
           if (unavailableThreads.get(binding.threadId)?.reason === "archived") {
             // Archived history is passive: never activate a legacy provider or sync approvals.
-            await currentSession.resume.read(binding.threadId, { signal: controller.signal });
+            await currentSession.resume.read(binding.threadId, { signal: controller.signal, ...archivedHistoryDemand(binding) });
           } else if (ephemeralThreadIds.has(binding.threadId)) {
             const view = currentSession.views.get(binding.threadId);
             if (view?.resumeState !== "resumed" || view.connectionGeneration !== requireClient().connectionGeneration) {
@@ -1641,15 +1703,45 @@ export function createAppServerWorkbenchRuntime(
               unresolvedTurnIds: [...binding.acceptedTurnIds], ...(force ? { historyCheckpoint } : {}) });
             archived = view.thread?.archived === true;
           } else {
-            const view = await currentSession.resume.read(binding.threadId, { signal: controller.signal, historyCheckpoint, unresolvedTurnIds: [...binding.acceptedTurnIds] });
+            const { threadId } = binding;
+            const unresolvedTurnIds = [...binding.acceptedTurnIds];
+            const view = await currentSession.resume.read(threadId, {
+              signal: controller.signal, historyCheckpoint, unresolvedTurnIds, ...archivedHistoryDemand(binding),
+            });
             archived = view.thread?.archived === true;
+            const canResume = parseAppServerMethodAccess(executionEngineExtension(extensions, threadId, OPENCRAFT_METHOD_ACCESS_EXTENSION))
+              ?.methods.includes("thread/resume");
+            const historyCapability = executionEngineExtension(extensions, threadId, OPENCRAFT_RESUME_HISTORY_EXTENSION);
+            const openCanObserve = binding.retainCount > 0 && historyCapability?.version === 1 && historyCapability.observeActiveTurns === true;
+            const activeTurn = !archived && view.turns.find(turn => turn.status === "inProgress" &&
+              (openCanObserve || (force && unresolvedTurnIds.includes(turn.id))));
+            if (current() && activeTurn && canResume &&
+              executionEngineExtension(extensions, threadId, "opencraft/read-history")?.version !== 1) {
+              let activated = false;
+              try {
+                // A previous Turn's activation on this connection does not
+                // imply a stream is still attached for the current Turn.
+                await currentSession.resume.activate({ threadId, signal: controller.signal, retryRejected, force: openCanObserve });
+                activated = true;
+              } catch (error) {
+                if (!current() || retryableHistoryFailure(error)) throw error;
+                // An execution refusal does not revoke the verified history.
+              }
+              if (activated && current() && currentSession.views.get(threadId)?.turns.some(turn =>
+                turn.status === "inProgress" && turn.id === activeTurn.id)) {
+                // The Turn can finish between the read and the new subscription.
+                // Read from Native again once future events can reach this client.
+                await currentSession.resume.read(threadId, { signal: controller.signal,
+                  unresolvedTurnIds: [...new Set([...unresolvedTurnIds, activeTurn.id])] });
+              }
+            }
           }
           if (!current()) throw new AppServerClientError("ABORTED", "Thread recovery was superseded");
-          if (!unavailableThreads.has(binding.threadId) && legacyWindow) void recovery.span("capability-ready", () => ensureBindingCapabilities(binding)).catch(() => undefined);
+          if (!archived && !unavailableThreads.has(binding.threadId) && legacyWindow) void recovery.span("capability-ready", () => ensureBindingCapabilities(binding)).catch(() => undefined);
           // Passive approvals have their own source/connection revision fences. Their
           // network read must not hold up a verified history replica or turn an
           // interaction-only failure into a transcript recovery failure.
-          if (!unavailableThreads.has(binding.threadId) && interactions) void recovery.span("interaction-ready", () => interactions!.sync(binding.threadId)).catch(() => undefined);
+          if (!archived && !unavailableThreads.has(binding.threadId) && interactions) void recovery.span("interaction-ready", () => interactions!.sync(binding.threadId)).catch(() => undefined);
         } finally { stopPreview?.(); }
         const source = createThreadViewReplicaSource(
           currentSession.views,
@@ -1663,9 +1755,10 @@ export function createAppServerWorkbenchRuntime(
         // Queue notifications can be lost with the old connection, including
         // the receipt for a locally persisted input. Reconcile independently
         // after history authority returns; do not wait for another queue event.
-        if (force && !unavailableThreads.has(binding.threadId) && !ephemeralThreadIds.has(binding.threadId))
+        if (force && !archived && !unavailableThreads.has(binding.threadId) && !ephemeralThreadIds.has(binding.threadId))
           void binding.refreshQueue().catch(() => undefined);
         binding.phase = "resident";
+        binding.sleepingHistoryRevision = null;
         touchBinding(binding);
         // The Host persisted the archive before returning its readable history.
         // Mark after synchronization so the first paint keeps the transcript.
@@ -1674,7 +1767,13 @@ export function createAppServerWorkbenchRuntime(
       .catch((cause) => {
         if (current()) {
           const reason = threadUnavailableReason(cause);
+          const data = cause instanceof AppServerRpcError && cause.code === -32073
+            ? cause.data as { code?: unknown; archived?: unknown } | null | undefined : null;
+          const sleeping = data?.code === WORKSPACE_HISTORY_ASLEEP;
+          binding.sleepingHistoryRevision = sleeping && data?.archived === false ? revision : null;
           if (reason !== null) markThreadUnavailable(binding.threadId, reason, cause as AppServerRpcError);
+          if (sleeping && data?.archived === true)
+            markThreadUnavailable(binding.threadId, "archived", undefined, { keepReadable: true });
           binding.phase = "error";
           if (binding.replica.getSnapshot().lastError === null) {
             binding.replica.reportSyncFailure(cause);
@@ -1904,19 +2003,7 @@ export function createAppServerWorkbenchRuntime(
         connection.lost(status.reason === undefined ? new Error("Host connection lost") : new Error(status.reason),
           status.failure?.recovery === "manual", status.failure?.diagnostic?.closeCode === 1012 || status.failure?.code === 'APP_SERVER_RESTARTING');
       });
-      removeRecoveryHintListener = currentTransport?.subscribeRecoveryHint?.(() => {
-        if (disposed || config.autoReconnect === false || !connection.admitRecoveryHint()) return;
-        if (phase !== "ready") {
-          void connection.connect(true).catch(() => undefined);
-        } else {
-          for (const binding of bindings.values()) {
-            if (binding.visibleCount === 0 || binding.runtime.getSnapshot().authoritative) continue;
-            void recovery.recover({ key: binding, demand: () => recoveryDemand(binding),
-              run: signal => hydrateBinding(binding, true, true, undefined, signal), retryable: retryableHistoryFailure,
-            }, true).catch(() => undefined);
-          }
-        }
-      }) ?? null;
+      removeRecoveryHintListener = currentTransport?.subscribeRecoveryHint?.(requestRecovery) ?? null;
       await duringAttempt(connectPhysicalHost(generation, attempt), attempt, async () => {});
       ensureLifecycle(generation);
       goals.reset();
@@ -1953,19 +2040,42 @@ export function createAppServerWorkbenchRuntime(
       });
       fuzzyFileSearch = new AppServerFuzzyFileSearchController(client);
       commandPort = createAppServerConversationCommandPort({
+        supportsTerminalDraftScope: () => supportsTerminalDraftScope(client?.initializeResult?.capabilities?.extensions),
         hostId,
         client,
         canRequest,
         supportsWorkspacePlacement: () => supportsWorkspacePlacement(
           client?.initializeResult?.capabilities?.extensions?.[WORKSPACE_PLACEMENT_EXTENSION]),
         interactions,
+        async withFirstTurnProjection(thread, start) {
+          const owner = requireClient();
+          const generation = owner.connectionGeneration;
+          const release = reservePendingThreadView(thread.id);
+          try {
+            // An acknowledged native Thread can emit before it has a rollout.
+            // Keep its live projection without opening or hydrating a View.
+            const binding = await createBinding(thread.id);
+            if (disposed || binding.disposed || client !== owner
+              || generation !== owner.connectionGeneration || owner.status.state !== "open")
+              throw new AppServerClientError("NOT_CONNECTED", "The connection changed before the first Turn");
+            requireSession().views.seedMetadata(thread);
+            return await runBindingCommand(binding, async () => {
+              const response = await start();
+              retainAcceptedTurn(binding, response.turn.id);
+              return response;
+            });
+          } finally {
+            release();
+            if (!disposed) pruneInactiveBindings();
+          }
+        },
         get queueAtomicSteer() { return supportsAtomicQueuedSteer(
           client?.initializeResult?.capabilities?.extensions?.[OPENCRAFT_THREAD_QUEUE_EXTENSION]); },
         get queueUnconfirmedDeliveryRetry() { return supportsUnconfirmedDeliveryRetry(
           client?.initializeResult?.capabilities?.extensions?.[OPENCRAFT_THREAD_QUEUE_EXTENSION]); },
         get queueUnconfirmedSteerDiscard() { return supportsUnconfirmedSteerDiscard(
           client?.initializeResult?.capabilities?.extensions?.[OPENCRAFT_THREAD_QUEUE_EXTENSION]); },
-        compiler: { historyMode: "paginated" },
+        compiler: { historyMode: historyModeHint() === "legacy" ? "legacy" : "paginated" },
         modelSelectionPolicy: config.modelSelectionPolicy,
         resolveCompilerOptions: async (intent) => {
           const followUp = intent.target.type === "steer-active-turn" || intent.target.type === "enqueue-follow-up";
@@ -1976,15 +2086,18 @@ export function createAppServerWorkbenchRuntime(
           );
           const modelId = useHostDefault ? null : intent.selections.model ?? (threadId ? bindings.get(threadId)?.runtime.getSnapshot().execution.model : null);
           if (threadId?.startsWith("codex_") && intent.selections.model === undefined && !modelId) return {};
-          const scope = !useHostDefault && client!.initializeResult?.capabilities?.extensions?.[OPENCRAFT_SCOPED_MODEL_CATALOG_EXTENSION] !== undefined ? threadId : null;
+          const extensions = client!.initializeResult?.capabilities?.extensions;
+          const scope = !useHostDefault && extensions?.[OPENCRAFT_SCOPED_MODEL_CATALOG_EXTENSION] !== undefined ? threadId : null;
+          const revalidation = extensions?.[OPENCRAFT_MODEL_CATALOG_REVALIDATION_EXTENSION] as { version?: unknown } | undefined;
+          const readFresh = !followUp && revalidation?.version === 1;
           let cursor: string | null = null;
           let catalogHasModels = false;
           const seen = new Set<string>();
           do {
             const params = {cursor,limit:100,includeHidden:false,...(scope ? {threadId:scope} : {})};
-            const page: ModelListResponse = recentModelPages.get(modelPageKey(scope, cursor))
-              ?? recentModelPages.get(modelPageKey(null, cursor))
-              ?? rememberModelPage(params, await client!.request("model/list", params, { timeoutMs: 1800 }));
+            const cached = readFresh ? undefined : recentModelPages.get(modelPageKey(scope, cursor))
+              ?? recentModelPages.get(modelPageKey(null, cursor));
+            const page: ModelListResponse = cached ?? rememberModelPage(params, await client!.request("model/list", params, { timeoutMs: 1800 }));
             if (page.data.length) catalogHasModels = true;
             const model = page.data.find(model => modelId ? model.id === modelId || model.model === modelId : model.isDefault);
             if (model) {
@@ -2106,14 +2219,15 @@ export function createAppServerWorkbenchRuntime(
     }
     return owner;
   };
-  const leaseBinding = (binding: ConversationBinding, recover: boolean): AppServerThreadRuntimeLease => {
+  const leaseBinding = (binding: ConversationBinding, opensHistory: boolean): AppServerThreadRuntimeLease => {
     const threadId = binding.threadId;
     binding.retainCount += 1;
+    if (opensHistory) binding.historyViewCount += 1;
     touchBinding(binding);
     binding.phase =
       binding.hydrationOperation === null ? "resident" : binding.phase;
     publish();
-    if (recover && !binding.runtime.getSnapshot().authoritative) {
+    if (opensHistory && !binding.runtime.getSnapshot().authoritative) {
       // A retained Timeline remains readable while recovery runs. Only Resume
       // plus canonical history can restore authority; local borrowing does not.
       if (client?.status.state === "open") void recovery.recover({ key: binding, demand: () => recoveryDemand(binding),
@@ -2269,6 +2383,7 @@ export function createAppServerWorkbenchRuntime(
         if (released) return;
         released = true;
         if (visible) binding.visibleCount = Math.max(0, binding.visibleCount - 1);
+        if (opensHistory) binding.historyViewCount -= 1;
         binding.retainCount = Math.max(0, binding.retainCount - 1);
         retireUnobservedHistory(binding);
         if (recoveryDemand(binding) === "cache") { recovery.remove(binding); binding.cancelHydration?.(); }
@@ -2278,6 +2393,20 @@ export function createAppServerWorkbenchRuntime(
       },
     } satisfies AppServerThreadRuntimeLease;
   };
+
+  function requestRecovery() {
+    if (disposed || phase === "idle" || config.autoReconnect === false || !connection.admitRecoveryHint()) return;
+    if (phase !== "ready") {
+      void connection.connect(true).catch(() => undefined);
+    } else {
+      for (const binding of bindings.values()) {
+        if (binding.visibleCount === 0 || binding.runtime.getSnapshot().authoritative) continue;
+        void recovery.recover({ key: binding, demand: () => recoveryDemand(binding),
+          run: signal => hydrateBinding(binding, true, true, undefined, signal), retryable: retryableHistoryFailure,
+        }, true).catch(() => undefined);
+      }
+    }
+  }
 
   const runtime: AppServerWorkbenchRuntime = {
     resources: {
@@ -2434,10 +2563,9 @@ export function createAppServerWorkbenchRuntime(
             limit: 30,
             sortDirection: "desc",
             sortKey: "updated_at",
-            // SSH discovery is a hot catalog read, not a filesystem
-            // reconciliation. Keep the policy here so all catalog consumers
-            // share it; an explicit repair caller can still override it.
-            ...(config.hostKind === "remote-ssh" ? { useStateDbOnly: true } : {}),
+            // Catalog reads use indexed metadata. An explicit repair caller
+            // can still request rollout reconciliation.
+            useStateDbOnly: true,
             ...params,
           });
           const defaultCatalog = Object.keys(params).every(key => key === "cursor" || key === "limit")
@@ -2467,7 +2595,7 @@ export function createAppServerWorkbenchRuntime(
             if (params.archived === true && unavailableThreads.get(thread.id)?.reason !== "archived") markThreadUnavailable(thread.id, "archived");
             catalogMetadata.delete(thread.id);
             catalogMetadata.set(thread.id, { ...thread, turns: [] });
-            if (bindings.has(thread.id)) views.seedMetadata(thread);
+            if (bindings.has(thread.id)) views.seedMetadata({ ...thread });
           }
           while (catalogMetadata.size > (config.maxCachedThreadMetadata ?? 128)) {
             catalogMetadata.delete(catalogMetadata.keys().next().value!);
@@ -2780,21 +2908,20 @@ export function createAppServerWorkbenchRuntime(
     localOutbox,
     connect() { return connection.connect(); },
     reconnect() { return connection.connect(true); },
+    requestRecovery,
     async acquireThread(nextThreadId) {
       const threadId = requireThreadId(nextThreadId);
       // Reserve View demand before any asynchronous binding publication. Queue
       // observers may prune a newly published binding before this await resumes.
-      pendingViewAcquires.set(threadId, (pendingViewAcquires.get(threadId) ?? 0) + 1);
+      const release = reservePendingThreadView(threadId);
       let binding: ConversationBinding;
       try {
         await runtime.connect();
-        await discoverArchivedThread(threadId);
+        // Archive browsing is explicit. Opening a Thread only hydrates its own history.
         binding = await createBinding(threadId);
         if (disposed || binding.disposed) throw new Error(`Thread ${threadId} is disposed`);
       } finally {
-        const remaining = (pendingViewAcquires.get(threadId) ?? 1) - 1;
-        if (remaining > 0) pendingViewAcquires.set(threadId, remaining);
-        else pendingViewAcquires.delete(threadId);
+        release();
       }
       return leaseBinding(binding, true);
     },

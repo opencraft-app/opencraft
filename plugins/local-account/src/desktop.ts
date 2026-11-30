@@ -2,6 +2,8 @@ import { openServerCoreOwner } from '@opencraft/storage-node/server-owner';
 import { borrowServerDatabase } from '@opencraft/storage-node/server-borrow';
 import { ownerEntry } from '@opencraft/worker-owner';
 import type { localAccountPasswordUpgrade } from '@opencraft/access-control/local-account-upgrade-owner';
+import { ServerSpacesRuntime } from '@opencraft/access-control/server-spaces';
+import type { serverSpacesOwnerMethods } from '@opencraft/access-control/server-spaces-domain';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,14 +26,17 @@ import { InstanceAccess, MembershipStore } from '@opencraft/access-control';
 import { HumanAccountManagement } from '@opencraft/access-control/account-management';
 import { LocalAccountServerPlugin } from './server.js';
 import { createNodePasswordHasher } from './password-hash-node.js';
+import type { PasswordHasher } from './password-hash.js';
 import { LocalAccountApplication } from './application.js';
 
 /** Methods `desktop-account-owner.worker.ts` serves on the owner connection. */
-type DesktopAccountOwner = { upgradeLocalPassword: ReturnType<typeof localAccountPasswordUpgrade> };
+type DesktopAccountOwner = {
+  upgradeLocalPassword: ReturnType<typeof localAccountPasswordUpgrade>;
+} & ReturnType<typeof serverSpacesOwnerMethods>['methods'];
 
 /** The desktop daemon owns these stores and serves the account routes (`storageRole: 'owner'`);
  * Electron Main forwards those routes and installs the browser proof as a cookie. No renderer supplies identity. */
-export async function createDesktopAccountHost(directory: string, renderLogin: (nonce: string) => string, options: { openRemote?: (origin: string) => Promise<void>; storageRole?: 'owner' | 'borrower'; assetsStorage?: Parameters<typeof openHumanAssets>[0]['openStorage'] } = {}) {
+export async function createDesktopAccountHost(directory: string, renderLogin: (nonce: string) => string, options: { openRemote?: (origin: string) => Promise<void>; storageRole?: 'owner' | 'borrower'; assetsStorage?: Parameters<typeof openHumanAssets>[0]['openStorage']; passwordHasher?: PasswordHasher } = {}) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   // The owner Worker holds the writer lock and commits login-time password upgrades
   // (compare-and-set SQL off the owning thread); a borrower never upgrades.
@@ -50,7 +55,7 @@ export async function createDesktopAccountHost(directory: string, renderLogin: (
     disposers.push(() => actors.close());
     const accounts = new HumanAccounts(storage, actors);
     disposers.push(() => accounts.close());
-    const localAccounts = new LocalAccountServerPlugin(accounts.localAccountRepository, createNodePasswordHasher());
+    const localAccounts = new LocalAccountServerPlugin(accounts.localAccountRepository, options.passwordHasher ?? createNodePasswordHasher());
     if (owned) localAccounts.useOwnerWrites({ upgradeLocalPassword: (...args) => owned.call.upgradeLocalPassword(...args) });
     accounts.registerLocalAccounts(localAccounts);
     const members = new MembershipStore(storage,{permissionProjection:false});
@@ -59,6 +64,8 @@ export async function createDesktopAccountHost(directory: string, renderLogin: (
     disposers.push(() => management.close());
     // Default desktop remains immediately usable; /setup is also available as a management entry.
     if (management.status().state !== 'complete') await management.initialize({ mode: 'desktop' });
+    const serverSpaces = owned ? new ServerSpacesRuntime({ owner: owned, bootstrapInstance: true }) : null;
+    if (serverSpaces) disposers.push(() => serverSpaces.close());
     const configuration = { origin: '', local: true, oidc: [] };
     const auth = new HumanAuth(accounts, actors, configuration, renderLogin);
     disposers.push(() => auth.close());
@@ -78,7 +85,7 @@ export async function createDesktopAccountHost(directory: string, renderLogin: (
     let nativeSession = accounts.issue(management.desktopIdentity());
     return {
       browserProof,
-      storage, actors,
+      storage, actors, serverSpaces,
       admittedActor: (id: string) => members.actorMembership(id)?.enabled !== false,
       get browserSessionToken() { return nativeSession.token; },
       createNativeSession() {

@@ -1,4 +1,5 @@
-import type { BrowserDraftRecovery } from "./browser-draft-recovery";
+import { endpointLabel, type WebHostDefinition } from "./web-host-definition";
+export { parseWebHostDefinitions, type WebHostDefinition } from "./web-host-definition";
 import type { ChannelSearchRegistry } from './channel-search-contribution';
 import { parseConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { continueNativeSessionInBranch, nativeSessionBusyBeforeInput } from "./native-session-recovery";
@@ -96,7 +97,6 @@ import {
 
 // The Context object itself is part of the renderer's hot-reload state.
 export interface AppServerHostCatalog {
-  readonly draftRecovery: Pick<BrowserDraftRecovery, "isPending" | "subscribe">;
   readonly clientResources: ClientResources;
   readonly setConversationPresentationActive?: (active: boolean) => void;
   readonly tasks: TasksRequestPort | null;
@@ -208,16 +208,12 @@ export function currentWorkbenchPlatform(): "web" | "electron" {
     .opencraftDesktop?.kind === "electron" ? "electron" : "web";
 }
 
-export interface WebHostDefinition extends HostRuntimeDescriptor {
-  readonly url: string;
-}
-
 export function hostDefinitionProfile(host: WebHostDefinition): HostConnectionProfile {
   return {
     hostId: host.hostId,
     displayName: host.label,
     providerId: "opencraft.websocket",
-    providerConfig: { url: host.url },
+    providerConfig: { url: host.url, ...(host.appHost ? { appHost: true } : {}) },
     providerConfigVersion: 1,
     hostKind: host.kind,
     enabled: true,
@@ -237,22 +233,25 @@ export async function refreshBundledHostProfiles(
 ): Promise<void> {
   for (const definition of definitions) {
     const current = store.getSnapshot().profiles.find((profile) => profile.hostId === definition.hostId);
-    const providerUrl = current?.providerConfig !== null
+    const config = current?.providerConfig !== null
       && typeof current?.providerConfig === "object"
       && !Array.isArray(current.providerConfig)
-      ? (current.providerConfig as { readonly url?: unknown }).url
+      ? current.providerConfig as { readonly url?: unknown; readonly appHost?: unknown }
       : null;
+    const providerUrl = config?.url;
     if (current === undefined || current.providerId !== "opencraft.websocket") continue;
     const refreshEndpoint = typeof providerUrl === "string" && serverEndpointNeedsRefresh(providerUrl, definition.url);
     const refreshRoots = current.workspaceBrowseRoots.length === 0 && definition.workspaceBrowseRoots.length > 0;
+    const refreshProtocol = (providerUrl === definition.url || refreshEndpoint) && config?.appHost !== definition.appHost;
     // A stale/custom endpoint must not prevent an independent deployment-owned
     // capability repair. Older browser profiles may retain an absolute endpoint
     // while still missing the workspace roots introduced by a newer release.
     if (providerUrl !== definition.url && !refreshEndpoint && !refreshRoots) continue;
-    if (!refreshEndpoint && !refreshRoots) continue;
+    if (!refreshEndpoint && !refreshRoots && !refreshProtocol) continue;
     await store.put({
       ...current,
-      ...(refreshEndpoint ? { providerConfig: { ...current.providerConfig as object, url: definition.url } } : {}),
+      ...(refreshProtocol ? { providerConfig: hostDefinitionProfile(definition).providerConfig }
+        : refreshEndpoint ? { providerConfig: { ...current.providerConfig as object, url: definition.url } } : {}),
       ...(refreshRoots ? { workspaceBrowseRoots: definition.workspaceBrowseRoots } : {}),
       revision: current.revision + 1,
     });
@@ -269,88 +268,6 @@ export function profileDescriptor(profile: HostConnectionProfile): HostRuntimeDe
     executionLocation: profile.executionLocation,
     workspaceBrowseRoots: profile.workspaceBrowseRoots,
   };
-}
-
-export function endpointLabel(url: string): string {
-  try {
-    return new URL(url, window.location.href).host;
-  } catch {
-    return url;
-  }
-}
-
-export const hostKinds = new Set<HostRuntimeDescriptor["kind"]>([
-  "local",
-  "remote-ssh",
-  "durable",
-  "remote-control",
-  "wsl",
-]);
-
-export function parseWebHostDefinitions(
-  raw: string | undefined,
-): readonly WebHostDefinition[] {
-  if (raw === undefined || raw.trim().length === 0) return [];
-  let value: unknown;
-  try {
-    value = JSON.parse(raw) as unknown;
-  } catch {
-    throw new Error("VITE_APPSERVER_HOSTS_JSON must be valid JSON");
-  }
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error("VITE_APPSERVER_HOSTS_JSON must contain at least one Host");
-  }
-  const ids = new Set<string>();
-  return value.map((candidate, index): WebHostDefinition => {
-    if (typeof candidate !== "object" || candidate === null) {
-      throw new Error(`Host definition ${index} must be an object`);
-    }
-    const record = candidate as Record<string, unknown>;
-    const hostId = typeof record.hostId === "string" ? record.hostId.trim() : "";
-    const label = typeof record.label === "string" ? record.label.trim() : "";
-    const url = typeof record.url === "string" ? record.url.trim() : "";
-    const kind = record.kind;
-    const transportEndpoint = typeof record.transportEndpoint === "string"
-      && record.transportEndpoint.trim().length > 0
-      ? record.transportEndpoint.trim()
-      : endpointLabel(url);
-    const executionLocation = typeof record.executionLocation === "string"
-      && record.executionLocation.trim().length > 0
-      ? record.executionLocation.trim()
-      : null;
-    const workspaceBrowseRoots = Array.isArray(record.workspaceBrowseRoots)
-      ? record.workspaceBrowseRoots.flatMap((root) =>
-          typeof root === "string" && root.trim().length > 0 ? [root.trim()] : [])
-      : [];
-    if (hostId.length === 0 || label.length === 0 || url.length === 0) {
-      throw new Error(`Host definition ${index} requires hostId, label and url`);
-    }
-    const parsedUrl = new URL(serverUrl(url), window.location.href);
-    const sameOriginPath = url.startsWith("/") && !url.startsWith("//");
-    if (sameOriginPath) {
-      parsedUrl.protocol = parsedUrl.protocol === "https:" ? "wss:" : "ws:";
-    }
-    if (parsedUrl.protocol !== "ws:" && parsedUrl.protocol !== "wss:") {
-      throw new Error(`Host definition ${hostId} must use ws: or wss:`);
-    }
-    if (parsedUrl.username.length > 0 || parsedUrl.password.length > 0) {
-      throw new Error(`Host definition ${hostId} must not embed credentials in its URL`);
-    }
-    if (ids.has(hostId)) throw new Error(`Duplicate Host definition ${hostId}`);
-    ids.add(hostId);
-    if (typeof kind !== "string" || !hostKinds.has(kind as HostRuntimeDescriptor["kind"])) {
-      throw new Error(`Host definition ${hostId} has an unsupported kind`);
-    }
-    return {
-      hostId,
-      label,
-      transportEndpoint,
-      executionLocation,
-      workspaceBrowseRoots,
-      url: sameOriginPath ? parsedUrl.href : url,
-      kind: kind as HostRuntimeDescriptor["kind"],
-    };
-  });
 }
 
 export function activeThreadStorageKey(hostId: string, accountScope?: string): string {
@@ -485,7 +402,6 @@ export interface HostlessWebWorkbenchApplicationSupervisor extends WebWorkbenchA
 }
 
 export interface ActiveWebWorkbenchApplicationSupervisor extends WebWorkbenchApplicationBase {
-  readonly draftRecovery: Pick<BrowserDraftRecovery, "isPending" | "subscribe">;
   readonly tasks: TasksRequestPort | null;
   readonly displayContinuity: BrowserDisplayContinuity;
   readonly mode: "active";
@@ -513,6 +429,7 @@ export interface WebWorkbenchSupervisorOptions {
   readonly pushDevice?: import("./push-device").PushDevicePort;
   /** Trusted product assembly; active only for a server-backed Web workbench. */
   readonly serverExtensions?: readonly import("./server-product-extensions").ServerWorkbenchExtension[];
+  readonly serverAssetsContribution?: import("@opencraft/plugin-assets/client").ServerAssetsContribution;
   readonly isPresentationActive?: () => boolean;
   readonly presentation?: WorkbenchPresentationPolicy;
   /** Product-supplied provider; embedded credentials never enter the generic voice extension. */
@@ -523,6 +440,7 @@ export interface WebWorkbenchSupervisorOptions {
   readonly ephemeralHostProfiles?: readonly HostConnectionProfile[];
   /** Embedded products keep the outer page URL under their host's authority. */
   readonly navigationMode?: "browser" | "memory";
+  readonly deploymentAppHost?: Promise<import("./deployment-app-host-startup").PreparedDeploymentAppHost>;
   /** Embedded products may supply one explicit Host without directory discovery. */
   readonly hostProfileMode?: "environment" | "configured";
   readonly modelSelectionPolicy?: import("@opencraft/composer-core").ModelSelectionPolicy;
@@ -628,7 +546,6 @@ export function provisionWebSocketHost(
 }
 
 export function createWebWorkbenchCommands(input: {
-  readonly isDraftRecovering?: () => boolean;
   readonly displayContinuity: BrowserDisplayContinuity;
   readonly presentation?: WorkbenchPresentationPolicy;
   readonly threadMemoryScope?: () => string;
@@ -650,7 +567,6 @@ export function createWebWorkbenchCommands(input: {
   readonly onThreadCreated?: (intent: SubmitIntent, receipt: SubmissionReceipt) => Promise<void>;
 }): WebWorkbenchCommands {
   const presentation = input.presentation ?? FULL_WORKBENCH_PRESENTATION;
-  const requireRestoredDraft = () => { if (input.isDraftRecovering?.()) throw new Error("Local draft recovery is pending"); };
   const assertSelectable = () => { if (presentation.executionSelection === "fixed") throw new Error("The embedding product owns execution selection"); };
   const assertHostConfiguration = () => { if (!presentation.runtimeHostConfiguration) throw new Error("The embedding product owns Host configuration"); };
   const assertTarget = (hostId: string) => {
@@ -705,6 +621,7 @@ export function createWebWorkbenchCommands(input: {
   });
   commands = {
     forgetThread(hostId, threadId) {
+      input.scopes.forgetPromotedPreview(hostId, threadId);
       // Compare before clearing: a late rejection must not erase a newer choice.
       for (const key of [activeThreadStorageKey(hostId, input.threadMemoryScope?.()), currentProductStorageKey("opencraft.active-thread-id")]) {
         try { if (readLocalPreference(key) === threadId) setLocalPreference(key, null); } catch { /* Preferences are optional. */ }
@@ -723,7 +640,6 @@ export function createWebWorkbenchCommands(input: {
       else if (surface.kind === "extension-view") input.navigation.openExtensionView(surface.viewId, surface.resourceUri);
     },
     createGoal(intent, objective) {
-      requireRestoredDraft();
       if (intent.target.type !== "new-thread") throw new Error("Expected a new conversation");
       assertTarget(intent.target.execution.hostId);
       const target = intent.target;
@@ -881,7 +797,6 @@ export function createWebWorkbenchCommands(input: {
       return location;
     },
     retargetDraft(draftId, execution) {
-      requireRestoredDraft();
       assertSelectable();
       ++hostSelectionEpoch;
       input.activation.cancelPending();
@@ -889,7 +804,6 @@ export function createWebWorkbenchCommands(input: {
       locationMemory().set(execution.hostId, execution);
     },
     async submit(intent) {
-      requireRestoredDraft();
       assertTarget(intent.target.type === "new-thread" ? intent.target.execution.hostId : intent.target.key.hostId);
       if (intent.handoff && intent.target.type !== "new-thread") {
         if (intent.target.key.threadId !== intent.handoff.sourceThreadId) throw new Error("Handoff source changed");

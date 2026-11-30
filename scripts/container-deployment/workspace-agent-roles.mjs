@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import lockfile from "proper-lockfile";
+import { acquireOwnerLock } from "@opencraft/sqlite-node/writer-lock";
 import { readPrivateToken } from "./paths.mjs";
 import { readPrivateJson } from "../../apps/headless-server/src/server-deployment/dsh-host-client.mjs";
 import { handsResources } from "./resources.mjs";
@@ -12,6 +12,8 @@ import { readDshHostIdentity } from "../../apps/headless-server/src/server-deplo
 import { readEngineHostIdentity } from "../../apps/headless-server/src/server-deployment/engine-host-client.mjs";
 import { readHandsIncarnation, watchHandsIncarnation } from "./hands-incarnation.mjs";
 import { codexCoreArguments, waitForProxy } from "./proxy-core.mjs";
+import { startWorkspaceCodexModelRelay } from "./workspace-codex-model-relay.mjs";
+import { bindHostMachineIdentity } from "@opencraft/local-agent-host/machine-identity";
 import { handsOwnerSpawnOptions } from "./hands-owner-privileges.mjs";
 import {
   appServerControlTokenFile,
@@ -55,7 +57,7 @@ const runtime = (root, entry) => join(root, "runtime", entry);
 export async function relaunchBrainOwners(
   agent,
   owners,
-  { configure, startAppServer, startHosts, appServerReady, hostsReady },
+  { configure, startAppServer, startHosts, appServerReady, hostsReady, publishIssuer },
 ) {
   await agent.retire(owners.engineHost, { timeoutMs: 30_000 });
   await agent.retire(owners.dshHost, { timeoutMs: 30_000 });
@@ -66,9 +68,15 @@ export async function relaunchBrainOwners(
   await appServerReady();
   Object.assign(owners, startHosts());
   await hostsReady();
+  publishIssuer?.();
   // The DSH and Pi descriptors (pid, token) changed under the same incarnation.
   agent.endpointsReplaced();
 }
+
+/** One Brain per data directory for its lifetime: a kernel lock at `native-host.lock` (the former
+ * lease's path) that a stalled Brain never loses and whose death frees it at once. */
+export const holdBrainDataDirectory = (dataDirectory) =>
+  acquireOwnerLock(join(dataDirectory, "native-host.lock"));
 
 /** Brain: Codex AppServer owner (+ native app-server), DSH and Pi engine hosts, and the
  * embedded account Core only when no proxy service owns it. */
@@ -78,7 +86,7 @@ export const brainRole = {
     await privateDirectory(paths.dataDirectory, "The data directory must be owned by this user with mode 0700");
     await mkdir(paths.runtimeDirectory, { recursive: true, mode: 0o700 });
     await mkdir(paths.runDirectory, { recursive: true, mode: 0o700 });
-    const release = await lockfile.lock(join(paths.dataDirectory, "native-host"), { realpath: false, retries: 0 });
+    const release = await holdBrainDataDirectory(paths.dataDirectory);
     agent.defer(() => release());
     // Earlier releases kept launch configuration, engine descriptors and the AppServer
     // sockets in the shared run directory; under the lock no other Brain uses them.
@@ -95,24 +103,29 @@ export const brainRole = {
     ])
       await rm(join(paths.runDirectory, name), { force: true });
     const executionResources = handsResources(env);
+    const workspaceEgress = paths.proxyMode === "workspace-egress";
+    const accountEndpoint = workspaceEgress ? join(paths.agentRunDirectory, "codex-launch.sock") : paths.coreEndpoint;
+    const accountTokenFile = workspaceEgress ? join(paths.agentRunDirectory, "codex-launch.token") : paths.tokenPath;
+    if (workspaceEgress) await bindHostMachineIdentity(paths.dataDirectory, env.OPENCRAFT_MACHINE_ID);
     try {
-      await writeFile(paths.tokenPath, randomBytes(32).toString("hex") + "\n", { mode: 0o600, flag: "wx" });
+      await writeFile(accountTokenFile, randomBytes(32).toString("hex") + "\n", { mode: 0o600, flag: "wx" });
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
     }
-    await readPrivateToken(paths.tokenPath);
+    const accountToken = await readPrivateToken(accountTokenFile);
     // The AppServer owner's own control credential, fresh per incarnation and handed to
     // the Host only through the control endpoint. The embedded account Core (restore
     // path) forwards health with the account token, so that mode keeps one token.
     const appServerTokenFile = appServerControlTokenFile(paths);
-    if (paths.proxyMode === "external")
-      await writeFile(paths.appServerTokenFile, randomBytes(32).toString("hex") + "\n", { mode: 0o600, flag: "wx" });
+    if (appServerTokenFile !== accountTokenFile)
+      await writeFile(appServerTokenFile, randomBytes(32).toString("hex") + "\n", { mode: 0o600, flag: "wx" });
     await privateDirectory(paths.codexPrivateDirectory, "The Codex private directory must be private");
     // With ENV delivery, DSH, Pi and the Codex AppServer pin the Gateway vault owner's
     // published issuer key. Brain starts before that owner, so only the stable
     // published key (or an unissuable one until it exists) can be pinned. The
     // AppServer's attachment names the machine the Gateway reads from the shared data directory.
     const pinnedIssuer = await executionHostIssuer(paths);
+    let activeIssuer = pinnedIssuer;
     const machineId = paths.environmentDelivery
       ? (await readDaemonMachineIdentity(paths.dataDirectory)).machineId
       : undefined;
@@ -143,14 +156,23 @@ export const brainRole = {
       }) + "\n",
       { mode: 0o600 },
     );
-    await mkdir(join(paths.dataDirectory, "codex"), { recursive: true, mode: 0o700 });
+    const codexDataDirectory = join(paths.dataDirectory, "codex");
+    await mkdir(codexDataDirectory, { recursive: true, mode: 0o700 });
     const start = (name, entry, argv = [], extra = {}, options = {}) =>
       agent.start(name, node(root), [runtime(root, entry), ...argv], {
         cwd: paths.runtimeDirectory,
         env: { ...env, ...extra },
         ...options,
       });
-    if (paths.proxyMode === "external") {
+    if (workspaceEgress) {
+      const relay = await startWorkspaceCodexModelRelay({
+        target: paths.workspaceCodexEgress,
+        dataDirectory: codexDataDirectory,
+        controlEndpoint: accountEndpoint,
+        controlToken: accountToken,
+      });
+      agent.defer(() => relay.close());
+    } else if (paths.proxyMode === "external") {
       // The proxy service owns the account Core and its fixed port; Brain only waits for it.
       console.log(
         JSON.stringify({
@@ -183,9 +205,9 @@ export const brainRole = {
       "--endpoint",
       paths.appServerEndpoint,
       "--core-endpoint",
-      paths.coreEndpoint,
+      accountEndpoint,
       "--token-file",
-      paths.tokenPath,
+      accountTokenFile,
       "--control-token-file",
       appServerTokenFile,
       "--codex-executable",
@@ -193,7 +215,7 @@ export const brainRole = {
       "--runtime-directory",
       paths.runtimeDirectory,
       "--data-directory",
-      join(paths.dataDirectory, "codex"),
+      codexDataDirectory,
       "--private-directory",
       paths.codexPrivateDirectory,
       // ENV delivery only: the receiver's launch file in this agent's private run directory.
@@ -241,6 +263,7 @@ export const brainRole = {
     // engine descriptors come from `describe` on the control endpoint.
     await agent.publishEndpoint("codex-control", paths.appServerEndpoint, async () => ({
       token: await readPrivateToken(appServerTokenFile),
+      ...(activeIssuer === undefined ? {} : { environmentIssuer: activeIssuer }),
     }));
     await agent.publishEndpoint("codex-native", paths.appServerNativeSocket);
     await agent.publishEndpoint("pi", paths.engineSocket, () => readPrivateJson(paths.engineDescriptor));
@@ -280,7 +303,7 @@ export const brainRole = {
             machineId,
             pinned: pinnedIssuer,
             signal: agent.signal,
-            relaunch: (configure) =>
+            relaunch: (configure, issuer) =>
               serially(() =>
                 relaunchBrainOwners(agent, owners, {
                   configure,
@@ -288,6 +311,7 @@ export const brainRole = {
                   startHosts,
                   appServerReady,
                   hostsReady,
+                  publishIssuer: () => { activeIssuer = issuer; },
                 }),
               ),
           }).catch(() => agent.stop(1, "Environment issuer relaunch failed")),

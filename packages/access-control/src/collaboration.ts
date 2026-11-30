@@ -15,7 +15,7 @@ import { channelSyncCommand, enqueueChannelDelivery, channelImageType, type Chan
 import type { ProjectAutomations } from './automation-runtime.js';
 import { AutomationError } from './automation.js';
 import { dueOwnerWork, timeoutOwnerWake, type DueOwnerWork, type OwnerWake } from '@opencraft/owner-wake';
-import type { OrchestrationRuntimeWorker } from './orchestration-runtime-store.js';
+import type { OrchestrationRuntimeClient } from './orchestration-runtime-client.js';
 // Node resolves the `node` condition (a companion Worker on a Node file); other runtimes get the neutral module.
 import { isOrchestrationRuntimeService, openOrchestrationRuntimeCompanion } from '@opencraft/access-control/orchestration-runtime-companion';
 import { updateExecutionRequest } from './execution-request-state.js';
@@ -31,7 +31,7 @@ import type { CreationReceipt, ServerCoreStorage } from '@opencraft/storage-node
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { ActorStore } from './actors.js';
 import type { ActorAccess } from './actor-access.js';
-import { ThreadOrchestrationLedger } from './orchestration-ledger.js';
+import { notificationAuthorityIdSql, ThreadOrchestrationLedger } from './orchestration-ledger.js';
 import { type BoundedThreadDelegation, type OrchestrationMessageOrigin } from './orchestration-authority.js';
 import { communicationCommand, type CommunicationCommand } from './communication-command.js';
 import type { ActorInboxPage } from '@opencraft/appserver-protocol/collaboration';
@@ -66,7 +66,7 @@ export interface ConversationExecutionPort {
   cancel(binding: RunBinding, requestId: string, queueId: string): Promise<boolean>;
 }
 export class CollaborationError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  constructor(readonly status: number, readonly code: string) { super(code === 'model_catalog_unavailable' ? 'Models are temporarily unavailable. Try again later.' : code); }
 }
 
 
@@ -79,6 +79,8 @@ type Row = Record<string, unknown>;
 // Only pre-existing nullable request rows use this historical identity.
 const legacyRequestHostId = 'local-codex';
 const terminal = new Set(['submitted', 'injected', 'rejected', 'cancelled']);
+const submittedReceiptGraceMs = 5 * 60_000;
+const missingSubmittedReceipt = 'submitted_receipt_missing';
 function text(value: unknown, max = 256): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value)) throw new CollaborationError(400, 'invalid_field');
   return value;
@@ -112,9 +114,9 @@ export class Collaboration {
   readonly #unsubscribeIdentity: () => void;
   readonly outcome;
   readonly orchestration: ThreadOrchestrationLedger;
-  private ownedExecutionStorage?: OrchestrationRuntimeWorker;
+  private ownedExecutionStorage?: OrchestrationRuntimeClient;
   readonly channels: NativeChannels;
-  private communicationStorage?: OrchestrationRuntimeWorker;
+  private communicationStorage?: OrchestrationRuntimeClient;
   private readonly managedStorage: boolean;
   private assistantThreads?: {command(c:ActorContext,method:string,p:Record<string,unknown>):Promise<unknown>;allowsInput(grant:any,threadId:string):boolean;refreshInput(grant:any,threadId:string):Promise<void>;invalidate(threadId?:string,ownerActorId?:string,botId?:string):void};
   attachAssistantThreads(value:NonNullable<Collaboration['assistantThreads']>){if(this.assistantThreads)throw Error('Thread command owner already attached');this.assistantThreads=value;return ()=>{if(this.assistantThreads===value)this.assistantThreads=undefined;};}
@@ -227,7 +229,7 @@ export class Collaboration {
   readonly #closeDatabase: () => void;
   /** Node file backing this service; companion Workers open it. Absent for in-memory or non-file storage. */
   readonly #storageLocation: string | undefined;
-  constructor(path: ServerDatabaseSource, readonly actors: ActorStore, private readonly executionPort?: ConversationExecutionPort, readonly now = Date.now, readonly admittedActor: (actorId: string) => boolean = () => true, private executionStorage?: Pick<OrchestrationRuntimeWorker, "updateExecution"> & Partial<Pick<OrchestrationRuntimeWorker,"admission"|"executionAuthority">>, readonly resourceAccess: (context: ActorContext, ref: ConversationRef) => boolean = () => true, private readonly creationReceipts?: ServerCoreStorage["call"],
+  constructor(path: ServerDatabaseSource, readonly actors: ActorStore, private readonly executionPort?: ConversationExecutionPort, readonly now = Date.now, readonly admittedActor: (actorId: string) => boolean = () => true, private executionStorage?: Pick<OrchestrationRuntimeClient, "updateExecution"> & Partial<Pick<OrchestrationRuntimeClient,"admission"|"executionAuthority">>, readonly resourceAccess: (context: ActorContext, ref: ConversationRef) => boolean = () => true, private readonly creationReceipts?: ServerCoreStorage["call"],
     private readonly readConversationOwner?: (threadId: string) => Promise<{ serverId: string; ownerActorId: string } | null>) {
     if (executionPort !== undefined && (!executionPort || typeof executionPort.hostId !== 'string' || !executionPort.hostId.trim() || executionPort.hostId.length > 256 || /[\x00-\x1f]/u.test(executionPort.hostId))) throw new CollaborationError(500, 'execution_host_required');
     this.managedStorage = typeof path !== "string";
@@ -306,7 +308,9 @@ export class Collaboration {
   /** Crew rules decide first; outside them the exact grant (or a personal assistant pair) applies. */
   #allows(context: ActorContext, target: string, action: string): boolean {
     // A claimed Bot and its owner keep their private line whatever the crew rules say.
-    const privateLine = () => action === 'message.send' && new PersonalAssistants(this,this.database).canMessage(context,target);
+    const privateLine = () =>
+      (action === 'message.send' || (action === 'execution.queue' && this.actors.get(context.actorId)?.kind === 'human')) &&
+      new PersonalAssistants(this,this.database).canMessage(context,target);
     const crew = this.#crew?.contact.decide(context, target, action) ?? null;
     if (crew !== null) return crew || privateLine();
     return this.actors.can(context, target, action) || privateLine();
@@ -568,7 +572,7 @@ export class Collaboration {
       // terminal. A local admission fence also throws 401/403; it must leave
       // the already committed claim unconfirmed.
       if (!allocated && (
-        fault.status === 400 && (fault.code === 'invalid_cwd' || fault.code === 'creation_rejected')
+        fault.status === 400 && (fault.code === 'invalid_cwd' || fault.code === 'creation_rejected' || fault.code === 'model_catalog_unavailable')
         || fault.status === 403 && fault.code === 'creation_forbidden'
         || fault.status === 404 && fault.code === 'conversation_unavailable'
       )) await store.rejectConversationAllocation(key, fault.status, String(fault.code));
@@ -845,10 +849,21 @@ export class Collaboration {
   queueOrchestrationAck(operationId:string):void {this.database.prepare('INSERT OR IGNORE INTO opencraft_orchestration_acks VALUES(?)').run(operationId);}
   pendingOrchestrationAcks():string[]{return this.database.prepare('SELECT operation_id FROM opencraft_orchestration_acks LIMIT 16').all().map(row=>String(row.operation_id));}
   acknowledgeOrchestration(operationId:string):void{this.database.prepare('DELETE FROM opencraft_orchestration_acks WHERE operation_id=?').run(operationId);}
-  notificationAuthority(batchId:string,authorityId:string):void{this.database.prepare('INSERT OR IGNORE INTO opencraft_notification_authorities VALUES(?,?)').run(batchId,authorityId);}
-  notificationDelegation(childThreadId: string,batchId?:string): BoundedThreadDelegation|null {
-    const explicit=batchId?this.database.prepare('SELECT a.* FROM conversation_authorities a JOIN opencraft_notification_authorities n ON n.authority_id=a.id WHERE n.batch_id=?').get(batchId):null;
-    const row=explicit??this.database.prepare("SELECT a.* FROM conversation_authorities a JOIN opencraft_orchestration_operations o ON o.delegation_id=a.id WHERE o.kind='spawn' AND o.target_thread_id=? ORDER BY o.created_at_ms LIMIT 1").get(childThreadId);
+  notificationAuthority(batchId: string, authorityId: string): void {
+    this.database.transaction(() => {
+      const inserted = this.database.prepare('INSERT OR IGNORE INTO opencraft_notification_authorities VALUES(?,?)').run(batchId, authorityId);
+      // A wait may bind a fresh explicit authority after a spawn authority expired.
+      if (Number(inserted.changes) === 1) {
+        this.database.prepare(`UPDATE opencraft_parent_notification_batches SET state='pending'
+          WHERE batch_id=? AND state='expired' AND EXISTS
+            (SELECT 1 FROM conversation_authorities WHERE id=? AND expires_at>?)`).run(batchId, authorityId, this.now());
+      }
+    });
+  }
+  notificationDelegation(batchId: string): BoundedThreadDelegation | null {
+    const row = this.database.prepare(`SELECT authority.* FROM opencraft_parent_notification_batches batch
+      JOIN conversation_authorities authority ON authority.id=${notificationAuthorityIdSql}
+      WHERE batch.batch_id=? AND batch.state='pending'`).get(batchId);
     if (!row || !this.#validDelegation(row)) return null;
     return {id:String(row.id),context:{actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)},sourceThreadId:String(row.thread_id),expiresAtMs:Number(row.expires_at)};
   }
@@ -1033,6 +1048,25 @@ export class Collaboration {
     fields(body, ['workId', 'targetActorId', 'content', 'idempotencyKey', 'asks']);
     if (body.asks !== undefined && typeof body.asks !== 'boolean') throw new CollaborationError(400, 'invalid_input');
     const target = text(body.targetActorId), route = this.crewWork.route(context, body.workId, target);
+    const originChannel = this.crewWork.originChannelMessage(body.workId);
+    if (
+      originChannel &&
+      this.channels.isMember(originChannel.channelId, context.actorId) &&
+      this.channels.isMember(originChannel.channelId, target)
+    ) {
+      const posted = this.sendChannel(
+        context,
+        originChannel.channelId,
+        body.idempotencyKey,
+        body.content,
+        originChannel.messageId,
+        undefined,
+      );
+      if (route.recipientWorkId) {
+        this.crewWork.file(String(posted.messageId), target, route.recipientWorkId, String(body.workId), body.asks === true);
+      }
+      return { messageId: posted.messageId };
+    }
     const sent = this.send(context, { targetActorId: target, content: body.content, idempotencyKey: body.idempotencyKey }, undefined, route.pass);
     if (route.recipientWorkId) this.crewWork.file(String(sent.messageId), target, route.recipientWorkId, String(body.workId), body.asks === true);
     return { messageId: sent.messageId };
@@ -1104,10 +1138,55 @@ export class Collaboration {
   }
   channelMembers(context: ActorContext, id: string) {
     const waker = this.actors.allows(context, 'channel.wake', id);
-    return this.channels.members(context,id).map(member => ({ ...member,
-      mentionDelivery:communicationExtension()?.mentionDelivery?.(this,this.database,id,member.actorId),
-      canWake: waker && member.actorKind === 'session' && this.actors.can(context,member.actorId,'execution.queue') && !!this.binding(member.actorId),
-    }));
+    const assistants = new PersonalAssistants(this, this.database);
+    return this.channels.members(context,id).map(member => {
+      if (member.actorKind !== 'session') {
+        return {
+          ...member,
+          mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+          canWake: false,
+        };
+      }
+      const allowed = waker && this.#allows(context, member.actorId, 'execution.queue');
+      if (this.binding(member.actorId)) {
+        return {
+          ...member,
+          mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+          canWake: allowed,
+          ...(!allowed ? { wakeHint: 'no_permission' as const } : {}),
+        };
+      }
+      const info = assistants.inspectGroupWake(context, member.actorId);
+      const inCrewSpace = (this.#crew?.contact.botSpace(member.actorId) ?? null) !== null;
+      if (info.managed) {
+        if (info.paused) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'paused' as const };
+        }
+        if (info.isDefault || !inCrewSpace) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'private_dm_only' as const };
+        }
+        if (!info.hasModel) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'no_model' as const };
+        }
+        if (!allowed) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'no_permission' as const };
+        }
+        if (!info.provisioned) {
+          return { ...member, mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId), canWake: false, wakeHint: 'host_offline' as const };
+        }
+        return {
+          ...member,
+          mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+          canWake: true,
+        };
+      }
+      return {
+        ...member,
+        mentionDelivery: communicationExtension()?.mentionDelivery?.(this, this.database, id, member.actorId),
+        canWake: false,
+        wakeHint: allowed ? ('host_offline' as const) : ('no_permission' as const),
+      };
+    });
   }
   sendAttachment(context:ActorContext,id:string,key:unknown,attachment:ChannelAttachment,caption:unknown=undefined){
     if(!validChannelAttachment(attachment))throw Error('invalid_input');
@@ -1163,6 +1242,12 @@ export class Collaboration {
         if(!wake.length&&mentionInput===undefined)communicationExtension()?.nativeMessage?.(this,this.database,context,id,messageId,body);
         for (const target of wake) {
           if(communicationExtension()?.nativeMessage?.(this,this.database,context,id,messageId,body,target))continue;
+          if (!this.binding(target) && this.#crew) {
+            const info = new PersonalAssistants(this, this.database).inspectGroupWake(context, target);
+            if (info.managed && info.provisioned && !info.isDefault && this.#allows(context, target, 'execution.queue')) {
+              if (this.#crew.work.openForGroupMention(context, target, messageId)) continue;
+            }
+          }
           try { this.#createRequest(context,target,[messageId],{ mode: 'queue' }); }
           catch (error) {
             if (error instanceof CollaborationError && (error.status === 403 || error.code === 'session_not_bound')) {
@@ -1272,9 +1357,10 @@ export class Collaboration {
       const host=this.assistantHost;
       if(method.endsWith('/create')||method.endsWith('/update')){
         await this.communicate(context,'opencraft/personal-assistant/bots/list',{});
-        if(!params.environment||typeof params.environment!=='object')throw new CollaborationError(400,'invalid_input');
-        if(host?.validateEnvironment)await host.validateEnvironment(params.environment as import('@opencraft/appserver-protocol').BotEnvironment,context);
-        else if(JSON.stringify(params.environment)!==JSON.stringify({kind:'local'}))throw new CollaborationError(503,'assistant_environment_unavailable');
+        const requestedEnvironment=method.endsWith('/create')&&params.presetId==='personal-assistant'&&params.environment===undefined?{kind:'local'}:params.environment;
+        if(!requestedEnvironment||typeof requestedEnvironment!=='object')throw new CollaborationError(400,'invalid_input');
+        if(host?.validateEnvironment)await host.validateEnvironment(requestedEnvironment as import('@opencraft/appserver-protocol').BotEnvironment,context);
+        else if(JSON.stringify(requestedEnvironment)!==JSON.stringify({kind:'local'}))throw new CollaborationError(503,'assistant_environment_unavailable');
         if(this.assistantHost!==host)throw new CollaborationError(409,'assistant_changed');
       }
       const result=await this.communicate(context,method,params);
@@ -1346,8 +1432,8 @@ export class Collaboration {
   }
   /** Native transport delegates every communication operation to the managed
    * storage Worker. Legacy standalone stores are retained only for local callers. */
-  async recordAssistantThreadAllocation(value:import('./assistant-thread-store.js').AssistantThreadAllocation){const storage=await this.#runtimeStorage();return (storage as OrchestrationRuntimeWorker).recordAssistantThreadAllocation(value);}
-  async assistantAdmissions(){const storage=await this.#runtimeStorage();return (storage as OrchestrationRuntimeWorker).assistantAdmissions();}
+  async recordAssistantThreadAllocation(value:import('./assistant-thread-store.js').AssistantThreadAllocation){const storage=await this.#runtimeStorage();return (storage as OrchestrationRuntimeClient).recordAssistantThreadAllocation(value);}
+  async assistantAdmissions(){const storage=await this.#runtimeStorage();return (storage as OrchestrationRuntimeClient).assistantAdmissions();}
   async communicate(context: ActorContext, method: string, params: Record<string, unknown> = {}): Promise<any> {
     const current = () => {
       if (this.#closed || !this.actors.isCurrent(context)) throw new CollaborationError(401, 'actor_authentication_required');
@@ -1499,7 +1585,7 @@ export class Collaboration {
   }
   /** The composition's runtime storage also serves communication (Headless: the
    * Server core owner); otherwise this service starts its own file-backed Worker. */
-  #communicationStorage(): OrchestrationRuntimeWorker | undefined {
+  #communicationStorage(): OrchestrationRuntimeClient | undefined {
     if (isOrchestrationRuntimeService(this.executionStorage)) return this.executionStorage;
     const path = this.#storageLocation;
     if (!path) return undefined;
@@ -1606,7 +1692,10 @@ export class Collaboration {
     const storage = await this.#runtimeStorage();
     // Rows created from here on are not in this page; their signal makes the next pass due at once.
     this.#signalled = false;
-    const rows = this.database.prepare("SELECT rowid AS cursor,* FROM actor_execution_requests WHERE state IN ('accepted','transferring','queued','unknown','submitted') ORDER BY (rowid > ?) DESC,rowid LIMIT 32").all(this.#cursor);
+    const rows = this.database.prepare(`SELECT rowid AS cursor,* FROM actor_execution_requests
+      WHERE state IN ('accepted','transferring','queued','unknown','submitted')
+        AND (state != 'submitted' OR reason IS NOT ?)
+      ORDER BY (rowid > ?) DESC,rowid LIMIT 32`).all(missingSubmittedReceipt, this.#cursor);
     // A full page may leave open requests unread; the next period continues from the cursor.
     if (rows.length >= 32) due = passStart + 500;
     for (const snapshot of rows) {
@@ -1640,8 +1729,14 @@ export class Collaboration {
         if (receipt?.state === 'delivered' || receipt?.state === 'steering') {
           await update(id, this.#deliveredState(snapshot, receipt), null, receipt); continue;
         }
-        // Submitted custody cannot be undone or replayed while waiting for exact Turn proof.
-        if (snapshot.state === 'submitted') continue;
+        // Keep the handoff and its deduplication record. A late exact start
+        // still confirms it through executionStarted after polling stops.
+        if (snapshot.state === 'submitted') {
+          if (receipt === null && this.now() - Number(snapshot.updated_at) >= submittedReceiptGraceMs) {
+            await update(id, 'submitted', missingSubmittedReceipt);
+          }
+          continue;
+        }
         const row = this.#request(id)!;
         phase = 'authorization';
         const assistantGrant=this.inputOrigin(String(row.thread_id),ACTOR_INPUT_PREFIX+id)?.assistantGrant;
@@ -1728,7 +1823,8 @@ const pacedRequestStates = new Set(['queued','unknown','submitted']);
 
 /** HTTP adapter: only authenticated Actor contexts enter the domain service. */
 export class CollaborationHttpApi {
-  constructor(readonly service: Collaboration, readonly access: ActorAccess, readonly automations?: ProjectAutomations) {}
+  constructor(readonly service: Collaboration, readonly access: ActorAccess, readonly automations?: ProjectAutomations,
+    private readonly options: { readonly personalAssistant?: boolean } = {}) {}
   private personalAssistantResponse(context: ActorContext, operation: string, params: Record<string,unknown>) {
     return this.service.personalAssistant(context,'opencraft/personal-assistant/'+operation,params);
   }
@@ -1744,6 +1840,8 @@ export class CollaborationHttpApi {
       if (!context) throw new CollaborationError(401, 'actor_authentication_required');
       const current = () => { const next = this.access.authenticate(request); if (!next || next.actorId !== context.actorId || next.generation !== context.generation) throw new CollaborationError(401, 'actor_authentication_required'); };
       const path = url.pathname.slice(prefix.length);
+      if (this.options.personalAssistant === false && (path === 'personal-assistant' || path.startsWith('personal-assistant/')))
+        throw new CollaborationError(404, 'missing');
       if (exchange.method === 'GET') {
         const after = Number(url.searchParams.get('after') ?? 0), limit = Number(url.searchParams.get('limit') ?? 50);
         if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new CollaborationError(400, 'invalid_pagination');
@@ -1769,6 +1867,10 @@ export class CollaborationHttpApi {
       try { body = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))); }
       catch { throw new CollaborationError(400, 'invalid_body'); }
       current();
+      if (!this.service.hasExecution && (path === 'requests' || path === 'bindings' || path === 'cancel' ||
+          (path === 'messages' && body.execution !== undefined))) {
+        throw new CollaborationError(409, 'execution_unavailable');
+      }
       if (path.startsWith('personal-assistant/')) { const result=await this.personalAssistantResponse(context,path.slice('personal-assistant/'.length),body); current(); send(200,result); }
       else if(path==='automations'||path==='automation-grants'||path==='automation-reconcile') {
         if(!this.automations)throw new CollaborationError(503,'automation_unavailable');

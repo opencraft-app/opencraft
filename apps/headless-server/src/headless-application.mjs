@@ -4,6 +4,7 @@ import {openWorkspaceExecutionService} from './workspaces/execution-service.js';
 import {openHeadlessAssetsStorage} from './headless-assets-storage.js';
 import {humanGitRuntimeDirectory,createHumanGitExecution} from './human-git-execution.js';
 import { openHumanAssets } from '@opencraft/plugin-local-account/assets-server';
+import { externalConversationPort, openServiceIngress } from './service-ingress.mjs';
 import { readPublishedEnvironmentIssuer } from '@opencraft/execution-environment/environment-issuer-publication';
 import {workspaceTurnOutputContext} from './workspace-turn-output-context.mjs';
 import { restoreWorkspaceQueuedContext } from '@opencraft/opencraft-daemon/workspace-queued-context';
@@ -16,11 +17,11 @@ import { LocalAttachmentStagingService } from '@opencraft/local-agent-host/attac
 import { deploymentOperator } from "@opencraft/access-control/deployment-operator";
 import { localExecutionCli } from "@opencraft/session-capabilities/execution-cli";
 import { executionCliSourceToken } from '@opencraft/session-capabilities/credentials';
-import { codexAdmissionPaused,createServerCodexBridge,readCodexBridgeConfiguration } from '@opencraft/opencraft-daemon/bridge-execution-admission';
+import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,readCodexBridgeConfiguration } from '@opencraft/opencraft-daemon/bridge-execution-admission';
 import { CodexHostServices, codexAccountsService, codexModelsService, codexPinsService, codexTasksService } from '@opencraft/opencraft-daemon/codex-host-services';
 import { CodexNativeReader } from '@opencraft/opencraft-daemon/codex-native-reader';
 import { startCodexEngineHost } from '@opencraft/opencraft-daemon/codex-bridge-stack';
-import { resolveCodexPermissions } from '@opencraft/opencraft-daemon/codex-bridge-host';
+import { createServerCodexBridgeHost, resolveCodexPermissions } from '@opencraft/opencraft-daemon/codex-bridge-host';
 import { codexBridgeConversationTools, codexBridgeCreationTools } from '@opencraft/opencraft-daemon/codex-bridge-conversation-tools';
 import { openServerCoreOwner } from "@opencraft/storage-node/server-owner";
 import { prepareProductServerMigrations } from "@opencraft/storage-node/server-composition";
@@ -301,6 +302,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if(configuredCodexBridge&&!options.codexCoreEndpoint)throw new Error('Codex bridge requires an existing Core endpoint');
   const localAccess = await loadLocalMachineAccess(options.localAccessFile);
   if (composition.createIdentity !== undefined && typeof composition.createIdentity !== "function") throw new Error("Invalid Headless identity factory");
+  if (composition.createServiceIngress !== undefined && typeof composition.createServiceIngress !== "function") throw new Error("Invalid Headless service ingress factory");
   if (composition.selectHostTerminalService !== undefined && typeof composition.selectHostTerminalService !== "function") throw new Error("Invalid Headless terminal selector");
   if (composition.selectHostFiles !== undefined && typeof composition.selectHostFiles !== "function") throw new Error("Invalid Headless workspace file selector");
   if(composition.workspaceOutputIdentity!==undefined&&typeof composition.workspaceOutputIdentity!=='function')throw Error('Invalid Headless workspace output identity selector');
@@ -429,6 +431,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     // Plugins stop after the listener stopped accepting and before any owner
     // their authority or handlers may still call (admission, identity, stores).
     await settle([edge.closeRuntimePlugins]);
+    await settle([edge.closeServiceIngress]);
     await settle([installation.closePersonalSshKeys]);
     await settle([nodeLocal.closeObservability]);
     await settle([installation.closeProjectAutomations]);
@@ -521,6 +524,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         runtimeDirectory:humanGitRuntimeDirectory(join(dataDirectory,'git-runtime'),'gateway'),workerFile:options.gitWorkerFile??fileURLToPath(new URL('./personal-git-worker.mjs',import.meta.url)),
         ...gitOptions}) });
     workspaceRouting = deliveryRouting;
+    if (environmentLaunch) await options.awaitEnvironmentPin?.(environmentLaunch.issuer);
     const actorAccess = installation.openActorAccess();
     const engines = options.engines ?? ["dsh"];
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
@@ -571,6 +575,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         cli:{directory:join(dataDirectory,'codex-bridge','cli'),signingKey:join(dataDirectory,'session-capabilities.key'),endpoint:cliEndpoint},
         serverId:`server:${machineIdentity.machineId}:codex`,
         log:line=>console.error(line)}) : undefined });
+    const codexRollbackHistory = options.codexCoreEndpoint && !lateCodexBridge.get()
+      ? await openCodexRollbackHistory(join(dataDirectory, "codex-bridge", "engine-host.sqlite"), `server:${machineIdentity.machineId}:codex`)
+      : undefined;
     const startAgent = options.startAgentHost ?? startLocalAgentHost;
     const defaultEngine = options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi");
     // The engines' processes, files and locks are Node constructions; the module decides which run and when.
@@ -703,15 +710,86 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         }), usageQueries, actorId => actorStore.get(actorId)),
         remoteCodex: (binding, hostId) => new MachineIdentityTransport(null, "Codex", () => createRemoteCodexTransport(binding, hostId)),
         localCodex: hostId => {
-        // Host-wide duties (tasks first) are answered by the services front before Thread routing.
-        let codexAdapterStorage = [], codexFront, codexRouting;
-        const codexReader = options.codexCoreEndpoint ? new CodexNativeReader(options.codexCoreEndpoint, options.codexCoreAuthToken) : undefined;
         // Host-owned dynamic tools (browser), for local and bridge Threads alike.
         const codexNativeTool = (context, tool, args, signal) => browserCapabilities.invokeNative({
           serverId: conversationExecution.serverForThread(context.threadId),
           threadId: context.threadId,
           execution: { turnId: context.turnId, callId: context.callId },
         }, tool, args, signal);
+        const serverCodexAdmission = {
+          admit:async (threadId,inputId,input,context)=>{
+            if(context.collaborationRequestId) {
+              if(inputId!=='actor-input:'+context.collaborationRequestId)throw Error('Invalid admitted input');
+            } else if(!context.commitExecution) {
+              // An anonymous deployment's input carries no actor of its own: the agent driver admits it
+              // as the deployment operator, which this admission then authorizes as it would a login.
+              const actor=context.actorContext??operator.context();
+              if(!actor)throw Error('Execution admission required');
+              actorCollaboration.authorizeExecution(actor,threadId,inputId,input);
+            }
+            // Continuation uses the previous Turn's recorded delegation.
+            await actorCollaboration.admittedExecution(threadId,inputId);
+            return {serverId:conversationExecution.serverForThread(threadId),threadId,
+              execution:{inputId,executionId:createHash('sha256').update(JSON.stringify([threadId,inputId])).digest('hex')}};
+          },
+          sign:session=>executionCliSourceToken(capabilityKey,session),
+          ...bridgeSessionMcp,
+          started:(threadId,inputId,turnId)=>actorCollaboration.executionStarted(threadId,inputId,turnId),
+        };
+        if (lateCodexBridge.get() && options.codexCoreEndpoint && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport) {
+          return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => createServerCodexBridgeHost({
+            coreEndpoint: options.codexCoreEndpoint,
+            coreAuthToken: options.codexCoreAuthToken,
+            ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
+            bridge: lateCodexBridge.get(),
+            admission: serverCodexAdmission,
+            codexDataDirectory: join(dataDirectory, "codex"),
+            artifactDirectory: join(dataDirectory, "artifacts"),
+            prepareArtifact: fileSystem ? (artifact, owner, signal) => fileSystem.prepareArtifact(artifact, owner, signal) : undefined,
+            readGeneratedFile: fileSystem ? (path, signal) => fileSystem.openFile(path, false, signal ?? new AbortController().signal) : undefined,
+            createThreadMetadata,
+            ...(gitExecutionOwner ? { createExecutionGit: codexExecutionGit(gitExecutionOwner, {
+              directory: dataDirectory, runtimeDirectory: humanGitRuntimeDirectory(join(dataDirectory, 'codex-git-runtime'), 'codex'),
+              workerFile: options.gitWorkerFile ?? fileURLToPath(new URL('./personal-git-worker.mjs', import.meta.url)),
+              authorize: scope => {
+                const actorId = scope.account.slice('actor:'.length), actor = actorStore.get(actorId);
+                return !lifecycle.closing() && actor?.enabled === true && actor.kind === 'human'
+                  && actor.generation === scope.actorGeneration && instanceAccess.admitsActor(actorId);
+              },
+            }) } : {}),
+            tokenUsage: {
+              queryWorkerEntry: tokenUsageQueryWorkerEntry,
+              serverId: `server:${machineIdentity.machineId}:codex`,
+              ...(process.env.OPENCRAFT_TOKEN_USAGE_SOURCE === 'ledger' ? {} : { derivedQueries: usageQueries }),
+              actor: context => actorStore.isCurrent(context) ? actorStore.get(context.actorId) : null,
+              person: actorId => actorStore.get(actorId),
+              submission: (threadId, inputId) => actorCollaboration.usageSubmission(threadId, inputId),
+            },
+            collaboration: {
+              capabilities: actorCollaboration.capabilities,
+              command: (context, body, submission) => actorCollaboration.command(context, body, submission),
+              authorize: (context, threadId, inputId, input) => actorCollaboration.authorizeExecution(context, threadId, inputId, input),
+              prepare: (context, input) => actorCollaboration.referenceContext(context, input),
+              topology: threadId => actorCollaboration.threadTopology(threadId),
+            },
+            collaborationInput: {
+              mode: id => actorCollaboration.inputMode(id),
+              authorize: (threadId, id, mode, expectedTurnId) => actorCollaboration.authorizeInput(threadId, id, mode, expectedTurnId),
+            },
+            nativeTool: codexBridgeConversationTools(actorCollaboration, codexNativeTool),
+            creationTools: codexBridgeCreationTools,
+            filterGatewayModelCatalog: serverStorage.call.filterGatewayModelCatalog,
+            modelViewer: context => context.actorContext && actorStore.isCurrent(context.actorContext)
+              ? actorStore.get(context.actorContext.actorId)?.id ?? null : null,
+            desktop,
+            storageOpened: storageOpened(hostId),
+          })), mcpApps), hostId);
+        }
+        // Host-wide duties (tasks first) are answered by the services front before Thread routing.
+        let codexAdapterStorage = [], codexFront, codexRouting;
+        const codexReader = options.codexCoreEndpoint
+          ? new CodexNativeReader(options.codexCoreEndpoint, options.codexCoreAuthToken, undefined, options.codexRuntime)
+          : undefined;
         const reportLocalCodexStorage = () => storageOpened(hostId)([...codexAdapterStorage, ...(codexFront?.storage() ?? [])]);
         return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => codexFront = new CodexHostServices(codexRouting = createServerCodexBridge(createCodexTransport({
           historyImageResources: process.env.OPENCRAFT_HISTORY_IMAGE_RESOURCES === "1",
@@ -808,29 +886,14 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           coreAuthToken: options.codexCoreAuthToken,
           ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
           coreHostOverlays: options.codexCoreEndpoint !== undefined,
+          ...(codexRollbackHistory ? { rollbackHistory: codexRollbackHistory } : {}),
+          ...(codexEngineHost ? { bridgeThreadRequest: (method, params, commitExecution) =>
+            codexFront.request(method, params, 45_000, { sender: null, commitExecution }) } : {}),
           observationComponent: 'gateway',
           ...createCodexWorkspaceHooks(workspaceRouting ?? composition, hostId),
           nativeCodexHomeDirectory: join(dataDirectory, "native-codex"),
           desktop,
-        }), lateCodexBridge.get(), {
-          admit:async (threadId,inputId,input,context)=>{
-            if(context.collaborationRequestId) {
-              if(inputId!=='actor-input:'+context.collaborationRequestId)throw Error('Invalid admitted input');
-            } else {
-              // An anonymous deployment's input carries no actor of its own: the agent driver admits it
-              // as the deployment operator, which this admission then authorizes as it would a login.
-              const actor=context.actorContext??operator.context();
-              if(!actor)throw Error('Execution admission required');
-              actorCollaboration.authorizeExecution(actor,threadId,inputId,input);
-            }
-            await actorCollaboration.admittedExecution(threadId,inputId);
-            return {serverId:conversationExecution.serverForThread(threadId),threadId,
-              execution:{inputId,executionId:createHash('sha256').update(JSON.stringify([threadId,inputId])).digest('hex')}};
-          },
-          sign:session=>executionCliSourceToken(capabilityKey,session),
-          ...bridgeSessionMcp,
-          started:(threadId,inputId,turnId)=>actorCollaboration.executionStarted(threadId,inputId,turnId),
-        },{admissionPaused:()=>codexAdmissionPaused(join(dataDirectory,"codex")),
+        }), lateCodexBridge.get(), serverCodexAdmission, {admissionPaused:()=>codexAdmissionPaused(join(dataDirectory,"codex")),
           // Bridge Threads get the conversation tools the local Host gives its own, then the browser tools.
           nativeTool:codexBridgeConversationTools(actorCollaboration,codexNativeTool),creationTools:codexBridgeCreationTools,
           ...(codexEngineHost&&codexReader?{adoptExisting:true,newThreads:true,
@@ -841,8 +904,12 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               return mkdtemp(join(projectless,'thread-'));
             }}:{})}), clients => [codexTasksService(join(dataDirectory, "codex", "tasks.sqlite"), clients, reportLocalCodexStorage),
           ...(options.codexCoreEndpoint ? [codexAccountsService(new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken))] : []),
-          ...(codexReader ? [codexModelsService(codexReader, context => context.actorContext && actorStore.isCurrent(context.actorContext) ? actorStore.get(context.actorContext.actorId)?.id ?? null : null),
-            codexPinsService(codexReader, clients, { toNative: id => codexRouting?.threadIdentities?.()?.toNative(id), toPublic: id => codexRouting?.threadIdentities?.()?.toPublic(id) }),
+          ...(codexReader ? [codexModelsService(codexReader, context => context.actorContext && actorStore.isCurrent(context.actorContext) ? actorStore.get(context.actorContext.actorId)?.id ?? null : null, serverStorage.call.filterGatewayModelCatalog),
+            codexPinsService(codexReader, clients, {
+              toNative: id => codexRouting?.threadIdentities?.()?.toNative(id),
+              toPublic: id => codexRollbackHistory?.toPublic(id) ?? codexRouting?.threadIdentities?.()?.toPublic(id),
+              pinRefusal: id => codexRollbackHistory?.rejection("opencraft/thread-pins/set", { threadId: id }),
+            }),
             { handles: () => false, request: () => null, close: () => codexReader.close() }] : [])])), mcpApps), hostId);
         },
       },
@@ -885,8 +952,12 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       { dataDirectory, fileSystemOwner: options.fileSystemOwner, instanceAccess, authService: humanAuth }) : undefined);
     // The Web server: the route table and its socket are Node constructions; the
     // edge module assembles their options from every module's services.
+    await edge.startServiceIngress(composition.createServiceIngress && (() => openServiceIngress(composition.createServiceIngress, {
+      conversation: externalConversationPort(orchestrationStorage, conversationExecution),
+    })));
     await edge.openWeb({ createWebServer: options.createWebServer ?? createWorkbenchWebServer,
-      webRoot, userPluginDirectory, productPluginAssets, webRelease, isolateBrowserStorage: options.isolateBrowserStorage, machineIdentity,
+      webRoot, userPluginDirectory, productPluginAssets, workbenchAssetsPlugin: options.workbenchAssetsPlugin,
+      webRelease, isolateBrowserStorage: options.isolateBrowserStorage, machineIdentity,
       observability, ownerWake, getExecutionHealth: options.getExecutionHealth, hostReadiness: workspaceHost.hostReadiness,
       // The App Server, driver, query and Hands sessions for the server's own Host.
       sessions: clientSession.openWebSessions({ actorCollaboration, conversationExecution, signExecutionCli, operator, usageQueries, actorStore,
@@ -910,7 +981,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       codexExecutable: options.codexExecutable ?? join(root, "runtime/codex/bin/codex"), host: listenHost, port }) : undefined });
     nodeLocal.connectRelay(relayConfiguration, address.port);
     hubController.node?.start(hubTargetPort ?? address.port);
-    if (options.codexCoreEndpoint) workspaceHost.maintainReadiness(appHostServer);
+    workspaceHost.maintainReadiness(appHostServer, Boolean(options.codexCoreEndpoint));
     // Per-Actor sources replace the installation-wide provider; an identity
     // composition's providers are merged after them, as before. Without Actor
     // admission the installed source is published under the Worker's

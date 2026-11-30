@@ -126,6 +126,8 @@ jobs:
   ios:
     if: inputs.mobile
     uses: ./.github/workflows/ios-unsigned-ipa.yml
+    with:
+      use_cache: true
 
   summary:
     needs: [linux, windows, macos, android, ios]

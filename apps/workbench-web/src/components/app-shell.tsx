@@ -88,7 +88,7 @@ import {
 import { workspacePaneGeometry } from "./workspace-pane-geometry";
 import { useSidebarDockIntent } from "./use-sidebar-dock-intent";
 import { resolveShellSpace, shellSpaceMetrics } from "@opencraft/workbench-runtime";
-import { ShellPresentationContext, SidebarDismissContext } from "./shell-presentation";
+import { ShellPresentationContext, SidebarDismissContext, ShellNavigationBridgeContext } from "./shell-presentation";
 import { ShellSidebarNavigation, ShellNavigationFooter, type ShellNavigationConfig } from "./shell-navigation";
 
 const MotionSafeLayout = motion.create(SafeLayout);
@@ -353,6 +353,7 @@ function AppShellView({
   const [mobileSidebarNavigationHost, setMobileSidebarNavigationHost] = useState<HTMLElement | null>(null);
   const [mobileSidebarActionHost, setMobileSidebarActionHost] = useState<HTMLElement | null>(null);
   const [floatingFooterHost, setFloatingFooterHost] = useState<HTMLElement | null>(null);
+  const [unifiedValdiClaimed, setUnifiedValdiClaimed] = useState(false);
   const [previousSpaceLevel, setPreviousSpaceLevel] = useState<number>();
   const space = resolveShellSpace({
     width: viewportWidth,
@@ -548,8 +549,10 @@ function AppShellView({
     (width: number | null) => {
       if (width !== null) {
         contextGeometry.settle(width);
+        onSidebarResizeEnd(width, true);
+        return;
       }
-      onSidebarResizeEnd(liveSidebarWidth.get(), width !== null);
+      onSidebarResizeEnd(liveSidebarWidth.get(), false);
     },
     [contextGeometry.settle, liveSidebarWidth, onSidebarResizeEnd],
   );
@@ -860,9 +863,10 @@ function AppShellView({
   // Subscribe every dock/overlay geometry reader before asking the owner to
   // synchronize external preferences. Earlier writes can be missed by a newly
   // installed MotionValue transform and leave it stale until another render.
+  const closingDockedSidebar = !sidebarOpen && desktopDockMounted;
   useLayoutEffect(() => {
-    contextGeometry.synchronize(sidebarWidth, layoutResizing || floatingResizing);
-  }, [contextGeometry.synchronize, sidebarWidth, layoutResizing, floatingResizing]);
+    contextGeometry.synchronize(sidebarWidth, layoutResizing || floatingResizing || closingDockedSidebar);
+  }, [contextGeometry.synchronize, sidebarWidth, layoutResizing, floatingResizing, closingDockedSidebar]);
   useWorkspacePaneAnimation(fullWidthProgress, rightPanelAnimation, rightPanelFullWidth, layoutScope, rightPanelOpen, preparedForeground ? preparation?.id : null);
 
   return (
@@ -915,7 +919,6 @@ function AppShellView({
             aria-label={serverDrawer.open?serverDrawer.closeLabel:serverDrawer.openLabel} aria-expanded={serverDrawer.open}
             onClick={()=>serverDrawer.onOpenChange(!serverDrawer.open)}>{serverDrawer.open?<ChevronLeftIcon size={14}/>:<ChevronRightIcon size={14}/>}</IconButton></motion.div>
         </>:null}
-        <motion.div ref={setNavigationChromeHost} className="shell-chrome-host" style={{ "--app-shell-header-left-slot-width": headerLeftSlotWidth } as MotionStyle} />
         {!sidebarSuppressed && sidebarTransientEnabled && mountFloatingPresenceOwner && typeof document !== "undefined" ? createPortal(
           <div ref={floatingOverlayRef} className="app-shell-floating-overlay-root" data-server-edge-present={Boolean(serverDrawer) || undefined} data-mobile-sidebar={mobileSidebarEnabled || undefined} data-sidebar-dragging={mobileGesture.dragging || undefined} style={{
             ...shellStyle,
@@ -976,6 +979,13 @@ function AppShellView({
           </FloatingLeftPanel>
           </div>, document.body,
         ) : null}
+        <ShellNavigationBridgeContext.Provider value={{
+          dockConfig: sidebarNavigation,
+          footerConfig: navigation,
+          invokeSidebarAction,
+          unifiedValdiClaimed,
+          setUnifiedValdiClaimed,
+        }}>
         <SharedSidebarContent
           navigation={{ target: floatingOwnsContent ? floatingNavigationHost : dockedNavigationHost, content: sidebarNavigation ? <ShellSidebarNavigation
             config={sidebarNavigation} onInvoke={invokeSidebarAction} /> : null }}
@@ -989,6 +999,7 @@ function AppShellView({
             visible={floatingOwnsContent || sidebarOpen}
             entranceId="shared-shell-entrance" /> : null }}
         />
+        </ShellNavigationBridgeContext.Provider>
         {typeof document !== "undefined" ? createPortal(
           <motion.div ref={pagePresentationRef} className="app-shell-page-presentation"
             data-mobile-sidebar-present={mobileSidebarEnabled && mobileGesture.present || undefined}
@@ -1117,6 +1128,7 @@ function AppShellView({
             </RouteStackMotion>
           </main>
         </MotionSafeLayout>
+        <motion.div ref={setNavigationChromeHost} className="shell-chrome-host" style={{ "--app-shell-header-left-slot-width": headerLeftSlotWidth } as MotionStyle} />
       </ApplicationShellRoot>
       </ShellPageDisplacementContext.Provider>
     </AppShellLayoutMotionContext.Provider>

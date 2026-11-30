@@ -19,8 +19,13 @@
 //                       renewals through the maintenance executor's fetch binding and the schedule
 //                       on the object's alarm (Node: account-pool.sqlite, private files, a native
 //                       codex maintenance process and runtime timeouts)
-// Not assembled here: the model gateway, speech and personal subscriptions
-// (cloudflare-deployment §5.6 "仍缺").
+//   model gateway       the same store and route over a further named chain (`model-gateway`) of the
+//                       object's SQL, contributions over the object's model configuration and sealed
+//                       credentials, the route's authority asked of the InstallationCore object (Node:
+//                       OPENCRAFT_MODEL_GATEWAY_DATABASE, the `models/` files, the installation's services)
+//   personal            the Human's accounts in this object's account pool (Node: the Codex Core over its
+//   subscriptions       control socket); device login and the subscription route are not assembled
+// Not assembled here: speech, device login and the Codex selection egress (cloudflare-deployment §5.6 "仍缺").
 import { durableObjectSqlDatabase } from "@opencraft/storage-cloudflare/sql";
 import { durableObjectStateDocumentStore } from "@opencraft/storage-cloudflare/state";
 import { durableObjectSecretStore } from "@opencraft/storage-cloudflare/secrets";
@@ -29,10 +34,17 @@ import { recordSealer } from "@opencraft/secret-storage/sealed-records";
 import { migrateModelPolicySqlDatabase } from "@opencraft/model-usage-policy/sql-owner";
 import { isMigrationLedgerObject } from "@opencraft/sql/families";
 import { openAccountPoolSqlStorage, ownedByAccountPoolSchemas } from "@opencraft/account-pool-host/sql-owner";
+import { ModelGatewayStore } from "@opencraft/account-pool-host/model-gateway";
+import {
+  accountPoolPersonalSubscriptions,
+  type PersonalSubscriptionRoute,
+} from "@opencraft/account-pool-host/personal-subscriptions";
 import { assembleAccountPoolCore, type AccountPoolCore } from "@opencraft/account-pool-host/pool-core";
 import { AccountPool } from "@opencraft/account-pool-host/account-pool";
 import { fetchAccountRenewal } from "@opencraft/account-pool-host/renewal";
 import { serveCredentialLeaseExchange } from "@opencraft/account-pool-host/credential-lease-exchange";
+import { codexModelMetadata } from "@opencraft/account-pool-host/codex-model-catalog";
+import type { ModelListResponse } from "@opencraft/appserver-protocol";
 import { mergedOwnerWake, type OwnerWake } from "@opencraft/owner-wake";
 import {
   fetchRequestView,
@@ -44,14 +56,18 @@ import type { HttpExchangeHandler } from "@opencraft/http-exchange";
 import { assembleAccount, type AccountAssembly } from "../assembly/account.mjs";
 import {
   ACCOUNT_AUTHORITY_PATH,
+  WORKSPACE_CODEX_CATALOG_PATH,
+  WORKSPACE_CODEX_MODEL_DIRECTORY_PATH,
   accountRoute,
   parseAccountAuthorityAnswer,
   type AccountAuthorityAnswer,
   type AccountAuthorityQuery,
   type AccountAuthorityScope,
 } from "../account-routes.js";
+import { parseCodexModelList } from "./codex-model-list.js";
 import { MISSING, installationExchangeReply } from "../installation-routes.js";
 import type { AccountCoreEnv, AccountCoreState } from "./bindings.js";
+import { bootstrapAccountModels } from "./account-model-bootstrap.js";
 
 /** The deployment's single object name. */
 export const ACCOUNT_CORE_OBJECT = "account";
@@ -63,6 +79,10 @@ export interface AccountCoreServices {
   readonly account: AccountAssembly;
   /** The account pool: selection, affinity and renewal; this object is their only writer. */
   readonly pool: AccountPoolCore;
+  /** One Human's accounts (`ownerActor`) in the same pool storage; personal subscriptions read them. */
+  personalPool(actor: string): AccountPool;
+  /** The model gateway's store: admission, limits, contributions and metering; this object is its only writer. */
+  readonly gateway: ModelGatewayStore;
   /** The credential lease exchange for bound callers; resolves null for any other path. */
   readonly leaseExchange: (request: Request) => Promise<Response | null>;
   readonly http: HttpExchangeHandler<FetchRequestView>;
@@ -116,20 +136,37 @@ export class AccountCore {
     const sealing = await importSecretSealingKey(env.OPENCRAFT_ACCOUNT_SEALING_KEY);
     const records = recordSealer(env.OPENCRAFT_ACCOUNT_SEALING_KEY);
     const database = durableObjectSqlDatabase(storage);
-    // Three chains share the object's SQL: the policy keeps the database's own
-    // ledger, the account pool and its credential records keep the family ledger `schema_family_migrations`.
+    // The policy keeps its main ledger. The account pool, sealed records and
+    // model gateway use families in schema_family_migrations.
     const policy = migrateModelPolicySqlDatabase(database, {
       // workerd's own tables and the other chains' objects are not policy schema.
       ownedByRuntime: (name) =>
-        name.startsWith("_cf_") || isMigrationLedgerObject(name) || ownedByAccountPoolSchemas(name),
+        name.startsWith("_cf_") ||
+        isMigrationLedgerObject(name) ||
+        ownedByAccountPoolSchemas(name),
     });
     const poolStorage = openAccountPoolSqlStorage(database, records);
+    const gateway = new ModelGatewayStore(poolStorage.gateway);
+    // A Human's pool is a view of the same storage (rows owned by that Human), built per use so it never holds
+    // state the installation pool changed; it leaves affinity to the installation pool.
+    const personalPool = (actor: string) =>
+      new AccountPool(poolStorage, { ownerActor: actor, now: () => wake.now(), preserveAffinity: true });
+    const route = this.personalSubscriptionRoute(env);
+    const modelDocuments = durableObjectStateDocumentStore(storage, { prefix: "models/" });
     const account = assembleAccount({
       openModelPolicy: () => policy,
-      modelDocuments: durableObjectStateDocumentStore(storage, { prefix: "models/" }),
+      modelDocuments,
       modelSecrets: sealedSecretStore(durableObjectSecretStore(storage), sealing),
+      modelGateway: () => ({
+        // The object owns its SQL; the account closing the store releases nothing.
+        store: { store: () => gateway, close: () => gateway.close() },
+        // Offered only where a route serves them; without one the route reports none, as Node without a Core.
+        subscriptions: route ? accountPoolPersonalSubscriptions({ pool: personalPool, route }) : null,
+      }),
     });
     this.#disposers = [() => account.close()];
+    if (env.OPENCRAFT_ACCOUNT_MODEL_BOOTSTRAP !== undefined)
+      await bootstrapAccountModels(env.OPENCRAFT_ACCOUNT_MODEL_BOOTSTRAP, modelDocuments, account);
     const maintenance = env.ACCOUNT_MAINTENANCE;
     const wake = mergedOwnerWake(this.#alarmWake());
     const pool = assembleAccountPoolCore({
@@ -169,10 +206,94 @@ export class AccountCore {
         const answer = await ask("policy", request);
         return !(answer instanceof Response) && answer.scope === "policy" ? answer.authority : null;
       },
-      // The model gateway is not assembled in this object; its route answers `missing`.
-      gateway: () => null,
+      // The same question for the gateway, at each point the route asks it (before, after the body, during writes).
+      async gateway(request) {
+        const answer = await ask("gateway", request);
+        return !(answer instanceof Response) && answer.scope === "gateway" ? answer.authority : null;
+      },
     });
-    return { account, pool, http, ask, leaseExchange: serveCredentialLeaseExchange(account.credentialLeases) };
+    return {
+      account,
+      pool,
+      personalPool,
+      gateway,
+      http,
+      ask,
+      leaseExchange: serveCredentialLeaseExchange(account.credentialLeases),
+    };
+  }
+
+  /**
+   * Where a Human's completed subscription sends its requests and reads its
+   * models. The Codex selection egress does not exist yet (§5.6 "仍缺"), so a
+   * deployment has none and completed subscriptions answer unavailable.
+   */
+  protected personalSubscriptionRoute(_env: AccountCoreEnv): PersonalSubscriptionRoute | null {
+    return null;
+  }
+
+  async #configuredCodexCatalog(account: AccountAssembly, providerId: string) {
+    const { revision, providers, defaultModel } = await account.modelConfiguration.read();
+    const provider = providers.find((item) => item.id === providerId && item.enabled && item.protocol === "openai-responses");
+    if (!provider) return null;
+    const models = provider.models.filter((model) => model.enabled && model.type !== "asr").map((model) => {
+      const isDefault = defaultModel?.providerId === providerId && defaultModel.modelId === model.id;
+      return { ...codexModelMetadata(model.id, provider, model, isDefault ? defaultModel.reasoningEffort : undefined),
+        priority: isDefault ? 0 : 1000 };
+    });
+    return { revision, models };
+  }
+
+  async #workspaceCodexCatalog(account: AccountAssembly, request: Request, url: URL) {
+    const unavailable = () => fetchResponse(installationExchangeReply(MISSING));
+    const token = /^Bearer (\S+)$/u.exec(request.headers.get("authorization") ?? "")?.[1];
+    const providerId = url.searchParams.get("provider");
+    if (request.method !== "GET" || !token || !providerId) return unavailable();
+    try {
+      const { holder } = await account.credentialLeases.redeem(token, providerId);
+      if (holder.engine !== "codex") return unavailable();
+      const catalog = await this.#configuredCodexCatalog(account, providerId);
+      return catalog ? Response.json({ models: catalog.models }, { headers: { "cache-control": "no-store" } }) : unavailable();
+    } catch {
+      return unavailable();
+    }
+  }
+
+  /** Read-only binding route. WorkspaceHost admits the public caller before this projection. */
+  async #workspaceCodexModelDirectory(account: AccountAssembly, request: Request, url: URL) {
+    const provider = url.searchParams.get("provider");
+    const missing = () => fetchResponse(installationExchangeReply(MISSING));
+    if (!provider) return missing();
+    if (request.method === "HEAD") {
+      const model = url.searchParams.get("model");
+      if (!model || model.length > 512) return missing();
+      const catalog = await this.#configuredCodexCatalog(account, provider);
+      return new Response(null, { status: catalog?.models.some(entry => entry.slug === model) ? 204 : 404,
+        headers: { "cache-control": "no-store" } });
+    }
+    if (request.method !== "POST") return missing();
+    const params = parseCodexModelList(await request.json().catch(() => null));
+    const invalid = () => Response.json({ error: "invalid_model_list" }, { status: 400 });
+    if (!params) return invalid();
+    const catalog = await this.#configuredCodexCatalog(account, provider);
+    if (!catalog) return missing();
+    const { revision, models } = catalog;
+    const prefix = `models/${revision}/${encodeURIComponent(provider)}/`;
+    const cursor = params.cursor?.startsWith(prefix) ? params.cursor.slice(prefix.length) : "";
+    const offset = params.cursor == null ? 0 : /^\d+$/u.test(cursor) ? Number(cursor) : NaN;
+    if (!Number.isSafeInteger(offset) || (params.cursor != null && offset >= models.length)) return invalid();
+    const limit = params.limit ?? 30;
+    const ordered = [...models].sort((a, b) => a.priority - b.priority);
+    const data: ModelListResponse["data"] = ordered.slice(offset, offset + limit).map((model) => ({
+      id: model.slug, model: model.slug, displayName: model.display_name, description: model.description,
+      supportedReasoningEfforts: model.supported_reasoning_levels.map(({ effort, description }) => ({ reasoningEffort: effort, description })),
+      defaultReasoningEffort: model.default_reasoning_level, inputModalities: [...model.input_modalities],
+      isDefault: model.priority === 0, hidden: false, supportsPersonality: false, multiAgentVersion: null,
+      upgrade: null, upgradeInfo: null, availabilityNux: null, modelSpecialty: null,
+      additionalSpeedTiers: [], serviceTiers: [], defaultServiceTier: null, availableAccessPrograms: null,
+    }));
+    const nextCursor = offset + limit < ordered.length ? prefix + (offset + limit) : null;
+    return Response.json({ data, nextCursor } satisfies ModelListResponse, { headers: { "cache-control": "no-store" } });
   }
 
   /** The object's alarm: wakes whichever owner work is due (account renewals); each re-derives from state. */
@@ -217,7 +338,10 @@ export class AccountCore {
     // never forwards `/__opencraft_internal/`.
     const leaseReply = await services.leaseExchange(request);
     if (leaseReply) return leaseReply;
-    const pathname = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const { pathname } = url;
+    if (pathname === WORKSPACE_CODEX_CATALOG_PATH) return this.#workspaceCodexCatalog(services.account, request, url);
+    if (pathname === WORKSPACE_CODEX_MODEL_DIRECTORY_PATH) return this.#workspaceCodexModelDirectory(services.account, request, url);
     if (!accountRoute(pathname)) return fetchResponse(installationExchangeReply(MISSING));
     const gate = await services.ask("gate", fetchRequestView(request));
     if (gate instanceof Response) return gate;

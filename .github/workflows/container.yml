@@ -12,7 +12,34 @@ concurrency:
   group: container-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  admission:
+    uses: ./.github/workflows/contribution-admission.yml
+
+  plan:
+    needs: admission
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      website-only: ${{ steps.select.outputs.website-only }}
+      fast-pr: ${{ steps.select.outputs.fast-pr }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - id: select
+        run: node scripts/ci/ci-plan.mjs
+
   docker-compose:
+    needs: [admission, plan]
+    if: >-
+      !cancelled() && needs.admission.result == 'success' && (needs.plan.result == 'skipped'
+      || (needs.plan.result == 'success' && needs.plan.outputs.website-only != 'true'
+      && needs.plan.outputs.fast-pr != 'true'))
     strategy:
       fail-fast: false
       matrix:
@@ -56,7 +83,10 @@ jobs:
 
   distribute:
     needs: docker-compose
-    if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # The PR-only plan is skipped on main. Use the direct build result.
+    if: >-
+      !cancelled() && needs.docker-compose.result == 'success'
+      && github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
       contents: read
       packages: write
@@ -89,7 +119,9 @@ jobs:
 
   promote:
     needs: distribute
-    if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      !cancelled() && needs.distribute.result == 'success'
+      && github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

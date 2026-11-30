@@ -40,6 +40,26 @@ export interface TokenUsage {
   readonly reasoningOutputTokens: number;
 }
 
+export interface AgentMessageQuestion {
+  readonly title: string;
+  readonly options: readonly string[] | null;
+}
+
+export type CommandAction =
+  | { readonly type: "read"; readonly command: string; readonly name: string; readonly path: string }
+  | { readonly type: "listFiles"; readonly command: string; readonly path: string | null }
+  | { readonly type: "search"; readonly command: string; readonly path: string | null; readonly query: string | null }
+  | { readonly type: "unknown"; readonly command: string };
+
+export const COMMAND_SOURCES = ["agent", "userShell", "unifiedExecStartup", "unifiedExecInteraction"] as const;
+
+export const APP_SERVER_ACTIVITY_TYPES = [
+  "contextCompaction", "webSearch", "collabAgentToolCall", "subAgentActivity", "hookPrompt",
+  "functionCallOutput", "imageView", "sleep", "enteredReviewMode", "exitedReviewMode",
+] as const;
+
+export type AppServerActivityType = (typeof APP_SERVER_ACTIVITY_TYPES)[number];
+
 /** Terminal item shapes; the projection maps these onto existing ThreadItem kinds. */
 export type ItemShape =
   | {
@@ -48,14 +68,41 @@ export type ItemShape =
       readonly clientId?: string | null;
       /**
        * The input parts as the provider recorded them (AppServer `UserInput`:
-       * text with its elements, images, mentions), bounded to 64 KiB. Without
+       * text with its elements, images, mentions), bounded by the provider and Bridge framing limits. Without
        * it the projection shows `text` alone.
        */
       readonly content?: readonly Readonly<Record<string, unknown>>[];
     }
-  | { readonly kind: "agentMessage"; readonly text: string }
-  | { readonly kind: "reasoning"; readonly text: string }
+  | {
+      readonly kind: "agentMessage";
+      readonly text: string;
+      readonly phase?: "commentary" | "final_answer";
+      readonly delivery?: "async";
+      readonly questions?: readonly AgentMessageQuestion[];
+      readonly memoryCitation?: {
+        readonly entries: readonly Readonly<Record<string, unknown>>[];
+        readonly threadIds: readonly string[];
+      } | null;
+    }
+  | { readonly kind: "reasoning"; readonly text: string; readonly summary?: readonly string[]; readonly content?: readonly string[] }
   | { readonly kind: "plan"; readonly text: string }
+  | {
+      /** An allow-listed AppServer item. The assembler owns its public ID. */
+      readonly kind: "appServerItem";
+      readonly item: Readonly<Record<string, unknown>> & (
+        | { readonly type: "imageGeneration" | "mcpToolCall" | "dynamicToolCall"; readonly status: string }
+        | { readonly type: AppServerActivityType }
+      );
+    }
+  | {
+      readonly kind: "fileChange";
+      readonly status: "inProgress" | "completed" | "failed" | "declined";
+      readonly changes: readonly {
+        readonly path: string;
+        readonly diff: string;
+        readonly kind: { readonly type: "add" | "delete" } | { readonly type: "update"; readonly move_path: string | null };
+      }[];
+    }
   | {
       /** A generic provider tool: projects to an existing dynamicToolCall. */
       readonly kind: "tool";
@@ -68,8 +115,15 @@ export type ItemShape =
       readonly kind: "command";
       readonly command: string;
       readonly cwd: string;
-      readonly status: "inProgress" | "completed" | "failed";
+      readonly status: "inProgress" | "completed" | "failed" | "declined";
+      readonly pluginId?: string | null;
+      readonly scriptPath?: string | null;
+      readonly processId?: string | null;
+      readonly source?: (typeof COMMAND_SOURCES)[number];
+      readonly commandActions?: readonly CommandAction[];
       readonly output?: string | null;
+      readonly exitCode?: number | null;
+      readonly durationMs?: number | null;
     };
 
 export interface TurnOpenDelta extends DeltaBase {
@@ -125,6 +179,8 @@ export interface ItemTextDeltaDelta extends DeltaBase {
   readonly nativeKey: string;
   readonly channel: TextChannel;
   readonly text: string;
+  /** Reasoning detail section; older providers emit a single section at index 0. */
+  readonly contentIndex?: number;
 }
 
 export interface ItemTextCloseDelta extends DeltaBase {

@@ -6,9 +6,10 @@ import { ActorStore } from "./actors.js";
 import { Collaboration } from "./collaboration.js";
 import { attachCrewRules } from "./crew-work.js";
 import { communicationCommand } from "./communication-command.js";
-import { ThreadOrchestrationLedger } from "./orchestration-ledger.js";
+import { notificationAuthorityIdSql, ThreadOrchestrationLedger } from "./orchestration-ledger.js";
 import { AutomationLedger } from "./automation-ledger.js";
 import { updateExecutionRequest } from "./execution-request-state.js";
+import { externalConversation } from "./external-conversation.js";
 import type { ServerDatabaseSource } from "@opencraft/storage-node/server-repository";
 import { orchestrationRuntimeRequest, type OrchestrationRuntimeRequest } from "./orchestration-runtime-contract.js";
 
@@ -34,6 +35,7 @@ function nextNotificationAt(db: { prepare(sql: string): { get(...values: unknown
  */
 export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
   const db = source.database;
+  let hasAutomation: boolean | undefined;
   let communication: Collaboration | undefined;
   let actors: ActorStore | undefined;
   const communicationService = () => {
@@ -59,6 +61,9 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
         () => ("now" in payload && typeof payload.now === "number" ? payload.now : undefined) ?? Date.now(),
       );
       switch (method) {
+        case "externalConversation":
+          result = await externalConversation(source, payload);
+          break;
         // A lost acknowledgement must not replay an old title over a later one.
         case "claimTitleWrite":
           result =
@@ -275,9 +280,26 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
             ]),
           ];
           break;
-        case "work":
+        case "work": {
+          const { now } = payload;
+          // An absent authority may still arrive, so only a known expiration is terminal.
+          hasAutomation ??= !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='automation_delegations'").get();
+          // A live automation may renew the root and its descendant authorities.
+          const finalExpiry = hasAutomation ? `AND NOT EXISTS (
+            SELECT 1 FROM automation_delegations delegation
+            JOIN automation_runs run ON run.key=delegation.run_key
+            WHERE run.state IN ('admitted','running','unknown')
+              AND delegation.authority_id=COALESCE(
+                (SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=authority.id), authority.id)
+          )` : "";
+          db.prepare(`UPDATE opencraft_parent_notification_batches AS batch SET state='expired'
+            WHERE batch.state='pending' AND (batch.deliver_after_ms<=? OR batch.max_deadline_ms<=?)
+              AND EXISTS (SELECT 1 FROM conversation_authorities authority
+                WHERE authority.id=${notificationAuthorityIdSql} AND authority.expires_at<=? ${finalExpiry})`
+          ).run(now, now, now);
           result = { waits: ledger.activeWaits(), notifications: ledger.dueNotifications(), nextNotificationAt: nextNotificationAt(db) };
           break;
+        }
         case "pendingAcks":
           result = db
             .prepare("SELECT operation_id FROM opencraft_orchestration_acks LIMIT 16")

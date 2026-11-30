@@ -10,7 +10,10 @@ import {
   SandboxCreationFault,
 } from "@opencraft/sandbox";
 import {
+  BRIDGE_ERROR_CODES,
   BRIDGE_GRAMMAR_RANGE,
+  BRIDGE_MAX_COMMAND_BYTES,
+  BRIDGE_OUTBOX_PAGE_BYTES,
   BRIDGE_PROTOCOL_VERSION,
   isBridgeCommand,
   assertMethodAllowed,
@@ -18,10 +21,20 @@ import {
   type BridgeInitializeResult,
   type BridgeWireMessage,
 } from "@opencraft/agent-bridge-protocol";
-import { Storage } from "./storage.js";
+import { Storage, StorageRefusal } from "./storage.js";
 import { Peer, successful } from "./peer.js";
-import { object, identifier, routeKey, type Command, type Generation, type Receipt } from "./types.js";
+import {
+  object, identifier, isArchiveCommand, oversizedBridgeRequest, routeKey,
+  type BridgeHistorySelection, type BridgeStreamMessage, type Command, type EphemeralEvent, type EphemeralEventPage, type Generation, type Receipt,
+} from "./types.js";
 import { HostQueue } from "./queue.js";
+const CODEX_RECONNECT_DELAY_MS = 1_000;
+type CliFailureStage = "source" | "previous-lease" | "issue" | "reservation" | "cancelled" | "provider" | "native-configuration";
+class CodexAttachmentUnavailable extends Error {
+  constructor() {
+    super("Codex provider attachment is unavailable");
+  }
+}
 /** Error kinds that are definitive refusals before any native write. */
 const REFUSED_BRIDGE_ERRORS = new Set([
   "auth",
@@ -56,7 +69,7 @@ function hostRefusal(command: Command, message: string): Error & { code: number;
  * an explicit `unknown-outcome` keeps custody unknown; treating stale/invalid
  * refusals as unknown would block Thread release forever.
  */
-export function dispatchSettlement(response: BridgeWireMessage): Receipt["state"] {
+export function dispatchSettlement(response: BridgeWireMessage): "accepted" | "rejected" | "unknown" {
   if (successful(response)) return "accepted";
   if ("error" in response) return REFUSED_BRIDGE_ERRORS.has(response.error.kind) ? "rejected" : "unknown";
   return "unknown";
@@ -81,26 +94,38 @@ export interface HostOptions {
   backend: SandboxBackend;
   maxSpoolBytes?: number;
   requestTimeoutMs?: number;
+  startup?: {
+    generations?: readonly Generation[];
+    activate?: string;
+    cutoverCodex?: boolean;
+  };
+}
+interface PendingCliIssue {
+  readonly commandId: string;
+  cancelled?: "stop" | "session-ended";
+  failedCleanup?: ExecutionCliLease;
 }
 export class BridgeHost {
   private readonly cliGenerations = new Map<string, string>();
-  private readonly cliPending = new Map<string, string>();
+  private readonly cliPending = new Map<string, PendingCliIssue>();
   private readonly cliClosedTurns = new Map<string, string>();
   private readonly cliReservations = new Map<string, { generation: string; lease: ExecutionCliLease }>();
   private readonly cliStarts = new Map<string, { observed: boolean; commandId: string }>();
   private readonly cliLeases = new Map<string, ExecutionCliLease>();
+  private readonly cliRevocations = new WeakMap<ExecutionCliLease, { pending?: Promise<void> }>();
   private storage: Storage;
   private pool!: SandboxPool;
   private diagnosticPeers = new Map<string, Peer>();
   private peers = new Map<string, Promise<Peer>>();
+  private readonly reconnectAfter = new Map<string, number>();
   private capabilities = new Map<string, BridgeInitializeResult["effectiveCapabilities"]>();
   private admissions = new Set<Promise<Receipt>>();
   private tasks = new Set<Promise<void>>();
   private closing = false;
   private retainedAfterCrash = new Set<string>();
-  /** Routes of a restarted Host whose native session the new provider process has not bound yet. */
+  /** Native sessions a new provider process has not bound yet. */
   private readonly rebinding = new Set<string>();
-  private readonly rebinds = new Map<string, Promise<void>>();
+  private readonly rebinds = new Map<string, { peer: Peer; operation: Promise<void> }>();
   /**
    * A provider that adopts released native sessions can also take back its own
    * recorded sessions after a Host restart: the native session outlived the
@@ -117,32 +142,129 @@ export class BridgeHost {
    * provider is never started again, so only the storage row stays.
    */
   private readonly draining = new Set<string>();
+  private streamSeq = 0;
+  private ephemeralBytes = 0;
+  private readonly ephemeralBuffer: { event: EphemeralEvent; bytes: number }[] = [];
+  private readonly streamListeners = new Set<{
+    onMessage(message: BridgeStreamMessage): void;
+    onClose(): void;
+  }>();
+  private readonly commandWaiters = new Map<string, Set<() => void>>();
   readonly incarnation = randomUUID();
   readonly queue: HostQueue;
+  private publishEphemeral(raw: { route: string; generation: string; afterSeq: number; payload: unknown }): void {
+    const event: EphemeralEvent = {
+      streamSeq: ++this.streamSeq,
+      afterSeq: raw.afterSeq,
+      route: raw.route,
+      generation: raw.generation,
+      payload: raw.payload,
+    };
+    const bytes = Buffer.byteLength(JSON.stringify(raw.payload)) + raw.route.length + raw.generation.length + 64;
+    this.ephemeralBuffer.push({ event, bytes });
+    this.ephemeralBytes += bytes;
+    while (
+      this.ephemeralBuffer.length > 2048 ||
+      (this.ephemeralBuffer.length > 1 && this.ephemeralBytes > 4 * 1024 * 1024)
+    ) {
+      const evicted = this.ephemeralBuffer.shift();
+      if (evicted) this.ephemeralBytes -= evicted.bytes;
+    }
+    const message: BridgeStreamMessage = { kind: "ephemeral", event };
+    for (const listener of this.streamListeners) {
+      try { listener.onMessage(message); } catch { /* isolated subscriber */ }
+    }
+  }
+  private notifyOutbox(high?: number): void {
+    const message: BridgeStreamMessage = high === undefined ? { kind: "outbox", high: 0 } : { kind: "outbox", high };
+    for (const listener of this.streamListeners) {
+      try { listener.onMessage(message); } catch { /* isolated subscriber */ }
+    }
+  }
+  private notifyCommand(commandId: string): void {
+    const waiters = this.commandWaiters.get(commandId);
+    if (waiters) {
+      this.commandWaiters.delete(commandId);
+      for (const wake of waiters) wake();
+    }
+    const message: BridgeStreamMessage = { kind: "command", commandId };
+    for (const listener of this.streamListeners) {
+      try { listener.onMessage(message); } catch { /* isolated subscriber */ }
+    }
+  }
+  private waitForCommand(commandId: string, timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      let waiters = this.commandWaiters.get(commandId);
+      if (!waiters) {
+        waiters = new Set();
+        this.commandWaiters.set(commandId, waiters);
+      }
+      const finish = () => {
+        clearTimeout(timer);
+        const current = this.commandWaiters.get(commandId);
+        current?.delete(finish);
+        if (current && current.size === 0) this.commandWaiters.delete(commandId);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      waiters.add(finish);
+    });
+  }
+  private async settleCommand(args: {
+    id: string;
+    state: "accepted" | "rejected" | "unknown";
+    response?: unknown;
+    interactionId?: unknown;
+    localStop?: boolean;
+  }): Promise<Receipt | null> {
+    const settled = await this.storage.call<Receipt | null>("settle", args);
+    this.notifyCommand(args.id);
+    if (
+      args.state === "accepted" &&
+      settled &&
+      ["interaction/resolve", "session/close", "session/delete", "turn/stop"].includes(settled.method)
+    ) {
+      this.notifyOutbox();
+    }
+    return settled;
+  }
   private constructor(private options: HostOptions) {
     this.storage = new Storage(options.path, "host", () => {
       this.closing = true;
+      for (const waiters of this.commandWaiters.values()) for (const wake of waiters) wake();
+      this.commandWaiters.clear();
+      for (const listener of [...this.streamListeners]) listener.onClose();
+      this.streamListeners.clear();
       if (this.pool) void this.pool.close().catch(() => {}); // retained cleanup promise is rechecked by close()
     });
     this.queue = new HostQueue(this.storage, {
+      outboxWritten: (high) => this.notifyOutbox(high),
       command: async (serverId, threadId, commandId, method, params) => {
-        await this.accept({ commandId, serverId, threadId, method, params });
-        for (
-          const deadline = Date.now() + 35_000;
-          Date.now() < deadline;
-          await new Promise((resolve) => setTimeout(resolve, 25))
-        ) {
+        try {
+          await this.accept({ commandId, serverId, threadId, method, params });
+        } catch (error) {
+          // Only a refusal from admission proves this attempt never reached dispatch.
+          if (error instanceof Error && REFUSED_BRIDGE_ERRORS.has((error as Error & { kind?: string }).kind ?? ""))
+            throw Object.assign(error, { settlement: "rejected" });
+          throw error;
+        }
+        for (const deadline = Date.now() + 35_000; Date.now() < deadline; ) {
+          const wait = this.waitForCommand(commandId, 250);
           const receipt = await this.query(commandId);
           if (receipt && ["accepted", "rejected", "unknown"].includes(receipt.state)) return receipt;
+          await wait;
         }
         throw Error("Queued delivery outcome unknown");
       },
-      history: (serverId, threadId, params) => this.observe({ serverId, threadId, method: "history/read", params }),
+      history: (serverId, threadId, params) => this.observe({ serverId, threadId, method: "history/read", params }, true),
+      canReconcile: async (route) => (await this.queueRoute(route)).queueActive,
       recover: (route) => this.recoverRoute(route),
+      isIdle: async (route) => await this.storage.call<boolean>("routeIdle", { route, forQueue: true }) && !this.cliPending.has(route),
       dispatchable: async (route) => {
-        const { generation } = await this.storage.call<{ generation: string | null }>("observationRoute", { route });
+        const { generation, queueActive } = await this.queueRoute(route);
         return (
           !this.closing &&
+          queueActive &&
           !!generation &&
           this.generations.has(generation) &&
           (!this.retainedAfterCrash.has(generation) || this.recoverable(generation))
@@ -157,16 +279,52 @@ export class BridgeHost {
       host.pool = await createSandboxPool(options.policy, options.backend);
       const snapshot = await host.storage.call("snapshot");
       for (const row of snapshot.generations) if (!row.retired) host.generations.set(row.id, row.config);
-      for (const row of snapshot.routes) {
+      for (const generation of options.startup?.generations ?? []) await host.add(generation);
+      const target = options.startup?.activate;
+      let routes = snapshot.routes;
+      let activeRecovery: { peer: Peer; routes: string[] } | undefined;
+      if (options.startup?.cutoverCodex) {
+        const provider = target && host.generations.get(target)?.provider;
+        if (!target || !provider || provider.providerId !== "codex" || !provider.capabilities.adoption)
+          throw Error("Codex startup cutover requires a Codex generation that supports adoption");
+        // No queue or API can start the old adapter. Probe the replacement first,
+        // then switch all bindings before any command or history read is admitted.
+        const peer = await host.peer(target);
+        if (!host.capabilities.get(target)?.adoption)
+          throw Error("Codex startup cutover requires negotiated adoption");
+        const replacement = await host.storage.call("activate", { id: target, expected: snapshot.current, cutoverCodex: true });
+        routes = replacement.routes;
+        activeRecovery = { peer, routes: replacement.activeRoutes };
+      } else if (target) {
+        // Preserve the restart fence for other providers during their probe.
+        for (const row of routes) host.retainedAfterCrash.add(row.generation);
+        await host.activate(target, snapshot.current);
+      }
+      for (const row of routes) {
         host.retainedAfterCrash.add(row.generation);
         host.rebinding.add(row.route);
       }
+      if (activeRecovery?.routes.length)
+        host.restoreActiveCodex(activeRecovery.peer, activeRecovery.routes, snapshot.epoch);
       await host.queue.resume();
       return host;
     } catch (error) {
-      await host.storage.close().catch(() => {});
+      if (host.pool) await host.close().catch(() => {});
+      else await host.storage.close().catch(() => {});
       throw error;
     }
+  }
+  private restoreActiveCodex(peer: Peer, routes: readonly string[], epoch: number): void {
+    const task = (async () => {
+      for (const route of routes) {
+        if (this.closing) return;
+        // Try one at a time. A failed attachment stays in rebinding for the
+        // next access (or queue reconciliation) to retry.
+        await this.bound(peer, route, epoch).catch(() => undefined);
+      }
+    })();
+    this.tasks.add(task);
+    void task.finally(() => this.tasks.delete(task));
   }
   async add(config: Generation): Promise<void> {
     if (this.closing) throw Error("Host closing");
@@ -188,16 +346,49 @@ export class BridgeHost {
     await this.peer(id); // no new default until sandbox and negotiation succeeded
     await this.storage.call("activate", { id, expected });
   }
+  private lostCodexAttachment(id: string, peer = this.diagnosticPeers.get(id)): boolean {
+    const diagnostic = peer?.diagnostic();
+    return (
+      this.generations.get(id)?.provider.providerId === "codex" &&
+      this.recoverable(id) &&
+      diagnostic?.failure === "transport" &&
+      (diagnostic.nativeFault === null || diagnostic.nativeFault === "codex-native-fault:unknown:connection")
+    );
+  }
   private peer(id: string): Promise<Peer> {
-    let pending = this.peers.get(id);
-    if (pending) return pending;
+    const pending = this.peers.get(id);
+    if (pending) {
+      return pending.then((peer) => {
+        if (!this.lostCodexAttachment(id, peer)) {
+          if (peer.diagnostic().failed && this.generations.get(id)?.provider.providerId === "codex")
+            throw new CodexAttachmentUnavailable();
+          return peer;
+        }
+        const current = this.peers.get(id);
+        if (current && current !== pending) return current;
+        if (this.closing || current !== pending || Date.now() < (this.reconnectAfter.get(id) ?? 0))
+          throw new CodexAttachmentUnavailable();
+        return this.openPeer(id, { peer, pending });
+      });
+    }
+    return this.openPeer(id);
+  }
+  private openPeer(id: string, previous?: { peer: Peer; pending: Promise<Peer> }): Promise<Peer> {
     const config = this.generations.get(id);
     if (this.retainedAfterCrash.has(id) && !this.recoverable(id))
       return Promise.reject(
         Error("Retained generation requires explicit native recovery; automatic replacement refused"),
       );
     if (!config) return Promise.reject(Error("Pinned generation unavailable"));
-    pending = (async () => {
+    const launch = (async () => {
+      if (previous) {
+        // Drain the previous attachment before binding a new sandbox to the
+        // independently owned native writer.
+        await previous.peer.close();
+        if (this.closing || this.generations.get(id) !== config) throw new CodexAttachmentUnavailable();
+        const routes = await this.storage.call<string[]>("restorableRoutes", { generation: id });
+        for (const route of routes) this.rebinding.add(route);
+      }
       if (
         createHash("sha256")
           .update(await readFile(config.artifact))
@@ -205,61 +396,54 @@ export class BridgeHost {
         !config.launch.command.includes(config.artifact)
       )
         throw Error("Pinned bridge artifact digest mismatch");
-      const peer = new Peer(
+      const peer: Peer = new Peer(
         config,
         async (callbackId, method, params) => {
-          await this.storage.call("callback", { generation: id, id: callbackId, method, params: object(params) });
+          const committed = await this.storage.call<{
+            high: number;
+            structuralWritten: boolean;
+            ephemeral: readonly { route: string; generation: string; afterSeq: number; payload: unknown }[];
+          }>("callback", { generation: id, id: callbackId, method, params: object(params) });
+          if (committed?.structuralWritten) this.notifyOutbox(committed.high);
+          for (const item of committed?.ephemeral ?? []) this.publishEphemeral(item);
           const p = object(params);
-          if (
-            method === "thread/delta" &&
-            Array.isArray(p.deltas) &&
-            p.deltas.some((delta: any) => delta.op === "turn.open")
-          ) {
-            const start = this.cliStarts.get(String(p.threadId));
+          const route = String(p.threadId);
+          // A retried legacy adoption can attach a route retained at startup.
+          // Recovery already in progress clears its marker after it settles.
+          if (method === "thread/identity" && !this.rebinds.has(route) && !peer.diagnostic().failed)
+            this.rebinding.delete(route);
+          if (method === "thread/notification" && p.method === "thread/unarchived") this.queue.schedule(route);
+          const deltas = method === "thread/delta" && Array.isArray(p.deltas) ? p.deltas : [];
+          const sessionEnded = deltas.some(delta => delta.op === "session.ended");
+          if (sessionEnded) await this.cancelPendingCliIssue(route, "session-ended");
+          if (deltas.some(delta => delta.op === "turn.open")) {
+            const start = this.cliStarts.get(route);
             if (start) start.observed = true;
           }
-          const closed =
-            method === "thread/delta" && Array.isArray(p.deltas)
-              ? (p.deltas.find((delta: any) => delta.op === "turn.close" || delta.op === "session.ended") as
-                  { nativeTurnId?: string; op: string } | undefined)
-              : undefined;
-          if (closed?.op === "turn.close" && closed.nativeTurnId) {
-            const status = String((closed as { status?: unknown }).status ?? "completed");
-            void this.queue.turnClosed(String(p.threadId), closed.nativeTurnId, status).catch(() => {});
+          const closed = deltas.find(delta => delta.op === "turn.close") as
+            { nativeTurnId?: string; status?: string } | undefined;
+          if (closed?.nativeTurnId) {
+            void this.queue.turnClosed(route, closed.nativeTurnId, String(closed.status ?? "completed")).catch(() => {});
           }
-          if (closed && this.cliClosedTurns.get(String(p.threadId)) !== (closed.nativeTurnId ?? closed.op)) {
-            this.cliClosedTurns.set(String(p.threadId), closed.nativeTurnId ?? closed.op);
-            if (closed.op === "session.ended") {
-              const reserved = this.cliReservations.get(String(p.threadId));
-              if (reserved) {
-                this.cliReservations.delete(String(p.threadId));
-                await reserved.lease.revoke();
-              }
-            }
-            const lease = this.cliLeases.get(String(p.threadId));
-            if (lease) {
-              await lease.revoke();
-              this.cliLeases.delete(String(p.threadId));
+          const terminal = sessionEnded ? "session.ended"
+            : closed?.nativeTurnId && "turn.close:" + closed.nativeTurnId;
+          if (terminal && this.cliClosedTurns.get(route) !== terminal) {
+            this.cliClosedTurns.set(route, terminal);
+            const active = this.cliLeases.get(route);
+            const reserved = sessionEnded ? this.cliReservations.get(route)?.lease : undefined;
+            // A durable callback does not wait for lease filesystem cleanup.
+            // Keep each lease registered until its own revocation confirms.
+            for (const lease of [active, reserved]) {
+              if (lease) this.trackCliCleanup(this.revokeRouteLease(route, lease).catch(error => peer.abort(error, "lease-cleanup")));
             }
           }
         },
         this.options.requestTimeoutMs,
         () => {
           for (const [route, reserved] of this.cliReservations)
-            if (reserved.generation === id) {
-              this.cliReservations.delete(route);
-              const task = reserved.lease.revoke();
-              this.tasks.add(task);
-              void task.finally(() => this.tasks.delete(task)).catch(() => {});
-            }
+            if (reserved.generation === id) this.trackCliCleanup(this.revokeRouteLease(route, reserved.lease));
           for (const [route, lease] of this.cliLeases)
-            if (this.cliGenerations.get(route) === id) {
-              this.cliLeases.delete(route);
-              this.cliGenerations.delete(route);
-              const task = lease.revoke();
-              this.tasks.add(task);
-              void task.finally(() => this.tasks.delete(task)).catch(() => {});
-            }
+            if (this.cliGenerations.get(route) === id) this.trackCliCleanup(this.revokeRouteLease(route, lease));
         },
       );
       this.diagnosticPeers.set(id, peer);
@@ -338,8 +522,24 @@ export class BridgeHost {
         throw error;
       }
     })();
+    const pending = previous
+      ? launch.then(
+          (peer) => {
+            this.reconnectAfter.delete(id);
+            return peer;
+          },
+          () => {
+            if (this.peers.get(id) === pending) {
+              this.diagnosticPeers.set(id, previous.peer);
+              this.peers.set(id, previous.pending);
+              this.reconnectAfter.set(id, Date.now() + CODEX_RECONNECT_DELAY_MS);
+            }
+            throw new CodexAttachmentUnavailable();
+          },
+        )
+      : launch;
     this.peers.set(id, pending);
-    return pending; // failed generations never auto-restart native writers
+    return pending;
   }
   accept(raw: unknown): Promise<Receipt> {
     const admission = this.admit(raw);
@@ -349,7 +549,8 @@ export class BridgeHost {
   }
   private async admit(raw: unknown): Promise<Receipt> {
     if (this.closing) throw Error("Host closing");
-    const command = structuredClone(object(raw)) as unknown as Command;
+    const { retryRejectedTurn, ...body } = structuredClone(object(raw));
+    const command = body as unknown as Command;
     identifier(command.commandId);
     identifier(command.serverId);
     identifier(command.threadId);
@@ -361,11 +562,36 @@ export class BridgeHost {
     )
       throw Error("Unsupported command");
     // An adopted session keeps its identity: the public Thread is the native session it names.
-    if (command.method === "session/adopt" && command.params.providerThreadId !== command.threadId)
-      throw hostRefusal(command, "An adopted session keeps its own Thread ID");
-    const serialized = stable(command);
-    if (Buffer.byteLength(serialized) > 512 * 1024) throw Error("Command too large");
+    if (command.method === "session/adopt") {
+      if (command.params.providerThreadId !== command.threadId)
+        throw hostRefusal(command, "An adopted session keeps its own Thread ID");
+      if (command.params.recoverActive !== undefined)
+        throw hostRefusal(command, "Only the Host can recover a retained execution");
+    }
+    if (retryRejectedTurn !== undefined) {
+      const native = object(command.params.native);
+      const inputId = identifier(native.clientUserMessageId);
+      const id = createHash("sha256").update(JSON.stringify([command.threadId, command.method, inputId])).digest("hex");
+      if (retryRejectedTurn !== true || command.method !== "turn/start" || command.commandId !== `bridge-mutation:${id}`)
+        throw hostRefusal(command, "Invalid rejected Turn retry");
+    }
+    const { gitEnvironment, ...legacyParams } = command.params;
+    if (gitEnvironment !== undefined && (
+      command.method !== "turn/start" || typeof gitEnvironment !== "object" || gitEnvironment === null ||
+      Array.isArray(gitEnvironment) || Object.entries(gitEnvironment).some(([name, value]) =>
+        !/^(PATH|BASH_ENV|OPENCRAFT_GIT_[A-Z0-9_]+)$/u.test(name) || typeof value !== "string" || value.includes("\0"))
+    )) throw hostRefusal(command, "Invalid Git execution environment");
+    // The session MCP configuration and Git seal are launch material. A
+    // replay of an admitted attempt must not dispatch with different material.
+    const { sessionMcp: _sessionMcp, ...turnParams } = legacyParams;
+    const durableParams = retryRejectedTurn === true ? turnParams : legacyParams;
+    const durableCommand = { ...command, params: durableParams };
+    const serialized = stable(durableCommand);
+    if (Buffer.byteLength(gitEnvironment === undefined && durableParams === legacyParams ? serialized : stable(command)) > BRIDGE_MAX_COMMAND_BYTES) throw oversizedBridgeRequest(BRIDGE_MAX_COMMAND_BYTES);
     const digest = createHash("sha256").update(serialized).digest("hex");
+    const legacyDigest = retryRejectedTurn === true
+      ? createHash("sha256").update(stable({ ...command, params: legacyParams })).digest("hex")
+      : undefined;
     const route = routeKey(command.serverId, command.threadId);
     if (command.method === "session/resume") {
       const state = await this.storage.call<{ nativeSession: { native_id: string; restorable: number } | null }>(
@@ -384,20 +610,27 @@ export class BridgeHost {
     // to the current provider generation.
     if (command.method === "turn/start" || this.rebinding.has(route)) await this.migrate(route);
     const result = await this.storage.call<{ receipt: Receipt; fresh: boolean }>("admit", {
-      command,
+      command: durableCommand,
       digest,
+      legacyDigest,
+      retryRejectedTurn,
       route,
       maxSpoolBytes: this.options.maxSpoolBytes ?? 64 * 1024 ** 2,
+    }).catch((error: unknown) => {
+      if (error instanceof StorageRefusal) throw hostRefusal(command, error.message);
+      throw error;
     });
     if (result.fresh) {
-      const task = this.dispatch(command, result.receipt);
+      const task = this.dispatch({ ...command, commandId: result.receipt.commandId }, result.receipt).finally(() => {
+        if (!this.closing && isArchiveCommand(command.method)) this.queue.schedule(route);
+      });
       this.tasks.add(task);
       void task.finally(() => this.tasks.delete(task)).catch(() => {});
     }
     return result.receipt; // admission is durable, never waits for native response
   }
   /**
-   * After a restart, bind a route's recorded native session in the new provider
+   * After replacing a provider, bind a route's recorded native session in the new
    * process before any command or read touches it. The native ID comes from this
    * Host's own record, never from a client. A refusal (for example a turn still
    * running natively) leaves the route to retry on its next use.
@@ -405,7 +638,7 @@ export class BridgeHost {
   private bound(peer: Peer, route: string, epoch: number): Promise<void> {
     if (!this.rebinding.has(route)) return Promise.resolve();
     const pending = this.rebinds.get(route);
-    if (pending) return pending;
+    if (pending?.peer === peer) return pending.operation;
     const operation = (async () => {
       const state = await this.storage.call<{
         state: { openTurns?: Record<string, unknown> };
@@ -419,19 +652,20 @@ export class BridgeHost {
           threadId: route,
           providerThreadId: native.native_id,
           openTurns,
+          ...(peer.config.provider.providerId === "codex" ? { recoverActive: true } : {}),
           executionEpoch: epoch,
         });
         if (!successful(reply))
           throw Object.assign(
-            Error(
-              `Session recovery after Host restart was refused: ${"error" in reply ? reply.error.message : "no result"}`,
-            ),
+            Error(`Native session recovery was refused: ${"error" in reply ? reply.error.message : "no result"}`),
             { code: -32006, kind: "explicit-reject" },
           );
       }
-      this.rebinding.delete(route);
-    })().finally(() => this.rebinds.delete(route));
-    this.rebinds.set(route, operation);
+      if (!peer.diagnostic().failed) this.rebinding.delete(route);
+    })().finally(() => {
+      if (this.rebinds.get(route)?.operation === operation) this.rebinds.delete(route);
+    });
+    this.rebinds.set(route, { peer, operation });
     return operation;
   }
   private readonly migrations = new Map<string, Promise<void>>();
@@ -461,6 +695,7 @@ export class BridgeHost {
         !to ||
         from === to ||
         state.busy ||
+        this.cliPending.has(route) ||
         !state.nativeId ||
         !this.recoverable(from) ||
         !this.recoverable(to)
@@ -527,25 +762,111 @@ export class BridgeHost {
     this.migrations.set(route, operation);
     return operation;
   }
-  /** Bind a restarted route before the queue judges whether it is idle. */
+  private queueRoute(route: string): Promise<{ generation: string | null; epoch: number; queueActive: boolean }> {
+    return this.storage.call("observationRoute", { route, forQueue: true });
+  }
+  /** Restore a native attachment before the queue judges whether the route is idle. */
   private async recoverRoute(route: string): Promise<void> {
-    if (!this.rebinding.has(route)) return;
-    await this.migrate(route);
-    if (!this.rebinding.has(route)) return;
+    if (this.rebinding.has(route)) await this.migrate(route);
     const binding = await this.storage.call<{ generation: string | null; epoch: number }>("observationRoute", {
       route,
     });
-    if (!binding.generation) return;
+    if (!binding.generation || (!this.rebinding.has(route) && !this.lostCodexAttachment(binding.generation))) return;
     await this.bound(await this.peer(binding.generation), route, binding.epoch);
   }
+  private async cancelPendingCliIssue(route: string, reason: NonNullable<PendingCliIssue["cancelled"]>): Promise<void> {
+    const pending = this.cliPending.get(route);
+    if (!pending) return;
+    if (!pending.cancelled || reason === "session-ended") pending.cancelled = reason;
+    // The command has not been dispatched. Its receipt can settle before
+    // the separate responsibility to reclaim the in-flight lease.
+    await this.rejectCliCommand(pending.commandId, "cancelled");
+  }
+  private rejectCliCommand(commandId: string, cliStage: CliFailureStage): Promise<Receipt | null> {
+    return this.settleCommand({
+      id: commandId,
+      state: "rejected",
+      response: {
+        jsonrpc: "2.0",
+        id: "host-command:" + commandId,
+        error: { code: -32001, kind: "unsupported", message: "cliUnavailable", data: { cliStage } },
+      },
+    });
+  }
+  private trackCliCleanup(task: Promise<void>): void {
+    this.tasks.add(task);
+    void task.finally(() => this.tasks.delete(task)).catch(() => {});
+  }
+  private revokeCliLease(lease: ExecutionCliLease): Promise<void> {
+    const revocation = this.cliRevocations.get(lease) ?? {};
+    this.cliRevocations.set(lease, revocation);
+    return revocation.pending ??= Promise.resolve().then(() => lease.revoke()).catch(error => {
+      revocation.pending = undefined;
+      throw error;
+    });
+  }
+  private async revokeRouteLease(route: string, lease: ExecutionCliLease): Promise<void> {
+    await this.revokeCliLease(lease);
+    if (this.cliLeases.get(route) === lease) {
+      this.cliLeases.delete(route);
+      this.cliGenerations.delete(route);
+    }
+    if (this.cliReservations.get(route)?.lease === lease) this.cliReservations.delete(route);
+  }
+  private finishPendingCliIssue(route: string, pending: PendingCliIssue, peer?: Peer): void {
+    if (pending.failedCleanup || this.cliPending.get(route) !== pending) return;
+    this.cliPending.delete(route);
+    // A stopped pre-dispatch start has no native terminal event to wake the queue.
+    if (pending.cancelled === "stop" && !this.closing && !peer?.diagnostic().failed)
+      this.queue.schedule(route);
+  }
+  private async revokeUnsentCliLease(pending: PendingCliIssue, lease: ExecutionCliLease): Promise<void> {
+    try { await this.revokeCliLease(lease); }
+    catch (error) { pending.failedCleanup = lease; throw error; }
+  }
+  private async retryUnsentCliCleanup(route: string, pending: PendingCliIssue, peer?: Peer): Promise<void> {
+    const lease = pending.failedCleanup;
+    if (!lease) return;
+    await this.revokeCliLease(lease);
+    pending.failedCleanup = undefined;
+    this.finishPendingCliIssue(route, pending, peer);
+  }
+  private async discardUnsentCliLease(receipt: Receipt, pending: PendingCliIssue, peer: Peer, lease: ExecutionCliLease): Promise<void> {
+    const canRestore = () => pending.cancelled === "stop" && !this.closing && !peer.diagnostic().failed;
+    if (!lease.rejectBeforeStart || !canRestore()) return this.revokeUnsentCliLease(pending, lease);
+    let reserved: ExecutionCliLease;
+    try { reserved = await lease.rejectBeforeStart(); }
+    catch { return this.revokeUnsentCliLease(pending, lease); }
+    if (canRestore()) this.cliReservations.set(receipt.route, { generation: receipt.generation, lease: reserved });
+    else await this.revokeUnsentCliLease(pending, reserved);
+  }
   private async dispatch(command: Command, receipt: Receipt): Promise<void> {
-    // Fence is committed BEFORE preparing or writing a native request.
-    await this.storage.call("dispatch", { id: command.commandId });
+    let dispatched = false;
+    const recordDispatch = async () => {
+      await this.storage.call("dispatch", { id: command.commandId });
+      dispatched = true;
+    };
     try {
-      const peer = await this.peer(receipt.generation);
+      let peer: Peer;
+      try {
+        peer = await this.peer(receipt.generation);
+      } catch (error) {
+        if (!(error instanceof CodexAttachmentUnavailable)) throw error;
+        // Attachment negotiation failed before this command was sent.
+        await this.settleCommand({
+          id: command.commandId,
+          state: "rejected",
+          response: {
+            jsonrpc: "2.0",
+            id: `host-command:${command.commandId}`,
+            error: { code: -32006, kind: "explicit-reject", message: error.message },
+          },
+        });
+        return;
+      }
       const admission = assertMethodAllowed(this.capabilities.get(receipt.generation)!, command.method);
       if (!admission.ok) {
-        await this.storage.call("settle", { id: command.commandId, state: "rejected" });
+        await this.settleCommand({ id: command.commandId, state: "rejected" });
         return;
       }
       if (!["session/create", "session/fork", "session/adopt"].includes(command.method)) {
@@ -553,7 +874,7 @@ export class BridgeHost {
           await this.bound(peer, receipt.route, receipt.epoch);
         } catch (error) {
           // Nothing was sent for this command: the session was not bound.
-          await this.storage.call("settle", {
+          await this.settleCommand({
             id: command.commandId,
             state: "rejected",
             response: {
@@ -565,6 +886,23 @@ export class BridgeHost {
                 message: error instanceof Error ? error.message : "Session recovery refused",
               },
             },
+          });
+          return;
+        }
+      }
+      if (command.method === "turn/stop" && command.params.expectedTurnId === undefined && command.params.turnId === undefined) {
+        const pending = this.cliPending.get(receipt.route);
+        if (pending &&
+            await this.storage.call<boolean>("routeIdle", { route: receipt.route, excludingCommandId: pending.commandId }) &&
+            this.cliPending.get(receipt.route) === pending) {
+          await this.cancelPendingCliIssue(receipt.route, "stop");
+          try { await this.retryUnsentCliCleanup(receipt.route, pending, peer); }
+          catch { await this.rejectCliCommand(command.commandId, "previous-lease"); return; }
+          await this.settleCommand({
+            id: command.commandId,
+            state: "accepted",
+            localStop: true,
+            response: { jsonrpc: "2.0", id: "host-command:" + command.commandId, result: { stopped: true } },
           });
           return;
         }
@@ -581,21 +919,13 @@ export class BridgeHost {
             threadId: command.threadId,
           });
           if (this.closing || peer.diagnostic().failed) {
-            await lease.revoke();
+            await this.revokeCliLease(lease);
             throw Error("CLI owner unavailable");
           }
           this.cliReservations.set(receipt.route, { generation: receipt.generation, lease });
           cliEnvironment = lease.environment;
         } catch {
-          await this.storage.call("settle", {
-            id: command.commandId,
-            state: "rejected",
-            response: {
-              jsonrpc: "2.0",
-              id: `host-command:${command.commandId}`,
-              error: { code: -32001, kind: "unsupported", message: "cliUnavailable" },
-            },
-          });
+          await this.rejectCliCommand(command.commandId, "reservation");
           return;
         }
       }
@@ -610,61 +940,94 @@ export class BridgeHost {
         this.capabilities.get(receipt.generation)?.cliExecutable &&
         !queuedWithoutSource
       ) {
+        const pending: PendingCliIssue = { commandId: command.commandId };
+        let cliStage: CliFailureStage = "source";
         try {
           const credential = command.params.executionSource;
           if (typeof credential !== "string" || credential.length > 4096) throw Error("cliUnavailable");
-          if (this.cliLeases.has(receipt.route) || this.cliPending.has(receipt.route)) throw Error("cliUnavailable");
-          this.cliPending.set(receipt.route, command.commandId);
+          cliStage = "previous-lease";
+          const reserved = this.cliReservations.get(receipt.route)?.lease;
+          if (this.cliLeases.has(receipt.route) || this.cliPending.has(receipt.route) ||
+              (reserved && this.cliRevocations.has(reserved))) throw Error("cliUnavailable");
+          this.cliPending.set(receipt.route, pending);
+          cliStage = "issue";
           const lease = await this.options.executionCli.issue({
             serverId: command.serverId,
             threadId: command.threadId,
             credential,
           });
-          if (this.closing || peer.diagnostic().failed) {
-            await lease.revoke();
-            throw Error("cliUnavailable");
+          cliStage = "cancelled";
+          if (this.cliReservations.get(receipt.route)?.lease === reserved) this.cliReservations.delete(receipt.route);
+          const mayDispatch = () => !pending.cancelled && !this.closing && !peer.diagnostic().failed;
+          let ready = false;
+          try {
+            if (mayDispatch()) {
+              await recordDispatch();
+              ready = mayDispatch();
+            }
+          } finally {
+            if (!ready) await this.discardUnsentCliLease(receipt, pending, peer, lease);
           }
-          this.cliReservations.delete(receipt.route);
+          if (!ready) throw Error("cliUnavailable");
           this.cliLeases.set(receipt.route, lease);
           this.cliGenerations.set(receipt.route, receipt.generation);
           cliEnvironment = lease.environment;
         } catch {
-          await this.storage.call("settle", {
-            id: command.commandId,
-            state: "rejected",
-            response: {
-              jsonrpc: "2.0",
-              id: `host-command:${command.commandId}`,
-              error: { code: -32001, kind: "unsupported", message: "cliUnavailable" },
-            },
-          });
+          await this.rejectCliCommand(command.commandId, cliStage);
           return;
         } finally {
-          if (this.cliPending.get(receipt.route) === command.commandId) this.cliPending.delete(receipt.route);
+          this.finishPendingCliIssue(receipt.route, pending, peer);
         }
       }
-      const start = command.method === "turn/start" ? { observed: false, commandId: command.commandId } : undefined;
-      if (start) this.cliStarts.set(receipt.route, start);
-      const { executionSource: _executionSource, ...providerParams } = command.params;
+      const { executionSource: _executionSource, gitEnvironment, ...providerParams } = command.params;
+      if (gitEnvironment !== undefined) {
+        if (this.generations.get(receipt.generation)?.provider.providerId !== "codex") {
+          await this.rejectCliCommand(command.commandId, "provider");
+          return;
+        }
+        const git = gitEnvironment as Record<string, string>;
+        // Preserve the Thread CLI shim and the Git interceptor in the same
+        // shell PATH. Both authorities supply absolute paths.
+        const paths = [git.OPENCRAFT_GIT_BIN, cliEnvironment?.PATH, git.PATH];
+        const path = [...new Set(paths.flatMap(value => value?.split(":") ?? []))].join(":");
+        cliEnvironment = { ...cliEnvironment, ...git, ...(path ? { PATH: path } : {}) };
+      }
       // A fork names its source by public Thread; the provider knows sessions by route.
       if (command.method === "session/fork")
         providerParams.sourceThreadId = routeKey(command.serverId, identifier(command.params.sourceThreadId));
-      const response = await peer.request(`host-command:${command.commandId}`, command.method, {
+      // Recovery treats only committed dispatches as potentially sent.
+      if (!dispatched) await recordDispatch();
+      const start = command.method === "turn/start" ? { observed: false, commandId: command.commandId } : undefined;
+      if (start) this.cliStarts.set(receipt.route, start);
+      let response = await peer.request(`host-command:${command.commandId}`, command.method, {
         ...providerParams,
         ...(cliEnvironment ? { cliEnvironment } : {}),
         ...(cliEnvironment || command.params.sessionMcp !== undefined
           ? {
-              cliPreparationDeadlineMs:
-                Date.now() + Math.min(10000, Math.max(1, Math.floor((this.options.requestTimeoutMs ?? 30000) / 2))),
+              cliPreparationDeadlineMs: (() => {
+                const requestTimeoutMs = this.options.requestTimeoutMs ?? 30000;
+                return (
+                  Date.now() +
+                  (requestTimeoutMs <= 10000
+                    ? Math.max(1, Math.floor(requestTimeoutMs / 2))
+                    : Math.min(25000, requestTimeoutMs - 5000))
+                );
+              })(),
             }
           : {}),
         threadId: receipt.route,
         executionEpoch: receipt.epoch,
       });
+      if (command.method === "turn/start" && "error" in response && response.error.message === "cliUnavailable") {
+        const cliStage: CliFailureStage = "native-configuration";
+        response = { ...response, error: { ...response.error, data: { cliStage } } };
+      }
       let state = dispatchSettlement(response);
       if (start && this.cliStarts.get(receipt.route) === start) this.cliStarts.delete(receipt.route);
       if (state === "rejected" && start?.observed) state = "unknown";
-      await this.storage.call("settle", {
+      const sessionClosed = state === "accepted" && (command.method === "session/close" || command.method === "session/delete");
+      if (sessionClosed) await this.cancelPendingCliIssue(receipt.route, "session-ended");
+      await this.settleCommand({
         id: command.commandId,
         response,
         state,
@@ -672,13 +1035,10 @@ export class BridgeHost {
       });
       if (
         (["session/create", "session/fork", "session/adopt"].includes(command.method) && state === "rejected") ||
-        ((command.method === "session/close" || command.method === "session/delete") && state === "accepted")
+        sessionClosed
       ) {
         const reserved = this.cliReservations.get(receipt.route);
-        if (reserved) {
-          this.cliReservations.delete(receipt.route);
-          await reserved.lease.revoke();
-        }
+        if (reserved) await this.revokeRouteLease(receipt.route, reserved.lease);
       }
       if (state === "rejected" && ["session/create", "session/fork", "session/adopt"].includes(command.method)) {
         const failure =
@@ -693,24 +1053,35 @@ export class BridgeHost {
       if (
         (state === "rejected" && command.method === "turn/start" && cliEnvironment !== undefined) ||
         (command.method === "turn/stop" && state === "accepted") ||
-        ((command.method === "session/close" || command.method === "session/delete") && state === "accepted")
+        sessionClosed
       ) {
         const lease = this.cliLeases.get(receipt.route);
         if (lease) {
-          if (state === "rejected" && command.method === "turn/start" && lease.rejectBeforeStart) {
+          if (state === "rejected" && command.method === "turn/start" && lease.rejectBeforeStart && !this.cliRevocations.has(lease)) {
             const reserved = await lease.rejectBeforeStart();
             if (this.closing || peer.diagnostic().failed) {
-              await reserved.revoke();
+              await this.revokeCliLease(reserved);
               throw Error("CLI owner unavailable");
             }
             this.cliReservations.set(receipt.route, { generation: receipt.generation, lease: reserved });
-          } else await lease.revoke();
-          this.cliLeases.delete(receipt.route);
+            if (this.cliLeases.get(receipt.route) === lease) {
+              this.cliLeases.delete(receipt.route);
+              this.cliGenerations.delete(receipt.route);
+            }
+          } else await this.revokeRouteLease(receipt.route, lease);
         }
       }
     } catch {
       if (this.cliStarts.get(receipt.route)?.commandId === command.commandId) this.cliStarts.delete(receipt.route);
-      await this.storage.call("settle", { id: command.commandId, state: "unknown" });
+      await this.settleCommand(dispatched ? { id: command.commandId, state: "unknown" } : {
+        id: command.commandId,
+        state: "rejected",
+        response: {
+          jsonrpc: "2.0",
+          id: "host-command:" + command.commandId,
+          error: { kind: "explicit-reject", code: BRIDGE_ERROR_CODES.explicitReject, message: "Bridge Host could not dispatch the command" },
+        },
+      });
     }
   }
   scriptCapabilities() {
@@ -808,36 +1179,68 @@ export class BridgeHost {
     return this.options.executionCli.forward(token, body);
   }
   /** Read-only observations have no mutation receipt or replay custody. */
-  async observe(raw: unknown): Promise<unknown> {
+  async observe(raw: unknown, forQueue = false): Promise<unknown> {
     if (this.closing) throw Error("Host closing");
     const body = object(raw);
     if (body.method !== "history/read") throw Error("Unsupported observation");
-    const params = structuredClone(object(body.params));
+    const { openArchivedHistory, ...params } = structuredClone(object(body.params));
+    if (openArchivedHistory !== undefined && openArchivedHistory !== true)
+      throw Object.assign(Error("Invalid archive history intent"), { code: -32602, kind: "invalid" });
     if (Buffer.byteLength(stable(params)) > 512 * 1024) throw Error("Observation too large");
     const route = routeKey(identifier(body.serverId), identifier(body.threadId));
-    if (this.rebinding.has(route)) await this.migrate(route);
-    const binding = await this.storage.call<{ generation: string | null; epoch: number }>("observationRoute", {
-      route,
-    });
+    const forHistory = openArchivedHistory !== true && !(params.view === "thread" && params.includeTurns !== true);
+    const readBinding = () => this.storage.call<{
+      generation: string | null;
+      epoch: number;
+      archiveState: "active" | "archived" | "unconfirmed" | null;
+      queueActive?: boolean;
+    }>("observationRoute", { route, forQueue, forHistory });
+    const assertReadable = ({ archiveState, queueActive }: Awaited<ReturnType<typeof readBinding>>) => {
+      if (forQueue && !queueActive) throw Error("Thread archive state prevents queue observation");
+      if (!forHistory) return;
+      if (archiveState === "archived")
+        throw Object.assign(Error("Thread is archived"), {
+          code: -32071, kind: "explicit-reject", data: { code: "THREAD_ARCHIVED" },
+        });
+      if (archiveState === "unconfirmed")
+        throw Object.assign(Error("Thread archive state is unconfirmed"), { code: -32000, kind: "explicit-reject" });
+    };
+    if (this.rebinding.has(route)) {
+      if (forQueue || forHistory) assertReadable(await readBinding());
+      await this.migrate(route);
+    }
+    const binding = await readBinding();
+    assertReadable(binding);
     if (!binding.generation) throw Error("Thread has no retained owner");
     const peer = await this.peer(binding.generation);
     const admission = assertMethodAllowed(this.capabilities.get(binding.generation)!, "history/read");
     if (!admission.ok || this.closing) throw Error("History unavailable");
-    const current = await this.storage.call<typeof binding>("observationRoute", { route });
+    const current = await readBinding();
+    assertReadable(current);
     if (this.closing || current.generation !== binding.generation || current.epoch !== binding.epoch)
       throw Error("Observation owner changed");
-    await this.bound(peer, route, binding.epoch);
+    if (this.rebinding.has(route)) {
+      await this.bound(peer, route, binding.epoch);
+      if (forQueue || forHistory) assertReadable(await readBinding());
+    }
     const response = await peer.request(`host-observation:${randomUUID()}`, "history/read", {
       ...params,
       threadId: route,
       executionEpoch: binding.epoch,
     });
-    const after = await this.storage.call<typeof binding>("observationRoute", { route });
+    const after = await readBinding();
+    assertReadable(after);
     if (this.closing || after.generation !== binding.generation || after.epoch !== binding.epoch)
       throw Error("Observation owner changed");
     if ("error" in response) throw Object.assign(Error(response.error.message), response.error);
     if (!("result" in response)) throw Error("Invalid observation response");
-    return response.result;
+    const result = response.result;
+    if (params.view === "thread" && after.archiveState === "archived") {
+      const thread = (result as { thread?: unknown } | null)?.thread;
+      if (thread && typeof thread === "object" && !Array.isArray(thread))
+        return { ...result as object, thread: { ...thread, archived: true } };
+    }
+    return result;
   }
   /** thread/queue/* for a bridge Thread; the queue is Host state, never a provider command. */
   queueRequest(raw: unknown): Promise<unknown> {
@@ -866,14 +1269,48 @@ export class BridgeHost {
   query(id: string): Promise<Receipt | null> {
     return this.storage.call("query", { id });
   }
-  async snapshot(): Promise<any> {
-    return { ...(await this.storage.call("snapshot")), databaseOutcome: await this.storage.ready };
+  async snapshot(adoptionOwnership = false): Promise<any> {
+    return { ...(await this.storage.call("snapshot", { adoptionOwnership })), databaseOutcome: await this.storage.ready };
   }
-  events(cursor: number, limit = 256): Promise<any> {
-    return this.storage.call("events", { cursor, limit });
+  events(cursor: number, limit = 256, fenced = false, fragmentOffset?: number): Promise<any> {
+    return this.storage.call("events", { cursor, limit, fenced, fragmentOffset });
   }
-  async ack(cursor: number): Promise<void> {
-    await this.storage.call("ack", { cursor });
+  ephemeralEvents(afterStreamSeq = 0, limit = 512): EphemeralEventPage {
+    if (!Number.isSafeInteger(afterStreamSeq) || afterStreamSeq < 0) throw Error("Invalid ephemeral cursor");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2048) throw Error("Invalid ephemeral page limit");
+    if (afterStreamSeq > this.streamSeq) {
+      return { streamId: this.incarnation, highStreamSeq: this.streamSeq, reset: true, events: [] };
+    }
+    const firstRetained = this.ephemeralBuffer[0]?.event.streamSeq;
+    const reset = afterStreamSeq > 0 && (
+      firstRetained === undefined ? this.streamSeq > afterStreamSeq : firstRetained > afterStreamSeq + 1
+    );
+    const events: EphemeralEvent[] = [];
+    let bytes = 512;
+    for (const entry of this.ephemeralBuffer) {
+      if (entry.event.streamSeq <= afterStreamSeq) continue;
+      if (events.length && bytes + entry.bytes > BRIDGE_OUTBOX_PAGE_BYTES) break;
+      events.push(entry.event);
+      bytes += entry.bytes;
+      if (events.length >= limit || bytes >= BRIDGE_OUTBOX_PAGE_BYTES) break;
+    }
+    return { streamId: this.incarnation, highStreamSeq: this.streamSeq, reset, events };
+  }
+  subscribeStream(listener: { onMessage(message: BridgeStreamMessage): void; onClose(): void }): () => void {
+    if (this.closing) {
+      listener.onClose();
+      return () => {};
+    }
+    this.streamListeners.add(listener);
+    return () => {
+      this.streamListeners.delete(listener);
+    };
+  }
+  historyIdentities(serverId: string, threadId: string, after: number, through?: number, selection?: BridgeHistorySelection): Promise<unknown> {
+    return this.storage.call("historyIdentities", { route: routeKey(serverId, threadId), after, through, selection });
+  }
+  async ack(cursor: number, outboxId?: string): Promise<void> {
+    await this.storage.call("ack", { cursor, outboxId });
     await this.drain();
   }
   /** Retries draining generations; a migration in flight may still hand its route back to one. */
@@ -887,36 +1324,48 @@ export class BridgeHost {
     const retired = this.peers.get(id);
     this.peers.delete(id);
     this.generations.delete(id);
+    this.reconnectAfter.delete(id);
     this.draining.delete(id);
     if (retired) await (await retired.catch(() => undefined))?.close().catch(() => undefined);
     return true;
   }
   releaseThread(serverId: string, threadId: string): Promise<void> {
-    return this.storage.call("releaseRoute", { route: routeKey(serverId, threadId) });
+    const route = routeKey(serverId, threadId);
+    if (this.cliPending.has(route)) return Promise.reject(Error("Thread still has work or unknown custody"));
+    return this.storage.call("releaseRoute", { route });
   }
   async retire(id: string): Promise<void> {
     await this.storage.call("retire", { id }); // refuse before touching a busy peer
     const peer = this.peers.get(id);
-    if (peer) await (await peer).close();
+    this.peers.delete(id);
     this.generations.delete(id);
+    this.reconnectAfter.delete(id);
     this.draining.delete(id);
+    if (peer) await (await peer).close();
   }
   async close(): Promise<void> {
     this.closing = true;
+    for (const waiters of this.commandWaiters.values()) for (const wake of waiters) wake();
+    this.commandWaiters.clear();
+    for (const listener of [...this.streamListeners]) listener.onClose();
+    this.streamListeners.clear();
     this.queue.close();
     await Promise.allSettled([...this.admissions]);
     const cleanup = await Promise.allSettled([
       this.pool.close(),
-      ...[...this.cliLeases.values()].map((lease) => lease.revoke()),
-      ...[...this.cliReservations.values()].map((value) => value.lease.revoke()),
+      ...[...this.cliLeases.values()].map((lease) => this.revokeCliLease(lease)),
+      ...[...this.cliReservations.values()].map((value) => this.revokeCliLease(value.lease)),
       ...[...this.peers.values()].map(async (pending) => {
         const peer = await pending.catch(() => undefined);
         if (peer) await peer.close();
       }),
     ]);
     await Promise.allSettled([...this.tasks]);
+    const lateCliCleanup = await Promise.allSettled(
+      [...this.cliPending].map(([route, pending]) => this.retryUnsentCliCleanup(route, pending)),
+    );
     const storage = await Promise.allSettled([this.storage.close()]);
-    const failures = [...cleanup, ...storage].filter((result) => result.status === "rejected");
+    const failures = [...cleanup, ...lateCliCleanup, ...storage].filter((result) => result.status === "rejected");
     if (failures.length)
       throw new AggregateError(
         failures.map((result) => (result as PromiseRejectedResult).reason),

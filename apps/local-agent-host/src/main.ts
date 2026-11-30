@@ -1,6 +1,9 @@
 import { ServerSpacesRuntime } from "@opencraft/access-control/server-spaces";
 import { SERVER_SPACES_METHOD, SERVER_SPACES_CHANGED, type ServerSpaceCommand } from "@opencraft/appserver-protocol/server-spaces";
+import { MACHINE_SELF_UPDATE_METHOD, PERSONAL_MACHINES_METHOD, type PersonalMachineCommand } from "@opencraft/appserver-protocol/personal-machines";
+import { PersonalMachines, type PersonalMachinesOptions } from "./personal-machines.js";
 import { OPENCRAFT_TERMINAL_RESTORE_EXTENSION, OPENCRAFT_STEER_EVIDENCE_EXTENSION, SHARED_INTERACTIONS_EXTENSION, SHARED_INTERACTIONS_CHANGED, SHARED_INTERACTIONS_READ, SHARED_INTERACTIONS_RESPOND } from "@opencraft/appserver-protocol";
+import { InteractionFault } from "@opencraft/app-host-server/interactions";
 import { nodeObserver } from "@opencraft/observability-contract/node";
 import { dshHostInputs } from "./dsh-host-inputs.js";
 import { handleHostInput } from "./host-input-http.js";
@@ -87,7 +90,7 @@ interface LogicalClient {
   readonly key: string;
   readonly clientId: string;
   readonly owner: import("./dsh-execution-authority.js").DshExecutionOwner;
-  readonly offered: Set<string>;
+  readonly offered: Map<string, string>;
   readonly openedThreads: Set<string>;
   selectedSpaceId?: string;
   initialized?: boolean;
@@ -187,6 +190,8 @@ export async function startLocalAgentHost(options: {
   readonly bridge?: { readonly claudeCode?: BridgeEngineProviderOptions };
   /** Explicit Pi Engine composition owns its own model authority. */
   readonly nativePi?: boolean;
+  readonly personalMachines?: Omit<PersonalMachinesOptions, "directory" | "ownerActorId" | "ownerToken">;
+  readonly selfUpdate?: () => Promise<{ readonly started: boolean }>;
 } = {}) {
   nodeObserver("dsh");
   const storage = options.storage ?? await openLocalAgentStorageWithWorker({ dataDirectory: options.dataDirectory });
@@ -205,14 +210,17 @@ export async function startLocalAgentHost(options: {
   const spaces = new ServerSpacesRuntime({directory:resolve(options.dataDirectory ?? join(homedir(), ".opencraft"),"collaboration")});
   cleanup.push(() => spaces.close());
   await spaces.ready;
-  const agentOnboarding = new AgentOnboardingService();
+  const productDataRoot = resolve(options.dataDirectory ?? join(homedir(), ".opencraft"));
+  const onboardingDeps = createOnboardingDeps(process.env, productDataRoot);
+  const agentOnboarding = new AgentOnboardingService(onboardingDeps, id => {
+    void connectedAgents?.resetEngine(id).catch(() => undefined);
+  });
   cleanup.push(() => agentOnboarding.close());
   let closing = false;
   let onEngineExit: ((error: Error) => void) | undefined;
   let engineStatus: "ready" | "restarting" | "failed" = "ready";
   const bridgeToken = randomBytes(32).toString("hex");
   const persistentSkillsRoot = resolve(options.skillsDirectory ?? join(homedir(), ".opencraft", "skills"));
-  const productDataRoot = resolve(options.dataDirectory ?? join(homedir(), ".opencraft"));
   const machineIdentity = options.machineIdentity
     ? parseRuntimeMachineIdentity(options.machineIdentity)
     : await readHostMachineIdentity(productDataRoot);
@@ -252,7 +260,7 @@ export async function startLocalAgentHost(options: {
       await access(resolve(dirname(plugin), '../../../packages/execution-environment/src/execution-environment.ts'));
       const { build } = await import('esbuild');
       nativePlugin = join(bridgeDirectory, 'dsh-capability-plugin.mjs');
-      // Bundled CommonJS dependencies (e.g. proper-lockfile via the state-file adapter) need `require` in ESM,
+      // Bundled CommonJS dependencies need `require` in ESM,
       // the same banner the packaged DSH routing runtime uses.
       await build({ entryPoints: [plugin], outfile: nativePlugin, bundle: true, platform: 'node', format: 'esm', target: 'node24', logLevel: 'silent',
         banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" } });
@@ -357,7 +365,15 @@ export async function startLocalAgentHost(options: {
     defaultCwd: options.bridge.claudeCode.defaultCwd ?? projectlessWorkspaceRoot ?? homedir(),
   });
   const connectedAgents = new ConnectedAgentHost(agentOnboarding, join(productDataRoot, "connected-agents"), projectlessWorkspaceRoot ?? homedir(), createOnboardingDeps(),
-    claudeBridge === undefined ? undefined : { provider: claudeBridge, engines: ["claude-code"] }, {nativePi:options.nativePi,modelPolicyPath:options.modelPolicyPath,executionCli:options.executionCli});
+    claudeBridge === undefined ? undefined : { provider: claudeBridge, engines: ["claude-code"] }, {
+      nativePi: options.nativePi,
+      modelPolicyPath: options.modelPolicyPath,
+      executionCli: options.executionCli,
+      resolveStagedAttachment: async (name, path) => {
+        const ref = await attachmentStaging.referenceForHostPath(name, path);
+        return ref?.location.kind === "host-file" ? { name: ref.name, path: ref.location.path } : null;
+      },
+    });
   await connectedAgents.start();
   cleanup.push(() => connectedAgents.close());
   cleanup.push(connectedAgents.subscribe((method, params) => {
@@ -637,6 +653,10 @@ export async function startLocalAgentHost(options: {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     response.setHeader("cache-control", "no-store");
     response.setHeader("content-type", "application/json; charset=utf-8");
+    if (personalMachines && url.pathname.startsWith("/__opencraft_machines")) {
+      void personalMachines.http(request, response);
+      return;
+    }
     if (url.pathname === "/host-inputs") {
       void handleHostInput(request, response, token, options.ownerHandoff ? rawInputs : inputs, options.authorizeHostInput, options.ownerHandoff); return;
     }
@@ -653,14 +673,28 @@ export async function startLocalAgentHost(options: {
     response.statusCode = 404;
     response.end(`${JSON.stringify({ ok: false, error: "Not found" })}\n`);
   });
+  const personalMachines = options.personalMachines
+    ? new PersonalMachines({
+        directory: productDataRoot,
+        ownerActorId: spaces.context().actorId,
+        ownerToken: token,
+        ...options.personalMachines,
+      })
+    : undefined;
+  if (personalMachines) {
+    cleanup.push(() => personalMachines.close());
+    await personalMachines.ready();
+  }
   const websocketServer = new WebSocketServer({ noServer: true });
   stopAccepting = async () => {
     closing = true;
+    await personalMachines?.close();
     for (const client of websocketServer.clients) client.close(1001, "OpenCraft is quitting");
     websocketServer.close();
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
   };
   server.on("upgrade", (request, socket, head) => {
+    if (personalMachines?.upgrade(request, socket, head)) return;
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== "/rpc" || url.searchParams.get("token") !== token) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
@@ -677,7 +711,7 @@ export async function startLocalAgentHost(options: {
       let state = clients.get(clientId);
       if (!state) {
         const key = physicalId + ":" + clientId + ":" + randomUUID();
-        state = { key, clientId, owner: { connectionId: key, identity: { id: "local-user", username: "local" } }, offered: new Set(), openedThreads: new Set() };
+        state = { key, clientId, owner: { connectionId: key, identity: { id: "local-user", username: "local" } }, offered: new Map(), openedThreads: new Set() };
         clients.set(clientId, state);
       }
       return state;
@@ -705,8 +739,11 @@ export async function startLocalAgentHost(options: {
     };
     const unsubscribe = adapter.subscribe(deliver);
     const unsubscribeAgents = connectedAgents.subscribe((method, params) => { if (method !== "thread/name/updated") deliver(method, params); });
+    const observesInteraction = (state: LogicalClient, threadId: string) =>
+      socket.readyState === WebSocket.OPEN && clients.get(state.clientId) === state && state.initialized === true &&
+        (state.openedThreads.has(threadId) || lifecycle.receivesNotifications(state.key, threadId));
     const publishShared = (threadId: string, state: LogicalClient) => {
-      if (!state.sharedInteractions || !state.initialized || !(state.openedThreads.has(threadId) || lifecycle.receivesNotifications(state.key, threadId))) return;
+      if (!state.sharedInteractions || !observesInteraction(state, threadId)) return;
       sendClient(socket, state.clientId, { jsonrpc: "2.0", method: SHARED_INTERACTIONS_CHANGED,
         params: adapter.interactions.shared.snapshot(threadId, true) });
     };
@@ -753,9 +790,15 @@ export async function startLocalAgentHost(options: {
       if (request.method === "runtime/client/disconnect" && !("id" in request)) { await disconnectClient(state); return; }
       if (request && typeof request === "object" && typeof request.id === "string" && !("method" in request) && ("result" in request || "error" in request)) {
         if (capabilities.respond(owner, request.id, request.result, request.error)) return;
-        if (!offered.has(request.id)) return;
-        try { await adapter.interactions.respond(request.id, request); }
-        catch (error) {
+        const interactionId = request.id, threadId = offered.get(interactionId);
+        if (!threadId || state.sharedInteractions || !observesInteraction(state, threadId)) return;
+        try {
+          await adapter.interactions.respond(interactionId, request, () => {
+            if (state.sharedInteractions || offered.get(interactionId) !== threadId || !observesInteraction(state, threadId))
+              throw new Error("Interaction subscription expired");
+          });
+        } catch (error) {
+          if (error instanceof InteractionFault) return;
           console.error("[opencraft local host] interaction response failed", error);
           socket.close(1011, "Interaction response failed; reconnect to recover pending requests");
         }
@@ -763,14 +806,16 @@ export async function startLocalAgentHost(options: {
       }
       if (request && typeof request === "object" && "id" in request && (request.method === SHARED_INTERACTIONS_READ || request.method === SHARED_INTERACTIONS_RESPOND)) {
         const p = (request.params ?? {}) as Record<string, unknown>, threadId = typeof p.threadId === "string" ? p.threadId : "";
-        if (!state.initialized || !(openedThreads.has(threadId) || lifecycle.receivesNotifications(state.key, threadId))) {
+        if (!observesInteraction(state, threadId)) {
           send(socket, { id: request.id, error: { code: 403, message: "Conversation subscription required" } }); return;
         }
         try {
           if (request.method === SHARED_INTERACTIONS_READ) { send(socket, { id: request.id, result: adapter.interactions.shared.snapshot(threadId, true) }); return; }
           if (typeof p.interactionId !== "string" || !p.interactionId || typeof p.submissionId !== "string" || !p.submissionId
             || typeof p.result !== "object" || p.result === null || Array.isArray(p.result)) throw new Error("Invalid interaction response");
-          const disposition = await adapter.interactions.respondShared(threadId, p.interactionId, p.submissionId, p.result);
+          const disposition = await adapter.interactions.respondShared(threadId, p.interactionId, p.submissionId, p.result, () => {
+            if (!observesInteraction(state, threadId)) throw new Error("Interaction subscription expired");
+          });
           if (clients.get(clientId) === state) send(socket, { id: request.id, result: { disposition, snapshot: adapter.interactions.shared.snapshot(threadId, true) } });
         } catch (error) { if (clients.get(clientId) === state) send(socket, { id: request.id, error: rpcError(error) }); }
         return;
@@ -845,7 +890,16 @@ export async function startLocalAgentHost(options: {
             ? { ...await connectedAgents.status(), historyImport: true }
             : request.method === "opencraft/agents/onboarding/models"
               ? { models: await connectedAgents.listAgentModels(String((request.params as { id?: string } | null)?.id ?? "")) }
-            : { ...await agentOnboarding.act(request.params), historyImport: true };
+            : await (async () => {
+                const actParams = (request.params && typeof request.params === "object" ? request.params : {}) as { id?: unknown; action?: unknown };
+                const updated = await agentOnboarding.act(request.params);
+                if (typeof actParams.id === "string" && (actParams.action === "sign-in" || actParams.action === "submit-code")) {
+                  await connectedAgents.resetEngine(actParams.id as Parameters<typeof connectedAgents.resetEngine>[0]).catch(() => undefined);
+                } else {
+                  connectedAgents.invalidateDiscovery();
+                }
+                return { ...updated, historyImport: true };
+              })();
           send(socket, { jsonrpc: "2.0", id: request.id, result }); return;
         }
         if (request.method === "model/list") {
@@ -875,6 +929,15 @@ export async function startLocalAgentHost(options: {
         }
         if (request.method === "runtime/machine/read") {
           send(socket, { jsonrpc: "2.0", id: request.id, result: { machine: machineIdentity, agent: "OpenCraft" } }); return;
+        }
+        if (request.method === MACHINE_SELF_UPDATE_METHOD) {
+          if (!options.selfUpdate) throw Object.assign(new Error("Machine self-update is unavailable on this host"), { rpcCode: -32601 });
+          send(socket, { jsonrpc: "2.0", id: request.id, result: await options.selfUpdate() }); return;
+        }
+        if (request.method === PERSONAL_MACHINES_METHOD) {
+          if (!personalMachines) throw Object.assign(new Error("Personal machine enrollment is unavailable"), { rpcCode: -32601 });
+          const result = await personalMachines.command(request.params as PersonalMachineCommand);
+          send(socket, { jsonrpc: "2.0", id: request.id, result }); return;
         }
         if (request.method.startsWith("storage/documents/")) {
           const result = hostDocuments.handle(request.method, request.params);
@@ -1065,6 +1128,8 @@ export async function startLocalAgentHost(options: {
                 "opencraft/scoped-model-catalog": { version: 1 },
                 "opencraft/agent-usage": { version: 1, providers: ["codex", "cursor"] },
                 "opencraft/server-spaces": {version:1},
+                ...(personalMachines ? { "opencraft/personal-machines": { version: 1 } } : {}),
+                ...(options.selfUpdate ? { "opencraft/machine-runtime": { version: 1, selfUpdate: true } } : {}),
                 ...(claudeBridge === undefined ? {} : {
                   [OPENCRAFT_STEER_EVIDENCE_EXTENSION]: claudeBridge.extensions[OPENCRAFT_STEER_EVIDENCE_EXTENSION],
 
@@ -1079,6 +1144,10 @@ export async function startLocalAgentHost(options: {
         if (request.method === "thread/delete" && typeof targetThread === "string") await adapter.invalidateTranscriptCache(targetThread);
         const capabilityThreadId = (result as { thread?: { id?: string } } | null)?.thread?.id
           ?? (request.params as { threadId?: string } | undefined)?.threadId;
+        if (request.method === "thread/unsubscribe" && typeof capabilityThreadId === "string") {
+          openedThreads.delete(capabilityThreadId);
+          for (const [id, threadId] of offered) if (threadId === capabilityThreadId) offered.delete(id);
+        }
         if (typeof capabilityThreadId === "string" && ["thread/start", "thread/resume", "thread/fork", "thread/read", "turn/start"].includes(request.method)) publishShared(capabilityThreadId, state);
         if (request.method === "turn/start" && typeof capabilityThreadId === "string") lifecycle.acceptedTurn(capabilityThreadId, request.params as Record<string, unknown>);
         send(socket, { jsonrpc: "2.0", id: request.id, result }, request.method);
@@ -1091,8 +1160,9 @@ export async function startLocalAgentHost(options: {
           if (typeof threadId === "string") openedThreads.add(threadId);
           state.unsubscribeInteractions?.();
           state.unsubscribeInteractions = adapter.interactions.subscribe(interaction => {
-            if (state.sharedInteractions || !openedThreads.has(interaction.params.threadId) || offered.has(interaction.id)) return;
-            offered.add(interaction.id);
+            const threadId = interaction.params.threadId;
+            if (state.sharedInteractions || !openedThreads.has(threadId) || !observesInteraction(state, threadId) || offered.has(interaction.id)) return;
+            offered.set(interaction.id, threadId);
             sendClient(socket, clientId, { jsonrpc: "2.0", ...interaction });
           });
         }

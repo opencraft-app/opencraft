@@ -17,10 +17,14 @@ export interface CodexBridgeOwners {
   readonly projectHistory: NonNullable<BridgePolicy["projectHistory"]>;
   readonly projectNotification: NonNullable<BridgePolicy["projectNotification"]>;
   readonly observeTitle: NonNullable<BridgePolicy["observeTitle"]>;
+  readonly observeIdentityResult: NonNullable<BridgePolicy["observeIdentityResult"]>;
+  readonly beforeUserInput: NonNullable<BridgePolicy["beforeUserInput"]>;
   /** Whether prepareInput records verified senders now (the owner opens its sender store on connect). */
   readonly senderAttribution: () => boolean;
+  readonly executionGit?: BridgePolicy["executionGit"];
   readonly usage: NonNullable<BridgePolicy["usage"]>;
   readonly queueGuard: NonNullable<BridgePolicy["queueGuard"]>;
+  readonly topology?: BridgePolicy["topology"];
   readonly releaseForAdoption: NonNullable<BridgePolicy["releaseForAdoption"]>;
   /** The bridge's public↔native Thread identities, for duties the owner performs by native session. */
   bindThreadIdentities(identities: ReturnType<CodexProviderBridge["threadIdentities"]>): void;
@@ -79,13 +83,15 @@ const ACTOR_INPUT = "actor-input:";
  * steered rather than again at dispatch.
  */
 export function collaborationQueueGuard(owners: CollaborationQueueOwners): CodexBridgeOwners["queueGuard"] {
-  return async (threadId, method, params, context, find) => {
+  return async (threadId, method, params, context, find, readCompletion) => {
     const actorRequest = context.collaborationRequestId;
     const selected = text(params.queuedSubmissionId)
       ? await find({ queuedSubmissionId: text(params.queuedSubmissionId) })
       : null;
     const clientId = selected?.clientUserMessageId ?? text(params.clientUserMessageId);
     const actorInput = clientId.startsWith(ACTOR_INPUT);
+    if (method === "thread/queue/delete" && actorRequest && selected?.clientUserMessageId !== `${ACTOR_INPUT}${actorRequest}`)
+      throw new CollaborationQueueRefusal(-32600, "Actor input requires its trusted admission");
     if (
       selected &&
       actorInput &&
@@ -107,7 +113,9 @@ export function collaborationQueueGuard(owners: CollaborationQueueOwners): Codex
     if (method === "thread/queue/collaborationReceipt") {
       if (!actorRequest) throw new CollaborationQueueRefusal(-32600, "Trusted Actor admission required");
       const row = await find({ clientUserMessageId: `${ACTOR_INPUT}${actorRequest}` });
-      return { result: { receipt: row ? { id: row.id, state: row.state, targetTurnId: row.targetTurnId } : null } };
+      const completion = row && params.includeCompletion === true && readCompletion ? await readCompletion(row) : undefined;
+      return { result: { receipt: row ? { id: row.id, state: row.state, targetTurnId: row.targetTurnId,
+        ...(completion ? { completion } : {}) } : null } };
     }
     if (method === "thread/queue/add") {
       if (actorInput) {

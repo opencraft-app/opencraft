@@ -238,6 +238,7 @@ platforms, including for lockfiles, CI changes or an unreadable diff.
 | Changed area | Automatic validation |
 | --- | --- |
 | Root Markdown, README/AGENTS, `docs/`, `design/`, `.agents/` | No product build or server archive; secrets scan and upstream contract remain |
+| Public site under `website/` | Build the static website; website-only PRs and merge groups skip product checks and Docker Compose validation while security and upstream checks still run |
 | Web renderer source or shared CSS/SCSS | Web browser build, typecheck and React runtime tests |
 | Expo application | Web compatibility build; native/Expo validation is opt-in |
 | Electron Main/Preload/native code, Daemon, local agent host, DSH runtime | Linux server regressions; desktop/native validation is opt-in |
@@ -246,6 +247,20 @@ platforms, including for lockfiles, CI changes or an unreadable diff.
 | Release scripts (`scripts/release/*.mjs`, `*.sh`), their tooling tests, or workflows other than `build-matrix.yml` and `ci-plan.yml` | No product build or server regression: every PR's plan job runs the release and CI tooling tests, and workflow-lint checks workflow changes |
 | Root manifests/lockfile/toolchain, `.github/actions`, `build-matrix.yml`/`ci-plan.yml` or the selector | Web build, all installation-root audits, managed Web and Linux server regressions |
 | Server archive/installer/deployment inputs or build artifact contract | Linux server regressions plus archive build and smoke test |
+
+For PRs targeting `opencraft-app/opencraft:main`, GitHub organization owners
+and members with a same-repository source branch get lightweight feedback.
+After contribution admission, one build job runs format and lint on the PR's
+added source files, the hover policy, and the selected chat, AppServer client,
+startup or extension tests. The security workflow still scans for credentials,
+and CodeQL still runs on the PR. The portable builds, broad regression suites,
+browser smoke tests and Docker Compose drill run on the queue's `merge_group`
+using the existing selection for the combined candidate.
+
+Fork and external PRs, an unreadable diff, and changes to the website, CI,
+toolchain, dependencies or server archive inputs keep their existing PR validation. Both
+profiles report the same required `build-checks` and `security-checks` statuses.
+Each aggregate requires the jobs selected for its event to succeed.
 
 Any change that selects a Web build or Linux server regressions also runs
 `core-tests`: the full `npm run typecheck`, `check:boundaries` and every suite
@@ -575,6 +590,14 @@ The Linux ARM64 container entry is maintained in [`deploy/docker/`](../../deploy
 It packages the Headless gateway and exports matching native Codex/Pi execution
 owners for the host, with independent bind-mounted data and workspaces. The
 container build is separate from the single-owner archive target below.
+
+For the optional Cloudflare workspace image, build the same verified tree with
+`docker build --target workspace -f deploy/docker/Dockerfile .`. This target
+starts the packaged Brain and Hands together. Pass its immutable digest to the
+WorkspaceHost deployment and supply the installation machine identity and
+private model egress configuration described in the [Cloudflare workspace
+assembly](../architecture/platform/cloudflare-deployment.md#57-workspacehost-状态2026-11-24).
+The default target continues to produce the Compose image.
 
 ### Headless Linux server archive
 

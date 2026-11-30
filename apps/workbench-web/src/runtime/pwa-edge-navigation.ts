@@ -1,4 +1,5 @@
 import { createEdgeGestureBridge, EDGE_GESTURE_GUTTER } from "./edge-gesture-bridge";
+import { mobileContainer } from "./mobile-container";
 
 /** iOS reserves screen edges for native history traversal even when the
  * document already disables overscroll. Cancel the starting contact before
@@ -6,10 +7,13 @@ import { createEdgeGestureBridge, EDGE_GESTURE_GUTTER } from "./edge-gesture-bri
  */
 export function bindPwaEdgeNavigation(document: Document): () => void {
   const view = document.defaultView;
-  // Apple's standalone flag identifies Home Screen apps, including iPadOS.
+  // Apple's standalone flag identifies Home Screen apps, including iPadOS;
+  // packaged mobile containers likewise delegate edge swipes to Web navigation.
   // Ordinary Safari tabs, embedded views and desktop windows retain native input.
-  if (!view || (view.navigator as Navigator & { standalone?: boolean }).standalone !== true
-    || view.top !== view) return () => {};
+  const ownsScreenEdges = Boolean(
+    view && ((view.navigator as Navigator & { standalone?: boolean }).standalone === true || mobileContainer(view) !== null),
+  );
+  if (!view || !ownsScreenEdges || view.top !== view) return () => {};
 
   const bridge = createEdgeGestureBridge();
   const start = (event: TouchEvent) => {

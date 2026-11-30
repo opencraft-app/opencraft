@@ -10,14 +10,14 @@ Server 存储入口复用 Headless 的 `server.lock` 内核进程锁，离线管
 
 OpenCraft 自有 SQLite 共两类，全部经 `openManagedDatabase` 打开并在打开时向前迁移：
 
-- **Server 核心库** `opencraft-server.sqlite`：迁移链在 `packages/storage-node/src/server/migrations/`，canonical 链 v1–v27；另有一条已发布分叉 `generic-legacy-v13`，在 v13 之后追加收敛迁移，最终结构与 canonical 相同。产品可在同一库内登记自己的扩展迁移族（独立账本，不占核心版本号），见[Server 产品扩展迁移族](#server-产品扩展迁移族)。
+- **Server 核心库** `opencraft-server.sqlite`：迁移链在 `packages/storage-node/src/server/migrations/`，canonical 链 v1–v28；另有一条已发布分叉 `generic-legacy-v13`，在 v13 之后追加收敛迁移，最终结构与 canonical 相同。产品可在同一库内登记自己的扩展迁移族（独立账本，不占核心版本号），见[Server 产品扩展迁移族](#server-产品扩展迁移族)。
 - **36 个独立 owner**：登记在 `packages/storage-node/stores.json`，每个 owner 的迁移在 `packages/storage-node/src/stores/<id>/`，账本互不相关。
 
 下表“版本”是当前源码中该库账本的最高 version。`ui-preferences-store`、`connector-configuration-store`、`client-resources-sqlite` 已退休，只供桌面导入器读取旧文件，不在表中。
 
 | 组件（进程） | 库文件 | owner id | 版本 | 何时打开并迁移 |
 |---|---|---|---|---|
-| **Headless 服务器**（`apps/headless-server`，数据目录 `<H>` = `OPENCRAFT_SERVER_DATA_DIR`） | `<H>/opencraft-server.sqlite` | Server 核心 | v27 | 启动时，业务服务之前；同目录离线管理工具 `access-admin`、`human-account`、`ssh-keys` 须先停服 |
+| **Headless 服务器**（`apps/headless-server`，数据目录 `<H>` = `OPENCRAFT_SERVER_DATA_DIR`） | `<H>/opencraft-server.sqlite` | Server 核心 | v28 | 启动时，业务服务之前；同目录离线管理工具 `access-admin`、`human-account`、`ssh-keys` 须先停服 |
 | | `web-push.sqlite` | web-push-node | v3 | 启动时 |
 | | `im-posts.sqlite`、`im-switchboard.sqlite` | post-receipts、im | v1、v3 | 启动后段（IM 插件） |
 | | `mcp-apps.sqlite` | mcp-apps | v1 | 启动时 |
@@ -34,7 +34,7 @@ OpenCraft 自有 SQLite 共两类，全部经 `openManagedDatabase` 打开并在
 | | `opencraft-managed-connectors.sqlite` | connector-host | v1 | 同上 |
 | | `tasks.sqlite` | tasks | v5 | 同上（配置了数据目录时） |
 | | `conversation-schedules.sqlite`、`interrupted-turn-recovery.sqlite` | host-schedules、host-recovery | v1、v1 | Host 启动时 |
-| | `collaboration/opencraft-server.sqlite` | Server 核心 | v27 | Host 启动时（协作空间） |
+| | `collaboration/opencraft-server.sqlite` | Server 核心 | v28 | Host 启动时（协作空间） |
 | | `cache/transcript-index.sqlite`、`artifacts/catalog.sqlite` | transcript-read-cache、artifact-catalog | v1、v1 | 首次读历史 / 首次用附件时 |
 | **Codex 适配器组**（桌面在 daemon 内；Headless 在 `<H>/codex`） | `opencraft-host-state.sqlite`（旧目录沿用 `codex-host-queue.sqlite`） | opencraft-host-state-database | v17 | 首次连接 Codex Host 时 |
 | | `opencraft-message-attachments.sqlite`（旧名 `codex-message-attachments.sqlite`） | opencraft-message-attachments | v2 | 同上 |
@@ -44,15 +44,15 @@ OpenCraft 自有 SQLite 共两类，全部经 `openManagedDatabase` 打开并在
 | | `account-pool.sqlite` | account-pool-host | v4 | 同上，仅内嵌模式（未配置 codex-core 地址，桌面默认） |
 | | `tasks.sqlite`、`cache/transcript-index.sqlite` | tasks、transcript-read-cache | v5、v1 | 首次请求 Tasks / 首次读历史时 |
 | **Electron Main**（`apps/desktop`，`userData` 目录，只存客户端角色数据） | `opencraft-desktop.sqlite`：界面偏好、连接器选择、扩展本地文档、客户端资源 | desktop-client | v1 | 启动时；首次启动时导入旧版的四个独立文件，见[客户端库合并](#electron-main-客户端库合并) |
-| **桌面 daemon**（服务端角色，随托盘常驻） | `userData/human-account/opencraft-server.sqlite` | Server 核心 | v27 | daemon 启动、监听 IPC 之前打开、迁移并持有 `server.lock`，同时提供本机账号服务；Electron Main 不打开该库，只把账号路由转发给 daemon，见[桌面服务端角色](#桌面服务端角色与账号服务) |
+| **桌面 daemon**（服务端角色，随托盘常驻） | `userData/human-account/opencraft-server.sqlite` | Server 核心 | v28 | daemon 启动、监听 IPC 之前打开、迁移并持有 `server.lock`，同时提供本机账号服务；Electron Main 不打开该库，只把账号路由转发给 daemon，见[桌面服务端角色](#桌面服务端角色与账号服务) |
 | **codex-core**（`apps/codex-core`，独立升级） | `account-pool.sqlite` | account-pool-host | v4 | 账号 Core 启动时 |
 | | `codex-generations.sqlite` | generation-registry | v2 | generation 路由服务启动时 |
-| **其他独立进程** | agent-bridge-host 配置的库路径 | agent-bridge-host | v4（含共享线程排队表） | 进程启动时 |
+| **其他独立进程** | Bridge Host 与 Gateway 各自配置的 SQLite 路径 | agent-bridge-host | v7（含历史 ID 筛选索引） | 各自存储 Worker 启动时 |
 | | `observe.sqlite` | observability | v6 | observability-service 启动时 |
 | | `owner-handoff/consumer-receipts.sqlite` | dsh-consumer-receipts | v1 | dsh-host 启动时 |
 | | `employee-git-vault.sqlite` | employee-git-vault-store | v1 | 执行环境插件启动时（DSH、Pi、ACP Host） |
-| **多进程共享路径** | `OPENCRAFT_MODEL_GATEWAY_DATABASE` 指定的库 | model-gateway | v4 | 每次操作短开短关：Headless、Codex 适配器、Local Agent 模型配置、codex-core 计量与 `scripts/admin/model-gateway.ts` |
-| **AccountCore DO**（可选 Cloudflare 部署，[§5.6](../platform/cloudflare-deployment.md#56-accountcore-状态2026-11-24)） | 对象自己的 SQL，三条链同库：策略记在 `schema_migrations`，其余两个族记在 `schema_family_migrations`（`@opencraft/sql/families`，[同库多条迁移链](../platform/storage-ports.md#生命周期仍归-owner)） | model-usage-policy、account-pool-host、account-credential-records | v1、v4、v1 | 对象构造时（`blockConcurrencyWhile` 内）；任一链被拒绝则对象保持关闭 |
+| **多进程共享路径** | `OPENCRAFT_MODEL_GATEWAY_DATABASE` 指定的库 | model-gateway | v4 | Headless 的设置路由：首个网关请求打开，account 关闭时关闭；其余每次操作短开短关：Codex 适配器、Local Agent 模型配置、codex-core 计量与 `scripts/admin/model-gateway.ts` |
+| **AccountCore DO**（可选 Cloudflare 部署，[§5.6](../platform/cloudflare-deployment.md#56-accountcore-状态2026-11-24)） | 对象自己的 SQL，四条链同库：策略记在 `schema_migrations`，其余三个族记在 `schema_family_migrations`（`@opencraft/sql/families`，[同库多条迁移链](../platform/storage-ports.md#生命周期仍归-owner)） | model-usage-policy、account-pool-host、account-credential-records、model-gateway | v1、v4、v1、v4 | 对象构造时（`blockConcurrencyWhile` 内）；任一链被拒绝则对象保持关闭 |
 
 ### 同一库文件被多个组件打开
 
@@ -61,7 +61,7 @@ OpenCraft 自有 SQLite 共两类，全部经 `openManagedDatabase` 打开并在
 - **model-gateway**：Headless 与独立升级的 codex-core 会打开同一路径。给该库加迁移时，codex-core 必须与 Headless 同批升级；先升级的一方会让另一方在升级完成前无法打开该库。
 - **model-usage-policy**：Headless 常驻打开 `<H>/model-usage-policy.sqlite`；dsh-host、engine-host、acp-host 启动时各打开一次以完成迁移，默认路径是各自数据目录的上一级。部署让它们落到同一文件时，同样要同批升级。
 - **桌面 `human-account/opencraft-server.sqlite`**：只有 daemon 打开、迁移并持有写锁，Electron Main 不打开它。Main 发现另一构建的 daemon 仍在运行时（例如 Main 崩溃后升级了 App），先请它正常退出，再由本构建的 daemon 打开并迁移。
-- **account-pool-host 与 model-usage-policy 的链也在 AccountCore DO 中运行**：DO 与 Node owner 读同一份已发布链（账号池追加的迁移来自同一生成注册表），给这两个 owner 加迁移时，新 SQL 必须能在 DO SQL 上执行（不用 `PRAGMA`、`ATTACH`、`BEGIN` 文本），并在 `test:account-core:workerd` 中验证；DO 只有一个库，各链对象须保持各自前缀（账号池 `pool_`、凭据记录 `account_credential_`），不得与同库的其他链重名。
+- **account-pool-host、model-usage-policy 与 model-gateway 的链也在 AccountCore DO 中运行**：DO 与 Node owner 读同一份已发布链（账号池追加的迁移来自同一生成注册表），给这些 owner 加迁移时，新 SQL 必须能在 DO SQL 上执行（不用 `PRAGMA`、`ATTACH`、`BEGIN` 文本），并在 `test:account-core:workerd` 中验证；DO 只有一个库，各链对象须保持各自前缀（账号池 `pool_`、凭据记录 `account_credential_`、网关 `gateway_`），不得与同库的其他链重名。
 - **Server 核心库有三份独立实例**（Headless、桌面 `human-account`、Local Agent Host `collaboration`），文件不同，各自随所在组件迁移；修改核心 schema 会影响全部三处。
 
 `account-pool.sqlite`、`tasks.sqlite`、`conversation-schedules.sqlite` 等在不同组件里各有一份，位于不同目录，互不影响。
@@ -73,10 +73,14 @@ OpenCraft 自有 SQLite 共两类，全部经 `openManagedDatabase` 打开并在
 - `ordinary-workspaces.sqlite`（`apps/local-agent-host/src/ordinary-workspace-store.ts`）：直接用 `DatabaseSync` 与 `CREATE TABLE IF NOT EXISTS`，违反“运行时建表只由迁移执行”的规则，是待迁移的存量。
 - `assistant.sqlite`（`apps/personal-assistant`）：自管 `user_version`，升级前另存 `schema<N>-before-coordination.sqlite`。
 - 引擎私有库（Pi 的 `pi_<id>.sqlite`、Codex 原生 `queue_1.sqlite`、`CODEX_HOME` 与 DSH 目录下的原生库）由引擎自己升级；OpenCraft 只读或按既有搬运语义访问。
-- 锁文件（`.codex-writer.sqlite`、`.codex-runtime.sqlite`、`.codex-routing-owner.sqlite`、`schema-lock.sqlite`、`.opencraft-owned-storage-lock.sqlite`、`*.writer`、`server.lock`、Pi 的 `pi_<id>.sqlite.lock`、Pi owner 的 `pi-owner.lock`、ACP owner 的 `acp-owner.lock`）只用于互斥，没有业务表。这三类 owner 锁都经 `@opencraft/sqlite-node` 的 `acquireOwnerLock`（基于 `acquireProcessWriter` 的内核单写者，旁有 `<lock>.owner.json` 进程身份）持有：进程存活期间（即使事件循环长时间停顿或被 SIGSTOP）从不过期，进程退出即释放，没有可被判定为 stale 或在定时器里抛 `ECOMPROMISED` 的刷新计时器；同进程第二写者同样以 `ELOCKED` 拒绝。锁路径沿用旧版 proper-lockfile 租约的路径但变为普通文件，旧版 mkdir 锁者既无法获取也无法删除；旧版目录租约只在 mtime 远超其刷新周期（60s）后才被转换，新鲜目录仍按占用拒绝。
+- 锁文件（`.codex-writer.sqlite`、`.codex-runtime.sqlite`、`.codex-routing-owner.sqlite`、`schema-lock.sqlite`、`.opencraft-owned-storage-lock.sqlite`、`*.writer`、`server.lock`、Pi 的 `pi_<id>.sqlite.lock`、Pi owner 的 `pi-owner.lock`、ACP owner 的 `acp-owner.lock`、Host 存储的 `.daemon-storage-owner.lock`、PTY owner 的 `terminal-pty.lock`、个人助理 Host 的 `.personal-assistant-host.lock` 与 runner 的 `<profile>.lock`、Brain 的 `native-host.lock`、状态文档的 `<file>.lock`）只用于互斥，没有业务表。仓库已不再依赖 proper-lockfile。进程生命周期的 owner 锁都经 `@opencraft/sqlite-node` 的 `acquireOwnerLock`（基于 `acquireProcessWriter` 的内核单写者，旁有 `<lock>.owner.json` 进程身份）持有：进程存活期间（即使事件循环长时间停顿或被 SIGSTOP）从不过期，进程退出即释放，没有可被判定为 stale 或在定时器里抛 `ECOMPROMISED` 的刷新计时器；同进程第二写者同样以 `ELOCKED` 拒绝。锁路径沿用旧版 proper-lockfile 租约的路径但变为普通文件，旧版 mkdir 锁者既无法获取也无法删除；旧版目录租约只在 mtime 远超其刷新周期（60s）后才被转换，新鲜目录仍按占用拒绝。
   - `pi_<id>.sqlite.lock`：每个 Pi 会话库一个写者（`PiDurableSession`）。
   - `pi-owner.lock`（Pi 数据目录）：Headless 进程内 Pi 引擎与独立 engine host（`scripts/server-deployment/engine-host.mjs`）共用，同一数据目录只允许其一持有 Pi owner；engine host 另以 `pi-writer.lock`（flock）排除第二个 engine host。
   - `acp-owner.lock`（ACP 数据目录）：独立 ACP host（`scripts/server-deployment/acp-host.mjs`）持有，另以 `acp-writer.lock`（flock）排除第二个 ACP host。
+  - `.daemon-storage-owner.lock`（Host 数据目录）：daemon 与 DSH host 在整个存储生命周期持有（见下文 daemon 启动与 owner）；同步迁移或引擎启动阻塞事件循环也不会失去它。
+  - `terminal-pty.lock`（PTY 目录旁）：独立 PTY owner 进程持有；`.personal-assistant-host.lock`（个人助理目录）：同一安装只有一个 Host 预配 Bot，备用 Host 每个调和周期重试一次，持有者死亡后立即接管；因为它在 Headless／daemon 的网络事件循环上周期性重试，用 `@opencraft/sqlite-node/locks` 的 `acquireOwnerLockOffThread` 由锁 Worker 取锁与持锁（同样的 owner 锁语义，Worker 退出或进程死亡即释放，Worker 失效时关闭 Host），主线程只 await；其余 owner 锁只在进程启动时取一次；`<profile>.lock`：runner 持有，新 runner 以 1 秒间隔重试 12 次等待前任关闭，评估脚本同路径加锁、不重试；`native-host.lock`（Brain 数据目录）：每个 Brain 一个。
+  - 状态文档 `<file>.lock`（`fileStateDocumentStore`，Hub 状态用 `<file>.state-lock`）是短临界区锁，只覆盖一次读改写，不是 owner 租约：同样是永久锁文件上的 SQLite 独占事务，但由每进程一个、空闲时不阻止退出的锁 Worker（`@opencraft/sqlite-node/locks` 的 `lockFileExclusive`；`lock.worker.ts`，打包为 `lock-worker.mjs`，列在 `OWNER_WORKERS`，须与发起 update 的打包产物同目录）持有，调用方事件循环不做同步 IO；Worker 只在首次 update 时启动，只读路径不启动。重试与原租约相同（20 次、20ms 倍增至 200ms），耗尽时仍以 `ELOCKED`（"Lock file is already being held"）失败。持有者停顿不会被抢，被杀立即释放。旧版目录租约同样只在 60s 后转换；新版锁文件使旧版进程的 update 一律失败（无法创建或删除），因此混跑期间旧版写入失败而不是与新版并发写入。
+  - 同一进程关闭指向已加锁 inode 的任意描述符会丢失本进程的 POSIX 锁，所以锁文件只由 SQLite 打开；DSH 冷资源摘要跳过空的 `*.lock` 文件、`*.lock.owner.json` 与 `*.lock-journal`。
   - 新旧版本混跑时：新版不会因旧版 owner 停顿而接管其新鲜目录租约；旧版遇到新版的普通文件锁时 mkdir 失败且无法删除，因而也不会接管。
 
 客户端 IndexedDB 另有独立版本号，不走 SQLite 账本：`opencraft-host-connections` v2，`opencraft-sidebar-layout`、`opencraft-appserver-replica`、UI 偏好、扩展文档、客户端资源与 blob 库均为 v1。
@@ -118,7 +122,7 @@ OpenCraft 自有 SQLite 共两类，全部经 `openManagedDatabase` 打开并在
 
 | 文件名 | Owner 进程与源码 | 数据目录 | 数据职责 |
 |---|---|---|---|
-| `opencraft-server.sqlite` | [Server storage owner](../../../packages/storage-node/src/server/index.ts)；Headless 与离线管理工具独占同一 fence | Headless installation data directory | Actors、human logins/local accounts、memberships、account onboarding、collaboration/orchestration、session capability bindings、conversation access、shared notes、personal model defaults (keyed by human Actor and Host; v23)、execution ENV creation reservations（v24）、conversation resource lifecycle（v25；旧 `conversation-resources.json` 一次性导入，见 [server-core-owner](server-core-owner.md)）、personal SSH keys and their audit（v26；见 [personal-ssh-keys](../identity/personal-ssh-keys.md)）、cross-device thread read receipts（v27；见 [account read receipt authority](../platform/identity-and-access.md#account-read-receipt-authority)） |
+| `opencraft-server.sqlite` | [Server storage owner](../../../packages/storage-node/src/server/index.ts)；Headless 与离线管理工具独占同一 fence | Headless installation data directory | Actors、human logins/local accounts、memberships、account onboarding、collaboration/orchestration、session capability bindings、conversation access、shared notes、personal model defaults (keyed by human Actor and Host; v23)、execution ENV creation reservations（v24）、conversation resource lifecycle（v25；旧 `conversation-resources.json` 一次性导入，见 [server-core-owner](server-core-owner.md)）、personal SSH keys and their audit（v26；见 [personal-ssh-keys](../identity/personal-ssh-keys.md)）、cross-device thread read receipts（v27；见 [account read receipt authority](../platform/identity-and-access.md#account-read-receipt-authority)）、子会话通知授权查找索引（v28） |
 | `im-posts.sqlite` | Headless IM composition：[ImPostReceipts](../../../plugins/im/src/post-receipts.ts) | IM data directory | Standalone native channel post claims/receipts; schema v1, hashes and official IDs only, interrupted claims become unknown without resend |
 | `thread-identity.sqlite` | Headless Hub：[ThreadIdentityDatabase](../../../apps/opencraft-daemon/src/thread-identity-database.ts) / AppServerIdentityOverlay | Headless `thread-identities/opencraft-server` | DSH trusted sender/creator, fork origins and derived 企业身份 presence/completion; no native messages or execution state |
 | `opencraft-client-resources.sqlite` | Electron Main：[client resource store](../../../packages/document-storage/src/client-resources-sqlite.ts) | Electron `userDataDirectory` | 跨端客户端资源；本地原件 CAS，远端展示副本可清理；lazy open，独立 schema v1；**已退休**：数据并入 `opencraft-desktop.sqlite`，旧文件保留作恢复副本 |
@@ -337,7 +341,7 @@ Drizzle Kit当前SQLite表达式索引的SQL序列化会拆开表达式内逗号
 
 [daemon main](../../../apps/opencraft-daemon/src/main.ts) 取得 Host 存储 owner 后，检查旧 IPC socket，打开 Local Agent 基础五库和配置目录的 Tasks，再监听 IPC；存储失败释放资源、拒绝监听，启动入口非零退出。DSH 引擎仍在首次创建 local Host transport 时懒启动。[Local Agent Host main](../../../apps/local-agent-host/src/main.ts) 消费已打开的存储，业务恢复与资源清理由 owner 执行；Node Host 入口未传入 storage 时自行打开对应配置库；浏览器嵌入不打开 Node SQLite，独占责任仍在调用方。
 
-[daemon-storage-owner](../../../apps/local-agent-host/src/storage/daemon-storage-owner.ts) 用短互斥串行化 claim/release，记录 PID 与随机 claim，活 PID 阻止第二个 daemon 接管；死 PID 可在互斥内替换。随机 claim 确保释放者只删除自己的记录。短互斥不跨越同步迁移，整个存储生命周期没有 heartbeat；不是凭锁文件存在或 heartbeat 超时推断旧 owner 已死，也不是 SQLite 自身的跨库锁。当前检查的是 PID 存活，不承诺 PID 重用身份识别。
+[daemon-storage-owner](../../../apps/local-agent-host/src/storage/daemon-storage-owner.ts) 在整个存储生命周期持有 `.daemon-storage-owner.lock` 内核单写者锁（`acquireOwnerLock`，不重试）：活着的 owner 即使事件循环被同步迁移长时间阻塞也不会失去它，进程死亡（任何 PID 命名空间）即释放，没有 heartbeat 或超时推断；第二个 daemon 以 "Host storage already owned" 拒绝。旧版用同一路径的短 mtime 互斥串行化 PID 记录 `.daemon-storage-owner.json`；新版不再写该记录，但其进程仍活着（PID 存活且化身一致）时拒绝接管，已死的记录在锁内删除。旧版 daemon 遇到新版锁文件无法取得互斥，因而不会启动。
 
 [daemon/ready.storage](../../../packages/daemon-ipc/src/index.ts) 是保留给旧客户端的可选五库摘要：name、status、appliedVersion、可选 backupPath、movedAside；不传记录或连接。新增可选 `daemon/ready.storageOutcomes` 携带完整、可扩展的 name 与可选 hostId；新客户端优先解析它，仍接纳省略该字段的旧五库消息。旧客户端继续读取原 `storage`，忽略新字段。[daemon server](../../../apps/opencraft-daemon/src/server.ts) 在认证握手回传处置结果，[gateway `/health`](../../../scripts/server-deployment/gateway.mjs) 经过 daemon IPC 与外部 core 健康检查后附带完整 `storage`；默认 Headless `/__opencraft_health.storage` 同样只列实际已打开的 owner。Codex 私有库打开失败不发布该 Host open，SSH 管理仅在配置/使用时打开；未使用的可选功能不降低默认 Host 的可用性。status 为 fresh / up-to-date / migrated / adopted / moved-aside，摘要表示本次打开处置，不是备份目录清单。存储失败不伪装 ready，更新器沿既有健康失败回退逻辑处置，`ok` 判定不变。
 

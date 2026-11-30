@@ -385,6 +385,28 @@ export class CrewWork {
     if (!owned && !this.forMessage(messageId)) this.open(context, target, messageId);
   }
 
+  /**
+   * Opens crew work when a shared space Bot is @mentioned in a group chat by a member (including its owner).
+   */
+  openForGroupMention(context: ActorContext, target: string, messageId: string): boolean {
+    const space = this.crew.botSpace(target),
+      sender = this.actors.get(context.actorId);
+    if (space === null || sender?.kind !== "human" || !this.#member(space, sender.id)) return false;
+    if (!this.forMessage(messageId)) this.open(context, target, messageId);
+    return true;
+  }
+
+  /** If a work item originated from a group channel message, returns that channelId and messageId. */
+  originChannelMessage(workId: unknown): { channelId: string; messageId: string } | null {
+    const row = this.#row(workId);
+    if (!row.message_id) return null;
+    const msg = this.db
+      .prepare("SELECT id,channel_id,target_kind FROM actor_messages WHERE id=?")
+      .get(String(row.message_id));
+    if (!msg || msg.target_kind !== "channel" || typeof msg.channel_id !== "string") return null;
+    return { channelId: String(msg.channel_id), messageId: String(msg.id) };
+  }
+
   /** Opens work for a message just sent to a space Bot. Bot hand-offs spend the root's budget. */
   open(context: ActorContext, assigneeId: string, messageId: string, parentWorkId?: unknown): string {
     const space = this.crew.botSpace(assigneeId) ?? fail(400, "crew_assignee_not_bot");

@@ -1,3 +1,4 @@
+import type { PersonalMachinesController } from "./personal-machine-environment-source";
 import { bindConversationReturnLifecycle, type ConversationLifecycleSource } from "./conversation-return-lifecycle";
 import type { ChannelSearchRegistry } from './channel-search-contribution';
 import { beginObservedOperation } from "./observability";
@@ -5,7 +6,7 @@ import { ThreadPinWriter } from "./thread-pin-writer";
 import type { HostScheduleCatalog } from "./scheduled-task-catalog-context";
 import type { ConversationScheduleSummary, ConversationSchedulesRequestPort } from "@opencraft/appserver-protocol";
 import { ApplicationBrandingRegistry } from "./application-branding";
-import { createAppServerContentSearchSource, type ConversationSearchSource } from "./conversation-content-search";
+import type { ConversationSearchSource } from "./conversation-content-search";
 import { IdentityAvatarContributionRegistry } from "./identity-avatar-contributions";
 import { useAccountModelDefaults } from "./use-account-model-defaults";
 import { readModelSelection, rememberModelSelection } from "./model-selection-preferences";
@@ -275,7 +276,6 @@ export function AppServerRuntimeProvider({
     };
   }, [registry]);
   const applicationContextValue = useMemo<AppServerApplicationContextValue>(() => ({
-    draftRecovery: supervisor.draftRecovery,
     setConversationPresentationActive: supervisor.setConversationPresentationActive,
     tasks: supervisor.tasks,
     threadAttention: supervisor.threadAttention,
@@ -412,6 +412,26 @@ export function useAppServerHosts(): AppServerHostCatalog {
   return value;
 }
 
+export function useOptionalPersonalMachines() {
+  const [controller, setController] = useState<PersonalMachinesController | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void import("./personal-machine-environment-source").then((mod) => {
+      if (cancelled) return;
+      setController(mod.getActivePersonalMachines());
+      unsubscribe = mod.subscribeActivePersonalMachines(() => {
+        setController(mod.getActivePersonalMachines());
+      });
+    }, () => undefined);
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
+  return controller;
+}
+
 /** The private application context captures connection authority for UI intents. */
 export function useThreadPinWriter(): ThreadPinWriter {
   const application = useContext(ApplicationRuntimeContext);
@@ -461,6 +481,67 @@ function useHostStateValue<T>(hostId: string, select: (snapshot: ReturnType<AppS
     },
     () => { const runtime = registry.peekRuntime(hostId); return runtime ? select(runtime.getSnapshot()) : fallback; },
     () => fallback,
+  );
+}
+
+/**
+ * Synchronously reads a Host's negotiated initialize extension without triggering
+ * speculative trial RPCs (`-32601`). Returns `undefined` before handshake completes,
+ * `null` when handshake succeeded and the extension is absent, or the extension record.
+ */
+export function useHostExtensionCapability(
+  hostId: string,
+  extensionKey: string,
+): Readonly<Record<string, unknown>> | null | undefined {
+  const application = useContext(ApplicationRuntimeContext);
+  const registry = application?.registry ?? null;
+  return useSyncExternalStore(
+    useCallback(
+      (listener: () => void) => {
+        if (!registry) return () => {};
+        let runtime = registry.peekRuntime(hostId);
+        let unsubscribe = runtime?.subscribe(listener);
+        const removeRegistry = registry.subscribe(() => {
+          const next = registry.peekRuntime(hostId);
+          if (next !== runtime) {
+            unsubscribe?.();
+            runtime = next;
+            unsubscribe = runtime?.subscribe(listener);
+          }
+          listener();
+        });
+        return () => {
+          removeRegistry();
+          unsubscribe?.();
+        };
+      },
+      [hostId, registry],
+    ),
+    () => {
+      if (!registry) return undefined;
+      const init = registry.peekRuntime(hostId)?.resources.host.getInitializeResult() ?? null;
+      if (!init) return undefined;
+      const ext = init.capabilities?.extensions?.[extensionKey];
+      return ext && typeof ext === "object" ? (ext as Readonly<Record<string, unknown>>) : null;
+    },
+    () => undefined,
+  );
+}
+
+/** Reads the currently leased or most recently touched resident thread on `hostId`, if any. */
+export function useHostActiveThreadId(hostId: string): string | null {
+  return useHostStateValue(
+    hostId,
+    (snapshot) => {
+      const leased = snapshot.residentThreads.find((t) => t.viewLeaseCount > 0);
+      if (leased) return leased.threadId;
+      let latest: (typeof snapshot.residentThreads)[number] | null = null;
+      for (const item of snapshot.residentThreads) {
+        if (!latest || item.touchedAt > latest.touchedAt) latest = item;
+      }
+      return latest?.threadId ?? null;
+    },
+    null,
   );
 }
 
@@ -831,6 +912,7 @@ export function useMultiHostThreadCatalog(): {
         unread: application.threadAttention.unread(host.hostId, thread.id),
         connectionHostId: host.hostId,
         interactionAvailable: phases[index] === "ready" && admitted[index] && confirmed,
+        offlinePreviewable: host.hostId.startsWith("personal:") || host.hostId.startsWith("relay:"),
         connectionHostLabel: host.label,
         ...server,
       };
@@ -839,7 +921,7 @@ export function useMultiHostThreadCatalog(): {
     application.profiles.find(profile => profile.hostId === host.hostId)?.revision,
     host.kind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : null,
     application.registry.peekRuntime(host.hostId)?.getSnapshot().connectionGeneration, phases[index], admitted[index], displayable[index]]));
-  const conversationSources = useMemo(() => hosts.map(host => {
+  const searchSources = useMemo(() => hosts.map((host): ConversationSearchSource => {
     const profile = application.hostProfiles.getSnapshot().profiles.find(value => value.hostId === host.hostId)!;
     const runtime = application.registry.peekRuntime(host.hostId);
     const epoch = host.kind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : null;
@@ -862,19 +944,23 @@ export function useMultiHostThreadCatalog(): {
     const protocol: import("@opencraft/workbench-runtime").AppServerProtocolResourcePort = {
       request: (method, params, options) => runtime!.resources.protocol.request(method, params, options),
     };
-    const scope = {
+    const descriptor = {
       key: JSON.stringify([host.hostId, profile.revision, epoch, generation, available]),
-      hostId: host.hostId, available, assertCurrent,
-      protocol,
+      hostId: host.hostId, label: host.label, available, supported,
     };
-    return { search: createAppServerContentSearchSource({
-      ...scope, label: host.label, supported,
-      project: thread => ({ ...projectAppServerThread(thread),
-        ...legacyDirectServerProjectionFromHost({ hostId: host.hostId, hostKind: host.kind, label: host.label }),
-        connectionHostId: host.hostId, interactionAvailable: true }),
-    }) };
+    let source: Promise<ConversationSearchSource> | undefined;
+    const getSource = () => source ??= import("./conversation-content-search")
+      .then(({ createAppServerContentSearchSource }) => createAppServerContentSearchSource({
+        ...descriptor, assertCurrent, protocol,
+        project: thread => ({ ...projectAppServerThread(thread),
+          ...legacyDirectServerProjectionFromHost({ hostId: host.hostId, hostKind: host.kind, label: host.label }),
+          connectionHostId: host.hostId, interactionAvailable: true }),
+      }));
+    return { ...descriptor,
+      search: (...args) => getSource().then(reader => reader.search(...args)),
+      locate: (...args) => getSource().then(reader => reader.locate(...args)),
+    };
   }), [application, hosts, searchScope]);
-  const searchSources = useMemo(() => conversationSources.map(source => source.search), [conversationSources]);
   const catalogs = useMemo(() => hosts.map((host, index) => ({
       hostId: host.hostId,
       label: host.label,

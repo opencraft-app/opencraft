@@ -1,6 +1,8 @@
 // A provider whose turns end by themselves, with native history carrying client message IDs.
 import { createInterface } from "node:readline";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+if (process.env.BRIDGE_LAUNCHES) appendFileSync(process.env.BRIDGE_LAUNCHES, "launch\n");
+if (process.env.NATIVE_UNAVAILABLE && existsSync(process.env.NATIVE_UNAVAILABLE)) process.exit(1);
 const output = (frame) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
 let sequence = 0,
   turns = 0;
@@ -27,6 +29,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (request.method === "session/adopt") {
+    if (process.env.REFUSE_DUPLICATE_ADOPTION && sessions.has(p.threadId)) {
+      output({ id: request.id, error: { code: -32006, message: "Session already exists" } });
+      return;
+    }
     // A new provider process binds the session the Host recorded before restarting.
     appendFileSync(
       process.env.EXECUTIONS,
@@ -67,6 +73,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const id = `turn-${++turns}`,
       clientId = p.native?.clientUserMessageId,
       scope = { threadId: p.threadId };
+    if (process.env.DROP_NATIVE_ON_INPUT && process.env.DROP_NATIVE_ON_INPUT === clientId) {
+      appendFileSync(process.env.EXECUTIONS, clientId + "\n");
+      if (process.env.EXIT_WITHOUT_NATIVE_FAULT) process.exit(1);
+      else process.stderr.write("codex-native-fault:unknown:connection\n", () => process.exit(1));
+      return;
+    }
     const turn = {
       id,
       status: "inProgress",
@@ -85,8 +97,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     );
     return;
   }
+  if (request.method === "session/archive" || request.method === "session/unarchive") {
+    reply({});
+    return;
+  }
   if (request.method === "history/read") {
-    reply({ thread: { id: `native-${p.threadId}`, turns: sessions.get(p.threadId) ?? [] } });
+    if (process.env.HISTORY_READS) appendFileSync(process.env.HISTORY_READS, p.threadId + "\n");
+    const nativeHistory = process.env.NATIVE_HISTORY
+      ? JSON.parse(readFileSync(process.env.NATIVE_HISTORY, "utf8"))[`native-${p.threadId}`]
+      : undefined;
+    reply({ thread: { id: `native-${p.threadId}`, turns: nativeHistory ?? sessions.get(p.threadId) ?? [] } });
     return;
   }
   output({ id: request.id, error: { code: -32601, kind: "unsupported", message: "Unsupported fixture method" } });

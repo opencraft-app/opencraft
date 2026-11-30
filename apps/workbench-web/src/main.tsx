@@ -1,5 +1,6 @@
 import { prepareStartupCode } from "./runtime/startup-code-preparation";
 import { startAfterWorkbenchPaint } from "./runtime/optional-feature-startup";
+import { subscribeWorkbenchReinitialize } from "./runtime/cloud-relay-banner-state";
 import { serverWorkbenchExtensions } from "./runtime/server-product-extensions";
 import "./runtime/web-crypto-compat";
 import ReactDOM from "react-dom/client";
@@ -18,6 +19,7 @@ installStaleAssetDetection();
 import { clientProductOptions } from "./runtime/client-product-entry";
 import { createClientRuntime } from "./runtime/client-runtime";
 import { bindPageLifecycle } from "./runtime/page-lifecycle";
+import type { PreparedDeploymentAppHost } from "./runtime/deployment-app-host-startup";
 import { bindMobileContainer, mobileContainer } from "./runtime/mobile-container";
 import { bindWorkbenchPreview, isMobileWorkbenchPreview } from "./runtime/workbench-preview";
 import { bindInteractionDensity } from "./runtime/interaction-density";
@@ -27,6 +29,8 @@ import {
 } from "./runtime/ui-preferences-runtime";
 import type { UiPreferencesRuntime } from "@opencraft/ui-preferences";
 import { WorkbenchLocaleController, WorkbenchIntlProvider } from "./i18n/workbench-locale";
+import { localeCatalogs } from "./i18n/catalogs";
+import { withProductCatalogs } from "./i18n/product-catalogs";
 import "./fonts";
 import "./styles/app.scss";
 
@@ -86,8 +90,21 @@ function StartupShell() {
   );
 }
 
-function ApplicationBootstrap() {
+interface WorkbenchBootstrap {
+  readonly deploymentAppHost?: Promise<PreparedDeploymentAppHost>;
+  readonly retirePreparation: () => void;
+}
+
+function ApplicationBootstrap({ deploymentAppHost, retirePreparation }: WorkbenchBootstrap) {
   const [state, setState] = useState<BootstrapState>({ phase: "loading" });
+  const [reinitEpoch, setReinitEpoch] = useState(0);
+
+  useEffect(() => {
+    return subscribeWorkbenchReinitialize(() => {
+      setState({ phase: "loading" });
+      setReinitEpoch((prev) => prev + 1);
+    });
+  }, []);
 
   useEffect(() => {
     const preparation = new AbortController();
@@ -112,9 +129,23 @@ function ApplicationBootstrap() {
     // @ts-expect-error Vite resource query
     void import("./workbench-entry?opencraft-entry=1")
       .then(async (module) => {
+        const assetsPlugin = clientRuntime.kind === "web"
+          && import.meta.env.VITE_INCLUDE_HEADLESS_APPHOST === "true"
+          && !mobileContainer()
+          && !serverWorkbenchExtensions.some(extension => extension.assets)
+          && document.getElementById("opencraft-workbench-assets-plugin")
+          ? await import("./runtime/workbench-assets-plugin")
+            .then(({ loadWorkbenchAssetsPlugin }) => loadWorkbenchAssetsPlugin(document, preparation.signal))
+            .catch(error => {
+              if (!preparation.signal.aborted) reportRuntimeError(error, "workbench-assets-plugin");
+              return undefined;
+            })
+          : undefined;
+        if (disposed) return;
         preferences = await openWorkbenchUiPreferences();
         if (!disposed) disposeDensity = bindInteractionDensity(document, preferences, isMobileWorkbenchPreview() ? { touchFriendly: "on" } : undefined);
-        locale = new WorkbenchLocaleController(preferences);
+        locale = new WorkbenchLocaleController(preferences, {},
+          assetsPlugin?.localeCatalogs ? withProductCatalogs(localeCatalogs, assetsPlugin.localeCatalogs) : localeCatalogs);
         await locale.initialize();
         if (disposed) {
           locale.dispose();
@@ -127,8 +158,11 @@ function ApplicationBootstrap() {
           ...productOptions,
           ...(mobileContainer() ? { navigationMode: "memory", hostProfileMode: "configured", isPresentationActive: () => mobileBinding?.active() ?? true } : {}),
           serverExtensions: serverWorkbenchExtensions,
+          serverAssetsContribution: assetsPlugin?.assets,
           pushDevice: clientRuntime.pushDevice ?? undefined,
           deferOptionalFeatures: true,
+          shouldAutoPresentBrowserPanel: () => preferences?.get("chat.openPagesInRightPanel") ?? true,
+          deploymentAppHost,
         });
         application = created;
         if (disposed) {
@@ -143,6 +177,8 @@ function ApplicationBootstrap() {
         setState({ phase: "ready", module, application: created, preferences, locale });
       })
       .catch((cause) => {
+        preparation.abort();
+        retirePreparation();
         disposeDensity?.();
         locale?.dispose();
         void preferences?.close().catch(error => reportRuntimeError(error, "application-disposal"));
@@ -153,6 +189,7 @@ function ApplicationBootstrap() {
       });
     return () => {
       preparation.abort();
+      retirePreparation();
       disposed = true;
       mobileBinding?.dispose();
       locale?.dispose();
@@ -160,7 +197,7 @@ function ApplicationBootstrap() {
       if (application !== null) void application.dispose().catch(error => reportRuntimeError(error, "application-disposal"));
       if (preferences !== null) void preferences.close().catch(error => reportRuntimeError(error, "application-disposal"));
     };
-  }, []);
+  }, [deploymentAppHost, retirePreparation, reinitEpoch]);
 
   useEffect(() => {
     if (state.phase !== "ready") return;
@@ -187,23 +224,21 @@ function ApplicationBootstrap() {
   );
 }
 
-const reactRoot = ReactDOM.createRoot(rootElement);
-const retirePage = bindPageLifecycle(window, () => {
-  releasePreview();
-  releaseAppearanceProjector();
-  try { clientRuntime.dispose(); } finally { reactRoot.unmount(); }
-});
-reactRoot.render(
-  <RuntimeErrorBoundary>
-    <ApplicationBootstrap />
-  </RuntimeErrorBoundary>,
-);
-window.requestAnimationFrame(() => {
-  document.getElementById("opencraft-bootstrap")?.remove();
-});
-
-if (import.meta.hot !== undefined) {
-  import.meta.hot.dispose(() => {
-    retirePage();
+export function mountWorkbench(startup: WorkbenchBootstrap) {
+  const reactRoot = ReactDOM.createRoot(rootElement);
+  const retirePage = bindPageLifecycle(window, () => {
+    startup.retirePreparation();
+    releasePreview();
+    releaseAppearanceProjector();
+    try { clientRuntime.dispose(); } finally { reactRoot.unmount(); }
   });
+  reactRoot.render(
+    <RuntimeErrorBoundary>
+      <ApplicationBootstrap {...startup} />
+    </RuntimeErrorBoundary>,
+  );
+  window.requestAnimationFrame(() => {
+    document.getElementById("opencraft-bootstrap")?.remove();
+  });
+  import.meta.hot?.dispose(retirePage);
 }

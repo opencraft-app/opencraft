@@ -6,14 +6,21 @@ name: iOS unsigned IPA
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      use_cache:
+        description: Allow restoring and saving Valdi iOS build caches (for non-release self-test builds)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   ipa:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,23 +31,33 @@ jobs:
           # Release packages must not depend on a cache a pull request could write.
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/valdi-ios-xcframework
+        with:
+          run-id: ${{ vars.OPENCRAFT_VALDI_ARTIFACT_RUN_ID }}
+          use-cache: ${{ inputs.use_cache && 'true' || 'false' }}
       - name: Archive without signing
         env:
           OPENCRAFT_IOS_RELEASE: '1'
           OPENCRAFT_IOS_EXPORT_METHOD: unsigned
-        run: npm run build:expo:ios:ipa
+        run: npm run build:ios:ipa
       - name: Verify the unsigned application
         run: |
-          ipa="$PWD/apps/mobile/release/OpenCraft-ios-unsigned.ipa"
-          (cd apps/mobile && shasum -a 256 -c release/OpenCraft-ios-unsigned.ipa.sha256)
+          ipa="$PWD/apps/ios/release/OpenCraft-ios-unsigned.ipa"
+          (cd apps/ios && shasum -a 256 -c release/OpenCraft-ios-unsigned.ipa.sha256)
           inspection="$(mktemp -d "$RUNNER_TEMP/opencraft-ios-unsigned.XXXXXX")"
           unzip -q "$ipa" -d "$inspection"
           application="$(find "$inspection/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
           test -n "$application"
           plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$application/Info.plist"; }
-          test "$(plist_value CFBundleIdentifier)" = "$(jq -er .expo.ios.bundleIdentifier apps/mobile/app.json)"
-          test "$(plist_value CFBundleShortVersionString)" = "$(jq -er .expo.version apps/mobile/app.json)"
-          test -s "$application/main.jsbundle"
+          test "$(plist_value CFBundleIdentifier)" = "dev.opencraft.workbench"
+          test "$(plist_value CFBundleShortVersionString)" = "$(node scripts/release/product-version.mjs check)"
+          test -s "$application/WebBundle/mobile-workbench.html"
+          test -s "$application/WebBundle/mobile-resources.json"
+          test -d "$application/WebBundle/mobile-resources"
+          test -s "$application/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
+          test -s "$application/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+          test ! -e "$application/Frameworks/OpenCraftValdi.framework/Headers"
+          test ! -e "$application/Frameworks/OpenCraftValdi.framework/Modules"
           # Unsigned means no signature and no provisioning profile to leak.
           test ! -e "$application/_CodeSignature"
           test ! -e "$application/embedded.mobileprovision"
@@ -48,7 +65,7 @@ jobs:
         with:
           name: opencraft-ios-unsigned-${{ github.sha }}
           path: |
-            apps/mobile/release/OpenCraft-ios-unsigned.ipa
-            apps/mobile/release/OpenCraft-ios-unsigned.ipa.sha256
+            apps/ios/release/OpenCraft-ios-unsigned.ipa
+            apps/ios/release/OpenCraft-ios-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 14

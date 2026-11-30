@@ -1,6 +1,16 @@
 import { isAbsolute } from "node:path";
+import { threadCatalogStatus } from "@opencraft/appserver-protocol";
 import {
+  BRIDGE_MAX_INPUT_BYTES,
   BRIDGE_THREAD_NOTIFICATIONS,
+  COMMAND_SOURCES,
+  isAgentMessageQuestions,
+  isAppServerActivityType,
+  isCommandActions,
+  isMemoryCitation,
+  isReasoningContentIndex,
+  isTerminalInteraction,
+  parseDelta,
   type BridgeDelta,
   type BridgeErrorKind,
   type ItemShape,
@@ -16,12 +26,15 @@ export interface CodexOwnerPort {
     sessionMcp?: Record<string, unknown> | null,
   ): Promise<void>;
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
+  /** Passive history may use a separate connection from execution. */
+  readHistory?(method: string, params: Record<string, unknown>): Promise<unknown>;
 }
 export class CodexBridgeError extends Error {
   constructor(
     readonly kind: BridgeErrorKind,
     message: string,
     readonly nativeReason?: "unmaterialized" | "turns-unavailable",
+    readonly nativeCreateFailure?: import("./codex-create-diagnostic.js").NativeCreateDiagnostic,
   ) {
     super(message);
   }
@@ -36,11 +49,12 @@ function id(value: unknown): string {
     throw new CodexBridgeError("invalid", "Expected identifier");
   return value;
 }
-/** Native user input the bridge forwards: text, images by URL or local path, and file mentions. */
-export const CODEX_INPUT_TYPES = ["text", "image", "localImage", "mention"] as const;
+/** Native input forwarded to Codex, including compiled Skill references. */
+export const CODEX_INPUT_TYPES = ["text", "image", "localImage", "mention", "skill"] as const;
+export const CODEX_INPUT_MAX_BYTES = BRIDGE_MAX_INPUT_BYTES;
 /** An empty start continues the Thread (system continuation after a restart or provider failure); steers need content. */
 function nativeInput(value: unknown, allowEmpty = false): boolean {
-  if (!Array.isArray(value) || (value.length === 0 && !allowEmpty) || Buffer.byteLength(JSON.stringify(value)) > 65536)
+  if (!Array.isArray(value) || (value.length === 0 && !allowEmpty) || Buffer.byteLength(JSON.stringify(value)) > CODEX_INPUT_MAX_BYTES)
     return false;
   return value.every((raw) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
@@ -54,6 +68,7 @@ function nativeInput(value: unknown, allowEmpty = false): boolean {
       case "localImage":
         return path("path");
       case "mention":
+      case "skill":
         return typeof item.name === "string" && path("path");
       default:
         return false;
@@ -93,6 +108,9 @@ export class CodexBridge {
     if (this.sessions.has(threadId) || [...this.sessions.values()].some((s) => s.nativeId === nativeId))
       throw new CodexBridgeError("explicit-reject", "Session already bound");
     this.sessions.set(threadId, { nativeId, endedTurns: new Set(), openedTurns: new Set(), inputs: new Map() });
+  }
+  forgetBinding(threadId: string): void {
+    this.sessions.delete(threadId);
   }
   private session(threadId: string): Session {
     const session = this.sessions.get(threadId);
@@ -140,13 +158,24 @@ export class CodexBridge {
     await this.owner.request("thread/unsubscribe", { threadId: session.nativeId });
     this.sessions.delete(threadId);
   }
-  /** After recovery: turns the Host still held open ended while unobserved; report their native outcome. */
+  /** Reconcile retained turns and join the still-running native turn. */
   recovered(threadId: string, turns: readonly { nativeTurnId: string; status: string }[]): void {
     const session = this.session(threadId),
       scope = { threadId };
     const deltas: BridgeDelta[] = [];
     for (const { nativeTurnId, status } of turns) {
+      if (session.endedTurns.has(nativeTurnId)) continue;
+      if (status === "inProgress") {
+        if (session.activeTurn && session.activeTurn !== nativeTurnId) continue;
+        session.activeTurn = nativeTurnId;
+        if (!session.openedTurns.has(nativeTurnId)) {
+          session.openedTurns.add(nativeTurnId);
+          deltas.push({ op: "turn.open", scope, nativeTurnId });
+        }
+        continue;
+      }
       session.endedTurns.add(nativeTurnId);
+      if (session.activeTurn === nativeTurnId) session.activeTurn = undefined;
       deltas.push({
         op: "turn.close",
         scope,
@@ -175,7 +204,7 @@ export class CodexBridge {
     if (session.activeTurn || session.starting || session.uncertainStart)
       throw new CodexBridgeError("explicit-reject", "Turn already active");
     if (!nativeInput(params.input, true))
-      throw new CodexBridgeError("unsupported", "Input must be bounded text, image, local image or file mention");
+      throw new CodexBridgeError("unsupported", "Unsupported or oversized Codex input");
     // Permission/environment preparation remains the existing owner's responsibility.
     session.starting = true;
     let nativeStartAttempted = false;
@@ -190,7 +219,13 @@ export class CodexBridge {
         );
       }
       nativeStartAttempted = true;
-      const result = await this.owner.request("turn/start", { ...params, threadId: session.nativeId });
+      // Match mature native Codex Host: request reasoning summaries by default on
+      // every turn/start (including Host queue and continuations) unless caller
+      // explicitly supplied `summary` (including explicit `null`).
+      const startParams = Object.hasOwn(params, "summary")
+        ? { ...params, threadId: session.nativeId }
+        : { ...params, summary: "auto", threadId: session.nativeId };
+      const result = await this.owner.request("turn/start", startParams);
       const nativeTurnId = id(record(record(result).turn).id);
       if (!session.endedTurns.has(nativeTurnId)) {
         session.activeTurn = nativeTurnId;
@@ -296,7 +331,12 @@ export class CodexBridge {
     if (BRIDGE_THREAD_NOTIFICATIONS.has(method)) {
       const p = record(raw),
         entry = [...this.sessions].find(([, s]) => s.nativeId === p.threadId);
-      if (entry) this.forward(entry[0], method, { ...p, threadId: entry[0] });
+      if (entry && method === "thread/status/changed") {
+        const status = threadCatalogStatus(p.status);
+        if (status) this.forward(entry[0], method, { threadId: entry[0], status });
+      } else if (entry && (method !== "item/commandExecution/terminalInteraction" || isTerminalInteraction(p))) {
+        this.forward(entry[0], method, { ...p, threadId: entry[0] });
+      }
       return;
     }
     if (
@@ -361,18 +401,31 @@ export class CodexBridge {
         nativeTurnId = id(p.turnId);
       if (method === "item/completed") session.streams?.delete(nativeKey);
       let shape: ItemShape;
-      if (item.type === "agentMessage" && typeof item.text === "string")
-        shape = { kind: "agentMessage", text: item.text };
-      else if (item.type === "plan" && typeof item.text === "string") shape = { kind: "plan", text: item.text };
-      else if (item.type === "reasoning" && Array.isArray(item.content))
-        shape = { kind: "reasoning", text: item.content.filter((v): v is string => typeof v === "string").join("\n") };
-      else if (item.type === "dynamicToolCall" && typeof item.tool === "string")
+      if (item.type === "agentMessage" && typeof item.text === "string") {
+        const questions = isAgentMessageQuestions(item.questions) ? item.questions : undefined;
+        const memoryCitation = isMemoryCitation(item.memoryCitation) ? item.memoryCitation : undefined;
         shape = {
-          kind: "tool",
-          name: item.tool,
-          status: item.status === "completed" ? "completed" : item.status === "failed" ? "failed" : "inProgress",
-          output: item.contentItems ? JSON.stringify(item.contentItems) : null,
+          kind: "agentMessage",
+          text: item.text,
+          ...(item.phase === "commentary" || item.phase === "final_answer" ? { phase: item.phase } : {}),
+          ...(item.delivery === "async" || questions?.length ? { delivery: "async" } : {}),
+          ...(questions ? { questions } : {}),
+          ...(memoryCitation ? { memoryCitation } : {}),
         };
+      } else if (item.type === "plan" && typeof item.text === "string") shape = { kind: "plan", text: item.text };
+      else if (item.type === "reasoning" && Array.isArray(item.content)) {
+        const content = item.content.filter((v): v is string => typeof v === "string");
+        const summary = Array.isArray(item.summary) ? item.summary.filter((v): v is string => typeof v === "string") : [];
+        shape = { kind: "reasoning", text: content.join("\n"), content, summary };
+      }
+      else if ((item.type === "imageGeneration" || item.type === "mcpToolCall" || item.type === "dynamicToolCall") &&
+        typeof item.status === "string") {
+        const { id: _nativeId, ...fields } = item;
+        shape = { kind: "appServerItem", item: { ...fields, type: item.type, status: item.status } };
+      } else if (isAppServerActivityType(item.type)) {
+        const { id: _nativeId, ...fields } = item;
+        shape = { kind: "appServerItem", item: { ...fields, type: item.type } };
+      }
       else if (item.type === "userMessage" && Array.isArray(item.content)) {
         shape = {
           kind: "userMessage",
@@ -417,21 +470,42 @@ export class CodexBridge {
             },
           ]);
         }
-      } else if (item.type === "commandExecution" && typeof item.command === "string" && typeof item.cwd === "string")
+      } else if (item.type === "commandExecution" && typeof item.command === "string" && typeof item.cwd === "string") {
+        const source = COMMAND_SOURCES.find(candidate => candidate === item.source);
         shape = {
           kind: "command",
           command: item.command,
           cwd: item.cwd,
-          status: item.status === "completed" ? "completed" : item.status === "failed" ? "failed" : "inProgress",
+          status: item.status === "completed" || item.status === "failed" || item.status === "declined"
+            ? item.status : "inProgress",
+          ...(typeof item.pluginId === "string" || item.pluginId === null ? { pluginId: item.pluginId } : {}),
+          ...(typeof item.scriptPath === "string" || item.scriptPath === null ? { scriptPath: item.scriptPath } : {}),
+          ...(typeof item.processId === "string" || item.processId === null ? { processId: item.processId } : {}),
+          ...(source ? { source } : {}),
+          ...(isCommandActions(item.commandActions) ? { commandActions: item.commandActions } : {}),
           output: typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : null,
+          ...(typeof item.exitCode === "number" && Number.isSafeInteger(item.exitCode) ? { exitCode: item.exitCode } : {}),
+          ...(typeof item.durationMs === "number" && Number.isFinite(item.durationMs) ? { durationMs: item.durationMs } : {}),
         };
+      } else if (item.type === "fileChange" && Array.isArray(item.changes) &&
+        (item.status === "inProgress" || item.status === "completed" || item.status === "failed" || item.status === "declined"))
+        shape = { kind: "fileChange", status: item.status, changes: item.changes as Extract<ItemShape, { kind: "fileChange" }>["changes"] };
       else {
         this.emit(threadId, [{ op: "unhandled", scope, nativeTurnId, nativeKey, reason: "Unsupported native item" }]);
         return;
       }
-      this.emit(threadId, [
-        { op: method === "item/started" ? "item.open" : "item.close", scope, nativeTurnId, nativeKey, shape },
-      ]);
+      const delta = { op: method === "item/started" ? "item.open" : "item.close", scope, nativeTurnId, nativeKey, shape } as const;
+      // Native items can exceed Bridge's live representation limits. Report
+      // them before the Host's durable callback boundary so the turn and
+      // other sessions keep receiving events. Native history retains the item.
+      if (!parseDelta(delta).ok) {
+        const reason = shape.kind === "fileChange"
+          ? "File change details are unavailable in the live Bridge stream"
+          : "Invalid native AppServer item";
+        this.emit(threadId, [{ op: "unhandled", scope, nativeTurnId, nativeKey, reason }]);
+        return;
+      }
+      this.emit(threadId, [delta]);
     } else if (method === "thread/tokenUsage/updated") {
       const usage = record(p.tokenUsage);
       const tokens = (raw: unknown) => {
@@ -464,6 +538,7 @@ export class CodexBridge {
       if (typeof p.delta !== "string") throw new CodexBridgeError("invalid", "Invalid text delta");
       const channel =
         method === "item/plan/delta" ? "plan" : method === "item/reasoning/textDelta" ? "reasoning" : "agentMessage";
+      if (channel === "reasoning" && p.contentIndex !== undefined && !isReasoningContentIndex(p.contentIndex)) return;
       (session.streams ??= new Map()).set(id(p.itemId), { nativeTurnId: id(p.turnId), channel });
       this.emit(threadId, [
         {
@@ -471,13 +546,9 @@ export class CodexBridge {
           scope,
           nativeTurnId: id(p.turnId),
           nativeKey: id(p.itemId),
-          channel:
-            method === "item/plan/delta"
-              ? "plan"
-              : method === "item/reasoning/textDelta"
-                ? "reasoning"
-                : "agentMessage",
+          channel,
           text: p.delta,
+          ...(channel === "reasoning" && isReasoningContentIndex(p.contentIndex) ? { contentIndex: p.contentIndex } : {}),
         },
       ]);
     }

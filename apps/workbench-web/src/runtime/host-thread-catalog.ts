@@ -2,7 +2,7 @@ import { beginObservedOperation } from "./observability";
 import type { SshConnectionView, SshServerDescriptor } from "@opencraft/app-host-protocol";
 import type { HostConnectionProfile } from "@opencraft/workbench-runtime";
 import type { AppServerWorkbenchRuntime, HostRuntimeRegistry } from "@opencraft/workbench-runtime";
-import type { ThreadListResponse } from "@opencraft/appserver-protocol/generated/v2";
+import type { ThreadListResponse } from "@opencraft/appserver-protocol";
 import { managedCatalogDiscoveryPhase, mergeThreadCatalogPages } from "./thread-catalog-query";
 
 /** Read-only application projection; the backend remains the SSH authority. */
@@ -61,6 +61,7 @@ export function canReadHostThreadCatalog(
   management: ManagedHostCatalogSnapshot | null,
 ): boolean {
   if (!profile.enabled || !profile.includeInSidebar) return false;
+  if (profile.machinePresence === "offline") return false;
   // The runtime owns recovery for every provider. In particular, a five-second
   // management poll may still report open after the logical link has failed.
   if (phase === "reconnecting" || phase === "error" || phase === "disposed") return false;
@@ -77,6 +78,9 @@ export function canReadHostThreadCatalog(
     if (!management.legacyServers.some(server => server.serverId === profile.hostId)) return false;
     // Static recipes have no managed row; their authenticated live profile
     // still requires an explicitly established logical connection.
+  }
+  if (profile.hostId.startsWith("personal:") && profile.machinePresence === "online") {
+    return true;
   }
   return profile.autoConnect || phase === "ready";
 }

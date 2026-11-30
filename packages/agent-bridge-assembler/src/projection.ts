@@ -86,15 +86,25 @@ function toThreadItem(item: CanonicalItem): ThreadItem {
         type: "agentMessage",
         id: item.itemId,
         text: shape.text,
-        phase: null,
-        memoryCitation: null,
-        delivery: null,
-        questions: null,
+        phase: shape.phase ?? null,
+        memoryCitation: (shape.memoryCitation as Extract<ThreadItem, { type: "agentMessage" }>["memoryCitation"]) ?? null,
+        delivery: shape.delivery ?? null,
+        questions: shape.questions?.map(question => ({
+          title: question.title, options: question.options === null ? null : [...question.options],
+        })) ?? null,
       };
     case "reasoning":
-      return { type: "reasoning", id: item.itemId, summary: [], content: [shape.text] };
+      return { type: "reasoning", id: item.itemId, summary: [...(shape.summary ?? [])], content: [...(shape.content ?? [shape.text])] };
     case "plan":
       return { type: "plan", id: item.itemId, text: shape.text };
+    case "appServerItem":
+      return { ...shape.item, id: item.itemId } as Extract<ThreadItem, { type: typeof shape.item.type }>;
+    case "fileChange":
+      return { type: "fileChange", id: item.itemId, status: shape.status, changes: shape.changes.map(change => ({
+        path: change.path,
+        diff: change.diff,
+        kind: change.kind.type === "update" ? { type: "update", move_path: change.kind.move_path } : { type: change.kind.type },
+      })) };
     case "tool":
       // A generic provider tool is an existing dynamicToolCall, not a command.
       return {
@@ -113,17 +123,17 @@ function toThreadItem(item: CanonicalItem): ThreadItem {
       return {
         type: "commandExecution",
         id: item.itemId,
-        pluginId: null,
-        scriptPath: null,
+        pluginId: shape.pluginId ?? null,
+        scriptPath: shape.scriptPath ?? null,
         command: shape.command,
         cwd: shape.cwd,
-        processId: null,
-        source: "agent",
+        processId: shape.processId ?? null,
+        source: shape.source ?? "agent",
         status: shape.status,
-        commandActions: [],
+        commandActions: [...(shape.commandActions ?? [])],
         aggregatedOutput: shape.output ?? null,
-        exitCode: null,
-        durationMs: null,
+        exitCode: shape.exitCode ?? null,
+        durationMs: shape.durationMs ?? null,
       };
   }
 }
@@ -265,7 +275,7 @@ export function projectToAppServer(
       case "agentMessage.delta": {
         const common = { threadId: event.threadId, turnId: event.turnId, itemId: event.itemId, delta: event.delta };
         if (event.channel === "reasoning") {
-          const params: ReasoningTextDeltaNotification = { ...common, contentIndex: 0 };
+          const params: ReasoningTextDeltaNotification = { ...common, contentIndex: event.contentIndex ?? 0 };
           out.push({ method: "item/reasoning/textDelta", params });
         } else if (event.channel === "plan") {
           const params: PlanDeltaNotification = common;

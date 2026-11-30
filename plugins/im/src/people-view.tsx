@@ -1,309 +1,1046 @@
-import { PeopleDefaultFaceArtwork as DefaultFace, PeopleEntryGlyph as EntryGlyph } from "@opencraft/design-system-web/action-icons";
-import {ManagedBots} from './managed-bots';
-import { CrewTeams } from './crew-teams';
-// Crew work and the desk load when the Work tab is first opened, not with the Inbox.
-const CrewWorkList=lazy(()=>import('./crew-work-view').then(m=>({default:m.CrewWorkList})));
+import { isTouchPresentation, subscribeTouchPresentation } from '@opencraft/design-system-web/input-presentation';
+import {
+  AssistantsSurface,
+  InboxSurface,
+  ValdiSurface,
+  type AssistantActorCardItem,
+  type AssistantPresetCardItem,
+  type InboxAssistantItem,
+  type InboxAssistantPresetItem,
+  type InboxGroupItem,
+  type InboxTeamSection,
+  type InboxWorkGroup,
+} from '@opencraft/design-system-web/valdi';
+import { PeopleEntryGlyph as EntryGlyph } from '@opencraft/design-system-web/action-icons';
+import {
+  ManagedBots,
+  type AssistantActorBusyState,
+  type ManagedBotsActions,
+} from './managed-bots';
+import {
+  ValdiCreateGroupModal,
+  ValdiCrewDeskModal,
+  ValdiTeamSettingsModal,
+  ValdiTeamStartModal,
+} from './inbox-valdi-modals';
 import { getChannelRuntime, type ChannelRuntime, type ChannelRead, type ChannelReadState } from './channel-runtime';
 import { combineAbortSignals } from '@opencraft/appserver-client/transport';
-import { AssistantMemory } from './assistant-memory';
-import { AssistantThreadSettings } from './assistant-thread-settings';
-import { PeopleIcon, AgentIcon, SettingsGearIcon } from '@opencraft/design-system-web/action-icons';
-import { lazy, Suspense, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ChannelGroupCreateOption, ChannelPerson, PersonalAssistantStatus, PersonalAssistantModelCatalog } from '@opencraft/appserver-protocol';
-import { CompanionAvatar } from '@opencraft/design-system-web/companion-avatar';
-import { ObjectRowButton } from '@opencraft/design-system-web/button';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type {
+  AssistantPresetId,
+  ChannelGroupCreateOption,
+  ChannelPerson,
+  CrewInboxItem,
+  CrewPhonebookEntry,
+  CrewTeam,
+} from '@opencraft/appserver-protocol';
 import { NavigationList, NavigationItem } from '@opencraft/design-system-web/navigation';
-import { AvatarImage, StandardPage, StandardPageTitle, IdentityAvatarContext, SettingsButton, SettingsIconButton, SegmentedControl, SettingsChoiceSelect, SettingsSection, SettingsGroup, SettingsRow, SettingsTextInput, type ExtensionSettingsViewProps } from '@opencraft/extension-react';
+import { StandardPage, StandardPageTitle, type ExtensionSettingsViewProps } from '@opencraft/extension-react';
 import { useIntl } from '@opencraft/i18n/react';
 import type { ChannelRpc } from './channel-client';
-import { CreateGroupButton } from './channel-group-controls';
+import { inboxConversations } from './people-directory';
 import { parseChannelResource } from './channel-search';
+import {
+  formatAssistantDisplayName,
+  formatEnvironmentLabel,
+  isHostAssistantRunnerUnavailable,
+  normalizeAssistantActorList,
+  projectAvailableAssistantPresets,
+  resolveAssistantTeamPlacement,
+} from './assistant-actors';
 import './people.scss';
 
-export const PEOPLE_VIEW_ID='opencraft.im.people';
-export const AGENTS_VIEW_ID='opencraft.im.agents';
-const agentsTitle={id:'agents.title',defaultMessage:'Assistants'};
-const title={id:'people.title',defaultMessage:'Inbox'};
-const messages={
-  memory:{id:'people.memory.title',defaultMessage:'Memory'},
-  agentsAbout:{id:'agents.about',defaultMessage:'Hire an assistant to handle everyday work with you. Each assistant keeps its own private memory.'},
-  myAgents:{id:'agents.mine',defaultMessage:'My assistants'},
-  available:{id:'agents.available',defaultMessage:'Available to hire'},
-  hire:{id:'agents.hire',defaultMessage:'Hire'},
-  personal:{id:'agents.personal',defaultMessage:'Personal assistant'},
-  personalAbout:{id:'agents.personalAbout',defaultMessage:'Manages tasks, remembers your preferences and reads the group chats and conversations you can access. The assistant and its memory belong only to you.'},
-  groups:{id:'people.groups',defaultMessage:'Group chats'},
-  recent:{id:'people.recent',defaultMessage:'Recent group chats'},
-  noGroups:{id:'people.noGroups',defaultMessage:'No recent group messages.'},
-  manage:{id:'people.manage',defaultMessage:'Assistant settings'},
-  closeDetails:{id:'people.closeDetails',defaultMessage:'Close assistant settings'},
-  searchAll:{id:'people.searchAll',defaultMessage:'Search groups, people and assistants'},
-  image:{id:'people.image',defaultMessage:'[Image]'},
-  ready:{id:'people.ready',defaultMessage:'Open to start a conversation'},
-  model:{id:'people.model',defaultMessage:'Model'},
-  chooseModel:{id:'people.chooseModel',defaultMessage:'Choose a model'},
-  modelAbout:{id:'people.modelAbout',defaultMessage:'New requests use this model. Tasks already in progress are not affected.'},
-  noModels:{id:'people.noModels',defaultMessage:'No model is available yet. Ask your administrator to set one up.'},
-  modelServiceUnavailable:{id:'people.modelServiceUnavailable',defaultMessage:'Models could not be read right now. Close and reopen settings to try again.'},
-  modelUnavailable:{id:'people.modelUnavailable',defaultMessage:'Selected model is unavailable'},
-  modelFailed:{id:'people.modelFailed',defaultMessage:'The model was not saved. Choose it again.'},
-  members:{id:'people.members',defaultMessage:'Members'},
-  assistant:{id:'people.assistant',defaultMessage:'My assistant'},
-  reclaim:{id:'people.reclaim',defaultMessage:'Resume assistant'},
-  stopped:{id:'people.stopped',defaultMessage:'Paused. The assistant and its memory are kept.'},
-  config_required:{id:'people.configRequired',defaultMessage:'Choose a model and the assistant can start working.'},
-  unavailable:{id:'people.unavailable',defaultMessage:'The assistant can’t run right now. Its data is kept.'},
-  starting:{id:'people.starting',defaultMessage:'Starting…'},
-  queued:{id:'people.queued',defaultMessage:'Waiting to start…'},
-  running:{id:'people.running',defaultMessage:'Ready. Keeps working after you close this page.'},
-  retrying:{id:'people.retrying',defaultMessage:'Couldn’t start. Retrying automatically…'},
-  open:{id:'people.open',defaultMessage:'Open chat'},
-  stop:{id:'people.stop',defaultMessage:'Pause assistant'},
-  stopConfirm:{id:'people.stopConfirm',defaultMessage:'The assistant will stop taking new messages. Its memory and conversations are kept, and you can resume it at any time.'},
-  stopConfirmAction:{id:'people.stopConfirmAction',defaultMessage:'Pause'},
-  cancel:{id:'people.cancel',defaultMessage:'Cancel'},
-  retry:{id:'people.retry',defaultMessage:'Retry'},
-  loading:{id:'people.loading',defaultMessage:'Loading…'},
-  failed:{id:'people.failed',defaultMessage:'Can’t connect right now. Retrying…'},
-  actionFailed:{id:'people.actionFailed',defaultMessage:'That didn’t go through. Try again.'},
-  listFailed:{id:'people.listFailed',defaultMessage:'Members could not be loaded.'},
-  search:{id:'people.search',defaultMessage:'Search people and assistants'},
-  human:{id:'people.human',defaultMessage:'Person'},
-  bot:{id:'people.bot',defaultMessage:'Assistant'},
-  chat:{id:'people.chat',defaultMessage:'Message'},
-  more:{id:'people.more',defaultMessage:'Load more'},
-  empty:{id:'people.empty',defaultMessage:'No matching members.'},
-};
-/** Shown when no external avatar resolves: a stable tinted tile with a person silhouette. */
-function Avatar({person}:{person:Pick<ChannelPerson,'actorId'|'kind'|'displayName'|'avatar'>}) {
-  const avatars = useContext(IdentityAvatarContext);
-  return person.kind==='bot'?<CompanionAvatar id={person.actorId} />:
-    <span className="people-human-avatar" aria-hidden="true"><AvatarImage
-      src={person.avatar ? avatars?.resolve(person.avatar.kind, person.avatar.name) ?? null : null} fallback={<DefaultFace seed={person.displayName}/>}
-    /></span>;
-}
+export const PEOPLE_VIEW_ID = 'opencraft.im.people';
+export const AGENTS_VIEW_ID = 'opencraft.im.agents';
+const agentsTitle = { id: 'agents.title', defaultMessage: 'Assistants' };
+const title = { id: 'people.title', defaultMessage: 'Inbox' };
 
-function useResource<T>(resource:ChannelRead<T>,interval:number):ChannelReadState<T> {
-  const state=useSyncExternalStore(resource.subscribe,resource.get,resource.get);
-  useEffect(()=>{
-    if(!interval)return;void resource.refresh();
-    const poll=setInterval(()=>{if(document.visibilityState!=='hidden')void resource.refresh();},interval);
-    return()=>clearInterval(poll);
-  },[resource,interval]);
+const messages = {
+  memory: { id: 'people.memory.title', defaultMessage: 'Memory' },
+  agentsAbout: {
+    id: 'agents.about',
+    defaultMessage: 'Hire an assistant to handle everyday work with you. Each assistant keeps its own private memory.',
+  },
+  myAgents: { id: 'agents.mine', defaultMessage: 'My assistants' },
+  available: { id: 'agents.available', defaultMessage: 'Available to hire' },
+  hire: { id: 'agents.hire', defaultMessage: 'Hire' },
+  personal: { id: 'agents.personal', defaultMessage: 'Personal assistant' },
+  personalAbout: {
+    id: 'agents.personalAbout',
+    defaultMessage:
+      'Manages tasks, remembers your preferences and reads the group chats and conversations you can access. The assistant and its memory belong only to you.',
+  },
+  presetSingleton: { id: 'agents.presetSingleton', defaultMessage: 'Built-in preset · 1 per account' },
+  presetBadge: { id: 'agents.presetBadge', defaultMessage: 'Personal preset' },
+  emptyMine: {
+    id: 'agents.emptyMine',
+    defaultMessage: 'No assistants hired yet. Hire a preset below or create a new assistant.',
+  },
+  scopePersonalOnly: { id: 'agents.scope.personalOnly', defaultMessage: 'Only you' },
+  scopePrivateOnly: { id: 'agents.scope.privateOnly', defaultMessage: 'Private to you' },
+  scopeAssignedTeam: { id: 'agents.scope.assignedTeam', defaultMessage: 'Team: {team}' },
+  hostRunnerUnavailable: {
+    id: 'agents.host.runnerUnavailable',
+    defaultMessage:
+      'Background assistant runtime is not active in this web preview. Settings and memories are saved automatically.',
+  },
+  hostPreviewNote: {
+    id: 'agents.host.previewNote',
+    defaultMessage: 'Settings and memories are saved; connect the Desktop app to run in the background.',
+  },
+  teamAssistantDispatch: {
+    id: 'people.teamAssistantDispatch',
+    defaultMessage: 'Team assistant · Message to hand off work',
+  },
+  deskShort: { id: 'people.deskShort', defaultMessage: 'Desk' },
+  teamCount: { id: 'crew.teams.count', defaultMessage: '{count, plural, one {# member} other {# members}}' },
+  teamSettings: { id: 'crew.teams.settings', defaultMessage: 'Manage {name}' },
+  teamOthers: { id: 'crew.teams.others', defaultMessage: 'Other people' },
+  teamCreate: { id: 'crew.teams.create', defaultMessage: 'New team' },
+  inviteCollaborators: { id: 'crew.teams.inviteCollaborators', defaultMessage: 'Invite teammates' },
+  teamJoin: { id: 'crew.teams.join', defaultMessage: 'Join a team' },
+  messagesTab: { id: 'people.messagesTab', defaultMessage: 'Messages' },
+  todoTab: { id: 'crew.work.todoTab', defaultMessage: 'To-do' },
+  todoTabCount: { id: 'crew.work.todoTabCount', defaultMessage: 'To-do · {count}' },
+  directoryTab: { id: 'people.directoryTab', defaultMessage: 'Directory' },
+  workWaiting: { id: 'crew.work.waiting', defaultMessage: 'Waiting on you' },
+  workOpen: { id: 'crew.work.open', defaultMessage: 'In progress' },
+  workClosed: { id: 'crew.work.closed', defaultMessage: 'Done recently' },
+  workAsks: { id: 'crew.work.asks', defaultMessage: '{name}: {text}' },
+  workFrom: { id: 'crew.work.from', defaultMessage: 'From {name}' },
+  workHandedOn: {
+    id: 'crew.work.handedOn',
+    defaultMessage: '{count, plural, one {Handed # part on} other {Handed # parts on}}',
+  },
+  workDone: { id: 'crew.work.done', defaultMessage: 'Done' },
+  workUntitled: { id: 'crew.work.untitled', defaultMessage: 'Work for {name}' },
+  workEmpty: {
+    id: 'crew.work.empty',
+    defaultMessage: 'No work yet. Message an Agent in your Server to hand it something to do.',
+  },
+  workFailed: { id: 'crew.work.failed', defaultMessage: 'Could not load work.' },
+  workOpenFailed: { id: 'crew.work.openFailed', defaultMessage: 'Could not open this conversation.' },
+  groups: { id: 'people.groups', defaultMessage: 'Group chats' },
+  noGroups: { id: 'people.noGroups', defaultMessage: 'No messages yet.' },
+  searchAll: { id: 'people.searchAll', defaultMessage: 'Search groups, people and assistants' },
+  image: { id: 'people.image', defaultMessage: '[Image]' },
+  ready: { id: 'people.ready', defaultMessage: 'Open to start a conversation' },
+  chooseModel: { id: 'people.chooseModel', defaultMessage: 'Choose a model' },
+  members: { id: 'people.members', defaultMessage: 'Members' },
+  assistant: { id: 'people.assistant', defaultMessage: 'My assistant' },
+  stopped: { id: 'people.stopped', defaultMessage: 'Paused. The assistant and its memory are kept.' },
+  config_required: { id: 'people.configRequired', defaultMessage: 'Choose a model and the assistant can start working.' },
+  unavailable: { id: 'people.unavailable', defaultMessage: 'The assistant can’t run right now. Its data is kept.' },
+  starting: { id: 'people.starting', defaultMessage: 'Starting…' },
+  queued: { id: 'people.queued', defaultMessage: 'Waiting to start…' },
+  running: { id: 'people.running', defaultMessage: 'Ready. Keeps working after you close this page.' },
+  retrying: { id: 'people.retrying', defaultMessage: 'Couldn’t start. Retrying automatically…' },
+  retry: { id: 'people.retry', defaultMessage: 'Retry' },
+  loading: { id: 'people.loading', defaultMessage: 'Loading…' },
+  failed: { id: 'people.failed', defaultMessage: 'Can’t connect right now. Retrying…' },
+  actionFailed: { id: 'people.actionFailed', defaultMessage: 'That didn’t go through. Try again.' },
+  listFailed: { id: 'people.listFailed', defaultMessage: 'Members could not be loaded.' },
+  human: { id: 'people.human', defaultMessage: 'Person' },
+  bot: { id: 'people.bot', defaultMessage: 'Assistant' },
+  more: { id: 'people.more', defaultMessage: 'Load more' },
+  empty: { id: 'people.empty', defaultMessage: 'No matching members.' },
+};
+
+function useResource<T>(resource: ChannelRead<T>, interval: number): ChannelReadState<T> {
+  const state = useSyncExternalStore(resource.subscribe, resource.get, resource.get);
+  useEffect(() => {
+    if (!interval) return;
+    void resource.refresh();
+    const poll = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void resource.refresh();
+    }, interval);
+    return () => clearInterval(poll);
+  }, [resource, interval]);
   return state;
 }
-function useDebounced<T>(value:T,delay:number):T {
-  const [settled,setSettled]=useState(value);
-  useEffect(()=>{const timer=setTimeout(()=>setSettled(value),delay);return()=>clearTimeout(timer);},[value,delay]);
+
+function useDebounced<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
   return settled;
 }
+
 /** Shape-preserving placeholders. CSS keeps them invisible for a short grace
  * period, so a warm or fast read never flashes a loading frame. */
-function SkeletonLine({width}:{width:string}) {return <span className="people-skeleton people-skeleton-line" style={{inlineSize:width}} aria-hidden="true"/>;}
-function SkeletonRows({count,variant}:{count:number;variant:'group'|'member'|'card'}) {
-  return <div className={'people-skeleton-rows people-skeleton-rows--'+variant} aria-hidden="true">{Array.from({length:count},(_,i)=><div className="people-skeleton-row" key={i}>
-    <span className="people-skeleton people-skeleton-avatar"/>
-    <span className="people-skeleton-copy"><SkeletonLine width={['9em','12em','7em','10em'][i%4]!}/>{variant==='member'?null:<SkeletonLine width={['16em','11em','14em'][i%3]!}/>}</span>
-  </div>)}</div>;
+function SkeletonLine({ width }: { width: string }) {
+  return <span className="people-skeleton people-skeleton-line" style={{ inlineSize: width }} aria-hidden="true" />;
+}
+function SkeletonRows({ count, variant }: { count: number; variant: 'group' | 'member' | 'card' }) {
+  return (
+    <div className={'people-skeleton-rows people-skeleton-rows--' + variant} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <div className="people-skeleton-row" key={i}>
+          <span className="people-skeleton people-skeleton-avatar" />
+          <span className="people-skeleton-copy">
+            <SkeletonLine width={['9em', '12em', '7em', '10em'][i % 4]!} />
+            {variant === 'member' ? null : <SkeletonLine width={['16em', '11em', '14em'][i % 3]!} />}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** One directory replica per authenticated extension lifetime. No claim on mount/login. */
-export function createPeopleViews(transport:ChannelRpc, activation:AbortSignal, chatViewId:string, runtime:ChannelRuntime=getChannelRuntime(fetch,transport,activation), groupCreateOptions:readonly ChannelGroupCreateOption[]=[]) {
-  const {rpc,signal}=runtime;
-  let snapshot:{people:ChannelPerson[];loaded:boolean;failed:boolean}={people:[],loaded:false,failed:false};
-  const listeners=new Set<()=>void>();let refreshing:Promise<void>|undefined;
-  const getSnapshot=()=>snapshot;
-  const emit=()=>listeners.forEach(fn=>fn());
+export function createPeopleViews(
+  transport: ChannelRpc,
+  activation: AbortSignal,
+  chatViewId: string,
+  runtime: ChannelRuntime = getChannelRuntime(fetch, transport, activation),
+  groupCreateOptions: readonly ChannelGroupCreateOption[] = [],
+) {
+  const { rpc, signal } = runtime;
+  let snapshot: { people: ChannelPerson[]; loaded: boolean; failed: boolean } = {
+    people: [],
+    loaded: false,
+    failed: false,
+  };
+  const listeners = new Set<() => void>();
+  let refreshing: Promise<void> | undefined;
+  const getSnapshot = () => snapshot;
+  const emit = () => listeners.forEach(fn => fn());
+
   async function refresh() {
-    if(refreshing||signal.aborted)return refreshing;
-    return refreshing=(async()=>{
-      try {await rpc.connect();const result=await rpc.request('opencraft/channels/people/list',{},signal);
-        if(!signal.aborted){snapshot={people:result.people,loaded:true,failed:false};emit();}
-      } catch {if(!signal.aborted){snapshot={...snapshot,failed:true};emit();}}
-    })().finally(()=>{refreshing=undefined;});
-  }
-  const timer=setInterval(()=>{if(listeners.size)void refresh();},30000);
-  const retirePeople=()=>{clearInterval(timer);snapshot={people:[],loaded:false,failed:true};emit();listeners.clear();};signal.addEventListener('abort',retirePeople,{once:true});if(signal.aborted)retirePeople();
-  const subscribe=(fn:()=>void)=>{listeners.add(fn);void refresh();return()=>{listeners.delete(fn);};};
-  const groupsResource=runtime.directory,statusResource=runtime.assistant;
-  function Entry({host}:ExtensionSettingsViewProps) {
-    const intl=useIntl(),state=useSyncExternalStore(subscribe,getSnapshot,getSnapshot);
-    return <NavigationList label={intl.formatMessage(title)} inset="contained"><NavigationItem
-      aria-current={[PEOPLE_VIEW_ID,chatViewId].includes(host.activeView?.viewId??'')?'page':undefined} onClick={()=>host.openView(PEOPLE_VIEW_ID)}>
-      <EntryGlyph kind="inbox"/><span data-navigation-label="" className="people-entry-label">{intl.formatMessage(title)}</span>
-    </NavigationItem><NavigationItem aria-current={host.activeView?.viewId===AGENTS_VIEW_ID?'page':undefined} onClick={()=>host.openView(AGENTS_VIEW_ID)}>
-      <EntryGlyph kind="assistant"/><span data-navigation-label="" className="people-entry-label">{intl.formatMessage(agentsTitle)}</span>
-    </NavigationItem></NavigationList>;
-  }
-  function DirectoryPage({host,reportError,regions,mode}:ExtensionSettingsViewProps & {mode:'inbox'|'agents'}) {
-    const intl=useIntl(),f=(key:keyof typeof messages)=>intl.formatMessage(messages[key]);
-    const [openingPerson,setOpeningPerson]=useState<string|null>(null);
-    async function openDirect(actorId:string){
-      if(openingPerson)return;setOpeningPerson(actorId);
-      try{await rpc.connect();const channel=await rpc.request('opencraft/channels/direct/open',{actorId},signal);if(!signal.aborted)host.openView(chatViewId,'opencraft-channel:'+channel.id);}
-      catch{if(!signal.aborted)reportError?.({key:'people-direct',message:intl.formatMessage({id:'people.directFailed',defaultMessage:'Could not open this conversation.'})});}
-      finally{if(!signal.aborted)setOpeningPerson(null);}
-    }
-    const [tab,setTab]=useState('groups'),[details,setDetails]=useState(false),[confirmStop,setConfirmStop]=useState(false),[listRetry,setListRetry]=useState(0);
-    const groupsState=useResource(groupsResource,0),statusState=useResource(statusResource,0);
-    const groups=groupsState.value?.groups??[],groupMembers=groupsState.value?.members??{};
-    const groupsPending=!groupsState.value&&!groupsState.failed,groupsFailed=!groupsState.value&&groupsState.failed;
-    const [memoryOpen,setMemoryOpen]=useState(false);
-    const memoryCloseGuard=useRef<(()=>boolean)|null>(null);
-    const [activeAction,setActiveAction]=useState<string|null>(null);
-    const status=statusState.value??null,failed=!status&&statusState.failed,[pending,setPending]=useState(false);
-    const setStatus=(value:PersonalAssistantStatus)=>statusResource.set(value);
-    const [catalog,setCatalog]=useState<PersonalAssistantModelCatalog|null>(null),[modelsLoading,setModelsLoading]=useState(false),[modelSaving,setModelSaving]=useState(false);
-    const modelEpoch=useRef(0),modelBusy=useRef(false);
-    const busy=useRef(false),lifetime=useRef<AbortController|null>(null);
-    const [query,setQuery]=useState(''),search=useDebounced(query.trim(),200);
-    const [people,setPeople]=useState<ChannelPerson[]>(()=>snapshot.people),[next,setNext]=useState<string|null>(null),[listing,setListing]=useState(!snapshot.loaded),[listFailed,setListFailed]=useState(false);
-    const listEpoch=useRef(0);
-    const warn=()=>reportError?.({key:'personal-assistant',message:f('actionFailed')});
-    useEffect(()=>{
-      const controller=new AbortController();lifetime.current=controller;
-      const retire=()=>controller.abort();signal.addEventListener('abort',retire,{once:true});if(signal.aborted)retire();
-      return()=>{signal.removeEventListener('abort',retire);controller.abort();lifetime.current=null;};
-    },[]);
-    useEffect(()=>{
-      if(mode==='agents')return;
-      const controller=new AbortController(),epoch=++listEpoch.current;
-      const request=combineAbortSignals([signal,controller.signal]);
-      // Keep the previous rows until the replacement arrives; no blank frame per keystroke.
-      setListing(true);setListFailed(false);
-      void rpc.connect().then(()=>rpc.request('opencraft/channels/people/list',search?{query:search}:{},request.signal)).then(result=>{
-        if(!controller.signal.aborted&&epoch===listEpoch.current){setPeople(result.people);setNext(result.next);}
-      }).catch(()=>{if(!controller.signal.aborted)setListFailed(true);}).finally(()=>{if(!controller.signal.aborted)setListing(false);});
-      return()=>{controller.abort();request.dispose();};
-    },[search,status?.assistant?.state,listRetry]);
-    async function action(op:'claim'|'revoke'|'retry'|'open') {
-      const current=lifetime.current;if(!current||signal.aborted||!statusResource.get().authoritative||busy.current||modelBusy.current)return;busy.current=true;const release=statusResource.hold();setPending(true);setActiveAction(op);
+    if (refreshing || signal.aborted) return refreshing;
+    return (refreshing = (async () => {
       try {
         await rpc.connect();
-        if(op==='open'){const result=await rpc.request('opencraft/personal-assistant/open',{},current.signal);if(!current.signal.aborted)host.openView(chatViewId,'opencraft-channel:'+result.channel.id);}
-        else {const result=await rpc.request(`opencraft/personal-assistant/${op}`,{},current.signal);if(!current.signal.aborted){setStatus(result);void refresh();}}
-      }catch{if(!current.signal.aborted)warn();}finally{busy.current=false;release();if(!current.signal.aborted){setPending(false);setActiveAction(null);}}
-    }
-    const assistant=status?.assistant,claimed=assistant?.state==='claimed';
-    async function loadModels() {
-      const current=lifetime.current;if(!current)return;
-      const epoch=++modelEpoch.current;setModelsLoading(true);
-      try {await rpc.connect();const result=await rpc.request('opencraft/personal-assistant/models',{},current.signal);
-        if(!current.signal.aborted&&epoch===modelEpoch.current)setCatalog(result);
-      } catch {if(!current.signal.aborted&&epoch===modelEpoch.current)warn();}
-      finally {if(!current.signal.aborted&&epoch===modelEpoch.current)setModelsLoading(false);}
-    }
-    useEffect(()=>{if(!details||!claimed)setConfirmStop(false);if(claimed&&details&&mode==='agents')void loadModels();return()=>{modelEpoch.current++;};},[assistant?.binding.botId,claimed,details]);
-    const selection=assistant?.model?JSON.stringify([assistant.model.providerId,assistant.model.modelId]):'';
-    const modelOptions=(catalog?.models??[]).map(model=>({value:JSON.stringify([model.providerId,model.modelId]),label:model.label,disabled:false}));
-    if(selection&&!modelOptions.some(m=>m.value===selection))modelOptions.unshift({value:selection,label:f('modelUnavailable'),disabled:true});
-    async function selectModel(value:string) {
-      const current=lifetime.current;if(!current||signal.aborted||!statusResource.get().authoritative||!assistant||modelBusy.current||busy.current)return;
-      const model=catalog?.models.find(m=>JSON.stringify([m.providerId,m.modelId])===value);if(!model)return;
-      modelBusy.current=true;setModelSaving(true);const release=statusResource.hold();
-      try {const result=await rpc.request('opencraft/personal-assistant/model/set',{model:{providerId:model.providerId,modelId:model.modelId},expectedRevision:assistant.modelRevision},current.signal);
-        if(!current.signal.aborted){setStatus(result);}
-      }catch{if(!current.signal.aborted)reportError?.({key:'assistant-model',message:f('modelFailed')});}
-      finally {modelBusy.current=false;release();if(!current.signal.aborted)setModelSaving(false);}
-    }
-    function GroupMeta({at}:{at:number}) {return <span className="people-group-meta"><time dateTime={new Date(at).toISOString()}>{new Date(at).toDateString()===new Date().toDateString()?intl.formatTime(at,{hour:'2-digit',minute:'2-digit'}):intl.formatDate(at,{month:'numeric',day:'numeric'})}</time></span>;}
-    function Unread({count}:{count?:number}) {return count?<span className="people-unread">{count>99?'99+':count}</span>:null;}
-    const assistantGroup=groupsState.value?.all.find(g=>g.id===status?.channelId);
-    const assistantRow=claimed&&(!query.trim()||f('assistant').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))?<div className="people-group-entry"><ObjectRowButton className="people-group" aria-current={host.activeView?.viewId===chatViewId&&parseChannelResource(host.activeView.resourceUri)?.id===status?.channelId?'page':undefined} aria-label={f('assistant')} disabled={pending||!statusState.authoritative||!groupsState.authoritative} onClick={()=>void action('open')}><span className="people-group-content"><span className="people-group-badge-anchor"><CompanionAvatar id={assistant!.actorId}/><Unread count={assistantGroup?.unreadCount}/></span><span className="people-member-copy"><strong>{f('assistant')}</strong><small>{assistantGroup?.latestMessage?.text||f('ready')}</small></span>{assistantGroup?.latestMessage?<GroupMeta at={assistantGroup.latestMessage.at}/>:null}</span></ObjectRowButton></div>:null;
-    // People, plus the Agents you can reach: a Server's Agents join the directory as members do.
-    // While not searching, everyone in one of your teams is shown under that team instead.
-    const [teamed,setTeamed]=useState<ReadonlySet<string>>(new Set());
-    const visiblePeople=people.filter(person=>(person.kind==='human'||person.canMessage)&&(search||!teamed.has(person.actorId)));
-    const memberRow=(person:Pick<ChannelPerson,'actorId'|'displayName'|'kind'|'avatar'>,reachable:boolean,trailing?:import('react').ReactNode)=>{
-      const row=<><Avatar person={person}/><div className="people-member-copy"><span>{person.displayName}</span></div><small className="people-kind">{f(person.kind)}</small></>;
-      // Someone you may message opens your direct conversation; to a team's Agent that message is a dispatch.
-      const main=reachable?<ObjectRowButton key={person.actorId} className="people-member people-member--open" aria-busy={openingPerson===person.actorId} disabled={openingPerson===person.actorId}
-        onClick={()=>void openDirect(person.actorId)}>{row}</ObjectRowButton>:<div className="people-member" key={person.actorId}>{row}</div>;
-      return trailing?<>{main}{trailing}</>:main;
-    };
-    const visibleGroups=groups.filter(group=>group.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-    const selectedChannel = host.activeView?.viewId === chatViewId ? parseChannelResource(host.activeView.resourceUri)?.id : undefined;
-    const phaseText=status?.assistant?.state==='claimed'?f(status.runtime.phase):f('stopped');
-    return <StandardPage regions={regions} header={<StandardPageTitle>{intl.formatMessage(mode==='agents'?agentsTitle:title)}</StandardPageTitle>} className={"people-page"+(mode==='inbox'?' people-page--inbox':'')+(memoryOpen&&claimed?' people-page--memory':'')}>
-      {mode==='agents'?<p className="people-page__description">{f('agentsAbout')}</p>:null}
-      {mode==='inbox'?<div className="people-toolbar">
-        <div className="people-toolbar-search"><SettingsTextInput aria-label={f('searchAll')} placeholder={f('searchAll')} value={query} onChange={e=>setQuery(e.target.value)} maxLength={128}/>
-        <CreateGroupButton client={runtime.client} options={groupCreateOptions} reportError={reportError} onCreated={group=>{void groupsResource.refresh();host.openView(chatViewId,'opencraft-channel:'+group.id);}}/></div>
-        <SegmentedControl appearance="toolbar" width="content" label={intl.formatMessage(title)} value={tab} onValueChange={setTab} options={[{value:'groups',label:f('groups')},{value:'work',label:intl.formatMessage({id:'crew.work.label',defaultMessage:'Work'})},{value:'members',label:f('members')}]}/>
-      </div>:null}
-      {mode==='agents'?<ManagedBots rpc={rpc} signal={signal} onOpen={id=>host.openView(chatViewId,'opencraft-channel:'+id)}/>:null}
-      {mode==='agents'?<div inert={!statusState.authoritative&&!!status} data-history-presentation={!statusState.authoritative&&!!status?'warm-loading':'none'}>
-      {!status?(failed?<p className="people-status" role="status">{f('failed')}</p>:<SkeletonRows count={1} variant="card"/>):null}
-      {assistant?<SettingsSection title={f('myAgents')} className={memoryOpen?"people-memory-section":undefined}><section className={"people-assistant"+(memoryOpen?" people-assistant--memory":"")} aria-label={f('personal')}>
-        <div className="people-assistant-summary">
-          <CompanionAvatar id={assistant.actorId}/>
-          <div className="people-member-copy"><strong>{f('personal')}</strong><small>{phaseText}</small></div>
-          {!claimed?<SettingsButton variant="primary" disabled={pending} loading={activeAction==='claim'} onClick={()=>{setDetails(true);void action('claim');}}>{f('reclaim')}</SettingsButton>:
-            status!.runtime.phase==='config_required'&&!details&&!memoryOpen?<SettingsButton variant="primary" onClick={()=>setDetails(true)}>{f('chooseModel')}</SettingsButton>:
-            <SettingsButton variant="quiet" disabled={pending||modelSaving} loading={activeAction==='open'} onClick={()=>void action('open')}>{f('open')}</SettingsButton>}
-          {claimed?<SettingsButton variant="quiet" aria-expanded={memoryOpen} onClick={()=>{if(memoryOpen&&memoryCloseGuard.current&&!memoryCloseGuard.current())return;if(!memoryOpen)setDetails(false);setMemoryOpen(v=>!v);}}>{f('memory')}</SettingsButton>:null}
-          {claimed?<SettingsIconButton label={details?f('closeDetails'):f('manage')} aria-expanded={details} aria-controls="people-assistant-details" onClick={()=>{if(memoryOpen){if(memoryCloseGuard.current&&!memoryCloseGuard.current())return;setMemoryOpen(false);setDetails(true);}else setDetails(v=>!v);}}><SettingsGearIcon/></SettingsIconButton>:null}
-        </div>
-        {memoryOpen&&claimed?<AssistantMemory key={assistant.binding.botId+':'+assistant.binding.assignmentId} rpc={rpc} binding={assistant.binding} registerCloseGuard={guard=>{memoryCloseGuard.current=guard;return()=>{if(memoryCloseGuard.current===guard)memoryCloseGuard.current=null;};}}/>:null}
-        {details&&claimed?<div id="people-assistant-details" className="people-assistant-details"><SettingsGroup>
-          <SettingsRow label={f('model')} description={catalog?.models.length?f('modelAbout'):modelsLoading?f('loading'):catalog?.available===false?f('modelServiceUnavailable'):catalog?f('noModels'):null}>
-            <SettingsChoiceSelect label={f('model')} value={selection} options={modelOptions} placeholder={f('chooseModel')}
-              disabled={modelSaving||pending||!catalog?.models.length} onValueChange={value=>void selectModel(value)}/>
-          </SettingsRow></SettingsGroup>
-          <AssistantThreadSettings key={assistant.binding.botId} rpc={rpc} reportError={reportError}/>
-          {confirmStop?<div className="people-confirm" role="group" aria-label={f('stop')}>
-            <p>{f('stopConfirm')}</p>
-            <div className="people-actions">
-              <SettingsButton variant="quiet" disabled={pending} onClick={()=>setConfirmStop(false)}>{f('cancel')}</SettingsButton>
-              <SettingsButton variant="danger" disabled={pending||modelSaving} loading={activeAction==='revoke'} onClick={()=>void action('revoke')}>{f('stopConfirmAction')}</SettingsButton>
-            </div>
-          </div>:<div className="people-actions">
-            {status!.runtime.phase==='unavailable'?<SettingsButton disabled={pending||modelSaving} onClick={()=>void action('retry')}>{f('retry')}</SettingsButton>:null}
-            <SettingsButton variant="quiet" disabled={pending||modelSaving} onClick={()=>setConfirmStop(true)}>{f('stop')}</SettingsButton>
-          </div>}
-        </div>:null}
-      </section></SettingsSection>:null}
-      {status&&!assistant?<SettingsSection title={f('available')}>
-        <section className="people-assistant" aria-label={f('personal')}>
-          <div className="people-assistant-summary">
-            <span className="agents-template-glyph" aria-hidden="true"><AgentIcon/></span>
-            <div className="people-member-copy"><strong>{f('personal')}</strong><small>{f('personalAbout')}</small></div>
-            <SettingsButton variant="primary" disabled={pending} loading={activeAction==='claim'} onClick={()=>{setDetails(true);void action('claim');}}>{f('hire')}</SettingsButton>
-          </div>
-        </section>
-      </SettingsSection>:null}</div>:tab==='groups'?<section className="people-stream" aria-label={f('groups')} aria-busy={groupsPending}>
-        {groupsPending?<SkeletonRows count={4} variant="group"/>:null}
-        {assistantRow}
-        {visibleGroups.map(group=><div className="people-group-entry" key={group.id}><ObjectRowButton className="people-group" aria-current={selectedChannel===group.id?'page':undefined} aria-label={group.title} disabled={!groupsState.authoritative} onClick={()=>host.openView(chatViewId,'opencraft-channel:'+group.id)}><span className="people-group-content">
-          <span className="people-group-badge-anchor"><span className="people-group-avatar" aria-hidden="true" data-count={Math.min(groupMembers[group.id]?.length??0,9)||1}>{groupMembers[group.id]?.length?groupMembers[group.id]!.map(member=><Avatar key={member.actorId} person={{...member,kind:member.actorKind==='session'?'bot':'human'}}/>):<DefaultFace seed={group.title} tint="#b4bac2"/>}</span><Unread count={group.unreadCount}/></span>
-          <span className="people-member-copy"><strong>{group.title}</strong><small>{!!group.mentionUnreadCount&&<><span className="people-mention">[{intl.formatMessage({id:'im.channels.mentionedMe',defaultMessage:'Mentioned you'})}]</span>{' '}</>}{group.latestMessage?.text||f('image')}</small></span>
-          <GroupMeta at={group.latestMessage!.at}/>
-        </span></ObjectRowButton></div>)}
-        <div role="status" className="people-status">{groupsState.failed?<>{f('failed')} <SettingsButton variant="quiet" onClick={()=>void groupsResource.refresh()}>{f('retry')}</SettingsButton></>:!groupsPending&&!visibleGroups.length&&!assistantRow?f('noGroups'):null}</div>
-      </section>:tab==='work'?<Suspense fallback={<SkeletonRows count={3} variant="group"/>}><CrewWorkList rpc={rpc} signal={signal} reportError={reportError} placeholder={<SkeletonRows count={3} variant="group"/>} onOpenChat={id=>host.openView(chatViewId,'opencraft-channel:'+id)}/></Suspense>:<section className="people-stream" aria-label={f('members')}>
-        {search?null:<CrewTeams rpc={rpc} signal={signal} reportError={reportError} onTeamed={setTeamed}
-          renderMember={(member,reachable,trailing)=>{const known=people.find(p=>p.actorId===member.actorId);
-            return memberRow({actorId:member.actorId,displayName:member.displayName,kind:member.kind==='session'?'bot':'human',...(known?.avatar?{avatar:known.avatar}:{})},reachable,trailing);}}/>}
-        {!search&&teamed.size&&visiblePeople.length?<h3 className="crew-team__others">{intl.formatMessage({id:'crew.teams.others',defaultMessage:'Other people'})}</h3>:null}
-        <div className="people-members" aria-busy={listing}>
-          {listing&&!people.length?<SkeletonRows count={4} variant="member"/>:null}
-          {visiblePeople.map(person=>memberRow(person,person.canMessage))}
-        </div>
-        <div role="status" className="people-status">{listFailed?<>{f('listFailed')} <SettingsButton variant="quiet" onClick={()=>setListRetry(n=>n+1)}>{f('retry')}</SettingsButton></>:!listing&&!visiblePeople.length&&(search||!teamed.size)?f('empty'):null}</div>
-        {next?<SettingsButton disabled={listing} onClick={()=>{
-          const epoch=listEpoch.current,controller=lifetime.current;if(!controller)return;setListing(true);
-          void rpc.request('opencraft/channels/people/list',{after:next,...(search?{query:search}:{})},controller.signal).then(result=>{
-            if(!controller.signal.aborted&&epoch===listEpoch.current){setPeople(rows=>[...rows,...result.people.filter(p=>!rows.some(r=>r.actorId===p.actorId))]);setNext(result.next);}
-          }).catch(()=>{if(!controller.signal.aborted)warn();}).finally(()=>{if(!controller.signal.aborted&&epoch===listEpoch.current)setListing(false);});
-        }}>{f('more')}</SettingsButton>:null}
-      </section>}
-    </StandardPage>;
+        const result = await rpc.request('opencraft/channels/people/list', {}, signal);
+        if (!signal.aborted) {
+          snapshot = { people: result.people, loaded: true, failed: false };
+          emit();
+        }
+      } catch {
+        if (!signal.aborted) {
+          snapshot = { ...snapshot, failed: true };
+          emit();
+        }
+      }
+    })().finally(() => {
+      refreshing = undefined;
+    }));
   }
-  function Scoped({children}:{children:import('react').ReactNode}) { const active=useSyncExternalStore(runtime.subscribeScope,runtime.getScope,runtime.getScope);return active?children:null; }
-  function Page(props:ExtensionSettingsViewProps){return <Scoped><DirectoryPage {...props} mode="inbox"/></Scoped>;}
-  function AgentsPage(props:ExtensionSettingsViewProps){return <Scoped><DirectoryPage {...props} mode="agents"/></Scoped>;}
-  const RawEntry=Entry;function ScopedEntry(props:ExtensionSettingsViewProps){return <Scoped><RawEntry {...props}/></Scoped>;}
-  return {Entry:ScopedEntry,Page,AgentsPage};
-}
 
-/** Sidebar entry glyphs share the Shell's muted section palette (--sidebar-icon-*). */
+  const timer = setInterval(() => {
+    if (listeners.size) void refresh();
+  }, 30000);
+  const retirePeople = () => {
+    clearInterval(timer);
+    snapshot = { people: [], loaded: false, failed: true };
+    emit();
+    listeners.clear();
+  };
+  signal.addEventListener('abort', retirePeople, { once: true });
+  if (signal.aborted) retirePeople();
+
+  const subscribe = (fn: () => void) => {
+    listeners.add(fn);
+    void refresh();
+    return () => {
+      listeners.delete(fn);
+    };
+  };
+
+  const groupsResource = runtime.directory;
+  const assistantsResource = runtime.assistants;
+  const teamsResource = runtime.teams;
+
+  function Entry({ host }: ExtensionSettingsViewProps) {
+    const intl = useIntl();
+    useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+    return (
+      <NavigationList label={intl.formatMessage(title)} inset="contained">
+        <NavigationItem
+          aria-current={[PEOPLE_VIEW_ID, AGENTS_VIEW_ID, chatViewId].includes(host.activeView?.viewId ?? '') ? 'page' : undefined}
+          onClick={() => host.openView(PEOPLE_VIEW_ID)}
+        >
+          <EntryGlyph kind="inbox" />
+          <span data-navigation-label="" className="people-entry-label">
+            {intl.formatMessage(title)}
+          </span>
+        </NavigationItem>
+      </NavigationList>
+    );
+  }
+
+  function DirectoryPage({
+    host,
+    reportError,
+    regions,
+    mode,
+  }: ExtensionSettingsViewProps & { mode: 'inbox' | 'agents' }) {
+    const intl = useIntl();
+    const f = (key: keyof typeof messages) => intl.formatMessage(messages[key]);
+    const fb = (key: string, defaultMessage: string) =>
+      intl.formatMessage({ id: 'bots.manage.' + key, defaultMessage });
+
+    const [openingPerson, setOpeningPerson] = useState<string | null>(null);
+    const [openingBotId, setOpeningBotId] = useState<string | null>(null);
+    const [tab, setTab] = useState('groups');
+    const [listRetry, setListRetry] = useState(0);
+    const [activeTeamId, setActiveTeamId] = useState<string | null>(null);
+    const [workItems, setWorkItems] = useState<CrewInboxItem[] | null>(null);
+    const [workFailed, setWorkFailed] = useState(false);
+    const [workRetry, setWorkRetry] = useState(0);
+    const [openingWorkId, setOpeningWorkId] = useState<string | null>(null);
+    const [creatingGroupOpen, setCreatingGroupOpen] = useState(false);
+    const [managingTeamId, setManagingTeamId] = useState<string | null>(null);
+    const [startingTeamMode, setStartingTeamMode] = useState<'create' | 'join' | null>(null);
+    const [deskBot, setDeskBot] = useState<CrewPhonebookEntry | null>(null);
+    const [actorMutation, setActorMutation] = useState<AssistantActorBusyState>({
+      busy: false,
+      activeBotId: null,
+      activePresetId: null,
+      operation: null,
+    });
+
+    const groupsState = useResource(groupsResource, 0);
+    const assistantsState = useResource(assistantsResource, 0);
+    const teamsState = useResource(teamsResource, 0);
+    const groupsPending = !groupsState.value && !groupsState.failed;
+    const teams = teamsState.value;
+
+    const lifetime = useRef<AbortController | null>(null);
+    const [query, setQuery] = useState('');
+    const search = useDebounced(query.trim(), 200);
+    const [people, setPeople] = useState<ChannelPerson[]>(() => snapshot.people);
+    const [next, setNext] = useState<string | null>(null);
+    const [listing, setListing] = useState(!snapshot.loaded);
+    const [listFailed, setListFailed] = useState(false);
+    const listEpoch = useRef(0);
+    const warn = () => reportError?.({ key: 'personal-assistant', message: f('actionFailed') });
+
+    useEffect(() => {
+      const controller = new AbortController();
+      lifetime.current = controller;
+      const retire = () => controller.abort();
+      signal.addEventListener('abort', retire, { once: true });
+      if (signal.aborted) retire();
+      return () => {
+        signal.removeEventListener('abort', retire);
+        controller.abort();
+        lifetime.current = null;
+      };
+    }, []);
+
+    const assistantRows = assistantsState.value;
+    const assistantsLoading = !assistantRows && !assistantsState.failed;
+    const assistantsFailed = !assistantRows && assistantsState.failed;
+    const normalizedActors = normalizeAssistantActorList(assistantRows ?? []);
+    const availablePresets = projectAvailableAssistantPresets(assistantRows ?? []);
+    const actorRevisionKey = normalizedActors.map(a => `${a.botId}:${a.paused ? 0 : 1}`).join(',');
+    const hostRunnerOffline = isHostAssistantRunnerUnavailable(normalizedActors);
+
+    useEffect(() => {
+      if (mode === 'agents') return;
+      const controller = new AbortController();
+      let inflight = false;
+      const refreshWork = () => {
+        if (inflight) return;
+        inflight = true;
+        void rpc
+          .connect()
+          .then(() => rpc.request('opencraft/crew/work/inbox', {}, controller.signal))
+          .then(res => {
+            if (!controller.signal.aborted && Array.isArray(res?.items)) {
+              setWorkItems(res.items);
+              setWorkFailed(false);
+            }
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setWorkFailed(true);
+          })
+          .finally(() => {
+            inflight = false;
+          });
+      };
+      refreshWork();
+      const timerId = setInterval(() => {
+        if (document.visibilityState !== 'hidden') refreshWork();
+      }, 15000);
+      return () => {
+        clearInterval(timerId);
+        controller.abort();
+      };
+    }, [mode, teams?.length, workRetry]);
+
+    const waitingWorkCount = (workItems ?? []).filter(item => Boolean(item.waiting)).length;
+
+    useEffect(() => {
+      if (mode === 'agents') return;
+      const controller = new AbortController();
+      const epoch = ++listEpoch.current;
+      const request = combineAbortSignals([signal, controller.signal]);
+      setListing(true);
+      setListFailed(false);
+      void rpc
+        .connect()
+        .then(() => rpc.request('opencraft/channels/people/list', search ? { query: search } : {}, request.signal))
+        .then(result => {
+          if (!controller.signal.aborted && epoch === listEpoch.current) {
+            setPeople(result.people);
+            setNext(result.next);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setListFailed(true);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setListing(false);
+        });
+      return () => {
+        controller.abort();
+        request.dispose();
+      };
+    }, [search, actorRevisionKey, listRetry]);
+
+    async function openDirect(actorId: string) {
+      if (openingPerson) return;
+      setOpeningPerson(actorId);
+      try {
+        await rpc.connect();
+        const channel = await rpc.request('opencraft/channels/direct/open', { actorId }, signal);
+        if (!signal.aborted) host.openView(chatViewId, 'opencraft-channel:' + channel.id);
+      } catch {
+        if (!signal.aborted) {
+          reportError?.({
+            key: 'people-direct',
+            message: intl.formatMessage({
+              id: 'people.directFailed',
+              defaultMessage: 'Could not open this conversation.',
+            }),
+          });
+        }
+      } finally {
+        if (!signal.aborted) setOpeningPerson(null);
+      }
+    }
+
+    async function openAssistantConversation(botId: string, isSingletonPreset: boolean) {
+      const current = lifetime.current;
+      if (!current || signal.aborted || openingBotId) return;
+      setOpeningBotId(botId);
+      try {
+        await rpc.connect();
+        let result = await rpc
+          .request('opencraft/personal-assistant/open', { botId }, current.signal)
+          .catch(async err => {
+            if (isSingletonPreset) return rpc.request('opencraft/personal-assistant/open', {}, current.signal);
+            throw err;
+          });
+        if (!result?.channel?.id && isSingletonPreset) {
+          result = await rpc.request('opencraft/personal-assistant/open', {}, current.signal);
+        }
+        if (!current.signal.aborted && result?.channel?.id) {
+          host.openView(chatViewId, 'opencraft-channel:' + result.channel.id);
+        }
+      } catch {
+        if (!current.signal.aborted) warn();
+      } finally {
+        if (!current.signal.aborted) setOpeningBotId(null);
+      }
+    }
+
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    const teamedActorIds = new Set((teams ?? []).flatMap(t => t.members.map(m => m.actorId)));
+    const ownedActorByActorId = new Map(normalizedActors.map(a => [a.actorId, a] as const));
+    const pinnedOwnedChannelIds = new Set(
+      normalizedActors.filter(a => !a.paused && Boolean(a.channelId)).map(a => a.channelId!),
+    );
+    const allConversations = inboxConversations(groupsState.value?.all ?? [], pinnedOwnedChannelIds);
+    const visibleConversations = allConversations.filter(channel =>
+      channel.title.toLocaleLowerCase().includes(normalizedQuery),
+    );
+    const visiblePeople = people.filter(
+      person =>
+        person.canMessage &&
+        (Boolean(search) || (!teamedActorIds.has(person.actorId) && !ownedActorByActorId.has(person.actorId))),
+    );
+    const selectedChannel =
+      host.activeView?.viewId === chatViewId ? parseChannelResource(host.activeView.resourceUri)?.id : undefined;
+    const touch = useSyncExternalStore(
+      onChange => subscribeTouchPresentation(document, onChange),
+      () => isTouchPresentation(document),
+      () => false,
+    );
+    const createGroupTriggerRef = useRef<HTMLDivElement | null>(null);
+    const managedBotsActionsRef = useRef<ManagedBotsActions | null>(null);
+
+    const formatAt = (at: number) =>
+      new Date(at).toDateString() === new Date().toDateString()
+        ? intl.formatTime(at, { hour: '2-digit', minute: '2-digit' })
+        : intl.formatDate(at, { month: 'numeric', day: 'numeric' });
+
+    const personalLabel = f('personal');
+    const inboxAssistantEntries: InboxGroupItem[] = normalizedActors
+      .filter(actor => !actor.paused)
+      .flatMap((actor): InboxGroupItem[] => {
+        const displayTitle =
+          actor.isSingletonPreset && (!actor.rawName || actor.rawName === 'Personal assistant')
+            ? f('assistant')
+            : formatAssistantDisplayName(actor, personalLabel);
+        if (normalizedQuery && !displayTitle.toLocaleLowerCase().includes(normalizedQuery)) {
+          return [];
+        }
+        const dmChannel = actor.channelId ? groupsState.value?.all.find(g => g.id === actor.channelId) : undefined;
+        return [
+          {
+            id: `assistant:${actor.botId}`,
+            title: displayTitle,
+            preview: dmChannel?.latestMessage?.text || f('ready'),
+            ...(dmChannel?.latestMessage ? { metaText: formatAt(dmChannel.latestMessage.at) } : {}),
+            ...(dmChannel?.unreadCount
+              ? { unreadText: dmChannel.unreadCount > 99 ? '99+' : String(dmChannel.unreadCount) }
+              : {}),
+            selected: Boolean(actor.channelId && selectedChannel === actor.channelId),
+            isAssistant: true,
+            disabled: openingBotId === actor.botId || !assistantsState.authoritative || !groupsState.authoritative,
+          },
+        ];
+      });
+
+    const inboxGroupsList: InboxGroupItem[] = [
+      ...inboxAssistantEntries,
+      ...visibleConversations.map(channel => {
+        const isDirect = channel.kind === 'direct';
+        const peerKind = channel.participants?.[0]?.actorKind;
+        const iconKind: InboxGroupItem['iconKind'] = isDirect ? (peerKind === 'session' ? 'bot' : 'user') : 'chat';
+        const previewText = channel.latestMessage
+          ? `${channel.mentionUnreadCount ? `[${intl.formatMessage({ id: 'im.channels.mentionedMe', defaultMessage: 'Mentioned you' })}] ` : ''}${channel.latestMessage.text || f('image')}`
+          : f('ready');
+        return {
+          id: channel.id,
+          title: channel.title,
+          preview: previewText,
+          iconKind,
+          ...(channel.latestMessage ? { metaText: formatAt(channel.latestMessage.at) } : {}),
+          ...(channel.unreadCount ? { unreadText: channel.unreadCount > 99 ? '99+' : String(channel.unreadCount) } : {}),
+          selected: selectedChannel === channel.id,
+          disabled: !groupsState.authoritative,
+        };
+      }),
+    ];
+
+    const selectedTeam: CrewTeam | null =
+      teams && teams.length > 0 ? (teams.find(t => t.id === activeTeamId) ?? teams[0]!) : null;
+
+    const inboxTeamSections: InboxTeamSection[] = (teams ?? []).map(team => ({
+      id: team.id,
+      name: team.name,
+      countLabel: intl.formatMessage(messages.teamCount, { count: team.members.length }),
+      ...(team.role === 'owner'
+        ? {
+            manageLabel: intl.formatMessage(messages.teamSettings, { name: team.name }),
+            manageShortLabel: fb('settings', 'Settings'),
+          }
+        : {}),
+      members: [],
+    }));
+
+    const actorCardItems: AssistantActorCardItem[] = normalizedActors.map(actor => {
+      const displayTitle = formatAssistantDisplayName(actor, personalLabel);
+      const badgeText = actor.isSingletonPreset && displayTitle !== personalLabel ? f('presetBadge') : undefined;
+      const placement = resolveAssistantTeamPlacement(actor, teams);
+      const scopeText =
+        placement.kind === 'assigned'
+          ? intl.formatMessage(messages.scopeAssignedTeam, { team: placement.teamName })
+          : undefined;
+      const modelLabel = actor.model?.modelId;
+      const statusText = actor.paused
+        ? fb('paused', 'Paused')
+        : actor.phase === 'config_required' || !modelLabel
+          ? f('chooseModel')
+          : actor.phase === 'starting' || actor.phase === 'queued'
+            ? `${f(actor.phase).replace(/[。.]+$/u, '')} · ${modelLabel}`
+            : actor.environment.kind === 'sandbox'
+              ? `${modelLabel} · ${formatEnvironmentLabel(actor.environment, fb('local', 'Local machine'))}`
+              : modelLabel;
+      const configRequired = !actor.paused && actor.phase === 'config_required';
+      const primaryActionKind: AssistantActorCardItem['primaryActionKind'] = actor.paused
+        ? 'resume'
+        : configRequired
+          ? 'choose-model'
+          : 'chat';
+      const primaryActionLabel = actor.paused
+        ? fb('resume', 'Resume')
+        : configRequired
+          ? f('chooseModel')
+          : fb('chat', 'Chat');
+      const isTargetBusy = actorMutation.activeBotId === actor.botId || openingBotId === actor.botId;
+      return {
+        id: actor.botId,
+        title: displayTitle,
+        ...(badgeText ? { badgeText } : {}),
+        ...(scopeText ? { scopeText } : {}),
+        statusText,
+        ...(actor.duties.trim() ? { dutiesText: actor.duties.trim() } : {}),
+        paused: actor.paused,
+        configRequired,
+        primaryActionKind,
+        primaryActionLabel,
+        memoryLabel: f('memory'),
+        settingsLabel: fb('settings', 'Settings'),
+        pauseLabel: fb('pause', 'Pause'),
+        busy: actorMutation.busy || Boolean(openingBotId),
+        activeOperation: isTargetBusy ? (openingBotId === actor.botId ? 'open' : actorMutation.operation) : null,
+      };
+    });
+
+    const sharedTeamAssistantItems: InboxAssistantItem[] = (selectedTeam?.members ?? [])
+      .filter(
+        m =>
+          m.kind === 'session' &&
+          !ownedActorByActorId.has(m.actorId) &&
+          (!normalizedQuery || m.displayName.toLocaleLowerCase().includes(normalizedQuery)),
+      )
+      .map(m => ({
+        id: `shared:${m.actorId}`,
+        title: m.displayName,
+        subtitle: f('teamAssistantDispatch'),
+        memoryLabel: f('memory'),
+        isSharedTeamBot: true,
+        busy: openingPerson === m.actorId,
+      }));
+
+    const inboxAssistantItems: InboxAssistantItem[] = [
+      ...actorCardItems
+        .filter(
+          card =>
+            !normalizedQuery ||
+            card.title.toLocaleLowerCase().includes(normalizedQuery) ||
+            Boolean(card.dutiesText?.toLocaleLowerCase().includes(normalizedQuery)),
+        )
+        .map(card => {
+          const parts = [card.statusText];
+          if (card.scopeText) parts.push(card.scopeText);
+          return {
+            id: card.id,
+            title: card.title,
+            subtitle: parts.join(' · '),
+            memoryLabel: card.memoryLabel,
+            settingsLabel: card.settingsLabel,
+            busy: card.busy,
+          };
+        }),
+      ...sharedTeamAssistantItems,
+    ];
+
+    const directoryHumanItems = (() => {
+      const seen = new Set<string>();
+      const rows: { id: string; displayName: string; kindLabel: string; isBot: boolean; reachable: boolean; busy: boolean }[] = [];
+      if (selectedTeam) {
+        for (const member of selectedTeam.members) {
+          if (member.kind !== 'human') continue;
+          if (normalizedQuery && !member.displayName.toLocaleLowerCase().includes(normalizedQuery)) continue;
+          seen.add(member.actorId);
+          rows.push({
+            id: member.actorId,
+            displayName: member.displayName,
+            kindLabel: f('human'),
+            isBot: false,
+            reachable: selectedTeam.openContact,
+            busy: openingPerson === member.actorId,
+          });
+        }
+      }
+      for (const person of visiblePeople) {
+        if (seen.has(person.actorId)) continue;
+        seen.add(person.actorId);
+        const ownedActor = ownedActorByActorId.get(person.actorId);
+        rows.push({
+          id: person.actorId,
+          displayName: ownedActor ? formatAssistantDisplayName(ownedActor, personalLabel) : person.displayName,
+          kindLabel: f(person.kind),
+          isBot: person.kind === 'bot',
+          reachable: person.canMessage,
+          busy: openingPerson === person.actorId,
+        });
+      }
+      return rows;
+    })();
+
+    const presetCardItems: AssistantPresetCardItem[] = availablePresets.map(preset => ({
+      id: preset.id,
+      title: preset.id === 'personal-assistant' ? personalLabel : preset.id,
+      description: f('personalAbout'),
+      cardinalityLabel: f('presetSingleton'),
+      hireLabel: f('hire'),
+      hiring: actorMutation.activePresetId === preset.id && actorMutation.operation === 'hire',
+      disabled: actorMutation.busy || assistantsLoading || assistantsFailed,
+    }));
+
+    const inboxPresetItems: InboxAssistantPresetItem[] = presetCardItems
+      .filter(preset => !normalizedQuery || preset.title.toLocaleLowerCase().includes(normalizedQuery))
+      .map(preset => ({
+        id: preset.id,
+        title: preset.title,
+        description: preset.description,
+        hireLabel: preset.hireLabel,
+        hiring: preset.hiring,
+        disabled: preset.disabled,
+      }));
+
+    const handleAssistantRowAction = (botId: string) => {
+      const actor = normalizedActors.find(item => item.botId === botId);
+      if (!actor) return;
+      if (actor.paused) {
+        void managedBotsActionsRef.current?.togglePause(botId);
+      } else if (actor.phase === 'config_required') {
+        managedBotsActionsRef.current?.openSettings(botId);
+      } else {
+        void openAssistantConversation(botId, actor.isSingletonPreset);
+      }
+    };
+
+    const openWorkItem = async (workId: string) => {
+      const item = workItems?.find(w => w.work.id === workId);
+      if (!item || openingWorkId) return;
+      const actorId = item.waiting?.from.actorId ?? item.work.assigneeId;
+      setOpeningWorkId(workId);
+      try {
+        await rpc.connect();
+        const channel = await rpc.request('opencraft/channels/direct/open', { actorId }, signal);
+        if (!signal.aborted) host.openView(chatViewId, 'opencraft-channel:' + channel.id);
+      } catch {
+        if (!signal.aborted) reportError?.({ key: 'crew-work-open', message: f('workOpenFailed') });
+      } finally {
+        if (!signal.aborted) setOpeningWorkId(null);
+      }
+    };
+
+    const inboxWorkGroups: InboxWorkGroup[] = (() => {
+      if (!workItems) return [];
+      const requester = (item: CrewInboxItem) =>
+        item.work.chain.find(p => p.actorId === item.work.requesterId)?.displayName;
+      const detail = (item: CrewInboxItem) =>
+        item.waiting
+          ? intl.formatMessage(messages.workAsks, { name: item.waiting.from.displayName, text: item.waiting.content })
+          : item.work.state === 'closed'
+            ? f('workDone')
+            : item.work.openChildren
+              ? intl.formatMessage(messages.workHandedOn, { count: item.work.openChildren })
+              : requester(item)
+                ? intl.formatMessage(messages.workFrom, { name: requester(item)! })
+                : f('workOpen');
+      const mapRow = (item: CrewInboxItem) => {
+        const titleLine =
+          item.work.request?.split('\n')[0] ||
+          intl.formatMessage(messages.workUntitled, { name: item.work.assignee.displayName });
+        const subtitleLine = item.waiting ? detail(item) : `${item.work.assignee.displayName} · ${detail(item)}`;
+        if (
+          normalizedQuery &&
+          !titleLine.toLocaleLowerCase().includes(normalizedQuery) &&
+          !subtitleLine.toLocaleLowerCase().includes(normalizedQuery)
+        ) {
+          return null;
+        }
+        return {
+          id: item.work.id,
+          title: titleLine,
+          subtitle: subtitleLine,
+          metaText: formatAt(item.updatedAt),
+          waiting: Boolean(item.waiting),
+          busy: openingWorkId === item.work.id,
+          runLogLabel: f('deskShort'),
+        };
+      };
+      const buckets: [string, string, CrewInboxItem[]][] = [
+        ['waiting', f('workWaiting'), workItems.filter(i => i.waiting)],
+        ['open', f('workOpen'), workItems.filter(i => !i.waiting && i.work.state === 'open')],
+        ['closed', f('workClosed'), workItems.filter(i => i.work.state === 'closed')],
+      ];
+      return buckets.flatMap(([id, groupTitle, rows]) => {
+        const mapped = rows.map(mapRow).filter((r): r is NonNullable<typeof r> => r !== null);
+        return mapped.length > 0 ? [{ id, title: groupTitle, items: mapped }] : [];
+      });
+    })();
+
+    const surfaceError = assistantsFailed ? f('failed') : actorMutation.error;
+    const managingTeam: CrewTeam | null = (teams ?? []).find(t => t.id === managingTeamId) ?? null;
+
+    return (
+      <StandardPage
+        regions={regions}
+        header={<StandardPageTitle>{intl.formatMessage(mode === 'agents' ? agentsTitle : title)}</StandardPageTitle>}
+        className={'people-page' + (mode === 'inbox' ? ' people-page--inbox' : '')}
+      >
+        {mode === 'agents' ? (
+          <div className="managed-bots">
+            <p className="people-page__description">{f('agentsAbout')}</p>
+            <ManagedBots
+              rpc={rpc}
+              signal={signal}
+              onOpen={id => host.openView(chatViewId, 'opencraft-channel:' + id)}
+              botsResource={assistantsResource}
+              teamsResource={teamsResource}
+              actionsRef={managedBotsActionsRef}
+              onStateChange={setActorMutation}
+            />
+            <ValdiSurface
+              component={AssistantsSurface}
+              style={{ width: '100%' }}
+              viewModel={{
+                touch,
+                ...(hostRunnerOffline ? { hostNoticeText: f('hostRunnerUnavailable') } : {}),
+                loading: assistantsLoading,
+                ...(surfaceError ? { errorText: surfaceError } : {}),
+                retryLabel: f('retry'),
+                myAgentsTitle: f('myAgents'),
+                myAgentsDescription: fb(
+                  'privacy',
+                  'Each assistant has its own private conversation and memory. Group membership does not grant access to private memory.',
+                ),
+                createLabel: fb('create', 'New assistant'),
+                createDisabled: actorMutation.busy || assistantsLoading || assistantsFailed,
+                emptyMineText: f('emptyMine'),
+                actors: actorCardItems,
+                availableTitle: f('available'),
+                presets: presetCardItems,
+                onCreateActor: () => managedBotsActionsRef.current?.create(),
+                onRetry: () => void assistantsResource.refresh(),
+                onHirePreset: presetId => void managedBotsActionsRef.current?.hirePreset(presetId as AssistantPresetId),
+                onPrimaryAction: handleAssistantRowAction,
+                onOpenMemory: botId => managedBotsActionsRef.current?.openMemory(botId),
+                onOpenSettings: botId => managedBotsActionsRef.current?.openSettings(botId),
+                onTogglePause: botId => void managedBotsActionsRef.current?.togglePause(botId),
+              }}
+            />
+          </div>
+        ) : (
+          <>
+            <ManagedBots
+              rpc={rpc}
+              signal={signal}
+              onOpen={id => host.openView(chatViewId, 'opencraft-channel:' + id)}
+              botsResource={assistantsResource}
+              teamsResource={teamsResource}
+              actionsRef={managedBotsActionsRef}
+              onStateChange={setActorMutation}
+            />
+            <ValdiSurface
+              component={InboxSurface}
+              style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}
+              viewModel={{
+                touch,
+                activeTab: tab as 'groups' | 'work' | 'members',
+                searchQuery: query,
+                searchPlaceholder: f('searchAll'),
+                clearSearchLabel: intl.formatMessage({
+                  id: 'settings.remoteAccess.clearInput',
+                  defaultMessage: 'Clear',
+                }),
+                createGroupLabel: '+',
+                showCreateGroup: true,
+                groupsLabel: f('messagesTab'),
+                workLabel:
+                  waitingWorkCount > 0
+                    ? intl.formatMessage(messages.todoTabCount, { count: waitingWorkCount })
+                    : f('todoTab'),
+                membersLabel: f('directoryTab'),
+                loadingText: f('loading'),
+                retryLabel: f('retry'),
+                groupsLoading: groupsPending,
+                ...(groupsState.failed ? { groupsError: f('failed') } : {}),
+                emptyGroupsText: f('noGroups'),
+                groups: inboxGroupsList,
+                workLoading: !workItems && !workFailed,
+                ...(workFailed ? { workError: f('workFailed') } : {}),
+                emptyWorkText: f('workEmpty'),
+                workGroups: inboxWorkGroups,
+                myAssistantsTitle: intl.formatMessage(agentsTitle),
+                createAssistantLabel: fb('create', 'New assistant'),
+                createAssistantDisabled: actorMutation.busy || assistantsLoading || assistantsFailed,
+                emptyAssistantsText: f('emptyMine'),
+                assistants: inboxAssistantItems,
+                assistantPresets: inboxPresetItems,
+                teamsSupported: teams !== null && teams !== undefined,
+                ...(selectedTeam ? { activeTeamId: selectedTeam.id } : {}),
+                teams: inboxTeamSections,
+                createTeamLabel: (teams?.length ?? 0) > 0 ? f('teamCreate') : f('inviteCollaborators'),
+                joinTeamLabel: f('teamJoin'),
+                otherMembersTitle: f('members'),
+                membersLoading: listing,
+                ...(listFailed ? { membersError: f('listFailed') } : {}),
+                emptyMembersText: f('empty'),
+                members: directoryHumanItems,
+                loadMoreLabel: f('more'),
+                hasMoreMembers: Boolean(next),
+                onSearchChange: setQuery,
+                onCreateGroup: () => setCreatingGroupOpen(true),
+                onTabChange: nextTab => setTab(nextTab),
+                onOpenGroup: (id, isAssistant) => {
+                  if (isAssistant && id.startsWith('assistant:')) {
+                    const botId = id.slice('assistant:'.length);
+                    const actor = normalizedActors.find(item => item.botId === botId);
+                    void openAssistantConversation(botId, Boolean(actor?.isSingletonPreset));
+                  } else {
+                    host.openView(chatViewId, 'opencraft-channel:' + id);
+                  }
+                },
+                onRetryGroups: () => void groupsResource.refresh(),
+                onRetryWork: () => setWorkRetry(n => n + 1),
+                onOpenWorkItem: workId => void openWorkItem(workId),
+                onOpenWorkDesk: workId => {
+                  const found = workItems?.find(w => w.work.id === workId);
+                  if (found) setDeskBot(found.work.assignee);
+                },
+                onCreateAssistant: () => managedBotsActionsRef.current?.create(),
+                onHireAssistantPreset: presetId =>
+                  void managedBotsActionsRef.current?.hirePreset(presetId as AssistantPresetId),
+                onOpenAssistant: botId => {
+                  if (botId.startsWith('shared:')) {
+                    void openDirect(botId.slice('shared:'.length));
+                    return;
+                  }
+                  const actor = normalizedActors.find(item => item.botId === botId);
+                  if (!actor) return;
+                  if (actor.paused) {
+                    managedBotsActionsRef.current?.openSettings(botId);
+                  } else {
+                    void openAssistantConversation(botId, actor.isSingletonPreset);
+                  }
+                },
+                onOpenAssistantMemory: botId => managedBotsActionsRef.current?.openMemory(botId),
+                onOpenAssistantSettings: botId => managedBotsActionsRef.current?.openSettings(botId),
+                onOpenMember: id => {
+                  const ownedActor = ownedActorByActorId.get(id);
+                  if (ownedActor) {
+                    void openAssistantConversation(ownedActor.botId, ownedActor.isSingletonPreset);
+                  } else {
+                    void openDirect(id);
+                  }
+                },
+                onRetryMembers: () => setListRetry(n => n + 1),
+                onSelectTeam: teamId => setActiveTeamId(teamId),
+                onManageTeam: teamId => setManagingTeamId(teamId),
+                onOpenBotDesk: actorId => {
+                  for (const t of teams ?? []) {
+                    const found = t.members.find(m => m.actorId === actorId && m.kind === 'session');
+                    if (found) {
+                      setDeskBot(found);
+                      return;
+                    }
+                  }
+                },
+                onCreateTeam: () => setStartingTeamMode('create'),
+                onJoinTeam: () => setStartingTeamMode('join'),
+                ...(next
+                  ? {
+                      onLoadMoreMembers: () => {
+                        const epoch = listEpoch.current;
+                        const controller = lifetime.current;
+                        if (!controller) return;
+                        setListing(true);
+                        void rpc
+                          .request(
+                            'opencraft/channels/people/list',
+                            { after: next, ...(search ? { query: search } : {}) },
+                            controller.signal,
+                          )
+                          .then(result => {
+                            if (!controller.signal.aborted && epoch === listEpoch.current) {
+                              setPeople(rows => [
+                                ...rows,
+                                ...result.people.filter(p => !rows.some(r => r.actorId === p.actorId)),
+                              ]);
+                              setNext(result.next);
+                            }
+                          })
+                          .catch(() => {
+                            if (!controller.signal.aborted) warn();
+                          })
+                          .finally(() => {
+                            if (!controller.signal.aborted && epoch === listEpoch.current) setListing(false);
+                          });
+                      },
+                    }
+                  : {}),
+              }}
+            />
+            {creatingGroupOpen ? (
+              <ValdiCreateGroupModal
+                client={runtime.client}
+                options={groupCreateOptions}
+                reportError={reportError}
+                onCreated={group => {
+                  void groupsResource.refresh();
+                  host.openView(chatViewId, 'opencraft-channel:' + group.id);
+                }}
+                onClose={() => setCreatingGroupOpen(false)}
+              />
+            ) : null}
+            {startingTeamMode ? (
+              <ValdiTeamStartModal
+                rpc={rpc}
+                mode={startingTeamMode}
+                reportError={reportError}
+                onChanged={updated => teamsResource.set(updated)}
+                onClose={() => setStartingTeamMode(null)}
+              />
+            ) : null}
+            {managingTeam ? (
+              <ValdiTeamSettingsModal
+                rpc={rpc}
+                team={managingTeam}
+                reportError={reportError}
+                onChanged={updated => teamsResource.set(updated)}
+                onClose={() => setManagingTeamId(null)}
+                onCreateTeamAssistant={() => {
+                  const targetTeamId = managingTeam.id;
+                  setManagingTeamId(null);
+                  managedBotsActionsRef.current?.create(targetTeamId);
+                }}
+              />
+            ) : null}
+            {deskBot ? (
+              <ValdiCrewDeskModal
+                rpc={rpc}
+                bot={deskBot}
+                open
+                onOpenChange={nextOpen => {
+                  if (!nextOpen) setDeskBot(null);
+                }}
+              />
+            ) : null}
+          </>
+        )}
+      </StandardPage>
+    );
+  }
+
+  function Scoped({ children }: { children: import('react').ReactNode }) {
+    const active = useSyncExternalStore(runtime.subscribeScope, runtime.getScope, runtime.getScope);
+    return active ? children : null;
+  }
+  function Page(props: ExtensionSettingsViewProps) {
+    return (
+      <Scoped>
+        <DirectoryPage {...props} mode="inbox" />
+      </Scoped>
+    );
+  }
+  function AgentsPage(props: ExtensionSettingsViewProps) {
+    return (
+      <Scoped>
+        <DirectoryPage {...props} mode="agents" />
+      </Scoped>
+    );
+  }
+  const RawEntry = Entry;
+  function ScopedEntry(props: ExtensionSettingsViewProps) {
+    return (
+      <Scoped>
+        <RawEntry {...props} />
+      </Scoped>
+    );
+  }
+  return { Entry: ScopedEntry, Page, AgentsPage };
+}

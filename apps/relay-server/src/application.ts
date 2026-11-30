@@ -11,6 +11,7 @@ import { createPrivateKey, createPublicKey, createHash } from 'node:crypto';
 import type { HubNetwork } from '@opencraft/hub-network/node';
 import { openHubNetwork } from '@opencraft/hub-network/open';
 import { HUB_CONTROL_PATH, HUB_DATA_PATH, publicOrigin } from '@opencraft/hub-network';
+import { MACHINE_GATEWAY_CONTROL_PATH, MACHINE_GATEWAY_DATA_PATH, machineEnrollmentRequest } from '@opencraft/relay-protocol';
 import { parseSelectionDefaults, parseServerPaths, type ServerPaths } from './selection.js';
 import { RelayRedis, readRelayRedisConfiguration } from './redis.js';
 import { RedisRelayCluster } from './cluster.js';
@@ -30,6 +31,7 @@ export interface RelayConfiguration {
   host: '127.0.0.1' | '0.0.0.0';
   port: number;
   routes: { instanceId: string; origin: string; credential: string; name?: string }[];
+  machineGateway?: { credentialFile: string; origin: string };
   authentication?: RelayAuthenticationConfiguration;
   tlsCertFile?: string;
   tlsKeyFile?: string;
@@ -78,7 +80,12 @@ function file(value: unknown) { return typeof value === 'string' && value.starts
 
 export function parseRelayConfiguration(value: unknown): RelayConfiguration {
   if (!record(value) || value.schemaVersion !== 1 || !port(value.port) || !['127.0.0.1', '0.0.0.0'].includes(String(value.host)) || !Array.isArray(value.routes)
-    || !only(value, ['schemaVersion', 'authentication', 'port', 'host', 'routes', 'tlsCertFile', 'tlsKeyFile', 'tlsTermination', 'hubNetwork', 'serverSelection', 'serverSelectionDefaultsFile', 'serverPaths', 'clusterFile', 'channelCallbacks'])) throw new Error('Invalid relay configuration');
+    || !only(value, ['schemaVersion', 'machineGateway', 'authentication', 'port', 'host', 'routes', 'tlsCertFile', 'tlsKeyFile', 'tlsTermination', 'hubNetwork', 'serverSelection', 'serverSelectionDefaultsFile', 'serverPaths', 'clusterFile', 'channelCallbacks'])) throw new Error('Invalid relay configuration');
+  if (value.machineGateway !== undefined) {
+    const gateway = value.machineGateway;
+    if (!record(gateway) || !only(gateway, ['credentialFile', 'origin']) || !file(gateway.credentialFile)) throw new Error('Invalid machine gateway configuration');
+    publicOrigin(gateway.origin);
+  }
   if (value.clusterFile !== undefined && (!file(value.clusterFile) || !value.hubNetwork)) throw new Error('Redis relay requires a private cluster file and initial Hub identity');
   if (value.serverSelection !== undefined && typeof value.serverSelection !== 'boolean') throw new Error('Invalid server selection policy');
   if (value.serverSelectionDefaultsFile !== undefined && (value.serverSelection !== true || !file(value.serverSelectionDefaultsFile))) throw new Error('Invalid selection defaults configuration');
@@ -237,7 +244,12 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
         const failures = (await Promise.allSettled(ingresses.map(part => part.close?.()))).flatMap(result => result.status === 'rejected' ? [result.reason] : []);
         if (failures.length) throw new AggregateError(failures, 'Relay ingress shutdown failed');
       } });
-    app = createRelayServer(routes, { ingress, requestHandlers: composition.requestHandlers, upgradeHandlers: composition.upgradeHandlers, serverSelection: config.serverSelection === true, selectionDefaults, serverPaths: config.serverPaths, ...(provider ? { authentication: { origin: auth!.origin, provider } } : {}),
+    const gatewayRaw = config.machineGateway ? await readPrivateJson(config.machineGateway.credentialFile) : null;
+    const gatewayToken = record(gatewayRaw) ? gatewayRaw.credential : null;
+    if (config.machineGateway && typeof gatewayToken !== 'string') throw new Error('Invalid machine gateway credential');
+    app = createRelayServer(routes, {
+      ...(config.machineGateway ? { machineGateway: { origin: config.machineGateway.origin, credential: gatewayToken as string } } : {}),
+      ingress, requestHandlers: composition.requestHandlers, upgradeHandlers: composition.upgradeHandlers, serverSelection: config.serverSelection === true, selectionDefaults, serverPaths: config.serverPaths, ...(provider ? { authentication: { origin: auth!.origin, provider } } : {}),
       ...(cluster ? { cluster } : {}),
       ...(relayHub ? { hub: relayHub, operator: { credential: operatorCredential as string }, networkRoute: service => {
         if (!authority || !provider || JSON.stringify(service.authority) !== JSON.stringify(authority)) return null;
@@ -252,11 +264,16 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
     }
     if (network?.port) {
       peerListener = createHttpsServer({ cert: await readFile(network.tlsCertFile!), key: await readFile(network.tlsKeyFile!) }, (req, res) => {
-        if (composition.peerRequestPaths?.some(path => req.url?.startsWith(path)) || (network.sourceEnrollment && req.url === HUB_ENROLLMENT_PATH)) { app!.server.emit('request', req, res); return; }
+        if ((config.machineGateway && machineEnrollmentRequest(req.url ?? '', req.method ?? ''))
+          || composition.peerRequestPaths?.some(path => req.url?.startsWith(path))
+          || (network.sourceEnrollment && req.url === HUB_ENROLLMENT_PATH)) { app!.server.emit('request', req, res); return; }
         res.writeHead(404); res.end();
       });
       peerListener.on('upgrade', (req, socket, head) => {
-        if (![HUB_CONTROL_PATH, HUB_DATA_PATH].includes(req.url ?? '')) { socket.destroy(); return; }
+        const url = req.url ?? '';
+        const allowedGatewayUpgrade = Boolean(config.machineGateway)
+          && (url === MACHINE_GATEWAY_CONTROL_PATH || url === MACHINE_GATEWAY_DATA_PATH || machineEnrollmentRequest(url, req.method ?? '', true));
+        if (!allowedGatewayUpgrade && ![HUB_CONTROL_PATH, HUB_DATA_PATH].includes(url)) { socket.destroy(); return; }
         app!.server.emit('upgrade', req, socket, head);
       });
       await listen(peerListener, network.port, '0.0.0.0');
@@ -272,8 +289,30 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
 }
 
 export async function runRelayCli(options: RelayComposition & { loadConfiguration?: (path: string) => Promise<unknown> } = {}) {
-  const [path, ...extra] = process.argv.slice(2);
-  if (!path || extra.length) throw new Error('Usage: opencraft-relay /absolute/private-config.json');
+  const args = process.argv.slice(2);
+  if (args[0] === 'init') {
+    const directory = args[1];
+    let origin = '';
+    let port: number | undefined;
+    let targetPort: number | undefined;
+    for (let i = 2; i < args.length; i += 2) {
+      const flag = args[i], val = args[i + 1];
+      if (!val) throw new Error('Usage: opencraft-relay init /absolute/dir --origin https://relay.example.com [--port 8787] [--target-port 4200]');
+      if (flag === '--origin') origin = val;
+      else if (flag === '--port') port = Number(val);
+      else if (flag === '--target-port') targetPort = Number(val);
+      else throw new Error(`Unknown flag: ${flag}`);
+    }
+    if (!directory || !origin) {
+      throw new Error('Usage: opencraft-relay init /absolute/dir --origin https://relay.example.com [--port 8787] [--target-port 4200]');
+    }
+    const { initializeSelfHostedRelayDirectory } = await import('./init.js');
+    const initialized = await initializeSelfHostedRelayDirectory(directory, { origin, ...(port !== undefined ? { port } : {}), ...(targetPort !== undefined ? { targetPort } : {}) });
+    console.log(JSON.stringify({ ok: true, relayConfigPath: initialized.relayConfigPath, connectionConfigPath: initialized.connectionConfigPath, origin: initialized.origin, instanceId: initialized.instanceId }));
+    return initialized;
+  }
+  const [path, ...extra] = args;
+  if (!path || extra.length) throw new Error('Usage: opencraft-relay /absolute/private-config.json | opencraft-relay init /absolute/dir --origin https://relay.example.com');
   const app = await startRelayApplication(await (options.loadConfiguration ?? readPrivateJson)(path), { ...options,
     build: options.build ?? { sourceRevision: process.env.OPENCRAFT_RELAY_SOURCE_REVISION ?? null, buildId: process.env.OPENCRAFT_RELAY_BUILD_ID ?? null } });
   console.log('OpenCraft relay ready');

@@ -1,5 +1,4 @@
 import { requiresInitialPresentation } from "./initial-presentation";
-import { createAppHostAdmission } from './app-host-admission';
 import { createBrowserAdmissionRecovery } from './browser-admission-recovery';
 import { ChannelSearchRegistry } from './channel-search-contribution';
 import { serverInstalledBuiltins, readServerInstalledExtensions } from './server-installed-extensions';
@@ -123,9 +122,9 @@ import { resolveWorkbenchResourceClass } from "./device-resource-class";
 import { useVoiceInputPreference } from "./use-voice-input-preference";
 import { parseWebDeploymentConfig, resolveLegacyWebsiteLocation, resolveWebDeploymentConfig, restoreLegacyWebsiteSelection } from "./web-deployment-config";
 import { webSshDiscoveryLifecycle } from "./web-ssh-discovery";
-import { connectWebSocketAppHost } from "./websocket-app-host";
 import {
   BuiltinWebSocketHostConnectionExtension,
+  createDeploymentWebSocketHostConnectionExtension,
   createHostConnectionProviderContributionAdapter,
 } from "./websocket-host-connection-provider";
 import {
@@ -150,7 +149,7 @@ import {
   createWorkbenchNavigationTransaction
 } from "./workbench-navigation-transaction";
 
-import { appServerUrl, BoundedCheckpointMap, BrowserDisplayContinuity, createWebWorkbenchCommands, createWorkbenchQueryClient, currentProductDatabaseName, currentProductStorageKey, readLocalPreference, currentWorkbenchPlatform, hostDefinitionProfile, HostlessWebWorkbenchApplicationSupervisor, parseWebHostDefinitions, persistProvisionedHost, profileDescriptor, provisionWebSocketHost, refreshBundledHostProfiles, rememberedThreadId, WebWorkbenchApplicationSupervisor, WebWorkbenchSupervisorOptions } from './workbench-application-services';
+import { appServerUrl, BoundedCheckpointMap, BrowserDisplayContinuity, createWebWorkbenchCommands, createWorkbenchQueryClient, currentProductDatabaseName, currentProductStorageKey, readLocalPreference, setLocalPreference, currentWorkbenchPlatform, hostDefinitionProfile, HostlessWebWorkbenchApplicationSupervisor, parseWebHostDefinitions, persistProvisionedHost, profileDescriptor, provisionWebSocketHost, refreshBundledHostProfiles, rememberedThreadId, WebWorkbenchApplicationSupervisor, WebWorkbenchSupervisorOptions } from './workbench-application-services';
 import { ClientResources } from "@opencraft/document-storage/client-resources";
 import { ClientLocalDocuments, type ClientLocalDocumentName } from "@opencraft/document-storage/client-local-documents";
 import { openClientResourcePersistence } from "./client-resource-persistence";
@@ -233,6 +232,15 @@ export async function createWebWorkbenchApplicationSupervisor(
     const composerActionRenderers = new ComposerActionRendererRegistry();
     const imageEditors = new ImageEditorContributionRegistry();
     const platform = currentWorkbenchPlatform();
+    const initialBrowserEntryHref = window.location.href;
+    if (window.location.pathname.replace(/\/+$/u, "") === "/claim") {
+      try {
+        window.sessionStorage.setItem("opencraft.pending-claim-href", initialBrowserEntryHref);
+        window.history.replaceState(null, "", "/");
+      } catch { /* Restricted storage */ }
+      const { openCloudRelayStandalonePortal } = await import("./cloud-relay-banner-state");
+      openCloudRelayStandalonePortal();
+    }
     const rawBootstrapLocation = readWorkbenchBootstrapLocation(
       new URL(window.location.href), window.history.state, options.navigationMode,
     );
@@ -269,15 +277,24 @@ export async function createWebWorkbenchApplicationSupervisor(
       reload: () => window.location.reload(),
     }) : null;
     if (admissionRecovery) startupRollback.push(() => admissionRecovery.dispose());
-    const appHostAdmission = platform === "web" && import.meta.env.VITE_INCLUDE_HEADLESS_APPHOST === "true"
-      ? createAppHostAdmission(serverFetch, status => admissionRecovery?.observe(status)) : null;
-    if (appHostAdmission) startupRollback.push(() => appHostAdmission.dispose());
-    const headlessAppHost = appHostAdmission
-      ? connectWebSocketAppHost(undefined, { beforeConnect: () => appHostAdmission.prepare() }) : null;
-    if (headlessAppHost !== null) startupRollback.push(() => headlessAppHost.close());
+    const hasHeadlessAppHost = platform === "web" && import.meta.env.VITE_INCLUDE_HEADLESS_APPHOST === "true";
+    const hasDeploymentAppHost = platform === "web" && bootstrapDefinitions.some(host => host.appHost);
+    const appHostModules = hasHeadlessAppHost || hasDeploymentAppHost
+      ? await Promise.all([import("./websocket-app-host"), import("./app-host-admission")]) : null;
+    const observeAdmission = (status: number) => admissionRecovery?.observe(status);
+    const preparedAppHost = hasDeploymentAppHost && options.navigationMode !== "memory"
+      ? (await options.deploymentAppHost)?.claim(rawBootstrapLocation?.kind === "thread" ? rawBootstrapLocation.key.hostId : undefined, observeAdmission)
+      : null;
+    const appHostAdmission = preparedAppHost?.admission ?? appHostModules?.[1].createAppHostAdmission(serverFetch, observeAdmission);
+    if (appHostAdmission && !preparedAppHost) startupRollback.push(() => appHostAdmission.dispose());
+    const webAppHost = preparedAppHost?.connection ?? (appHostModules
+      ? appHostModules[0].connectWebSocketAppHost(undefined, { beforeConnect: appHostAdmission!.prepare }) : null);
+    if (webAppHost) startupRollback.push(() => webAppHost.close());
+    const headlessAppHost = hasHeadlessAppHost ? webAppHost : null;
+    const serverExtensions = headlessAppHost === null ? [] : options.serverExtensions ?? [];
     const sshManagement = headlessAppHost ? new (await import("@opencraft/plugin-builtin-agents")).SshConnectionsController(serverFetch, serverAdmissionOrigin()) : null;
     if (sshManagement) { startupRollback.push(() => sshManagement.dispose()); await sshManagement.startDiscovery(webSshDiscoveryLifecycle); }
-    const remoteAppHost = headlessAppHost ? connectWebSocketAppHost(undefined, {
+    const remoteAppHost = headlessAppHost ? appHostModules![0].connectWebSocketAppHost(undefined, {
       path: "/ssh-apphost",
       beforeConnect: async () => { await appHostAdmission!.prepare(); await sshManagement!.prepareConnection(); },
     }) : null;
@@ -349,7 +366,26 @@ export async function createWebWorkbenchApplicationSupervisor(
     const stopSidebarLayoutPersistReporting = bindSidebarLayoutPersistReporting(sidebarLayout);
     startupRollback.push(() => sidebarLayout.close());
     startupRollback.push(stopSidebarLayoutPersistReporting);
-    await extensions.activate(BuiltinWebSocketHostConnectionExtension);
+    await extensions.activate(hasDeploymentAppHost && webAppHost
+      ? createDeploymentWebSocketHostConnectionExtension(webAppHost.createTransport)
+      : BuiltinWebSocketHostConnectionExtension);
+    let hasStoredRelaySessions = false;
+    try {
+      hasStoredRelaySessions =
+        window.localStorage.getItem("opencraft.cloud-relay.sessions.v1") !== null ||
+        window.localStorage.getItem("opencraft.cloud-relay.hub-session.v1") !== null;
+    } catch { /* Restricted storage */ }
+    const hasRelayEntryOrStoredSessions =
+      (platform === "web" && document.getElementById("opencraft-deployment-config") !== null) ||
+      window.location.pathname.startsWith("/pair") ||
+      window.location.pathname.startsWith("/s/") ||
+      hasStoredRelaySessions ||
+      readLocalPreference("opencraft.cloud-relay.sessions.v1") !== null ||
+      (platform === "electron" && Boolean((globalThis as { opencraftDesktop?: { relay?: unknown } }).opencraftDesktop?.relay));
+    if (hasRelayEntryOrStoredSessions) {
+      const { CloudRelayHostConnectionExtension } = await import("./cloud-relay-client");
+      await extensions.activate(CloudRelayHostConnectionExtension);
+    }
     if (platform === "electron" && desktopServerPort()) await extensions.activate(DesktopServerConnectionExtension);
     await extensions.activateOptional(BuiltinThemePackExtension);
     const loadPresentationExtension = async (
@@ -388,10 +424,12 @@ export async function createWebWorkbenchApplicationSupervisor(
       const { createOverhomeExtension } = await import("./overhome-extension");
       return createOverhomeExtension(extensions.contributions, platformViewRenderers);
     }, ["opencraft.overhome.view"]);
-    await loadPresentationExtension("opencraft.schedules", async () => {
-      const { conversationSchedulesExtension } = await import("./conversation-schedules-extension");
-      return conversationSchedulesExtension;
-    }, ["opencraft.schedules.view"], ["opencraft.schedules"]);
+    if (import.meta.env.VITE_INCLUDE_SCHEDULES_PRESENTATION !== "false") {
+      await loadPresentationExtension("opencraft.schedules", async () => {
+        const { conversationSchedulesExtension } = await import("./conversation-schedules-extension");
+        return conversationSchedulesExtension;
+      }, ["opencraft.schedules.view"], ["opencraft.schedules"]);
+    }
     // The application owns connections and task/conversation workflow. The
     // optional View can consume these same ports from an administrator pack.
     const createTasksPorts = (): import("@opencraft/plugin-tasks").TasksExtensionPorts => ({
@@ -476,7 +514,7 @@ export async function createWebWorkbenchApplicationSupervisor(
       ).default;
       signal?.throwIfAborted();
       return createVoiceInputExtension(options.speechInputProvider, options.speechInputProvider
-        ? {} : platform === "web" ? { webSpeech: { usePreferences: useVoiceInputPreference, fetcher: serverFetch } } : {});
+        ? {} : platform === "web" && !websiteConfig?.standalonePortal ? { webSpeech: { usePreferences: useVoiceInputPreference, fetcher: serverFetch } } : {});
     });
     const requestSettingsHost: Parameters<(typeof import("@opencraft/plugin-builtin-agents"))["createBuiltinAgentsExtension"]>[0]["requestHost"] = async (hostId, method, params) => {
       const result = await agentRuntimes.request(hostId, method, params);
@@ -491,7 +529,12 @@ export async function createWebWorkbenchApplicationSupervisor(
       await extensions.loadOptional("opencraft.builtin-agents", async () => {
         const { createBuiltinAgentsExtension } = await import("@opencraft/plugin-builtin-agents");
         return platform === "web"
-          ? createBuiltinAgentsExtension({ platform: "web", requestHost: requestSettingsHost, includeCodexAccounts: headlessAppHost === null })
+          ? createBuiltinAgentsExtension({
+              platform: "web",
+              requestHost: requestSettingsHost,
+              includeCodexAccounts: headlessAppHost === null,
+              includeModelServices: import.meta.env.VITE_INCLUDE_LOCAL_ASSETS !== "true" && import.meta.env.VITE_INCLUDE_HEADLESS_MODEL_SERVICES !== "true",
+            })
           : createBuiltinAgentsExtension({
             requestHost: requestSettingsHost,
             createTransport: (hostId) => {
@@ -501,12 +544,12 @@ export async function createWebWorkbenchApplicationSupervisor(
           });
       });
     }
-    if (import.meta.env.VITE_INCLUDE_HEADLESS_MODEL_SERVICES === "true") {
+    if (import.meta.env.VITE_INCLUDE_HEADLESS_MODEL_SERVICES === "true" && import.meta.env.VITE_INCLUDE_LOCAL_ASSETS !== "true") {
       await extensions.loadOptional("opencraft.headless-model-services", async () => {
         const { createHeadlessModelServicesExtension } = await import("@opencraft/plugin-builtin-agents");
         return createHeadlessModelServicesExtension({
           fetcher: serverFetch,
-          hostId: "opencraft-server",
+          hostId: headlessAppHost !== null ? "opencraft-server" : "local",
           requestHost: requestSettingsHost,
         });
       });
@@ -515,17 +558,30 @@ export async function createWebWorkbenchApplicationSupervisor(
       await extensions.loadOptional('opencraft.account', async () =>
         (await import('@opencraft/plugin-local-account/client')).createLocalAccountExtension(globalThis.fetch.bind(globalThis)));
     }
-    if (headlessAppHost !== null || electronAppHost !== null) {
+    if (headlessAppHost !== null || electronAppHost !== null || import.meta.env.VITE_INCLUDE_LOCAL_ASSETS === "true") {
+      const assets = serverExtensions.find(extension => extension.assets)?.assets
+        ?? (headlessAppHost !== null ? options.serverAssetsContribution : undefined);
       await extensions.loadOptional("opencraft.assets", async () =>
-        (await import('@opencraft/plugin-assets/client')).createServerAssetsExtension(serverFetch));
+        (await import('@opencraft/plugin-assets/client')).createServerAssetsExtension(serverFetch, undefined, {
+          contribution: assets,
+          subscribeIdentity: cordis.authentication.subscribe,
+        }));
+    }
+    if (headlessAppHost !== null || electronAppHost !== null || import.meta.env.VITE_INCLUDE_LOCAL_ASSETS === "true") {
       await extensions.loadOptional("opencraft.im", async () => {
         const { createImExtension } = await import("@opencraft/plugin-im");
         const { createChannelsRpc } = await import("./channels-rpc");
-        return createImExtension(serverFetch, signal => createChannelsRpc((headlessAppHost ?? electronAppHost)!.createTransport(CHANNELS_HOST_ID), signal),headlessAppHost===null);
+        const hostTransportOwner = headlessAppHost ?? electronAppHost;
+        if (hostTransportOwner !== null) {
+          return createImExtension(serverFetch, signal => createChannelsRpc(hostTransportOwner.createTransport(CHANNELS_HOST_ID), signal), headlessAppHost === null);
+        }
+        const { WebSocketHostConnectionProvider } = await import("./websocket-host-connection-provider");
+        const wsUrl = new URL("/__opencraft_channels", window.location.href).href.replace(/^http/u, "ws");
+        return createImExtension(serverFetch, signal => createChannelsRpc(WebSocketHostConnectionProvider.createTransport({ url: wsUrl }, { hostId: CHANNELS_HOST_ID, platform: "web", profileRevision: 0 }), signal), true);
       });
     }
     if (headlessAppHost !== null) {
-      for (const extension of options.serverExtensions ?? []) {
+      for (const extension of serverExtensions) {
         await extensions.loadOptional(extension.id, () => extension.load({
           fetcher: serverFetch,
           getClient: hostId => appServerRegistry.clients.get(hostId) ?? undefined,
@@ -595,7 +651,10 @@ export async function createWebWorkbenchApplicationSupervisor(
     const routerOptions = {
       presentation: options.presentation,
       mode: options.navigationMode,
-      resolveApplicationRoute: (route: ApplicationRoute) => resolveBuiltinConnectionRoute(route, headlessAppHost !== null),
+      resolveApplicationRoute: (route: ApplicationRoute) => serverExtensions.reduce(
+        (resolved, extension) => extension.resolveRoute?.(resolved) ?? resolved,
+        resolveBuiltinConnectionRoute(route, headlessAppHost !== null),
+      ),
       resolveParentRoute: (route: ApplicationRoute): ApplicationRoute | null => {
         if (route.kind !== "extension-view") return null;
         const parent = extensions.contributions.getSnapshot().views.find(view => view.contribution.id === route.viewId)?.contribution.navigationParent;
@@ -653,6 +712,66 @@ export async function createWebWorkbenchApplicationSupervisor(
     ? configuredHostProfiles
     : new EnvironmentProfileStore(configuredHostProfiles, environmentDirectory);
   startupRollback.push(() => hostProfiles.close());
+  let connectedCommands: ReturnType<typeof createWebWorkbenchCommands> | null = null;
+  if (!fixedPresentation) {
+    const isRelayEntryUrl = window.location.pathname.startsWith("/pair") || window.location.pathname.startsWith("/s/");
+    const desktopRelayBridge = (globalThis as typeof globalThis & {
+      opencraftDesktop?: {
+        relay?: {
+          consumePairUrls?: () => Promise<readonly string[]>;
+          onPairUrl?: (listener: (url: string) => void) => () => void;
+        };
+      };
+    }).opencraftDesktop?.relay;
+    if (isRelayEntryUrl || (platform === "electron" && desktopRelayBridge)) {
+      const loadRelayClient = () => import("./cloud-relay-client");
+      const { closeCloudRelayStandalonePortal, getCloudRelayPairingState, openCloudRelayStandalonePortal, requestWorkbenchReinitialize } =
+        await import("./cloud-relay-banner-state");
+      let relayBootstrapCompleted = false;
+      const activatePairedSession = async (
+        session: import("./cloud-relay-client").StoredCloudRelaySession,
+        isBrowserEntry: boolean,
+      ) => {
+        const mod = await loadRelayClient();
+        const nextHostId = await mod.provisionCloudRelaySessionProfiles(hostProfiles, session);
+        setLocalPreference("opencraft.active-host-id", nextHostId);
+        try {
+          window.sessionStorage.setItem("opencraft.hub-entered-session", "1");
+        } catch {}
+        closeCloudRelayStandalonePortal();
+        if (isBrowserEntry && relayBootstrapCompleted) {
+          if (connectedCommands) {
+            await connectedCommands.selectHost(nextHostId).catch(() => requestWorkbenchReinitialize());
+          } else {
+            requestWorkbenchReinitialize();
+          }
+        }
+      };
+      if (isRelayEntryUrl) {
+        const mod = await loadRelayClient();
+        const immediateSession = await mod.redeemCloudRelayUrl(initialBrowserEntryHref, (session) =>
+          activatePairedSession(session, true),
+        );
+        if (!immediateSession && getCloudRelayPairingState().phase !== "idle") {
+          openCloudRelayStandalonePortal();
+        }
+        relayBootstrapCompleted = true;
+      }
+      if (platform === "electron" && desktopRelayBridge) {
+        const queuedPairUrls = await desktopRelayBridge.consumePairUrls?.().catch(() => [] as const) ?? [];
+        if (queuedPairUrls.length > 0) {
+          const mod = await loadRelayClient();
+          for (const pairUrl of queuedPairUrls) {
+            await mod.redeemCloudRelayUrl(pairUrl, (session) => activatePairedSession(session, false));
+          }
+        }
+        const stopPairUrl = desktopRelayBridge.onPairUrl?.((pairUrl) => {
+          void loadRelayClient().then((mod) => mod.redeemCloudRelayUrl(pairUrl, (session) => activatePairedSession(session, false)));
+        });
+        if (stopPairUrl) startupRollback.push(stopPairUrl);
+      }
+    }
+  }
   const earlyServerRevocations: DesktopServerConnection[] = [];
   let retireDesktopServer: ((connection: DesktopServerConnection) => void) | null = null;
   const stopDesktopServers = desktopServerPort()?.onRevoked(connection => {
@@ -717,7 +836,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     () => threadAttention.dispose(),
     () => appServerRegistry.dispose(),
     () => electronAppHost?.close(),
-    () => headlessAppHost?.close(),
+    () => webAppHost?.close(),
     () => remoteAppHost?.close(),
     () => admissionRecovery?.dispose(),
     () => appHostAdmission?.dispose(),
@@ -748,9 +867,29 @@ export async function createWebWorkbenchApplicationSupervisor(
   ) !== null;
   const deploymentDefaultHostId = conversationDeploymentDefaultHost({ platform, headlessAppHost: headlessAppHost !== null });
   const initialHostId = chooseInitialConversationHost({ profiles, requestedHostId, persistedHostId, persistedHasThread, deploymentDefaultHostId });
+  const bindDesktopSettingsNavigation = (target: { openSettings(slug?: string): void }) => {
+    if (platform !== "electron") return;
+    const desktopNavigationBridge = (globalThis as typeof globalThis & {
+      opencraftDesktop?: {
+        navigation?: {
+          consumePendingSettings?: () => Promise<string | null>;
+          onOpenSettings?: (listener: (section: string) => void) => () => void;
+        };
+      };
+    }).opencraftDesktop?.navigation;
+    if (!desktopNavigationBridge) return;
+    const stopOpenSettings = desktopNavigationBridge.onOpenSettings?.((section) => {
+      target.openSettings(section);
+    });
+    if (stopOpenSettings) startupRollback.push(stopOpenSettings);
+    void desktopNavigationBridge.consumePendingSettings?.().then((section) => {
+      if (section) target.openSettings(section);
+    }).catch(() => undefined);
+  };
   if (initialHostId === undefined) {
     const navigation = createApplicationNavigation(null, routerOptions);
     startupRollback.push(() => navigation.dispose());
+    bindDesktopSettingsNavigation(navigation);
     agentRuntimes.markUnavailable(new Error("No Agent Runtime is configured"));
     const provisionHost = (input: ProvisionHostInput, options?: { signal?: AbortSignal }) => persistProvisionedHost(
       input,
@@ -993,6 +1132,9 @@ export async function createWebWorkbenchApplicationSupervisor(
   const identityProbes = new Set<JsonRpcAppServerClient>();
   let probesDisposed = false;
   for (const profile of profiles) {
+    // The active runtime observes this Host after initialization. A separate
+    // probe would consume the lease reserved for the incoming conversation.
+    if (profile.hostId === preparedAppHost?.hostId) continue;
     if (environmentDirectory.getSnapshot().entries.some(entry => entry.profile.hostId === profile.hostId && entry.resource !== null)) continue;
     void (async () => {
       const lease = connectionProviders.providers.acquire(profile.providerId, platform);
@@ -1187,6 +1329,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     },
   );
   startupRollback.push(() => navigation.dispose());
+  bindDesktopSettingsNavigation(navigation);
   // Browser startup owns only local identity construction. Physical Host
   // connection and Thread hydration continue after the shell can render.
   if (initialThreadLocation || requestedDraft) draftRecovery.markCold(navigation.getSnapshot().routeScopeId);
@@ -1196,7 +1339,6 @@ export async function createWebWorkbenchApplicationSupervisor(
   );
   const commands = createWebWorkbenchCommands({
     displayContinuity,
-    isDraftRecovering: () => draftRecovery.isPending(navigation.getSnapshot().routeScopeId),
     presentation: options.presentation,
     threadMemoryScope,
     registry,
@@ -1213,6 +1355,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     connectionProviders: connectionProviders.providers,
     onThreadCreated: (intent, receipt) => taskConversationFlow?.created(intent, receipt) ?? Promise.resolve(),
   });
+  connectedCommands = commands;
   const retiringDesktopServers = new Set<string>();
   retireDesktopServer = connection => {
     for (const profile of hostProfiles.getSnapshot().profiles) {
@@ -1295,6 +1438,18 @@ export async function createWebWorkbenchApplicationSupervisor(
       ] }] }, attachments: [], context: [] });
     };
   }
+  let disposePersonalMachines = () => {};
+  const deploymentOwnerHostId = !fixedPresentation
+    ? configuredHostProfiles.getSnapshot().profiles.find(p => p.enabled && (p.hostKind === "local" || p.hostKind === "durable"))?.hostId
+    : undefined;
+  if (deploymentOwnerHostId) {
+    let cancelled = false;
+    disposePersonalMachines = () => { cancelled = true; };
+    startupRollback.push(() => disposePersonalMachines());
+    void import("./personal-machine-environment-source").then(m => {
+      if (!cancelled) disposePersonalMachines = m.attachPersonalMachines(environmentDirectory, agentRuntimes, deploymentOwnerHostId, presentationActive);
+    }, () => undefined);
+  }
   const supervisor: WebWorkbenchApplicationSupervisor = {
     setConversationPresentationActive,
     tasks,
@@ -1306,7 +1461,6 @@ export async function createWebWorkbenchApplicationSupervisor(
     blobs,
     images,
     mode: "active",
-    draftRecovery,
     clientResources,
     managedHostCatalog: sshManagement,
     cordis,
@@ -1350,6 +1504,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     addWebSocketHost: commands.addWebSocketHost,
     removeHost: commands.removeHost,
     dispose: createApplicationDisposer([
+      () => disposePersonalMachines(),
       () => taskConversationFlow?.dispose(),
       stopIdentityProbes,
       () => machineIdentityObserver.dispose(),

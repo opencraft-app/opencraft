@@ -63,6 +63,14 @@ export function parseWorkspaceResource(resource: string): WorkspaceResourceLocat
     const url = new URL(withoutFragment);
     path = decodeURIComponent(url.pathname);
     if (/^\/[a-z]:\//iu.test(path)) path = path.slice(1);
+  } else if (/^sandbox:\/(?!\/)/iu.test(withoutFragment)) {
+    // The preview's existing Host and workspace scope authorize the file read.
+    try {
+      const decoded = decodeURIComponent(new URL(withoutFragment).pathname);
+      if (/^\/(?!\/)/u.test(decoded) && !decoded.includes("\\") && !decoded.includes("\0")) path = decoded;
+    } catch {
+      // A malformed URI remains unresolved.
+    }
   }
   return {
     path: path.replaceAll("\\", "/"),
@@ -213,7 +221,7 @@ export function workspaceRootsForResource(
   return [workspacePathParent(normalizedPath)];
 }
 
-export function workspaceBreadcrumbs(path: string): readonly { path: string; label: string }[] {
+export function workspaceBreadcrumbs(path: string, scopeRoot?: string): readonly { path: string; label: string }[] {
   const normalized = path.replaceAll('\\', '/');
   const drive = /^[a-z]:\//iu.exec(normalized)?.[0];
   const root = drive ?? (normalized.startsWith('/') ? '/' : '');
@@ -223,5 +231,7 @@ export function workspaceBreadcrumbs(path: string): readonly { path: string; lab
     current = current ? joinWorkspacePath(current, segment) : segment;
     result.push({ path: current, label: segment });
   }
-  return result;
+  if (scopeRoot === undefined) return result;
+  const start = result.findIndex(part => part.path === scopeRoot);
+  return start === -1 ? [] : result.slice(start);
 }

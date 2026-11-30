@@ -9,7 +9,7 @@ export async function refreshCodexExecutionConfiguration(threadId:string,config:
   request(method:string,params:RecordValue):Promise<unknown>;
   current():void; stage(value:ConfigurationStage):void; nativeStatus(value:string):void;
   ephemeral():void; cancelRelease():void; retirement():RecordValue|undefined;
-  waitForRetirement:boolean; retirementTimeoutMs?:number; pending():Error; invalidate():void; retire(live:RecordValue):void;
+  initialSettings?:RecordValue; waitForRetirement:boolean; retirementTimeoutMs?:number; pending():Error; invalidate():void; retire(live:RecordValue):void;
   unsubscribed():void; clearRetirement():void;
 }):Promise<boolean> {
   const {request,current}=ports;
@@ -39,10 +39,12 @@ export async function refreshCodexExecutionConfiguration(threadId:string,config:
           return;
         }
         const deadline = Date.now() + (ports.retirementTimeoutMs??90_000);
+        let pollMs = 10;
         while (status !== "notLoaded") {
           current();
           if (Date.now() >= deadline) throw ports.pending();
-          await new Promise<void>(resolve => setTimeout(resolve, 250));
+          await new Promise<void>(resolve => setTimeout(resolve, Math.min(pollMs, Math.max(1, deadline - Date.now()))));
+          pollMs = Math.min(pollMs * 2, 250);
           const snapshot = record(await request("thread/read", { threadId, includeTurns: false }));
           status = string(record(record(snapshot.thread).status).type);
           ports.nativeStatus(["idle", "systemError", "notLoaded", "active"].includes(status) ? status : "unknown");
@@ -51,7 +53,7 @@ export async function refreshCodexExecutionConfiguration(threadId:string,config:
       };
       if (retirement && status !== "notLoaded") await waitForUnload();
       ports.stage("capture-settings");
-      const live = retirement ?? (status === "notLoaded" ? {} : record(await request("thread/resume", { threadId, excludeTurns: true })));
+      const live = retirement ?? ports.initialSettings ?? (status === "notLoaded" ? {} : record(await request("thread/resume", { threadId, excludeTurns: true })));
       const resume: RecordValue = {};
       for (const key of ["model", "modelProvider", "serviceTier", "cwd", "runtimeWorkspaceRoots", "approvalPolicy", "approvalsReviewer"])
         if (live[key] !== undefined) resume[key] = live[key];

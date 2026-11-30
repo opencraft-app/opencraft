@@ -1,0 +1,60 @@
+@use "@opencraft/design-system/typography-mixins.web" as typography;
+
+.remote-host-session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2.5);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3.5);
+  margin: calc(var(--spacing) * 2) auto 0;
+  width: min(calc(100% - var(--spacing) * 6), var(--thread-content-max-width, 768px));
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  border: 0.5px solid var(--color-border-subtle);
+  background: var(--color-background-panel);
+  color: var(--color-text);
+}
+
+.remote-host-session-bar__identity {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+  @include typography.role(metadata);
+}
+
+.remote-host-session-bar__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  flex: 0 0 auto;
+  background: var(--color-text-tertiary);
+
+  &.is-online {
+    background: var(--color-status-success);
+  }
+
+  &.is-reconnecting {
+    background: var(--color-text-warning);
+  }
+}
+
+.remote-host-session-bar__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+
+.remote-host-session-bar__state {
+  flex: 0 0 auto;
+  color: var(--color-text-secondary);
+}
+
+.remote-host-session-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  flex: 0 0 auto;
+}

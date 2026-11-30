@@ -1,10 +1,12 @@
 import { AppShellStandardPage } from "./components/app-shell-standard-page";
 import { SettingsSidebarNavigation } from "./components/settings-sidebar-navigation";
 import {ConversationArchivedBadge, ConversationUnavailableState} from "./components/conversation-archived";
+import { isReadOnlyRelayHostProfile } from "./runtime/cloud-relay-client";
 import { recordQueueError } from "./runtime/queue-error-history";
 import { routeStackPresentation } from "./components/route-stack-motion";
 import { RouteViewStack } from "./components/route-view-stack";
-import { supportsWorkspaceFiles } from '@opencraft/appserver-protocol';
+import { supportsWorkspaceFiles, workspaceProjectDirectoryRoot } from '@opencraft/appserver-protocol';
+import { isWorkspacePathWithinRoot } from "./components/workspace-directory-model";
 import { useWorkspaceCatalog } from './runtime/use-workspace-catalog';
 import { placementProblem } from './runtime/workspace-placement-model';
 import { channelSearchSource } from './runtime/channel-search-contribution';
@@ -36,6 +38,7 @@ import { displayTimingCounts } from "./runtime/display-timing-diagnostics";
 import { canReportDisplayEvent } from "./runtime/recovery-diagnostics";
 import { reportDisplayPaint } from "./runtime/display-paint-diagnostics";
 import { serverFetch } from "./runtime/server-context";
+import { useOpenPagesInRightPanel } from "./runtime/use-open-pages-in-right-panel";
 import { queueFailureFields, withQueueFailureFeedback } from "./queue-operation-feedback";
 import { ConversationReferenceSurface } from "./components/conversation-reference-surface";
 import { copyConversationReference } from "./runtime/conversation-reference-actions";
@@ -102,9 +105,9 @@ import { useStableEvent } from "@opencraft/react-runtime";
 import { nativeProjectPicker } from "./runtime/project-folder-picker";
 import { groupWorkInMachines as groupNewConversationMachines, workInAgentHosts, chooseWorkInHost, ThreadTitleWriter, legacyDirectServerProjectionFromHost } from "@opencraft/workbench-runtime";
 import { readCachedThreadName, writeCachedThreadName } from "./runtime/thread-title-cache";
-import { AgentUsage } from "./components/agent-usage";
 import { archiveThread } from "./runtime/thread-archive";
 import { forkAndOpenThread } from "./runtime/thread-fork-navigation";
+import { useSidebarDraftRows } from "./runtime/use-sidebar-draft-rows";
 import { useOrdinaryConversationCatalog } from "./runtime/use-ordinary-conversation-catalog";
 import { formatDocumentTitle } from "./runtime/document-title";
 import {
@@ -118,11 +121,13 @@ import {
 import { createPortal } from "react-dom";
 import {
   createInteractionResponse,
+  createWorkbenchDraftLocation,
   createWorkbenchThreadLocation,
   draftSubmissionOwnsNavigation,
   equalWorkbenchLocation,
   findHostConnectionInterventionError,
   projectComposerModelChoices,
+  resolveConversationAgentId,
 } from "@opencraft/workbench-runtime";
 import { OPENCRAFT_THREAD_QUEUE_EXTENSION, OPENCRAFT_PERMISSION_MODES_EXTENSION, supportsAtomicQueuedSteer, supportsUnconfirmedDeliveryRetry, type OpenCraftPermissionProfile } from "@opencraft/appserver-protocol";
 import {
@@ -162,13 +167,11 @@ import {
   type ConversationScrollApi,
 } from "./components/conversation";
 import {
-  connectionRecoveryIsPending,
+  composerConnectionFeedback,
   ConversationRecoveryNotice,
   ConversationRecoveryEmptyState,
   conversationArchivePresentation,
   conversationRecoveryPresentation,
-  conversationRecoveryIsPending,
-  conversationRecoveryIsUnstable,
 } from "./components/conversation-recovery";
 import { ConversationPendingInteractionPanel } from "./components/conversation-renderers/interaction/interaction-renderers";
 import { InteractionDraftStore } from "./components/conversation-renderers/interaction/interaction-drafts";
@@ -186,6 +189,8 @@ const TurnDiffReviewDialog = lazy(() => import("./components/conversation/turn-d
 import { ComposerTurnChangeSummary } from "./components/conversation/turn-diff-resource";
 import { Button } from "./components/ui/button";
 const HostAgentOnboarding = lazy(() => import("./components/agent-management").then(module => ({ default: module.HostAgentOnboarding })));
+const AgentUsage = lazy(() => import("./components/agent-usage").then(module => ({ default: module.AgentUsage })));
+const ConversationContextUsage = lazy(() => import("./components/agent-usage").then(module => ({ default: module.ConversationContextUsage })));
 import { DraftSetupNotice } from "./components/draft-setup-notice";
 import { NewThreadDraftPage } from "./components/new-thread-draft-page";
 import { isWorkbenchToolPage } from "./runtime/workbench-tool-pages";
@@ -254,6 +259,7 @@ import { ComposerExtensionActions } from "./runtime/composer-action-renderers";
 import { useConnectorPresentation } from "./components/connectors/connector-panel";
 import { useExtensionWorkbenchProjection } from "./runtime/extension-workbench-projection";
 import { useAuthenticationPresentation } from "./runtime/use-authentication-presentation";
+import { openCloudRelayStandalonePortal, setCloudRelayPairingState, getCloudRelayPairingState } from "./runtime/cloud-relay-banner-state";
 import {
   FULL_WORKBENCH_PRESENTATION,
   type WorkbenchPresentationPolicy,
@@ -276,6 +282,14 @@ const SettingsContent = lazy(async () => {
 const ConversationTaskMenu = lazy(async () => {
   const module = await import("./components/conversation-task-menu");
   return { default: module.ConversationTaskMenu };
+});
+const RemoteHostStatusStrip = lazy(async () => {
+  const module = await import("./components/remote-host-session-bar");
+  return { default: module.RemoteHostStatusStrip };
+});
+const ConversationRemoteReadonlyNotice = lazy(async () => {
+  const module = await import("./components/remote-host-session-bar");
+  return { default: module.ConversationRemoteReadonlyNotice };
 });
 
 function humanizeCatalogValue(value: string): string {
@@ -391,11 +405,6 @@ export function App({
   }, [hostCatalog]);
   const attentionScope = hostCatalog.threadAttention.getScope();
   const conversationViewIdentity = useConversationViewIdentity();
-  const recoveringDraft = useSyncExternalStore(hostCatalog.draftRecovery.subscribe,
-    () => hostCatalog.draftRecovery.isPending(conversationViewIdentity.viewId));
-  const draftRecoveryNotice = recoveringDraft ? <div className="thread-layout-width" role="status">
-    {intl.formatMessage({ id: "chat.restoringLocalDraft", defaultMessage: "Restoring your draft…" })}
-  </div> : null;
   const extensionPlatform = (
     globalThis as typeof globalThis & {
       opencraftDesktop?: { readonly kind?: string };
@@ -414,6 +423,35 @@ export function App({
       && (current.hostId !== snapshot.hostId || current.threadId !== snapshot.activeThreadId) ? null : current);
   }, [snapshot.hostId, snapshot.activeThreadId]);
   const activeHostConnectionPhase = useHostConnectionPhase(snapshot.hostId);
+  const activeHostProfileRecord = hostCatalog.profiles.find(host => host.hostId === snapshot.hostId);
+  const isRemoteRelaySessionHost =
+    snapshot.hostId.startsWith("relay:") || snapshot.hostId.startsWith("relay-share:");
+  const activeHostViewOnlyShare = isReadOnlyRelayHostProfile(activeHostProfileRecord);
+  const activeHostOfflineReadOnly =
+    !activeHostViewOnlyShare &&
+    (snapshot.hostId.startsWith("personal:") || snapshot.hostId.startsWith("relay:")) &&
+    activeHostConnectionPhase !== "ready";
+  useEffect(() => {
+    if (
+      typeof document === "undefined" ||
+      document.getElementById("opencraft-deployment-config") === null ||
+      !snapshot.hostId.startsWith("relay:")
+    ) {
+      return;
+    }
+    if (snapshot.phase === "ready") {
+      if (getCloudRelayPairingState().phase === "offline") {
+        setCloudRelayPairingState({ phase: "idle" });
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (getCloudRelayPairingState().phase === "idle") {
+        setCloudRelayPairingState({ phase: "offline", machineId: snapshot.hostId.slice(6) });
+      }
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [snapshot.hostId, snapshot.phase]);
   const environmentSnapshot = useSyncExternalStore(
     hostCatalog.environmentDirectory.subscribe,
     hostCatalog.environmentDirectory.getSnapshot,
@@ -766,6 +804,52 @@ export function App({
   const panelPresentationId = conversationViewIdentity.viewId;
   const panelRuntime = useWorkbenchPanelRuntime();
   const ordinaryThreads = useOrdinaryConversationCatalog(multiHostCatalog.threads, panelRuntime.context.sideChats);
+  const lastPublishedRelayIndexRef = useRef("");
+  useEffect(() => {
+    const relayBridge = (
+      globalThis as typeof globalThis & {
+        opencraftDesktop?: { relay?: { invoke: (action: string, payload?: unknown) => Promise<unknown> } };
+      }
+    ).opencraftDesktop?.relay;
+    if (extensionPlatform !== "electron" || !relayBridge) return;
+    const topRows = ordinaryThreads
+      .filter((t) => t.visibility !== "hidden" && (t.connectionHostId === "local" || t.connectionHostId === "local-codex"))
+      .slice(0, 12)
+      .map((t) => ({
+        threadId: t.id,
+        title: (t.title || "Untitled").slice(0, 140),
+        status:
+          t.status === "running"
+            ? ("running" as const)
+            : t.status === "review"
+              ? ("waiting" as const)
+              : t.status === "error"
+                ? ("failed" as const)
+                : ("idle" as const),
+        updatedAt: t.updatedAt < 1e11 ? Math.round(t.updatedAt * 1000) : Math.round(t.updatedAt),
+      }));
+    if (topRows.length === 0) return;
+    const serialized = JSON.stringify(topRows.map((r) => [r.threadId, r.title, r.status]));
+    if (serialized === lastPublishedRelayIndexRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastPublishedRelayIndexRef.current = serialized;
+      void relayBridge.invoke("publish-thread-index", { threads: topRows }).catch(() => undefined);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [extensionPlatform, ordinaryThreads]);
+  const sidebarDrafts = useSidebarDraftRows(conversationScopes, draftSnapshot, multiHostCatalog.threads, serverSpaces);
+  const sidebarDraftServerId = legacyDirectServerProjectionFromHost({
+    hostId: serverSpaces.hostId, hostKind: activeHost.kind, label: activeHost.label,
+  }).serverOrigin.serverId;
+  const pendingDraftRows = useMemo(() => sidebarDrafts.map(row => ({
+    key: row.draftId,
+    title: row.preview,
+    serverId: sidebarDraftServerId,
+    active: row.threadId ? row.threadId === activeThreadId : draft?.id === row.draftId,
+    onSelect: () => hostCatalog.selectConversation(row.threadId
+      ? createWorkbenchThreadLocation(row.hostId, row.threadId)
+      : createWorkbenchDraftLocation(row.hostId, row.draftId)),
+  })), [sidebarDrafts, sidebarDraftServerId, activeThreadId, draft?.id, hostCatalog.selectConversation]);
   const browserWorkbench = useBrowserWorkbench();
   const panelState = useConversationPanelState(panelOwnerId);
   const panelRenderers = usePanelRendererSnapshot();
@@ -783,6 +867,10 @@ export function App({
       creationLabel: intl.formatMessage({ id: "panel.files", defaultMessage: "Files" }),
     } : action);
   const workspaceFileCapability = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.['opencraft/workspace-placement'];
+  const projectDirectoryRoot = workspaceProjectDirectoryRoot(workspaceFileCapability);
+  const draftDirectory = draft?.target.execution.workspace.cwd;
+  const draftPanelDirectory = draftDirectory && (projectDirectoryRoot === undefined ||
+    isWorkspacePathWithinRoot(draftDirectory, projectDirectoryRoot)) ? draftDirectory : projectDirectoryRoot;
   const workspaceFileThreadId = !draft && activeThreadId && supportsWorkspaceFiles(workspaceFileCapability)
       ? activeThreadId : undefined;
   const panelToolbarContext: PanelToolbarActionContext = {
@@ -791,7 +879,7 @@ export function App({
     projectId: draft?.target.execution.workspace.projectId ?? catalog.protocolThreads.find(thread => thread.id === activeThreadId)?.projectId ?? null,
     ownerId: panelOwnerId, resourceOwnerId: conversationResourceOwnerId, hostId: snapshot.hostId,
     cwd: snapshot.conversation?.execution.cwd ?? catalog.protocolThreads.find(thread => thread.id === activeThreadId)?.cwd
-      ?? draft?.target.execution.workspace.cwd ?? activeHost.workspaceBrowseRoots[0] ?? null,
+      ?? draftPanelDirectory ?? activeHost.workspaceBrowseRoots[0] ?? null,
   };
   const sideChatAction = panelToolbarActions.find(action => action.id === "sidechat.new");
   const threadShortcutCommands = activeThreadLease !== null && sideChatAction
@@ -950,7 +1038,7 @@ export function App({
       ? conversationViewActivation.phase === "error"
       : snapshot.conversation?.error != null),
   });
-  const recoveryDiagnostic = useConversationRecoveryDiagnostic({
+  useConversationRecoveryDiagnostic({
     scope: JSON.stringify([displayScope, snapshot.hostId, activeThreadId]),
     failed: recoveryPresentation === "cold-error" || recoveryPresentation === "warm-error",
     active: recoveryPresentation !== "none",
@@ -963,16 +1051,12 @@ export function App({
     runtime: snapshot.phase,
     transport: snapshot.transport,
   });
-  const conversationRecovering = activeThreadId !== null
-    && conversationRecoveryIsPending(recoveryPresentation, recoveryDiagnostic, recoveryRequiresUpdate || recoveryAccessFailure !== null);
-  const connectionRecovering = connectionRecoveryIsPending(snapshot.phase, recoveryDiagnostic, recoveryRequiresUpdate || recoveryAccessFailure !== null);
-  const recoveryPlaceholder = connectionRecovering
+  const connectionFeedback = composerConnectionFeedback(snapshot, recoveryRequiresUpdate || recoveryAccessFailure !== null);
+  const recoveryPlaceholder = connectionFeedback.pending
     ? snapshot.phase === "connecting"
       ? intl.formatMessage({ id: "settings.connection.connecting", defaultMessage: "Connecting" })
       : intl.formatMessage({ id: "chat.composer.reconnecting", defaultMessage: "Reconnecting…" })
-    : conversationRecovering
-      ? intl.formatMessage({ id: "chat.composer.loading", defaultMessage: "Loading…" })
-      : undefined;
+    : undefined;
   useEffect(() => {
     if (recoveryPresentation !== "cold-error" && recoveryPresentation !== "warm-error") return;
     console.info("[conversation-recovery] failed", {
@@ -1364,6 +1448,8 @@ export function App({
     browserWorkbench.bindView(conversationResourceOwnerId, panelPresentationId);
   }, [browserWorkbench, conversationResourceOwnerId, panelPresentationId]);
 
+  const openPagesInRightPanel = useOpenPagesInRightPanel();
+
   const openChatResource = useCallback(
     (target: string, decision: ChatResourceDecision, intent?: ChatResourceOpenIntent) => {
       if (decision.kind === "mail") {
@@ -1375,7 +1461,8 @@ export function App({
           window.open(target, "_blank", "noopener,noreferrer");
           return;
         }
-        if (chatLinkOpensExternally(extensionPlatform, intent, browserWorkbench.isRecognizedInternalUrl(target))) {
+        if ((!openPagesInRightPanel && intent?.target !== "in-app-browser")
+          || chatLinkOpensExternally(extensionPlatform, intent, browserWorkbench.isRecognizedInternalUrl(target))) {
           window.open(target, "_blank", "noopener,noreferrer");
           return;
         }
@@ -1391,7 +1478,7 @@ export function App({
       }
       panelRuntime.panels.open(panelOwnerId, "resource", { resource: target, workspaceFileThreadId });
     },
-    [openBrowserTab, browserWorkbench, extensionPlatform, panelRuntime.panels, panelOwnerId, workspaceFileThreadId],
+    [openBrowserTab, openPagesInRightPanel, browserWorkbench, extensionPlatform, panelRuntime.panels, panelOwnerId, workspaceFileThreadId],
   );
   const loadItemDetails = useStableEvent((ids: readonly string[], signal: AbortSignal) => activeThreadLease?.loadItemDetails(ids, signal) ?? Promise.resolve());
   const loadOlderConversation = useStableEvent(
@@ -1410,14 +1497,14 @@ export function App({
       }
       // transfer to Composer when no editable surface, menu or dialog owns
       // the event; browser shortcuts and IME composition remain untouched.
-      if (!recoveringDraft && shouldTypeToCompose(event)) {
+      if (shouldTypeToCompose(event)) {
         event.preventDefault();
         composerController.insertText(event.key);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [recoveringDraft, composerController, navigateToHome, toggleRightPanel, presentation.shellNavigation, presentation.rightPanel, conversationRouteOpen, conversationSurfaceVisible, openSettingsFromConversation, embedded, draft, activeThreadId]);
+  }, [composerController, navigateToHome, toggleRightPanel, presentation.shellNavigation, presentation.rightPanel, conversationRouteOpen, conversationSurfaceVisible, openSettingsFromConversation, embedded, draft, activeThreadId]);
 
 
   const collapseSidebar = useCallback(() => setSidebarOpen(false), []);
@@ -1426,10 +1513,11 @@ export function App({
   const activeProtocolThread = catalog.protocolThreads.find(
     (thread) => thread.id === activeThreadId,
   );
-  const queueImageCwd = snapshot.conversation?.execution.cwd ?? activeProtocolThread?.cwd ?? null;
+  // A conversation can already be answering while its catalog entry is still pending.
+  const conversationCwd = snapshot.conversation?.execution.cwd ?? activeProtocolThread?.cwd ?? null;
   const loadQueuedImage = useMemo(() => createQueuedImageLoader(loadMediaSource, {
-    conversationId: activeThreadId, hostId: snapshot.hostId, cwd: queueImageCwd,
-  }), [loadMediaSource, activeThreadId, snapshot.hostId, queueImageCwd]);
+    conversationId: activeThreadId, hostId: snapshot.hostId, cwd: conversationCwd,
+  }), [loadMediaSource, activeThreadId, snapshot.hostId, conversationCwd]);
   const explicitSetupModel = useSyncExternalStore(composerController.subscribe,
     () => composerController.getSnapshot().draft.selections.model,
     () => composerController.getSnapshot().draft.selections.model);
@@ -1477,6 +1565,13 @@ export function App({
   useEffect(() => () => { onboardingFinishEpoch.current += 1; }, []);
   // Internal first-use entry remains explicit; shared Settings can replay guidance.
   const [onboardingOverlay,setOnboardingOverlay]=useState<"gate"|"sheet"|"history"|null>(null);
+  useEffect(() => {
+    if (onboardingOverlay !== "gate") return;
+    if (!composerCatalog.modelsReady || composerCatalog.models.length === 0 || noUsableModels) return;
+    try { localStorage.setItem("opencraft.onboarding.completedAt", new Date().toISOString()); }
+    catch { /* Ignore storage restrictions. */ }
+    setOnboardingOverlay(null);
+  }, [onboardingOverlay, composerCatalog.modelsReady, composerCatalog.models.length, noUsableModels]);
   const finishOnboarding = async (modelId?: string) => {
     const epoch = ++onboardingFinishEpoch.current;
     if (modelId) {
@@ -1540,12 +1635,11 @@ export function App({
     composerWorkspaceRoots,
   );
   const agentAvailability = useAgentAvailability();
-  const continuationCapability = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.["opencraft/thread-access"] as { agentHandoff?: boolean } | undefined;
-  const executionEngines = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.["opencraft/execution-engines"] as { defaultEngine?: string; providers?: readonly { id: string; threadPrefix?: string; modelPrefix?: string }[] } | undefined;
-  const conversationAgent = activeThreadId === null ? null : executionEngines?.providers?.find(engine =>
-    (engine.threadPrefix && activeThreadId.startsWith(engine.threadPrefix)) || (engine.modelPrefix && activeThreadId.startsWith(engine.modelPrefix)))?.id
-    ?? [...composerCatalog.models, ...composerCatalog.displayModels, ...engineCatalog.groups.flatMap(group => group.hostId === snapshot.hostId ? group.models : [])].find(model => model.id === snapshot.conversation?.execution.model || model.model === snapshot.conversation?.execution.model)?.agentId
-    ?? executionEngines?.defaultEngine ?? null;
+  const hostExtensions = runtime.resources.host.getInitializeResult()?.capabilities?.extensions;
+  const continuationCapability = hostExtensions?.["opencraft/thread-access"] as { agentHandoff?: boolean } | undefined;
+  const hostModels = engineCatalog.groups.find(group => group.hostId === snapshot.hostId)?.models ?? [];
+  const conversationAgent = resolveConversationAgentId(activeThreadId, snapshot.conversation?.execution.model,
+    hostExtensions, [...composerCatalog.models, ...composerCatalog.displayModels, ...hostModels]);
   const canContinueWithAgent = !embedded && draft === null && conversationAgent !== null
     && continuationCapability?.agentHandoff === true && presentation.executionSelection !== "fixed";
   const filterNewAgents = !embedded && draft !== null && modelSelectionPolicy === "user" && presentation.executionSelection !== "fixed";
@@ -1565,6 +1659,72 @@ export function App({
     ?? hostCatalog.hosts.find(host => host.hostId === hostId)?.label
     ?? hostId, [hostCatalog]);
   const hostGroupAgentId = useCallback((hostId: string) => agentIdForHostLabel(hostGroupLabel(hostId)), [hostGroupLabel]);
+  const readOnboardingAccount = useCallback(() => hostCatalog.threadAttention.getScope() ?? "anonymous", [hostCatalog]);
+  const onboardingAccount = useSyncExternalStore(hostCatalog.threadAttention.subscribe, readOnboardingAccount, readOnboardingAccount);
+  const onboardingDisplay = useSyncExternalStore(hostCatalog.displayContinuity.subscribe, hostCatalog.displayContinuity.getScope, hostCatalog.displayContinuity.getScope);
+  const onboardingQueryKey = useMemo(() => ["agent-onboarding", snapshot.hostId, JSON.stringify([onboardingAccount, onboardingDisplay])] as const, [snapshot.hostId, onboardingAccount, onboardingDisplay]);
+  const composerOnboarding = useQuery({
+    queryKey: onboardingQueryKey,
+    enabled: filterNewAgents,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, "opencraft/agents/onboarding/status", {});
+      if (!result || typeof result !== "object" || !Array.isArray((result as { agents?: unknown }).agents)) throw new Error("Invalid onboarding status");
+      return result;
+    },
+    refetchInterval: query => query.state.data?.agents.some(agent => agent.activity?.phase === "running") ? 2000 : false,
+  });
+  const runComposerOnboardingAction = useCallback(async (agentId: string, action: "sign-in" | "install" | "upgrade" | "submit-code" | "cancel", code?: string) => {
+    const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, "opencraft/agents/onboarding/act", {
+      id: agentId,
+      action,
+      ...(code ? { code } : {}),
+    });
+    if (result && typeof result === "object" && Array.isArray(result.agents)) {
+      queryClient.setQueryData(onboardingQueryKey, result);
+    }
+    composerCatalog.retryModels();
+  }, [hostCatalog.agentRuntimes, snapshot.hostId, queryClient, onboardingQueryKey, composerCatalog]);
+  const residentHarnessEntries = useMemo(() => {
+    if (!filterNewAgents) return undefined;
+    const defaults: readonly { id: "codex" | "claude" | "cursor" | "codebuddy"; engineId: string; label: string; canInstallPackage: boolean; installUrl: string }[] = [
+      { id: "codex", engineId: "codex", label: intl.formatMessage({ id: "onboard.agent.codex", defaultMessage: "Codex" }), canInstallPackage: true, installUrl: "https://developers.openai.com/codex/cli" },
+      { id: "claude", engineId: "claude-code", label: intl.formatMessage({ id: "onboard.agent.claude", defaultMessage: "Claude Code" }), canInstallPackage: false, installUrl: "https://code.claude.com/docs/en/setup" },
+      { id: "cursor", engineId: "cursor", label: intl.formatMessage({ id: "onboard.agent.cursor", defaultMessage: "Cursor" }), canInstallPackage: false, installUrl: "https://cursor.com/docs/cli/installation" },
+      { id: "codebuddy", engineId: "codebuddy", label: intl.formatMessage({ id: "onboard.agent.codebuddy", defaultMessage: "CodeBuddy" }), canInstallPackage: true, installUrl: "https://www.codebuddy.cn/cli/" },
+    ];
+    const observedById = new Map((composerOnboarding.data?.agents ?? []).map(agent => [agent.id, agent]));
+    return defaults.map(spec => {
+      const observed = observedById.get(spec.id);
+      const engineId = observed?.engineId ?? spec.engineId;
+      const enabled = agentAvailability.enabled(snapshot.hostId, engineId);
+      const canInstallPackage = observed?.canInstallPackage ?? spec.canInstallPackage;
+      const installUrl = observed?.installUrl ?? spec.installUrl;
+      return {
+        id: spec.id,
+        engineId,
+        label: observed?.displayName || spec.label,
+        installed: observed?.installed ?? false,
+        version: observed?.version ?? null,
+        authenticated: observed?.authenticated ?? null,
+        account: observed?.account ?? null,
+        enabled,
+        canInstallPackage,
+        installUrl,
+        activity: observed?.activity ?? null,
+        onInstall: () => {
+          if (canInstallPackage) void runComposerOnboardingAction(spec.id, "install");
+          else window.open(installUrl, "_blank", "noopener,noreferrer");
+        },
+        onSignIn: () => { void runComposerOnboardingAction(spec.id, "sign-in"); },
+        onCancel: () => { void runComposerOnboardingAction(spec.id, "cancel"); },
+        onSubmitCode: (code: string) => { void runComposerOnboardingAction(spec.id, "submit-code", code); },
+        onRecheck: () => { void composerOnboarding.refetch(); composerCatalog.retryModels(); },
+        onEnable: () => { void agentAvailability.setEnabled(snapshot.hostId, engineId, true); },
+      };
+    });
+  }, [filterNewAgents, intl, composerOnboarding.data, composerOnboarding.refetch, agentAvailability, snapshot.hostId, runComposerOnboardingAction, composerCatalog]);
   const composerSelectionCatalog = useMemo<ComposerSelectionCatalog>(
     () => ({
       currentAgentId: currentThreadAgent?.id ?? null,
@@ -1598,11 +1758,25 @@ export function App({
       onRememberModelDefaults: modelSelectionPolicy === "user" ? composerCatalog.rememberModelDefaults : undefined,
       onConfigureModels: embedded?.onConfigureModels,
       onConfigureAgents: filterNewAgents ? () => openSettingsFromConversation("chat") : undefined,
-      onModelMenuOpen: modelSelectionPolicy === "session" ? composerCatalog.retryModels : () => { composerCatalog.onModelMenuOpen(); engineCatalog.open(); },
-      agentGroups: !filterNewAgents && !canContinueWithAgent ? undefined : engineCatalog.groups.filter(group => !canContinueWithAgent || group.hostId === snapshot.hostId).map(group => ({
+      onModelMenuOpen: modelSelectionPolicy === "session" ? composerCatalog.retryModels : () => {
+        composerCatalog.onModelMenuOpen();
+        engineCatalog.open();
+        if (filterNewAgents) void composerOnboarding.refetch();
+      },
+      residentAgents: residentHarnessEntries,
+      agentGroups: !filterNewAgents && !canContinueWithAgent ? undefined : engineCatalog.groups.filter(group => !canContinueWithAgent || group.hostId === snapshot.hostId).map(group => {
+        const ownerMachine = machines.find(machine => machine.hosts.some(host => host.hostId === group.hostId));
+        const role = ownerMachine ? machineRole(ownerMachine, extensionPlatform) : undefined;
+        return {
         id: group.hostId,
         label: hostGroupLabel(group.hostId),
         active: group.hostId === snapshot.hostId,
+        machineId: ownerMachine?.id,
+        machineLabel: ownerMachine ? machineName(ownerMachine, extensionPlatform, intl) : undefined,
+        machineRole: role,
+        isLocalMachine: role === "local",
+        isConversationMachine: ownerMachine?.id === activeMachine?.id,
+        residentAgents: group.hostId === snapshot.hostId ? residentHarnessEntries : undefined,
         models: projectComposerModelChoices((canContinueWithAgent ? group.models.length ? group.models : composerCatalog.models : group.hostId === snapshot.hostId ? composerCatalog.models : group.models).filter(model => canContinueWithAgent
           ? model.agentId === conversationAgent || agentAvailability.enabled(group.hostId, model.agentId ?? hostGroupAgentId(group.hostId) ?? "host")
           : filterModelsForNewDraft([model], group.hostId, snapshot.hostId, agentAvailability.enabled, hostGroupAgentId(group.hostId)).length > 0)),
@@ -1611,12 +1785,12 @@ export function App({
         errorKind: group.hostId === snapshot.hostId ? composerCatalog.modelErrorKind : undefined,
         retry: group.hostId === snapshot.hostId ? composerCatalog.retryModels : group.retry,
         select: async (model) => {
-          if (canContinueWithAgent && model.agentId === conversationAgent) composerController.dispatch({ type: "cancel-agent-handoff" });
-          if (canContinueWithAgent && activeThreadId && model.agentId !== conversationAgent) {
+          if (canContinueWithAgent && (!model.agentId || model.agentId === conversationAgent)) composerController.dispatch({ type: "cancel-agent-handoff" });
+          if (canContinueWithAgent && activeThreadId && model.agentId && model.agentId !== conversationAgent) {
             try {
-              await hostCatalog.continueWithAgent({ hostId: snapshot.hostId, threadId: activeThreadId, historyTitle: intl.formatMessage({ id: "composer.context.conversationHistory", defaultMessage: "Conversation history" }), agentId: model.agentId!, model: model.value, effort: model.defaultEffort, permissionProfile: snapshot.conversation?.execution.permissionProfile ?? null, serviceTier: null });
-            } catch (error) {
-              throw new Error(intl.formatMessage({ id: "chat.continueWithAgent.failed", defaultMessage: "Could not prepare the conversation for this Agent. Your original conversation and draft are unchanged. Finish any active response and try again." }));
+              await hostCatalog.continueWithAgent({ hostId: snapshot.hostId, threadId: activeThreadId, historyTitle: intl.formatMessage({ id: "composer.context.conversationHistory", defaultMessage: "Conversation history" }), agentId: model.agentId, model: model.value, effort: model.defaultEffort, permissionProfile: snapshot.conversation?.execution.permissionProfile ?? null, serviceTier: null });
+            } catch {
+              throw new Error(intl.formatMessage({ id: "chat.continueWithAgent.failed", defaultMessage: "Could not prepare the conversation for this Agent. Try again." }));
             }
             return { selection: "handled" as const };
           }
@@ -1630,13 +1804,14 @@ export function App({
           const page = resolveHostModelSettingsPage(settingsContributionSnapshot.settingsPages.map(({ contribution }) => contribution), group.hostId, extensionPlatform, internalDeveloperMode);
           return page ? () => hostCatalog.navigation.openSettings(page.id) : undefined;
         })(),
-      })),
+        };
+      }),
       retryModels: composerCatalog.retryModels,
       permissionProfileError:
         composerCatalog.permissionProfileError?.message ?? null,
     }),
     [
-      filterNewAgents, canContinueWithAgent, conversationAgent, currentThreadAgent, activeThreadId, agentAvailability, openSettingsFromConversation, modelSelectionPolicy, embedded?.onConfigureModels, presentation.executionSelection, engineCatalog, draft, hostCatalog, snapshot.hostId, hostGroupLabel, hostGroupAgentId,
+      filterNewAgents, canContinueWithAgent, conversationAgent, currentThreadAgent, activeThreadId, agentAvailability, openSettingsFromConversation, modelSelectionPolicy, embedded?.onConfigureModels, presentation.executionSelection, engineCatalog, draft, hostCatalog, snapshot.hostId, hostGroupLabel, hostGroupAgentId, machines, activeMachine, intl, residentHarnessEntries, composerOnboarding.refetch,
       settingsContributionSnapshot, extensionPlatform, internalDeveloperMode,
       composerCatalog.isFetching,
       composerCatalog.modelError,
@@ -1824,7 +1999,7 @@ export function App({
       settingsOpen,
     ],
   );
-  const workspaceBrowseRoot = activeHost.workspaceBrowseRoots[0]
+  const workspaceBrowseRoot = projectDirectoryRoot ?? activeHost.workspaceBrowseRoots[0]
     ?? draft?.target.execution.workspace.runtimeWorkspaceRoots[0] ?? "/";
   const localProjectPicker = nativeProjectPicker(activeHost);
   const browseWorkspace = useCallback(async () => {
@@ -1894,6 +2069,9 @@ export function App({
         extensionRuntime={hostCatalog.extensionRuntime}
         extensionManager={hostCatalog.extensionManager}
         platformViewRenderers={hostCatalog.platformViewRenderers}
+        onRetryMachineConnection={async (targetHostId) => {
+          await hostCatalog.agentRuntimes.ensureReady(targetHostId);
+        }}
         regions={appShellPlatformViewRegions}
         archivedConversations={archivedConversationsAvailable ? {
           load: loadArchivedThreads,
@@ -2063,6 +2241,17 @@ export function App({
     if (embedded !== undefined) return;
     return () => { document.title = applicationName; };
   }, [embedded, applicationName]);
+  const tasksPresentationEnabled = import.meta.env.VITE_INCLUDE_TASKS_PLUGIN === "true"
+    && import.meta.env.VITE_INCLUDE_TASKS_PRESENTATION !== "false";
+  const schedulesPresentationEnabled = import.meta.env.VITE_INCLUDE_SCHEDULES_PRESENTATION !== "false";
+  useEffect(() => {
+    if (workbenchNavigationSnapshot.applicationRoute.kind !== "extension-view") return;
+    const { viewId } = workbenchNavigationSnapshot.applicationRoute;
+    if ((viewId === "opencraft.tasks.board" && !tasksPresentationEnabled)
+      || (viewId === "opencraft.schedules.view" && !schedulesPresentationEnabled)) {
+      void workbenchNavigation.openChat({ sidebar: "preserve" });
+    }
+  }, [workbenchNavigationSnapshot.applicationRoute, tasksPresentationEnabled, schedulesPresentationEnabled, workbenchNavigation]);
   const scheduleCapability = executionEngineExtension(runtime.resources.host.getInitializeResult()?.capabilities?.extensions, activeThreadId, "opencraft/conversation-schedules") as { version?: number } | undefined;
   const nativeSessionCapability = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.["opencraft/agent-session"] as { version?: number } | undefined;
   const nativeSession = useQuery({
@@ -2100,8 +2289,8 @@ export function App({
       read:() => hostCatalog.agentRuntimes.request(snapshot.hostId,"opencraft/thread-access/read",{threadId:headerThreadId}),
       set:(accessMode,expectedRevision) => hostCatalog.agentRuntimes.request(snapshot.hostId,"opencraft/thread-access/set",{threadId:headerThreadId,accessMode,expectedRevision}),
     } : undefined,
-    port: hostCatalog.tasks ?? undefined,
-    schedules: schedulesAvailable ? { request: (method, params) => hostCatalog.agentRuntimes.request(snapshot.hostId, method, params) } : undefined,
+    port: tasksPresentationEnabled ? (hostCatalog.tasks ?? undefined) : undefined,
+    schedules: schedulesPresentationEnabled && schedulesAvailable ? { request: (method, params) => hostCatalog.agentRuntimes.request(snapshot.hostId, method, params) } : undefined,
     scope: displayScope,
     serverId: legacyDirectServerProjectionFromHost({ hostId: activeHost.hostId, hostKind: activeHost.kind, label: activeHost.label }).serverOrigin.serverId,
     threadId: headerThreadId,
@@ -2239,7 +2428,7 @@ export function App({
       turnId={snapshot.conversation?.activeTurn?.turnId ?? null}
       documentContext={{
         conversationId: activeThreadId,
-        cwd: activeProtocolThread?.cwd ?? null,
+        cwd: conversationCwd,
         hostId: snapshot.hostId,
         onOpenResource: openChatResource,
         onReviewTurnDiff: openTurnDiffReview,
@@ -2337,7 +2526,7 @@ export function App({
             <span>{intl.formatMessage({ id: "navigation.conversationFailed", defaultMessage: "Could not open the conversation. Your previous conversation is still available." })}</span>
             <Button size="sm" variant="ghost" onClick={() => { void workbenchNavigation.selectConversation(navigationTransition.location).catch(() => undefined); }}>{intl.formatMessage({ id: "sidebar.search.retry", defaultMessage: "Retry" })}</Button>
           </> : null}
-          serverDrawer={serverSpaces.unavailable ? undefined : {
+          serverDrawer={!internalDeveloperMode || serverSpaces.unavailable ? undefined : {
             open:serverDrawerOpen,onOpenChange:setServerDrawerOpen,
             label:intl.formatMessage({id:'serverSpaces.title',defaultMessage:'Servers'}),
             closeLabel:intl.formatMessage({id:'serverSpaces.closeDrawer',defaultMessage:'Close Servers'}),
@@ -2357,6 +2546,14 @@ export function App({
                 icon: "grid", active: applicationsSelected,
                 onInvoke: () => setSidebarDestination("applications") },
               ...extensionProjection.footerActions, ...workNavigationActions,
+              ...(typeof document !== "undefined" && document.getElementById("opencraft-deployment-config") !== null
+                ? [{
+                    id: "shell.my-computers",
+                    title: intl.formatMessage({ id: "remoteWelcome.hubMachinesTitle", defaultMessage: "My Computers" }),
+                    icon: "desktop",
+                    onInvoke: () => openCloudRelayStandalonePortal(),
+                  }]
+                : []),
               { id: "shell.search", title: intl.formatMessage({ id: "sidebar.search", defaultMessage: "Search conversations" }) + ` (${shortcutLabel("search")})`, icon: "search", onInvoke: () => setConversationSearchOpen(true) },
             ],
             account: extensionProjection.account === null ? null : {
@@ -2427,13 +2624,15 @@ export function App({
             {miniAppSettingsOpen ? null : routeSettingsOpen ? settingsNavigation : (conversationSurfaceVisible || standaloneManagementOpen || extensionProjection.activeView?.keepConversationSidebar) ? <Sidebar
               searchInDialog={presentation.shellNavigation}
               threads={serverSpaces.filter(ordinaryThreads)}
+              pendingDraftRows={pendingDraftRows}
               threadCatalogs={multiHostCatalog.catalogs}
               threadCatalogDiscovery={multiHostCatalog.discovery}
               {...sidebarCommands}
               managementNavigation={sidebarManagementNavigation}
               showFooter={false}
-              footerAccessory={<AgentUsage hostId={snapshot.hostId} threadId={draft === null ? activeThreadId ?? null : null} busy={isStreaming} />}
+              footerAccessory={<Suspense fallback={null}><AgentUsage hostId={snapshot.hostId} threadId={draft === null ? activeThreadId ?? null : null} busy={isStreaming} /></Suspense>}
               showNewChat={presentation.shellNavigation}
+              showScheduled={schedulesPresentationEnabled}
               showStart={!presentation.shellNavigation}
               threadCapabilities={sidebarThreadCapabilities}
               threadBadge={threadBadge}
@@ -2488,12 +2687,30 @@ export function App({
             inert={!conversationRouteOpen || undefined}
           >
         <ExecutionRecoveryNotice hostId={snapshot.hostId} execution={executionStatusForThread(snapshot.transport, snapshot.activeThreadId)} />
+        {isRemoteRelaySessionHost ? (
+          <Suspense fallback={null}>
+            <RemoteHostStatusStrip
+              hostId={snapshot.hostId}
+              hostLabel={activeHost.label}
+              connected={activeHostConnectionPhase === "ready"}
+              viewOnly={activeHostViewOnlyShare}
+            />
+          </Suspense>
+        ) : null}
         {connectionInterventionNode !== null ? (
           <div className="hostless-workbench__empty-stage">
             {connectionInterventionNode}
           </div>
+        ) : activeHostViewOnlyShare && draft !== null && draft.submission === null ? (
+          <div className="hostless-workbench__empty-stage">
+            <div className="thread-layout-width">
+              <Suspense fallback={null}>
+                <ConversationRemoteReadonlyNotice mode="view-only-share" hostLabel={activeHost.label} />
+              </Suspense>
+            </div>
+          </div>
         ) : draft !== null && draft.submission === null ? (
-          draftRecoveryNotice ?? <NewThreadDraftPage
+          <NewThreadDraftPage
             key={draft.id}
             setupNotice={recoveryAccessFailure !== null ? <div className="thread-layout-width new-thread-draft-composer-width"><ConversationRecoveryNotice
               failed accessFailure={recoveryAccessFailure} onRetry={retryConnectionAdmission} /></div> : draftSetupNotice}
@@ -2618,7 +2835,7 @@ export function App({
                     submissionRecovery: showingDisplayCache ? undefined : deliveryRecoveryActions,
                     beginImageEdit: beginConversationImageEdit,
                     mcpApps: mcpAppOwner ?? undefined,
-                    cwd: activeProtocolThread?.cwd ?? null,
+                    cwd: conversationCwd,
                     hostId: snapshot.hostId,
                     loadMediaSource,
                     onOpenResource: openChatResource,
@@ -2711,6 +2928,22 @@ export function App({
                         restoring={restoringArchivedThread}
                       />
                     </div>
+                  ) : activeHostViewOnlyShare ? (
+                    <div className="thread-composer-region">
+                      <Suspense fallback={null}>
+                        <ConversationRemoteReadonlyNotice mode="view-only-share" hostLabel={activeHost.label} />
+                      </Suspense>
+                    </div>
+                  ) : draft === null && activeHostOfflineReadOnly ? (
+                    <div className="thread-composer-region">
+                      <Suspense fallback={null}>
+                        <ConversationRemoteReadonlyNotice
+                          mode="offline-machine"
+                          hostLabel={activeHost.label}
+                          showSwitchComputer={typeof document !== "undefined" && document.getElementById("opencraft-deployment-config") !== null && snapshot.hostId.startsWith("relay:")}
+                        />
+                      </Suspense>
+                    </div>
                   ) : unavailableThreadReason !== null ? null : (
                     <ThreadComposerPresentation
                       key={panelOwnerId}
@@ -2741,7 +2974,7 @@ export function App({
                           return composerController.appendQuote(text);
                         } : undefined,
                       }}
-                      documentContext={{ conversationId: activeThreadId, beginImageEdit: beginConversationImageEdit, cwd: activeProtocolThread?.cwd ?? null, hostId: snapshot.hostId, loadMediaSource, onOpenResource: openChatResource, onReviewTurnDiff: openTurnDiffReview, composerChangeSummaryTurnId: snapshot.conversation?.activeTurn?.turnId ?? null, theme: appearanceTheme.resolvedTheme }}
+                      documentContext={{ conversationId: activeThreadId, beginImageEdit: beginConversationImageEdit, cwd: conversationCwd, hostId: snapshot.hostId, loadMediaSource, onOpenResource: openChatResource, onReviewTurnDiff: openTurnDiffReview, composerChangeSummaryTurnId: snapshot.conversation?.activeTurn?.turnId ?? null, theme: appearanceTheme.resolvedTheme }}
                     >
                     <div
                       className="thread-composer-region"
@@ -2760,7 +2993,7 @@ export function App({
                         <SubmissionRecoveryNotice submission={item} onAbandon={deliveryRecoveryActions.onAbandon} onRetry={deliveryRecoveryActions.onRetry} />
                       </div>
                     ))}
-                    {pendingInteraction === null && draftRecoveryNotice ? draftRecoveryNotice : pendingInteraction === null ? (
+                    {pendingInteraction === null ? (
                       <ThreadGoalSurface
                         threadId={snapshot.phase === "ready" ? activeThreadId : null}
                         goals={runtime.resources.goals}
@@ -2778,9 +3011,8 @@ export function App({
                           ? ["queue"]
                           : (["steer", "queue"] as const).filter(action => followUpCapability?.[action] !== false && runtime.resources.host.canRequest?.(action === "queue" ? "thread/queue/add" : "turn/steer") !== false)}
                         portalContainer={portalContainer}
-                        isUnstable={snapshot.phase === "reconnecting" || (activeThreadId !== null
-                          && conversationRecoveryIsUnstable(recoveryPresentation, recoveryDiagnostic))}
-                        isRecovering={connectionRecovering || conversationRecovering}
+                        isUnstable={connectionFeedback.warning}
+                        isRecovering={connectionFeedback.pending}
                         isStreaming={draft === null && isStreaming}
                         isStopping={snapshot.conversation?.activeTurn?.status === "interrupting"}
                         awaitSubmission
@@ -2827,7 +3059,24 @@ export function App({
                         </>}
                         shortcutCommands={threadShortcutCommands}
                         entryActions={composerDesktopEntry}
-                        endActions={presentation.connectorLauncher ? connectorPresentation.launcher : null}
+                        endActions={
+                          <>
+                            {presentation.connectorLauncher ? connectorPresentation.launcher : null}
+                            <Suspense fallback={null}>
+                              <ConversationContextUsage
+                                hostId={snapshot.hostId}
+                                threadId={draft === null ? activeThreadId ?? null : null}
+                                busy={isStreaming}
+                                portalContainer={portalContainer}
+                                onOpenTokenUsage={
+                                  settingsContributionSnapshot.settingsPages.some(({ contribution }) => contribution.id === "opencraft.token-usage.page")
+                                    ? () => openSettingsFromConversation("opencraft.token-usage.page")
+                                    : undefined
+                                }
+                              />
+                            </Suspense>
+                          </>
+                        }
                         actionsDisabled={draft !== null && draftSubmissionOwnsNavigation(draft.phase)}
                         modelSelectionPolicy={modelSelectionPolicy}
                         placeholderPending={recoveryPlaceholder !== undefined}
