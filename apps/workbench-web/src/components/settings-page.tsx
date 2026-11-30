@@ -52,6 +52,8 @@ import type { HostConnectionProfile, WorkInMachine } from "@opencraft/workbench-
 import type { AppearanceThemeDescriptor } from "../appearance-theme";
 import { useInternalDeveloperMode } from "../internal-developer-mode";
 import { WebUpdatesSettings, WebUpdatesNavigation, hasManagedWebUpdates } from "./web-updates-settings";
+import { ClientUpdatesNavigation, ClientUpdatesSettings } from "./client-updates-settings";
+import { hasClientAppUpdates } from "../runtime/client-update-store";
 import { MachineConnectionsAvailable, SettingsMachine, SettingsMachineIdentity, SettingsMachines } from "./settings-machines";
 import { replacementMachineSettingsSection, machineSettingsSection } from "../runtime/settings-machine-route";
 import { SqliteDebugSettings } from "./sqlite-debug-settings";
@@ -294,7 +296,11 @@ export function SettingsNavigation({
             <WorkbenchIcon name="keyboard" />
             <span data-navigation-label=""><FormattedMessage id="shortcuts.title" defaultMessage="Keyboard shortcuts" /></span>
           </NavigationItem>
-          {currentPlatform() === "web" && hasManagedWebUpdates() ? <WebUpdatesNavigation selected={section === "updates"} onOpen={() => onSectionChange("updates")} /> : null}
+          {currentPlatform() === "web" && hasManagedWebUpdates() ? (
+            <WebUpdatesNavigation selected={section === "updates"} onOpen={() => onSectionChange("updates")} />
+          ) : hasClientAppUpdates() ? (
+            <ClientUpdatesNavigation selected={section === "updates"} onOpen={() => onSectionChange("updates")} />
+          ) : null}
           {currentPlatform() === 'web' && import.meta.env.VITE_INCLUDE_HEADLESS_APPHOST === 'true' ? <NavigationItem type="button" aria-current={section === 'server-information' ? 'page' : undefined} onClick={() => onSectionChange('server-information')}>
             <Server size={16} /><span data-navigation-label="">{intl.formatMessage({ id: 'settings.serverInformation.title', defaultMessage: 'Server information' })}</span>
           </NavigationItem> : null}
@@ -557,6 +563,8 @@ export function SettingsContent({
                   onOpenImSettings={extensionPages.some(page => page.id === "opencraft.im.channels") ? () => onSectionChange("opencraft.im.channels") : undefined} />
               ) : section === "updates" && platform === "web" && hasManagedWebUpdates() ? (
                 <WebUpdatesSettings />
+              ) : section === "updates" && hasClientAppUpdates() ? (
+                <ClientUpdatesSettings />
               ) : section === "shortcuts" ? (
                 <ShortcutsSettingsPage />
               ) : section === "valdi-ui-kit" ? (

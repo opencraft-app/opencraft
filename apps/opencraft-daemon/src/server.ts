@@ -1,12 +1,8 @@
 import { chmod, unlink } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
-import type { TransportSubmissionContext } from '@opencraft/appserver-client/transport';
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 
-import {
-  type AppHostServer,
-  type AppHostServerConnection,
-  type AppHostServerPort,
-} from "@opencraft/app-host-server";
+import { type AppHostServer, type AppHostServerConnection, type AppHostServerPort } from "@opencraft/app-host-server";
 import {
   DaemonJsonLineChannel,
   OPENCRAFT_DAEMON_BUILD_ID,
@@ -20,6 +16,7 @@ export interface OpenCraftDaemonServerOptions {
   readonly storage?: readonly DaemonStorageSummary[];
   readonly endpoint: string;
   readonly authToken: string;
+  readonly daemonFingerprint?: string;
   readonly appHost: AppHostServer;
   readonly onShutdownRequested: () => void;
   readonly authenticateHumanSession?: (proof: string) => TransportSubmissionContext | null;
@@ -70,7 +67,9 @@ class SocketAppHostPort implements AppHostServerPort {
   }
 
   start(): void {}
-  close(): void { this.listeners.clear(); }
+  close(): void {
+    this.listeners.clear();
+  }
 }
 
 export interface OpenCraftDaemonServer {
@@ -78,7 +77,9 @@ export interface OpenCraftDaemonServer {
   close(): Promise<void>;
 }
 
-export async function startOpenCraftDaemonServer(options: OpenCraftDaemonServerOptions): Promise<OpenCraftDaemonServer> {
+export async function startOpenCraftDaemonServer(
+  options: OpenCraftDaemonServerOptions,
+): Promise<OpenCraftDaemonServer> {
   const sockets = new Set<Socket>();
   const connections = new Set<AppHostServerConnection>();
   let closed = false;
@@ -94,17 +95,29 @@ export async function startOpenCraftDaemonServer(options: OpenCraftDaemonServerO
     let humanTimer: ReturnType<typeof setInterval> | null = null;
     const humanCurrent = () => {
       if (!humanContext) return true;
-      try { if ((humanContext.validUntil ?? 0) <= Date.now()) return false; humanContext.resourceOwner?.assertCurrent(); return true; }
-      catch { return false; }
+      try {
+        if ((humanContext.validUntil ?? 0) <= Date.now()) return false;
+        humanContext.resourceOwner?.assertCurrent();
+        return true;
+      } catch {
+        return false;
+      }
     };
     const pendingRemote = new Map<string, (ok: boolean) => void>();
     let remoteSequence = 0;
-    const openRemote = (origin: string) => new Promise<void>((resolve, reject) => {
-      const id = String(++remoteSequence);
-      pendingRemote.set(id, ok => ok ? resolve() : reject(new Error("Native Main could not open the remote window")));
-      try { channel.send({ type: "account/open-remote", id, origin }); }
-      catch (error) { pendingRemote.delete(id); reject(error); }
-    });
+    const openRemote = (origin: string) =>
+      new Promise<void>((resolve, reject) => {
+        const id = String(++remoteSequence);
+        pendingRemote.set(id, (ok) =>
+          ok ? resolve() : reject(new Error("Native Main could not open the remote window")),
+        );
+        try {
+          channel.send({ type: "account/open-remote", id, origin });
+        } catch (error) {
+          pendingRemote.delete(id);
+          reject(error);
+        }
+      });
     const handshakeTimeout = setTimeout(() => {
       if (!authenticated) channel.destroy();
     }, 5_000);
@@ -122,13 +135,28 @@ export async function startOpenCraftDaemonServer(options: OpenCraftDaemonServerO
         clearTimeout(handshakeTimeout);
         if (role === "app-host") {
           if (options.authenticateHumanSession || value.humanSession !== undefined) {
-            try { humanContext = typeof value.humanSession === 'string' ? options.authenticateHumanSession?.(value.humanSession) ?? null : null; }
-            catch { humanContext = null; }
-            if (typeof value.humanSession !== 'string' || value.humanSession.length > 128
-              || !humanContext || !humanCurrent()) {
-              channel.send({ type: 'daemon/fatal', code: 'UNAUTHORIZED', message: 'Invalid Human session' }); channel.close(); return;
+            try {
+              humanContext =
+                typeof value.humanSession === "string"
+                  ? (options.authenticateHumanSession?.(value.humanSession) ?? null)
+                  : null;
+            } catch {
+              humanContext = null;
             }
-            humanTimer = setInterval(() => { if (!humanCurrent()) channel.close(); }, 500); humanTimer.unref();
+            if (
+              typeof value.humanSession !== "string" ||
+              value.humanSession.length > 128 ||
+              !humanContext ||
+              !humanCurrent()
+            ) {
+              channel.send({ type: "daemon/fatal", code: "UNAUTHORIZED", message: "Invalid Human session" });
+              channel.close();
+              return;
+            }
+            humanTimer = setInterval(() => {
+              if (!humanCurrent()) channel.close();
+            }, 500);
+            humanTimer.unref();
           }
           appHostPort = new SocketAppHostPort(channel);
           appHostConnection = options.appHost.accept(appHostPort, value.connectionId, humanContext ?? undefined);
@@ -136,37 +164,75 @@ export async function startOpenCraftDaemonServer(options: OpenCraftDaemonServerO
         }
         channel.send({
           type: "daemon/ready",
-          ...(options.storage === undefined ? {} : {
-            // Older clients validate a closed five-name list. Preserve that wire projection.
-            storage: options.storage.filter(row => row.hostId === undefined && ["session-routing", "threads", "executions", "host-documents", "managed-connectors"].includes(row.name)),
-            storageOutcomes: options.storage,
-          }),
+          ...(options.storage === undefined
+            ? {}
+            : {
+                // Older clients validate a closed five-name list. Preserve that wire projection.
+                storage: options.storage.filter(
+                  (row) =>
+                    row.hostId === undefined &&
+                    ["session-routing", "threads", "executions", "host-documents", "managed-connectors"].includes(
+                      row.name,
+                    ),
+                ),
+                storageOutcomes: options.storage,
+              }),
           protocolVersion: OPENCRAFT_DAEMON_PROTOCOL_VERSION,
           buildId: OPENCRAFT_DAEMON_BUILD_ID,
+          ...(options.daemonFingerprint ? { daemonFingerprint: options.daemonFingerprint } : {}),
           pid: process.pid,
         });
         return;
       }
       const message = value as DaemonClientMessage;
       if (role === "app-host" && message.type === "app-host/message") {
-        if (!humanCurrent()) { channel.close(); return; }
+        if (!humanCurrent()) {
+          channel.close();
+          return;
+        }
         appHostPort?.receive(message.payload);
         return;
       }
       if (role === "control" && message.type === "account/attach") {
         let origin: URL | null = null;
-        try { origin = new URL(String(message.origin)); } catch { /* rejected below */ }
-        if (!options.attachAccount || !origin || origin.origin !== message.origin || origin.protocol !== "http:" || origin.hostname !== "127.0.0.1") {
-          channel.send({ type: "daemon/fatal", code: "ACCOUNT_ATTACH_REJECTED", message: "Desktop account service is unavailable for this origin" });
-          channel.close(); return;
+        try {
+          origin = new URL(String(message.origin));
+        } catch {
+          /* rejected below */
         }
-        try { channel.send({ type: "account/attached", ...options.attachAccount(message.origin, openRemote) }); }
-        catch { channel.send({ type: "daemon/fatal", code: "ACCOUNT_ATTACH_FAILED", message: "Desktop account service could not attach" }); channel.close(); }
+        if (
+          !options.attachAccount ||
+          !origin ||
+          origin.origin !== message.origin ||
+          origin.protocol !== "http:" ||
+          origin.hostname !== "127.0.0.1"
+        ) {
+          channel.send({
+            type: "daemon/fatal",
+            code: "ACCOUNT_ATTACH_REJECTED",
+            message: "Desktop account service is unavailable for this origin",
+          });
+          channel.close();
+          return;
+        }
+        try {
+          channel.send({ type: "account/attached", ...options.attachAccount(message.origin, openRemote) });
+        } catch {
+          channel.send({
+            type: "daemon/fatal",
+            code: "ACCOUNT_ATTACH_FAILED",
+            message: "Desktop account service could not attach",
+          });
+          channel.close();
+        }
         return;
       }
       if (role === "control" && message.type === "account/open-remote-result") {
         const settle = typeof message.id === "string" ? pendingRemote.get(message.id) : undefined;
-        if (settle) { pendingRemote.delete(message.id); settle(message.ok === true); }
+        if (settle) {
+          pendingRemote.delete(message.id);
+          settle(message.ok === true);
+        }
         return;
       }
       if (role === "control" && message.type === "relay/request") {
@@ -178,7 +244,11 @@ export async function startOpenCraftDaemonServer(options: OpenCraftDaemonServerO
         }
         void options.handleRelayRequest(action, message.payload).then(
           (result) => {
-            try { channel.send({ type: "relay/response", id: reqId, ok: true, result }); } catch { /* channel closed */ }
+            try {
+              channel.send({ type: "relay/response", id: reqId, ok: true, result });
+            } catch {
+              /* channel closed */
+            }
           },
           (error: unknown) => {
             try {
@@ -188,7 +258,9 @@ export async function startOpenCraftDaemonServer(options: OpenCraftDaemonServerO
                 ok: false,
                 error: error instanceof Error ? error.message : String(error),
               });
-            } catch { /* channel closed */ }
+            } catch {
+              /* channel closed */
+            }
           },
         );
         return;

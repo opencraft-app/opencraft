@@ -20,12 +20,18 @@ export interface DesktopTrayState {
   readonly taskKeepAwakeActive?: boolean;
   readonly openAtLogin?: boolean;
   readonly menuBarOnly?: boolean;
+  readonly update?: {
+    readonly phase: "available" | "ready";
+    readonly version: string;
+  };
 }
 
 export interface DesktopTrayCommands {
   open(): void;
   quit(): void;
   openRemoteSettings?(): void;
+  openUpdateSettings?(): void;
+  installUpdate?(): void;
   setSleepProtectionMode?(mode: TraySleepProtectionMode): void;
   setOpenAtLogin?(enabled: boolean): void;
   setMenuBarOnly?(enabled: boolean): void;
@@ -51,6 +57,31 @@ export function buildDesktopTrayTemplate(
   }
 
   const template: MenuItemConstructorOptions[] = [openItem];
+  if (state.update) {
+    if (state.update.phase === "ready" && commands.installUpdate) {
+      template.push({
+        label: intl.formatMessage(
+          {
+            id: "desktop.tray.update.ready",
+            defaultMessage: "Restart to Update (v{version})",
+          },
+          { version: state.update.version },
+        ),
+        click: commands.installUpdate,
+      });
+    } else if (commands.openUpdateSettings) {
+      template.push({
+        label: intl.formatMessage(
+          {
+            id: "desktop.tray.update.available",
+            defaultMessage: "Update Available (v{version})…",
+          },
+          { version: state.update.version },
+        ),
+        click: commands.openUpdateSettings,
+      });
+    }
+  }
   const activeTaskCount = Math.max(0, state.activeTaskCount ?? 0);
   const sleepActive = Boolean(state.relay?.sleepBlockerActive || state.taskKeepAwakeActive);
 

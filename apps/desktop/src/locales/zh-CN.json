@@ -10,6 +10,8 @@
   "desktop.quitConfirm.remember": "下次按退出快捷键时记住此选择",
   "desktop.quitConfirm.tasks.title": "当前有 {count, plural, other {# 个本地任务正在执行}}",
   "desktop.quitConfirm.trayTasks.detail": "彻底退出将立即终止正在执行的本地任务。",
+  "desktop.quitConfirm.updateNow": "立即重启并更新",
+  "desktop.quitConfirm.updateTasks.detail": "重启以安装新版本将立即终止正在执行的本地任务。",
   "desktop.server.signIn": "登录你的服务器",
   "desktop.tray.cloudHub.connecting": "◐ 云端空间算力接入：连接中…",
   "desktop.tray.cloudHub.online": "● 云端空间算力接入：已连接 {count, plural, other {# 个}}",
@@ -28,5 +30,7 @@
   "desktop.tray.tasks.running": "⚡ 正在执行 {count, plural, other {# 个本地任务}}",
   "desktop.tray.tooltip.relayConnecting": "远程控制连接中",
   "desktop.tray.tooltip.relayOnline": "远程控制在线",
-  "desktop.tray.tooltip.tasksRunning": "正在执行 {count, plural, other {# 个本地任务}}"
+  "desktop.tray.tooltip.tasksRunning": "正在执行 {count, plural, other {# 个本地任务}}",
+  "desktop.tray.update.available": "发现新版本（v{version}）…",
+  "desktop.tray.update.ready": "重启以更新至 v{version}"
 }

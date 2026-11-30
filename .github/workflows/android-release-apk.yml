@@ -84,6 +84,7 @@ jobs:
           version="${TAG#v}"
           test "$(jq -er .expo.version apps/mobile/app.json)" = "${version%-beta.*}"
           echo "OPENCRAFT_ANDROID_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "OPENCRAFT_RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
       - name: Materialize the production key outside the checkout
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}

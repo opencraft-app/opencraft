@@ -1,14 +1,8 @@
 import { createHash } from "node:crypto";
 import type { MakeDirectoryOptions, RmOptions } from "node:fs";
-import {
-  lstat,
-  mkdir,
-  rename,
-  rm,
-  symlink,
-} from "node:fs/promises";
+import { lstat, mkdir, rename, rm, symlink } from "node:fs/promises";
 import { connect } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import type { DesktopProductIdentity } from "./product-identity.js";
 
@@ -48,10 +42,19 @@ export interface PreparedDesktopDirectories {
   readonly diagnostic?: string;
 }
 
+const UNIX_SOCKET_MAX_UTF8_BYTES = 100;
+
 function endpointFor(userDataDirectory: string, platform: NodeJS.Platform, prefix = "opencraft-daemon"): string {
-  return platform === "win32"
-    ? `\\\\.\\pipe\\${prefix}-${createHash("sha256").update(userDataDirectory).digest("hex").slice(0, 24)}`
-    : join(userDataDirectory, `${prefix}.sock`);
+  if (platform === "win32") {
+    return `\\\\.\\pipe\\${prefix}-${createHash("sha256").update(userDataDirectory).digest("hex").slice(0, 24)}`;
+  }
+  const directPath = join(userDataDirectory, `${prefix}.sock`);
+  if (Buffer.byteLength(directPath, "utf8") <= UNIX_SOCKET_MAX_UTF8_BYTES) {
+    return directPath;
+  }
+  const uid = typeof process.getuid === "function" ? String(process.getuid()) : "u";
+  const digest = createHash("sha256").update(`${prefix}:${userDataDirectory}`).digest("hex").slice(0, 16);
+  return `/tmp/oc-${uid}-${digest}/d.sock`;
 }
 
 function withUserDataDirectory(plan: DesktopDirectoryPlan, userDataDirectory: string): DesktopDirectoryPlan {
@@ -68,8 +71,10 @@ function withUserDataDirectory(plan: DesktopDirectoryPlan, userDataDirectory: st
 }
 
 async function pathExists(fileSystem: DesktopDirectoryFileSystem, path: string): Promise<boolean> {
-  try { await fileSystem.lstat(path); return true; }
-  catch (error) {
+  try {
+    await fileSystem.lstat(path);
+    return true;
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
@@ -98,6 +103,9 @@ async function ensureDirectoryRoots(fileSystem: DesktopDirectoryFileSystem, plan
   await fileSystem.mkdir(plan.userDataDirectory, { recursive: true, mode: 0o700 });
   await fileSystem.mkdir(plan.runtimeDirectory, { recursive: true, mode: 0o700 });
   await fileSystem.mkdir(plan.productHomeDirectory, { recursive: true, mode: 0o700 });
+  if (plan.platform !== "win32") {
+    await fileSystem.mkdir(dirname(plan.daemonEndpoint), { recursive: true, mode: 0o700 });
+  }
 }
 
 export async function prepareDesktopDirectories(
@@ -119,7 +127,7 @@ export async function prepareDesktopDirectories(
     await ensureDirectoryRoots(fileSystem, plan);
     return { paths: plan, status: "canonical-existing" };
   }
-  if (!await pathExists(fileSystem, legacy)) {
+  if (!(await pathExists(fileSystem, legacy))) {
     await ensureDirectoryRoots(fileSystem, plan);
     return { paths: plan, status: "fresh" };
   }
@@ -145,7 +153,7 @@ export async function prepareDesktopDirectories(
   try {
     await fileSystem.rename(legacy, plan.userDataDirectory);
     movedProfile = true;
-    if (await pathExists(fileSystem, legacyToken) && !await pathExists(fileSystem, plan.daemonTokenPath)) {
+    if ((await pathExists(fileSystem, legacyToken)) && !(await pathExists(fileSystem, plan.daemonTokenPath))) {
       await fileSystem.rename(legacyToken, plan.daemonTokenPath);
       movedToken = true;
     }
@@ -181,20 +189,20 @@ export function resolveDesktopDirectoryPlan(input: {
   readonly platform?: NodeJS.Platform;
 }): DesktopDirectoryPlan {
   const requestedProfile = input.requestedUserDataDirectory?.trim() || null;
-  const userDataDirectory = requestedProfile === null
-    ? join(input.appDataDirectory, input.product.profileDirectoryName)
-    : resolve(requestedProfile);
+  const userDataDirectory =
+    requestedProfile === null
+      ? join(input.appDataDirectory, input.product.profileDirectoryName)
+      : resolve(requestedProfile);
   const legacyName = input.product.legacyProfileDirectoryNames[0] ?? null;
-  const legacyUserDataDirectory = requestedProfile === null && legacyName !== null
-    ? join(input.appDataDirectory, legacyName)
-    : null;
+  const legacyUserDataDirectory =
+    requestedProfile === null && legacyName !== null ? join(input.appDataDirectory, legacyName) : null;
   const platform = input.platform ?? process.platform;
   const daemonEndpoint = endpointFor(userDataDirectory, platform);
   return Object.freeze({
     platform,
     userDataDirectory,
     legacyUserDataDirectory,
-    legacyDaemonName: legacyUserDataDirectory === null ? null : input.product.legacyDaemonName ?? "opencraft-daemon",
+    legacyDaemonName: legacyUserDataDirectory === null ? null : (input.product.legacyDaemonName ?? "opencraft-daemon"),
     runtimeDirectory: join(userDataDirectory, "runtime"),
     dshDataDirectory: join(userDataDirectory, "dsh"),
     codexDataDirectory: join(userDataDirectory, "codex"),

@@ -8,6 +8,8 @@ import { useIntl } from "@opencraft/i18n/react";
 import { NavigationIcon } from "./navigation-action";
 import { AccountSignInMenu } from "./account-sign-in-menu";
 import { hasManagedWebUpdates, currentPlatform, useManagedWebUpdateNotice } from "../web-updates-settings";
+import { getClientUpdateRuntime, hasClientAppUpdates, useClientUpdateNotice } from "../../runtime/client-update-store";
+import { useUiPreferencesRuntime } from "../../runtime/ui-preferences-runtime";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   AccountLeadingVisual,
@@ -62,7 +64,10 @@ export function ShellNavigationFooter({ config, visible, mobile, entranceId, onI
   const managedUpdateEntrance = currentPlatform() === "web" && hasManagedWebUpdates()
     ? <ShellManagedUpdateEntrance mobile={mobile} selected={config.updatesActive} onInvoke={onInvoke}
       onOpenUpdates={config.onOpenUpdates} onOpenSettings={config.onOpenSettings} />
-    : null;
+    : hasClientAppUpdates()
+      ? <ShellClientUpdateEntrance mobile={mobile} selected={config.updatesActive} onInvoke={onInvoke}
+        onOpenUpdates={config.onOpenUpdates} onOpenSettings={config.onOpenSettings} />
+      : null;
   return <div className="shell-navigation__footer shell-navigation__footer--unified" aria-label="Application entrances">
     {managedUpdateEntrance}
     {mobileApplications ? <ShellNavigationButton contentLayout="icon" surface="floating"
@@ -175,6 +180,55 @@ function ShellManagedUpdateEntrance({ selected, onInvoke = action => action(), o
 
     <span className="shell-navigation__icon-wrapper">
       <NavigationIcon name={notice.updateAvailable ? "updates" : "refresh"} selected={selected} />
+      <span className="shell-navigation__update-dot" aria-hidden="true" />
+    </span>
+    <span className="shell-navigation__name">{updateActionText}</span>
+  </ShellNavigationButton>;
+}
+
+function ShellClientUpdateEntrance({ selected, onInvoke = action => action(), onOpenUpdates, onOpenSettings, mobile }: {
+  mobile: boolean;
+  selected?: boolean; onInvoke?: (action: () => void) => void;
+  onOpenUpdates?: () => void; onOpenSettings: () => void;
+}) {
+  const intl = useIntl();
+  const preferences = useUiPreferencesRuntime();
+  useEffect(() => {
+    getClientUpdateRuntime().attachPreferences(preferences);
+  }, [preferences]);
+  const notice = useClientUpdateNotice();
+  if (!notice.visible) return null;
+  const version = notice.latestVersion ?? "";
+  const updateTitle = notice.readyToInstall
+    ? intl.formatMessage(
+        { id: "clientUpdates.noticeReady", defaultMessage: "Update v{version} ready, click to install" },
+        { version },
+      )
+    : intl.formatMessage(
+        { id: "webUpdates.noticeAvailable", defaultMessage: "Update available (v{version}), click to download" },
+        { version },
+      );
+  const updateActionText = notice.readyToInstall
+    ? intl.formatMessage(
+        { id: "clientUpdates.noticeReadyAction", defaultMessage: "Install update v{version}" },
+        { version },
+      )
+    : intl.formatMessage(
+        { id: "webUpdates.noticeAction", defaultMessage: "Download update v{version}" },
+        { version },
+      );
+  return <ShellNavigationButton contentLayout={mobile ? "icon" : "row"} surface={mobile ? "floating" : "integrated"} type="button" className="shell-navigation__entrance shell-navigation__entrance--update"
+    data-surface="updates"
+    data-update-version={notice.latestVersion ?? undefined}
+    aria-label={updateTitle}
+    title={updateTitle}
+    aria-current={selected ? "page" : undefined}
+    onClick={() => {
+      if (onOpenUpdates) onInvoke(onOpenUpdates);
+      else onInvoke(onOpenSettings);
+    }}>
+    <span className="shell-navigation__icon-wrapper">
+      <NavigationIcon name={notice.readyToInstall ? "refresh" : "updates"} selected={selected} />
       <span className="shell-navigation__update-dot" aria-hidden="true" />
     </span>
     <span className="shell-navigation__name">{updateActionText}</span>

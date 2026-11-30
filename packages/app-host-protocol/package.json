@@ -13,7 +13,8 @@
       "types": "./src/routing.d.mts",
       "default": "./src/routing.mjs"
     },
-    "./desktop-server": "./src/desktop-server.ts"
+    "./desktop-server": "./src/desktop-server.ts",
+    "./client-updates": "./src/client-updates.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

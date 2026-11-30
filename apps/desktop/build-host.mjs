@@ -62,6 +62,11 @@ export async function bundleDesktopHost({ environment = process.env, outdir = re
   await buildDshCapabilityPlugin(resolve(appRoot, 'build/dsh-capability-plugin.mjs'));
   const [mainEntry, preloadEntry, identityEntry] = resolveDesktopProductEntries(environment);
   const identities = resolveDesktopIdentityConfig(environment);
+  const desktopPkg = JSON.parse(readFileSync(resolve(appRoot, "package.json"), "utf8"));
+  const rawReleaseTag = environment.OPENCRAFT_RELEASE_TAG?.trim() ?? "";
+  const releaseVersion = /^v[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?$/u.test(rawReleaseTag)
+    ? rawReleaseTag.slice(1)
+    : String(desktopPkg.version);
   const manifestPath = resolve(outdir, "desktop-identity.json");
   await rm(manifestPath, { force: true });
   const shared = { absWorkingDir: root, nodePaths: [resolve(root, "node_modules")], bundle: true,
@@ -73,10 +78,10 @@ export async function bundleDesktopHost({ environment = process.env, outdir = re
     } }],
   };
   const main = await build({ ...shared, entryPoints: [resolve(appRoot, "src/main.ts")], outfile: resolve(outdir, "main.cjs"),
-    define: { "import.meta.url": "import_meta_url" }, banner: { js: "const import_meta_url = require('node:url').pathToFileURL(__filename).href;" } });
+    define: { "import.meta.url": "import_meta_url", "__OPENCRAFT_DESKTOP_RELEASE_VERSION__": JSON.stringify(releaseVersion) }, banner: { js: "const import_meta_url = require('node:url').pathToFileURL(__filename).href;" } });
   const preload = await build({ ...shared, entryPoints: [resolve(appRoot, "src/preload.ts")], outfile: resolve(outdir, "preload.cjs") });
   const mainSha256 = createHash("sha256").update(await readFile(resolve(outdir, "main.cjs"))).digest("hex");
-  await writeFile(manifestPath, JSON.stringify({ ...identities, mainSha256 }, null, 2) + "\n");
+  await writeFile(manifestPath, JSON.stringify({ ...identities, releaseVersion, mainSha256 }, null, 2) + "\n");
   // Main and Preload start Workers from beside themselves; each must be built here.
   await verifySiblingFiles(outdir, { optional: DESKTOP_ABSENT_SIBLINGS });
   return { main, preload };

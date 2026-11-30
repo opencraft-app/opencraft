@@ -81,6 +81,7 @@ export async function startOpenCraftDaemon(options: {
   readonly endpoint: string;
   readonly runtimeDirectory: string;
   readonly authToken: string;
+  readonly daemonFingerprint?: string;
   readonly dshExecutable: string;
   readonly dshCapabilityPlugin?: string;
   readonly dataDirectory: string;
@@ -421,6 +422,7 @@ export async function startOpenCraftDaemon(options: {
     storage: storageSummary,
     endpoint: options.endpoint,
     authToken: options.authToken,
+    ...(options.daemonFingerprint ? { daemonFingerprint: options.daemonFingerprint } : {}),
     appHost,
     ...(humanAccounts ? { authenticateHumanSession: proof => humanAccounts!.authenticateSession(proof) } : {}),
     ...(humanAccounts && accountServer ? { attachAccount: (origin: string, openRemote: (origin: string) => Promise<void>) => {

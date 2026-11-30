@@ -2,7 +2,16 @@ name: macOS Universal release
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional release tag (vX.Y.Z or vX.Y.Z-beta.N) embedded into desktop release metadata
+        required: false
+        type: string
   workflow_call:
+    inputs:
+      release_tag:
+        required: false
+        type: string
     secrets:
       MACOS_CERTIFICATE_P12_BASE64:
         required: true
@@ -25,6 +34,7 @@ concurrency:
 env:
   OPENCRAFT_BUILD_ID: github-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
   OPENCRAFT_SOURCE_REVISION: ${{ github.sha }}
+  OPENCRAFT_RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
   credentials:
@@ -68,7 +78,10 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           OPENCRAFT_ELECTRON_STOCK_DESKTOP: "1"
-        run: node scripts/packaging/package-electron-desktop.mjs --mac dir --arm64 --publish never --config.mac.identity=null --config.directories.output=release/ci-arm64
+        run: |
+          tag="${OPENCRAFT_RELEASE_TAG:-v$(jq -er .version apps/desktop/package.json)}"
+          bundle_version="$(node scripts/release/android-version-code.mjs "$tag")"
+          node scripts/packaging/package-electron-desktop.mjs --mac dir --arm64 --publish never --config.mac.identity=null --config.mac.bundleVersion="$bundle_version" --config.directories.output=release/ci-arm64
       - run: ditto -c -k --sequesterRsrc --keepParent apps/desktop/release/ci-arm64/mac-arm64/OpenCraft.app OpenCraft-arm64-app.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -98,7 +111,10 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           OPENCRAFT_ELECTRON_STOCK_DESKTOP: "1"
-        run: node scripts/packaging/package-electron-desktop.mjs --mac dir --x64 --publish never --config.mac.identity=null --config.directories.output=release/ci-x64
+        run: |
+          tag="${OPENCRAFT_RELEASE_TAG:-v$(jq -er .version apps/desktop/package.json)}"
+          bundle_version="$(node scripts/release/android-version-code.mjs "$tag")"
+          node scripts/packaging/package-electron-desktop.mjs --mac dir --x64 --publish never --config.mac.identity=null --config.mac.bundleVersion="$bundle_version" --config.directories.output=release/ci-x64
       - run: ditto -c -k --sequesterRsrc --keepParent apps/desktop/release/ci-x64/mac/OpenCraft.app OpenCraft-x64-app.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -161,23 +177,28 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: node scripts/packaging/sign-notarize-macos.mjs .release/universal/OpenCraft.app
-      - name: Package signed DMG and ZIP
+      - name: Resolve the packaged asset filenames
+        run: |
+          version="$(jq -er .version apps/desktop/package.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir -p apps/desktop/release/ci-universal
+          printf 'MACOS_UNIVERSAL_DMG=apps/desktop/release/ci-universal/OpenCraft-%s-universal.dmg\n' "$version" >> "$GITHUB_ENV"
+          printf 'MACOS_UNIVERSAL_ZIP=apps/desktop/release/ci-universal/OpenCraft-%s-mac-universal.zip\n' "$version" >> "$GITHUB_ENV"
+      - name: Archive signed and notarized ZIP for Squirrel.Mac
+        run: |
+          rm -f "$MACOS_UNIVERSAL_ZIP"
+          ditto -c -k --sequesterRsrc --keepParent .release/universal/OpenCraft.app "$MACOS_UNIVERSAL_ZIP"
+      - name: Package signed DMG
         working-directory: apps/desktop
         run: |
           builder_identity="${CSC_NAME#Developer ID Application: }"
           ../../node_modules/.bin/electron-builder \
             --prepackaged ../../.release/universal/OpenCraft.app \
-            --mac dmg zip --universal --publish never \
+            --mac dmg --universal --publish never \
             --config.mac.identity="$builder_identity" \
             --config.forceCodeSigning=true \
             --config.dmg.sign=true \
             --config.directories.output=release/ci-universal
-      - name: Resolve the packaged asset filenames
-        run: |
-          version="$(jq -er .version apps/desktop/package.json)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          printf 'MACOS_UNIVERSAL_DMG=apps/desktop/release/ci-universal/OpenCraft-%s-universal.dmg\n' "$version" >> "$GITHUB_ENV"
-          printf 'MACOS_UNIVERSAL_ZIP=apps/desktop/release/ci-universal/OpenCraft-%s-mac-universal.zip\n' "$version" >> "$GITHUB_ENV"
       - name: Notarize final DMG
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -189,6 +210,9 @@ jobs:
           app=.release/universal/OpenCraft.app
           dmg="$MACOS_UNIVERSAL_DMG"
           zip="$MACOS_UNIVERSAL_ZIP"
+          tag="${OPENCRAFT_RELEASE_TAG:-v$(jq -er .version apps/desktop/package.json)}"
+          expected_bundle_version="$(node scripts/release/android-version-code.mjs "$tag")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$expected_bundle_version"
           test "$(lipo -archs "$app/Contents/MacOS/OpenCraft")" = "x86_64 arm64" || test "$(lipo -archs "$app/Contents/MacOS/OpenCraft")" = "arm64 x86_64"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
@@ -198,6 +222,12 @@ jobs:
           xcrun stapler validate "$dmg"
           spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
           unzip -t "$zip"
+          zip_verify_dir="$(mktemp -d)"
+          ditto -x -k "$zip" "$zip_verify_dir"
+          codesign --verify --deep --strict --verbose=2 "$zip_verify_dir/OpenCraft.app"
+          xcrun stapler validate "$zip_verify_dir/OpenCraft.app"
+          spctl --assess --type execute --verbose=4 "$zip_verify_dir/OpenCraft.app"
+          rm -rf "$zip_verify_dir"
           (cd apps/desktop/release/ci-universal && shasum -a 256 ./*.dmg ./*.zip > SHA256SUMS)
       - name: Launch and inspect the final notarized DMG
         env:
