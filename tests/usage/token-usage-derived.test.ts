@@ -306,6 +306,36 @@ test("a preset source-replaced rollout with a changed inode is not rewritten on 
  }finally{probe.close();}
 }));
 
+test("a source-replaced rollout with a stable session mismatch is not rewritten on later passes",()=>fixture(async f=>{
+ const other="019a0000-0000-7000-8000-000000000099";
+ await writeFile(f.path,line("session_meta",{id:other,model_provider:"provider"})+line("event_msg",{type:"task_started",turn_id:turn})+count("5","5"));
+ const d=f.open();await drain(d);
+ const probe=new DatabaseSync(join(f.directory,"token-usage-derived.sqlite"),{readOnly:true});
+ const version=()=>Number(probe.prepare("PRAGMA data_version").get()!.data_version);
+ try{
+  const marked=version();
+  for(let i=0;i<3;i++)await drain(d);
+  assert.equal(version(),marked,"session mismatch must not rewrite token-usage-derived.sqlite once recorded");
+  assert.equal(snapshot(d).coverage.partial,true);
+  const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"),{readOnly:true});
+  try{assert.equal(retained.prepare("SELECT error FROM usage_files").get()!.error,"source-replaced");}finally{retained.close();}
+ }finally{probe.close();}
+}));
+
+test("a same-inode truncate that is written back is read again",()=>fixture(async f=>{
+ const original=start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2);
+ await writeFile(f.path,original);
+ const d=f.open();await drain(d);assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,false);
+ const inode=(await stat(f.path)).ino;
+ await writeFile(f.path,start());
+ assert.equal((await stat(f.path)).ino,inode,"truncate keeps the inode");
+ await drain(d);assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,true);
+ await writeFile(f.path,original+count("9","4",3)+line("event_msg",{type:"task_complete",turn_id:turn},4));
+ assert.equal((await stat(f.path)).ino,inode,"rewrite keeps the inode");
+ await drain(d);
+ assert.equal(snapshot(d).summary.tokens,"9");assert.equal(snapshot(d).summary.categories.settled,"9");assert.equal(snapshot(d).coverage.partial,false);
+}));
+
 test("close during the unchanged-file stat does not access a closed database",()=>fixture(async f=>{
  await writeFile(f.path,start()+count("5","5"));const d=f.open();await drain(d);
  const pending=d.step();d.close();assert.equal(await pending,false);

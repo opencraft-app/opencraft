@@ -72,6 +72,12 @@ export function parseUsageEvent(state: UsageParserState, event: RetainedUsageEve
   return { delta: { turnId: state.turn, provider: state.provider, model: state.model, counts: usageCounts(delta),evidence:"counter" } };
 }
 
+export class InvalidUsageTimestampError extends Error {
+  constructor() {
+    super("Invalid usage timestamp");
+    this.name = "InvalidUsageTimestampError";
+  }
+}
 export interface RetainedRead { cursor: number; identity: string; events: { key: string; at: number; event: RetainedUsageEvent }[]; missing: boolean; more: boolean; bytes: number }
 /** At most one MiB plus a bounded newline search. A partial tail is retried. */
 export async function readUsageIncrement(options: { path: string; nativeHome: string; source?: NativeRolloutSource; threadId: string; cursor: number; identity: string | null }): Promise<RetainedRead> {
@@ -87,7 +93,7 @@ export async function readUsageIncrement(options: { path: string; nativeHome: st
       const event = retainUsageEvent(value);
       if (!event) return null;
       const at = Date.parse(value.timestamp);
-      if (!Number.isSafeInteger(at) || at < 0) throw new Error("Invalid usage timestamp");
+      if (!Number.isSafeInteger(at) || at < 0) throw new InvalidUsageTimestampError();
       const key = createHash("sha256").update(JSON.stringify(event.kind === "response"
         ? [options.threadId, "response", ...event.data.slice(0, 3)] : [options.threadId, at, event])).digest("hex");
       return { key, at, event };

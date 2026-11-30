@@ -7,8 +7,20 @@ import { openManagedDatabase, createSchemaValidator, SqliteLifecycleError } from
 import { TOKEN_USAGE_STATE_MIGRATIONS, TOKEN_USAGE_RECENCY_INDEX } from "./token-usage-state-database.js";
 import { OpenCraftTokenUsageLedger, type UsageCounts } from "./token-usage-ledger.js";
 import { tokenModelKey } from "./token-usage-allocation.js";
-import { emptyUsageParserState, parseUsageEvent, readUsageIncrement, type RetainedUsageEvent, type UsageParserState } from "./token-usage-derived-source.js";
-import type { NativeRolloutSource } from "@opencraft/native-history-node/codex-rollout-reader";
+import { emptyUsageParserState, InvalidUsageTimestampError, parseUsageEvent, readUsageIncrement, type RetainedUsageEvent, type UsageParserState } from "./token-usage-derived-source.js";
+import { OversizedRolloutLineError, RolloutSourceReplacedError, type NativeRolloutSource } from "@opencraft/native-history-node/codex-rollout-reader";
+
+class UsageSessionMismatchError extends Error {
+  constructor() {
+    super("Usage session identity mismatch");
+    this.name = "UsageSessionMismatchError";
+  }
+}
+const STEADY_REPLACEMENT_LIMIT = 10000;
+function contentStableFailure(error: unknown): boolean {
+  if (error instanceof RolloutSourceReplacedError) return false;
+  return error instanceof UsageSessionMismatchError || error instanceof InvalidUsageTimestampError || error instanceof OversizedRolloutLineError;
+}
 
 // Retained source evidence has its own immutable migration history. Only the
 // derived file may be discarded; neither receipts nor retained events are caches.
@@ -84,8 +96,8 @@ export class RolloutDerivedTokenUsage {
   private readonly dirtyAgain = new Set<string>();
   private fileAfter = "";
   private roundProgress = false;
-  /** Last size:dev:ino that already failed as source-replaced. Same bytes are not reread. */
-  private readonly steadyReplacement = new Map<string, string>();
+  /** Failed size:dev:ino. Content failures stay skipped; an unreadable source is retried once the stored identity fits again. */
+  private readonly steadyReplacement = new Map<string, { fingerprint: string; content: boolean }>();
   private readonly hadCache: boolean;
   private closed = false;
   private actualEnabled = true;
@@ -180,6 +192,11 @@ export class RolloutDerivedTokenUsage {
     });
   }
   private enqueueProjection(threadId:string){this.statement(this.database,"INSERT INTO usage_reproject VALUES(?,'') ON CONFLICT(thread_id) DO UPDATE SET after_turn=''").run(threadId);}
+  private rememberFailure(threadId: string, fingerprint: string, content: boolean) {
+    this.steadyReplacement.delete(threadId);
+    this.steadyReplacement.set(threadId, { fingerprint, content });
+    while (this.steadyReplacement.size > STEADY_REPLACEMENT_LIMIT) this.steadyReplacement.delete(this.steadyReplacement.keys().next().value!);
+  }
   fault(){this.gap("refresh-failed",null,"source-offline");}
   queryReady(){return this.hadCache||this.receiptsReady;}
   private syncReceipt(turn: Row) {
@@ -318,34 +335,30 @@ export class RolloutDerivedTokenUsage {
       const file = this.statement(this.retained, "SELECT * FROM usage_files WHERE thread_id>? ORDER BY thread_id LIMIT 1").get(this.fileAfter);
       if (!file) { this.fileAfter = "";const more=this.roundProgress||this.dirty.size>0||!!this.statement(this.database,"SELECT 1 FROM usage_reproject LIMIT 1").get();this.roundProgress=false;if(!more){this.clearGap("building");this.clearGap("refresh-failed");}return more; }
       const thread = String(file.thread_id); this.fileAfter = thread;
+      let fingerprint = "missing";
       try {
-        // A complete file with unchanged size and inode has no new bytes to read.
-        // Paths are re-resolved per read, which asks Codex Core for its directory
-        // (and health without generations), so polling every file each second was
-        // a steady request loop. Shrinking or a new dev:ino still takes the full path.
-        // Repeating one source-replaced failure used to reproject every pass and
-        // grow token-usage-derived.sqlite-wal; remember that size:dev:ino and skip
-        // until the source changes again.
-        if (file.complete === 1 && file.error === "source-replaced") {
-          const current = await stat8(String(file.path)).catch(() => null);
-          if (this.closed) return false;
-          const fingerprint = current ? `${current.size}:${current.dev}:${current.ino}` : "missing";
-          if (this.steadyReplacement.get(thread) === fingerprint) return true;
-        }
-        if (file.complete === 1 && file.error === null && file.identity !== null) {
-          const current = await stat8(String(file.path)).catch(() => null);
-          if (this.closed) return false;
-          if (current && current.size === Number(file.cursor) && `${current.dev}:${current.ino}` === file.identity) {
-            this.clearGap(`file:${thread}`);
-            return true;
-          }
+        // Stat before reading. A complete unchanged file has no new bytes, and
+        // re-resolving every path asked Codex Core for its directory. A recorded
+        // source-replaced failure keeps that pre-read size:dev:ino and is not
+        // reprojected, whatever the error was, until the source changes. An
+        // unreadable failure is not allowed to pin a file that again matches its
+        // stored identity with room for the cursor.
+        const current = await stat8(String(file.path)).catch(() => null);
+        if (this.closed) return false;
+        fingerprint = current ? `${current.size}:${current.dev}:${current.ino}` : "missing";
+        const seen = this.steadyReplacement.get(thread);
+        const readableAgain = !!current && file.identity !== null && `${current.dev}:${current.ino}` === file.identity && Number(file.cursor) <= current.size;
+        if (file.complete === 1 && file.error === "source-replaced" && seen?.fingerprint === fingerprint && (seen.content || !readableAgain)) return true;
+        if (file.complete === 1 && file.error === null && file.identity !== null && current && current.size === Number(file.cursor) && `${current.dev}:${current.ino}` === file.identity) {
+          this.clearGap(`file:${thread}`);
+          return true;
         }
         const source = await this.options.resolveSource?.(thread, String(file.path));
         if (this.closed) return false;
         const result = await readUsageIncrement({ path: String(file.path), nativeHome: this.options.nativeHome, source, threadId: thread, cursor: Number(file.cursor), identity: file.identity as string | null });
         if (this.closed) return false;
         this.steadyReplacement.delete(thread);
-        if(result.events.some(row=>row.event.kind==="session"&&row.event.data[0]!==thread))throw new Error("Usage session identity mismatch");
+        if(result.events.some(row=>row.event.kind==="session"&&row.event.data[0]!==thread))throw new UsageSessionMismatchError();
         const recoveredAvailability=file.error==="source-replaced"&&!result.more&&!result.missing;
         const changed=result.cursor!==Number(file.cursor)||result.identity!==file.identity||result.missing||file.complete!==(result.more?0:1)||recoveredAvailability;
         let sourceMissing=result.missing;
@@ -368,23 +381,14 @@ export class RolloutDerivedTokenUsage {
         if (result.events.length || result.cursor > Number(file.cursor)) { this.roundProgress=true;return true; }
       } catch (error) {
         if (this.closed) return false;
-        if (error instanceof Error && (error.message === "Rollout source replaced" || (error as { code?: string }).code === "ENOENT")) {
-          const current = await stat8(String(file.path)).catch(() => null);
-          if (this.closed) return false;
-          this.steadyReplacement.set(thread, current ? `${current.size}:${current.dev}:${current.ino}` : "missing");
-          // Already recorded: keep the gap, but do not reproject this failure again.
-          if (file.complete === 1 && file.error === "source-replaced") {
-            this.gap(`file:${thread}`, thread, "source-replaced");
-            return true;
-          }
-        } else this.steadyReplacement.delete(thread);
+        this.rememberFailure(thread, fingerprint, contentStableFailure(error));
+        if (file.complete === 1 && file.error === "source-replaced") {
+          this.gap(`file:${thread}`, thread, "source-replaced");
+          return true;
+        }
         this.statement(this.retained, "UPDATE usage_files SET error='source-replaced',complete=1 WHERE thread_id=?").run(thread);
         this.gap(`file:${thread}`, thread, "source-replaced");
-        this.ledger.commitReplayBatch(() => {
-          this.statement(this.database, "UPDATE token_usage_scopes SET enabled=1 WHERE server_id=?").run(this.options.serverId);
-          for (const turn of this.statement(this.source, "SELECT turn_id FROM token_usage_turns WHERE server_id=? AND thread_id=?").all(this.options.serverId, thread)) this.project(thread, String(turn.turn_id));
-          this.statement(this.database, "UPDATE token_usage_scopes SET enabled=? WHERE server_id=?").run(this.actualEnabled ? 1 : 0, this.options.serverId);
-        });
+        this.enqueueProjection(thread);
       }
       return true;
     } finally { this.activeRead = false; }
