@@ -172,6 +172,7 @@ export interface InstallationAssembly {
   }): Promise<InstallationAdmission>;
   /** Actor access over the admitted Human authority; identity owners commit through the identity writes. */
   openActorAccess(): ActorAccess;
+  membershipWrites(): Pick<IdentityWrites, "setMembership" | "setActorMembership">;
   /** Server spaces, thread access over them, and shared thread notes in the core owner. */
   openSpaces(): Promise<{
     serverSpaces: ServerSpacesRuntime;

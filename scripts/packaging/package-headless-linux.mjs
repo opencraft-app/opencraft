@@ -205,6 +205,7 @@ export async function packageHeadlessLinux(composition = {}) {
     await writeFile(join(stage, 'bin/opencraft'), '#!/bin/sh\nexec "$(dirname "$0")/node" "$(dirname "$0")/../runtime/opencraft-cli.mjs" "$@"\n', { mode: 0o755 });
     await buildHumanAccountBundle(join(stage, 'runtime/human-account.mjs'));
     await buildHumanAccountBundle(join(stage, 'runtime/ssh-keys.mjs'), 'ssh-keys');
+    await buildHumanAccountBundle(join(stage, 'runtime/access-operator.mjs'), 'access-operator');
     // Engine sandboxes run commands through this runner, started from beside the server bundle.
     await build({ entryPoints: [join(repositoryRoot, 'scripts/server-deployment/sandbox-command.mjs')], outfile: join(stage, 'runtime/sandbox-command.mjs'),
       bundle: true, platform: 'node', format: 'esm', target: 'node26', logLevel: 'warning',

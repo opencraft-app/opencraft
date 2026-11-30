@@ -480,7 +480,41 @@ still runs only at the original relay. Later node administration uses settings.
 
 ## Member administration
 
-The authoritative store is `memberships.sqlite` under the instance data directory, opened with managed migrations and reported in health outcomes. It is not replicated to the relay. `admin` can maintain members/audit; `member` can use this shared installation. Members in one installation share its authorized projects, conversations and saved connections. This release does not claim per-conversation ownership or viewer-only restrictions.
+The authoritative store is `opencraft-server.sqlite` under the instance data directory, opened with managed migrations and reported in health outcomes. It is not replicated to the relay. `admin` can maintain members/audit; `member` can use this shared installation. Members in one installation share its authorized projects, conversations and saved connections. This release does not claim per-conversation ownership or viewer-only restrictions.
+
+### Live membership administration from the server machine
+
+Start a Node Headless Gateway that uses instance membership with
+`--access-operator` to enable its local operator socket. The flag is off by
+default. It creates `access-operator/owner.sock` under the Gateway's data
+directory. The data and socket directories must be owned by the Gateway user
+and have mode `0700`; the socket is mode `0600`. Run the packaged CLI as that
+user (or as the machine administrator). For a Compose deployment, pass the flag
+to the Gateway and run the CLI inside that container with its data path. There
+is no TCP endpoint, browser session, or relay route for this command.
+
+```sh
+bin/node runtime/access-operator.mjs /srv/opencraft-data list
+bin/node runtime/access-operator.mjs /srv/opencraft-data grant member --binding example-identity STABLE_SUBJECT
+bin/node runtime/access-operator.mjs /srv/opencraft-data grant admin --actor 'human://AUTHORITY/ACTOR_ID'
+bin/node runtime/access-operator.mjs /srv/opencraft-data revoke member --binding example-identity STABLE_SUBJECT
+bin/node runtime/access-operator.mjs /srv/opencraft-data audit
+```
+
+The CLI returns after the running Gateway's owner Worker commits the change
+and updates its access projection; no restart is needed for a grant or revoke.
+Changes persist until superseded. Use a stable provider subject or an existing
+Human Actor ID. A binding change also updates the associated Human's member
+record, if there is one. To reverse an explicit binding revocation, grant the
+same binding. Revoking either role denies instance admission; use `grant member`
+to demote an administrator. A grant still requires a verified login, an enabled
+Human, and any configured provider admission policy.
+
+`list` returns explicit binding and Actor memberships; implicit provider
+membership does not create a row. `audit` returns the latest access audit
+events, with CLI changes marked `local-access-operator`.
+
+### Offline recovery
 
 Bootstrap/recover administrators from the instance machine using the independently bundled administration command:
 
