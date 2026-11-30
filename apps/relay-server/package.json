@@ -24,7 +24,7 @@
     "@opencraft/relay-protocol": "*",
     "@opencraft/sql": "0.1.0",
     "@opencraft/storage-cloudflare": "0.1.0",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.0",
     "ws": "^8.23.0",
     "@opencraft/hub-network": "0.1.0"
   },
