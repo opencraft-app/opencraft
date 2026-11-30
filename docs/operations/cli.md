@@ -18,6 +18,8 @@ opencraft thread list --server '<server-id>' --json
 opencraft thread create 'Start a review' --cwd /remote/repo --permission-mode read-only --json
 opencraft thread create 'Start a review' --project '<project-id>' --json
 opencraft thread show '<conversation-uri-or-https-link>' --json
+opencraft thread archive '<conversation-uri-or-https-link>' --connection work --json
+opencraft thread unarchive '<conversation-uri-or-https-link>' --connection work --json
 opencraft thread log '<conversation-uri>' --json
 opencraft thread log '<conversation-uri>' --tail 2 --json
 opencraft thread log '<conversation-uri>' --cursor '<nextCursor>' --json
@@ -89,6 +91,22 @@ reference. The original operation key remains settled. On older Servers without
 `createLookup`, create remains available where advertised; the key is only a
 correlation ID. An uncertain result exits 7 and retains any known reference.
 An explicit first-message rejection after allocation exits 8 with the reference.
+
+`thread archive` removes an authorized thread from the active list.
+`thread unarchive` restores it to the active list so it can receive input again.
+`thread show` includes `archived` when the Host supplies the archive state.
+Both writes return `data: {ref: {serverId, threadId}, archived: boolean}` on
+confirmed success. `archived` is true after archive and false after unarchive.
+If the Host rejects a repeated or conflicting transition, the CLI returns
+`ARCHIVE_STATE_CONFLICT` (exit 5). If the write cannot be confirmed, it returns
+`ARCHIVE_OUTCOME_UNKNOWN` (exit 7, `retryable: false`). Inspect the thread
+before retrying. The CLI does not retry archive writes automatically.
+
+Check `capabilities.archive` and `capabilities.unarchive` on the target entry
+in `server list --json`. Each flag must be true to attempt the corresponding
+operation. The Headless Codex Server exposes both. An unsupported server or
+Host returns `UNSUPPORTED_CAPABILITY` (exit 6). The current Human Actor and
+the conversation access policy still authorize each write.
 
 Steer requires `--mode steer --expected-turn <exact-turn-id>`. It targets only
 that running Turn; stale/finished Turns are rejected without queue fallback.

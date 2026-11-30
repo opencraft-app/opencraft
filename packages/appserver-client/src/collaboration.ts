@@ -1,4 +1,4 @@
-import type { ConversationRef, CollaborationReadCommandMap, ConversationReceipt, ConversationLookup, ConversationCreateTarget, ConversationCreation, ConversationCreationLookup } from '@opencraft/appserver-protocol/collaboration';
+import type { ConversationArchiveAction, ConversationArchiveResult, ConversationRef, CollaborationReadCommandMap, ConversationReceipt, ConversationLookup, ConversationCreateTarget, ConversationCreation, ConversationCreationLookup } from '@opencraft/appserver-protocol/collaboration';
 import { COLLABORATION_METHOD } from '@opencraft/appserver-protocol/collaboration';
 import { JsonRpcAppServerClient } from './client';
 import type { DuplexTransport } from './transport';
@@ -54,6 +54,9 @@ export class CollaborationClient {
   }
   tail(ref: ConversationRef, limit: number) {
     return this.readCommand<'read'>('tailRead', { action: 'read', reference: ref, bounded: true, tail: limit });
+  }
+  setArchived(ref: ConversationRef, action: ConversationArchiveAction) {
+    return this.command<ConversationArchiveResult>(action, { action, reference: ref }, 40_000);
   }
   send(ref: ConversationRef, content: string, operationKey: string, execution: { mode: 'queue' } | { mode: 'steer'; expectedTurnId: string }) {
     return this.command<{ messageId: string; requestId: string; replayed: boolean }>(execution.mode,

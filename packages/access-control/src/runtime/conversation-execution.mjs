@@ -4,7 +4,7 @@ import { normalize, isAbsolute, relative, sep } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import { APP_HOST_PROTOCOL_VERSION } from '@opencraft/app-host-protocol/version';
 import { projectConversationMetadata, readConversationPage, readConversationTail, readConversationProjectPage, readConversationModelPage, readConversationOptions } from './conversation-projections.mjs';
-import { parseTurnRecoveryNotice, permissionModeProfileId } from '@opencraft/appserver-protocol';
+import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, parseThreadLifecycleCapability, parseTurnRecoveryNotice, permissionModeProfileId } from '@opencraft/appserver-protocol';
 import { executionEngineExtension } from '@opencraft/appserver-client';
 
 /** Resource identity is broader than delegated execution support. The Host is
@@ -56,7 +56,10 @@ export function callConversationHost(appHost, binding, requestId, method, params
             try {
               const frame = JSON.parse(message.frame);
               if (frame.method || !['init', 'operation'].includes(frame.id)) return;
-              if (frame.error) { engineMessage = frame.error.message; return finish(Object.assign(new Error('Actor engine request rejected'), {
+              if (frame.error) { engineMessage = frame.error.message;
+                if (frame.id === 'operation' && (method === 'thread/archive' || method === 'thread/unarchive'))
+                  return finish(archiveFailure(frame.error));
+                return finish(Object.assign(new Error('Actor engine request rejected'), {
                 code: frame.error.code,
                 ...(['thread/read','thread/items/list','thread/turns/list'].includes(method) && frame.error.code === -32072 && frame.error.data?.code === 'HISTORY_RESPONSE_TOO_LARGE'
                   ? {code: 'HISTORY_RESPONSE_TOO_LARGE', status: 413, retryable: false} : {}),
@@ -115,6 +118,18 @@ export async function readConversationCurrentTurn(appHost, binding, submissionCo
 const fault = (status, code) => Object.assign(new Error(code === 'model_catalog_unavailable'
   ? 'Models are temporarily unavailable. Try again later.' : code), { status, code });
 
+function archiveFailure(error) {
+  if (error.data?.resultUnknown === true || error.data?.submissionOutcome === 'unknown')
+    return fault(503, 'archive_outcome_unknown');
+  if (error.code === -32601 || error.data?.bridgeErrorKind === 'unsupported')
+    return fault(409, 'unsupported_capability');
+  if (error.code === 401 || error.code === 403) return fault(error.code, 'conversation_action_denied');
+  if (error.code === -32004 || error.code === 404) return fault(404, 'conversation_unavailable');
+  if ([-32600, -32602, 400, 409].includes(error.code) || error.data?.submissionOutcome === 'rejected')
+    return fault(409, 'archive_state_conflict');
+  return fault(503, 'archive_outcome_unknown');
+}
+
 async function prepareCreation(invokeProject, { projectId, cwd }) {
   let roots;
   if (projectId) {
@@ -162,6 +177,26 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
   const binding = threadId => ({hostId, threadId});
   return {
     serverId, hostId,
+    ...(!engine ? {
+      async setArchived(ref, action, context) {
+        if (ref.serverId !== serverId) throw fault(404, 'conversation_unavailable');
+        const archived = action === 'archive';
+        const method = archived ? 'thread/archive' : 'thread/unarchive';
+        const result = await callConversationHost(getAppHost(), binding(ref.threadId), action, method, {}, context, 35_000, initialized => {
+          context.resourceOwner?.assertCurrent();
+          const lifecycle = parseThreadLifecycleCapability(initialized?.capabilities?.extensions?.[OPENCRAFT_THREAD_LIFECYCLE_EXTENSION]);
+          if (lifecycle?.archive !== true) throw fault(409, 'unsupported_capability');
+          return { method, params: {} };
+        }).catch(error => {
+          if (typeof error.code === 'string' && [401, 403, 404, 409, 503].includes(error.status)) throw error;
+          throw fault(503, 'archive_outcome_unknown');
+        });
+        if (archived ? (!result || typeof result !== 'object' || Array.isArray(result) || Object.keys(result).length)
+          : result?.thread?.id !== ref.threadId)
+          throw fault(503, 'archive_outcome_unknown');
+        return { ref, archived };
+      },
+    } : {}),
     async metadata(ref) {
       if (ref.serverId !== serverId) throw Object.assign(new Error('Unknown conversation server'), {status:404,code:'conversation_unavailable'});
       const { thread } = await invoke(binding(ref.threadId), 'metadata', 'thread/read', { includeTurns: false });
@@ -330,7 +365,12 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
     directory: () => ({instanceId:machineId, servers:descriptors.map(server => ({serverId:server.serverId,label:server.label,
       engine:server.engine ?? 'codex', connectionState: ['recovering','unavailable'].includes(getAppHost()?.hostExecutionState?.(server.hostId))
         ? 'unavailable' : getAppHost()?.hostState(server.hostId) === 'open' ? 'ready' : 'unknown',
-      capabilities:{metadata:true,read:!server.engine,boundedRead:!server.engine,tailRead:!server.engine,create:!server.engine,projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,initialPermissionMode:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
+      capabilities:{metadata:true,read:!server.engine,boundedRead:!server.engine,tailRead:!server.engine,create:!server.engine,projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,archive:!server.engine,unarchive:!server.engine,initialPermissionMode:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
+    async setArchived(ref, action, context) {
+      const port = ports.get(ref.serverId);
+      if (!port?.setArchived) throw fault(409, 'unsupported_capability');
+      return port.setArchived(ref, action, context);
+    },
     metadata(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.metadata(ref); },
     async discoverMetadata(options) {
       const port = ports.get(options.serverId); if (!port) return reject();

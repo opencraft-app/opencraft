@@ -81,7 +81,9 @@ test('CLI help and invalid arguments return one versioned JSON value with stable
     fileURLToPath(new URL('../../apps/opencraft-cli/src/main.ts', import.meta.url)), ...args, '--json']);
   const help = JSON.parse((await invoke('--help')).stdout);
   assert.equal(help.schemaVersion, 1); assert.equal(help.ok, true);
-  for (const args of [['unknown'], ['thread','show'], ['thread','show','ref','--cursor','bad'], ['project','list','--include-title']]) {
+  assert.match(help.data.help, /thread archive <ref-or-link>/);
+  assert.match(help.data.help, /thread unarchive <ref-or-link>/);
+  for (const args of [['unknown'], ['thread','show'], ['thread','archive'], ['thread','unarchive','ref','--key','bad'], ['thread','show','ref','--cursor','bad'], ['project','list','--include-title']]) {
     await assert.rejects(invoke(...args), (error: any) => {
       assert.equal(error.code, 2); const output = JSON.parse(error.stdout);
       assert.equal(output.ok, false); assert.equal(output.error.code, 'INVALID_ARGUMENTS');
@@ -286,4 +288,60 @@ test('thread options require current conversation ownership both before and afte
   const result = await service.command(actor, { action: 'options', reference: ref });
   assert.equal(result.nativeConfirmedConfiguration.model, 'fixture-model');
   assert.equal(reads, 2);
+});
+
+test('archive mutations enforce Actor, resource and action authority through native admission', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-archive-access-'));
+  const actors = new ActorStore(join(root, 'actors.sqlite'));
+  const person = (subject: string) => actors.resolveHuman({
+    provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 60_000,
+  })!;
+  const owner = person('owner'), reader = person('reader');
+  const session = actors.createSession('session', 'operator');
+  const sessionContext = actors.authenticateSession(actors.issueCredential(session.id, Date.now() + 60_000, 'operator').token)!;
+  const ref = { serverId: 'fixture', threadId: 'owned' };
+  const { encodeConversationRef } = await import('@opencraft/appserver-protocol/collaboration');
+  let readable = true, admitted = true, loseGrantBeforeWrite = false;
+  let writes = 0;
+  const capabilities = { metadata: true, read: true, boundedRead: true, queue: true, steer: true, archive: true, unarchive: true };
+  const port: ConversationExecutionPort = {
+    serverId: ref.serverId, hostId: 'local-codex',
+    directory: () => ({ instanceId: 'fixture', servers: [
+      { serverId: ref.serverId, engine: 'codex', label: 'Codex', connectionState: 'ready', capabilities },
+    ] }),
+    async setArchived(target, action, context) {
+      assert.deepEqual(target, ref);
+      if (loseGrantBeforeWrite) actors.setGrant(reader.actorId, encodeConversationRef(ref), 'conversation.archive', false, 'operator');
+      context.resourceOwner!.assertCurrent();
+      writes++;
+      return { ref, archived: action === 'archive' };
+    },
+    async validate() {}, async receipt() { return null; }, async add() { return null; }, async steer() {}, async cancel() { return false; },
+  };
+  const service = new Collaboration(join(root, 'collaboration.sqlite'), actors, port, Date.now, () => admitted,
+    undefined, () => readable, undefined, async () => ({ serverId: ref.serverId, ownerActorId: owner.actorId }));
+  t.after(async () => {
+    await service.close();
+    actors.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const body = { action: 'archive', reference: ref };
+  actors.setGrant(reader.actorId, encodeConversationRef(ref), 'conversation.read', true, 'operator');
+  await assert.rejects(service.command(reader, body), { status: 403 });
+  await assert.rejects(service.command(sessionContext, body), { status: 403 });
+  admitted = false;
+  await assert.rejects(service.command(owner, body), { status: 403 });
+  admitted = true;
+  readable = false;
+  await assert.rejects(service.command(owner, body), { status: 403 });
+  readable = true;
+  await assert.rejects(service.command(owner, { ...body, threadId: 'injected' }), { status: 400 });
+  assert.equal(writes, 0);
+  assert.deepEqual(await service.command(owner, body), { ref, archived: true });
+  actors.setGrant(reader.actorId, encodeConversationRef(ref), 'conversation.archive', true, 'operator');
+  await assert.rejects(service.command(reader, { ...body, action: 'unarchive' }), { status: 403 });
+  loseGrantBeforeWrite = true;
+  await assert.rejects(service.command(reader, body), { status: 403 });
+  assert.equal(writes, 1);
+  assert.deepEqual(await service.command(owner, { ...body, action: 'unarchive' }), { ref, archived: false });
 });

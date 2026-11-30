@@ -115,7 +115,7 @@ export class CodexNativeFallback implements DuplexTransport {
   send(frame: string): Promise<void> {
     return this.sendWithContext(frame, { sender: null });
   }
-  async sendWithContext(raw: string, _context: TransportSubmissionContext): Promise<void> {
+  async sendWithContext(raw: string, context: TransportSubmissionContext): Promise<void> {
     const frame = object(JSON.parse(raw)),
       method = typeof frame.method === "string" ? frame.method : "";
     const client =
@@ -137,8 +137,10 @@ export class CodexNativeFallback implements DuplexTransport {
       // Nothing of a Thread is watched or held here.
       if (method === "thread/unsubscribe") return reply({ result: {} });
       if (method === "thread/history/cancel") return reply({ result: { cancelled: false } });
-      if (CODEX_FALLBACK_THREAD_READS.includes(method) || CODEX_FALLBACK_NATIVE_METHODS.includes(method))
+      if (CODEX_FALLBACK_THREAD_READS.includes(method) || CODEX_FALLBACK_NATIVE_METHODS.includes(method)) {
+        if (method === "thread/archive" || method === "thread/unarchive") context.resourceOwner?.assertCurrent();
         return reply({ result: (await this.native.request(method, params)) ?? null });
+      }
       return reply({
         error: {
           code: -32601,

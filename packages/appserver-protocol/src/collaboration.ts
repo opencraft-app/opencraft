@@ -17,7 +17,9 @@ export type ConversationCreation = { operationKey: string } & (
 export type ConversationCreationLookup =
   | { found: true; receipt: ConversationCreation | { operationKey: string; ref: null; creationState: 'rejected'; firstMessageState: 'unknown'; rejectionCode: string } }
   | { found: false; serverId: string; operationKey: string };
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true };
+export type ConversationArchiveAction = 'archive' | 'unarchive';
+export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true };
 export type CollaborationTarget = { kind: "actor"; actorId: string } | { kind: "conversation"; ref: ConversationRef };
 export const COLLABORATION_METHOD = "opencraft/collaboration";
 /** Each addition is negotiated independently; version alone grants no capability. */
@@ -25,7 +27,7 @@ export const COLLABORATION_CAPABILITIES = { version: 1, read: true, queue: true,
   servers: true, metadata: true, metadataDiscovery: true, boundedRead: true, tailRead: true, lookup: true, deliveryMetadata: true, discoverFilters: true, create: true, initialPermissionMode: true } as const;
 export interface ConversationServer {
   serverId: string; label: string; engine: string; connectionState: 'ready' | 'unavailable' | 'unknown';
-  capabilities: { metadata: boolean; read: boolean; boundedRead: boolean; tailRead?: boolean; create?: boolean; createLookup?: boolean; projectDiscovery?: boolean; modelDiscovery?: boolean; executionOptions?: boolean; initialPermissionMode?: boolean; queue: boolean; steer: boolean; discoverFilters?: boolean };
+  capabilities: { metadata: boolean; read: boolean; boundedRead: boolean; tailRead?: boolean; create?: boolean; createLookup?: boolean; projectDiscovery?: boolean; modelDiscovery?: boolean; executionOptions?: boolean; initialPermissionMode?: boolean; queue: boolean; steer: boolean; discoverFilters?: boolean; archive?: boolean; unarchive?: boolean };
 }
 export interface ConversationProjectPage {
   serverId: string;
@@ -58,7 +60,7 @@ export interface ConversationMetadata {
   runtime: 'idle' | 'running' | 'recovering' | 'awaiting_interaction' | 'failed' | 'unknown';
   currentTurnId: string | null; recovery: unknown | null;
   attention: { kind: 'approval' | 'question' | 'login' | 'setup' | 'unknown'; interactionId: string | null } | null;
-  observedAt: number; title?: string;
+  observedAt: number; title?: string; archived?: boolean;
 }
 export interface ConversationDiscovery {
   serverId: string; cursor?: string | null; includeTitle?: boolean; projectId?: string; cwd?: string;

@@ -27,6 +27,8 @@ Its private launcher uses this CLI's execution mode (OPENCRAFT_THREAD_CLI_CONNEC
   thread create <message> (--project <id> | --cwd <absolute-path>) [--permission-mode read-only|accept-edits|full] [--key <key>]
   thread list [--project <id>] [--cwd <absolute-path>] [--cursor <cursor>] [--include-title]
   thread show <ref-or-link>
+  thread archive <ref-or-link>
+  thread unarchive <ref-or-link>
   thread options <ref-or-link>
   thread log <ref-or-link> [--cursor <cursor> | --tail <turns>]
   thread send <ref-or-link> [text] [--mode queue] --key <key>
@@ -117,7 +119,7 @@ export async function run(argv: string[]) {
   if (options.help || args.length === 0) return { help };
   const command = args.slice(0, args[0] === 'status' ? 1 : 2).join(' ');
   const counts: Record<string, number> = { status: 1, 'server list': 2, 'server models': 2, 'project list': 2, 'connection add': 3, 'thread create': 3, 'thread list': 2, 'thread show': 3, 'thread options': 3, 'thread log': 3,
-    'thread send': args.length === 4 ? 4 : 3, 'thread lookup': args.length === 2 ? 2 : 3 };
+    'thread archive': 3, 'thread unarchive': 3, 'thread send': args.length === 4 ? 4 : 3, 'thread lookup': args.length === 2 ? 2 : 3 };
   if (counts[command] !== args.length) throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.');
   const allowed = ['json', 'connection', 'server', ...(command === 'thread create' ? ['key','project','cwd','permission-mode'] : []), ...(command === 'connection add' ? ['ssh','ssh-config','instance','default','default-server','web-url'] : []),
     ...(['thread list','thread log','project list','server models'].includes(command) ? ['cursor'] : []), ...(command === 'thread log' ? ['tail'] : []), ...(command === 'thread list' ? ['include-title','metadata-only','project','cwd'] : []),
@@ -251,6 +253,16 @@ export async function run(argv: string[]) {
       if (!result.found) return result;
       const ref = result.receipt.ref;
       return { ...result, receipt: { ...result.receipt, reference: ref && encodeConversationRef(ref) } };
+    }
+    if (args[1] === 'archive' || args[1] === 'unarchive') {
+      if (server.capabilities[args[1]] !== true) throw new CliError(6, 'UNSUPPORTED_CAPABILITY', 'Host lacks thread ' + args[1] + '.');
+      try { return await client.setArchived(uriRef!, args[1]); }
+      catch (error) {
+        const fault = classify(error);
+        if (fault.code === 'TIMEOUT' || fault.code === 'CONNECTION_UNAVAILABLE')
+          throw new CliError(7, 'ARCHIVE_OUTCOME_UNKNOWN', 'Inspect the thread before retrying.');
+        throw fault;
+      }
     }
     if (args[1] === 'send' && sendInput) {
       if (server.capabilities[sendInput.execution?.mode ?? 'queue'] !== true) throw new CliError(6, 'UNSUPPORTED_CAPABILITY', 'Host lacks this input mode.');
