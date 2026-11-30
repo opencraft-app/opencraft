@@ -1,0 +1,84 @@
+name: Sync Release Archive to R2
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Space-separated release tags to sync in order (or 'provision' to refresh portal HTML/Worker only)
+        required: false
+        default: v0.2.0 v0.3.0-beta.1 v0.3.0-beta.2 v0.3.0-beta.3
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-release-archive
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Sync GitHub Releases to Cloudflare R2 Archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TAGS_INPUT: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "CLOUDFLARE_API_TOKEN is not configured" >&2
+            exit 1
+          fi
+          if [[ "${TAGS_INPUT}" == "provision" ]]; then
+            node --import tsx scripts/cloudflare/publish-release-channel.ts --provision
+            exit 0
+          fi
+          read -r -a tag_list <<< "${TAGS_INPUT}"
+          for tag in "${tag_list[@]}"; do
+            [[ -z "$tag" ]] && continue
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+              echo "Invalid release tag: $tag" >&2
+              exit 1
+            fi
+            echo "=== Syncing $tag from GitHub Releases to Cloudflare R2 ==="
+            stage_dir="$(mktemp -d)"
+            notes_file="$(mktemp)"
+            meta_json="$(gh release view "$tag" --repo "$GH_REPO" --json publishedAt,body)"
+            pub_at="$(printf '%s' "$meta_json" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); process.stdout.write(d.publishedAt || "")')"
+            printf '%s' "$meta_json" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); process.stdout.write(d.body || "")' > "$notes_file"
+
+            gh release download "$tag" --repo "$GH_REPO" --dir "$stage_dir" \
+              --pattern 'release-manifest.json' \
+              --pattern 'OpenCraft-*-universal.dmg' \
+              --pattern 'OpenCraft-*-mac-universal.zip' \
+              --pattern 'OpenCraft-Setup-*-x64.exe' \
+              --pattern 'OpenCraft-*-win-x64.zip' \
+              --pattern 'OpenCraft-*-linux-x86_64.AppImage' \
+              --pattern 'OpenCraft-*-android-arm64.apk'
+
+            node --import tsx scripts/cloudflare/publish-release-channel.ts \
+              --tag "$tag" \
+              --candidate-dir "$stage_dir" \
+              --published-at "$pub_at" \
+              --notes-file "$notes_file" \
+              --skip-existing-binaries
+
+            rm -rf "$stage_dir" "$notes_file"
+          done
