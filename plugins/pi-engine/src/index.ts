@@ -628,8 +628,11 @@ export class PiEngine {
     assertPiFields(params);
     if (params.projectId != null && (typeof params.projectId !== "string" || !params.projectId.trim())) throw new Error("Invalid workspace project identity");
     const saved = await this.defaults(), model = params.model ?? saved.model ?? (await this.models()).find(model => model.isDefault)?.model;
-    if (typeof model !== "string" || !model) throw new AppServerRpcError({ code: 400, message: "Pi default model is unavailable" });
-    const ref = selection(model);
+    let ref: ReturnType<typeof selection>;
+    try { ref = selection(model ?? ""); }
+    catch (error) {
+      throw new AppServerRpcError({ code: 400, message: error instanceof Error ? error.message : "Invalid Pi model" });
+    }
     const selected = (await this.modelsRuntime).getModel(ref.provider, ref.modelId);
     if (!selected) throw new AppServerRpcError({ code: 400, message: "Pi model is unavailable" });
     const explicit = params.effort ?? params.config?.model_reasoning_effort;
