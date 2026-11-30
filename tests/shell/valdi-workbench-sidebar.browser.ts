@@ -162,6 +162,7 @@ function Fixture() {
   const preferences = useUiPreferencesRuntime();
   useEffect(() => bindInteractionDensity(document, preferences), [preferences]);
   const [selected, setSelected] = useState("t-run");
+  const [running, setRunning] = useState(true);
   const [threadSelections, setThreadSelections] = useState(0);
   const [destination, setDestination] = useState("context");
   const [routeSettingsSlug, setRouteSettingsSlug] = useState(null);
@@ -193,12 +194,17 @@ function Fixture() {
     density: (touch) => preferences.set("interface.touchFriendly", touch ? "on" : "off"),
     theme: setThemePreference,
     setPlacement,
+    setRunning,
     group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
     photos: { explicitPhoto, resolvedPhoto },
     state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
   };
 
-  const threads = initialThreads.map((t) => ({ ...t, pinned: pinnedIds.includes(t.id) }));
+  const threads = initialThreads.map((t) => ({
+    ...t,
+    pinned: pinnedIds.includes(t.id),
+    status: t.id === "t-run" && !running ? "ready" : t.status,
+  }));
   const route = routeSettingsSlug !== null ? { kind: "settings", slug: routeSettingsSlug } : { kind: "conversation" };
   const routeSettingsOpen = routeSettingsSlug !== null;
   const settingsNavigation = (
@@ -583,7 +589,9 @@ try {
       if (image.width <= 0 || image.height <= 0) return false;
       const text = label.getBoundingClientRect();
       if (placement === "metadata") return image.top >= text.bottom;
-      const aligned = image.top < text.bottom && image.bottom > text.top;
+      const aligned = placement === "leading"
+        ? image.top < text.bottom && image.bottom > text.top
+        : Math.abs((image.top + image.bottom) / 2 - (text.top + text.bottom) / 2) <= 1;
       return aligned && (placement === "leading" ? image.right <= text.left : text.right <= image.left);
     }, { placement, label }, { timeout: 5_000 }).catch((error) => {
       throw new Error(`Avatar for placement "${placement}" is invisible, misaligned or overlaps the title`, { cause: error });
@@ -591,7 +599,20 @@ try {
     await label.dispose();
   }
 
-  await page.evaluate(() => (window as any).fixture.setPlacement("title"));
+  const activity = page.locator(".oc-sidebar-row")
+    .filter({ has: page.locator("#oc-sidebar-row-recent_local_t-run") })
+    .locator(".oc-sidebar-row-status");
+  const runningPicture = await visibleBox(avatar);
+  const runningIndicator = await visibleBox(activity);
+  assert.ok(runningPicture.x + runningPicture.width <= runningIndicator.x, "The avatar is between the title and status");
+  await page.evaluate(() => (window as any).fixture.setRunning(false));
+  await activity.waitFor({ state: "hidden" });
+  const idlePicture = await visibleBox(avatar);
+  assert.equal(idlePicture.x, runningPicture.x, "Status changes leave the trailing avatar in place");
+  await page.evaluate(() => {
+    (window as any).fixture.setRunning(true);
+    (window as any).fixture.setPlacement("title");
+  });
   const draft = page.getByRole("textbox", { name: "Draft" });
   await draft.focus();
   await trigger.hover();
@@ -669,6 +690,15 @@ try {
   await touchTrigger.waitFor({ state: "detached" });
   await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
   await touch.close();
+
+  // The second line remains a row target after aligning the avatar with the title.
+  await page.evaluate(() => (window as any).fixture.setPlacement("trailing"));
+  const subtitle = page.locator(".oc-sidebar-row")
+    .filter({ has: page.locator("#oc-sidebar-row-recent_local_t-run") })
+    .getByText("opencraft", { exact: true });
+  await subtitle.click();
+  assert.equal((await page.evaluate(() => (window as any).fixture.state())).threadSelections, 1);
+  await page.evaluate(() => (window as any).fixture.setPlacement("title"));
 
   // 3. Test New Chat & Inbox & Assets top entries
   await shadowClick("oc-sidebar-new-task");

@@ -426,7 +426,23 @@ input {
   }
 }
 
+/* The title accessory and label keep their own space while the status and
+   action share the trailing target. */
+.oc-sidebar-row-action-lane:has(> .oc-sidebar-row-status) > .oc-sidebar-row-more:not(:focus-visible) > * {
+  opacity: 0;
+}
+.oc-sidebar-row-action-lane:has(> .oc-sidebar-row-more:focus-visible) > .oc-sidebar-row-status {
+  opacity: 0;
+}
+
 @media (any-hover: hover) and (any-pointer: fine) {
+  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row-action-lane:has(> .oc-sidebar-row-more:hover) > .oc-sidebar-row-status {
+    opacity: 0;
+  }
+  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row-action-lane > .oc-sidebar-row-more:hover > * {
+    opacity: 1;
+  }
+
   :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row:not(.oc-row-menu-open) .oc-sidebar-row-more {
     opacity: 0;
   }
