@@ -1,7 +1,7 @@
 import { access, copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { messages, origin, render } from "./render.mjs";
+import { messages, origin, pageKinds, parseChangelogMarkdown, render } from "./render.mjs";
 
 const directory = new URL("./", import.meta.url);
 const output = new URL("./dist/", directory);
@@ -11,6 +11,9 @@ await cp(new URL("./static/", directory), output, { recursive: true });
 await access(new URL("agents.webp", output));
 await copyFile(new URL("../apps/workbench-web/public/opencraft-icon.svg", directory), new URL("opencraft.svg", output));
 
+const changelogMarkdown = await readFile(new URL("../CHANGELOG.md", directory), "utf8");
+const changelogEntries = parseChangelogMarkdown(changelogMarkdown);
+
 const notices = await Promise.all(
   [
     ["Motion, Motion DOM and Motion Utils", "motion/LICENSE.md"],
@@ -19,14 +22,18 @@ const notices = await Promise.all(
   ].map(async ([name, file]) => name + "\n" + (await readFile(new URL("node_modules/" + file, directory), "utf8"))),
 );
 
-const pages = Object.entries(messages);
-await Promise.all(
-  pages.map(async ([locale, { home }]) => {
-    const page = new URL("." + home, output);
-    await mkdir(page, { recursive: true });
-    await writeFile(new URL("index.html", page), render(locale));
-  }),
-);
+const locales = Object.entries(messages);
+const sitemapPaths = [];
+
+for (const [locale, copy] of locales) {
+  for (const page of pageKinds) {
+    const routePath = copy.routes[page];
+    sitemapPaths.push(routePath);
+    const targetDir = new URL("." + routePath, output);
+    await mkdir(targetDir, { recursive: true });
+    await writeFile(new URL("index.html", targetDir), render(locale, { page, changelogEntries }));
+  }
+}
 
 await Promise.all([
   writeFile(new URL("404.html", output), render("en", { notFound: true })),
@@ -35,7 +42,7 @@ await Promise.all([
     new URL("sitemap.xml", output),
     `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map(([, { home }]) => `  <url><loc>${origin + home}</loc></url>`).join("\n")}
+${sitemapPaths.map((routePath) => `  <url><loc>${origin + routePath}</loc></url>`).join("\n")}
 </urlset>
 `,
   ),
