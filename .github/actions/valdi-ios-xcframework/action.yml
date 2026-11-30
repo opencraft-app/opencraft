@@ -174,7 +174,19 @@ runs:
 
     - name: Verify staged OpenCraftValdi.xcframework slices
       shell: bash
-      run: node apps/ios/scripts/build-valdi-ios.mjs --verify-only
+      run: |
+        set -euo pipefail
+        node apps/ios/scripts/build-valdi-ios.mjs --verify-only
+        for slice in ios-arm64 ios-arm64-simulator; do
+          fw="apps/ios/Vendor/OpenCraftValdi.xcframework/$slice/OpenCraftValdi.framework"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$fw/Info.plist")"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$fw/Info.plist")"
+        done
+        if nm -u apps/ios/Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework/OpenCraftValdi \
+          | grep -E '^_(JSGetMemoryUsageStatistics|JSGlobalContextSetUnhandledRejectionCallback)$'; then
+          echo "OpenCraftValdi.framework references non-public Apple JavaScriptCore symbols" >&2
+          exit 1
+        fi
 
     - if: steps.resolve-run.outputs.id == '' && inputs.use-cache == 'true' && steps.bazel-disk-cache.outputs.cache-hit != 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

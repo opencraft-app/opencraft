@@ -165,6 +165,13 @@ jobs:
           test -d "$application/WebBundle/mobile-resources"
           test -s "$application/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
           test -s "$application/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$application/Frameworks/OpenCraftValdi.framework/Info.plist")"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$application/Frameworks/OpenCraftValdi.framework/Info.plist")"
+          if nm -u "$application/Frameworks/OpenCraftValdi.framework/OpenCraftValdi" \
+            | grep -E '^_(JSGetMemoryUsageStatistics|JSGlobalContextSetUnhandledRejectionCallback)$'; then
+            echo "OpenCraftValdi.framework references non-public Apple JavaScriptCore symbols" >&2
+            exit 1
+          fi
           test ! -e "$application/Frameworks/OpenCraftValdi.framework/Headers"
           test ! -e "$application/Frameworks/OpenCraftValdi.framework/Modules"
           codesign --verify --deep --strict "$application"
