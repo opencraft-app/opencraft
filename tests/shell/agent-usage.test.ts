@@ -7,6 +7,7 @@ import {
   isUsageUnsupportedHost,
   resolveUsageHostId,
   sanitizeEndpointDetail,
+  selectEffectiveUsageHostId,
 } from "../../apps/workbench-web/src/components/agent-usage-machines.ts";
 
 test("sanitizeEndpointDetail strips scheme, userinfo, query, and hash without leaking tokens", () => {
@@ -144,9 +145,37 @@ test("buildUsageMachineOptions groups hosts sharing a physical machineId and omi
   ]);
   assert.equal(resolveUsageHostId(machines, "local-codex"), "opencraft-server");
   assert.equal(resolveUsageHostId(machines, "opencraft-server"), "opencraft-server");
+  assert.equal(resolveUsageHostId(machines, "ssh:codex-box"), null);
+  assert.equal(selectEffectiveUsageHostId(machines, "local-codex", "local-codex"), "opencraft-server");
+  assert.equal(selectEffectiveUsageHostId(machines, null, "ssh:codex-box"), "opencraft-server");
+  assert.equal(selectEffectiveUsageHostId([], null, "ssh:codex-box"), null);
   assert.equal(isUsageUnsupportedHost("local-codex", profiles), true);
   assert.equal(isUsageUnsupportedHost("ssh:codex-box", profiles), true);
   assert.equal(isUsageUnsupportedHost("opencraft-server", profiles), false);
+});
+
+test("selectEffectiveUsageHostId honors explicit machine choice while mapping memberHostIds to their owner", () => {
+  const machines = [
+    {
+      hostId: "opencraft-server",
+      memberHostIds: ["opencraft-server", "local-codex"],
+      label: "Mason 开发机",
+      remote: true,
+      connected: true,
+      detail: "join.woa.com",
+    },
+    {
+      hostId: "remote-b",
+      label: "Dev B",
+      remote: true,
+      connected: true,
+      detail: "dev-b.example.com",
+    },
+  ];
+  assert.equal(selectEffectiveUsageHostId(machines, "local-codex", "local-codex"), "opencraft-server");
+  assert.equal(selectEffectiveUsageHostId(machines, "remote-b", "local-codex"), "remote-b");
+  assert.equal(resolveUsageHostId(machines, "ssh:unrelated"), null);
+  assert.equal(selectEffectiveUsageHostId(machines, "ssh:unrelated", "ssh:unrelated"), "opencraft-server");
 });
 
 test("buildUsageMachineOptions keeps local-codex grouped with its builtin sibling before machineIdentity loads", () => {

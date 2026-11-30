@@ -24,7 +24,14 @@ import {
   useHostExtensionCapability,
 } from "../runtime/appserver-runtime-context";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
-import { buildUsageMachineOptions, type UsageMachineOption } from "./agent-usage-machines";
+import {
+  buildUsageMachineOptions,
+  isQuotaRelevantThreadId,
+  isUnsupportedAgentUsageError,
+  resolveUsageHostId,
+  selectEffectiveUsageHostId,
+  type UsageMachineOption,
+} from "./agent-usage-machines";
 import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
 import { useWorkbenchPresentationActive } from "./workbench-presentation-activity";
 import {
@@ -78,11 +85,6 @@ export default function TokenUsageDashboard({
   const { agentRuntimes, threadAttention, hosts, profiles } = useAppServerHosts();
   const readScope = useCallback(() => threadAttention.getScope() ?? "anonymous", [threadAttention]);
   const accountScope = useSyncExternalStore(threadAttention.subscribe, readScope, readScope);
-  const [selectedHostId, setSelectedHostId] = useState(hostId);
-
-  useEffect(() => {
-    setSelectedHostId(hostId);
-  }, [hostId]);
 
   const hostIdsKey = hosts.map((h) => h.hostId).join("\0");
   const subscribeAllHosts = useCallback(
@@ -111,7 +113,14 @@ export default function TokenUsageDashboard({
     [agentRuntimes, hostPhases, hosts, intl, profiles],
   );
 
-  const effectiveHostId = machines.some((m) => m.hostId === selectedHostId) ? selectedHostId : hostId;
+  const defaultHostId = resolveUsageHostId(machines, hostId) ?? machines[0]?.hostId ?? hostId;
+  const [selectedHostId, setSelectedHostId] = useState(defaultHostId);
+
+  useEffect(() => {
+    setSelectedHostId(defaultHostId);
+  }, [defaultHostId]);
+
+  const effectiveHostId = selectEffectiveUsageHostId(machines, selectedHostId, hostId) ?? hostId;
   const ledgerExtension = useHostExtensionCapability(effectiveHostId, TOKEN_USAGE_EXTENSION);
   const activeThreadId = useHostActiveThreadId(effectiveHostId);
 
@@ -285,7 +294,7 @@ export function TokenUsageDashboardView({
     const loadLocalUsage = async (forceRefresh: boolean) => {
       try {
         const usage = await agentRuntimes.request(hostId, "opencraft/agents/usage", {
-          ...(activeThreadId ? { threadId: activeThreadId } : {}),
+          ...(activeThreadId && isQuotaRelevantThreadId(activeThreadId) ? { threadId: activeThreadId } : {}),
           force: forceRefresh,
         });
         if (!live || epoch !== generation.current) return;
@@ -294,7 +303,7 @@ export function TokenUsageDashboardView({
         setError(null);
       } catch (localCause) {
         if (!live || epoch !== generation.current) return;
-        if (isUnsupportedMethodError(localCause)) {
+        if (isUnsupportedMethodError(localCause) || isUnsupportedAgentUsageError(localCause)) {
           setError(
             intl.formatMessage({
               id: "tokenUsage.errorUnsupported",

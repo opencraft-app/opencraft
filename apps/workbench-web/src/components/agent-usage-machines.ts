@@ -157,10 +157,21 @@ export function buildUsageMachineOptions({
   return items;
 }
 
+/** Resolve the usage-capable Host owning `hostId`, or `null` if `hostId` does not belong to any machine in `machines`. */
 export function resolveUsageHostId(machines: readonly UsageMachineOption[], hostId: string): string | null {
-  if (machines.length === 0) return null;
   const matched = machines.find(
     (machine) => machine.hostId === hostId || machine.memberHostIds?.includes(hostId) === true,
   );
-  return matched?.hostId ?? machines[0]!.hostId;
+  return matched?.hostId ?? null;
+}
+
+/** Pick the effective usage Host for a machine selector: explicit selection -> owning machine -> first machine. */
+export function selectEffectiveUsageHostId(
+  machines: readonly UsageMachineOption[],
+  selectedHostId: string | null | undefined,
+  activeHostId: string,
+): string | null {
+  if (machines.length === 0) return null;
+  if (selectedHostId && machines.some((machine) => machine.hostId === selectedHostId)) return selectedHostId;
+  return resolveUsageHostId(machines, activeHostId) ?? machines[0]!.hostId;
 }

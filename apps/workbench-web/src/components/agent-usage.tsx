@@ -30,6 +30,7 @@ import {
   isUsageUnsupportedHost,
   resolveUsageHostId,
   sanitizeEndpointDetail,
+  selectEffectiveUsageHostId,
   type UsageMachineOption,
   type UsageMachineSourceHost,
   type UsageMachineSourceProfile,
@@ -43,6 +44,7 @@ export {
   isUsageUnsupportedHost,
   resolveUsageHostId,
   sanitizeEndpointDetail,
+  selectEffectiveUsageHostId,
   type UsageMachineOption,
   type UsageMachineSourceHost,
   type UsageMachineSourceProfile,
@@ -182,24 +184,24 @@ export function AgentUsage({ hostId, threadId, busy }: { hostId: string; threadI
     [hosts, profiles, agentRuntimes, intl, hostPhases],
   );
 
-  const activeMachineHostId = resolveUsageHostId(machines, hostId);
-  const [selectedHostId, setSelectedHostId] = useState<string | null>(activeMachineHostId);
-  useEffect(() => { setSelectedHostId(activeMachineHostId); }, [activeMachineHostId]);
+  const matchedMachineHostId = resolveUsageHostId(machines, hostId);
+  const defaultMachineHostId = matchedMachineHostId ?? machines[0]?.hostId ?? null;
+  const [selectedHostId, setSelectedHostId] = useState<string | null>(defaultMachineHostId);
+  useEffect(() => { setSelectedHostId(defaultMachineHostId); }, [defaultMachineHostId]);
 
-  if (machines.length === 0 || !activeMachineHostId) return null;
+  const effectiveHostId = selectEffectiveUsageHostId(machines, selectedHostId, hostId);
+  if (machines.length === 0 || !effectiveHostId || !defaultMachineHostId) return null;
 
-  const effectiveHostId = selectedHostId && machines.some(item => item.hostId === selectedHostId)
-    ? selectedHostId
-    : activeMachineHostId;
   const effectivePhase = agentRuntimes.getSnapshot(effectiveHostId).phase;
-  const quotaThreadId = effectiveHostId === activeMachineHostId && isQuotaRelevantThreadId(threadId) ? threadId : null;
+  const isActiveMachine = matchedMachineHostId !== null && effectiveHostId === matchedMachineHostId;
+  const quotaThreadId = isActiveMachine && isQuotaRelevantThreadId(threadId) ? threadId : null;
   return (
     <AgentUsageView
-      key={JSON.stringify([activeMachineHostId, scope])}
+      key={JSON.stringify([defaultMachineHostId, scope])}
       hostId={effectiveHostId}
       scope={scope}
       threadId={quotaThreadId}
-      busy={effectiveHostId === activeMachineHostId ? busy : false}
+      busy={isActiveMachine ? busy : false}
       connected={effectivePhase === "ready"}
       machines={machines.length > 1 ? machines : undefined}
       selectedMachineHostId={effectiveHostId}
