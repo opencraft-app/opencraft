@@ -276,3 +276,73 @@ test('draft resource adoption is scoped to the creating human as well as the sco
   assert.equal((await service.dispatch('process/attach',{processHandle:'draft-b',afterSequence:0},bob) as any).phase,'running');
   await assert.rejects(service.dispatch('process/spawn',{...f.spawn('late-draft'),threadId:null,resourceOwnerId:'same-draft'},alice));
 });
+
+test('Hands terminal defaults null or omitted cwd to workspace root, allows configured extra workspace mounts, and fails closed outside them', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-hands-roots-'));
+  const extraCode = join(root, 'extra-code'), extraProject = join(extraCode, 'app'), outside = join(root, 'outside');
+  await mkdir(extraProject, { recursive: true });
+  await mkdir(outside, { recursive: true });
+  const paths = deploymentPaths({
+    OPENCRAFT_DATA_DIR: join(root, 'state'),
+    OPENCRAFT_WORKSPACE_DIR: join(root, 'work'),
+    OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: JSON.stringify([extraCode]),
+  });
+  await mkdir(paths.runtimeDirectory, { recursive: true });
+  const stop = await startHandsTerminal(paths, { verify: false });
+  const service = createHandsTerminalService({ directory: paths.terminalDirectory, endpoint: paths.terminalEndpoint, tokenFile: paths.terminalToken });
+  t.after(async () => { service.close(); await stop(); await rm(root, { recursive: true, force: true }); });
+  const scope = owner('alice', null);
+  const spawnWith = (handle: string, cwd: string | null | undefined) => ({
+    processHandle: handle,
+    ...(cwd === undefined ? {} : { cwd }),
+    command: ['/bin/bash', '--noprofile', '--norc'],
+    tty: true,
+    size: { cols: 80, rows: 24 },
+    threadId: null,
+  });
+
+  // Temporary workspace (cwd: null or omitted) defaults to runtimeDirectory, not execution HOME.
+  await service.dispatch('process/spawn', spawnWith('null-cwd', null), scope);
+  await service.dispatch('process/writeStdin', { processHandle: 'null-cwd', deltaBase64: Buffer.from('printf "\\n__PWD__=%s\\n" "$PWD"\n').toString('base64') }, scope);
+  const fromNull = await until(() => service.dispatch('process/attach', { processHandle: 'null-cwd', afterSequence: 0 }, scope), value => /\r?\n__PWD__=\/[^\r\n]+/.test(output(value)));
+  const canonicalWork = await import('node:fs/promises').then(fs => fs.realpath(paths.runtimeDirectory));
+  assert.equal(output(fromNull).match(/\r?\n__PWD__=([^\r\n]+)/)![1], canonicalWork);
+  assert.equal((fromNull as any).context.cwd, canonicalWork);
+  await service.dispatch('process/kill', { processHandle: 'null-cwd' }, scope);
+
+  await service.dispatch('process/spawn', spawnWith('omitted-cwd', undefined), scope);
+  const fromOmitted = await service.dispatch('process/attach', { processHandle: 'omitted-cwd', afterSequence: 0 }, scope) as any;
+  assert.equal(fromOmitted.context.cwd, canonicalWork);
+  await service.dispatch('process/kill', { processHandle: 'omitted-cwd' }, scope);
+
+  // DSH projectless directory is initialized and allowed.
+  await service.dispatch('process/spawn', spawnWith('dsh-cwd', paths.dshProjectlessDirectory), scope);
+  await service.dispatch('process/kill', { processHandle: 'dsh-cwd' }, scope);
+
+  // Explicitly configured extra workspace root and its subdirectories are allowed.
+  await service.dispatch('process/spawn', spawnWith('extra-cwd', extraProject), scope);
+  await service.dispatch('process/writeStdin', { processHandle: 'extra-cwd', deltaBase64: Buffer.from('printf "\\n__EXTRA__=%s\\n" "$PWD"\n').toString('base64') }, scope);
+  const fromExtra = await until(() => service.dispatch('process/attach', { processHandle: 'extra-cwd', afterSequence: 0 }, scope), value => /\r?\n__EXTRA__=\/[^\r\n]+/.test(output(value)));
+  const canonicalExtra = await import('node:fs/promises').then(fs => fs.realpath(extraProject));
+  assert.equal(output(fromExtra).match(/\r?\n__EXTRA__=([^\r\n]+)/)![1], canonicalExtra);
+  await service.dispatch('process/kill', { processHandle: 'extra-cwd' }, scope);
+
+  // Explicit root, unconfigured sibling, and symlink escapes still fail closed.
+  await assert.rejects(service.dispatch('process/spawn', spawnWith('root-cwd', '/'), scope), /unavailable/);
+  await assert.rejects(service.dispatch('process/spawn', spawnWith('outside-cwd', outside), scope), /unavailable/);
+  await symlink(outside, join(extraCode, 'escape-link'));
+  await assert.rejects(service.dispatch('process/spawn', spawnWith('escape-extra', join(extraCode, 'escape-link')), scope), /unavailable/);
+
+  // Symlinked extra root pointing to dataDirectory or / is rejected at startup.
+  const badRoot = await mkdtemp(join(tmpdir(), 'oc-hands-badroot-'));
+  t.after(() => rm(badRoot, { recursive: true, force: true }));
+  await mkdir(join(badRoot, 'state'), { recursive: true });
+  await mkdir(join(badRoot, 'work'), { recursive: true });
+  await symlink(join(badRoot, 'state'), join(badRoot, 'evil-link'));
+  const badPaths = deploymentPaths({
+    OPENCRAFT_DATA_DIR: join(badRoot, 'state'),
+    OPENCRAFT_WORKSPACE_DIR: join(badRoot, 'work'),
+    OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: JSON.stringify([join(badRoot, 'evil-link')]),
+  });
+  await assert.rejects(startHandsTerminal(badPaths, { verify: false }), /OPENCRAFT_TERMINAL_WORKSPACE_ROOTS|overlap|outside/);
+});

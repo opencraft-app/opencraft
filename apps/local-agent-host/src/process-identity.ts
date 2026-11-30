@@ -8,6 +8,8 @@ export interface PreparedProcessIdentity {
   owner?: string;
   quotaOwner: string;
   scope?: EnvironmentExecutionScope;
+  /** Canonical cwd validated by the terminal owner's local prepare hook; never accepted over the wire. */
+  cwd?: string;
   env?: Record<string, string>;
   /** Delivered ENV: the relayed `{context, capsule}` reply, opened only by the
    * terminal owner under its own reservation. Never contains a value. */

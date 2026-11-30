@@ -37,6 +37,8 @@ export interface PanelToolbarActionContext {
   readonly resourceOwnerId: string;
   readonly hostId: string;
   readonly cwd: string | null;
+  /** Terminal working directory when distinct from the file-browser fallback root. */
+  readonly terminalCwd?: string | null;
 }
 
 export interface PanelToolbarActionDefinition {

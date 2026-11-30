@@ -234,3 +234,36 @@ test('the owner leaves once no Host is attached and no PTY runs, but never while
   service.close();
   await until(async () => idle, count => count === 1);
 });
+
+test('terminal owner ignores wire-supplied identity.cwd and uses params.cwd unless local prepare sets it', { skip: process.platform === 'win32' }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'pty-owner-wire-cwd-')), location = await terminalOwnerLocation(directory);
+  const expectedDir = await mkdtemp(join(tmpdir(), 'pty-owner-expected-')), spoofedDir = await mkdtemp(join(tmpdir(), 'pty-owner-spoofed-'));
+  const stop = await startTerminalPtyOwner(location.directory, location.endpoint);
+  t.after(async () => { await stop(); await rm(directory, { recursive: true, force: true }); await rm(expectedDir, { recursive: true, force: true }); await rm(spoofedDir, { recursive: true, force: true }); await rm(join(location.endpoint, '..'), { recursive: true, force: true }); });
+  const socket = connect(location.endpoint);
+  t.after(() => socket.destroy());
+  const replies = new Map<number, any>();
+  let attached = false;
+  readOwnerFrames(socket, message => {
+    if (message.type === 'attached') attached = true;
+    else if (typeof message.id === 'number') replies.set(message.id, message);
+  });
+  await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); });
+  sendOwnerFrame(socket, { type: 'attach', protocol: TERMINAL_OWNER_PROTOCOL });
+  await until(async () => attached, Boolean);
+  let nextId = 1;
+  const rpc = async (method: string, params: unknown, identity: Record<string, unknown>) => {
+    const id = nextId++;
+    sendOwnerFrame(socket, { id, method, params, identity });
+    return until(async () => replies.get(id), Boolean);
+  };
+  const spawned = await rpc('process/spawn', {
+    ...spawnParams('wire-cwd', ['/bin/sh', '-c', 'printf "PWD=%s\\n" "$PWD"; read line']),
+    cwd: expectedDir,
+  }, { quotaOwner: '["alice","host"]', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', TERM: 'xterm-256color' }, cwd: spoofedDir });
+  assert.equal(spawned.error, undefined);
+  const snapshot = await until(async () => (await rpc('process/attach', { processHandle: 'wire-cwd', afterSequence: 0 }, { quotaOwner: '["alice","host"]' })).result, snap => snap && /PWD=[^\r\n]+/.test(decode(snap)));
+  assert.equal(await realpath(snapshot.context.cwd), await realpath(expectedDir));
+  assert.ok(decode(snapshot).includes(`PWD=${await realpath(expectedDir)}`) || decode(snapshot).includes(`PWD=${expectedDir}`));
+  await rpc('process/kill', { processHandle: 'wire-cwd' }, { quotaOwner: '["alice","host"]' });
+});

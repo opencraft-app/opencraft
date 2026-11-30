@@ -403,6 +403,36 @@ test('the agent run directory is container-private and launch configuration leav
     assert.throws(() => deploymentPaths({ OPENCRAFT_DATA_DIR: '/var/lib/opencraft', OPENCRAFT_WORKSPACE_DIR: '/workspace', OPENCRAFT_AGENT_RUN_DIR: shared }), /container-private/);
 });
 
+test('OPENCRAFT_TERMINAL_WORKSPACE_ROOTS validates explicit extra workspace mounts and rejects sensitive overlaps', () => {
+  const base = { OPENCRAFT_DATA_DIR: '/var/lib/opencraft', OPENCRAFT_WORKSPACE_DIR: '/workspace', OPENCRAFT_AGENT_LINK_DIR: '/run/opencraft-link' };
+  assert.deepEqual(deploymentPaths(base).terminalWorkspaceRoots, []);
+  assert.deepEqual(deploymentPaths({ ...base, OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: '' }).terminalWorkspaceRoots, []);
+  assert.deepEqual(
+    deploymentPaths({ ...base, OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: JSON.stringify(['/data/code/', '/data/workspace', '/data/code', '/var/lib/private']) }).terminalWorkspaceRoots,
+    ['/data/code', '/data/workspace', '/var/lib/private'],
+  );
+  for (const invalid of [
+    'not-json',
+    '{}',
+    '["relative/path"]',
+    '["/"]',
+    '[""]',
+    '["/data/code\\u0000x"]',
+    '[123]',
+    JSON.stringify(Array.from({ length: 65 }, (_, i) => `/data/root-${i}`)),
+    '["/var/lib/opencraft"]',
+    '["/var/lib/opencraft/execution"]',
+    '["/var/lib/opencraft/codex"]',
+    '["/var/lib"]',
+    '["/var"]',
+    '["/run/opencraft-agent"]',
+    '["/run/opencraft-link"]',
+    '["/run"]',
+  ]) {
+    assert.throws(() => deploymentPaths({ ...base, OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: invalid }), /OPENCRAFT_TERMINAL_WORKSPACE_ROOTS/, invalid);
+  }
+});
+
 test('prebuilt role images preserve the runtime service contract and project paths', t => {
   if (spawnSync('docker', ['compose', 'version'], { stdio: 'ignore' }).status !== 0)
     return t.skip('Docker Compose CLI is unavailable');

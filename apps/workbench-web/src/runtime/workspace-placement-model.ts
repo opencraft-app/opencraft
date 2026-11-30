@@ -71,3 +71,15 @@ export function placementProblem(execution: ComposerExecutionTarget, catalog: Wo
     return 'The selected source is unavailable in this environment. Choose another source or explicitly use an empty workspace.';
   return null;
 }
+
+/** Keeps the filesystem-root browse fallback for file pickers without sending `/` as a terminal cwd. */
+export function resolvePanelToolbarWorkspaces(options: {
+  readonly explicitCwd: string | null | undefined;
+  readonly browseRootCwd: string | null | undefined;
+}): { readonly cwd: string | null; readonly terminalCwd: string | null } {
+  const explicit = options.explicitCwd ?? null;
+  const browseRoot = options.browseRootCwd ?? null;
+  const cwd = explicit ?? browseRoot;
+  const terminalCwd = explicit ?? (browseRoot !== '/' ? browseRoot : null);
+  return { cwd, terminalCwd };
+}

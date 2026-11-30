@@ -87,9 +87,22 @@ test("terminal contributes a direct shortcut and a type for the shared panel pic
     const context = { hostId: "local", ownerId: "view", resourceOwnerId: "resource", cwd: "/workspace", threadId: null, projectId: "draft-project" };
     await actions[0]!.run(context);
     await actions[0]!.run(context);
-    assert.deepEqual(calls, ["new:local:/workspace", "new:local:/workspace"]);
-    assert.deepEqual(scopes, [{ threadId: null, projectId: "draft-project" }, { threadId: null, projectId: "draft-project" }]);
+    await actions[0]!.run({ ...context, cwd: "/", terminalCwd: null });
+    assert.deepEqual(calls, ["new:local:/workspace", "new:local:/workspace", "new:local:null"]);
+    assert.deepEqual(scopes, [
+      { threadId: null, projectId: "draft-project" },
+      { threadId: null, projectId: "draft-project" },
+      { threadId: null, projectId: "draft-project" },
+    ]);
   } finally { await runtime.dispose(); await registry.dispose(); }
+});
+
+test("panel toolbar keeps root browse cwd for files while passing null terminalCwd for temporary headless drafts", async () => {
+  const { resolvePanelToolbarWorkspaces } = await import("../../apps/workbench-web/src/runtime/workspace-placement-model");
+  assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: null, browseRootCwd: "/" }), { cwd: "/", terminalCwd: null });
+  assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: "/data/code/app", browseRootCwd: "/" }), { cwd: "/data/code/app", terminalCwd: "/data/code/app" });
+  assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: null, browseRootCwd: "/home/alice" }), { cwd: "/home/alice", terminalCwd: "/home/alice" });
+  assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: null, browseRootCwd: null }), { cwd: null, terminalCwd: null });
 });
 
 async function waitFor(predicate: () => boolean) {

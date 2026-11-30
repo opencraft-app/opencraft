@@ -9,7 +9,7 @@ import { RouteViewStack } from "./components/route-view-stack";
 import { supportsWorkspaceFiles, workspaceProjectDirectoryRoot } from '@opencraft/appserver-protocol';
 import { isWorkspacePathWithinRoot } from "./components/workspace-directory-model";
 import { useWorkspaceCatalog } from './runtime/use-workspace-catalog';
-import { placementProblem } from './runtime/workspace-placement-model';
+import { placementProblem, resolvePanelToolbarWorkspaces } from './runtime/workspace-placement-model';
 import { channelSearchSource } from './runtime/channel-search-contribution';
 import { ConversationAppearanceProvider, ConversationAppearanceButton } from "./components/conversation-appearance";
 import type { AttachmentProgress } from "@opencraft/composer-editor";
@@ -880,13 +880,17 @@ export function App({
     isWorkspacePathWithinRoot(draftDirectory, projectDirectoryRoot)) ? draftDirectory : projectDirectoryRoot;
   const workspaceFileThreadId = !draft && activeThreadId && supportsWorkspaceFiles(workspaceFileCapability)
       ? activeThreadId : undefined;
+  const panelToolbarWorkspaces = resolvePanelToolbarWorkspaces({
+    explicitCwd: snapshot.conversation?.execution.cwd ?? catalog.protocolThreads.find(thread => thread.id === activeThreadId)?.cwd ?? draftPanelDirectory ?? null,
+    browseRootCwd: activeHost.workspaceBrowseRoots[0] ?? null,
+  });
   const panelToolbarContext: PanelToolbarActionContext = {
     workspaceFileThreadId,
     threadId: draft ? null : activeThreadId,
     projectId: draft?.target.execution.workspace.projectId ?? catalog.protocolThreads.find(thread => thread.id === activeThreadId)?.projectId ?? null,
     ownerId: panelOwnerId, resourceOwnerId: conversationResourceOwnerId, hostId: snapshot.hostId,
-    cwd: snapshot.conversation?.execution.cwd ?? catalog.protocolThreads.find(thread => thread.id === activeThreadId)?.cwd
-      ?? draftPanelDirectory ?? activeHost.workspaceBrowseRoots[0] ?? null,
+    cwd: panelToolbarWorkspaces.cwd,
+    terminalCwd: panelToolbarWorkspaces.terminalCwd,
   };
   const sideChatAction = panelToolbarActions.find(action => action.id === "sidechat.new");
   const threadShortcutCommands = activeThreadLease !== null && sideChatAction

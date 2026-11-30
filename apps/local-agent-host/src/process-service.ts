@@ -110,10 +110,13 @@ export class HostProcessService {
       if (p.tty !== true || !Array.isArray(p.command) || p.command.length === 0 || !p.command.every(v => typeof v === "string" && !v.includes("\0"))) throw new Error("Expected a PTY command array");
       const dimensions = size(p.size);
       if (p.cwd != null && typeof p.cwd !== "string") throw new Error("Invalid working directory");
+      if (identity.cwd !== undefined && (typeof identity.cwd !== "string" || !identity.cwd.length || identity.cwd.includes("\0")))
+        throw new Error("Invalid prepared working directory");
       if (!identity.env) throw new Error("Missing prepared process environment");
       const env = identity.env;
+      const cwd = identity.cwd ?? (p.cwd as string) ?? homedir();
       physical?.started();
-      const pty = spawn(p.command[0] as string, p.command.slice(1) as string[], { ...dimensions, cwd: p.cwd as string ?? homedir(), env, name: "xterm-256color" });
+      const pty = spawn(p.command[0] as string, p.command.slice(1) as string[], { ...dimensions, cwd, env, name: "xterm-256color" });
       while (this.sessions.size >= TERMINAL_RESOURCE_LIMITS.retainedPerHost) {
         const exited = [...this.sessions].find(([, s]) => s.phase === "exited");
         if (!exited) { pty.kill(); throw new TerminalCapacityError(); }
@@ -123,7 +126,7 @@ export class HostProcessService {
         resourceOwnerId: typeof p.resourceOwnerId === "string" ? p.resourceOwnerId : null,
         threadId: scope ? scope.threadId : (typeof p.threadId === "string" ? p.threadId : null),
         projectId: scope ? scope.projectId : (typeof p.projectId === "string" ? p.projectId : null),
-        cwd: typeof p.cwd === "string" ? p.cwd : homedir(), shell: p.command[0] as string,
+        cwd, shell: p.command[0] as string,
       };
       const session: Session = { context, quotaOwner, pty, scope, owner, processSession: terminalProcessSession(pty.pid), phase: "running", exitCode: null, sequence: 0, bytes: 0, output: [] };
       this.sessions.set(id, session);
