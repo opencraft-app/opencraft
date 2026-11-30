@@ -598,26 +598,29 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.deepEqual((await log()).entries, continued.entries);
 
     const route = JSON.stringify([ref.serverId, ref.threadId]);
-    await rt.test("a late conflict probe cannot overwrite a newer native archive notification", async () => {
-      const captured = Promise.withResolvers<void>();
-      const resume = Promise.withResolvers<void>();
-      pauseNativeMetadata = () => { captured.resolve(); return resume.promise; };
-      const rejected = assert.rejects(unarchive(), { code: "archive_state_conflict" });
-      try {
-        await Promise.race([captured.promise, rejected]);
-        await rename(rollout(nativeId, false), rollout(nativeId, true));
-        Object.assign(sessions.get(nativeId)!, { archived: true, loaded: false });
-        nativeArchiveNotification(nativeId, true);
-        await until(() => bridgeHost.snapshot(), snapshot =>
-          snapshot.routes.some((row: { route: string; archive_state: string }) =>
-            row.route === route && row.archive_state === "archived"));
-      } finally {
-        resume.resolve();
-        await rejected;
-      }
-      assert.equal((await show()).archived, true);
-      assert.deepEqual(await unarchive(), { ref, archived: false });
-    });
+    for (const detached of [false, true]) {
+      await rt.test("a late conflict probe cannot overwrite a newer native archive notification (" + (detached ? "detached" : "bound") + ")", async () => {
+        if (detached) await restart();
+        const captured = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        pauseNativeMetadata = () => { captured.resolve(); return resume.promise; };
+        const rejected = assert.rejects(unarchive(), { code: "archive_state_conflict" });
+        try {
+          await Promise.race([captured.promise, rejected]);
+          await rename(rollout(nativeId, false), rollout(nativeId, true));
+          Object.assign(sessions.get(nativeId)!, { archived: true, loaded: false });
+          nativeArchiveNotification(nativeId, true);
+          await until(() => bridgeHost.snapshot(), snapshot =>
+            snapshot.routes.some((row: { route: string; archive_state: string }) =>
+              row.route === route && row.archive_state === "archived"));
+        } finally {
+          resume.resolve();
+          await rejected;
+        }
+        assert.equal((await show()).archived, true);
+        assert.deepEqual(await unarchive(), { ref, archived: false });
+      });
+    }
 
     await rt.test("confirmed lifecycle changes replay with the Gateway offline", async () => {
       await appHost.close();

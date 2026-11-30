@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { OPENCRAFT_DESKTOP_ATTACH } from "@opencraft/appserver-protocol/desktop";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
-  BridgeInteractionSnapshotIncomplete, BridgeOutboxReadError, type BridgeGatewaySession,
+  BridgeInteractionSnapshotIncomplete, BridgeOutboxReadError, type BridgeGatewaySession, type BridgeGatewayEventHandler,
 } from "@opencraft/agent-bridge-host/gateway-session";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import type {
@@ -125,7 +125,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   /** `admissionPaused` is the same maintenance switch the legacy Host obeys. */
   constructor(
     private legacy: DuplexTransport,
-    createGateway: (publish: (threadId: string, value: unknown) => void) => BridgeGatewaySession,
+    createGateway: (publish: BridgeGatewayEventHandler) => BridgeGatewaySession,
     private readonly policy: {
       admissionPaused?: () => boolean;
       /** Stage attachments and record a new submission unless editing an existing queue item. */
@@ -233,11 +233,14 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       beforeUserInput?: (method: string, threadId: string) => void;
     } = {},
   ) {
-    this.gateway = createGateway((threadId, value) => {
+    this.gateway = createGateway((threadId, value, unarchivedThread) => {
       const frame = object(value);
       this.observeSubscriptionLifecycle(threadId, frame.method);
       if (typeof frame.method === "string" && frame.id === undefined) {
-        this.catalog.observeNotification(frame.method, { ...object(frame.params), threadId });
+        if (frame.method === "thread/unarchived" && unarchivedThread !== undefined) {
+          const result = this.gateway.history(threadId, { thread: unarchivedThread });
+          this.catalog.observeResult("thread/unarchive", { threadId }, result);
+        } else this.catalog.observeNotification(frame.method, { ...object(frame.params), threadId });
       }
       this.observeEvent(threadId, frame);
       if (frame.method === "interaction/resolved") {
@@ -1311,7 +1314,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         ? projectThreadTopologyResult(method, rawVisible, this.policy.topology)
         : rawVisible;
       // An accepted operation still belongs to the Thread after its sending client disconnects.
-      if (!durableArchiveNotification || method === "thread/unarchive")
+      if (!durableArchiveNotification)
         this.catalog.observeResult(method, { ...p, threadId }, visible);
       this.policy.observeIdentityResult?.(method, { ...p, threadId }, visible, context.sender);
       if (this.clients.get(client) === identity) {

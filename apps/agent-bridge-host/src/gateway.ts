@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import { BridgeGatewaySession } from './gateway-session.js';
+import { BridgeGatewaySession, type BridgeGatewayEventHandler } from './gateway-session.js';
 import { GatewayInbox } from './inbox.js';
 import type { BridgeStreamMessage, EphemeralEvent } from './types.js';
 
@@ -103,7 +103,7 @@ function subscribeBridgeStream(
 /** Node's private loopback and Worker-backed SQLite assembly. */
 export class BridgeGateway extends BridgeGatewaySession {
   readonly inbox: GatewayInbox;
-  constructor(readonly options: BridgeGatewayOptions, event: (threadId: string, frame: unknown) => void) {
+  constructor(readonly options: BridgeGatewayOptions, event: BridgeGatewayEventHandler) {
     if (typeof options.url !== 'string' || typeof options.token !== 'string' || options.token.length < 32 || typeof options.serverId !== 'string' || !options.serverId || options.serverId.length > 512 || typeof options.inboxPath !== 'string' || !isAbsolute(options.inboxPath)) throw Error('Invalid private bridge attachment configuration');
     let url: URL;
     try { url = new URL(options.url); } catch { throw Error('Invalid private bridge attachment URL'); }

@@ -235,6 +235,8 @@ export interface BridgeGatewayPorts {
   };
 }
 
+export type BridgeGatewayEventHandler = (threadId: string, frame: unknown, unarchivedThread?: unknown) => void;
+
 /** Gateway attachment may disappear while Host/Core continue. The durable inbox
  * owns cursor/dedup; this class only projects committed facts and joins IDs. */
 export class BridgeGatewaySession {
@@ -270,7 +272,7 @@ export class BridgeGatewaySession {
   private retryPullTimer?: ReturnType<typeof setTimeout>;
   constructor(
     private readonly ports: BridgeGatewayPorts,
-    private event: (threadId: string, frame: unknown) => void,
+    private event: BridgeGatewayEventHandler,
   ) {}
   isStreamConnected(): boolean {
     return this.streamConnected;
@@ -458,6 +460,7 @@ export class BridgeGatewaySession {
       event?: CanonicalEvent;
       method?: string;
       params?: unknown;
+      unarchivedThread?: unknown;
     } | null;
     if (!payload) return;
     const params = record(payload.params);
@@ -497,7 +500,8 @@ export class BridgeGatewaySession {
         this.event(threadId, frame);
     } else if (payload.method !== "thread/identity") {
       const params = this.history(threadId, payload.params) as Record<string, unknown> | undefined;
-      this.event(threadId, { ...payload, params: { ...params, threadId } });
+      const { unarchivedThread, ...frame } = payload;
+      this.event(threadId, { ...frame, params: { ...params, threadId } }, unarchivedThread);
     }
   }
   private rememberCompletedItem(threadId: string, itemId: string): void {

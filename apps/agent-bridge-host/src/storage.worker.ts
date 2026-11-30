@@ -9,6 +9,7 @@ import {
   BRIDGE_ERROR_CODES, BRIDGE_THREAD_NOTIFICATIONS, isSuccess, isTerminalInteraction, parseThreadDeltaParams,
 } from '@opencraft/agent-bridge-protocol';
 import { ThreadQueueStore } from '@opencraft/thread-queue';
+import { threadCatalogEntry, type ThreadCatalogEntry } from '@opencraft/appserver-protocol';
 import { migrations } from './migrations.js';
 import { queuedCommandId, queuedTurnAcknowledgement } from './queue.js';
 import { BridgeInboxRefusal, createBridgeInboxStore, HISTORY_IDENTITIES, HISTORY_IDENTITY_COLUMNS, historyIdentity, prepareSelectedHistory } from './inbox-store.js';
@@ -94,16 +95,19 @@ const archivePending = (route: string): boolean =>
   !!get("SELECT 1 FROM commands WHERE route=? AND method IN ('session/archive','session/unarchive') AND state IN ('registered','dispatching')", route);
 const queueActive = (route: string, archiveState?: string): boolean =>
   (archiveState ?? get('SELECT archive_state FROM routes WHERE route=?', route)?.archive_state) === 'active' && !archivePending(route);
-function publishArchiveChange(route: string, generation: string, state: ConfirmedArchiveState): void {
+function publishArchiveChange(route: string, generation: string, state: ConfirmedArchiveState,
+  unarchivedThread?: ThreadCatalogEntry): void {
   const method = state === 'archived' ? 'thread/archived' : 'thread/unarchived';
-  insertOutbox(route, generation, JSON.stringify({ method, params: { threadId: route } }));
+  insertOutbox(route, generation, JSON.stringify({
+    method, params: { threadId: route }, ...(unarchivedThread ? { unarchivedThread } : {}),
+  }));
 }
 function updateArchiveState(route: string, generation: string, state: ConfirmedArchiveState | 'unconfirmed',
-  publish: boolean, nativeNotification = false): boolean {
+  options: { publish: boolean; nativeNotification?: boolean; unarchivedThread?: ThreadCatalogEntry }): boolean {
   const changed = run('UPDATE routes SET archive_state=? WHERE route=? AND archive_state<>?', state, route, state).changes !== 0;
-  if (changed || nativeNotification) archiveRevisions.set(route, ++nextArchiveRevision);
-  if (!changed || !publish || state === 'unconfirmed') return false;
-  publishArchiveChange(route, generation, state);
+  if (changed || options.nativeNotification) archiveRevisions.set(route, ++nextArchiveRevision);
+  if (!changed || !options.publish || state === 'unconfirmed') return false;
+  publishArchiveChange(route, generation, state, options.unarchivedThread);
   return true;
 }
 
@@ -447,7 +451,7 @@ const operations: Record<string, (args: any) => any> = {
   },
   confirmRetainedArchive: ({ route, generation, revision }: { route: string; generation: string; revision: number }) => tx(() => {
     if (!routeOwnedBy(route, generation) || archiveRevision(route) !== revision || !queueActive(route)) return;
-    if (updateArchiveState(route, generation, 'archived', true)) return outboxHigh();
+    if (updateArchiveState(route, generation, 'archived', { publish: true })) return outboxHigh();
   }),
   restorableRoutes: ({ generation }: any) => all(
     'SELECT routes.route FROM routes JOIN native_sessions USING(route) WHERE routes.generation=? AND native_sessions.restorable=1',
@@ -482,8 +486,13 @@ const operations: Record<string, (args: any) => any> = {
       const archiveState = state === 'unknown' ? 'unconfirmed'
         : state === 'accepted' ? row.method === 'session/archive' ? 'archived' : 'active'
           : archiveEvidence?.revision === archiveRevision(row.route) ? archiveEvidence.state : undefined;
-      if (archiveState !== undefined)
-        updateArchiveState(row.route, row.generation, archiveState, durableArchive || state === "rejected");
+      if (archiveState !== undefined) {
+        const unarchivedThread = durableArchive && row.method === "session/unarchive"
+          ? threadCatalogEntry(response?.result?.thread) ?? undefined : undefined;
+        updateArchiveState(row.route, row.generation, archiveState, {
+          publish: durableArchive || state === "rejected", unarchivedThread,
+        });
+      }
     }
     if (state === 'accepted' && ['interaction/resolve', ...ENDS, 'turn/stop'].includes(row.method)) {
       const retiring = row.method === 'interaction/resolve' ? all('SELECT * FROM interactions WHERE route=? AND id=?', row.route, interactionId) : all('SELECT * FROM interactions WHERE route=?', row.route);
@@ -614,7 +623,7 @@ const operations: Record<string, (args: any) => any> = {
           require(isTerminalInteraction(params.params), 'Invalid terminal interaction');
         const nativeArchive = params.method === 'thread/archived' || params.method === 'thread/unarchived';
         const structuralWritten = !nativeArchive || updateArchiveState(
-          route, generation, params.method === 'thread/archived' ? 'archived' : 'active', true, true,
+          route, generation, params.method === 'thread/archived' ? 'archived' : 'active', { publish: true, nativeNotification: true },
         );
         if (!nativeArchive)
           insertOutbox(route, generation, JSON.stringify({ method: params.method, params: { ...params.params, threadId: route } }));
