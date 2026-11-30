@@ -22,7 +22,7 @@ export interface Receipt {
   generation: string;
   method: string;
   state: 'registered' | 'dispatching' | 'accepted' | 'rejected' | 'unknown';
-  response?: BridgeWireMessage;
+  response?: BridgeWireMessage & { archiveNotificationDurable?: true };
   identities?: { nativeThreadId?: string; turn?: { nativeId: string; id: string } };
 }
 export interface OutboxEvent { seq: number; route: string; generation: string; payload: unknown }
@@ -70,6 +70,7 @@ export interface BridgeHistorySelection {
 export function isOutboxId(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{32}$/u.test(value);
 }
+export type ConfirmedArchiveState = "active" | "archived";
 export function isArchiveCommand(method: string): boolean {
   return method === "session/archive" || method === "session/unarchive";
 }

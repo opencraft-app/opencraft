@@ -3620,3 +3620,130 @@ test("Peer notification ephemeral callbacks track cached outbox high-water mark 
   assert.equal(movedNotif.high, 4);
   assert.equal(movedNotif.ephemeral[0].afterSeq, 4);
 });
+
+for (const outcome of ["superseded", "unknown", "restart"] as const) {
+  test(`native archive confirmation survives lifecycle receipt settlement (${outcome})`, async t => {
+    const root = await mkdtemp(join(tmpdir(), "bridge-archive-confirmation-"));
+    const path = join(root, "host.db");
+    let store = new Storage(path, "host");
+    t.after(async () => { await store.close(); await rm(root, { recursive: true, force: true }); });
+    await store.ready;
+    await store.call("add", await config(root));
+    await store.call("activate", { id: "g1", expected: "" });
+    const route = JSON.stringify(["server-1", "thread-1"]);
+    const admit = (id: string, method: string) => store.call("admit", {
+      route, command: command(id, method), digest: id, maxSpoolBytes: 1 << 20,
+    });
+    const publish = (id: string, method: string) => store.call("callback", {
+      generation: "g1", id, method: "thread/notification", params: { threadId: route, method, params: {} },
+    });
+    await admit("created", "session/create");
+    await store.call("dispatch", { id: "created" });
+    await store.call("settle", { id: "created", state: "accepted" });
+    await publish("archived", "thread/archived");
+    await admit("reopen", "session/unarchive");
+    await store.call("dispatch", { id: "reopen" });
+    await publish("unarchived", "thread/unarchived");
+    const confirmation = await store.call("events", { cursor: 0, limit: 10, fenced: true });
+    await store.call("ack", { cursor: confirmation.high });
+    if (outcome === "restart") {
+      await store.close();
+      store = new Storage(path, "host");
+      await store.ready;
+    } else if (outcome === "unknown") {
+      await store.call("settle", { id: "reopen", state: "unknown" });
+    } else {
+      await publish("rearchived", "thread/archived");
+      await store.call("settle", {
+        id: "reopen", state: "accepted", codexArchive: true,
+        response: { id: "reopen", jsonrpc: "2.0", result: { thread: {
+          id: "native", cwd: root, createdAt: 1, updatedAt: 2, turns: [],
+        } } },
+      });
+    }
+    const settled = await store.call("query", { id: "reopen" });
+    assert.equal(settled.state, outcome === "superseded" ? "accepted" : "unknown");
+    const binding = await store.call("observationRoute", { route, forQueue: true });
+    assert.equal(binding.archiveState, outcome === "superseded" ? "archived" : "active");
+    assert.equal(binding.queueActive, outcome !== "superseded");
+    const events = await store.call<OutboxEvent[]>("events", { cursor: confirmation.high, limit: 10 });
+    assert.deepEqual(events.map(event => (event.payload as { method?: string }).method),
+      outcome === "superseded" ? ["thread/archived"] : []);
+  });
+}
+
+test("a legacy Codex provider can archive an active session immediately after host restart", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-legacy-archive-"));
+  const path = join(root, "host.db"), executions = join(root, "executions");
+  const artifact = resolve("tests/agent-bridge/fixtures/queue-bridge.mjs");
+  const fixture = await config(root);
+  const provider = {
+    ...fixture.provider, providerId: "codex",
+    capabilities: { ...fixture.provider.capabilities, history: true, lifecycle: true, adoption: true },
+  };
+  const handshake = negotiateHandshake({ protocolVersion: 1, grammarRange: { min: 1, max: 1 } }, provider);
+  assert(handshake.ok);
+  const open = () => BridgeHost.open({ path, policy, backend: localTestBackend() });
+  let host = await open();
+  t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
+  await host.add({
+    ...fixture, provider, artifact, digest: createHash("sha256").update(await readFile(artifact)).digest("hex"),
+    launch: { cwd: root, command: [process.execPath, artifact],
+      env: { EXECUTIONS: executions, HANDSHAKE: JSON.stringify(handshake.result), REQUIRE_ARCHIVE_BINDING: "1" } },
+  });
+  await host.activate("g1", "");
+  await host.accept(command("create"));
+  await accepted(host, "create");
+  await host.close();
+  host = await open();
+  await host.accept(command("archive", "session/archive"));
+  await accepted(host, "archive");
+  assert.equal((await host.snapshot()).routes[0].archive_state, "archived");
+  assert.equal(await readFile(executions, "utf8"), 'adopt:native-["server-1","thread-1"]\n');
+});
+
+test("detached migration applies the target lifecycle and discards passive callbacks from the previous owner", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-archive-migration-"));
+  const store = new Storage(join(root, "host.db"), "host");
+  t.after(async () => { await store.close(); await rm(root, { recursive: true, force: true }); });
+  await store.ready;
+  await store.call("add", await config(root, "g1"));
+  await store.call("add", await config(root, "g2"));
+  await store.call("activate", { id: "g1", expected: "" });
+  const routeFor = (threadId: string) => JSON.stringify(["server-1", threadId]);
+  const route = routeFor("thread-1"), other = routeFor("other");
+  for (const threadId of ["thread-1", "other"]) {
+    await store.call("admit", {
+      route: routeFor(threadId), command: command(threadId, "session/create", {}, threadId),
+      digest: threadId, maxSpoolBytes: 1 << 20,
+    });
+    await store.call("dispatch", { id: threadId });
+    await store.call("settle", { id: threadId, state: "accepted" });
+  }
+  const notify = (generation: string, id: string, method: string, threadId = route, attachmentDetached?: boolean) =>
+    store.call("callback", { generation, id, method: "thread/notification",
+      params: { threadId, method, params: {}, attachmentDetached } });
+  await notify("g1", "archive", "thread/archived");
+  await store.call("activate", { id: "g2", expected: "g1" });
+  await store.call("beginArchiveMigration", { route, from: "g1", to: "g2" });
+  await notify("g2", "unarchive", "thread/unarchived");
+  assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, false);
+  await store.call("rebindRoute", { route, from: "g1", to: "g2", detachedArchive: true, inspectedState: "archived" });
+  await store.call("endArchiveMigration", { route });
+  assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, true);
+
+  const stale = await notify("g1", "old-detach", "thread/unarchived", route, true);
+  assert.equal(stale.attachmentDetached, undefined);
+  const owner = await notify("g2", "owner-detach", "thread/unarchived", route, true);
+  assert.equal(owner.structuralWritten, false);
+  assert.equal(owner.attachmentDetached, true);
+  const nameUpdated = "thread/name/updated";
+  await notify("g1", "stale", nameUpdated);
+  await notify("g2", "new-owner", nameUpdated);
+  await notify("g1", "other-route", nameUpdated, other);
+  const events = await store.call<OutboxEvent[]>("events", { cursor: 0, limit: 10 });
+  assert.deepEqual(events.map(event => [event.route, event.generation, (event.payload as { method: string }).method]), [
+    [route, "g1", "thread/archived"], [route, "g2", "thread/unarchived"],
+    [route, "g2", nameUpdated], [other, "g1", nameUpdated],
+  ]);
+});

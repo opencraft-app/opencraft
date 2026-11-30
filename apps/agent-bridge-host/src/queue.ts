@@ -244,6 +244,8 @@ export class HostQueue {
     if (this.closed) return;
     void this.exclusive(route, async () => {
       if (this.closed || !(await this.port.dispatchable(route))) return;
+      const pending = await this.storage.call<string[]>("queue", { method: "pendingThreads", args: [route] });
+      if (pending.length === 0) return;
       // A refused recovery (for example a turn still running natively) is retried on the next trigger.
       try {
         await this.port.recover(route);

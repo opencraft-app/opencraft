@@ -235,6 +235,8 @@ export interface BridgeGatewayPorts {
   };
 }
 
+export type BridgeGatewayEventHandler = (threadId: string, frame: unknown, unarchivedThread?: unknown) => void;
+
 /** Gateway attachment may disappear while Host/Core continue. The durable inbox
  * owns cursor/dedup; this class only projects committed facts and joins IDs. */
 export class BridgeGatewaySession {
@@ -270,7 +272,7 @@ export class BridgeGatewaySession {
   private retryPullTimer?: ReturnType<typeof setTimeout>;
   constructor(
     private readonly ports: BridgeGatewayPorts,
-    private event: (threadId: string, frame: unknown) => void,
+    private event: BridgeGatewayEventHandler,
   ) {}
   isStreamConnected(): boolean {
     return this.streamConnected;
@@ -458,10 +460,15 @@ export class BridgeGatewaySession {
       event?: CanonicalEvent;
       method?: string;
       params?: unknown;
+      unarchivedThread?: unknown;
     } | null;
     if (!payload) return;
     const params = record(payload.params);
     await this.hydrateThread(threadId);
+    if (payload.kind === "unarchived-catalog") {
+      this.event(threadId, null, payload.unarchivedThread);
+      return;
+    }
     if (payload.method === "thread/identity") {
       this.pinned.add(threadId);
       if (typeof params?.providerThreadId === "string") this.bindIdentity(threadId, params.providerThreadId);
@@ -497,7 +504,8 @@ export class BridgeGatewaySession {
         this.event(threadId, frame);
     } else if (payload.method !== "thread/identity") {
       const params = this.history(threadId, payload.params) as Record<string, unknown> | undefined;
-      this.event(threadId, { ...payload, params: { ...params, threadId } });
+      const { unarchivedThread, ...frame } = payload;
+      this.event(threadId, { ...frame, params: { ...params, threadId } }, unarchivedThread);
     }
   }
   private rememberCompletedItem(threadId: string, itemId: string): void {
@@ -1040,7 +1048,7 @@ export class BridgeGatewaySession {
     method: string,
     params: Record<string, unknown>,
     beforeDispatch?: () => void,
-    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void },
+    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void; onDurableArchiveNotification?: () => void },
   ): Promise<unknown> {
     await this.hydrateThread(threadId);
     const body = { serverId: this.ports.serverId, threadId, commandId, method, params,
@@ -1079,7 +1087,11 @@ export class BridgeGatewaySession {
           this.projectInteractionSettlement(threadId, params.interactionId);
         // The owner polling loop delivers events for commands with receipt identities.
         // Other operations and legacy Hosts still rely on the ordered event read.
-        else if (identities === undefined) await this.pull().catch(() => {});
+        else if (receipt.response?.archiveNotificationDurable === true) {
+          options?.onDurableArchiveNotification?.();
+          this.pullRequested = true;
+          await this.pull().catch(() => {});
+        } else if (identities === undefined) await this.pull().catch(() => {});
         if (alreadyAccepted) options?.onAcceptedReplay?.();
         return receipt.response && "result" in receipt.response ? receipt.response.result : null;
       }

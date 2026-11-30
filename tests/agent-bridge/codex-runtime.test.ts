@@ -404,3 +404,50 @@ test('CodexBridgeRuntime coalesces micro-window text and command output deltas a
   runtime.close();
   assert.equal(frames.length, beforeCap + 2, 'close() flushes any remaining buffered chunk');
 });
+
+test("Codex forwards a new native archive after unarchive and before execution resume", async () => {
+  const frames: BridgeWireMessage[] = [];
+  const nativeCalls: string[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      nativeCalls.push(method);
+      assert.equal(params.threadId, "native-retained");
+      return { thread: { id: "native-retained" } };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: "2.0", id: "init", method: "initialize",
+    params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  await runtime.handle({ jsonrpc: "2.0", id: "unarchive", method: "session/unarchive",
+    params: { threadId: "public-retained", retainedNativeSessionId: "native-retained" } });
+  runtime.notification("thread/archived", { threadId: "native-retained" });
+  const notification = frames.find(frame => "method" in frame && frame.method === "thread/notification");
+  assert.deepEqual(notification && "params" in notification ? notification.params : undefined, {
+    threadId: "public-retained", method: "thread/archived", params: { threadId: "public-retained" },
+  });
+  assert.deepEqual(nativeCalls, ["thread/unarchive"]);
+});
+
+test("Codex keeps routing native lifecycle events after an externally initiated unarchive", async t => {
+  const frames: BridgeWireMessage[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request(method) {
+      assert.equal(method, "thread/start");
+      return { thread: { id: "native-external" } };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  t.after(() => runtime.close());
+  await runtime.handle({ jsonrpc: "2.0", id: "init", method: "initialize",
+    params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  await runtime.handle({ jsonrpc: "2.0", id: "create", method: "session/create",
+    params: { threadId: "public-external", native: { cwd: process.cwd() } } });
+  assert.ok(frames.some(frame => frame.id === "create" && "result" in frame));
+  const lifecycle = ["thread/archived", "thread/unarchived", "thread/archived", "thread/unarchived"];
+  for (const method of lifecycle) runtime.notification(method, { threadId: "native-external" });
+  assert.deepEqual(frames.flatMap(frame => "method" in frame && frame.method === "thread/notification"
+    ? [frame.params] : []), lifecycle.map((method, index) => ({
+      threadId: "public-external", method, params: { threadId: "public-external" },
+      ...(index === 0 ? { attachmentDetached: true } : {}),
+    })));
+});

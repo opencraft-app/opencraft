@@ -12,7 +12,8 @@ import {
 } from "@opencraft/agent-bridge-protocol";
 import { CodexBridge, CodexBridgeError, type CodexOwnerPort } from "./codex.js";
 import { codexDeclaration } from "./codex-declaration.js";
-import { EPHEMERAL_THREAD_NOTIFICATIONS } from "./types.js";
+import { rolloutArchiveState } from "./codex-archive-state.js";
+import { EPHEMERAL_THREAD_NOTIFICATIONS, type ConfirmedArchiveState } from "./types.js";
 
 export const DEFAULT_CODEX_STREAM_COALESCE_MS = 10;
 export const MAX_COALESCED_STREAM_BYTES = 256 * 1024;
@@ -42,6 +43,15 @@ function identifier(value: unknown): string {
     throw new CodexBridgeError("invalid", "Expected identifier");
   return value;
 }
+class CodexArchiveConflict extends CodexBridgeError {
+  constructor(
+    message: string,
+    readonly archiveState: ConfirmedArchiveState,
+    readonly detached: boolean,
+  ) {
+    super("explicit-reject", message);
+  }
+}
 export interface CodexRuntimeOwner extends CodexOwnerPort {
   resolve(id: string | number, result: unknown): void;
   reject?(id: string | number): void;
@@ -51,6 +61,7 @@ export class CodexBridgeRuntime {
   readonly adapter: CodexBridge;
   private initialized = false;
   private creating = new Set<string>();
+  private readonly archiveRoutes = new Map<string, string>();
   private interactions = new Map<string, { threadId: string; nativeId: string | number }>();
   private bufferedStreams: BufferedStreamEntry[] = [];
   private bufferedStreamBytes = 0;
@@ -201,6 +212,22 @@ export class CodexBridgeRuntime {
       }
       return;
     }
+    if (method === "thread/archived" || method === "thread/unarchived") {
+      const p = object(params);
+      const nativeId = typeof p.threadId === "string" ? p.threadId : "";
+      const bound = this.adapter.route(nativeId);
+      const route = bound ?? this.archiveRoutes.get(nativeId);
+      if (route !== undefined) {
+        this.retainArchiveRoute(route, nativeId);
+        const attachmentDetached = method === "thread/archived" && bound !== undefined;
+        if (attachmentDetached) this.adapter.forgetBinding(route);
+        this.callback("thread/notification", {
+          threadId: route, method, params: { ...p, threadId: route },
+          ...(attachmentDetached ? { attachmentDetached: true } : {}),
+        });
+        return;
+      }
+    }
     this.adapter.notification(method, params);
   }
   interaction(nativeId: string | number, method: string, raw: unknown): void {
@@ -230,6 +257,57 @@ export class CodexBridgeRuntime {
   }
   private readHistory(method: string, params: Record<string, unknown>): Promise<unknown> {
     return this.owner.readHistory?.(method, params) ?? this.owner.request(method, params);
+  }
+  private retainArchiveRoute(threadId: string, nativeId: string): void {
+    const owner = this.archiveRoutes.get(nativeId);
+    if (owner !== undefined && owner !== threadId)
+      throw new CodexBridgeError("explicit-reject", "Native archive route already belongs to another session");
+    this.archiveRoutes.set(nativeId, threadId);
+  }
+  private async readNativeThread(nativeId: string): Promise<Record<string, unknown>> {
+    const result = object(await this.readHistory("thread/read", { threadId: nativeId, includeTurns: false }));
+    const thread = object(result.thread);
+    if (thread.id !== nativeId) throw new CodexBridgeError("explicit-reject", "Native session identity changed");
+    return thread;
+  }
+  private async assertNativeIdle(nativeId: string, action: "archive" | "delete"): Promise<void> {
+    if (!["idle", "notLoaded"].includes(String(object((await this.readNativeThread(nativeId)).status).type)))
+      throw new CodexBridgeError("explicit-reject", `Active session cannot ${action}`);
+  }
+  private async changeArchive(threadId: string, params: Record<string, unknown>, archive: boolean): Promise<unknown> {
+    const boundId = this.adapter.boundNativeSession(threadId);
+    const nativeId = params.retainedNativeSessionId === undefined
+      ? this.adapter.nativeSession(threadId)
+      : identifier(params.retainedNativeSessionId);
+    if (boundId !== undefined && boundId !== nativeId)
+      throw new CodexBridgeError("explicit-reject", "Recorded native session no longer matches the binding");
+
+    this.retainArchiveRoute(threadId, nativeId);
+    if (archive) {
+      if (boundId !== undefined) this.adapter.idle(threadId, "archive");
+      else await this.assertNativeIdle(nativeId, "archive");
+    }
+    let result: unknown;
+    try {
+      result = await this.owner.request(archive ? "thread/archive" : "thread/unarchive", { threadId: nativeId });
+    } catch (error) {
+      if (!(error instanceof CodexBridgeError) || error.kind !== "explicit-reject") throw error;
+      const thread = await this.readNativeThread(nativeId).catch(() => undefined);
+      const state = thread && rolloutArchiveState(thread);
+      if (!state) throw error;
+      const detached = state === "archived" || (thread.status as { type?: unknown } | undefined)?.type === "notLoaded";
+      if (detached) this.adapter.forgetBinding(threadId);
+      // Confirm the current state separately from the refused mutation receipt.
+      throw new CodexArchiveConflict(error.message, state, detached);
+    }
+
+    const reply = result as { thread?: { id?: unknown } } | undefined;
+    if (archive ? !reply || typeof reply !== "object" || Array.isArray(reply) || Object.keys(reply).length !== 0
+      : reply?.thread?.id !== nativeId)
+      throw new CodexBridgeError("unknown-outcome", "Native archive reply could not be confirmed");
+    if (params.retainedNativeSessionId === undefined) return result;
+    this.adapter.forgetBinding(threadId);
+    return { ...object(result), attachmentDetached: true };
   }
   private async readOpenTurnOutcomes(nativeId: string, open: readonly string[], discoverActive = false) {
     const statuses = new Map<string, string>();
@@ -281,6 +359,8 @@ export class CodexBridgeRuntime {
           code,
           kind,
           message: error instanceof CodexBridgeError ? error.message : "Native command outcome unknown",
+          ...(error instanceof CodexArchiveConflict
+            ? { data: { archiveState: error.archiveState, detached: error.detached } } : {}),
           ...(request.method === "session/create" && error instanceof CodexBridgeError && error.nativeCreateFailure
             ? { data: { nativeCreateFailure: error.nativeCreateFailure,
               ...(kind === "explicit-reject" && error.nativeCreateFailure.notAllocated ? { creationOutcome: "not-allocated",
@@ -299,7 +379,7 @@ export class CodexBridgeRuntime {
       const outcome = negotiateHandshake(p as unknown as BridgeInitializeParams, codexDeclaration);
       if (!outcome.ok) throw new CodexBridgeError("unsupported", outcome.error.message);
       this.initialized = true;
-      return outcome.result;
+      return { ...outcome.result, retainedArchiveRoutes: true };
     }
     if (!this.initialized) throw new CodexBridgeError("explicit-reject", "Initialize first");
     if (method === "model/list") return this.owner.request("model/list", {});
@@ -359,26 +439,29 @@ export class CodexBridgeRuntime {
         // active execution through its own persisted native binding.
         if (this.creating.has(threadId))
           throw new CodexBridgeError("explicit-reject", "Session creation already pending");
-        try {
-          this.adapter.nativeSession(threadId);
-          throw new CodexBridgeError("explicit-reject", "Session already exists");
-        } catch (error) {
-          if (!(error instanceof CodexBridgeError) || error.message !== "Session is not bound") throw error;
-        }
         const nativeId = identifier(p.providerThreadId);
+        const previous = this.adapter.boundNativeSession(threadId);
+        if (previous !== undefined && (p.recoverActive !== true || previous !== nativeId))
+          throw new CodexBridgeError("explicit-reject", "Session already exists");
+        if (p.recoverActive === true) this.retainArchiveRoute(threadId, nativeId);
         this.creating.add(threadId);
         let recovering = false;
         try {
           const read = object(
             object(await this.owner.request("thread/read", { threadId: nativeId, includeTurns: false })).thread,
           );
+          if (p.recoverActive === true && read.id === nativeId && rolloutArchiveState(read) === "archived") {
+            this.adapter.forgetBinding(threadId);
+            throw new CodexArchiveConflict("Native session is archived", "archived", true);
+          }
           const status = object(read.status).type;
           const recoverRunning = p.recoverActive === true && status === "active";
           if (read.id !== nativeId || (!recoverRunning && !["idle", "notLoaded"].includes(String(status))))
             throw new CodexBridgeError("explicit-reject", "Only an idle existing session can be adopted");
+          if (status === "notLoaded") this.adapter.forgetBinding(threadId);
           const open = Array.isArray(p.openTurns) ? p.openTurns.map(identifier) : [];
           let outcomes = !recoverRunning && open.length ? await this.readOpenTurnOutcomes(nativeId, open) : [];
-          if (recoverRunning) {
+          if (recoverRunning && this.adapter.boundNativeSession(threadId) === undefined) {
             // Install the route before subscribing to the existing loop so
             // completion and approval replay can reach it during resume.
             this.adapter.bind(threadId, nativeId);
@@ -388,7 +471,7 @@ export class CodexBridgeRuntime {
           if (object(result.thread).id !== nativeId)
             throw new CodexBridgeError("explicit-reject", "Native session identity changed during adoption");
           if (recoverRunning) outcomes = await this.readOpenTurnOutcomes(nativeId, open, true);
-          else this.adapter.bind(threadId, nativeId);
+          else if (this.adapter.boundNativeSession(threadId) === undefined) this.adapter.bind(threadId, nativeId);
           this.callback("thread/identity", { threadId, providerThreadId: nativeId, sessionRestorable: true });
           if (outcomes.length) this.adapter.recovered(threadId, outcomes);
           return result;
@@ -405,11 +488,21 @@ export class CodexBridgeRuntime {
         return this.owner.request("thread/name/set", { threadId: this.adapter.nativeSession(threadId), name: p.name });
       }
       case "session/archive":
-        return this.owner.request("thread/archive", { threadId: this.adapter.idle(threadId, "archive").nativeId });
+        return this.changeArchive(threadId, p, true);
       case "session/unarchive":
-        return this.owner.request("thread/unarchive", { threadId: this.adapter.nativeSession(threadId) });
-      case "session/delete":
-        return this.adapter.delete(threadId);
+        return this.changeArchive(threadId, p, false);
+      case "session/delete": {
+        const boundId = this.adapter.boundNativeSession(threadId);
+        const nativeId = p.retainedNativeSessionId === undefined
+          ? this.adapter.nativeSession(threadId)
+          : identifier(p.retainedNativeSessionId);
+        if (boundId !== undefined && boundId !== nativeId)
+          throw new CodexBridgeError("explicit-reject", "Recorded native session no longer matches the binding");
+        if (boundId === undefined) await this.assertNativeIdle(nativeId, "delete");
+        const result = await this.adapter.delete(threadId, nativeId);
+        this.archiveRoutes.delete(nativeId);
+        return result;
+      }
       case "session/settings":
         return this.owner.request("thread/settings/update", {
           ...object(p.native),
@@ -435,11 +528,13 @@ export class CodexBridgeRuntime {
         return this.owner.request("thread/resume", { ...overrides, threadId: nativeId, excludeTurns: p.excludeTurns ?? true });
       }
       case "session/close":
-        await this.adapter.close(threadId);
+      case "session/release": {
+        const nativeId = this.adapter.nativeSession(threadId);
+        if (method === "session/close") await this.adapter.close(threadId);
+        else await this.adapter.release(threadId);
+        this.archiveRoutes.delete(nativeId);
         return {};
-      case "session/release":
-        await this.adapter.release(threadId);
-        return {};
+      }
       case "turn/start": {
         const environment = p.cliEnvironment === undefined ? undefined : object(p.cliEnvironment);
         const deadline = p.cliPreparationDeadlineMs;
@@ -467,15 +562,18 @@ export class CodexBridgeRuntime {
       case "input/withdraw":
         throw new CodexBridgeError("unsupported", "Native input withdrawal is unavailable");
       case "history/read": {
+        const nativeId = p.retainedNativeSessionId === undefined
+          ? this.adapter.nativeSession(threadId)
+          : identifier(p.retainedNativeSessionId);
+        if (p.retainedNativeSessionId !== undefined) this.retainArchiveRoute(threadId, nativeId);
         const read = (method: string, params: Record<string, unknown>) =>
           this.readHistory(method, params);
         if (p.view === "occurrences") {
           return read("thread/searchOccurrences", {
-            threadId: this.adapter.nativeSession(threadId), searchTerm: p.searchTerm, limit: p.limit, cursor: p.cursor,
+            threadId: nativeId, searchTerm: p.searchTerm, limit: p.limit, cursor: p.cursor,
           });
         }
         if (p.view === "thread") {
-          const nativeId = this.adapter.nativeSession(threadId);
           // Between turn/start and native recording the first user message the session has no
           // readable turns yet; native refuses includeTurns there, which is not a failure of the
           // read. On Windows even the session metadata is unreadable while the new rollout file is
@@ -497,7 +595,6 @@ export class CodexBridgeRuntime {
             await new Promise((resolve) => setTimeout(resolve, 200));
           }
         }
-        const nativeId = this.adapter.nativeSession(threadId);
         if (p.view === "items" || p.turnId != null)
           return read("thread/items/list", {
             threadId: nativeId,

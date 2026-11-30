@@ -257,12 +257,13 @@ export class ThreadQueueStore<S = never> {
     };
   }
 
-  pendingThreads(): string[] {
+  pendingThreads(threadId?: string): string[] {
+    const filter = threadId === undefined ? "" : "thread_id=? AND ";
     return this.db
       .prepare(
-        "SELECT DISTINCT thread_id FROM opencraft_host_queue WHERE ((state IN ('queued','dispatching','steering','unknown') AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)) OR (state='closed' AND paused_reason='delivery-retry-requested'))",
+        `SELECT DISTINCT thread_id FROM opencraft_host_queue WHERE ${filter}((state IN ('queued','dispatching','steering','unknown') AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)) OR (state='closed' AND paused_reason='delivery-retry-requested'))`,
       )
-      .all()
+      .all(...(threadId === undefined ? [] : [threadId]))
       .map((row) => requiredText(row.thread_id, "thread id"));
   }
 

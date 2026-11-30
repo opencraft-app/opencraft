@@ -605,10 +605,14 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
       if (['thread/fork','thread/name/set','thread/archive','thread/unarchive','thread/delete','thread/goal/get','thread/goal/set','thread/goal/clear'].includes(f.method)) {
         lifecycleCalls.push({method:f.method,params:f.params});
         if (f.method === 'thread/fork') reply({ thread: { id: 'native-fork', parentThreadId: f.params.threadId, cwd: root, createdAt: 10, updatedAt: 10, turns: [] } });
-        else if (f.method === 'thread/unarchive') reply({ thread: { id: f.params.threadId, cwd: root, createdAt: 10, updatedAt: 10, turns: [] } });
+        else if (f.method === 'thread/unarchive') {
+          event('thread/unarchived', { threadId: f.params.threadId });
+          reply({ thread: { id: f.params.threadId, cwd: root, createdAt: 10, updatedAt: 10, turns: [] } });
+        }
         else if (f.method === 'thread/goal/set' || f.method === 'thread/goal/get') reply({ goal: { objective: 'ship it', status: 'active' } });
         else if (f.method === 'thread/goal/clear') reply({ cleared: true });
         else reply({});
+        if (f.method === 'thread/archive') event('thread/archived', { threadId: f.params.threadId });
       }
       if (f.method === 'thread/start') {if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
       if(f.method==='turn/start'&&f.params.clientUserMessageId==='initial-invalid'){socket.send(JSON.stringify({id:f.id,error:{code:-32602,message:'invalid input'}}));return;}
@@ -1560,4 +1564,56 @@ test('CodexProviderBridge pauses 100ms outbox polling while SSE stream is connec
   assert.equal(transitions.find(t => !t.connected)?.hasPoll, true, '100ms fallback poll activates synchronously on SSE disconnect');
   assert.equal(transitions.at(-1)?.hasPoll, false, '100ms fallback poll clears synchronously on SSE reconnect');
   assert.equal((bridge as any).poll, undefined);
+});
+
+test('a delayed unarchive reply cannot restore an older entry after ordered archive events', async () => {
+  const threadId = 'bridge:codex:archive-order';
+  const route = JSON.stringify(['fixture', threadId]);
+  const thread = { id: 'native-archive-order', cwd: '/fixture', createdAt: 1, updatedAt: 2, turns: [] };
+  const events = [
+    { seq: 1, route, generation: 'codex', payload: {
+      method: 'thread/unarchived', params: { threadId: route }, unarchivedThread: thread,
+    } },
+    { seq: 2, route, generation: 'codex', payload: { method: 'thread/archived', params: { threadId: route } } },
+  ];
+  const frames: any[] = [];
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, deliver => {
+    const gateway = new BridgeGatewaySession({
+      serverId: 'fixture',
+      async request(path) {
+        if (path.includes('?id=')) {
+          return Response.json({ state: 'accepted', response: {
+            jsonrpc: '2.0', id: 'older-unarchive', result: { thread }, archiveNotificationDurable: true,
+          } });
+        }
+        assert.equal(path, '/command');
+        return Response.json({ state: 'registered' });
+      },
+      inbox: { async cursor() { return 0; }, async read(cursor) { return events.filter(row => row.seq > cursor); },
+        async readIdentities() { return []; }, async readPendingInteractions() { return []; },
+        async pull() {}, async close() {} },
+    }, deliver);
+    gateway.reserve(threadId);
+    return gateway;
+  });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  const send = (method: string, params = {}) => session.send(JSON.stringify({
+    id: method, method, params, [LOGICAL_CLIENT_FIELD]: 'fixture',
+  }));
+  try {
+    await send('initialize');
+    await send('thread/unarchive', { threadId });
+    const changes = frames.filter(frame => frame.method === 'opencraft/thread-catalog/changed')
+      .map(frame => frame.params.change);
+    assert.deepEqual(changes.map(change => change.type), ['upsert', 'remove']);
+    assert.equal(changes[0]?.thread?.id, threadId);
+    assert.equal(changes[1]?.threadId, threadId);
+    const notice = frames.find(frame => frame.method === 'thread/unarchived');
+    assert.deepEqual(notice?.params, { threadId });
+    assert.equal(notice?.unarchivedThread, undefined);
+    assert.equal(frames.find(frame => frame.id === 'thread/unarchive')?.result.thread.id, threadId);
+  } finally { await session.close(); }
 });
