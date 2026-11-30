@@ -1534,6 +1534,7 @@ export class DshAppServerAdapter {
           capabilities: {
             extensions: {
               "opencraft/read-history": { version: 1, initialTurnsPage: true, boundedRecovery: true },
+              "opencraft/dsh-thread-start": { version: 1 },
               [OPENCRAFT_THREAD_LIFECYCLE_EXTENSION]: { version: 1, fork: this.threadEngine !== null, ephemeral: this.threadEngine !== null, injectItems: this.threadEngine !== null, rename: true, archive: true, unsubscribe: true, pin: true },
               [OPENCRAFT_THREAD_PINS_EXTENSION]: OPENCRAFT_THREAD_PINS_CAPABILITY,
               [OPENCRAFT_THREAD_GOAL_EXTENSION]: { version: 1, read: true, write: !!this.threadEngine?.goal, usageAccounting: false },

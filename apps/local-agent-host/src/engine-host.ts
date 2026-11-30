@@ -253,7 +253,7 @@ export async function startEngineHost(options: {
             reply({ ...initialized, capabilities: { ...initialized.capabilities, extensions: { ...initialized.capabilities?.extensions, ...resources?.extensions,
               ...(access ? { [OPENCRAFT_METHOD_ACCESS_EXTENSION]: { ...access, methods: [...new Set([...access.methods, SCOPED_SKILL_CATALOG_METHOD])] } } : {}),
               [SCOPED_SKILL_CATALOG_EXTENSION]: { version: 1 },
-              "opencraft/execution-engines": { version: 1, defaultEngine: options.defaultEngine, providers: options.providers.map(provider => ({ id: provider.id, threadPrefix: provider.threadPrefix, modelPrefix: provider.modelPrefix, extensions: provider.extensions })) },
+              "opencraft/execution-engines": { version: 1, threadStartRouting: true, defaultEngine: options.defaultEngine, providers: options.providers.map(provider => ({ id: provider.id, threadPrefix: provider.threadPrefix, modelPrefix: provider.modelPrefix, extensions: provider.extensions })) },
               "opencraft/thread-pins": { version: 1 },
               "opencraft/scoped-model-catalog": { version: 1 },
               "opencraft/engine-permission-catalog": { version: 1 } } } }); return;
@@ -341,8 +341,16 @@ export async function startEngineHost(options: {
               : params;
             reply(await callLegacy(method, usageParams, clientId)); return;
           }
+          const requestedEngine = method === "thread/start" ? params.opencraftExecutionEngine : undefined;
+          if (requestedEngine !== undefined) {
+            if (typeof requestedEngine !== "string" || (!registry.has(requestedEngine) && requestedEngine !== options.legacy?.id)
+              || params.model != null || params.threadId != null)
+              throw new AppServerRpcError({ code: -32602, message: "Invalid thread start engine" });
+            delete params.opencraftExecutionEngine;
+          }
           const legacyModel = typeof params.model === "string" && options.legacy?.models?.some(prefix => params.model.startsWith(prefix));
-          const provider = typeof params.threadId === "string" ? options.providers.find(provider => provider.ownsThread(params.threadId))
+          const provider = requestedEngine !== undefined ? registry.get(requestedEngine)
+            : typeof params.threadId === "string" ? options.providers.find(provider => provider.ownsThread(params.threadId))
             : typeof params.model === "string" ? options.providers.find(provider => provider.ownsModel(params.model))
             : method === "thread/start" && !legacyModel ? registry.get(options.defaultEngine) : undefined;
           if ((method === "model/list" || method === "thread/list") && !params.threadId) {

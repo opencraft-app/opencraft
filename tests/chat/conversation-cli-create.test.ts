@@ -15,8 +15,214 @@ import { openServerCoreOwner } from "@opencraft/storage-node/server-owner";
 import { Collaboration, type ConversationExecutionPort } from "../../packages/access-control/src/collaboration";
 import { CollaborationClient } from "../../packages/appserver-client/src/collaboration";
 import { COLLABORATION_CAPABILITIES } from "@opencraft/appserver-protocol/collaboration";
+import { permissionModeProfileId } from "@opencraft/appserver-protocol";
 import { MemoryTransport } from "@opencraft/appserver-transport-memory";
 import { run, classify } from "../../apps/opencraft-cli/src/main";
+import { createModels } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { PiEngine } from "../../plugins/pi-engine/src/index";
+import { startEngineHost } from "../../apps/local-agent-host/src/engine-host";
+import { AgentDriverTransport } from "../../apps/opencraft-daemon/src/agent-driver-transport";
+import { WebSocketTransport, type AppServerWebSocket } from "@opencraft/appserver-transport-websocket";
+import WebSocket from "ws";
+import { ServerSpacesRuntime, type ServerSpacesOwner } from "../../packages/access-control/src/server-spaces-runtime";
+import { ServerSpacesSession } from "../../packages/access-control/src/server-spaces-session";
+import { ThreadAccessSession, ThreadAccessStore } from "../../packages/access-control/src/thread-access";
+import { projectedItemsPage, projectedTurnsPage } from "@opencraft/appserver-client";
+
+test("employee CLI creates, reads and continues DSH and Pi through the existing Space and thread policy", { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "cli-managed-engine-"));
+  const close: Array<() => void | Promise<void>> = [];
+  t.after(async () => {
+    for (const dispose of close.reverse()) await dispose();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const owner = await openServerCoreOwner<ServerSpacesOwner["call"]>(dir, {
+    entry: new URL("../../apps/headless-server/src/server-core-worker.mjs", import.meta.url),
+  });
+  close.push(() => owner.close());
+  const actors = new ActorStore(owner, Date.now, {
+    policy: ({ capability, actor }) => actor.displayName !== "Reader" || capability !== "conversation.create",
+  });
+  close.push(() => actors.close());
+  const human = (name: string) => actors.resolveHuman({ provider: "local", subject: name, displayName: name, expiresAt: Date.now() + 60_000 })!;
+  const alice = human("Alice"), bob = human("Bob"), reader = human("Reader");
+  const spaces = new ServerSpacesRuntime({ owner });
+  close.push(() => spaces.close());
+  await spaces.ready;
+  await spaces.bootstrap(alice.actorId);
+  const invitation = await spaces.command(alice, { action: "invite", spaceId: "myself" });
+  await spaces.command(reader, { action: "join", code: invitation.code });
+  const access = new ThreadAccessStore(owner, actors, { spaces });
+  close.push(() => access.close());
+  const faux = fauxProvider({ tokensPerSecond: 10000 });
+  faux.setResponses([fauxAssistantMessage("Pi before upgrade"), fauxAssistantMessage("Pi new reply"), fauxAssistantMessage("Pi followup reply")]);
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const pi = new PiEngine({ directory: join(dir, "pi"), cwd: dir,
+    models: Object.assign(models, { getAvailableSnapshot: () => faux.models }) as unknown as ModelRuntime });
+
+  const dshThreads = new Map<string, any>();
+  const replies = new Map<string, { state: "delivered"; turnId: string }>();
+  const dshReply = (threadId: string, text: string, response: string) => {
+    const thread = dshThreads.get(threadId);
+    const id = "turn-" + (thread.turns.length + 1);
+    thread.turns.push({ id, items: [
+      { type: "userMessage", id: id + "-user", content: [{ type: "text", text }] },
+      { type: "commandExecution", id: id + "-tool", aggregatedOutput: "private tool output" },
+      { type: "agentMessage", id: id + "-assistant", text: response },
+    ] });
+    thread.updatedAt++;
+    return { id, status: "completed" };
+  };
+  dshThreads.set("old-dsh", { id: "old-dsh", cwd: dir, turns: [], updatedAt: 1, status: { type: "idle" } });
+  dshReply("old-dsh", "original DSH input", "DSH before upgrade");
+  const legacy = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  close.push(async () => {
+    for (const socket of legacy.clients) socket.terminate();
+    await new Promise<void>(resolve => legacy.close(() => resolve()));
+  });
+  await once(legacy, "listening");
+  const address = legacy.address();
+  assert.ok(address && typeof address !== "string");
+  legacy.on("connection", socket => {
+    const clients = new Map<string, string>();
+    socket.on("message", raw => {
+      const { id, method, params, __opencraftClient: lane } = JSON.parse(String(raw));
+      if (id === undefined) return;
+      const respond = (result: unknown) => socket.send(JSON.stringify({ id, result }));
+      if (method === "initialize") return respond({ capabilities: { extensions: {} } });
+      if (method === "thread/start") {
+        assert.equal(params.permissions, permissionModeProfileId("read-only"));
+        assert.equal(params.opencraftExecutionEngine, undefined);
+        const thread = { id: "dsh-" + dshThreads.size, cwd: params.cwd, turns: [], updatedAt: 1, status: { type: "idle" } };
+        clients.set(thread.id, lane);
+        dshThreads.set(thread.id, thread);
+        return respond({ thread });
+      }
+      if (method === "turn/start") {
+        assert.equal(clients.get(params.threadId), lane);
+        return respond({ turn: dshReply(params.threadId, params.input[0].text, "DSH new reply") });
+      }
+      const thread = dshThreads.get(params.threadId);
+      assert.ok(thread, method);
+      if (method === "thread/read") {
+        assert.equal(params.includeTurns, false);
+        return respond({ thread: { ...thread, turns: [] } });
+      }
+      if (method === "thread/items/list") return respond(projectedItemsPage(thread, params));
+      if (method === "thread/turns/list") return respond(projectedTurnsPage(thread, params));
+      assert.fail("Unexpected DSH operation: " + method);
+    });
+  });
+  const engineHost = await startEngineHost({ providers: [pi], defaultEngine: "pi", legacy: {
+    id: "dsh", label: "DSH", async start() {
+      return { websocketUrl: "ws://127.0.0.1:" + address.port, async close() {} };
+    },
+  } });
+  close.push(() => engineHost.close());
+  const piClient = { notify() {}, async request() { throw Error("Unexpected Pi tool"); } };
+  const existing = (await pi.request("thread/start", { cwd: dir }, piClient)).thread.id;
+  await pi.request("turn/start", { threadId: existing, input: [{ type: "text", text: "original Pi input" }] }, piClient);
+
+  let service: Collaboration;
+  const appHost = new AppHostServer({
+    logicalClientRouting: true, physicalHostLifetime: "server",
+    createRpcAccessSession: (_host, context, emit) => {
+      const server = (threadId: string) => threadId.startsWith("pi_") ? "server:fixture:pi" : "server:fixture:dsh";
+      return new ServerSpacesSession(spaces, context.actorContext, server, emit,
+        new ThreadAccessSession(access, server, context.actorContext, emit),
+        (serverId, threadId) => access.allows(serverId, threadId, context.actorContext),
+        () => context.resourceOwner?.assertCurrent());
+    },
+    createTransport: () => new AgentDriverTransport(new WebSocketTransport({
+      url: engineHost.websocketUrl, createSocket: url => new WebSocket(url) as unknown as AppServerWebSocket,
+    }), service, threadId => threadId.startsWith("pi_") ? "server:fixture:pi" : "server:fixture:dsh"),
+  });
+  close.push(() => appHost.close());
+  const execution = createRoutedConversationExecution(() => appHost, {
+    machineId: "fixture", engines: ["dsh", "pi"],
+    getInputs: async engine => engine === "pi" ? pi.inputs : {
+      async receipt(_threadId: string, inputId: string) { return replies.get(inputId) ?? null; },
+      async submit(threadId: string, inputId: string, content: string, canAdmit: () => boolean) {
+        assert.equal(canAdmit(), true);
+        const receipt = { state: "delivered" as const, turnId: dshReply(threadId, content, "DSH followup reply").id };
+        replies.set(inputId, receipt);
+        return receipt;
+      },
+    },
+  });
+  service = new Collaboration(owner, actors, execution, Date.now, () => true, undefined,
+    (context, ref) => access.allows(ref.serverId, ref.threadId, context), owner.call);
+  service.start();
+  close.push(() => service.close());
+  const createClient = async (actor: typeof alice) => {
+    const client = new CollaborationClient(new MemoryTransport({ server: { async receive(raw, peer) {
+      const { id, method, params } = JSON.parse(raw);
+      if (id === undefined) return;
+      try {
+        const result = method === "initialize"
+          ? { capabilities: { extensions: { "opencraft/collaboration": service.capabilities } } }
+          : await service.command(actor, params);
+        peer.send(JSON.stringify({ id, result }));
+      } catch (cause) {
+        const { code, status } = cause as { code?: string; status?: number };
+        peer.send(JSON.stringify({ id, error: { code: -32070, message: "Conversation operation unavailable", data: { code, status } } }));
+      }
+    } } }));
+    close.push(() => client.close());
+    await client.connect();
+    return client;
+  };
+  const cli = await createClient(alice), nonMember = await createClient(bob), member = await createClient(reader);
+  type Ref = { serverId: string; threadId: string };
+  const readUntil = async (ref: Ref, expected: string) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const { history } = await cli.tail(ref, 2);
+      if (history.entries.some(entry => entry.text === expected)) return history.entries.map(entry => entry.text);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.fail("Missing reply: " + expected);
+  };
+  for (const [engine, label, oldId] of [["dsh", "DSH", "old-dsh"], ["pi", "Pi", existing]]) {
+    const serverId = "server:fixture:" + engine;
+    const old = { serverId, threadId: oldId };
+    await spaces.assign(alice, serverId, oldId, "myself");
+    access.created(serverId, oldId, alice);
+    const advertised = (await cli.servers()).servers.find(server => server.serverId === serverId)!.capabilities;
+    assert.equal(advertised.create && advertised.boundedRead && advertised.tailRead && advertised.createLookup, true);
+    const target = { serverId, cwd: dir, ...(engine === "pi" ? { initialPermissionMode: "full" as const } : {}) };
+    const denied = (error: any) => error.data?.status === 403;
+    await assert.rejects(nonMember.create(target, "outside space", engine + "-space-denied"), denied);
+    await assert.rejects(member.create(target, "outside policy", engine + "-actor-denied"), denied);
+    const created = await cli.create(target, "new input", engine + "-create");
+    assert.equal(created.firstMessageState, "submitted");
+    assert.ok(created.ref);
+    assert.equal(spaces.spaceFor(serverId, created.ref.threadId), "myself");
+    assert.deepEqual(await cli.create(target, "new input", engine + "-create"), created);
+    assert.deepEqual(await readUntil(created.ref, label + " new reply"), ["new input", label + " new reply"]);
+    let cursor: string | undefined;
+    const entries: string[] = [];
+    do {
+      const { history } = await cli.read(created.ref, cursor);
+      entries.push(...history.entries.map(entry => entry.text));
+      cursor = history.nextCursor ?? undefined;
+    } while (cursor);
+    assert.deepEqual(entries, ["new input", label + " new reply"]);
+    await assert.rejects(nonMember.read(created.ref), denied);
+    access.set(serverId, created.ref.threadId, "private", 1, alice);
+    await assert.rejects(member.tail(created.ref, 1), denied);
+    await readUntil(old, label + " before upgrade");
+    await cli.send(old, "followup input", engine + "-followup", { mode: "queue" });
+    const continued = await readUntil(old, label + " followup reply");
+    assert.deepEqual(continued.slice(0, 2), ["original " + label + " input", label + " before upgrade"]);
+    assert.equal(continued.length, 4);
+    assert.ok(continued[2]?.endsWith("followup input"));
+    assert.equal(continued[3], label + " followup reply");
+  }
+});
 
 test("create resolves Server project roots, preserves the Actor lane and returns the known thread after uncertain first input", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cli-create-"));
@@ -139,9 +345,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
   await assert.rejects(service.command(actor, body), { status: 401 });
   admitted = true;
   await assert.rejects(service.command(actor, { ...body, initialPermissionMode: "never" }), { status: 400 });
-  await assert.rejects(service.command(actor, { ...body, serverId: "server:fixture:pi" }), {
-    code: "unsupported_capability",
-  });
+  await assert.rejects(service.command(actor, { ...body, serverId: "server:fixture:pi", operationKey: "invalid-pi-mode" }), { code: "creation_rejected" });
   assert.deepEqual(operations, []);
   await assert.rejects(service.command(actor, { ...body, cwd: join(root, "escape") }), { code: "invalid_cwd" });
   assert.deepEqual(
