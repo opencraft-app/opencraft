@@ -438,11 +438,17 @@ socket.on("error", () => process.exit(1));
     try {
       const { stdout } = await invoke(process.execPath, processArgs, { env, timeout: 10_000 });
       assert.equal(expected, 0);
-      return JSON.parse(stdout).data;
+      const output = JSON.parse(stdout);
+      assert.equal(output.schemaVersion, 1);
+      assert.equal(output.ok, true);
+      return output.data;
     } catch (cause) {
       const error = cause as { code: number; stdout: string; stderr: string };
       assert.equal(error.code, expected, error.stderr);
-      return JSON.parse(error.stdout).error;
+      const output = JSON.parse(error.stdout);
+      assert.equal(output.schemaVersion, 1);
+      assert.equal(output.ok, false);
+      return output.error;
     }
   };
   return { cli, root, server };
@@ -614,4 +620,57 @@ test("CLI model catalog rejection is actionable and never becomes CREATE_OUTCOME
   assert.match(result.message, /temporarily unavailable.*Try again later.*new operation key/);
   assert.doesNotMatch(JSON.stringify(result), /quota|429|credential|token/i);
   assert.equal(creates, 1);
+});
+
+test("archive CLI accepts a ref or link and preserves versioned JSON outcomes", { skip: process.platform === "win32" }, async (t) => {
+  const { cli, server } = await openCliHarness(t);
+  const ref = { serverId: "codex", threadId: "fixture-thread" };
+  const reference = "opencraft://conversation/v1/codex/fixture-thread";
+  const link = "https://fixture.invalid/?conversation=" + encodeURIComponent(reference);
+  const actions: string[] = [];
+  let legacy = false;
+  let outcome: "success" | "forbidden" | "conflict" | "unsupported" | "drop" = "success";
+  server.on("connection", socket => socket.on("message", raw => {
+    const { id, method, params } = JSON.parse(raw.toString());
+    if (id === undefined) return;
+    const reply = (result: unknown) => socket.send(JSON.stringify({ id, result }));
+    if (method === "initialize") {
+      reply({ capabilities: { extensions: { "opencraft/collaboration": {
+        ...COLLABORATION_CAPABILITIES, ...(!legacy ? { archive: true, unarchive: true } : {}),
+      } } } });
+    } else if (params.action === "servers") {
+      reply({ instanceId: "fixture", servers: [
+        { serverId: "codex", capabilities: { archive: true, unarchive: true } },
+        { serverId: "pi", capabilities: { archive: false, unarchive: false } },
+      ] });
+    } else {
+      assert.equal(method, "opencraft/collaboration");
+      assert.deepEqual(params.reference, ref);
+      actions.push(params.action);
+      if (outcome === "success") reply({ ref, archived: params.action === "archive" });
+      else if (outcome === "drop") socket.terminate();
+      else {
+        const data = outcome === "forbidden" ? { status: 403, code: "conversation_action_denied" }
+          : { status: 409, code: outcome === "unsupported" ? "unsupported_capability" : "archive_state_conflict" };
+        socket.send(JSON.stringify({ id, error: { code: -32070, message: "Operation refused", data } }));
+      }
+    }
+  }));
+  assert.deepEqual(await cli(["thread", "archive", reference, "--connection", "fixture"]), { ref, archived: true });
+  assert.deepEqual(await cli(["thread", "unarchive", link]), { ref, archived: false });
+  outcome = "conflict";
+  assert.equal((await cli(["thread", "unarchive", reference], 5)).code, "ARCHIVE_STATE_CONFLICT");
+  outcome = "forbidden";
+  assert.equal((await cli(["thread", "archive", reference], 4)).code, "FORBIDDEN");
+  outcome = "unsupported";
+  assert.equal((await cli(["thread", "archive", reference], 6)).code, "UNSUPPORTED_CAPABILITY");
+  assert.equal((await cli(["thread", "archive", "opencraft://conversation/v1/pi/pi_fixture"], 6)).code, "UNSUPPORTED_CAPABILITY");
+  legacy = true;
+  assert.equal((await cli(["thread", "archive", reference], 6)).code, "UNSUPPORTED_CAPABILITY");
+  legacy = false;
+  outcome = "drop";
+  const lost = await cli(["thread", "unarchive", reference], 7);
+  assert.equal(lost.code, "ARCHIVE_OUTCOME_UNKNOWN");
+  assert.equal(lost.retryable, false);
+  assert.deepEqual(actions, ["archive", "unarchive", "unarchive", "archive", "archive", "unarchive"]);
 });

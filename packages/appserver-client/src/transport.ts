@@ -13,7 +13,12 @@ export interface TransportSubmissionContext {
   /** Verified at ingress; never deserialize from a wire frame. */
   readonly actorContext?: import("@opencraft/identity-core/actors").ActorContext;
   /** Trusted gateway resource authority; never decoded from a frame or sent to an engine. */
-  readonly resourceOwner?: { readonly id: string; readonly assertCurrent: () => void };
+  readonly resourceOwner?: {
+    readonly id: string;
+    readonly assertCurrent: () => void;
+    /** Refresh canonical authorization and return the synchronous guard for native dispatch. */
+    readonly authorizeWrite?: () => Promise<() => void>;
+  };
   readonly validUntil?: number;
   /** Headless-owned collaboration admission. Never decoded from a wire frame. */
   readonly collaborationRequestId?: string;

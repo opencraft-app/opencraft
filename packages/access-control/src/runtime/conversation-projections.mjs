@@ -14,7 +14,8 @@ export function projectConversationMetadata(serverId, thread, includeTitle = fal
       : recovery?.state === 'unconfirmed' ? 'unknown' : recovery?.state === 'exhausted' ? 'failed'
       : status === 'active' ? 'running' : status === 'idle' ? 'idle' : status === 'systemError' ? 'failed' : 'unknown',
     currentTurnId: null, recovery, attention: attention ? { kind: attention, interactionId: null } : null,
-    observedAt: Date.now(), ...(includeTitle && typeof thread.name === 'string' ? { title: thread.name } : {}) };
+    observedAt: Date.now(), ...(typeof thread.archived === 'boolean' ? { archived: thread.archived } : {}),
+    ...(includeTitle && typeof thread.name === 'string' ? { title: thread.name } : {}) };
 }
 
 /** One native item at a time, including continuation inside a very long message.

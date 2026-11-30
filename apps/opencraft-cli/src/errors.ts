@@ -14,6 +14,7 @@ export function classify(error: unknown): CliError {
   if (status === 401 || status === 403) return new CliError(4, status === 401 ? 'AUTH_REQUIRED' : 'FORBIDDEN', 'Check your account access.');
   if (status === 404) return new CliError(3, 'UNAVAILABLE', 'Resource unavailable.');
   if (status === 409) return new CliError(5, (code ?? 'conflict').toUpperCase(), code === 'history_changed' ? 'History changed. Start a new page.' : 'State conflict.');
+  if (code === 'archive_outcome_unknown') return new CliError(7, 'ARCHIVE_OUTCOME_UNKNOWN', 'Inspect the thread before retrying.');
   if (status === 503) return new CliError(8, 'SERVER_UNAVAILABLE', 'Server operation failed.', true);
   if (fault.code === 'TIMEOUT') return new CliError(7, 'TIMEOUT', 'Request timed out.', true);
   if (fault.message?.includes('SSH_AUTH_REQUIRED') || fault.cause?.message?.includes('SSH_AUTH_REQUIRED')) return new CliError(4, 'AUTH_REQUIRED', 'Configure your employee SSH access.');

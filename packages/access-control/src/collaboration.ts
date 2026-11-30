@@ -1,5 +1,5 @@
 import { isAbsoluteHostPath } from './host-path.js';
-import { COLLABORATION_CAPABILITIES, CONVERSATION_TAIL_MAX_TURNS, type CollaborationCapabilities, type ConversationCreationLookup, type ConversationProjectPage, type ConversationModelPage, type ConversationExecutionOptions, isConversationInitialPermissionMode, type ConversationCreateTarget, type ConversationCreation, type ConversationHistory } from '@opencraft/appserver-protocol/collaboration';
+import { COLLABORATION_CAPABILITIES, CONVERSATION_TAIL_MAX_TURNS, type CollaborationCapabilities, type ConversationCreationLookup, type ConversationProjectPage, type ConversationModelPage, type ConversationExecutionOptions, isConversationInitialPermissionMode, type ConversationCreateTarget, type ConversationCreation, type ConversationHistory, type ConversationArchiveAction, type ConversationArchiveResult } from '@opencraft/appserver-protocol/collaboration';
 import type { TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import type { CrewContact } from './crew-contact.js';
 import type { CrewWork, CrewPass } from './crew-work.js';
@@ -51,6 +51,7 @@ export interface ConversationExecutionPort {
   projects?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationProjectPage>;
   models?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationModelPage>;
   options?(ref: ConversationRef, context: TransportSubmissionContext): Promise<ConversationExecutionOptions>;
+  setArchived?(ref: ConversationRef, action: ConversationArchiveAction, context: TransportSubmissionContext): Promise<ConversationArchiveResult>;
   metadata?(ref: ConversationRef): Promise<ConversationMetadata>;
   discoverMetadata?(options: ConversationDiscovery): Promise<{ conversations: ConversationMetadata[]; nextCursor: string | null }>;
   read?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
@@ -254,6 +255,7 @@ export class Collaboration {
       ...(this.executionPort?.projects ? { projectDiscovery: true } : {}),
       ...(this.executionPort?.models ? { modelDiscovery: true } : {}),
       ...(this.executionPort?.options && this.readConversationOwner ? { executionOptions: true } : {}),
+      ...(this.executionPort?.setArchived && this.readConversationOwner ? { archive: true, unarchive: true } : {}),
     };
   }
   binding(actorId: string): RunBinding | null {
@@ -378,9 +380,16 @@ export class Collaboration {
     if (!actor || !this.actors.allows(context, 'conversation.directory')) throw new CollaborationError(403, 'conversation_action_denied');
     if (!this.execution.directory) throw new CollaborationError(409, 'unsupported_capability');
     const directory = this.execution.directory();
-    const servers = this.capabilities.createLookup
-      ? directory.servers.map(server => server.capabilities.create ? { ...server, capabilities: { ...server.capabilities, createLookup: true } } : server)
-      : directory.servers;
+    const capabilities = this.capabilities;
+    const servers = directory.servers.map(server => ({
+      ...server,
+      capabilities: {
+        ...server.capabilities,
+        ...(server.capabilities.create && capabilities.createLookup ? { createLookup: true } : {}),
+        ...(server.capabilities.archive !== undefined ? { archive: capabilities.archive === true && server.capabilities.archive } : {}),
+        ...(server.capabilities.unarchive !== undefined ? { unarchive: capabilities.unarchive === true && server.capabilities.unarchive } : {}),
+      },
+    }));
     return { ...directory, servers, actor: { id: actor.id, kind: actor.kind, generation: context.generation } };
   }
   async metadata(context: ActorContext, value: unknown) {
@@ -477,6 +486,40 @@ export class Collaboration {
     // required to return results if resource custody changed while awaiting them.
     owner = await this.readConversationOwner!(ref.threadId);
     assertCurrent();
+    return result;
+  }
+  async setConversationArchived(context: ActorContext, action: ConversationArchiveAction,
+    args: Record<string, unknown>, submission?: TransportSubmissionContext) {
+    fields(args, ['reference']);
+    const ref = this.#parseConversation(args.reference), permission = 'conversation.' + action;
+    const denied = () => new CollaborationError(403, 'conversation_action_denied');
+    const assertScope = () => {
+      try { submission?.resourceOwner?.assertCurrent(); }
+      catch { throw denied(); }
+      if (!this.#conversationBaseAllowed(context, ref) || this.actors.get(context.actorId)?.kind !== 'human')
+        throw denied();
+    };
+    assertScope();
+    const readOwner = this.readConversationOwner, execution = this.execution;
+    if (!readOwner || !execution.setArchived) throw new CollaborationError(409, 'unsupported_capability');
+    let owner: Awaited<ReturnType<typeof readOwner>>;
+    const assertCurrent = () => {
+      assertScope();
+      if (!this.#conversationOwnerAllowed(context, ref, permission, owner)) throw denied();
+    };
+    const authorizeWrite = async () => {
+      owner = await readOwner(ref.threadId);
+      assertCurrent();
+      return assertCurrent;
+    };
+    await authorizeWrite();
+    if (execution.directory?.().servers.find(server => server.serverId === ref.serverId)?.capabilities[action] !== true)
+      throw new CollaborationError(409, 'unsupported_capability');
+    const result = await execution.setArchived(ref, action, {
+      ...submission, sender: submission?.sender ?? null, actorContext: context,
+      resourceOwner: { id: submission?.resourceOwner?.id ?? 'conversation-archive:' + context.actorId, assertCurrent, authorizeWrite },
+    });
+    await authorizeWrite();
     return result;
   }
   async createConversation(context: ActorContext, body: Record<string, unknown>, submission?: TransportSubmissionContext) {
@@ -958,6 +1001,7 @@ export class Collaboration {
       if (args.tail !== undefined && typeof args.tail !== 'number') throw new CollaborationError(400, 'invalid_tail');
       return this.readConversation(context,args.reference,args.cursor === undefined ? null : text(args.cursor,4096),args.bounded === true,args.tail);
     }
+    if (action === 'archive' || action === 'unarchive') return this.setConversationArchived(context, action, args, submission);
     if (action === 'create') { return this.createConversation(context, args, submission); }
     if (action === 'createLookup') return this.lookupCreation(context, args);
     if (action === 'discover') {

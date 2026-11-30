@@ -1242,12 +1242,14 @@ test("archived Bridge queues stay dormant across restart and resume on confirmed
     await assert.rejects(observe(params), { code: -32071 });
   }
   assert.equal(await readFile(reads, "utf8"), "", "ordinary history does not reach the archived provider");
-  await observe({ view: "thread", includeTurns: false });
+  const metadata = () => observe({ view: "thread", includeTurns: false }) as Promise<{ thread: { archived?: boolean } }>;
+  assert.equal((await metadata()).thread.archived, true);
   await observe({ view: "thread", includeTurns: true, openArchivedHistory: true });
   assert.equal(await readFile(reads, "utf8"), (route + "\n").repeat(2));
 
   await host.accept(command("unarchive", "session/unarchive"));
   await accepted(host, "unarchive");
+  assert.equal((await metadata()).thread.archived, false);
   const sent = await until(() => readFile(executions, "utf8"), value => value.includes("waiting"));
   assert.equal(sent.split("\n").filter(line => line === "waiting").length, 1);
 });

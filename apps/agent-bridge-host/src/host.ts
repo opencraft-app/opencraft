@@ -1235,10 +1235,11 @@ export class BridgeHost {
     if ("error" in response) throw Object.assign(Error(response.error.message), response.error);
     if (!("result" in response)) throw Error("Invalid observation response");
     const result = response.result;
-    if (params.view === "thread" && after.archiveState === "archived") {
+    if (params.view === "thread" && (after.archiveState === "archived"
+      || (params.includeTurns !== true && after.archiveState === "active"))) {
       const thread = (result as { thread?: unknown } | null)?.thread;
       if (thread && typeof thread === "object" && !Array.isArray(thread))
-        return { ...result as object, thread: { ...thread, archived: true } };
+        return { ...result as object, thread: { ...thread, archived: after.archiveState === "archived" } };
     }
     return result;
   }

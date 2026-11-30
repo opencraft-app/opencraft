@@ -38,7 +38,10 @@ const send = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 function readThread(message) {
   const active = turns.get(message.params.threadId);
   const type = !loadedThreads.has(message.params.threadId) ? "notLoaded" : active ? "active" : systemErrorThreads.has(message.params.threadId) ? "systemError" : "idle";
-  const metadata = threadMetadata.get(message.params.threadId) ?? {};
+  const metadata = {
+    ...threadMetadata.get(message.params.threadId),
+    ...(process.env.OPENCRAFT_TEST_ARCHIVE_STATE ? { archived: archivedThreads.has(message.params.threadId) } : {}),
+  };
   const reply = () => send({ id: message.id, result: { thread: { ...metadata, id: message.params.threadId, path: threadPaths.get(message.params.threadId) ?? (loadedThreads.has(message.params.threadId) ? `/synthetic/${message.params.threadId}.jsonl` : null), createdAt: 123, name: threadNames.get(message.params.threadId) ?? null, status: { type, ...(active ? { activeFlags: metadata.activeFlags ?? [] } : {}) }, turns: message.params.includeTurns ? threadTurns.get(message.params.threadId) ?? [] : [] } } });
   if (metadata.readDelayMs) {
     const timer = setTimeout(() => {
@@ -144,11 +147,23 @@ input.on("line", line => {
     return;
   }
   if (message.method === "thread/archive") {
+    if (threadMetadata.get(message.params.threadId)?.archiveOutcomeUnknown) {
+      send({ id: message.id, error: { code: 403, message: "Archive reply unknown", data: { resultUnknown: true } } });
+      return;
+    }
+    if (process.env.OPENCRAFT_TEST_ARCHIVE_STATE && archivedThreads.has(message.params.threadId)) {
+      send({ id: message.id, error: { code: -32600, message: "Thread is already archived" } });
+      return;
+    }
     archivedThreads.add(message.params.threadId);
     send({ id: message.id, result: {} });
     return;
   }
   if (message.method === "thread/unarchive") {
+    if (process.env.OPENCRAFT_TEST_ARCHIVE_STATE && !archivedThreads.has(message.params.threadId)) {
+      send({ id: message.id, error: { code: -32600, message: "Thread is already active" } });
+      return;
+    }
     archivedThreads.delete(message.params.threadId);
     send({ id: message.id, result: { thread: { id: message.params.threadId, preview: "", ephemeral: false, turns: [] } } });
     return;

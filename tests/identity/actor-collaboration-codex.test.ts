@@ -10,10 +10,17 @@ import { AppHostServer } from "../../packages/app-host-server/src/index";
 import { CodexEngineAdapter } from "../../apps/opencraft-daemon/src/codex-engine-adapter";
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 import { createConversationExecution } from "../../apps/headless-server/src/conversation-execution.mjs";
+import { CollaborationClient } from '@opencraft/appserver-client/collaboration';
+import { WebSocketTransport } from '@opencraft/appserver-transport-websocket';
+import WebSocket from 'ws';
+import { createSshNativeRpcGateway } from '../../apps/headless-server/src/ssh-native-rpc-gateway.mjs';
+import { ConversationResourceTransport } from '../../apps/headless-server/src/conversation-resource-transport';
+import { createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
 import { ExecutionEnvironmentTransport } from "../../apps/headless-server/src/execution-environment-transport";
 import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
 
-async function fixture(t: any, { useExecutionEnvironment = false } = {}) {
+async function fixture(t: any, { useExecutionEnvironment = false, archive = false,
+  readArchiveOwner = async (): Promise<{ serverId: string; ownerActorId: string } | null> => null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'actor-codex-'));
   const executionEnvironment = useExecutionEnvironment
     ? await ExecutionEnvironmentRuntime.open(root, { create: true })
@@ -27,26 +34,41 @@ async function fixture(t: any, { useExecutionEnvironment = false } = {}) {
   })! : undefined;
   let service!: Collaboration;
   const frames: any[] = [];
+  const archiveStates: string[] = [];
   const adapter = new CodexEngineAdapter({ executable: process.execPath, runtimeDirectory: root, dataDirectory: join(root, 'codex'), nativeCodexHomeDirectory: join(root, 'native'),
     upstreamBaseUrl: 'http://127.0.0.1:9/backend-api/codex', fetch: async () => Response.json({ ok: true }),
     executionEnvironment,
     spawnAppServer: ({ cwd, env }) => spawn(process.execPath, [new URL("../fixtures/fake-codex-stdio-appserver.mjs", import.meta.url).pathname], {
-      cwd, env: executionEnvironment ? { ...env, OPENCRAFT_TEST_UNLOAD_ON_UNSUBSCRIBE: '1' } : env, stdio: ['pipe', 'pipe', 'pipe'],
+      cwd, env: {
+        ...env,
+        ...(executionEnvironment ? { OPENCRAFT_TEST_UNLOAD_ON_UNSUBSCRIBE: '1' } : {}),
+        ...(archive ? { OPENCRAFT_TEST_ARCHIVE_STATE: '1' } : {}),
+      }, stdio: ['pipe', 'pipe', 'pipe'],
     }),
     createMaintenanceClient: async () => { throw new Error('not used'); }, logDiagnostic: () => {},
     collaboration: {
+      get capabilities() { return archive ? service?.capabilities : undefined; },
       queuedContext: (thread,inputId,input)=>service.queuedReferenceContext(thread,inputId,input),
       continued: (thread,previous,turn)=>service.executionContinued(thread,previous,turn),
       prepare: (context,input)=>service.referenceContext(context,input),
       canCancel: (context,id)=>service.canCancel(context,id),
-      command: (context,body)=>service.command(context,body), authorize:(context,thread,input)=>service.authorizeExecution(context,thread,input), started:(thread,input,turn)=>service.executionStarted(thread,input,turn), tool:(thread,turn,name,args)=>service.tool(thread,turn,name,args),
+      command: (context,body,submission)=>service.command(context,body,submission), authorize:(context,thread,input)=>service.authorizeExecution(context,thread,input), started:(thread,input,turn)=>service.executionStarted(thread,input,turn), tool:(thread,turn,name,args)=>service.tool(thread,turn,name,args),
     },
     collaborationInput: { available: () => service.available, mode: id => service.inputMode(id), authorize: (thread, id, mode, turn) => service.authorizeInput(thread, id, mode, turn) },
   });
   adapter.subscribeMessage(frame => frames.push(JSON.parse(frame)));
   const host = new AppHostServer({ physicalHostLifetime: 'server', logicalClientRouting: true,
-    createTransport: () => executionEnvironment ? new ExecutionEnvironmentTransport(adapter, executionEnvironment, 'local-codex') : adapter });
-  service = new Collaboration(join(root, 'collaboration.sqlite'), actors, createConversationExecution(() => host, {serverId:"fixture",hostId:"local-codex"}));
+    createTransport: () => {
+      if (archive) return new ConversationResourceTransport(adapter, 'local-codex', {
+        assertActive() { assert.notEqual(archiveStates.at(-1), 'archived'); },
+        async observe(_hostId, _threadId, state) { archiveStates.push(state); },
+      });
+      return executionEnvironment ? new ExecutionEnvironmentTransport(adapter, executionEnvironment, 'local-codex') : adapter;
+    } });
+  const execution = archive ? createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: ['pi'] })
+    : createConversationExecution(() => host, {serverId:"fixture",hostId:"local-codex"});
+  service = new Collaboration(join(root, 'collaboration.sqlite'), actors, execution,
+    Date.now, () => true, undefined, undefined, undefined, archive ? readArchiveOwner : undefined);
   t.after(async () => { await service.close(); await host.close(); executionEnvironment?.close(); actors.close(); await rm(root, { recursive: true, force: true }); });
   await host.ensureHostConnected('local-codex');
   let next = 0;
@@ -72,7 +94,7 @@ async function fixture(t: any, { useExecutionEnvironment = false } = {}) {
     while (Date.now() < deadline) { await service.pump(); if (service.getRequest(context, id).state === state) return; await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.equal(service.getRequest(context, id).state, state);
   };
-  return { root, actors, a, b, context, service, host, rpc, threadId, send, settle, executionEnvironment, creator };
+  return { root, actors, a, b, context, service, host, rpc, threadId, send, settle, executionEnvironment, creator, archiveStates };
 }
 
 test('real AppHost lane dispatches once, waits behind a busy Turn, and fences revocation before queue claim', async t => {
@@ -242,4 +264,81 @@ test('Human receiving a message in a shared conversation cancels through the rea
   }, sent.requestId!);
   assert.equal(wrongRequest.error?.code, -32600);
   assert.equal((await f.rpc('thread/queue/list', { threadId: f.threadId })).result.data[0]?.id, ordinaryId);
+});
+
+test('Headless SSH gateway archives through the Host and restores list, metadata and delivery', async t => {
+  let checksUntilTransfer = 0;
+  const serverId = 'server:fixture:codex';
+  const f = await fixture(t, { archive: true, readArchiveOwner: async () => {
+    if (!checksUntilTransfer || --checksUntilTransfer > 0) return null;
+    return { serverId, ownerActorId: 'new-owner' };
+  } });
+  const actor = f.actors.resolveHuman({
+    provider: 'local', subject: 'employee', displayName: 'Employee', expiresAt: Date.now() + 60_000,
+  })!;
+  const gateway = await createSshNativeRpcGateway(f.host, { submissionContext: { sender: null, actorContext: actor } });
+  const client = new CollaborationClient(new WebSocketTransport({
+    url: 'ws://127.0.0.1/rpc',
+    createSocket: url => new WebSocket(url, { createConnection: () => gateway.connect() }),
+  }));
+  try {
+    await client.connect();
+    const ref = { serverId, threadId: f.threadId };
+    const { servers } = await client.servers();
+    assert.deepEqual(servers.map(server => [server.engine, server.capabilities.archive, server.capabilities.unarchive]),
+      [['codex', true, true], ['pi', false, false]]);
+    const active = async () => (await client.discover(ref.serverId)).conversations.map(row => row.ref);
+    assert.deepEqual(await active(), [ref]);
+    assert.deepEqual(await client.setArchived(ref, 'archive'), { ref, archived: true });
+    assert.deepEqual(await active(), []);
+    assert.equal((await client.metadata(ref)).archived, true);
+    await assert.rejects(client.setArchived(ref, 'archive'), { data: { status: 409, code: 'archive_state_conflict' } });
+    const pi = { serverId: 'server:fixture:pi', threadId: 'pi_fixture' };
+    await assert.rejects(client.setArchived(pi, 'archive'), { data: { status: 409, code: 'unsupported_capability' } });
+    await assert.rejects(client.setArchived(pi, 'unarchive'), { data: { status: 409, code: 'unsupported_capability' } });
+    assert.deepEqual(await client.setArchived(ref, 'unarchive'), { ref, archived: false });
+    await assert.rejects(client.setArchived(ref, 'unarchive'), { data: { status: 409, code: 'archive_state_conflict' } });
+    assert.deepEqual(await active(), [ref]);
+    assert.equal((await client.metadata(ref)).archived, false);
+    checksUntilTransfer = 2;
+    await assert.rejects(client.setArchived(ref, 'archive'), { data: { status: 403, code: 'conversation_action_denied' } });
+    assert.equal(checksUntilTransfer, 0, 'the Host refreshed ownership immediately before the write');
+    assert.deepEqual(await active(), [ref]);
+    assert.deepEqual(f.archiveStates, ['archived', 'active']);
+
+    let finalChecks = 0;
+    const execution = createRoutedConversationExecution(() => f.host, { machineId: 'fixture', engines: [] });
+    await assert.rejects(execution.setArchived!(ref, 'archive', {
+      sender: null,
+      resourceOwner: {
+        id: actor.actorId,
+        assertCurrent() {},
+        async authorizeWrite() {
+          return () => {
+            finalChecks++;
+            throw Object.assign(Error('Conversation action denied'), { code: 'conversation_action_denied', status: 403 });
+          };
+        },
+      },
+    }), { code: 'conversation_action_denied', status: 403 });
+    assert.equal(finalChecks, 1);
+    assert.deepEqual(await active(), [ref]);
+
+    await f.rpc('test/setMetadata', { threadId: f.threadId, metadata: { archiveOutcomeUnknown: true } });
+    await assert.rejects(client.setArchived(ref, 'archive'), { data: { status: 503, code: 'archive_outcome_unknown' } });
+    assert.deepEqual(f.archiveStates, ['archived', 'active']);
+    const sent = await client.send(ref, 'check restored delivery', 'after-archive', { mode: 'queue' });
+    const deadline = Date.now() + 5_000;
+    let state: string;
+    do {
+      await f.service.pump();
+      state = (await client.delivery(ref, sent.requestId)).deliveryState;
+      if (state === 'injected') break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    } while (Date.now() < deadline);
+    assert.equal(state, 'injected');
+  } finally {
+    await client.close();
+    await gateway.close();
+  }
 });
