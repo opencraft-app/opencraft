@@ -14,7 +14,7 @@ import { createReadStream } from "node:fs";
 import { open as openFile, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import {
   DEFAULT_RELEASES_ORIGIN,
   RELEASE_CHANNEL_SCHEMA_VERSION,

@@ -194,7 +194,7 @@ export class AndroidApkUpdateManager {
 
       this.pruneOldDownloads(input.fileName);
       if (finalFile.exists) finalFile.delete();
-      partFile.move(finalFile);
+      await Promise.resolve(partFile.move(finalFile));
 
       return await this.launchPackageInstaller(finalFile);
     } catch (err) {
