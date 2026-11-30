@@ -11,11 +11,11 @@ inputs:
   run-id:
     description: Optional pinned Valdi iOS native artifacts workflow run ID
     required: false
-    default: ''
+    default: ""
   use-cache:
     description: Restore and save GitHub Actions caches when building from source
     required: false
-    default: 'true'
+    default: "true"
 runs:
   using: composite
   steps:
@@ -118,7 +118,7 @@ runs:
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
-        java-version: '17'
+        java-version: "17"
 
     - name: Build OpenCraftValdi.xcframework from pinned Snapchat/Valdi commit
       if: steps.resolve-run.outputs.id == '' && steps.xcframework-cache.outputs.cache-hit != 'true'

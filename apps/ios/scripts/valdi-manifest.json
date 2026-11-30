@@ -3,11 +3,7 @@
   "valdiRepository": "https://github.com/Snapchat/Valdi.git",
   "valdiCommit": "bc20bfc0da56d89278516ca67a4a670bd8e6b5a8",
   "bazelTarget": "//apps/opencraft_design_valdi:OpenCraftValdi_ios",
-  "bazelFlags": [
-    "--snap_flavor=production",
-    "--compilation_mode=opt",
-    "--valdi_js_engine=jscore"
-  ],
+  "bazelFlags": ["--snap_flavor=production", "--compilation_mode=opt", "--valdi_js_engine=jscore"],
   "inputs": [
     "apps/ios/scripts/valdi-manifest.json",
     "packages/design-system-valdi/BUILD.bazel",
