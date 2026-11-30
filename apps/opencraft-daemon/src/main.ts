@@ -472,16 +472,18 @@ export async function startOpenCraftDaemon(options: {
           const relayOrigin = typeof record.relayOrigin === "string" && record.relayOrigin.trim()
             ? record.relayOrigin.trim()
             : DEFAULT_CLOUD_RELAY_ORIGIN;
-          await relayEnrollment.enrollSovereignMachine({
+          return relayEnrollment.enable({
             relayOrigin,
             ...(typeof record.displayName === "string" && record.displayName.trim() ? { displayName: record.displayName.trim() } : {}),
-            approvalRequired: record.approvalRequired === true,
+            ...(typeof record.approvalRequired === "boolean" ? { approvalRequired: record.approvalRequired } : {}),
             ...(typeof record.licenseKey === "string" && record.licenseKey.trim() ? { licenseKey: record.licenseKey.trim() } : {}),
           });
-          return relayEnrollment.inspectDetailedStatus({ ensureInvite: true });
         }
         case "disable":
-          await relayEnrollment.unenroll();
+          await relayEnrollment.pause();
+          return relayEnrollment.status();
+        case "reset-identity":
+          await relayEnrollment.resetIdentity();
           return relayEnrollment.status();
         case "pair-invite":
           return relayEnrollment.createPairingInvite({

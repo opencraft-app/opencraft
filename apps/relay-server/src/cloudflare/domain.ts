@@ -5,6 +5,7 @@
 // and Cloudflare Durable Object SQLite.
 import type { StateDocumentStore } from "@opencraft/document-storage/state";
 import {
+  deriveSelfCertifyingMachineIdFromThumbprint,
   isValidRelayMachineId,
   validateDirectRouteCandidate,
   type DirectRouteCandidate,
@@ -901,8 +902,12 @@ export interface MachineAuthorityDocument {
   readonly schemaVersion: 1;
   readonly machineId: string;
   readonly displayName: string;
+  /** Governing Human Actor (once claimed to a Personal Hub) or node-scoped sovereign namespace (`actor_<machineId>`). */
   readonly ownerActorId: string;
-  readonly ownerDeviceThumbprint?: string;
+  /** Immutable Ed25519 SHA-256 thumbprint of the physical workstation (`machineId === uuid(nodeThumbprint)`). */
+  readonly nodeThumbprint?: string;
+  /** True once a Human Actor has claimed this machine into a Personal Hub. */
+  readonly hubClaimed?: boolean;
   readonly secretHash: string;
   readonly approvalRequired: boolean;
   readonly maxBlobBytes?: number;
@@ -970,30 +975,63 @@ export class MachineRelayAuthority {
     readonly secretHash: string;
     readonly approvalRequired: boolean;
     readonly maxBlobBytes?: number;
+    readonly nodeThumbprint?: string;
     readonly ownerDeviceThumbprint?: string;
   }): Promise<MachineAuthorityDocument> {
     return this.#mutate((prev) => {
+      const nodeThumbprint = input.nodeThumbprint ?? input.ownerDeviceThumbprint;
+      if (nodeThumbprint) {
+        if (deriveSelfCertifyingMachineIdFromThumbprint(nodeThumbprint) !== input.machineId) {
+          throw new Error("Machine ID does not match self-certifying node key");
+        }
+        if (prev?.nodeThumbprint && prev.nodeThumbprint !== nodeThumbprint) {
+          throw new Error("Machine node key mismatch");
+        }
+        const wasRevoked = prev?.revoked === true;
+        const preserveClaimedHub = Boolean(prev && !wasRevoked && prev.hubClaimed);
+        const effectiveOwnerActorId = preserveClaimedHub ? prev!.ownerActorId : input.ownerActorId;
+        const next: MachineAuthorityDocument = {
+          schemaVersion: 1,
+          machineId: input.machineId,
+          displayName: input.displayName,
+          ownerActorId: effectiveOwnerActorId,
+          nodeThumbprint,
+          hubClaimed: preserveClaimedHub,
+          secretHash: input.secretHash,
+          approvalRequired: input.approvalRequired,
+          maxBlobBytes: input.maxBlobBytes ?? prev?.maxBlobBytes ?? DEFAULT_FREE_MAX_BLOB_BYTES,
+          revoked: false,
+          generation: (prev?.generation ?? 0) + (wasRevoked ? 1 : 0),
+          approvedDevices: wasRevoked ? {} : (prev?.approvedDevices ?? {}),
+          ...(!wasRevoked && prev?.revokedDevices ? { revokedDevices: prev.revokedDevices } : {}),
+          pendingApprovals: wasRevoked ? {} : (prev?.pendingApprovals ?? {}),
+          grants: wasRevoked ? {} : (prev?.grants ?? {}),
+          directRoutes: wasRevoked ? [] : (prev?.directRoutes ?? []),
+          offlineCatalogSummary: wasRevoked ? null : (prev?.offlineCatalogSummary ?? null),
+        };
+        return { result: next, next };
+      }
+
       if (prev && prev.ownerActorId !== input.ownerActorId) {
         throw new Error("Machine already belongs to another owner");
       }
-      const nextOwnerThumbprint = input.ownerDeviceThumbprint ?? prev?.ownerDeviceThumbprint;
+      const wasRevoked = prev?.revoked === true;
       const next: MachineAuthorityDocument = {
         schemaVersion: 1,
         machineId: input.machineId,
         displayName: input.displayName,
         ownerActorId: input.ownerActorId,
-        ...(nextOwnerThumbprint ? { ownerDeviceThumbprint: nextOwnerThumbprint } : {}),
         secretHash: input.secretHash,
         approvalRequired: input.approvalRequired,
         maxBlobBytes: input.maxBlobBytes ?? prev?.maxBlobBytes ?? DEFAULT_FREE_MAX_BLOB_BYTES,
         revoked: false,
-        generation: prev?.generation ?? 0,
-        approvedDevices: prev?.approvedDevices ?? {},
-        ...(prev?.revokedDevices ? { revokedDevices: prev.revokedDevices } : {}),
-        pendingApprovals: prev?.pendingApprovals ?? {},
-        grants: prev?.grants ?? {},
-        directRoutes: prev?.directRoutes ?? [],
-        offlineCatalogSummary: prev?.offlineCatalogSummary ?? null,
+        generation: (prev?.generation ?? 0) + (wasRevoked ? 1 : 0),
+        approvedDevices: wasRevoked ? {} : (prev?.approvedDevices ?? {}),
+        ...(!wasRevoked && prev?.revokedDevices ? { revokedDevices: prev.revokedDevices } : {}),
+        pendingApprovals: wasRevoked ? {} : (prev?.pendingApprovals ?? {}),
+        grants: wasRevoked ? {} : (prev?.grants ?? {}),
+        directRoutes: wasRevoked ? [] : (prev?.directRoutes ?? []),
+        offlineCatalogSummary: wasRevoked ? null : (prev?.offlineCatalogSummary ?? null),
       };
       return { result: next, next };
     });
@@ -1002,24 +1040,27 @@ export class MachineRelayAuthority {
   async transferOwner(input: {
     readonly newOwnerActorId: string;
     readonly displayName?: string;
-    readonly ownerDeviceThumbprint: string;
+    readonly nodeThumbprint?: string;
+    readonly ownerDeviceThumbprint?: string;
     readonly approvedBrowserThumbprint?: string;
     readonly approvedBrowserLabel?: string;
     readonly now: number;
   }): Promise<{ readonly prevOwnerActorId: string; readonly doc: MachineAuthorityDocument }> {
     return this.#mutate((prev) => {
       if (!prev || prev.revoked) throw new Error("Machine is unavailable");
+      const nodeThumbprint = input.nodeThumbprint ?? input.ownerDeviceThumbprint ?? prev.nodeThumbprint;
+      if (!nodeThumbprint) throw new Error("Machine is missing node key identity");
       const prevOwnerActorId = prev.ownerActorId;
       const nextApproved: Record<string, ApprovedDeviceEntry> = {
         ...prev.approvedDevices,
-        [input.ownerDeviceThumbprint]: {
-          thumbprint: input.ownerDeviceThumbprint,
+        [nodeThumbprint]: {
+          thumbprint: nodeThumbprint,
           label: "Owner Workstation",
           approvedAt: input.now,
         },
       };
       const nextRevoked: Record<string, number> = { ...(prev.revokedDevices ?? {}) };
-      delete nextRevoked[input.ownerDeviceThumbprint];
+      delete nextRevoked[nodeThumbprint];
       if (input.approvedBrowserThumbprint) {
         delete nextRevoked[input.approvedBrowserThumbprint];
         nextApproved[input.approvedBrowserThumbprint] = {
@@ -1031,7 +1072,8 @@ export class MachineRelayAuthority {
       const next: MachineAuthorityDocument = {
         ...prev,
         ownerActorId: input.newOwnerActorId,
-        ownerDeviceThumbprint: input.ownerDeviceThumbprint,
+        nodeThumbprint,
+        hubClaimed: true,
         displayName: input.displayName?.trim().slice(0, 128) || prev.displayName,
         approvedDevices: nextApproved,
         revokedDevices: nextRevoked,
@@ -1178,7 +1220,7 @@ export class MachineRelayAuthority {
   async revokeDevice(thumbprint: string, now: number): Promise<boolean> {
     return this.#mutate((prev) => {
       if (!prev || prev.revoked) return { result: false };
-      if (prev.ownerDeviceThumbprint && thumbprint === prev.ownerDeviceThumbprint) {
+      if (prev.nodeThumbprint && thumbprint === prev.nodeThumbprint) {
         return { result: false };
       }
       const { [thumbprint]: removedApproved, ...restApproved } = prev.approvedDevices;

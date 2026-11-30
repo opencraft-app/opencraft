@@ -135,6 +135,38 @@ export function deterministicUuidFromHex(hex64: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${vNibble}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/**
+ * Self-certifying Cloud Relay machine ID (`uuid(sha256(NodePublicKey))`):
+ * binds `machine:<machineId>` 1:1 to possession of the workstation's Ed25519
+ * NodeKey, eliminating both namespace squatting and key-rotation self-lockout.
+ */
+export function deriveSelfCertifyingMachineIdFromThumbprint(nodeThumbprintHex: string): string {
+  return deterministicUuidFromHex(nodeThumbprintHex);
+}
+
+export async function computeRelayNodeThumbprint(publicKeyBase64Url: string): Promise<string> {
+  if (typeof publicKeyBase64Url !== "string" || !/^[A-Za-z0-9_-]{43,44}$/u.test(publicKeyBase64Url)) {
+    throw new Error("Invalid Ed25519 node public key");
+  }
+  const padded = publicKeyBase64Url.replace(/-/gu, "+").replace(/_/gu, "/");
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + "=".repeat(padLen));
+  if (binary.length !== 32) throw new Error("Ed25519 raw public key must be 32 bytes");
+  const raw = new Uint8Array(32);
+  for (let i = 0; i < 32; i += 1) raw[i] = binary.charCodeAt(i);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", raw.buffer));
+  let hex = "";
+  for (let i = 0; i < digest.byteLength; i += 1) {
+    hex += digest[i]!.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+export async function deriveSelfCertifyingMachineId(publicKeyBase64Url: string): Promise<string> {
+  const thumbprint = await computeRelayNodeThumbprint(publicKeyBase64Url);
+  return deriveSelfCertifyingMachineIdFromThumbprint(thumbprint);
+}
+
 export function countLeadingZeroBits(bytes: Uint8Array): number {
   let total = 0;
   for (let i = 0; i < bytes.byteLength; i += 1) {

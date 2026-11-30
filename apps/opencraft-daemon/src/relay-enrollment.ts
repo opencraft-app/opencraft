@@ -14,6 +14,7 @@ import {
   type DirectRouteDiscoveryOptions,
 } from "@opencraft/plugin-relay-connect/route-discovery";
 import {
+  deriveSelfCertifyingMachineId,
   formatMachineClaimUrl,
   formatPairingUrl,
   formatShareUrl,
@@ -24,11 +25,21 @@ import {
   type MuxAccessScope,
 } from "@opencraft/relay-protocol";
 
+const NODE_KEY_FILE_NAME = "relay-node-key.json";
 const ENROLLMENT_FILE_NAME = "relay-enrollment.json";
 export const DEFAULT_CLOUD_RELAY_ORIGIN = "https://relay.opencraft.app";
 
-export interface PersistedRelayEnrollment {
+export interface PersistedRelayNodeKey {
   readonly schemaVersion: 1;
+  readonly publicKey: string;
+  readonly privateKeyPkcs8: string;
+  readonly createdAt: number;
+}
+
+export interface PersistedRelayEnrollment {
+  readonly schemaVersion: 2;
+  readonly enabled: boolean;
+  readonly sovereign?: boolean;
   readonly relayOrigin: string;
   readonly actorId: string;
   readonly machineId: string;
@@ -38,9 +49,6 @@ export interface PersistedRelayEnrollment {
   readonly displayName?: string;
   readonly approvalRequired?: boolean;
   readonly hubClaimed?: boolean;
-  /** Present when enrolled in zero-signup sovereign Ed25519 mode (`cnf`-bound JWT). */
-  readonly ownerPublicKey?: string;
-  readonly ownerPrivateKeyPkcs8?: string;
 }
 
 export interface DaemonRelayPairingInvite {
@@ -87,6 +95,7 @@ export interface DaemonRelayActiveShareSummary {
 
 export interface DaemonRelayStatus {
   readonly enrolled: boolean;
+  readonly hasIdentity?: boolean;
   readonly connected: boolean;
   readonly activeWatchers: number;
   readonly relayOrigin: string | null;
@@ -194,13 +203,37 @@ function inferWorkstationLocationHint(): string | undefined {
   return undefined;
 }
 
+function validatePersistedNodeKey(raw: unknown): PersistedRelayNodeKey {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid persisted relay node key");
+  }
+  const r = raw as Record<string, unknown>;
+  if (
+    r.schemaVersion !== 1 ||
+    typeof r.publicKey !== "string" ||
+    !r.publicKey ||
+    typeof r.privateKeyPkcs8 !== "string" ||
+    !r.privateKeyPkcs8 ||
+    typeof r.createdAt !== "number"
+  ) {
+    throw new Error("Invalid persisted relay node key fields");
+  }
+  return {
+    schemaVersion: 1,
+    publicKey: r.publicKey,
+    privateKeyPkcs8: r.privateKeyPkcs8,
+    createdAt: r.createdAt,
+  };
+}
+
 function validatePersistedEnrollment(raw: unknown): PersistedRelayEnrollment {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Invalid persisted relay enrollment");
   }
   const r = raw as Record<string, unknown>;
   if (
-    r.schemaVersion !== 1 ||
+    r.schemaVersion !== 2 ||
+    typeof r.enabled !== "boolean" ||
     typeof r.relayOrigin !== "string" ||
     typeof r.actorId !== "string" ||
     !r.actorId ||
@@ -214,7 +247,9 @@ function validatePersistedEnrollment(raw: unknown): PersistedRelayEnrollment {
     throw new Error("Invalid persisted relay enrollment fields");
   }
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    enabled: r.enabled,
+    ...(typeof r.sovereign === "boolean" ? { sovereign: r.sovereign } : {}),
     relayOrigin: new URL(r.relayOrigin).origin,
     actorId: r.actorId,
     machineId: r.machineId,
@@ -224,8 +259,6 @@ function validatePersistedEnrollment(raw: unknown): PersistedRelayEnrollment {
     ...(typeof r.displayName === "string" && r.displayName.trim() ? { displayName: r.displayName.trim() } : {}),
     ...(typeof r.approvalRequired === "boolean" ? { approvalRequired: r.approvalRequired } : {}),
     ...(typeof r.hubClaimed === "boolean" ? { hubClaimed: r.hubClaimed } : {}),
-    ...(typeof r.ownerPublicKey === "string" ? { ownerPublicKey: r.ownerPublicKey } : {}),
-    ...(typeof r["ownerPrivateKeyPkcs8"] === "string" ? { ownerPrivateKeyPkcs8: r["ownerPrivateKeyPkcs8"] } : {}),
   };
 }
 
@@ -279,8 +312,10 @@ async function signOwnerDpopHeader(
  * enforces read-only collaborator scopes, and advertises LAN/Tailscale routes.
  */
 export class DaemonRelayEnrollmentService {
+  readonly #nodeKeyPath: string;
   readonly #enrollmentPath: string;
   readonly #fetch: typeof fetch;
+  #nodeKey: (PersistedRelayNodeKey & { readonly machineId: string }) | null = null;
   #state: PersistedRelayEnrollment | null = null;
   #pendingAuth: { relayOrigin: string; actorId: string; token: string } | null = null;
   #mux: RelayMuxClientConnection | null = null;
@@ -297,24 +332,27 @@ export class DaemonRelayEnrollmentService {
   #closed = false;
 
   constructor(private readonly options: DaemonRelayEnrollmentServiceOptions) {
+    this.#nodeKeyPath = join(options.dataDirectory, NODE_KEY_FILE_NAME);
     this.#enrollmentPath = join(options.dataDirectory, ENROLLMENT_FILE_NAME);
     this.#fetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
   status(): DaemonRelayStatus {
+    const active = this.#state !== null && this.#state.enabled;
     const validInvite =
-      this.#latestInvite && this.#latestInvite.expiresAt > Date.now() + 15_000 ? this.#latestInvite : null;
+      active && this.#latestInvite && this.#latestInvite.expiresAt > Date.now() + 15_000 ? this.#latestInvite : null;
     return {
-      enrolled: this.#state !== null,
-      connected: this.#mux?.connected() ?? false,
-      activeWatchers: this.#mux?.activeWatchers() ?? 0,
+      enrolled: active,
+      hasIdentity: this.#state !== null || this.#nodeKey !== null,
+      connected: active ? (this.#mux?.connected() ?? false) : false,
+      activeWatchers: active ? (this.#mux?.activeWatchers() ?? 0) : 0,
       relayOrigin: this.#state?.relayOrigin ?? this.#pendingAuth?.relayOrigin ?? null,
       actorId: this.#state?.actorId ?? this.#pendingAuth?.actorId ?? null,
-      machineId: this.#state?.machineId ?? null,
+      machineId: this.#state?.machineId ?? this.#nodeKey?.machineId ?? null,
       machineName: this.#state?.displayName ?? this.options.machineIdentity.name,
       approvalRequired: this.#state?.approvalRequired === true,
       hubClaimed: this.#state?.hubClaimed === true,
-      advertisedRoutes: this.#advertisedRoutes,
+      advertisedRoutes: active ? this.#advertisedRoutes : [],
       latestInvite: validInvite,
     };
   }
@@ -322,7 +360,7 @@ export class DaemonRelayEnrollmentService {
   async inspectDetailedStatus(options: { readonly ensureInvite?: boolean } = {}): Promise<DaemonRelayStatus> {
     const base = this.status();
     const state = this.#state;
-    if (!state) return base;
+    if (!state || !state.enabled) return base;
 
     let latestInvite = base.latestInvite ?? null;
     if (options.ensureInvite && !latestInvite) {
@@ -379,16 +417,16 @@ export class DaemonRelayEnrollmentService {
             ...(this.#knownShareUrls.has(s.grantId) ? { shareUrl: this.#knownShareUrls.get(s.grantId)! } : {}),
           }));
       }
-      if (inspectRes.status === 403 && state.ownerPublicKey && state.ownerPrivateKeyPkcs8) {
-        // Machine ownership was claimed to a Personal Hub in the browser! Sync new ownerActorId + sessionToken seamlessly.
+      if (inspectRes.status === 403 && state.sovereign !== false) {
+        const nodeKey = await this.#ensureNodeKey();
         const syncUrl = `${state.relayOrigin}/__opencraft_cloud/machines/sync-owner`;
         const syncRes = await this.#fetch(syncUrl, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "x-opencraft-dpop": await signOwnerDpopHeader(
-              state.ownerPublicKey,
-              state.ownerPrivateKeyPkcs8,
+              nodeKey.publicKey,
+              nodeKey.privateKeyPkcs8,
               "POST",
               syncUrl,
             ),
@@ -416,20 +454,16 @@ export class DaemonRelayEnrollmentService {
         };
         pendingApprovals = inspected.pendingApprovals ?? [];
         approvedDevices = inspected.approvedDevices ?? [];
-        if (
-          inspected.ownerActorId &&
-          inspected.ownerActorId !== state.actorId &&
-          state.ownerPublicKey &&
-          state.ownerPrivateKeyPkcs8
-        ) {
+        if (inspected.ownerActorId && inspected.ownerActorId !== state.actorId && state.sovereign !== false) {
+          const nodeKey = await this.#ensureNodeKey();
           const syncUrl = `${state.relayOrigin}/__opencraft_cloud/machines/sync-owner`;
           const syncRes = await this.#fetch(syncUrl, {
             method: "POST",
             headers: {
               "content-type": "application/json",
               "x-opencraft-dpop": await signOwnerDpopHeader(
-                state.ownerPublicKey,
-                state.ownerPrivateKeyPkcs8,
+                nodeKey.publicKey,
+                nodeKey.privateKeyPkcs8,
                 "POST",
                 syncUrl,
               ),
@@ -470,14 +504,24 @@ export class DaemonRelayEnrollmentService {
   }
 
   async loadAndResume(): Promise<DaemonRelayStatus> {
+    await this.#loadOptionalNodeKey();
     try {
       const content = await readFile(this.#enrollmentPath, "utf8");
       const parsed = validatePersistedEnrollment(JSON.parse(content));
+      if (parsed.sovereign !== false) {
+        const nodeKey = await this.#ensureNodeKey();
+        if (parsed.machineId !== nodeKey.machineId) {
+          await unlink(this.#enrollmentPath).catch(() => undefined);
+          return this.status();
+        }
+      }
       this.#state = parsed;
-      await this.#startMux(parsed);
+      if (parsed.enabled) {
+        await this.#startMux(parsed);
+      }
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        throw err;
+        await unlink(this.#enrollmentPath).catch(() => undefined);
       }
     }
     return this.status();
@@ -527,10 +571,105 @@ export class DaemonRelayEnrollmentService {
   }
 
   /**
-   * Zero-signup 1-click sovereign enrollment: generates (or reuses) a local
-   * Ed25519 workstation keypair, solves the stateless Hashcash PoW challenge,
-   * claims the machine on the Cloud Relay with DPoP proof, and connects `mux.v2`
-   * immediately without requiring any email, password, or account registration.
+   * Enables Remote Control: if a paused enrollment already exists for the same
+   * Relay origin and NodeKey, resumes `mux.v2` immediately while preserving all
+   * paired devices and Passkey Personal Hub claims; otherwise performs a
+   * self-certifying sovereign enrollment.
+   */
+  async enable(
+    input: {
+      readonly relayOrigin?: string;
+      readonly displayName?: string;
+      readonly approvalRequired?: boolean;
+      readonly licenseKey?: string;
+    } = {},
+  ): Promise<DaemonRelayStatus> {
+    const relayOrigin = new URL(input.relayOrigin?.trim() || this.#state?.relayOrigin || DEFAULT_CLOUD_RELAY_ORIGIN)
+      .origin;
+    const nodeKey = await this.#ensureNodeKey();
+    const current = this.#state;
+
+    if (
+      current &&
+      current.sovereign !== false &&
+      current.relayOrigin === relayOrigin &&
+      current.machineId === nodeKey.machineId &&
+      !input.licenseKey
+    ) {
+      const nextDisplayName = input.displayName?.trim() || current.displayName;
+      const nextApproval =
+        typeof input.approvalRequired === "boolean" ? input.approvalRequired : current.approvalRequired;
+      const resumed: PersistedRelayEnrollment = {
+        ...current,
+        enabled: true,
+        ...(nextDisplayName ? { displayName: nextDisplayName } : {}),
+        ...(typeof nextApproval === "boolean" ? { approvalRequired: nextApproval } : {}),
+      };
+      // Verify the cloud enrollment has not been remotely revoked; if revoked, re-enroll cleanly.
+      const inspectUrl = `${resumed.relayOrigin}/m/${resumed.machineId}/__inspect`;
+      const probe = await this.#fetch(inspectUrl, {
+        method: "GET",
+        headers: await this.#authHeaders(resumed, "GET", inspectUrl, false),
+      }).catch(() => null);
+      if (probe && (probe.status === 404 || probe.status === 401)) {
+        await this.enrollSovereignMachine({
+          relayOrigin,
+          ...(nextDisplayName ? { displayName: nextDisplayName } : {}),
+          approvalRequired: nextApproval === true,
+        });
+        return this.inspectDetailedStatus({ ensureInvite: true });
+      }
+      if (probe?.ok) {
+        const inspected = (await probe.json().catch(() => null)) as { revoked?: boolean } | null;
+        if (inspected?.revoked) {
+          await this.enrollSovereignMachine({
+            relayOrigin,
+            ...(nextDisplayName ? { displayName: nextDisplayName } : {}),
+            approvalRequired: nextApproval === true,
+          });
+          return this.inspectDetailedStatus({ ensureInvite: true });
+        }
+      }
+      this.#state = resumed;
+      await this.#writePrivateEnrollment(resumed);
+      await this.#startMux(resumed);
+      return this.inspectDetailedStatus({ ensureInvite: true });
+    }
+
+    await this.enrollSovereignMachine({
+      relayOrigin,
+      ...(input.displayName ? { displayName: input.displayName } : {}),
+      approvalRequired: input.approvalRequired === true,
+      ...(input.licenseKey ? { licenseKey: input.licenseKey } : {}),
+    });
+    return this.inspectDetailedStatus({ ensureInvite: true });
+  }
+
+  /**
+   * Pauses Remote Control (toggle OFF): disconnects the `mux.v2` tunnel and
+   * marks `enabled: false` on disk WITHOUT deleting the NodeKey or revoking
+   * paired phones / Personal Hub bindings.
+   */
+  async pause(): Promise<DaemonRelayStatus> {
+    if (this.#threadSyncTimer) {
+      clearTimeout(this.#threadSyncTimer);
+      this.#threadSyncTimer = null;
+    }
+    this.#mux?.close();
+    this.#mux = null;
+    this.#latestInvite = null;
+    if (this.#state) {
+      const paused: PersistedRelayEnrollment = { ...this.#state, enabled: false };
+      this.#state = paused;
+      await this.#writePrivateEnrollment(paused);
+    }
+    return this.status();
+  }
+
+  /**
+   * Zero-signup 1-click sovereign enrollment: uses the persistent self-certifying
+   * Ed25519 NodeKey (`machineId === uuid(sha256(NodePublicKey))`), solves the
+   * stateless Hashcash PoW challenge, and connects `mux.v2` immediately.
    */
   async enrollSovereignMachine(input: {
     readonly relayOrigin: string;
@@ -544,10 +683,7 @@ export class DaemonRelayEnrollmentService {
     readonly pairingInvite: DaemonRelayPairingInvite;
   }> {
     const relayOrigin = new URL(input.relayOrigin).origin;
-    const keys =
-      this.#state?.ownerPublicKey && this.#state?.ownerPrivateKeyPkcs8
-        ? { publicKey: this.#state.ownerPublicKey, privateKeyPkcs8: this.#state.ownerPrivateKeyPkcs8 }
-        : await generateEd25519OwnerKeyMaterial();
+    const nodeKey = await this.#ensureNodeKey();
 
     const powRes = await this.#fetch(`${relayOrigin}/__opencraft_cloud/pow/challenge?purpose=enroll`);
     if (!powRes.ok) throw new Error(`Failed to fetch PoW challenge (${powRes.status})`);
@@ -555,7 +691,7 @@ export class DaemonRelayEnrollmentService {
     const powNonce = await solveHashcashPow(powChallenge.challenge, powChallenge.bits);
 
     const enrollUrl = `${relayOrigin}/__opencraft_cloud/sovereign/enroll`;
-    const dpop = await signOwnerDpopHeader(keys.publicKey, keys.privateKeyPkcs8, "POST", enrollUrl);
+    const dpop = await signOwnerDpopHeader(nodeKey.publicKey, nodeKey.privateKeyPkcs8, "POST", enrollUrl);
     const locationHint = inferWorkstationLocationHint();
 
     const resolvedDisplayName =
@@ -569,7 +705,7 @@ export class DaemonRelayEnrollmentService {
         ...(locationHint ? { "x-opencraft-location-hint": locationHint } : {}),
       },
       body: JSON.stringify({
-        machineId: this.options.machineIdentity.machineId,
+        machineId: nodeKey.machineId,
         displayName: resolvedDisplayName,
         approvalRequired: input.approvalRequired === true,
         ...(input.licenseKey ? { licenseKey: input.licenseKey } : {}),
@@ -577,6 +713,7 @@ export class DaemonRelayEnrollmentService {
     });
     const body = (await res.json()) as {
       actorId?: string;
+      hubClaimed?: boolean;
       token?: string;
       machine?: { machineId: string; ownerActorId: string };
       credential?: string;
@@ -588,7 +725,9 @@ export class DaemonRelayEnrollmentService {
     }
 
     const persisted: PersistedRelayEnrollment = validatePersistedEnrollment({
-      schemaVersion: 1,
+      schemaVersion: 2,
+      enabled: true,
+      sovereign: true,
       relayOrigin,
       actorId: body.actorId,
       machineId: body.machine.machineId,
@@ -597,8 +736,7 @@ export class DaemonRelayEnrollmentService {
       enrolledAt: Date.now(),
       displayName: resolvedDisplayName,
       approvalRequired: body.pairing.approvalRequired,
-      ownerPublicKey: keys.publicKey,
-      ownerPrivateKeyPkcs8: keys.privateKeyPkcs8,
+      hubClaimed: body.hubClaimed === true,
     });
     await this.#writePrivateEnrollment(persisted);
     this.#state = persisted;
@@ -695,7 +833,9 @@ export class DaemonRelayEnrollmentService {
     }
 
     const persisted: PersistedRelayEnrollment = validatePersistedEnrollment({
-      schemaVersion: 1,
+      schemaVersion: 2,
+      enabled: true,
+      sovereign: false,
       relayOrigin,
       actorId: body.machine.ownerActorId,
       machineId: body.machine.machineId,
@@ -876,16 +1016,17 @@ export class DaemonRelayEnrollmentService {
     readonly machineId: string;
     readonly displayName: string;
   }> {
-    if (!this.#state) {
-      await this.enrollSovereignMachine({ relayOrigin: DEFAULT_CLOUD_RELAY_ORIGIN });
+    if (!this.#state || !this.#state.enabled) {
+      await this.enable({ relayOrigin: this.#state?.relayOrigin ?? DEFAULT_CLOUD_RELAY_ORIGIN });
     }
     const state = this.#requireEnrolled();
-    if (!state.ownerPublicKey || !state.ownerPrivateKeyPkcs8) {
+    if (state.sovereign === false) {
       throw new Error("Machine is missing sovereign owner key material");
     }
+    const nodeKey = await this.#ensureNodeKey();
     const key = await crypto.subtle.importKey(
       "pkcs8",
-      Buffer.from(state.ownerPrivateKeyPkcs8, "base64url"),
+      Buffer.from(nodeKey.privateKeyPkcs8, "base64url"),
       { name: "Ed25519" },
       false,
       ["sign"],
@@ -902,7 +1043,7 @@ export class DaemonRelayEnrollmentService {
       relayOrigin: state.relayOrigin,
       machineId: state.machineId,
       displayName,
-      ownerPublicKey: state.ownerPublicKey,
+      ownerPublicKey: nodeKey.publicKey,
       timestamp,
       nonce,
       signature: Buffer.from(sig).toString("base64url"),
@@ -926,7 +1067,7 @@ export class DaemonRelayEnrollmentService {
     const normalized = threads.slice(0, 15);
     this.#lastThreads = normalized;
     const state = this.#state;
-    if (!state) return;
+    if (!state || !state.enabled) return;
     const url = `${state.relayOrigin}/__opencraft_cloud/machines/${state.machineId}/thread-index`;
     await this.#fetch(url, {
       method: "POST",
@@ -949,12 +1090,26 @@ export class DaemonRelayEnrollmentService {
     await unlink(this.#enrollmentPath).catch(() => undefined);
     if (state) {
       const url = `${state.relayOrigin}/__opencraft_cloud/machines/${state.machineId}/revoke`;
-      const headers = await this.#authHeaders(state, "POST", url, false);
-      await this.#fetch(url, {
-        method: "POST",
-        headers,
-      }).catch(() => undefined);
+      const headers = await this.#authHeaders(state, "POST", url, false).catch(() => null);
+      if (headers) {
+        await this.#fetch(url, {
+          method: "POST",
+          headers,
+        }).catch(() => undefined);
+      }
     }
+  }
+
+  /**
+   * Explicitly revokes the current Cloud Relay machine binding and rotates a
+   * fresh Ed25519 NodeKey, deriving a brand-new self-certifying `machineId`.
+   */
+  async resetIdentity(): Promise<DaemonRelayStatus> {
+    await this.unenroll();
+    this.#nodeKey = null;
+    await unlink(this.#nodeKeyPath).catch(() => undefined);
+    await this.#ensureNodeKey();
+    return this.status();
   }
 
   close(): void {
@@ -977,10 +1132,11 @@ export class DaemonRelayEnrollmentService {
       authorization: `Bearer ${state.sessionToken}`,
       ...(jsonBody ? { "content-type": "application/json" } : {}),
     };
-    if (state.ownerPublicKey && state.ownerPrivateKeyPkcs8) {
+    if (state.sovereign !== false) {
+      const nodeKey = await this.#ensureNodeKey();
       headers["x-opencraft-dpop"] = await signOwnerDpopHeader(
-        state.ownerPublicKey,
-        state.ownerPrivateKeyPkcs8,
+        nodeKey.publicKey,
+        nodeKey.privateKeyPkcs8,
         method,
         url,
       );
@@ -1139,6 +1295,46 @@ export class DaemonRelayEnrollmentService {
       connection?.close();
       port.close();
     });
+  }
+
+  async #loadOptionalNodeKey(): Promise<void> {
+    if (this.#nodeKey) return;
+    try {
+      const content = await readFile(this.#nodeKeyPath, "utf8");
+      const parsed = validatePersistedNodeKey(JSON.parse(content));
+      const machineId = await deriveSelfCertifyingMachineId(parsed.publicKey);
+      this.#nodeKey = { ...parsed, machineId };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+        await unlink(this.#nodeKeyPath).catch(() => undefined);
+      }
+    }
+  }
+
+  async #ensureNodeKey(): Promise<PersistedRelayNodeKey & { readonly machineId: string }> {
+    await this.#loadOptionalNodeKey();
+    if (this.#nodeKey) return this.#nodeKey;
+    const generated = await generateEd25519OwnerKeyMaterial();
+    const persisted: PersistedRelayNodeKey = {
+      schemaVersion: 1,
+      publicKey: generated.publicKey,
+      privateKeyPkcs8: generated.privateKeyPkcs8,
+      createdAt: Date.now(),
+    };
+    await mkdir(this.options.dataDirectory, { recursive: true, mode: 0o700 });
+    const tempPath = `${this.#nodeKeyPath}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
+    const handle = await open(tempPath, "wx", 0o600);
+    try {
+      await handle.writeFile(`${JSON.stringify(persisted, null, 2)}\n`, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await chmod(tempPath, 0o600);
+    await rename(tempPath, this.#nodeKeyPath);
+    const machineId = await deriveSelfCertifyingMachineId(persisted.publicKey);
+    this.#nodeKey = { ...persisted, machineId };
+    return this.#nodeKey;
   }
 
   async #writePrivateEnrollment(state: PersistedRelayEnrollment): Promise<void> {

@@ -121,11 +121,11 @@ const origin = (originArgIdx >= 0 ? process.argv[originArgIdx + 1] : undefined) 
 
 const dataDir = await mkdtemp(join(tmpdir(), "oc-live-smoke-"));
 const { appHost, emitDelta, close: closeAppHost } = createEchoAppHost();
-const machineId = randomUUID();
+const localMachineId = randomUUID();
 const enrollment = new DaemonRelayEnrollmentService({
   dataDirectory: dataDir,
   appHost,
-  machineIdentity: { machineId, name: "Live Smoke Mac", platform: "darwin" },
+  machineIdentity: { machineId: localMachineId, name: "Live Smoke Mac", platform: "darwin" },
   batchWindowMs: 25,
 });
 
@@ -140,15 +140,26 @@ try {
   assert.equal(healthBody.ok, true);
   assert.equal(healthBody.protocol, 2);
 
-  // 2. Zero-Signup Sovereign Enrollment (Ed25519 DPoP + Hashcash PoW + TLS `mux.v2`, zero email/password!)
+  // 2. Zero-Signup Sovereign Enrollment (self-certifying Ed25519 NodeKey + Hashcash PoW + TLS `mux.v2`)
   const tEnroll0 = performance.now();
   await enrollment.enrollSovereignMachine({ relayOrigin: origin });
   await waitUntil(() => enrollment.status().connected, 15_000, "live TLS mux.v2 connected");
   const sovereignEnrollAndConnectMs = performance.now() - tEnroll0;
+  const machineId = enrollment.status().machineId!;
+  assert.ok(machineId && machineId !== localMachineId, "relay machineId must be self-certifying from NodeKey");
+
+  // 2b. Pause & resume connection without losing machineId
+  await enrollment.pause();
+  assert.equal(enrollment.status().enrolled, false);
+  assert.equal(enrollment.status().hasIdentity, true);
+  await enrollment.enable({ relayOrigin: origin });
+  await waitUntil(() => enrollment.status().connected, 15_000, "live TLS mux.v2 reconnected after pause");
+  assert.equal(enrollment.status().machineId, machineId);
 
   // 3. Pair mobile client with `opencraft://pair` + Ed25519 DPoP + 6-char short-code approval
   const invite = await enrollment.createPairingInvite({ approvalRequired: true });
   const parsedInvite = parsePairingUrl(invite.pairingUrl)!;
+  assert.equal(parsedInvite.machineId, machineId);
   const mobileDpop = await createEd25519DpopSigner();
   const redeemRes = await fetch(`${origin}/__opencraft_cloud/pair/redeem`, {
     method: "POST",
