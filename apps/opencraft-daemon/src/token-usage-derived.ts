@@ -176,11 +176,13 @@ export class RolloutDerivedTokenUsage {
     }
     for (const source of sources ?? []) await source.validate();
   }
-  private gap(id: string, thread: string | null, reason: string) {
+  private gap(id: string, thread: string | null, reason: string): boolean {
+    let queued = false;
     this.ledger.commitReplayBatch(()=>{
       const changed=this.statement(this.database, "INSERT INTO token_usage_gaps VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(server_id,gap_key) DO UPDATE SET ends_ms=NULL,reason=excluded.reason WHERE ends_ms IS NOT NULL OR reason!=excluded.reason").run(this.options.serverId, id, thread, null, reason, Date.now());
-      if(changed.changes){this.statement(this.database, "UPDATE token_usage_scopes SET revision=revision+1 WHERE server_id=?").run(this.options.serverId);if(thread&&!id.startsWith("retained:"))this.enqueueProjection(thread);}
+      if(changed.changes){this.statement(this.database, "UPDATE token_usage_scopes SET revision=revision+1 WHERE server_id=?").run(this.options.serverId);if(thread&&!id.startsWith("retained:")){this.enqueueProjection(thread);queued=true;}}
     });
+    return queued;
   }
   private clearGap(id: string) {
     this.ledger.commitReplayBatch(()=>{
@@ -335,20 +337,20 @@ export class RolloutDerivedTokenUsage {
       const file = this.statement(this.retained, "SELECT * FROM usage_files WHERE thread_id>? ORDER BY thread_id LIMIT 1").get(this.fileAfter);
       if (!file) { this.fileAfter = "";const more=this.roundProgress||this.dirty.size>0||!!this.statement(this.database,"SELECT 1 FROM usage_reproject LIMIT 1").get();this.roundProgress=false;if(!more){this.clearGap("building");this.clearGap("refresh-failed");}return more; }
       const thread = String(file.thread_id); this.fileAfter = thread;
-      let fingerprint = "missing";
+      let base = "missing", stamped = "missing";
       try {
-        // Stat before reading. A complete unchanged file has no new bytes, and
-        // re-resolving every path asked Codex Core for its directory. A recorded
-        // source-replaced failure keeps that pre-read size:dev:ino and is not
-        // reprojected, whatever the error was, until the source changes. An
-        // unreadable failure is not allowed to pin a file that again matches its
-        // stored identity with room for the cursor.
+        // Stat before reading. A recorded source-replaced failure is not
+        // reprojected while its pre-read size:dev:ino is unchanged. Content
+        // failures also watch mtime, so an in-place same-size correction is
+        // read again. A missing identity can still be read once the cursor fits.
         const current = await stat8(String(file.path)).catch(() => null);
         if (this.closed) return false;
-        fingerprint = current ? `${current.size}:${current.dev}:${current.ino}` : "missing";
+        base = current ? `${current.size}:${current.dev}:${current.ino}` : "missing";
+        stamped = current ? `${base}:${current.mtimeMs}` : "missing";
         const seen = this.steadyReplacement.get(thread);
-        const readableAgain = !!current && file.identity !== null && `${current.dev}:${current.ino}` === file.identity && Number(file.cursor) <= current.size;
-        if (file.complete === 1 && file.error === "source-replaced" && seen?.fingerprint === fingerprint && (seen.content || !readableAgain)) return true;
+        const comparable = seen?.content ? stamped : base;
+        const readableAgain = !!current && Number(file.cursor) <= current.size && (file.identity === null || `${current.dev}:${current.ino}` === file.identity);
+        if (file.complete === 1 && file.error === "source-replaced" && seen?.fingerprint === comparable && (seen.content || !readableAgain)) return true;
         if (file.complete === 1 && file.error === null && file.identity !== null && current && current.size === Number(file.cursor) && `${current.dev}:${current.ino}` === file.identity) {
           this.clearGap(`file:${thread}`);
           return true;
@@ -381,14 +383,14 @@ export class RolloutDerivedTokenUsage {
         if (result.events.length || result.cursor > Number(file.cursor)) { this.roundProgress=true;return true; }
       } catch (error) {
         if (this.closed) return false;
-        this.rememberFailure(thread, fingerprint, contentStableFailure(error));
+        const content = contentStableFailure(error);
+        this.rememberFailure(thread, content ? stamped : base, content);
         if (file.complete === 1 && file.error === "source-replaced") {
           this.gap(`file:${thread}`, thread, "source-replaced");
           return true;
         }
         this.statement(this.retained, "UPDATE usage_files SET error='source-replaced',complete=1 WHERE thread_id=?").run(thread);
-        this.gap(`file:${thread}`, thread, "source-replaced");
-        this.enqueueProjection(thread);
+        if (!this.gap(`file:${thread}`, thread, "source-replaced")) this.enqueueProjection(thread);
       }
       return true;
     } finally { this.activeRead = false; }

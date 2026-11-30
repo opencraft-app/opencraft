@@ -322,6 +322,36 @@ test("a source-replaced rollout with a stable session mismatch is not rewritten 
  }finally{probe.close();}
 }));
 
+test("a resolver failure before rollout identity is known is retried in the same instance",()=>fixture(async f=>{
+ await writeFile(f.path,start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2));
+ let unavailable=true;
+ const storage=new CodexNativeStorage(()=>f.home);
+ const d=new RolloutDerivedTokenUsage({databasePath:join(f.directory,"token-usage.sqlite"),nativeHome:f.home,serverId:"server",
+  resolveSource:async(id,path)=>{if(unavailable)throw new Error("Native HOME is unavailable");return storage.resolve(id,path);}});
+ try{
+  await drain(d);assert.notEqual(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,true);
+  const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"),{readOnly:true});
+  try{const row=retained.prepare("SELECT identity,error,complete FROM usage_files").get()!;assert.equal(row.identity,null);assert.equal(row.error,"source-replaced");assert.equal(row.complete,1);}finally{retained.close();}
+  unavailable=false;await drain(d);
+  assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).summary.categories.settled,"5");assert.equal(snapshot(d).coverage.partial,false);
+ }finally{d.close();}
+}));
+
+test("a same-size in-place correction of a session mismatch is read again",()=>fixture(async f=>{
+ const other="019a0000-0000-7000-8000-000000000099";
+ const body=line("event_msg",{type:"task_started",turn_id:turn})+line("turn_context",{turn_id:turn,model:"model-a"})+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2);
+ const bad=line("session_meta",{id:other,model_provider:"provider"})+body,good=line("session_meta",{id:thread,model_provider:"provider"})+body;
+ assert.equal(Buffer.byteLength(bad),Buffer.byteLength(good));
+ await writeFile(f.path,bad);
+ const d=f.open();await drain(d);assert.notEqual(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,true);
+ const before=await stat(f.path);
+ await writeFile(f.path,good);
+ const after=await stat(f.path);
+ assert.equal(after.ino,before.ino);assert.equal(after.size,before.size);assert.notEqual(after.mtimeMs,before.mtimeMs);
+ await drain(d);
+ assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).summary.categories.settled,"5");assert.equal(snapshot(d).coverage.partial,false);
+}));
+
 test("a same-inode truncate that is written back is read again",()=>fixture(async f=>{
  const original=start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2);
  await writeFile(f.path,original);
