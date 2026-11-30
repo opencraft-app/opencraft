@@ -19,6 +19,7 @@ import { createDesktopProduct } from "./desktop-product-main-entry.js";
 import { activateDesktopProduct } from "./desktop-product-lifetime.js";
 import type { DesktopProductSession } from "./product-contract.js";
 import { desktopSkillHubPublicError, requestDesktopSkillHub } from "./skillhub-http.js";
+import { desktopPreviewProduct } from "./product-identity.js";
 import { resolveDesktopProduct } from "./desktop-product-identity-entry.js";
 import {
   prepareDesktopDirectories,
@@ -72,9 +73,11 @@ import { remoteServerOrigin } from "@opencraft/plugin-local-account/connections"
 import {
   BrowserWindow,
   app,
+  autoUpdater,
   dialog,
   ipcMain,
   nativeTheme,
+  net,
   powerMonitor,
   powerSaveBlocker,
   screen,
@@ -84,7 +87,17 @@ import {
   type WebContents,
 } from "electron";
 import { DesktopPowerSaveCoordinator } from "./power-save-coordinator.js";
+import {
+  DesktopUpdateCoordinator,
+  applyLinuxAppImageReplacement,
+  detectDesktopUpdateMode,
+  spawnDetachedExecutable,
+  stageMacSquirrelLoopbackUpdate,
+} from "./desktop-update-coordinator.js";
+import type { DesktopUpdateAction } from "@opencraft/app-host-protocol/client-updates";
 import { CONNECT_APP_HOST_MESSAGE, isConnectAppHostMessage } from "@opencraft/app-host-protocol";
+
+declare const __OPENCRAFT_DESKTOP_RELEASE_VERSION__: string | undefined;
 
 import {
   createWorkbenchStaticServer,
@@ -113,9 +126,10 @@ let desktopPaths!: DesktopDirectoryPlan;
 
 const thinServer = app.commandLine.getSwitchValue("server-url");
 const devWorktreeLabel = !app.isPackaged ? process.env.OPENCRAFT_DEV_WORKTREE_LABEL?.trim() || null : null;
-const devRendererOrigin = !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/u.test(process.env.OPENCRAFT_DEV_RENDERER_ORIGIN?.trim() ?? "")
-  ? process.env.OPENCRAFT_DEV_RENDERER_ORIGIN!.trim()
-  : null;
+const devRendererOrigin =
+  !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/u.test(process.env.OPENCRAFT_DEV_RENDERER_ORIGIN?.trim() ?? "")
+    ? process.env.OPENCRAFT_DEV_RENDERER_ORIGIN!.trim()
+    : null;
 const devLoopbackStateFile = !app.isPackaged ? process.env.OPENCRAFT_DEV_LOOPBACK_STATE_FILE?.trim() || null : null;
 let mainWindow: BrowserWindow | null = null;
 let mainWindowFrameBinding: WindowFramePersistenceBinding | null = null;
@@ -128,6 +142,8 @@ let loopbackHost: WorkbenchStaticServer | null = null;
 let accountAttachment: DesktopAccountAttachment | null = null;
 let rendererOrigin: string | null = null;
 let daemonManager: OpenCraftDaemonClientManager | null = null;
+let desktopUpdates: DesktopUpdateCoordinator | null = null;
+let allowNativeQuitForUpdate = false;
 const daemonBridges = new Set<{ close(): void }>();
 let daemonBridgeSequence = 0;
 const desktopPowerSave = new DesktopPowerSaveCoordinator(
@@ -777,6 +793,17 @@ function reconcileRelaySleepBlocker(): {
 
 function buildDesktopTrayState(): DesktopTrayState {
   const sleep = reconcileRelaySleepBlocker();
+  const updateSnapshot = desktopUpdates?.getState();
+  const trayUpdate =
+    updateSnapshot &&
+    (updateSnapshot.phase === "available" || updateSnapshot.phase === "ready") &&
+    updateSnapshot.available &&
+    updateSnapshot.dismissedVersion !== updateSnapshot.available.version
+      ? {
+          phase: updateSnapshot.phase,
+          version: updateSnapshot.available.version,
+        }
+      : undefined;
   return {
     ...(daemonManager
       ? {
@@ -798,6 +825,7 @@ function buildDesktopTrayState(): DesktopTrayState {
           taskKeepAwakeActive: desktopPowerSave.isBlocking,
         }
       : {}),
+    ...(trayUpdate ? { update: trayUpdate } : {}),
     ...(isLoginItemSupported() ? { openAtLogin: readOpenAtLogin() } : {}),
     ...(process.platform === "darwin" ? { menuBarOnly: readMenuBarOnly() } : {}),
   };
@@ -903,6 +931,37 @@ ipcMain.handle("opencraft:relay-invoke", async (event, action: unknown, payload:
 ipcMain.handle("opencraft:relay-consume-pair-urls", (event) => {
   if (!trustedLoginCaller(event)) throw new Error("Untrusted relay caller");
   return pendingRelayPairUrls.splice(0);
+});
+
+ipcMain.handle("opencraft:updates-get-state", (event) => {
+  if (!trustedLoginCaller(event)) throw new Error("Untrusted updates caller");
+  if (!desktopUpdates) {
+    throw new Error("Desktop update service is not initialized");
+  }
+  return desktopUpdates.getState();
+});
+
+ipcMain.handle("opencraft:updates-invoke", async (event, rawAction: unknown) => {
+  if (!trustedLoginCaller(event)) throw new Error("Untrusted updates caller");
+  if (!desktopUpdates) {
+    throw new Error("Desktop update service is not initialized");
+  }
+  if (!rawAction || typeof rawAction !== "object" || Array.isArray(rawAction)) {
+    throw new Error("Invalid desktop update action");
+  }
+  const action = rawAction as DesktopUpdateAction;
+  if (
+    action.type !== "check" &&
+    action.type !== "download" &&
+    action.type !== "cancel-download" &&
+    action.type !== "install" &&
+    action.type !== "open-browser-download" &&
+    action.type !== "dismiss" &&
+    action.type !== "set-channel"
+  ) {
+    throw new Error("Unsupported desktop update action");
+  }
+  return await desktopUpdates.invoke(action);
 });
 ipcMain.handle("opencraft:relay-consume-hub-enroll-urls", (event) => {
   if (!trustedLoginCaller(event)) throw new Error("Untrusted relay caller");
@@ -1046,9 +1105,7 @@ function getMacWindowButtonPosition(windowZoom = 1): { x: number; y: number } {
 
 function syncMacWindowButtonPosition(window: BrowserWindow): void {
   if (process.platform !== "darwin" || window.isDestroyed() || window.isFullScreen()) return;
-  window.setWindowButtonPosition(
-    getMacWindowButtonPosition(window.webContents.getZoomFactor()),
-  );
+  window.setWindowButtonPosition(getMacWindowButtonPosition(window.webContents.getZoomFactor()));
 }
 
 function applyWindowAppearance(window: BrowserWindow, appearance: WindowAppearanceMessage): void {
@@ -1405,6 +1462,7 @@ const lifecycle = new DesktopLifecycle({
     mainWindowFrameBinding?.flush();
     stopRelayStatusPolling();
     stopRelaySleepBlocker();
+    desktopUpdates?.close();
     desktopPowerSave.close();
     desktopServers.close();
     desktopLocale.dispose();
@@ -1481,6 +1539,9 @@ async function bootstrap(): Promise<void> {
     void ensureMainWindow().catch(console.error);
   });
   app.on("before-quit", (event) => {
+    if (allowNativeQuitForUpdate) {
+      return;
+    }
     event.preventDefault();
     void lifecycle.requestQuit("app");
   });
@@ -1585,6 +1646,91 @@ async function bootstrap(): Promise<void> {
     localeSource: "SYSTEM",
     systemLocale: app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   });
+  const desktopPlatform: "darwin" | "win32" | "linux" =
+    process.platform === "win32" ? "win32" : process.platform === "linux" ? "linux" : "darwin";
+  const feedOriginOverride = process.env.OPENCRAFT_UPDATE_FEED_ORIGIN?.trim() || undefined;
+  const simulatedVersion = !app.isPackaged ? process.env.OPENCRAFT_SIMULATE_APP_VERSION?.trim() : undefined;
+  const currentReleaseVersion =
+    simulatedVersion ||
+    (typeof __OPENCRAFT_DESKTOP_RELEASE_VERSION__ === "string" && __OPENCRAFT_DESKTOP_RELEASE_VERSION__) ||
+    app.getVersion();
+  const simulatedInPlace = !app.isPackaged && process.env.OPENCRAFT_SIMULATE_UPDATE_MODE === "in-place";
+  const detectedUpdateMode = simulatedInPlace
+    ? ({ mode: "in-place", disabledReason: null } as const)
+    : await detectDesktopUpdateMode({
+        platform: process.platform,
+        isPackaged: app.isPackaged,
+        isPreviewProduct: desktopProduct.applicationId === desktopPreviewProduct.applicationId,
+        devWorktreeLabel,
+        execPath: process.execPath,
+        appImagePath: process.env.APPIMAGE,
+        feedOriginOverride,
+      });
+  desktopUpdates = new DesktopUpdateCoordinator({
+    platform: desktopPlatform,
+    currentVersion: currentReleaseVersion,
+    updatesDirectory: join(desktopPaths.userDataDirectory, "updates"),
+    mode: detectedUpdateMode.mode,
+    disabledReason: detectedUpdateMode.disabledReason,
+    ...(feedOriginOverride ? { releasesOrigin: feedOriginOverride, allowHttpLoopback: true } : {}),
+    fetchImpl: (input, init) => net.fetch(input as string | Request, init),
+    openExternalUrl: async (url) => {
+      const parsed = new URL(url);
+      const isLoopback =
+        parsed.protocol === "http:" &&
+        Boolean(feedOriginOverride) &&
+        (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+      if ((parsed.protocol !== "https:" && !isLoopback) || parsed.username || parsed.password) {
+        throw new Error("Refusing to open non-HTTPS update URL");
+      }
+      await shell.openExternal(parsed.href);
+    },
+    applyStagedInstall: async (staged) => {
+      if (desktopPlatform === "darwin") {
+        return await lifecycle.confirmAndStopForUpdate(
+          () => {
+            allowNativeQuitForUpdate = true;
+            autoUpdater.quitAndInstall();
+          },
+          {
+            beforeStop: () => stageMacSquirrelLoopbackUpdate({ autoUpdater, staged }),
+          },
+        );
+      }
+      if (desktopPlatform === "linux") {
+        const appImageTarget = process.env.APPIMAGE?.trim();
+        if (!appImageTarget) {
+          throw new Error("APPIMAGE path is unavailable for in-place replacement");
+        }
+        return await lifecycle.confirmAndStopForUpdate(async () => {
+          await applyLinuxAppImageReplacement({
+            stagedFilePath: staged.filePath,
+            targetAppImagePath: appImageTarget,
+          });
+          spawnDetachedExecutable(appImageTarget);
+          app.exit(0);
+        });
+      }
+      return await lifecycle.confirmAndStopForUpdate(async () => {
+        const openError = await shell.openPath(staged.filePath);
+        if (openError) {
+          spawnDetachedExecutable(staged.filePath, ["--updated"]);
+        }
+        app.exit(0);
+      });
+    },
+    onChange: (state) => {
+      if (mainWebContents && !mainWebContents.isDestroyed()) {
+        mainWebContents.send("opencraft:updates-state-changed", state);
+      }
+      refreshDesktopTrayState();
+    },
+  });
+  await desktopUpdates.initialize();
+  powerMonitor.on("resume", () => {
+    desktopUpdates?.notifySystemResume();
+  });
+
   tray = createDesktopTray(
     {
       open: () => {
@@ -1592,6 +1738,12 @@ async function bootstrap(): Promise<void> {
       },
       quit: () => {
         void lifecycle.requestQuit("tray");
+      },
+      openUpdateSettings: () => {
+        void openDesktopSettings("updates").catch(console.error);
+      },
+      installUpdate: () => {
+        void desktopUpdates?.invoke({ type: "install" }).catch(console.error);
       },
       ...(daemonManager
         ? {

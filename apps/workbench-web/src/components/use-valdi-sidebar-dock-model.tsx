@@ -14,6 +14,8 @@ import {
 import { shellNavigationLabels } from "./shell-navigation/navigation-labels";
 import { useShellNavigationBridge } from "./shell-presentation";
 import { currentPlatform, hasManagedWebUpdates, useManagedWebUpdateNotice } from "./web-updates-settings";
+import { getClientUpdateRuntime, hasClientAppUpdates, useClientUpdateNotice } from "../runtime/client-update-store";
+import { useUiPreferencesRuntime } from "../runtime/ui-preferences-runtime";
 
 export function mapValdiSidebarIcon(name: string | undefined): IconName {
   switch (name) {
@@ -115,7 +117,12 @@ export function mapValdiSidebarIcon(name: string | undefined): IconName {
 function ManagedWebUpdateBridge({
   onChange,
 }: {
-  readonly onChange: (state: { visible: boolean; updateAvailable: boolean; latestVersion: string | null }) => void;
+  readonly onChange: (state: {
+    visible: boolean;
+    updateAvailable: boolean;
+    readyToInstall?: boolean;
+    latestVersion: string | null;
+  }) => void;
 }) {
   const notice = useManagedWebUpdateNotice();
   useLayoutEffect(() => {
@@ -126,6 +133,33 @@ function ManagedWebUpdateBridge({
     });
     return () => onChange({ visible: false, updateAvailable: false, latestVersion: null });
   }, [notice.visible, notice.updateAvailable, notice.latestVersion, onChange]);
+  return null;
+}
+
+function ClientUpdateBridge({
+  onChange,
+}: {
+  readonly onChange: (state: {
+    visible: boolean;
+    updateAvailable: boolean;
+    readyToInstall?: boolean;
+    latestVersion: string | null;
+  }) => void;
+}) {
+  const preferences = useUiPreferencesRuntime();
+  useLayoutEffect(() => {
+    getClientUpdateRuntime().attachPreferences(preferences);
+  }, [preferences]);
+  const notice = useClientUpdateNotice();
+  useLayoutEffect(() => {
+    onChange({
+      visible: notice.visible,
+      updateAvailable: notice.updateAvailable,
+      readyToInstall: notice.readyToInstall,
+      latestVersion: notice.latestVersion ?? null,
+    });
+    return () => onChange({ visible: false, updateAvailable: false, readyToInstall: false, latestVersion: null });
+  }, [notice.visible, notice.updateAvailable, notice.readyToInstall, notice.latestVersion, onChange]);
   return null;
 }
 
@@ -149,6 +183,7 @@ export function useValdiSidebarDockModel({
   const [updateNotice, setUpdateNotice] = useState<{
     visible: boolean;
     updateAvailable: boolean;
+    readyToInstall?: boolean;
     latestVersion: string | null;
   }>({ visible: false, updateAvailable: false, latestVersion: null });
 
@@ -240,15 +275,23 @@ export function useValdiSidebarDockModel({
     }
 
     const updateNoticeTitle = updateNotice.visible
-      ? updateNotice.updateAvailable
+      ? updateNotice.readyToInstall
         ? intl.formatMessage(
             {
-              id: "webUpdates.noticeAvailable",
-              defaultMessage: "Update available (v{version}), click to download",
+              id: "clientUpdates.noticeReady",
+              defaultMessage: "Update v{version} ready, click to install",
             },
             { version: updateNotice.latestVersion ?? "" },
           )
-        : text("webUpdates.noticeRefresh", "New version ready, click to refresh")
+        : updateNotice.updateAvailable
+          ? intl.formatMessage(
+              {
+                id: "webUpdates.noticeAvailable",
+                defaultMessage: "Update available (v{version}), click to download",
+              },
+              { version: updateNotice.latestVersion ?? "" },
+            )
+          : text("webUpdates.noticeRefresh", "New version ready, click to refresh")
       : undefined;
 
     return {
@@ -276,9 +319,15 @@ export function useValdiSidebarDockModel({
 
   const canObserveManagedUpdates =
     Boolean(shellNavBridge?.footerConfig) && currentPlatform() === "web" && hasManagedWebUpdates();
+  const canObserveClientUpdates =
+    Boolean(shellNavBridge?.footerConfig) && !canObserveManagedUpdates && hasClientAppUpdates();
 
   return {
     dock,
-    updateBridgeNode: canObserveManagedUpdates ? <ManagedWebUpdateBridge onChange={setUpdateNotice} /> : null,
+    updateBridgeNode: canObserveManagedUpdates ? (
+      <ManagedWebUpdateBridge onChange={setUpdateNotice} />
+    ) : canObserveClientUpdates ? (
+      <ClientUpdateBridge onChange={setUpdateNotice} />
+    ) : null,
   };
 }

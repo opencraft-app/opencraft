@@ -9,16 +9,21 @@ import {
   prepareDesktopDirectories,
   resolveDesktopDirectoryPlan,
 } from "../../apps/desktop/src/desktop-directories.ts";
-import {
-  desktopPreviewProduct,
-  desktopProduct,
-} from "../../apps/desktop/src/product-identity.ts";
+import { desktopPreviewProduct, desktopProduct } from "../../apps/desktop/src/product-identity.ts";
 import { daemonLaunchSpec } from "../../apps/desktop/src/daemon-client.ts";
 
 const appDataDirectory = "/Users/test/Library/Application Support";
 const homeDirectory = "/Users/test";
-const legacyProduct = { ...desktopProduct, legacyProfileDirectoryNames: ["Legacy Workbench"], legacyDaemonName: "legacy-daemon" };
-const legacyPreviewProduct = { ...desktopPreviewProduct, legacyProfileDirectoryNames: ["Legacy Workbench Preview"], legacyDaemonName: "legacy-daemon" };
+const legacyProduct = {
+  ...desktopProduct,
+  legacyProfileDirectoryNames: ["Legacy Workbench"],
+  legacyDaemonName: "legacy-daemon",
+};
+const legacyPreviewProduct = {
+  ...desktopPreviewProduct,
+  legacyProfileDirectoryNames: ["Legacy Workbench Preview"],
+  legacyDaemonName: "legacy-daemon",
+};
 
 test("production and Preview resolve stable product-free directory identities", () => {
   const production = resolveDesktopDirectoryPlan({
@@ -58,6 +63,19 @@ test("explicit profile and product-home overrides stay authoritative and skip mi
   assert.equal(plan.legacyUserDataDirectory, null);
   assert.equal(plan.productHomeDirectory, "/tmp/opencraft-product-home");
   assert.equal(plan.migrationAllowed, false);
+
+  const longProfile = `/var/folders/fq/706fv_6x1mg9bds7n27srsgw0000gn/T/opencraft-live-rehearsal-ppZh89/profile-switch`;
+  const longPlan = resolveDesktopDirectoryPlan({
+    appDataDirectory,
+    homeDirectory,
+    product: legacyProduct,
+    requestedUserDataDirectory: longProfile,
+    platform: "darwin",
+  });
+  assert.ok(
+    Buffer.byteLength(longPlan.daemonEndpoint, "utf8") <= 100,
+    `Expected Unix socket path <= 100 bytes, got ${longPlan.daemonEndpoint}`,
+  );
 });
 
 test("legacy production state migrates atomically and retains a rollback link", async () => {
@@ -94,7 +112,12 @@ test("legacy production state migrates atomically and retains a rollback link", 
 test("an active legacy daemon keeps the launch on the intact legacy profile", async () => {
   const root = await mkdtemp(join(tmpdir(), "opencraft-directory-active-"));
   try {
-    const plan = resolveDesktopDirectoryPlan({ appDataDirectory: root, homeDirectory: root, product: legacyProduct, platform: "darwin" });
+    const plan = resolveDesktopDirectoryPlan({
+      appDataDirectory: root,
+      homeDirectory: root,
+      product: legacyProduct,
+      platform: "darwin",
+    });
     assert.ok(plan.legacyUserDataDirectory);
     await mkdir(plan.legacyUserDataDirectory, { recursive: true });
     await writeFile(join(plan.legacyUserDataDirectory, "kept"), "yes");
@@ -111,7 +134,12 @@ test("an active legacy daemon keeps the launch on the intact legacy profile", as
 test("a failed post-rename migration rolls back and launches from the legacy profile", async () => {
   const root = await mkdtemp(join(tmpdir(), "opencraft-directory-rollback-"));
   try {
-    const plan = resolveDesktopDirectoryPlan({ appDataDirectory: root, homeDirectory: root, product: legacyProduct, platform: "darwin" });
+    const plan = resolveDesktopDirectoryPlan({
+      appDataDirectory: root,
+      homeDirectory: root,
+      product: legacyProduct,
+      platform: "darwin",
+    });
     assert.ok(plan.legacyUserDataDirectory);
     await mkdir(plan.legacyUserDataDirectory, { recursive: true });
     await writeFile(join(plan.legacyUserDataDirectory, "legacy-daemon.token"), "legacy-token");
@@ -135,21 +163,24 @@ test("a failed post-rename migration rolls back and launches from the legacy pro
 });
 
 test("daemon launch consumes resolver-owned endpoint, token and runtime cwd", () => {
-  const spec = daemonLaunchSpec({
-    endpoint: "/state/OpenCraft/opencraft-daemon.sock",
-    tokenPath: "/state/OpenCraft/opencraft-daemon.token",
-    runtimeDirectory: "/state/OpenCraft/runtime",
-    daemonEntry: "/app/runtime/opencraft-daemon.cjs",
-    dshExecutable: "/app/runtime/dsh/bin.js",
-    dshCapabilityPlugin: "/app/runtime/dsh/plugin.mjs",
-    dataDirectory: "/state/OpenCraft/dsh",
-    modelStorageDirectory: "/Users/test/.opencraft",
-    skillsDirectory: "/Users/test/.opencraft/skills",
-    codexExecutable: "/Users/test/.local/bin/codex",
-    codexDataDirectory: "/state/OpenCraft/codex",
-    nativeCodexHomeDirectory: "/Users/example/.codex",
-    executable: "/Applications/OpenCraft.app/Contents/MacOS/OpenCraft",
-  }, "secret");
+  const spec = daemonLaunchSpec(
+    {
+      endpoint: "/state/OpenCraft/opencraft-daemon.sock",
+      tokenPath: "/state/OpenCraft/opencraft-daemon.token",
+      runtimeDirectory: "/state/OpenCraft/runtime",
+      daemonEntry: "/app/runtime/opencraft-daemon.cjs",
+      dshExecutable: "/app/runtime/dsh/bin.js",
+      dshCapabilityPlugin: "/app/runtime/dsh/plugin.mjs",
+      dataDirectory: "/state/OpenCraft/dsh",
+      modelStorageDirectory: "/Users/test/.opencraft",
+      skillsDirectory: "/Users/test/.opencraft/skills",
+      codexExecutable: "/Users/test/.local/bin/codex",
+      codexDataDirectory: "/state/OpenCraft/codex",
+      nativeCodexHomeDirectory: "/Users/example/.codex",
+      executable: "/Applications/OpenCraft.app/Contents/MacOS/OpenCraft",
+    },
+    "secret",
+  );
   assert.equal(spec.options.cwd, "/state/OpenCraft/runtime");
   assert.equal(spec.options.env.OPENCRAFT_DAEMON_AUTH_TOKEN, "secret");
   assert.deepEqual(spec.args.slice(0, 4), [
@@ -163,45 +194,72 @@ test("daemon launch consumes resolver-owned endpoint, token and runtime cwd", ()
   assert.ok(spec.args.includes("/state/OpenCraft/codex"));
   assert.ok(spec.args.includes("/Users/example/.codex"));
   assert.equal(spec.args.includes("--machine-name"), false);
-  const named = daemonLaunchSpec({
-    endpoint: "/srv/state/daemon.sock",
-    tokenPath: "/srv/state/daemon.token",
-    runtimeDirectory: "/srv/runtime",
-    daemonEntry: "/srv/runtime/opencraft-daemon.cjs",
-    dshExecutable: "/srv/runtime/dsh/bin.js",
-    dataDirectory: "/srv/state/data",
-    codexExecutable: "/usr/local/bin/codex",
-    codexDataDirectory: "/srv/state/codex",
-    nativeCodexHomeDirectory: "/srv/home/.codex",
-    executable: "/usr/bin/node",
-    machineName: "我的服务器",
-  }, "secret");
+  const named = daemonLaunchSpec(
+    {
+      endpoint: "/srv/state/daemon.sock",
+      tokenPath: "/srv/state/daemon.token",
+      runtimeDirectory: "/srv/runtime",
+      daemonEntry: "/srv/runtime/opencraft-daemon.cjs",
+      dshExecutable: "/srv/runtime/dsh/bin.js",
+      dataDirectory: "/srv/state/data",
+      codexExecutable: "/usr/local/bin/codex",
+      codexDataDirectory: "/srv/state/codex",
+      nativeCodexHomeDirectory: "/srv/home/.codex",
+      executable: "/usr/bin/node",
+      machineName: "我的服务器",
+    },
+    "secret",
+  );
   assert.deepEqual(named.args.slice(-2), ["--machine-name", "我的服务器"]);
 });
 
 test("the desktop asks for local Codex Host overlays only together with a Core endpoint", () => {
   const base = {
-    endpoint: "/state/daemon.sock", tokenPath: "/state/daemon.token", runtimeDirectory: "/state/runtime", daemonEntry: "/app/daemon.cjs",
-    dshExecutable: "/app/dsh", dshCapabilityPlugin: "/app/plugin.mjs", dataDirectory: "/state/dsh", codexExecutable: "/app/codex",
-    codexDataDirectory: "/state/codex", nativeCodexHomeDirectory: "/home/.codex", executable: "/app/OpenCraft",
+    endpoint: "/state/daemon.sock",
+    tokenPath: "/state/daemon.token",
+    runtimeDirectory: "/state/runtime",
+    daemonEntry: "/app/daemon.cjs",
+    dshExecutable: "/app/dsh",
+    dshCapabilityPlugin: "/app/plugin.mjs",
+    dataDirectory: "/state/dsh",
+    codexExecutable: "/app/codex",
+    codexDataDirectory: "/state/codex",
+    nativeCodexHomeDirectory: "/home/.codex",
+    executable: "/app/OpenCraft",
   } as Parameters<typeof daemonLaunchSpec>[0];
-  const args = (options: Partial<Parameters<typeof daemonLaunchSpec>[0]>) => daemonLaunchSpec({ ...base, ...options }, "token").args;
+  const args = (options: Partial<Parameters<typeof daemonLaunchSpec>[0]>) =>
+    daemonLaunchSpec({ ...base, ...options }, "token").args;
   const withCore = args({ codexCoreEndpoint: "/state/core.sock", codexCoreHostOverlays: true });
   assert.ok(withCore.includes("--codex-core-host-overlays"));
   assert.equal(withCore[withCore.indexOf("--codex-core-endpoint") + 1], "/state/core.sock");
-  assert.ok(!args({ codexCoreEndpoint: "/state/core.sock" }).includes("--codex-core-host-overlays"), "pass-through stays the default");
+  assert.ok(
+    !args({ codexCoreEndpoint: "/state/core.sock" }).includes("--codex-core-host-overlays"),
+    "pass-through stays the default",
+  );
   assert.ok(!args({ codexCoreHostOverlays: true }).includes("--codex-core-host-overlays"), "no overlays without Core");
 });
 
 test("the desktop asks the daemon for its Codex bridge stack only without an explicit Core", () => {
   const base = {
-    endpoint: "/state/daemon.sock", tokenPath: "/state/daemon.token", runtimeDirectory: "/state/runtime", daemonEntry: "/app/daemon.cjs",
-    dshExecutable: "/app/dsh", dataDirectory: "/state/dsh", codexExecutable: "/app/codex",
-    codexDataDirectory: "/state/codex", nativeCodexHomeDirectory: "/home/.codex", executable: "/app/OpenCraft",
+    endpoint: "/state/daemon.sock",
+    tokenPath: "/state/daemon.token",
+    runtimeDirectory: "/state/runtime",
+    daemonEntry: "/app/daemon.cjs",
+    dshExecutable: "/app/dsh",
+    dataDirectory: "/state/dsh",
+    codexExecutable: "/app/codex",
+    codexDataDirectory: "/state/codex",
+    nativeCodexHomeDirectory: "/home/.codex",
+    executable: "/app/OpenCraft",
   } as Parameters<typeof daemonLaunchSpec>[0];
-  const args = (options: Partial<Parameters<typeof daemonLaunchSpec>[0]>) => daemonLaunchSpec({ ...base, ...options }, "token").args;
+  const args = (options: Partial<Parameters<typeof daemonLaunchSpec>[0]>) =>
+    daemonLaunchSpec({ ...base, ...options }, "token").args;
   const stack = args({ codexBridgeStack: "/app/runtime/codex-bridge" });
   assert.equal(stack[stack.indexOf("--codex-bridge-stack") + 1], "/app/runtime/codex-bridge");
   assert.ok(!args({}).includes("--codex-bridge-stack"), "off by default");
-  assert.ok(!args({ codexBridgeStack: "/app/runtime/codex-bridge", codexCoreEndpoint: "/state/core.sock" }).includes("--codex-bridge-stack"));
+  assert.ok(
+    !args({ codexBridgeStack: "/app/runtime/codex-bridge", codexCoreEndpoint: "/state/core.sock" }).includes(
+      "--codex-bridge-stack",
+    ),
+  );
 });

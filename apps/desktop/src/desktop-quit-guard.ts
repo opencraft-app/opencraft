@@ -44,17 +44,33 @@ export async function evaluateDesktopQuit(options: EvaluateDesktopQuitOptions): 
   const tasksRunning = options.activeTaskCount > 0;
   const relayActive = options.relayEnrolled;
 
-  if (options.source === "tray") {
+  if (options.source === "tray" || options.source === "update") {
     if (!tasksRunning) return "quit";
     const intl = options.locale.getSnapshot().intl;
     const cancelLabel = intl.formatMessage({
       id: "desktop.quitConfirm.cancel",
       defaultMessage: "Cancel",
     });
-    const quitNowLabel = intl.formatMessage({
-      id: "desktop.quitConfirm.quitNow",
-      defaultMessage: "Quit Completely",
-    });
+    const confirmLabel =
+      options.source === "update"
+        ? intl.formatMessage({
+            id: "desktop.quitConfirm.updateNow",
+            defaultMessage: "Restart and Update",
+          })
+        : intl.formatMessage({
+            id: "desktop.quitConfirm.quitNow",
+            defaultMessage: "Quit Completely",
+          });
+    const detail =
+      options.source === "update"
+        ? intl.formatMessage({
+            id: "desktop.quitConfirm.updateTasks.detail",
+            defaultMessage: "Restarting to install the update will stop active local tasks immediately.",
+          })
+        : intl.formatMessage({
+            id: "desktop.quitConfirm.trayTasks.detail",
+            defaultMessage: "Quitting completely will stop active local tasks immediately.",
+          });
     const result = await options.showDialog({
       type: "warning",
       message: intl.formatMessage(
@@ -65,11 +81,8 @@ export async function evaluateDesktopQuit(options: EvaluateDesktopQuitOptions): 
         },
         { count: options.activeTaskCount },
       ),
-      detail: intl.formatMessage({
-        id: "desktop.quitConfirm.trayTasks.detail",
-        defaultMessage: "Quitting completely will stop active local tasks immediately.",
-      }),
-      buttons: [cancelLabel, quitNowLabel],
+      detail,
+      buttons: [cancelLabel, confirmLabel],
       defaultId: 0,
       cancelId: 0,
     });

@@ -40,6 +40,8 @@ export type DaemonServerMessage =
       readonly type: "daemon/ready";
       readonly protocolVersion: typeof OPENCRAFT_DAEMON_PROTOCOL_VERSION;
       readonly buildId: typeof OPENCRAFT_DAEMON_BUILD_ID;
+      /** SHA-256 of the running daemon entrypoint bundle so upgraded desktop apps retire stale background daemons. */
+      readonly daemonFingerprint?: string;
       readonly pid: number;
       readonly storage?: readonly DaemonStorageSummary[];
       /** Complete, extensible owner outcomes; old clients ignore this optional field. */
@@ -53,7 +55,12 @@ export type DaemonServerMessage =
     }
   | { readonly type: "daemon/shutting-down" }
   /** Private proof and native session for Main's cookies, and the account route endpoint. */
-  | { readonly type: "account/attached"; readonly browserProof: string; readonly sessionToken: string; readonly endpoint: string }
+  | {
+      readonly type: "account/attached";
+      readonly browserProof: string;
+      readonly sessionToken: string;
+      readonly endpoint: string;
+    }
   /** The account service asks native Main to open a remote server window. */
   | { readonly type: "account/open-remote"; readonly id: string; readonly origin: string }
   | {
@@ -67,16 +74,21 @@ export type DaemonServerMessage =
 export function isDaemonClientHello(value: unknown): value is Extract<DaemonClientMessage, { type: "daemon/hello" }> {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
-  return record.type === "daemon/hello"
-    && record.protocolVersion === OPENCRAFT_DAEMON_PROTOCOL_VERSION
-    && record.buildId === OPENCRAFT_DAEMON_BUILD_ID
-    && typeof record.authToken === "string"
-    && record.authToken.length >= 32
-    && typeof record.connectionId === "string"
-    && record.connectionId.length > 0
-    && (record.role === "app-host" || record.role === "control")
-    && (record.humanSession === undefined || (record.role === "app-host" && typeof record.humanSession === "string"
-      && record.humanSession.length > 0 && record.humanSession.length <= 128));
+  return (
+    record.type === "daemon/hello" &&
+    record.protocolVersion === OPENCRAFT_DAEMON_PROTOCOL_VERSION &&
+    record.buildId === OPENCRAFT_DAEMON_BUILD_ID &&
+    typeof record.authToken === "string" &&
+    record.authToken.length >= 32 &&
+    typeof record.connectionId === "string" &&
+    record.connectionId.length > 0 &&
+    (record.role === "app-host" || record.role === "control") &&
+    (record.humanSession === undefined ||
+      (record.role === "app-host" &&
+        typeof record.humanSession === "string" &&
+        record.humanSession.length > 0 &&
+        record.humanSession.length <= 128))
+  );
 }
 
 export class DaemonJsonLineChannel {

@@ -7,26 +7,48 @@ const publishedApplicationId = "app.opencraft";
 const profileName = "OpenCraft TestFlight CI";
 
 module.exports = ({ config }) => {
-  config = {
-    ...config,
-    extra: {
-      ...config.extra,
-      // Expo embeds this public metadata in the native app manifest. Keep the
-      // complete MIT notice even when the JS bundle is minified to bytecode.
-      openSourceNotices: [...(config.extra?.openSourceNotices ?? []), stableEventNotice],
-    },
-  };
+  const rawReleaseTag = process.env.OPENCRAFT_RELEASE_TAG?.trim() ?? "";
+  const releaseVersion = /^v[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?$/u.test(rawReleaseTag)
+    ? rawReleaseTag.slice(1)
+    : config.version;
   const androidVersionCode = process.env.OPENCRAFT_ANDROID_VERSION_CODE;
+  let parsedAndroidVersionCode = null;
   if (androidVersionCode !== undefined) {
     // Published APKs take a tag-derived code (scripts/release/android-version-code.mjs).
     if (!/^[1-9][0-9]{0,9}$/.test(androidVersionCode) || Number(androidVersionCode) > 2_100_000_000) {
       throw new Error("OPENCRAFT_ANDROID_VERSION_CODE must be a positive integer no greater than 2100000000");
     }
-    config = { ...config, android: { ...config.android, versionCode: Number(androidVersionCode) } };
+    parsedAndroidVersionCode = Number(androidVersionCode);
+    config = { ...config, android: { ...config.android, versionCode: parsedAndroidVersionCode } };
   }
+  const directReleaseApk =
+    process.env.OPENCRAFT_ANDROID_RELEASE === "1" && process.env.OPENCRAFT_ANDROID_CHANNEL !== "play";
+  config = {
+    ...config,
+    extra: {
+      ...config.extra,
+      releaseVersion,
+      androidVersionCode: parsedAndroidVersionCode ?? config.android?.versionCode ?? null,
+      directReleaseApk,
+      // Expo embeds this public metadata in the native app manifest. Keep the
+      // complete MIT notice even when the JS bundle is minified to bytecode.
+      openSourceNotices: [...(config.extra?.openSourceNotices ?? []), stableEventNotice],
+    },
+  };
   // Set only by the production-key APK build (scripts/build-android-release-apk.sh).
   if (process.env.OPENCRAFT_ANDROID_RELEASE === "1") {
-    config = { ...config, android: { ...config.android, package: publishedApplicationId } };
+    const basePermissions = config.android?.permissions ?? [];
+    const nextPermissions = directReleaseApk
+      ? [...new Set([...basePermissions, "android.permission.REQUEST_INSTALL_PACKAGES"])]
+      : basePermissions.filter((p) => p !== "android.permission.REQUEST_INSTALL_PACKAGES");
+    config = {
+      ...config,
+      android: {
+        ...config.android,
+        package: publishedApplicationId,
+        permissions: nextPermissions,
+      },
+    };
   }
   if (process.env.OPENCRAFT_IOS_EXPORT_METHOD !== "app-store-connect") return config;
 

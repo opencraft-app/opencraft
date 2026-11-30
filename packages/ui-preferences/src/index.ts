@@ -11,7 +11,9 @@ export interface UiPreferenceValues {
   readonly "voice.inputProvider": "auto" | "system" | "hunyuan";
   readonly "locale.override": string;
   readonly "chat.agentAvailability": Readonly<Record<string, Readonly<Record<string, boolean>>>>;
-  readonly "chat.modelSelections": Readonly<Record<string, { readonly model: string; readonly effort: string | null; readonly serviceTier?: string | null }>>;
+  readonly "chat.modelSelections": Readonly<
+    Record<string, { readonly model: string; readonly effort: string | null; readonly serviceTier?: string | null }>
+  >;
   readonly "chat.defaultFollowUpAction": "steer" | "queue";
   readonly "chat.openPagesInRightPanel": boolean;
   readonly "chat.turnNotifications": boolean;
@@ -24,8 +26,13 @@ export interface UiPreferenceValues {
   readonly "shell.contextSidebarWidth": number;
   readonly "shell.rightPanelWidth": { readonly ratio: number | null };
   readonly "sidebar.scheduledCollapsed": boolean;
-  readonly "sidebar.collaborationServers": Readonly<Record<string,string>>;
+  readonly "sidebar.collaborationServers": Readonly<Record<string, string>>;
   readonly "sidebar.serverFilter": { readonly serverId: string; readonly label: string };
+  readonly "updates.releasePreferences": {
+    readonly explicitChannel?: "stable" | "beta" | null;
+    readonly dismissedVersion?: string | null;
+    readonly rolloutBucket?: number;
+  };
 }
 
 export type UiPreferenceKey = keyof UiPreferenceValues;
@@ -38,7 +45,7 @@ export interface UiPreferenceDefinition<Key extends UiPreferenceKey = UiPreferen
   parse(value: unknown): UiPreferenceValue<Key> | null;
 }
 
-const booleanValue = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
+const booleanValue = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
 const detentValue = (value: unknown): ShellNavigationDetent | null =>
   value === "expanded" || value === "compact" || value === "hidden" ? value : null;
 const visibleDetentValue = (value: unknown): ShellNavigationVisibleDetent | null =>
@@ -48,85 +55,148 @@ const widthValue = (value: unknown): number | null =>
 
 export const uiPreferenceDefinitions = Object.freeze({
   "chat.conversationAppearances": {
-    key: "chat.conversationAppearances", scope: "installation", defaultValue: {},
+    key: "chat.conversationAppearances",
+    scope: "installation",
+    defaultValue: {},
     parse: parseConversationAppearances,
   },
   "sidebar.collaborationServers": {
-    key:"sidebar.collaborationServers",scope:"installation",defaultValue:{},
-    parse:(value:unknown):Readonly<Record<string,string>>|null=>{
-      if(!value||typeof value!=='object'||Array.isArray(value))return null;
-      const entries=Object.entries(value);
-      if(entries.length>1000||entries.some(([key,id])=>key.length>4096||typeof id!=='string'||!id||id.length>256))return null;
-      return Object.fromEntries(entries) as Record<string,string>;
+    key: "sidebar.collaborationServers",
+    scope: "installation",
+    defaultValue: {},
+    parse: (value: unknown): Readonly<Record<string, string>> | null => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+      const entries = Object.entries(value);
+      if (
+        entries.length > 1000 ||
+        entries.some(([key, id]) => key.length > 4096 || typeof id !== "string" || !id || id.length > 256)
+      )
+        return null;
+      return Object.fromEntries(entries) as Record<string, string>;
     },
   },
   "shell.toolbarDocks": {
-    key: "shell.toolbarDocks", scope: "installation", defaultValue: {},
+    key: "shell.toolbarDocks",
+    scope: "installation",
+    defaultValue: {},
     parse: (value: unknown): UiPreferenceValues["shell.toolbarDocks"] | null => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return null;
       const entries = Object.entries(value);
       if (entries.length > 256) return null;
       for (const [key, ids] of entries) {
-        if (!key || key.length > 2048 || !Array.isArray(ids) || ids.length > 32
-          || ids.some(id => typeof id !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(id))
-          || new Set(ids).size !== ids.length) return null;
+        if (
+          !key ||
+          key.length > 2048 ||
+          !Array.isArray(ids) ||
+          ids.length > 32 ||
+          ids.some((id) => typeof id !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) ||
+          new Set(ids).size !== ids.length
+        )
+          return null;
       }
       return Object.fromEntries(entries.map(([key, ids]) => [key, [...ids]]));
     },
   },
   "chat.agentAvailability": {
-    key: "chat.agentAvailability", scope: "installation", defaultValue: {},
+    key: "chat.agentAvailability",
+    scope: "installation",
+    defaultValue: {},
     parse: (value: unknown): UiPreferenceValues["chat.agentAvailability"] | null => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return null;
       for (const [scope, agents] of Object.entries(value)) {
-        if (!scope || !agents || typeof agents !== "object" || Array.isArray(agents)
-          || Object.entries(agents).some(([id, enabled]) => !id || typeof enabled !== "boolean")) return null;
+        if (
+          !scope ||
+          !agents ||
+          typeof agents !== "object" ||
+          Array.isArray(agents) ||
+          Object.entries(agents).some(([id, enabled]) => !id || typeof enabled !== "boolean")
+        )
+          return null;
       }
       return Object.fromEntries(Object.entries(value).map(([scope, agents]) => [scope, { ...agents }]));
     },
   },
   "chat.modelSelections": {
-    key: "chat.modelSelections", scope: "installation", defaultValue: {},
+    key: "chat.modelSelections",
+    scope: "installation",
+    defaultValue: {},
     parse: (value: unknown): UiPreferenceValues["chat.modelSelections"] | null => {
       if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
       const entries: [string, { model: string; effort: string | null; serviceTier?: string | null }][] = [];
       for (const [scope, selection] of Object.entries(value)) {
-        if (!selection || typeof selection !== "object" || Array.isArray(selection)
-          || typeof selection.model !== "string" || selection.model.length === 0
-          || (selection.effort !== null && typeof selection.effort !== "string")
-          || !(selection.serviceTier === undefined || selection.serviceTier === null || typeof selection.serviceTier === "string" && selection.serviceTier.trim().length > 0 && selection.serviceTier.length <= 128)) return null;
-        entries.push([scope, { model: selection.model, effort: selection.effort, ...(selection.serviceTier === undefined ? {} : { serviceTier: selection.serviceTier }) }]);
+        if (
+          !selection ||
+          typeof selection !== "object" ||
+          Array.isArray(selection) ||
+          typeof selection.model !== "string" ||
+          selection.model.length === 0 ||
+          (selection.effort !== null && typeof selection.effort !== "string") ||
+          !(
+            selection.serviceTier === undefined ||
+            selection.serviceTier === null ||
+            (typeof selection.serviceTier === "string" &&
+              selection.serviceTier.trim().length > 0 &&
+              selection.serviceTier.length <= 128)
+          )
+        )
+          return null;
+        entries.push([
+          scope,
+          {
+            model: selection.model,
+            effort: selection.effort,
+            ...(selection.serviceTier === undefined ? {} : { serviceTier: selection.serviceTier }),
+          },
+        ]);
       }
       return Object.fromEntries(entries);
     },
   },
   "sidebar.scheduledCollapsed": {
-    key: "sidebar.scheduledCollapsed", scope: "installation", defaultValue: true, parse: booleanValue,
+    key: "sidebar.scheduledCollapsed",
+    scope: "installation",
+    defaultValue: true,
+    parse: booleanValue,
   },
   "sidebar.serverFilter": {
-    key: "sidebar.serverFilter", scope: "installation", defaultValue: { serverId: "", label: "" },
+    key: "sidebar.serverFilter",
+    scope: "installation",
+    defaultValue: { serverId: "", label: "" },
     parse: (value: unknown): UiPreferenceValues["sidebar.serverFilter"] | null => {
       if (!value || typeof value !== "object" || !("serverId" in value) || !("label" in value)) return null;
-      if (typeof value.serverId !== "string" || typeof value.label !== "string"
-        || value.serverId.length > 1024 || value.label.length > 1024) return null;
+      if (
+        typeof value.serverId !== "string" ||
+        typeof value.label !== "string" ||
+        value.serverId.length > 1024 ||
+        value.label.length > 1024
+      )
+        return null;
       return { serverId: value.serverId, label: value.label };
     },
   },
   "interface.touchFriendly": {
-    key: "interface.touchFriendly", scope: "installation", defaultValue: "auto",
+    key: "interface.touchFriendly",
+    scope: "installation",
+    defaultValue: "auto",
     parse: (value: unknown): "auto" | "on" | "off" | null =>
       value === "auto" || value === "on" || value === "off" ? value : null,
   },
   "interface.keyboardClearance": {
-    key: "interface.keyboardClearance", scope: "installation", defaultValue: false,
+    key: "interface.keyboardClearance",
+    scope: "installation",
+    defaultValue: false,
     parse: booleanValue,
   },
   "chat.turnNotifications": {
-    key: "chat.turnNotifications", scope: "installation", defaultValue: false,
+    key: "chat.turnNotifications",
+    scope: "installation",
+    defaultValue: false,
     parse: booleanValue,
   },
   "voice.inputProvider": {
-    key: "voice.inputProvider", scope: "installation", defaultValue: "auto",
+    key: "voice.inputProvider",
+    scope: "installation",
+    defaultValue: "auto",
     parse: (value: unknown): "auto" | "system" | "hunyuan" | null =>
       value === "auto" || value === "system" || value === "hunyuan" ? value : null,
   },
@@ -134,8 +204,7 @@ export const uiPreferenceDefinitions = Object.freeze({
     key: "chat.defaultFollowUpAction",
     scope: "installation",
     defaultValue: "queue",
-    parse: (value: unknown): "steer" | "queue" | null =>
-      value === "steer" || value === "queue" ? value : null,
+    parse: (value: unknown): "steer" | "queue" | null => (value === "steer" || value === "queue" ? value : null),
   },
   "chat.openPagesInRightPanel": {
     key: "chat.openPagesInRightPanel",
@@ -150,7 +219,11 @@ export const uiPreferenceDefinitions = Object.freeze({
     parse: (value: unknown): string | null => {
       if (value === "") return "";
       if (typeof value !== "string" || value.length > 100) return null;
-      try { return Intl.getCanonicalLocales(value)[0] ?? null; } catch { return null; }
+      try {
+        return Intl.getCanonicalLocales(value)[0] ?? null;
+      } catch {
+        return null;
+      }
     },
   },
   "shell.applicationsPinned": {
@@ -191,7 +264,8 @@ export const uiPreferenceDefinitions = Object.freeze({
       if (!value || typeof value !== "object" || !("ratio" in value)) return null;
       const ratio = value.ratio;
       return ratio === null || (typeof ratio === "number" && Number.isFinite(ratio) && ratio >= 0 && ratio <= 1)
-        ? { ratio } : null;
+        ? { ratio }
+        : null;
     },
   },
   "shell.contextSidebarWidth": {
@@ -199,6 +273,42 @@ export const uiPreferenceDefinitions = Object.freeze({
     scope: "installation",
     defaultValue: 240,
     parse: widthValue,
+  },
+  "updates.releasePreferences": {
+    key: "updates.releasePreferences",
+    scope: "installation",
+    defaultValue: {},
+    parse(value: unknown): UiPreferenceValues["updates.releasePreferences"] | null {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+      const raw = value as Record<string, unknown>;
+      const explicitChannel =
+        raw.explicitChannel === undefined
+          ? undefined
+          : raw.explicitChannel === null || raw.explicitChannel === "stable" || raw.explicitChannel === "beta"
+            ? raw.explicitChannel
+            : undefined;
+      const dismissedVersion =
+        raw.dismissedVersion === undefined
+          ? undefined
+          : raw.dismissedVersion === null ||
+              (typeof raw.dismissedVersion === "string" && raw.dismissedVersion.length <= 64)
+            ? raw.dismissedVersion
+            : undefined;
+      const rolloutBucket =
+        raw.rolloutBucket === undefined
+          ? undefined
+          : typeof raw.rolloutBucket === "number" &&
+              Number.isSafeInteger(raw.rolloutBucket) &&
+              raw.rolloutBucket >= 0 &&
+              raw.rolloutBucket <= 99
+            ? raw.rolloutBucket
+            : undefined;
+      return {
+        ...(explicitChannel !== undefined ? { explicitChannel } : {}),
+        ...(dismissedVersion !== undefined ? { dismissedVersion } : {}),
+        ...(rolloutBucket !== undefined ? { rolloutBucket } : {}),
+      };
+    },
   },
 } as const satisfies { readonly [Key in UiPreferenceKey]: UiPreferenceDefinition<Key> });
 
@@ -237,10 +347,9 @@ export interface UiPreferencesSnapshot {
 }
 
 function defaultValues(): UiPreferenceValues {
-  return Object.fromEntries(UI_PREFERENCE_KEYS.map((key) => [
-    key,
-    uiPreferenceDefinitions[key].defaultValue,
-  ])) as unknown as UiPreferenceValues;
+  return Object.fromEntries(
+    UI_PREFERENCE_KEYS.map((key) => [key, uiPreferenceDefinitions[key].defaultValue]),
+  ) as unknown as UiPreferenceValues;
 }
 
 function parseRecord<Key extends UiPreferenceKey>(
@@ -279,15 +388,20 @@ export class UiPreferencesRuntime {
     this.#snapshot = snapshot;
     for (const [scope, store] of Object.entries(stores) as [UiPreferenceScope, UiPreferenceStore][]) {
       if (store.subscribe === undefined) continue;
-      this.#disposeStores.push(store.subscribe((key) => {
-        if (uiPreferenceDefinitions[key].scope === scope) void this.#refresh(key);
-      }));
+      this.#disposeStores.push(
+        store.subscribe((key) => {
+          if (uiPreferenceDefinitions[key].scope === scope) void this.#refresh(key);
+        }),
+      );
     }
   }
 
-  static async open(stores: Readonly<Partial<Record<UiPreferenceScope, UiPreferenceStore>>>, options: {
-    readonly defaults?: Readonly<Partial<UiPreferenceValues>>;
-  } = {}): Promise<UiPreferencesRuntime> {
+  static async open(
+    stores: Readonly<Partial<Record<UiPreferenceScope, UiPreferenceStore>>>,
+    options: {
+      readonly defaults?: Readonly<Partial<UiPreferenceValues>>;
+    } = {},
+  ): Promise<UiPreferencesRuntime> {
     const defaults = Object.freeze({ ...defaultValues(), ...options.defaults });
     for (const key of UI_PREFERENCE_KEYS) {
       if (definitionFor(key).parse(defaults[key]) === null) throw new TypeError(`Invalid default for ${key}`);
@@ -302,11 +416,15 @@ export class UiPreferencesRuntime {
       (values as Record<UiPreferenceKey, unknown>)[key] = parsed.value;
       storedRevisions[key] = parsed.revision;
     }
-    return new UiPreferencesRuntime(stores, Object.freeze({
-      revision: 1,
-      values: Object.freeze(values),
-      storedRevisions: Object.freeze(storedRevisions),
-    }), defaults);
+    return new UiPreferencesRuntime(
+      stores,
+      Object.freeze({
+        revision: 1,
+        values: Object.freeze(values),
+        storedRevisions: Object.freeze(storedRevisions),
+      }),
+      defaults,
+    );
   }
 
   getSnapshot = (): UiPreferencesSnapshot => this.#snapshot;
@@ -325,51 +443,66 @@ export class UiPreferencesRuntime {
     return this.#snapshot.storedRevisions[key] ?? 0;
   }
 
-  set<Key extends UiPreferenceKey>(key: Key, value: UiPreferenceValue<Key>, options: { readonly optimistic?: boolean } = {}): Promise<void> {
+  set<Key extends UiPreferenceKey>(
+    key: Key,
+    value: UiPreferenceValue<Key>,
+    options: { readonly optimistic?: boolean } = {},
+  ): Promise<void> {
     this.#ensureOpen();
     const parsed = definitionFor(key).parse(value);
     if (parsed === null) return Promise.reject(new TypeError(`Invalid UI preference value for ${key}`));
-    if (this.storedRevision(key) > 0 && Object.is(this.#snapshot.values[key], parsed) && !this.#tails.has(key)) return Promise.resolve();
+    if (this.storedRevision(key) > 0 && Object.is(this.#snapshot.values[key], parsed) && !this.#tails.has(key))
+      return Promise.resolve();
     if (options.optimistic !== false) this.#publishValue(key, parsed);
     const previous = this.#tails.get(key) ?? Promise.resolve();
-    const tail = previous.catch(() => undefined).then(() => this.#persist(key, parsed)).then(() => {
-      if (options.optimistic === false && this.#tails.get(key) === tail) this.#publishValue(key, parsed);
-    }).finally(() => {
-      if (this.#tails.get(key) === tail) this.#tails.delete(key);
-    });
+    const tail = previous
+      .catch(() => undefined)
+      .then(() => this.#persist(key, parsed))
+      .then(() => {
+        if (options.optimistic === false && this.#tails.get(key) === tail) this.#publishValue(key, parsed);
+      })
+      .finally(() => {
+        if (this.#tails.get(key) === tail) this.#tails.delete(key);
+      });
     this.#tails.set(key, tail);
     return tail;
   }
 
   /** Apply a pure edit to the latest durable value, re-evaluating after CAS conflicts.
    * Consumers use this for independent entries in a shared preference map. */
-  update<Key extends UiPreferenceKey>(key: Key, edit: (value: UiPreferenceValue<Key>) => UiPreferenceValue<Key>): Promise<void> {
+  update<Key extends UiPreferenceKey>(
+    key: Key,
+    edit: (value: UiPreferenceValue<Key>) => UiPreferenceValue<Key>,
+  ): Promise<void> {
     this.#ensureOpen();
     const definition = definitionFor(key);
     const store = this.#stores[definition.scope]!;
     const previous = this.#tails.get(key) ?? Promise.resolve();
-    const tail = previous.catch(() => undefined).then(async () => {
-      let current = parseRecord(key, await store.load(key), this.#defaults[key]);
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        this.#ensureOpen();
-        const changed = edit(current.value);
-        if (Object.is(changed, current.value)) return;
-        const parsed = definition.parse(changed);
-        if (parsed === null) throw new TypeError(`Invalid UI preference value for ${key}`);
-        const result = await store.compareAndSet(key, current.revision, JSON.stringify(parsed));
-        if (result.outcome === "updated") {
-          this.#publishStoredRevision(key, result.record.revision);
-          if (this.#tails.get(key) === tail) this.#publishValue(key, parsed);
-          return;
+    const tail = previous
+      .catch(() => undefined)
+      .then(async () => {
+        let current = parseRecord(key, await store.load(key), this.#defaults[key]);
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          this.#ensureOpen();
+          const changed = edit(current.value);
+          if (Object.is(changed, current.value)) return;
+          const parsed = definition.parse(changed);
+          if (parsed === null) throw new TypeError(`Invalid UI preference value for ${key}`);
+          const result = await store.compareAndSet(key, current.revision, JSON.stringify(parsed));
+          if (result.outcome === "updated") {
+            this.#publishStoredRevision(key, result.record.revision);
+            if (this.#tails.get(key) === tail) this.#publishValue(key, parsed);
+            return;
+          }
+          current = parseRecord(key, await store.load(key), this.#defaults[key]);
         }
-        current = parseRecord(key, await store.load(key), this.#defaults[key]);
-      }
-      throw new Error(`UI preference conflict for ${key}`);
-    }).finally(async () => {
-      if (this.#tails.get(key) !== tail) return;
-      this.#tails.delete(key);
-      await this.#refresh(key).catch(() => undefined);
-    });
+        throw new Error(`UI preference conflict for ${key}`);
+      })
+      .finally(async () => {
+        if (this.#tails.get(key) !== tail) return;
+        this.#tails.delete(key);
+        await this.#refresh(key).catch(() => undefined);
+      });
     this.#tails.set(key, tail);
     return tail;
   }
@@ -446,7 +579,11 @@ export class MemoryUiPreferenceStore implements UiPreferenceStore {
     return this.#records.get(key) ?? null;
   }
 
-  async compareAndSet(key: UiPreferenceKey, expectedRevision: number, valueJson: string): Promise<CompareAndSetPreferenceResult> {
+  async compareAndSet(
+    key: UiPreferenceKey,
+    expectedRevision: number,
+    valueJson: string,
+  ): Promise<CompareAndSetPreferenceResult> {
     const current = this.#records.get(key);
     const revision = current?.revision ?? 0;
     if (revision !== expectedRevision) return { outcome: "conflict", revision };

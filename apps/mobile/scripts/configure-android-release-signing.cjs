@@ -38,3 +38,24 @@ if (releaseBlock === buildTypes) {
   throw new Error('Unable to select the Android release signing configuration.');
 }
 fs.writeFileSync(gradlePath, withReleaseConfig + buildTypesStart + releaseBlock);
+
+if (process.env.OPENCRAFT_ANDROID_CHANNEL !== 'play') {
+  const manifestPath = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+  if (fs.existsSync(manifestPath)) {
+    let manifestXml = fs.readFileSync(manifestPath, 'utf8');
+    const apkQuerySnippet = [
+      '    <intent>',
+      '      <action android:name="android.intent.action.VIEW"/>',
+      '      <data android:scheme="content" android:mimeType="application/vnd.android.package-archive"/>',
+      '    </intent>',
+    ].join('\n');
+    if (!manifestXml.includes('application/vnd.android.package-archive')) {
+      if (manifestXml.includes('</queries>')) {
+        manifestXml = manifestXml.replace('</queries>', `${apkQuerySnippet}\n  </queries>`);
+      } else {
+        manifestXml = manifestXml.replace('<application', `  <queries>\n${apkQuerySnippet}\n  </queries>\n  <application`);
+      }
+      fs.writeFileSync(manifestPath, manifestXml);
+    }
+  }
+}
