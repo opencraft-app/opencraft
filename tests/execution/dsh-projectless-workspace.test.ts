@@ -123,3 +123,17 @@ test("a failed engine creation rolls back only its newly allocated Projectless d
   assert.equal(rollbacks, 1);
   adapter.close();
 });
+
+test("DSH reports unavailable initial permissions and missing models before native allocation", async t => {
+  const adapter = new DshAppServerAdapter({
+    async call(method: string) {
+      if (method === "settings.describe") return { namespaces: [] };
+      if (method === "llm.models") return { groups: [], failures: [] };
+      if (method === "llm.providers") return { providers: [] };
+      throw new Error("Unexpected native operation: " + method);
+    },
+  } as unknown as DshClient);
+  t.after(() => adapter.close());
+  await assert.rejects(adapter.dispatch("thread/start", { permissions: "opencraft:permission-mode:read-only" }), { rpcCode: 400 });
+  await assert.rejects(adapter.dispatch("thread/start", {}), { rpcCode: 400 });
+});

@@ -145,6 +145,8 @@ order with the same text-only projection. It cannot be combined with
 text was omitted from this bounded window.
 The CLI supports bounded logs on Codex, DSH and Pi. The same Actor, Space
 membership and conversation access checks apply to new and existing threads.
+DSH and Pi serve text pages from their transcript index after reconciling it
+with the native history. Each page reads at most one indexed turn.
 Check the target Server's `boundedRead` and `tailRead` capabilities before
 reading a log.
 

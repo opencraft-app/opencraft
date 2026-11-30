@@ -13,18 +13,37 @@ const turn = (n: number): AppServerTurn => ({ id: `turn-${n}`, status: "complete
   { id: `reply-${n}`, type: "agentMessage", text: `Answer ${n}` },
 ] });
 
-test("Pi cache builds a multi-page snapshot once per cancellable read", async t => {
+test("Pi cache builds a multi-page snapshot once and serves bounded text pages from the index", async t => {
   const root = await mkdtemp(join(tmpdir(), "pi-multipage-cache-"));
   await writeFile(join(root, "pi_many.sqlite"), "native source");
   let reads = 0;
   const cache = createPiTranscriptCache({ directory: root, dataDirectory: root,
     async readThread(id) { return { id, turns: [] }; },
-    async readTurns(_id, signal) { reads++; assert.ok(signal); return Array.from({ length: 305 }, (_, n) => turn(n)); },
+    async readTurns(_id, signal) {
+      reads++;
+      assert.ok(signal);
+      const turns = Array.from({ length: 305 }, (_, n) => turn(n));
+      turns[0]!.items.unshift(
+        { id: "prompt", type: "userMessage", content: [{ type: "text", text: "original question" }] },
+        { id: "tool", type: "commandExecution", aggregatedOutput: "x".repeat(9 * 1024 * 1024) },
+      );
+      return turns;
+    },
   });
   t.after(async () => { await cache.close(); await rm(root, { recursive: true, force: true }); });
   assert.equal((await cache.read("pi_many")).initialTurnsPage.data[0]!.id, "turn-304");
   assert.equal(reads, 1, "native pagination must reuse the same consistent SQLite snapshot");
   assert.equal((await cache.page("pi_many", null, 5, undefined, "full", "asc")).data[0]!.id, "turn-0");
+  const first = await cache.readTextItems("pi_many", { limit: 1 });
+  assert.deepEqual(first.data.map(row => row.item.id), ["prompt"]);
+  assert.ok(first.nextCursor);
+  const next = await cache.readTextItems("pi_many", { limit: 1, cursor: first.nextCursor });
+  assert.deepEqual(next.data.map(row => row.item.id), ["reply-0"]);
+  const following = await cache.readTextItems("pi_many", { limit: 1, cursor: next.nextCursor });
+  assert.deepEqual(following.data.map(row => row.item.id), ["reply-1"]);
+  const scoped = await cache.readTextItems("pi_many", { turnId: "turn-0", sortDirection: "desc", limit: 5 });
+  assert.deepEqual(scoped.data.map(row => row.item.id), ["reply-0", "prompt"]);
+  assert.equal(scoped.nextCursor, null);
   assert.equal(reads, 1);
 });
 
@@ -117,6 +136,17 @@ test("DSH cached read and older pages never activate an Agent, and native append
   calls.length = 0;
   const older: any = await adapter.dispatch("thread/turns/list", { threadId: "s", cursor: first.initialTurnsPage.nextCursor, limit: 10 });
   assert.equal(older.data[0].id, "dsh-turn-s-11");
+  const dshItemPage = (params: object) => adapter.dispatch("thread/items/list", { threadId: "s", itemsView: "text", ...params }) as Promise<any>;
+  const earliest = await dshItemPage({ limit: 1 });
+  assert.equal(earliest.data[0].turnId, "dsh-turn-s-1");
+  assert.equal(earliest.data[0].item.type, "userMessage");
+  const reply = await dshItemPage({ limit: 1, cursor: earliest.nextCursor });
+  assert.equal(reply.data[0].item.text, "reply-1");
+  const nextTurn = await dshItemPage({ limit: 1, cursor: reply.nextCursor });
+  assert.equal(nextTurn.data[0].turnId, "dsh-turn-s-2");
+  const only = await dshItemPage({ turnId: "dsh-turn-s-11", sortDirection: "desc" });
+  assert.equal(only.data[0].item.text, "reply-11");
+  assert.equal(only.nextCursor, null);
   await read(); assert.deepEqual(calls, []);
   appendTurn(22); await appendFile(file, "another turn\n");
   assert.equal((await read()).initialTurnsPage.data[0].id, "dsh-turn-s-22");

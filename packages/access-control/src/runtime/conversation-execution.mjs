@@ -238,11 +238,14 @@ async function createManagedConversation({
 }) {
   let ref = null, allocationError;
   let firstMessageState = 'unknown';
+  let requestedStart = false;
   try {
     const result = await callConversationHost(getAppHost(), binding(''), 'create', 'thread/start', {}, context, 35_000,
       initialized => {
         assertCurrent();
-        return managedThreadStart(initialized, workspace, permission, engine);
+        const request = managedThreadStart(initialized, workspace, permission, engine);
+        requestedStart = true;
+        return request;
       }, async result => {
         const allocated = reference(result);
         if (!allocated) return null;
@@ -259,8 +262,9 @@ async function createManagedConversation({
     firstMessageState = result.firstMessageState;
   } catch (error) {
     if (allocationError) throw allocationError;
-    if (!ref && error.status === 400) throw fault(400, 'creation_rejected');
     if (!ref && error.status === 403) throw fault(403, 'creation_forbidden');
+    if (!ref && error.status === 401) throw error;
+    if (!ref && (!requestedStart || error.status === 400)) throw fault(400, 'creation_rejected');
   }
   return { operationKey, ref, creationState: ref ? 'created' : 'unknown', firstMessageState };
 }
@@ -392,7 +396,8 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       return readConversationTail((method, params) => {
         const left = Math.ceil(deadline - performance.now());
         if (left <= 0) throw fault(503, 'history_unavailable');
-        return invoke(binding(ref.threadId), 'history-tail', method, params, left);
+        return invoke(binding(ref.threadId), 'history-tail', method,
+          engine && method === 'thread/items/list' ? { ...params, itemsView: 'text' } : params, left);
       }, ref, limit);
     },
     async read(ref, cursor) {
@@ -418,7 +423,8 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
     },
     async readBounded(ref, cursor) {
       if(ref.serverId !== serverId) throw new Error('Unknown conversation server');
-      return readConversationPage((method, params) => invoke(binding(ref.threadId), 'history', method, params), ref, cursor);
+      return readConversationPage((method, params) => invoke(binding(ref.threadId), 'history', method,
+        engine && method === 'thread/items/list' ? { ...params, itemsView: 'text' } : params), ref, cursor);
     },
     async validate(binding) {
       const result = await invoke(binding, 'binding-validation', 'thread/read', { includeTurns: false });

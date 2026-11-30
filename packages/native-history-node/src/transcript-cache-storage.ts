@@ -8,6 +8,7 @@ function object(value: unknown): Record<string, any> {return value!==null&&typeo
 const OUTPUT_FIELDS = ["aggregatedOutput", "output", "result", "structuredResult", "contentItems", "results"] as const;
 import { TRANSCRIPT_CACHE_MIGRATIONS, TRANSCRIPT_CACHE_SQL as SQL } from "./transcript-cache-schema.js";
 type Row = Record<string, any>;
+export type TranscriptItemsView = "full" | "notLoaded" | "presentation" | "text";
 function stamp(path: string, withCtime = true): { identity: string; watermark: string; position: number } {
   const s = statSync(path, { bigint: true });
   if (!s.isFile() || s.size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Invalid native transcript");
@@ -149,7 +150,7 @@ export class TranscriptCacheStorage {
     rmSync(paths.turns, { force: true }); rmSync(paths.blobs, { recursive: true, force: true });
     mkdirSync(this.directory,{recursive:true,mode:0o700});
   }
-  readPage(threadId: string, cursor: string | null, limit: number, itemsView: "full" | "notLoaded" | "presentation", sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false): ThreadTurnsListResponse {
+  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string): ThreadTurnsListResponse {
     const db = this.database(), meta = db.prepare("SELECT * FROM opencraft_cache_meta WHERE thread_id=?").get(threadId)! as Row;
     let before = Number.MAX_SAFE_INTEGER;
     let after = -Number.MAX_SAFE_INTEGER;
@@ -160,7 +161,9 @@ export class TranscriptCacheStorage {
       if (sortDirection === "asc") after = Number(parsed[3]);
       else before = Number(parsed[3]);
     }
-    const rows = (sortDirection === "asc"
+    const rows = (turnId !== undefined
+      ? db.prepare("SELECT * FROM opencraft_turn_offset_index WHERE thread_id=? AND turn_id=?").all(threadId, turnId)
+      : sortDirection === "asc"
       ? db.prepare("SELECT * FROM opencraft_turn_offset_index WHERE thread_id=? AND turn_seq>? ORDER BY turn_seq ASC LIMIT ?").all(threadId, after, limit + 1)
       : db.prepare("SELECT * FROM opencraft_turn_offset_index WHERE thread_id=? AND turn_seq<? ORDER BY turn_seq DESC LIMIT ?").all(threadId, before, limit + 1)) as Row[];
     const fd = itemsView !== "notLoaded" ? openSync(this.paths(threadId).turns, "r") : null;
@@ -177,6 +180,7 @@ export class TranscriptCacheStorage {
         if (createHash("sha256").update(buffer).digest("hex") !== row.content_sha256) throw new Error("Corrupt transcript cache");
         const turn = JSON.parse(buffer.toString("utf8")) as AppServerTurn;
         if (turn.id !== row.turn_id || !Array.isArray(turn.items)) throw new Error("Corrupt transcript projection");
+        if (itemsView === "text") return { ...turn, items: turn.items.filter(item => item.type === "userMessage" || item.type === "agentMessage") };
         // The wire's existing full-items contract is lossless. Cold bodies are
         // stored separately, then restored only for the requested ten Turns.
         return { ...turn, items: turn.items.filter(item => detailItemId === undefined || item.id === detailItemId).map(item => {

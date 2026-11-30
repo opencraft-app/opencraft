@@ -1272,7 +1272,9 @@ export class DshAppServerAdapter {
       const metrics = { nativeReads: 0, nativeEvents: 0, projectionMs: 0 };
       return this.historyMetrics.run(metrics, async () => ({ ...object(await this.dispatch(method, params)), historyMetrics: metrics }));
     }
-    if (!this.engineReady) throw Object.assign(new Error("DSH runtime is restarting or unavailable; retry after recovery"), { rpcCode: -32001 });
+    if (!this.engineReady) throw Object.assign(new Error("DSH runtime is restarting or unavailable; retry after recovery"), {
+      rpcCode: method === "thread/start" ? 400 : -32001,
+    });
     if (/^runtime\/(settings\/mutate|providers\/(apply|setEnabled)|models\/(setEnabled|delete))$/.test(method)) {
       const next = this.settingsWrites.then(() => this.dispatchCommand(method, params));
       this.settingsWrites = next.catch(() => {});
@@ -1283,7 +1285,7 @@ export class DshAppServerAdapter {
   async dispatchOwned(method: string, params: unknown, owner: DshExecutionOwner, requestId: string | number,
     canAdmit?: () => boolean | Promise<boolean>): Promise<unknown> {
     if (!this.authority || !this.admission) return this.dispatch(method, params);
-    if (!this.engineReady) throw new Error("DSH runtime is unavailable");
+    if (!this.engineReady) throw Object.assign(new Error("DSH runtime is unavailable"), method === "thread/start" ? { rpcCode: 400 } : {});
     const value = object(params);
     const sessionId = string(value.threadId);
     if (!canAdmit && ["turn/start", "turn/steer", "turn/interrupt", "thread/goal/set", "thread/goal/clear", "thread/queue/add"].includes(method)) this.recovery?.handled(sessionId);
@@ -1661,6 +1663,10 @@ export class DshAppServerAdapter {
       case "thread/items/list": {
         const threadId = string(value.threadId);
         const requestedSortDirection = value.sortDirection === "asc" ? "asc" : "desc";
+        if (method === "thread/items/list" && value.itemsView === "text" && this.transcriptCache && !(await this.summary(threadId)).ephemeral) {
+          return this.transcriptCache.readTextItems(threadId, value, undefined,
+            async turnId => await this.readTurn(threadId, turnId) as unknown as AppServerTurn[]);
+        }
         if (this.transcriptCache && method === "thread/turns/list"
           && (value.cursor == null || String(value.cursor).startsWith("transcript:") || String(value.cursor).startsWith("transcript-asc:")) && !(await this.summary(threadId)).ephemeral) {
           return this.transcriptCache.page(threadId, value.cursor as string | null ?? null, number(value.limit, 20), undefined,
@@ -1856,14 +1862,16 @@ export class DshAppServerAdapter {
       case "thread/start": {
         rejectUnsupportedPolicyOverrides(value, "sandbox");
         const selectedPermission = permissionSelection(value.permissions);
-        const requestedPreset = selectedPermission === undefined ? undefined : await this.requirePermissionPreset(selectedPermission);
+        const requestedPreset = selectedPermission === undefined ? undefined : await this.requirePermissionPreset(selectedPermission).catch(() => {
+          throw Object.assign(new Error("DSH permission profile is unavailable"), { rpcCode: 400 });
+        });
         const selection: { provider: string; model: string; reasoningEffort?: string } | null =
           value.model == null || value.model === "" ? await this.defaultModel() : decodeModel(value.model);
-        if (!selection) throw new Error("请先选择模型或在设置中指定默认模型");
+        if (!selection) throw Object.assign(new Error("请先选择模型或在设置中指定默认模型"), { rpcCode: 400 });
         const selectedModel = encodeModel(selection.provider, selection.model);
         const catalog = await this.providers.models();
         if (!catalog.groups.some(group => group.id === selection.provider && group.models.some(model => model.id === selection.model)))
-          throw new Error("所选模型已停用或不可用，请重新选择");
+          throw Object.assign(new Error("所选模型已停用或不可用，请重新选择"), { rpcCode: 400 });
         const workspace = this.workspaceResolver === undefined
           ? null
           : await this.workspaceResolver.resolve({

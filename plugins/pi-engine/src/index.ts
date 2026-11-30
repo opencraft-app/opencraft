@@ -628,9 +628,10 @@ export class PiEngine {
     assertPiFields(params);
     if (params.projectId != null && (typeof params.projectId !== "string" || !params.projectId.trim())) throw new Error("Invalid workspace project identity");
     const saved = await this.defaults(), model = params.model ?? saved.model ?? (await this.models()).find(model => model.isDefault)?.model;
-    const ref = selection(model ?? "");
+    if (typeof model !== "string" || !model) throw new AppServerRpcError({ code: 400, message: "Pi default model is unavailable" });
+    const ref = selection(model);
     const selected = (await this.modelsRuntime).getModel(ref.provider, ref.modelId);
-    if (!selected) throw new Error("Pi model is unavailable");
+    if (!selected) throw new AppServerRpcError({ code: 400, message: "Pi model is unavailable" });
     const explicit = params.effort ?? params.config?.model_reasoning_effort;
     thinking(selected, explicit ?? saved.effort, explicit != null);
     const session: Session = { format: "pi-durable-1", id: `pi_${randomUUID()}`, cwd: await workspace(params, this.options.cwd), model,
@@ -865,6 +866,8 @@ export class PiEngine {
       return { thread: this.thread(session, params.includeTurns ? await this.readHistory(session, readSignal) : []) };
     }
     if (method === "thread/turns/list" || method === "thread/items/list") {
+      if (method === "thread/items/list" && params.itemsView === "text" && !session.ephemeral)
+        return this.transcriptCache.readTextItems(session.id, params, readSignal);
       if (method === "thread/turns/list" && !session.ephemeral
         && (params.cursor == null || typeof params.cursor === "string" && (params.cursor.startsWith("transcript:") || params.cursor.startsWith("transcript-asc:"))))
         return this.transcriptCache.page(session.id, params.cursor ?? null, params.limit ?? 10,

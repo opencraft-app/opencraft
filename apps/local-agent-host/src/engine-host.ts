@@ -204,6 +204,7 @@ export async function startEngineHost(options: {
           if (!stopped && socket.readyState === WebSocket.OPEN) socket.send(serializeHistoryReply(
             { jsonrpc: "2.0", id: frame.id, result, [LOGICAL_CLIENT_FIELD]: clientId }, frame.method));
         };
+        let dispatched = false;
         try {
           if (!frame.method) {
             const request = platform.get(String(frame.id));
@@ -343,7 +344,7 @@ export async function startEngineHost(options: {
           }
           const requestedEngine = method === "thread/start" ? params.opencraftExecutionEngine : undefined;
           if (requestedEngine !== undefined) {
-            if (typeof requestedEngine !== "string" || (!registry.has(requestedEngine) && requestedEngine !== options.legacy?.id)
+            if ((requestedEngine !== "dsh" && requestedEngine !== "pi") || (!registry.has(requestedEngine) && requestedEngine !== options.legacy?.id)
               || params.model != null || params.threadId != null)
               throw new AppServerRpcError({ code: -32602, message: "Invalid thread start engine" });
             delete params.opencraftExecutionEngine;
@@ -404,6 +405,7 @@ export async function startEngineHost(options: {
           reply(result);
           };
           const dispatch = async () => {
+            dispatched = true;
             callbacks++;
             const threadId = typeof frame.params?.threadId === "string" && ["turn/start", "thread/resume"].includes(frame.method) ? frame.params.threadId : undefined;
             if (threadId) pendingConsumerAdmissions.set(threadId, (pendingConsumerAdmissions.get(threadId) ?? 0) + 1);
@@ -420,7 +422,9 @@ export async function startEngineHost(options: {
           await (options.admitRequest ? options.admitRequest(frame.method, dispatch) : dispatch());
         } catch (error) {
           if (frame.id !== undefined) send({ jsonrpc: "2.0", id: frame.id, [LOGICAL_CLIENT_FIELD]: clientId,
-            error: error instanceof AppServerRpcError ? { code: error.code, message: error.message, data: error.data }
+            error: frame.method === "thread/start" && !dispatched
+              ? { code: 400, message: "Thread start was rejected before engine dispatch" }
+              : error instanceof AppServerRpcError ? { code: error.code, message: error.message, data: error.data }
               : { code: typeof (error as Value)?.code === "number" ? (error as Value).code : -32000, message: error instanceof Error ? error.message : "Engine request failed" } });
         }
       })();
