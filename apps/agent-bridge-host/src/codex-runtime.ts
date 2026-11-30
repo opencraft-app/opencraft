@@ -68,7 +68,8 @@ export class CodexBridgeRuntime {
   readonly adapter: CodexBridge;
   private initialized = false;
   private creating = new Set<string>();
-  private readonly archiveWatches = new Map<string, string>();
+  private readonly archiveRoutes = new Map<string, string>();
+  private readonly archivedBindings = new Set<string>();
   private interactions = new Map<string, { threadId: string; nativeId: string | number }>();
   private bufferedStreams: BufferedStreamEntry[] = [];
   private bufferedStreamBytes = 0;
@@ -222,9 +223,16 @@ export class CodexBridgeRuntime {
     if (method === "thread/archived" || method === "thread/unarchived") {
       const p = object(params);
       const nativeId = typeof p.threadId === "string" ? p.threadId : "";
-      const route = this.archiveWatches.get(nativeId);
-      if (route !== undefined && this.adapter.route(nativeId) === undefined) {
-        this.forwardNotification(route, method, { ...p, threadId: route });
+      const bound = this.adapter.route(nativeId);
+      const route = bound ?? this.archiveRoutes.get(nativeId);
+      if (route !== undefined) {
+        if (method === "thread/archived" && bound !== undefined) this.archivedBindings.add(bound);
+        const attachmentDetached = method === "thread/unarchived" && this.archivedBindings.delete(route);
+        if (attachmentDetached) this.adapter.forgetBinding(route);
+        this.callback("thread/notification", {
+          threadId: route, method, params: { ...p, threadId: route },
+          ...(attachmentDetached ? { attachmentDetached: true } : {}),
+        });
         return;
       }
     }
@@ -258,11 +266,11 @@ export class CodexBridgeRuntime {
   private readHistory(method: string, params: Record<string, unknown>): Promise<unknown> {
     return this.owner.readHistory?.(method, params) ?? this.owner.request(method, params);
   }
-  private watchNativeArchive(threadId: string, nativeId: string): () => void {
-    if (this.archiveWatches.has(nativeId))
-      throw new CodexBridgeError("explicit-reject", "Native archive observation already in progress");
-    this.archiveWatches.set(nativeId, threadId);
-    return () => { this.archiveWatches.delete(nativeId); };
+  private retainArchiveRoute(threadId: string, nativeId: string): void {
+    const owner = this.archiveRoutes.get(nativeId);
+    if (owner !== undefined && owner !== threadId)
+      throw new CodexBridgeError("explicit-reject", "Native archive route already belongs to another session");
+    this.archiveRoutes.set(nativeId, threadId);
   }
   private async changeArchive(threadId: string, params: Record<string, unknown>, archive: boolean): Promise<unknown> {
     const boundId = this.adapter.boundNativeSession(threadId);
@@ -272,43 +280,40 @@ export class CodexBridgeRuntime {
     if (boundId !== undefined && boundId !== nativeId)
       throw new CodexBridgeError("explicit-reject", "Recorded native session no longer matches the binding");
 
-    const stopWatching = this.watchNativeArchive(threadId, nativeId);
-    try {
-      const readThread = async () => {
-        const result = object(await this.readHistory("thread/read", { threadId: nativeId, includeTurns: false }));
-        const thread = object(result.thread);
-        if (thread.id !== nativeId) throw new CodexBridgeError("explicit-reject", "Native session identity changed");
-        return thread;
-      };
-      if (archive) {
-        if (boundId !== undefined) this.adapter.idle(threadId, "archive");
-        else if (!["idle", "notLoaded"].includes(String(object((await readThread()).status).type)))
-          throw new CodexBridgeError("explicit-reject", "Active session cannot archive");
-      }
-      let result: unknown;
-      try {
-        result = await this.owner.request(archive ? "thread/archive" : "thread/unarchive", { threadId: nativeId });
-      } catch (error) {
-        if (!(error instanceof CodexBridgeError) || error.kind !== "explicit-reject") throw error;
-        const thread = await readThread().catch(() => undefined);
-        const state = thread && rolloutArchiveState(thread);
-        if (!state) throw error;
-        const detached = state === "active" && (thread.status as { type?: unknown } | undefined)?.type === "notLoaded";
-        if (detached) this.adapter.forgetBinding(threadId);
-        // Confirm the current state separately from the refused mutation receipt.
-        throw new CodexArchiveConflict(error.message, state, detached);
-      }
-
-      const reply = result as { thread?: { id?: unknown } } | undefined;
-      if (archive ? !reply || typeof reply !== "object" || Array.isArray(reply) || Object.keys(reply).length !== 0
-        : reply?.thread?.id !== nativeId)
-        throw new CodexBridgeError("unknown-outcome", "Native archive reply could not be confirmed");
-      if (archive || params.retainedNativeSessionId === undefined) return result;
-      this.adapter.forgetBinding(threadId);
-      return { ...object(result), attachmentDetached: true };
-    } finally {
-      stopWatching();
+    this.retainArchiveRoute(threadId, nativeId);
+    const readThread = async () => {
+      const result = object(await this.readHistory("thread/read", { threadId: nativeId, includeTurns: false }));
+      const thread = object(result.thread);
+      if (thread.id !== nativeId) throw new CodexBridgeError("explicit-reject", "Native session identity changed");
+      return thread;
+    };
+    if (archive) {
+      if (boundId !== undefined) this.adapter.idle(threadId, "archive");
+      else if (!["idle", "notLoaded"].includes(String(object((await readThread()).status).type)))
+        throw new CodexBridgeError("explicit-reject", "Active session cannot archive");
     }
+    let result: unknown;
+    try {
+      result = await this.owner.request(archive ? "thread/archive" : "thread/unarchive", { threadId: nativeId });
+    } catch (error) {
+      if (!(error instanceof CodexBridgeError) || error.kind !== "explicit-reject") throw error;
+      const thread = await readThread().catch(() => undefined);
+      const state = thread && rolloutArchiveState(thread);
+      if (!state) throw error;
+      const detached = state === "active" && (thread.status as { type?: unknown } | undefined)?.type === "notLoaded";
+      if (detached) this.adapter.forgetBinding(threadId);
+      // Confirm the current state separately from the refused mutation receipt.
+      throw new CodexArchiveConflict(error.message, state, detached);
+    }
+
+    const reply = result as { thread?: { id?: unknown } } | undefined;
+    if (archive ? !reply || typeof reply !== "object" || Array.isArray(reply) || Object.keys(reply).length !== 0
+      : reply?.thread?.id !== nativeId)
+      throw new CodexBridgeError("unknown-outcome", "Native archive reply could not be confirmed");
+    if (archive || params.retainedNativeSessionId === undefined) return result;
+    this.adapter.forgetBinding(threadId);
+    this.archivedBindings.delete(threadId);
+    return { ...object(result), attachmentDetached: true };
   }
   private async readOpenTurnOutcomes(nativeId: string, open: readonly string[], discoverActive = false) {
     const statuses = new Map<string, string>();
@@ -380,7 +385,7 @@ export class CodexBridgeRuntime {
       const outcome = negotiateHandshake(p as unknown as BridgeInitializeParams, codexDeclaration);
       if (!outcome.ok) throw new CodexBridgeError("unsupported", outcome.error.message);
       this.initialized = true;
-      return outcome.result;
+      return { ...outcome.result, retainedArchiveRoutes: true };
     }
     if (!this.initialized) throw new CodexBridgeError("explicit-reject", "Initialize first");
     if (method === "model/list") return this.owner.request("model/list", {});
@@ -447,7 +452,7 @@ export class CodexBridgeRuntime {
           if (!(error instanceof CodexBridgeError) || error.message !== "Session is not bound") throw error;
         }
         const nativeId = identifier(p.providerThreadId);
-        const stopWatching = p.recoverActive === true ? this.watchNativeArchive(threadId, nativeId) : undefined;
+        if (p.recoverActive === true) this.retainArchiveRoute(threadId, nativeId);
         this.creating.add(threadId);
         let recovering = false;
         try {
@@ -481,7 +486,6 @@ export class CodexBridgeRuntime {
           throw error;
         } finally {
           this.creating.delete(threadId);
-          stopWatching?.();
         }
       }
       case "session/rename": {
@@ -493,8 +497,13 @@ export class CodexBridgeRuntime {
         return this.changeArchive(threadId, p, true);
       case "session/unarchive":
         return this.changeArchive(threadId, p, false);
-      case "session/delete":
-        return this.adapter.delete(threadId);
+      case "session/delete": {
+        const nativeId = this.adapter.nativeSession(threadId);
+        const result = await this.adapter.delete(threadId);
+        this.archiveRoutes.delete(nativeId);
+        this.archivedBindings.delete(threadId);
+        return result;
+      }
       case "session/settings":
         return this.owner.request("thread/settings/update", {
           ...object(p.native),
@@ -520,11 +529,14 @@ export class CodexBridgeRuntime {
         return this.owner.request("thread/resume", { ...overrides, threadId: nativeId, excludeTurns: p.excludeTurns ?? true });
       }
       case "session/close":
-        await this.adapter.close(threadId);
+      case "session/release": {
+        const nativeId = this.adapter.nativeSession(threadId);
+        if (method === "session/close") await this.adapter.close(threadId);
+        else await this.adapter.release(threadId);
+        this.archiveRoutes.delete(nativeId);
+        this.archivedBindings.delete(threadId);
         return {};
-      case "session/release":
-        await this.adapter.release(threadId);
-        return {};
+      }
       case "turn/start": {
         const environment = p.cliEnvironment === undefined ? undefined : object(p.cliEnvironment);
         const deadline = p.cliPreparationDeadlineMs;
@@ -555,6 +567,7 @@ export class CodexBridgeRuntime {
         const nativeId = p.retainedNativeSessionId === undefined
           ? this.adapter.nativeSession(threadId)
           : identifier(p.retainedNativeSessionId);
+        if (p.retainedNativeSessionId !== undefined) this.retainArchiveRoute(threadId, nativeId);
         const read = (method: string, params: Record<string, unknown>) =>
           this.readHistory(method, params);
         if (p.view === "occurrences") {

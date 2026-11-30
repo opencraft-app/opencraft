@@ -37,7 +37,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let pauseUnarchive = async () => {};
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
-  let unarchiveFault: "before" | "after" | undefined;
+  let unarchiveFault: "before" | "after" | "after-confirmed" | undefined;
   let seq = 0;
   const archiveRequests: string[] = [];
 
@@ -184,6 +184,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           current.archived = archived;
           current.loaded = false;
         }
+        if (fault === "after-confirmed") nativeArchiveNotification(current.id, archived);
         if (fault)
           socket.send(JSON.stringify({ id: frame.id, error: { code: -32603, message: "Native result unavailable" } }));
         else socket.send(JSON.stringify({ id: frame.id, result: archived ? {} : {
@@ -316,7 +317,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   });
   let bridgeHost = await openBridgeHost();
   let attachment = await attachGateway(bridgeHost, bridgeToken);
-  await bridgeHost.add({
+  const generation = {
     id: "codex-1",
     artifact,
     digest: createHash("sha256")
@@ -324,7 +325,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       .digest("hex"),
     provider: codexDeclaration,
     launch: { command: [process.execPath, artifact, coreConfig], cwd: root, env: {} },
-  });
+  };
+  await bridgeHost.add(generation);
   await bridgeHost.activate("codex-1", "");
 
   let collabCalls = 0;
@@ -529,8 +531,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     await assert.rejects(readFile(rollout(nativeId, false)), { code: "ENOENT" });
 
     await restart();
+    await bridgeHost.add({ ...generation, id: "codex-2" });
+    await bridgeHost.activate("codex-2", "codex-1");
     lifecycleRequests.length = 0;
     assert.equal((await show()).archived, true);
+    const upgraded = await bridgeHost.snapshot();
+    const archivedRoute = JSON.stringify([ref.serverId, ref.threadId]);
+    assert.equal(upgraded.routes.find((row: { route: string }) => row.route === archivedRoute)?.generation, "codex-2");
+    assert.equal(upgraded.nativeSessions.find((row: { route: string }) => row.route === archivedRoute)?.generation, "codex-2");
     const archived = await rpc("archived-history", "thread/read", {
       threadId: parentId, includeTurns: true, openArchivedHistory: true,
     }, aliceContext);
@@ -621,6 +629,15 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         assert.deepEqual(await unarchive(), { ref, archived: false });
       });
     }
+
+    await rt.test("a lost reply preserves a native unarchive confirmation and permits history", async () => {
+      assert.equal((await show()).archived, false);
+      assert.deepEqual(await archive(), { ref, archived: true });
+      unarchiveFault = "after-confirmed";
+      await assert.rejects(unarchive(), { code: "archive_outcome_unknown" });
+      assert.equal((await show()).archived, false);
+      assert.deepEqual((await log()).entries, continued.entries);
+    });
 
     await rt.test("confirmed lifecycle changes replay with the Gateway offline", async () => {
       await appHost.close();

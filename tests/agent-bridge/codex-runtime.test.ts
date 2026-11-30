@@ -404,3 +404,26 @@ test('CodexBridgeRuntime coalesces micro-window text and command output deltas a
   runtime.close();
   assert.equal(frames.length, beforeCap + 2, 'close() flushes any remaining buffered chunk');
 });
+
+test("Codex forwards a new native archive after unarchive and before execution resume", async () => {
+  const frames: BridgeWireMessage[] = [];
+  const nativeCalls: string[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      nativeCalls.push(method);
+      assert.equal(params.threadId, "native-retained");
+      return { thread: { id: "native-retained" } };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: "2.0", id: "init", method: "initialize",
+    params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  await runtime.handle({ jsonrpc: "2.0", id: "unarchive", method: "session/unarchive",
+    params: { threadId: "public-retained", retainedNativeSessionId: "native-retained" } });
+  runtime.notification("thread/archived", { threadId: "native-retained" });
+  const notification = frames.find(frame => "method" in frame && frame.method === "thread/notification");
+  assert.deepEqual(notification && "params" in notification ? notification.params : undefined, {
+    threadId: "public-retained", method: "thread/archived", params: { threadId: "public-retained" },
+  });
+  assert.deepEqual(nativeCalls, ["thread/unarchive"]);
+});

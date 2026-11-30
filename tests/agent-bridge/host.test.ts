@@ -3620,3 +3620,54 @@ test("Peer notification ephemeral callbacks track cached outbox high-water mark 
   assert.equal(movedNotif.high, 4);
   assert.equal(movedNotif.ephemeral[0].afterSeq, 4);
 });
+
+for (const outcome of ["superseded", "unknown", "restart"] as const) {
+  test(`native archive confirmation survives lifecycle receipt settlement (${outcome})`, async t => {
+    const root = await mkdtemp(join(tmpdir(), "bridge-archive-confirmation-"));
+    const path = join(root, "host.db");
+    let store = new Storage(path, "host");
+    t.after(async () => { await store.close(); await rm(root, { recursive: true, force: true }); });
+    await store.ready;
+    await store.call("add", await config(root));
+    await store.call("activate", { id: "g1", expected: "" });
+    const route = JSON.stringify(["server-1", "thread-1"]);
+    const admit = (id: string, method: string) => store.call("admit", {
+      route, command: command(id, method), digest: id, maxSpoolBytes: 1 << 20,
+    });
+    const publish = (id: string, method: string) => store.call("callback", {
+      generation: "g1", id, method: "thread/notification", params: { threadId: route, method, params: {} },
+    });
+    await admit("created", "session/create");
+    await store.call("dispatch", { id: "created" });
+    await store.call("settle", { id: "created", state: "accepted" });
+    await publish("archived", "thread/archived");
+    await admit("reopen", "session/unarchive");
+    await store.call("dispatch", { id: "reopen" });
+    await publish("unarchived", "thread/unarchived");
+    const confirmation = await store.call("events", { cursor: 0, limit: 10, fenced: true });
+    await store.call("ack", { cursor: confirmation.high });
+    if (outcome === "restart") {
+      await store.close();
+      store = new Storage(path, "host");
+      await store.ready;
+    } else if (outcome === "unknown") {
+      await store.call("settle", { id: "reopen", state: "unknown" });
+    } else {
+      await publish("rearchived", "thread/archived");
+      await store.call("settle", {
+        id: "reopen", state: "accepted", codexArchive: true,
+        response: { id: "reopen", jsonrpc: "2.0", result: { thread: {
+          id: "native", cwd: root, createdAt: 1, updatedAt: 2, turns: [],
+        } } },
+      });
+    }
+    const settled = await store.call("query", { id: "reopen" });
+    assert.equal(settled.state, outcome === "superseded" ? "accepted" : "unknown");
+    const binding = await store.call("observationRoute", { route, forQueue: true });
+    assert.equal(binding.archiveState, outcome === "superseded" ? "archived" : "active");
+    assert.equal(binding.queueActive, outcome !== "superseded");
+    const events = await store.call<OutboxEvent[]>("events", { cursor: confirmation.high, limit: 10 });
+    assert.deepEqual(events.map(event => (event.payload as { method?: string }).method),
+      outcome === "superseded" ? ["thread/archived"] : []);
+  });
+}

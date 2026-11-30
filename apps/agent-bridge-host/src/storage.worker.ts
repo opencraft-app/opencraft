@@ -93,6 +93,9 @@ function publishQueueChanged(route: string): boolean {
 
 const archivePending = (route: string): boolean =>
   !!get("SELECT 1 FROM commands WHERE route=? AND method IN ('session/archive','session/unarchive') AND state IN ('registered','dispatching')", route);
+// A matching native broadcast can outlive the command response. Keep its
+// evidence until settlement or restart, even if its outbox row was acknowledged.
+const archiveConfirmationKey = (id: string) => 'archive-confirmed:' + id;
 const queueActive = (route: string, archiveState?: string): boolean =>
   (archiveState ?? get('SELECT archive_state FROM routes WHERE route=?', route)?.archive_state) === 'active' && !archivePending(route);
 function publishArchiveChange(route: string, generation: string, state: ConfirmedArchiveState,
@@ -123,9 +126,11 @@ const queue = workerData.role === 'host' ? tx(() => {
   setMeta('epoch', Number(meta('epoch')) + 1);
   run(`UPDATE routes SET archive_state='unconfirmed' WHERE route IN (
     SELECT route FROM commands WHERE method IN ('session/archive','session/unarchive') AND state='dispatching'
+      AND NOT EXISTS (SELECT 1 FROM meta WHERE key='archive-confirmed:'||commands.id)
   )`);
   // Only a recorded dispatch can have reached the provider.
   run("UPDATE commands SET state='unknown' WHERE state='dispatching'");
+  run("DELETE FROM meta WHERE key GLOB 'archive-confirmed:*'");
   run("UPDATE commands SET state='rejected', response=json_object('jsonrpc','2.0','id','host-command:'||id,'error',json_object('kind','explicit-reject','code',?,'message',?)) WHERE state='registered'",
     BRIDGE_ERROR_CODES.explicitReject, 'Bridge Host restarted before dispatch');
   run("UPDATE automation_scripts SET state='unknown' WHERE state IN ('admitted','running')");
@@ -269,9 +274,10 @@ const unsettledInput = (input: CanonicalInputState): boolean => {
   if (input.disposition === 'queued' || input.disposition === null) return true;
   return ['pending', 'registered', 'queued', 'unknown'].includes(input.outcome);
 };
-const busy = (route: string): boolean => {
+const busy = (route: string, detachedArchive = false): boolean => {
   const state = checkpoint(route);
-  return !!get("SELECT 1 FROM commands WHERE route=? AND state IN ('registered','dispatching','unknown')", route)
+  return !!get(`SELECT 1 FROM commands WHERE route=? AND state IN ('registered','dispatching','unknown')
+    AND NOT (?=1 AND state='unknown' AND method IN ('session/archive','session/unarchive'))`, route, detachedArchive ? 1 : 0)
     || !!get('SELECT 1 FROM interactions WHERE route=?', route)
     || Object.keys(state.streams).length > 0
     || Object.values(state.inputs).some(unsettledInput)
@@ -319,14 +325,17 @@ const operations: Record<string, (args: any) => any> = {
   migration: ({ route }: any) => {
     const binding = get('SELECT generation,archive_state FROM routes WHERE route=?', route);
     const native = get('SELECT native_id,restorable FROM native_sessions WHERE route=?', route);
-    return { generation: binding?.generation ?? null, current: meta('current'), archiveState: binding?.archive_state, nativeId: native?.restorable === 1 ? native.native_id : null, busy: busy(route) };
+    return { generation: binding?.generation ?? null, current: meta('current'), archiveState: binding?.archive_state, nativeId: native?.restorable === 1 ? native.native_id : null, busy: busy(route, binding?.archive_state !== 'active') };
   },
-  rebindRoute: ({ route, from, to }: any) => tx(() => {
-    require(get('SELECT generation FROM routes WHERE route=?', route)?.generation === from, 'Route moved meanwhile');
+  rebindRoute: ({ route, from, to, detachedArchive }: any) => tx(() => {
+    const binding = get("SELECT generation,archive_state FROM routes WHERE route=?", route);
+    require(binding?.generation === from, "Route moved meanwhile");
     require(get('SELECT 1 FROM generations WHERE id=? AND retired=0', to), 'Generation unavailable');
-    require(!busy(route), 'Route became busy');
+    if (detachedArchive === true) require(binding.archive_state !== "active" && meta("current") === to, "Archive route changed meanwhile");
+    require(!busy(route, detachedArchive === true), "Route became busy");
     flushRouteCheckpoint(route);
     run('UPDATE routes SET generation=? WHERE route=?', to, route);
+    if (detachedArchive === true) run("UPDATE native_sessions SET generation=? WHERE route=?", to, route);
     routeGenerations.set(route, to);
   }),
   // A generation nothing is bound to any more, and whose events are acknowledged, is retired.
@@ -490,9 +499,13 @@ const operations: Record<string, (args: any) => any> = {
     run('UPDATE commands SET state=?,response=? WHERE id=?', state, saved ? JSON.stringify(saved) : null, id);
     const row = receipt(id)!;
     if (isArchiveCommand(row.method)) {
-      const archiveState = state === 'unknown' ? 'unconfirmed'
-        : state === 'accepted' ? row.method === 'session/archive' ? 'archived' : 'active'
+      const target = row.method === "session/archive" ? "archived" : "active";
+      const confirmed = !!get("SELECT 1 FROM meta WHERE key=?", archiveConfirmationKey(id));
+      const current = get("SELECT archive_state FROM routes WHERE route=?", row.route)?.archive_state;
+      const archiveState = state === "unknown" ? confirmed ? undefined : "unconfirmed"
+        : state === "accepted" ? confirmed && current !== target ? undefined : target
           : archiveEvidence?.revision === archiveRevision(row.route) ? archiveEvidence.state : undefined;
+      if (confirmed) run("DELETE FROM meta WHERE key=?", archiveConfirmationKey(id));
       if (archiveState !== undefined) {
         const unarchivedThread = durableArchive && row.method === "session/unarchive"
           ? threadCatalogEntry(response?.result?.thread) ?? undefined : undefined;
@@ -511,6 +524,11 @@ const operations: Record<string, (args: any) => any> = {
     return row;
   }),
   callback: ({ generation, id, method, params }: any) => {
+    // A detached Codex lifecycle subscription can briefly outlive its route's
+    // generation. Only the current owner may contribute archive evidence.
+    if (method === 'thread/notification' && (params?.method === 'thread/archived' || params?.method === 'thread/unarchived')
+        && typeof params.threadId === 'string' && !routeOwnedBy(params.threadId, generation))
+      return { high: outboxHigh(), structuralWritten: false, ephemeral: [] };
     const isPeerNotification = typeof id === 'string' && PEER_NOTIFICATION_ID.test(id);
     if (isPeerNotification) {
       const route = params?.threadId;
@@ -629,6 +647,10 @@ const operations: Record<string, (args: any) => any> = {
         if (params.method === 'item/commandExecution/terminalInteraction')
           require(isTerminalInteraction(params.params), 'Invalid terminal interaction');
         const nativeArchive = params.method === 'thread/archived' || params.method === 'thread/unarchived';
+        if (nativeArchive) run(`INSERT OR IGNORE INTO meta(key,value)
+          SELECT 'archive-confirmed:'||id,'1' FROM commands
+          WHERE route=? AND generation=? AND method=? AND state='dispatching'`,
+          route, generation, params.method === 'thread/archived' ? 'session/archive' : 'session/unarchive');
         const structuralWritten = !nativeArchive || updateArchiveState(
           route, generation, params.method === 'thread/archived' ? 'archived' : 'active', { publish: true, nativeNotification: true },
         );

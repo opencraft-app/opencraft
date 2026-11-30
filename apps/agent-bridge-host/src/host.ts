@@ -428,7 +428,10 @@ export class BridgeHost {
           // Recovery already in progress clears its marker after it settles.
           if (method === "thread/identity" && !this.rebinds.has(route) && !peer.diagnostic().failed)
             this.rebinding.delete(route);
-          if (method === "thread/notification" && p.method === "thread/unarchived") this.queue.schedule(route);
+          if (method === "thread/notification" && p.method === "thread/unarchived" && committed.structuralWritten) {
+            if (p.attachmentDetached === true) this.rebinding.add(route);
+            this.queue.schedule(route);
+          }
           const deltas = method === "thread/delta" && Array.isArray(p.deltas) ? p.deltas : [];
           const sessionEnded = deltas.some(delta => delta.op === "session.ended");
           if (sessionEnded) await this.cancelPendingCliIssue(route, "session-ended");
@@ -471,6 +474,7 @@ export class BridgeHost {
         });
         if (!successful(reply)) throw Error("Bridge initialize rejected");
         const result = object(reply.result);
+        peer.supportsRetainedArchives = config.provider.providerId === "codex" && result.retainedArchiveRoutes === true;
         const expected = negotiateHandshake(
           { protocolVersion: BRIDGE_PROTOCOL_VERSION, grammarRange: BRIDGE_GRAMMAR_RANGE },
           config.provider,
@@ -622,8 +626,7 @@ export class BridgeHost {
         throw hostRefusal(command, "Resume id does not match the recorded restorable native session");
     }
     // Archive changes address the retained rollout on its current generation.
-    if (isArchiveCommand(command.method)) await this.migrations.get(route);
-    else if (command.method === "turn/start" || this.rebinding.has(route))
+    if (isArchiveCommand(command.method) || command.method === "turn/start" || this.rebinding.has(route))
       await this.migrate(route);
     const result = await this.storage.call<{ receipt: Receipt; fresh: boolean }>("admit", {
       command: durableCommand,
@@ -720,7 +723,6 @@ export class BridgeHost {
         !from ||
         !to ||
         from === to ||
-        state.archiveState !== "active" ||
         state.busy ||
         this.cliPending.has(route) ||
         !state.nativeId ||
@@ -728,6 +730,19 @@ export class BridgeHost {
         !this.recoverable(to)
       )
         return;
+      if (state.archiveState !== "active") {
+        if (this.generations.get(from)?.provider.providerId !== "codex") return;
+        const target = await this.peer(to);
+        if (!target.supportsRetainedArchives) return;
+        const inspected = await target.request(`host-migrate:${randomUUID()}`, "history/read", {
+          threadId: route, view: "thread", includeTurns: false, retainedNativeSessionId: state.nativeId,
+        });
+        if (!successful(inspected) || object(object(inspected.result).thread).id !== state.nativeId) return;
+        await this.storage.call("rebindRoute", { route, from, to, detachedArchive: true });
+        this.rebinding.add(route);
+        if (!(await this.retireUnused(from))) this.draining.add(from);
+        return;
+      }
       const previous = this.peers.get(from);
       const old = previous ? await previous.catch(() => undefined) : undefined;
       const restarted = this.rebinding.has(route);
@@ -902,7 +917,7 @@ export class BridgeHost {
       }
       const codexArchive = peer.config.provider.providerId === "codex" && isArchiveCommand(command.method);
       let archiveRoute: RetainedRoute | undefined;
-      if (codexArchive) {
+      if (codexArchive && peer.supportsRetainedArchives) {
         // Archive changes operate on the recorded rollout before any live
         // recovery. Let a recovery that already started settle first.
         await this.rebinds.get(receipt.route)?.operation.catch(() => undefined);
@@ -1254,7 +1269,8 @@ export class BridgeHost {
         throw Object.assign(Error("Thread archive state is unconfirmed"), { code: -32000, kind: "explicit-reject" });
     };
     let binding = await readBinding();
-    if (this.rebinding.has(route) && binding.archiveState === "active" && !binding.archivePending) {
+    if ((this.rebinding.has(route) || binding.archiveState === "archived" || binding.archiveState === "unconfirmed")
+      && !binding.archivePending) {
       await this.migrate(route);
       binding = await readBinding();
     }
