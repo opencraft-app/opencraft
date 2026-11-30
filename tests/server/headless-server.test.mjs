@@ -806,9 +806,28 @@ test("the packaged local operator changes live admission and audits writes witho
     "--data-dir", dataDirectory, "--relay-connect-file", relayFile,
     "--access-member-provider", "example-identity", "--access-operator",
   ], {});
+  const { openServerCoreOwner } = await import("@opencraft/storage-node/server-owner");
+  let beforeMembershipCommit;
   const start = () => startHeadlessServer({
     ...options, port: 0, root: dir, webRoot,
     startAgentHost: async () => ({ websocketUrl: "ws://127.0.0.1:1", close: async () => {} }),
+    openServerCoreOwner: async (...args) => {
+      const owner = await openServerCoreOwner(...args);
+      return {
+        ...owner,
+        call: new Proxy(owner.call, {
+          get(call, method, receiver) {
+            if (method !== "setMembership") return Reflect.get(call, method, receiver);
+            return async (...change) => {
+              const prepare = beforeMembershipCommit;
+              beforeMembershipCommit = undefined;
+              if (prepare) await prepare();
+              return call.setMembership(...change);
+            };
+          },
+        }),
+      };
+    },
   });
   let server = await start();
   cleanup.own(() => server.close());
@@ -816,11 +835,11 @@ test("the packaged local operator changes live admission and audits writes witho
     provider: "example-identity", subject: "operator-fixture-user",
     displayName: "Fixture User", expiresAt: Date.now() + 60_000,
   };
-  const web = (path, payload) => new Promise((resolve, reject) => {
+  const web = (path, payload, principal = identity) => new Promise((resolve, reject) => {
     const method = payload === undefined ? "GET" : "POST";
     const req = request(server.url + path, { method, headers: {
       host: "fixture.test",
-      [ASSERTION_HEADER]: signer.issue(identity, method, path),
+      [ASSERTION_HEADER]: signer.issue(principal, method, path),
       ...(payload === undefined ? {} : { origin: scope.origin, "content-type": "application/json" }),
     } }, (res) => {
       let body = "";
@@ -848,7 +867,17 @@ test("the packaged local operator changes live admission and audits writes witho
 
   const actor = JSON.parse((await web("/__opencraft_actors/me")).body).actor;
   assert.equal(actor.kind, "human");
+  const newcomer = { ...identity, subject: "newcomer" };
+  // The verified user's first request creates a Human after the CLI selected the unbound subject.
+  beforeMembershipCommit = async () => {
+    const response = await web("/__opencraft_actors/me", undefined, newcomer);
+    assert.equal(response.status, 200);
+    assert.equal(JSON.parse(response.body).actor.kind, "human");
+  };
+  await assert.rejects(command("grant", "admin", "--binding", newcomer.provider, newcomer.subject),
+    /\(409\).*membership_target_changed/);
   assert.deepEqual(await command("list"), { members: [], actors: [] });
+  assert.deepEqual(await command("audit"), { events: [] });
   assert.equal((await web("/__opencraft_access/members", {
     actorId: actor.id, role: "admin", enabled: true,
   })).status, 403);

@@ -367,7 +367,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   // Server spaces run on the owner Worker's connection, FIFO with its domains.
   let serverStorage;
   try {
-    serverStorage = await openServerCoreOwner(dataDirectory, { entry: ownerEntry(import.meta.url, 'server-core'),
+    serverStorage = await (options.openServerCoreOwner ?? openServerCoreOwner)(dataDirectory, { entry: ownerEntry(import.meta.url, 'server-core'),
       migrationComposition,
       errors: [CommitFenceDenied],
       data: { identityFence, ...(communicationExtensionModule() ? { communicationExtensionModule: communicationExtensionModule() } : {}) } });
