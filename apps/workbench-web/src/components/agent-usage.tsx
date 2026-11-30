@@ -25,6 +25,10 @@ import type {
 import { useAppServerHosts } from "../runtime/appserver-runtime-context";
 import {
   buildUsageMachineOptions,
+  isQuotaRelevantThreadId,
+  isUnsupportedAgentUsageError,
+  isUsageUnsupportedHost,
+  resolveUsageHostId,
   sanitizeEndpointDetail,
   type UsageMachineOption,
   type UsageMachineSourceHost,
@@ -34,6 +38,10 @@ import "./agent-usage.scss";
 
 export {
   buildUsageMachineOptions,
+  isQuotaRelevantThreadId,
+  isUnsupportedAgentUsageError,
+  isUsageUnsupportedHost,
+  resolveUsageHostId,
   sanitizeEndpointDetail,
   type UsageMachineOption,
   type UsageMachineSourceHost,
@@ -144,7 +152,7 @@ function useAgentUsageSnapshot({
     force.current = true;
     void query.refetch();
   }, [query.refetch]);
-  const unsupported = Boolean(query.error && (query.error as { code?: unknown }).code === -32601);
+  const unsupported = isUnsupportedAgentUsageError(query.error);
   return { query, refresh, unsupported };
 }
 
@@ -152,8 +160,6 @@ export function AgentUsage({ hostId, threadId, busy }: { hostId: string; threadI
   const intl = useIntl();
   const { agentRuntimes, threadAttention, profiles, hosts } = useAppServerHosts();
   const scope = useSyncExternalStore(threadAttention.subscribe, () => threadAttention.getScope() ?? "anonymous");
-  const [selectedHostId, setSelectedHostId] = useState(hostId);
-  useEffect(() => { setSelectedHostId(hostId); }, [hostId]);
 
   const hostIdsKey = hosts.map(host => host.hostId).join("\0");
   const subscribeAllHosts = useCallback((listener: () => void) => {
@@ -176,17 +182,24 @@ export function AgentUsage({ hostId, threadId, busy }: { hostId: string; threadI
     [hosts, profiles, agentRuntimes, intl, hostPhases],
   );
 
-  if (machines.length === 0) return null;
+  const activeMachineHostId = resolveUsageHostId(machines, hostId);
+  const [selectedHostId, setSelectedHostId] = useState<string | null>(activeMachineHostId);
+  useEffect(() => { setSelectedHostId(activeMachineHostId); }, [activeMachineHostId]);
 
-  const effectiveHostId = machines.some(item => item.hostId === selectedHostId) ? selectedHostId : hostId;
+  if (machines.length === 0 || !activeMachineHostId) return null;
+
+  const effectiveHostId = selectedHostId && machines.some(item => item.hostId === selectedHostId)
+    ? selectedHostId
+    : activeMachineHostId;
   const effectivePhase = agentRuntimes.getSnapshot(effectiveHostId).phase;
+  const quotaThreadId = effectiveHostId === activeMachineHostId && isQuotaRelevantThreadId(threadId) ? threadId : null;
   return (
     <AgentUsageView
-      key={JSON.stringify([hostId, scope])}
+      key={JSON.stringify([activeMachineHostId, scope])}
       hostId={effectiveHostId}
       scope={scope}
-      threadId={effectiveHostId === hostId ? threadId : null}
-      busy={effectiveHostId === hostId ? busy : false}
+      threadId={quotaThreadId}
+      busy={effectiveHostId === activeMachineHostId ? busy : false}
       connected={effectivePhase === "ready"}
       machines={machines.length > 1 ? machines : undefined}
       selectedMachineHostId={effectiveHostId}
@@ -274,9 +287,10 @@ export function AgentUsageView({
       : "—";
 
   const showOfflineEmpty = !connected && !data;
+  const hideUnsupported = unsupported && !(machines && machines.length > 1);
 
   const valdiUsageModel = useMemo<WorkbenchSidebarUsageModel | null>(() => {
-    if (unsupported) return null;
+    if (hideUnsupported) return null;
     const providerOptions = (data?.providers ?? [{ id: "codex" as const }, { id: "cursor" as const }]).map(item => ({
       id: item.id,
       title: formatProviderName(intl, item.id),
@@ -289,15 +303,17 @@ export function AgentUsageView({
       : undefined;
     const statusMessage = showOfflineEmpty
       ? intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })
-      : query.isPending && connected
-        ? intl.formatMessage({ id: "agentUsage.loading", defaultMessage: "Reading usage…" })
-        : query.isError || !connected
-          ? intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })
-          : active && active.status !== "ok"
-            ? notice(active)
-            : active?.status === "ok" && active.windows.length === 0
-              ? intl.formatMessage({ id: "agentUsage.noLimits", defaultMessage: "This plan does not report usage limits." })
-              : undefined;
+      : unsupported
+        ? intl.formatMessage({ id: "agentUsage.unavailable", defaultMessage: "Could not refresh. Previously reported usage is shown when available." })
+        : query.isPending && connected
+          ? intl.formatMessage({ id: "agentUsage.loading", defaultMessage: "Reading usage…" })
+          : query.isError || !connected
+            ? intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })
+            : active && active.status !== "ok"
+              ? notice(active)
+              : active?.status === "ok" && active.windows.length === 0
+                ? intl.formatMessage({ id: "agentUsage.noLimits", defaultMessage: "This plan does not report usage limits." })
+                : undefined;
     const windows = (active?.windows ?? []).map((win, idx) => ({
       id: String(idx),
       label: formatWindowLabel(intl, win),
@@ -377,6 +393,7 @@ export function AgentUsageView({
       onRefresh: refresh,
     };
   }, [
+    hideUnsupported,
     unsupported,
     data,
     intl,
@@ -410,7 +427,7 @@ export function AgentUsageView({
   }, [sink, valdiUsageModel]);
 
   if (sink) return null;
-  if (unsupported) return null;
+  if (hideUnsupported) return null;
 
   return (
     <section
@@ -572,7 +589,11 @@ export function AgentUsageView({
 
               <div className="agent-usage__provider" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${provider}`}>
                 {query.isPending && connected ? <p role="status">{intl.formatMessage({ id: "agentUsage.loading", defaultMessage: "Reading usage…" })}</p> : null}
-                {query.isError || !connected ? <p role="status">{intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })}</p> : null}
+                {unsupported ? (
+                  <p role="status">{intl.formatMessage({ id: "agentUsage.unavailable", defaultMessage: "Could not refresh. Previously reported usage is shown when available." })}</p>
+                ) : query.isError || !connected ? (
+                  <p role="status">{intl.formatMessage({ id: "agentUsage.failed", defaultMessage: "Could not refresh usage. Try again when connected." })}</p>
+                ) : null}
                 {active && active.status !== "ok" ? <p role="status">{notice(active)}</p> : null}
                 {active?.status === "ok" && active.windows.length === 0 ? <p>{intl.formatMessage({ id: "agentUsage.noLimits", defaultMessage: "This plan does not report usage limits." })}</p> : null}
                 {active?.windows.map((window, index) => (
@@ -630,13 +651,13 @@ export function ConversationContextUsage({
   readonly portalContainer?: HTMLElement | null;
   readonly onOpenTokenUsage?: () => void;
 }) {
-  const { agentRuntimes, threadAttention } = useAppServerHosts();
+  const { agentRuntimes, threadAttention, profiles } = useAppServerHosts();
   const scope = useSyncExternalStore(threadAttention.subscribe, () => threadAttention.getScope() ?? "anonymous");
   const subscribe = useCallback((listener: () => void) => agentRuntimes.subscribe(hostId, listener), [agentRuntimes, hostId]);
   const read = useCallback(() => agentRuntimes.getSnapshot(hostId).phase, [agentRuntimes, hostId]);
   const phase = useSyncExternalStore(subscribe, read, read);
 
-  if (!threadId) return null;
+  if (!threadId || isUsageUnsupportedHost(hostId, profiles)) return null;
 
   return (
     <ConversationContextUsageView
