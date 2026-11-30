@@ -435,6 +435,14 @@ input {
   visibility: hidden;
 }
 
+/* Keep both cues legible inside the same touch action target. */
+.oc-sidebar-row-action-lane-touch:has(> .oc-sidebar-row-more) > .oc-sidebar-row-status {
+  translate: -9px 0;
+}
+.oc-sidebar-row-action-lane-touch:has(> .oc-sidebar-row-status) > .oc-sidebar-row-more > * {
+  translate: 9px 0;
+}
+
 @media (any-hover: hover) and (any-pointer: fine) {
   :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row-action-lane:has(> .oc-sidebar-row-more:hover) > .oc-sidebar-row-status {
     visibility: hidden;
@@ -443,7 +451,7 @@ input {
     opacity: 1;
   }
 
-  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row:not(.oc-row-menu-open) .oc-sidebar-row-more {
+  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row:not(.oc-row-menu-open) .oc-sidebar-row-more:not(.oc-sidebar-row-more-visible) {
     opacity: 0;
   }
 

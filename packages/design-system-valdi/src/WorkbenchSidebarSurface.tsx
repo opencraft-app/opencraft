@@ -1069,7 +1069,8 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       const hasSecondLine = secondLine.length > 0;
                       const titleAccessory = placement === "title" || placement === "trailing";
                       const separateSubtitle = titleAccessory && hasSecondLine;
-                      const actionSize = m.touch ? 34 : 24;
+                      const touchActionLane = titleAccessory && m.touch;
+                      const actionSize = touchActionLane ? 44 : m.touch ? 34 : 24;
                       const indicator = titleAccessory && (menuOpen || item.forking) ? "none" : item.indicator;
                       const selectThread = item.disabled ? undefined : () => {
                         triggerHaptic("selection");
@@ -1161,7 +1162,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         )}
 
                         <view
-                          class={titleAccessory ? "oc-sidebar-row-action-lane" : undefined}
+                          class={touchActionLane
+                            ? "oc-sidebar-row-action-lane-touch"
+                            : titleAccessory ? "oc-sidebar-row-action-lane" : undefined}
                           width={titleAccessory ? actionSize : undefined}
                           height={titleAccessory ? actionSize : undefined}
                           justifyContent={titleAccessory ? "center" : undefined}
@@ -1202,7 +1205,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
                           {item.hasActions && !item.disabled && (
                             <view
-                              class="oc-ghost-button oc-sidebar-row-more"
+                              class={touchActionLane || item.forking
+                                ? "oc-ghost-button oc-sidebar-row-more oc-sidebar-row-more-visible"
+                                : "oc-ghost-button oc-sidebar-row-more"}
                               accessibilityId={`oc-sidebar-row-more-${item.domId}`}
                               accessibilityLabel={item.title}
                               accessibilityCategory="button"

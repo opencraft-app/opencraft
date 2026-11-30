@@ -157,6 +157,7 @@ const participantsBadge = createThreadParticipantsBadge("fixture.badge", {
   watch: () => () => {},
 });
 const root = document.getElementById("root");
+let finishFork = () => {};
 
 function Fixture() {
   const preferences = useUiPreferencesRuntime();
@@ -195,6 +196,7 @@ function Fixture() {
     theme: setThemePreference,
     setPlacement,
     setActivity,
+    finishFork: () => finishFork(),
     group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
     photos: { explicitPhoto, resolvedPhoto },
     state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
@@ -402,7 +404,7 @@ function Fixture() {
                 }
                 threadActions={{
                   onRename: async () => {},
-                  onFork: async () => {},
+                  onFork: () => new Promise((resolve) => { finishFork = resolve; }),
                   onArchive: async () => {},
                   onDelete: async () => {},
                   onSetPinned: async (target, pinned) => {
@@ -619,7 +621,17 @@ try {
   await activity.waitFor({ state: "hidden" });
   await more.click();
   await page.locator("#oc-sidebar-row-context-menu").waitFor();
-  await page.keyboard.press("Escape");
+  await page.locator("#oc-sidebar-menu-action-fork").click();
+  await page.mouse.move(800, 400);
+  const forkProgress = more.locator(".oc-spin-ring");
+  await forkProgress.waitFor({ state: "visible" });
+  const progressOpacity = await more.evaluate(async (button) => {
+    await Promise.allSettled(button.getAnimations().map((animation) => animation.finished));
+    return getComputedStyle(button).opacity;
+  });
+  assert.equal(progressOpacity, "1", "Fork progress remains visible away from the row");
+  await page.evaluate(() => (window as any).fixture.finishFork());
+  await forkProgress.waitFor({ state: "detached" });
   await page.evaluate(() => {
     (window as any).fixture.setActivity("running");
     (window as any).fixture.setPlacement("title");
@@ -698,7 +710,14 @@ try {
   await touchPage.screenshot({ path: resolve(output, "touch-participants-tap.png") });
   await touchPage.keyboard.press("Escape");
   await touchPopup.waitFor({ state: "hidden" });
-  await touchPage.locator("#oc-sidebar-row-more-recent_local_t-run").tap();
+  const touchMore = touchPage.locator("#oc-sidebar-row-more-recent_local_t-run");
+  const touchCue = await touchMore.evaluate((button) => ({
+    width: button.getBoundingClientRect().width,
+    height: button.getBoundingClientRect().height,
+    iconOpacity: getComputedStyle(button.firstElementChild!).opacity,
+  }));
+  assert.deepEqual(touchCue, { width: 44, height: 44, iconOpacity: "1" });
+  await touchMore.tap();
   const touchActions = touchPage.locator("#oc-sidebar-row-action-sheet");
   await touchActions.waitFor({ state: "visible" });
   await touchPage.locator("#oc-sidebar-row-action-sheet-cancel").tap();
