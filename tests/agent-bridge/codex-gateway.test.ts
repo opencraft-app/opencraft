@@ -605,13 +605,14 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
       if (['thread/fork','thread/name/set','thread/archive','thread/unarchive','thread/delete','thread/goal/get','thread/goal/set','thread/goal/clear'].includes(f.method)) {
         lifecycleCalls.push({method:f.method,params:f.params});
         if (f.method === 'thread/fork') reply({ thread: { id: 'native-fork', parentThreadId: f.params.threadId, cwd: root, createdAt: 10, updatedAt: 10, turns: [] } });
-        else if (f.method === 'thread/unarchive') reply({ thread: { id: f.params.threadId, cwd: root, createdAt: 10, updatedAt: 10, turns: [] } });
+        else if (f.method === 'thread/unarchive') {
+          event('thread/unarchived', { threadId: f.params.threadId });
+          reply({ thread: { id: f.params.threadId, cwd: root, createdAt: 10, updatedAt: 10, turns: [] } });
+        }
         else if (f.method === 'thread/goal/set' || f.method === 'thread/goal/get') reply({ goal: { objective: 'ship it', status: 'active' } });
         else if (f.method === 'thread/goal/clear') reply({ cleared: true });
         else reply({});
-        if (f.method === 'thread/archive' || f.method === 'thread/unarchive') {
-          event(f.method === 'thread/archive' ? 'thread/archived' : 'thread/unarchived', { threadId: f.params.threadId });
-        }
+        if (f.method === 'thread/archive') event('thread/archived', { threadId: f.params.threadId });
       }
       if (f.method === 'thread/start') {if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
       if(f.method==='turn/start'&&f.params.clientUserMessageId==='initial-invalid'){socket.send(JSON.stringify({id:f.id,error:{code:-32602,message:'invalid input'}}));return;}

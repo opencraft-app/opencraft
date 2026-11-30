@@ -465,6 +465,10 @@ export class BridgeGatewaySession {
     if (!payload) return;
     const params = record(payload.params);
     await this.hydrateThread(threadId);
+    if (payload.kind === "unarchived-catalog") {
+      this.event(threadId, null, payload.unarchivedThread);
+      return;
+    }
     if (payload.method === "thread/identity") {
       this.pinned.add(threadId);
       if (typeof params?.providerThreadId === "string") this.bindIdentity(threadId, params.providerThreadId);

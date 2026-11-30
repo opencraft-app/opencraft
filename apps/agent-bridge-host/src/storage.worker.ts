@@ -106,8 +106,15 @@ function updateArchiveState(route: string, generation: string, state: ConfirmedA
   options: { publish: boolean; nativeNotification?: boolean; unarchivedThread?: ThreadCatalogEntry }): boolean {
   const changed = run('UPDATE routes SET archive_state=? WHERE route=? AND archive_state<>?', state, route, state).changes !== 0;
   if (changed || options.nativeNotification) archiveRevisions.set(route, ++nextArchiveRevision);
-  if (!changed || !options.publish || state === 'unconfirmed') return false;
-  publishArchiveChange(route, generation, state, options.unarchivedThread);
+  if (!options.publish || state === 'unconfirmed') return false;
+  if (changed) publishArchiveChange(route, generation, state, options.unarchivedThread);
+  else if (options.unarchivedThread) {
+    // A native notification can reach the worker before its command receipt.
+    // Record the receipt's directory metadata without a second lifecycle event.
+    insertOutbox(route, generation, JSON.stringify({
+      kind: 'unarchived-catalog', unarchivedThread: options.unarchivedThread,
+    }));
+  } else return false;
   return true;
 }
 

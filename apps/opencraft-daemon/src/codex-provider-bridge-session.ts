@@ -234,14 +234,15 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     } = {},
   ) {
     this.gateway = createGateway((threadId, value, unarchivedThread) => {
+      if (unarchivedThread !== undefined) {
+        const result = this.gateway.history(threadId, { thread: unarchivedThread });
+        this.catalog.observeResult("thread/unarchive", { threadId }, result);
+      }
+      if (value === null) return;
       const frame = object(value);
       this.observeSubscriptionLifecycle(threadId, frame.method);
-      if (typeof frame.method === "string" && frame.id === undefined) {
-        if (frame.method === "thread/unarchived" && unarchivedThread !== undefined) {
-          const result = this.gateway.history(threadId, { thread: unarchivedThread });
-          this.catalog.observeResult("thread/unarchive", { threadId }, result);
-        } else this.catalog.observeNotification(frame.method, { ...object(frame.params), threadId });
-      }
+      if (typeof frame.method === "string" && frame.id === undefined && unarchivedThread === undefined)
+        this.catalog.observeNotification(frame.method, { ...object(frame.params), threadId });
       this.observeEvent(threadId, frame);
       if (frame.method === "interaction/resolved") {
         const id = object(frame.params).interactionId;
