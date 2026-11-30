@@ -193,6 +193,7 @@ services:
       OPENCRAFT_CODEX_EXECUTABLE: /opt/opencraft/runtime/codex/bin/codex
       OPENCRAFT_HANDS_CPUS: ${OPENCRAFT_HANDS_CPUS:-4.0}
       OPENCRAFT_HANDS_MEMORY_BYTES: ${OPENCRAFT_HANDS_MEMORY_BYTES:-8589934592}
+      OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: ${OPENCRAFT_TERMINAL_WORKSPACE_ROOTS:-}
       HOME: ${OPENCRAFT_EXECUTION_DIR:-${OPENCRAFT_DATA_DIR}/execution}
       OPENCRAFT_AGENT_LINK_DIR: /run/opencraft-link
     # Chromium creates its own PID/network sandbox namespaces. Docker's

@@ -4,10 +4,10 @@ import test from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { asHostId } from "@opencraft/chat-core";
 import { composerDocumentToPlainText } from "@opencraft/composer-core";
-import { HostRuntimeRegistry, createConversationBindingStore, createConversationScopeLeaseRegistry, createConversationScopeRegistry, createConversationViewRegistry, createConversationActivationCoordinator, createWorkbenchCoordinator, createWorkbenchDraftLocation, type HostConnectionProfile } from "@opencraft/workbench-runtime";
+import { HostRuntimeRegistry, createConversationBindingStore, createConversationScopeLeaseRegistry, createConversationScopeRegistry, createConversationViewRegistry, createConversationActivationCoordinator, createWorkbenchCoordinator, createWorkbenchDraftLocation, createWorkbenchThreadLocation, type HostConnectionProfile } from "@opencraft/workbench-runtime";
 import { createWorkbenchNavigationTransaction } from "../../apps/workbench-web/src/runtime/workbench-navigation-transaction";
 
-Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { href: "http://localhost/" }, history: { state: null }, localStorage: { setItem() {}, removeItem() {} } } });
+Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { href: "http://localhost/" }, history: { state: null }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} } } });
 const { createWebWorkbenchCommands } = await import("../../apps/workbench-web/src/runtime/workbench-application-services");
 const identity = { machineId: "12345678-1234-4123-8123-123456789abc", name: "machine", platform: "linux" as const };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => resolve = done); return { promise, resolve }; }
@@ -222,6 +222,52 @@ test("New chat from a hidden Host falls back without carrying its remote project
     assert.equal(f.scopes.getActiveDraft()!.target.execution.hostId, "fixture-secondary");
     assert.deepEqual(f.scopes.getActiveDraft()!.target.execution.workspace, { cwd: "/default", runtimeWorkspaceRoots: ["/default"] });
   } finally { await f.close(); }
+});
+
+test("headless root browse fallback (/) creates temporary drafts with null cwd on navigateToHome and forgetThread", async () => {
+  const f = await fixture();
+  try {
+    Object.assign(f.profiles[0]!, { hideFromNewChat: true, workspaceBrowseRoots: ["/"] });
+    Object.assign(f.profiles[1]!, { workspaceBrowseRoots: ["/"] });
+    f.commands.navigateToHome({ execution: f.scopes.getActiveDraft()!.target.execution });
+    assert.equal(f.scopes.getActiveDraft()!.target.execution.hostId, "fixture-secondary");
+    assert.deepEqual(f.scopes.getActiveDraft()!.target.execution.workspace, { cwd: null, runtimeWorkspaceRoots: [] });
+  } finally { await f.close(); }
+
+  // Also verify forgetThread falls back to null cwd when the host's only browse root is "/".
+  const profile: HostConnectionProfile = {
+    hostId: "opencraft-server", machineIdentity: identity, displayName: "Server",
+    providerId: "fake", providerConfig: {}, providerConfigVersion: 1, hostKind: "durable",
+    enabled: true, autoConnect: false, includeInSidebar: true, credentialRef: null,
+    transportEndpoint: null, executionLocation: null, workspaceBrowseRoots: ["/"], revision: 0,
+  };
+  const registry = new HostRuntimeRegistry([{
+    descriptor: { hostId: profile.hostId, label: profile.displayName, kind: profile.hostKind, transportEndpoint: null, executionLocation: null, workspaceBrowseRoots: ["/"] },
+    createRuntime: () => ({ async connect() {}, async dispose() {}, async acquireThread() { return { release() {} }; } }) as any,
+  }]);
+  const scopes = createConversationScopeRegistry({ initialDraft: null });
+  const threadLocation = createWorkbenchThreadLocation("opencraft-server", "gone-thread");
+  const coordinator = createWorkbenchCoordinator(registry, threadLocation);
+  const bindings = createConversationBindingStore();
+  const leases = createConversationScopeLeaseRegistry({});
+  const views = createConversationViewRegistry({ scopeLeases: leases, composerServices: { now: Date.now, createId: () => crypto.randomUUID() } });
+  const activation = createConversationActivationCoordinator(coordinator, bindings, scopes, leases, views);
+  const navigation = createWorkbenchNavigationTransaction(threadLocation, activation, scopes, { mode: "memory", presentation: FULL_WORKBENCH_PRESENTATION });
+  activation.mountInitial(threadLocation, navigation.getSnapshot().routeScopeId);
+  const commands = createWebWorkbenchCommands({
+    presentation: FULL_WORKBENCH_PRESENTATION, registry, coordinator, activation, scopes, views, navigation,
+    queryClient: new QueryClient(),
+    hostProfiles: { getSnapshot: () => ({ revision: 0, profiles: [profile] }), subscribe: () => () => {}, put: async () => {}, remove: async () => false, close() {} },
+    createHostRegistration: () => { throw new Error("unexpected registration"); },
+    connectionProviders: {},
+  } as any);
+  try {
+    commands.forgetThread("opencraft-server", "gone-thread");
+    assert.equal(scopes.getActiveDraft()!.target.execution.hostId, "opencraft-server");
+    assert.deepEqual(scopes.getActiveDraft()!.target.execution.workspace, { cwd: null, runtimeWorkspaceRoots: [] });
+  } finally {
+    navigation.dispose(); activation.dispose(); views.dispose(); leases.dispose(); scopes.dispose(); coordinator.dispose(); bindings.dispose(); await registry.dispose();
+  }
 });
 
 test("a hidden Host is rejected before connection, including visibility changes during a held selection", async () => {

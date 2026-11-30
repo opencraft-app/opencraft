@@ -548,7 +548,7 @@ export function createTerminalWorkbenchPanelPlugin(
         isAvailable: context => registry.canOpen(context.hostId),
         run: (context) => {
           bindResourceOwner(context.ownerId, context.resourceOwnerId);
-          const sessionId = registry.open({ hostId: context.hostId, cwd: context.cwd,
+          const sessionId = registry.open({ hostId: context.hostId, cwd: context.terminalCwd !== undefined ? context.terminalCwd : context.cwd,
             threadId: context.threadId, projectId: context.projectId, resourceOwnerId: context.resourceOwnerId, ...resolveScope?.(context.resourceOwnerId) });
           ctx.workbenchPanels.open(context.ownerId, "terminal", { sessionId });
           observePanelOwner(context.ownerId);

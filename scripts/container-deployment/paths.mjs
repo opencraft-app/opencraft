@@ -5,6 +5,32 @@ import { workspaceCodexEgressTarget } from '../../apps/headless-server/src/works
 
 export const codexProjectlessDirectory = workspaceDirectory => join(workspaceDirectory, 'sessions', 'codex');
 
+export function pathsOverlap(a, b) {
+  if (a === '/' || b === '/') return true;
+  return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
+}
+
+function parseTerminalWorkspaceRoots(raw, reserved) {
+  if (raw === undefined || raw === '') return [];
+  let parsed;
+  try { parsed = JSON.parse(raw); }
+  catch { throw new Error('OPENCRAFT_TERMINAL_WORKSPACE_ROOTS must be a JSON array of absolute non-root paths'); }
+  if (!Array.isArray(parsed) || parsed.length > 64)
+    throw new Error('OPENCRAFT_TERMINAL_WORKSPACE_ROOTS must be a JSON array of at most 64 absolute non-root paths');
+  const seen = new Set(), roots = [];
+  for (const entry of parsed) {
+    if (typeof entry !== 'string' || !entry || entry.includes('\0') || !isAbsolute(entry))
+      throw new Error('OPENCRAFT_TERMINAL_WORKSPACE_ROOTS entries must be absolute non-root paths');
+    const normalized = resolve(entry);
+    if (normalized === '/')
+      throw new Error('OPENCRAFT_TERMINAL_WORKSPACE_ROOTS entries must be absolute non-root paths');
+    if (reserved.some(root => pathsOverlap(normalized, root)))
+      throw new Error(`OPENCRAFT_TERMINAL_WORKSPACE_ROOTS entry ${normalized} must not overlap deployment state or control directories`);
+    if (!seen.has(normalized)) { seen.add(normalized); roots.push(normalized); }
+  }
+  return roots;
+}
+
 /** embedded: Brain starts the account Core itself (default). external: a separate proxy service owns it. */
 export function proxyConfiguration(env = process.env) {
   const mode = env.OPENCRAFT_PROXY_MODE ?? 'embedded';
@@ -56,17 +82,24 @@ export function deploymentPaths(env = process.env) {
     throw new Error('OPENCRAFT_ENVIRONMENT_DELIVERY requires OPENCRAFT_EXECUTION_CONTEXT=assets');
   if (delivery.environmentIssuer?.publish !== undefined && resolve(delivery.environmentIssuer.publish) !== environmentIssuerFile)
     throw new Error('OPENCRAFT_ENVIRONMENT_ISSUER_FILE must be the deployment issuer path');
+  const logDirectory = absolute('OPENCRAFT_LOG_DIR', '/var/log/opencraft');
+  const browserDirectory = absolute('OPENCRAFT_BROWSER_DATA_DIR', join(executionDirectory, 'browser'));
+  const terminalWorkspaceRoots = parseTerminalWorkspaceRoots(env.OPENCRAFT_TERMINAL_WORKSPACE_ROOTS, [
+    dataDirectory, executionDirectory, browserDirectory, logDirectory, agentRunDirectory,
+    ...(agentLinkDirectory ? [agentLinkDirectory] : []),
+  ]);
   return {
     dataDirectory, runtimeDirectory, executionDirectory, executionContext, ...proxyConfiguration(env),
     environmentDelivery: delivery.environmentDelivery ?? null, environmentIssuerFile,
+    terminalWorkspaceRoots,
     threadCliDirectory: join(executionDirectory, 'cli'),
     terminalDirectory: join(executionDirectory, 'terminal'),
     terminalEndpoint: join(executionDirectory, 'terminal.sock'),
     terminalToken: join(executionDirectory, 'terminal.token'),
     fileSystemEndpoint: join(executionDirectory, 'files.sock'),
     fileSystemToken: join(executionDirectory, 'files.token'),
-    logDirectory: absolute('OPENCRAFT_LOG_DIR', '/var/log/opencraft'),
-    browserDirectory: absolute('OPENCRAFT_BROWSER_DATA_DIR', join(executionDirectory, 'browser')),
+    logDirectory,
+    browserDirectory,
     // AccountCore (§5): daemon.token, codex-core.sock and proxy-callers/, plus the
     // Gateway vault owner's issuer publication (environmentIssuerFile). Brain owners
     // publish nothing here; the Gateway reaches them as workspace endpoints.

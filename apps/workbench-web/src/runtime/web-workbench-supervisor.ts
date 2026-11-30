@@ -1,4 +1,5 @@
 import { requiresInitialPresentation } from "./initial-presentation";
+import { defaultDraftWorkspaceCwd } from "./workspace-placement-model";
 import { createBrowserAdmissionRecovery } from './browser-admission-recovery';
 import { ChannelSearchRegistry } from './channel-search-contribution';
 import { serverInstalledBuiltins, readServerInstalledExtensions } from './server-installed-extensions';
@@ -995,8 +996,9 @@ export async function createWebWorkbenchApplicationSupervisor(
   const stopOutboxScope = clientPersistenceScope.subscribe(() => browserOutbox.refreshScope());
   bindOutboxAccount();
   startupRollback.push(() => { stopOutboxRegistry(); stopOutboxScope(); stopOutboxAccount?.(); });
-  const initialWorkspaceRoot = profiles.find((host) => host.hostId === initialHostId)
-    ?.workspaceBrowseRoots[0] ?? null;
+  const initialWorkspaceRoot = defaultDraftWorkspaceCwd(
+    profiles.find((host) => host.hostId === initialHostId)?.workspaceBrowseRoots[0],
+  );
   let forgetUnavailableThread: ((hostId: string, threadId: string) => void) | undefined;
   const createHostRegistration = (
     profile: HostConnectionProfile,
@@ -1427,7 +1429,7 @@ export async function createWebWorkbenchApplicationSupervisor(
         : null;
       if (task.projectServerId === serverId(hostId) && task.projectId && !project) throw new Error("Task project unavailable");
       if (scope !== draftCredentialScope || revision !== navigation.getSnapshot().revision) throw new Error("Task navigation superseded");
-      const cwd = project?.roots[0]?.path ?? registry.getSnapshot().hosts.find(host => host.hostId === hostId)?.workspaceBrowseRoots[0] ?? null;
+      const cwd = project?.roots[0]?.path ?? defaultDraftWorkspaceCwd(registry.getSnapshot().hosts.find(host => host.hostId === hostId)?.workspaceBrowseRoots[0]);
       const draftId = `client-new-thread:${crypto.randomUUID()}`;
       flow.register(draftId, task.id);
       let location: WorkbenchLocation;

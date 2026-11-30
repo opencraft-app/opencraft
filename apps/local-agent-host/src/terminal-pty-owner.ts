@@ -81,20 +81,22 @@ export async function startTerminalPtyOwner(directory: string, endpoint: string,
               ? await launch.reserve(message.identity, message.params) : (await launch.abandon(message.params), {});
             sendOwnerFrame(socket, { id: message.id, result }); return;
           }
+          // Strip owner-prepared cwd if present on the wire; only the local prepare hook may set it.
+          const { cwd: _wireCwd, ...wireIdentity } = message.identity as PreparedProcessIdentity;
           // An attachment that pinned an issuer launches only through a capsule.
-          const delivered = message.method === 'process/spawn' && (!!launch || message.identity.launch !== undefined);
+          const delivered = message.method === 'process/spawn' && (!!launch || wireIdentity.launch !== undefined);
           let identity: PreparedProcessIdentity, token: string | undefined, physical = false;
           if (delivered) {
             if (!launch) throw Error('Delivered terminal environment required');
             try {
-              if (message.identity.launch === undefined || message.identity.lifecycleAuthority === true)
+              if (wireIdentity.launch === undefined || wireIdentity.lifecycleAuthority === true)
                 throw Error('Delivered terminal environment required');
-              const opened = await launch.open(message.identity, message.params);
+              const opened = await launch.open(wireIdentity, message.params);
               identity = options.prepare ? await options.prepare(message.method, message.params, opened) : opened;
               token = await launch.launched(message.params, identity.quotaOwner);
             } catch (error) { await launch.abandon(message.params).catch(() => {}); throw error; }
             if (socket.destroyed) { await admission.release(token); return; }
-          } else identity = !quotaControl && options.prepare ? await options.prepare(message.method, message.params, message.identity) : message.identity;
+          } else identity = !quotaControl && options.prepare ? await options.prepare(message.method, message.params, wireIdentity) : wireIdentity;
           if (socket.destroyed) return;
           if (identity.lifecycleAuthority === true && message.method.startsWith('process/quota')) {
             const p = message.params;
