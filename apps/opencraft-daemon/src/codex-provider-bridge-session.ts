@@ -609,10 +609,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   }
   /** Public and native identities of bridge Threads, for Host services that address native Codex directly. */
   threadIdentities(): {
+    owns(threadId: string): boolean;
     toNative(threadId: string): string | undefined;
     toPublic(nativeId: string): string | undefined;
   } {
     return {
+      owns: (threadId) => this.gateway.owns(threadId),
       toNative: (threadId) => (this.gateway.owns(threadId) ? this.gateway.nativeThread(threadId) : undefined),
       toPublic: (nativeId) => this.gateway.publicThread(nativeId),
     };

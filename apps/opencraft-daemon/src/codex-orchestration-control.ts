@@ -13,7 +13,7 @@ export interface CodexOrchestrationControlPort {
   incarnation?():string|null;
   request(method:string,params:Record<string,unknown>,admit?:()=>boolean):Promise<unknown>;
   materialize?(threadId:string):Promise<void>;
-  read(threadId:string,limit:number):Promise<{thread:AppServerThread}>;
+  read(threadId:string,limit:number,options?:{includeItems?:boolean}):Promise<{thread:AppServerThread}>;
   recovery(threadId:string):Readonly<RecoveryTurn>|null;
   /** 'paused': the queue head needs a human Resume (non-retryable); 'abandoned': every input was discarded and none delivered. */
   pendingInput(threadId:string):'pending'|'unknown'|'paused'|'abandoned'|false;
@@ -123,7 +123,7 @@ export class CodexOrchestrationControl {
   }
   private async preview(threadId:string,limit:number){
     if(!Number.isInteger(limit)||limit<1||limit>5)throw new OrchestrationControlError(400,'Invalid recent Turn limit');
-    const {thread}=await this.port.read(threadId,limit),entries:Array<{turnId:string;role:'user'|'assistant';text:string}>=[];
+    const {thread}=await this.port.read(threadId,limit,{includeItems:true}),entries:Array<{turnId:string;role:'user'|'assistant';text:string}>=[];
     let bytes=0;
     for(const turn of [...thread.turns].reverse())for(const raw of [...(turn.items??[])].reverse()){
       const item=object(raw);if(item.type!=='userMessage'&&item.type!=='agentMessage')continue;
@@ -143,7 +143,7 @@ export class CodexOrchestrationControl {
     const recovery=this.port.recovery(threadId),base={threadId,turnId:recovery?.turnId??null,rootTurnId:recovery?.rootTurnId??null};
     if(recovery&&['interrupted','preparing','dispatching'].includes(recovery.state))return {...base,state:'recovering'};
     if(recovery?.state==='exhausted'||recovery?.state==='unconfirmed')return {...base,state:recovery.state};
-    const {thread}=await this.port.read(threadId,1),turn=thread.turns.at(-1),status=object(thread.status);
+    const {thread}=await this.port.read(threadId,1,{includeItems:false}),turn=thread.turns.at(-1),status=object(thread.status);
     const input=this.port.pendingInput(threadId);
     if(input==='unknown')return {...base,state:'unconfirmed'};
     // A hidden child has no human to press Resume, and discarded input never comes back:
