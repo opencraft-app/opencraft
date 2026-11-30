@@ -161,7 +161,7 @@ try {
       await newChat.waitFor();
       await page.evaluate(() => (window as any).catalogEntry.beginDraft());
       await draftRow.waitFor();
-      expectContract(await draftRow.getAttribute("aria-busy") === "true", "a pending draft row does not expose aria-busy (was aria-busy on the Recent draft row)");
+      assert.equal(await draftRow.getAttribute("aria-busy"), "true", "a pending draft row is busy until the directory indexes it");
       assert.equal(await title.count(), 1);
       assert.equal(await newChat.getAttribute("aria-label"), "New chat", "a pending draft leaves the New chat action untouched");
       await page.screenshot({ path: `${output}/draft-recent-${width}.png` });
@@ -177,8 +177,8 @@ try {
       const committedRow = page.locator(`${VALDI_SIDEBAR.row}[id$="_pending-catalog-thread"]`);
       await committedRow.waitFor();
       assert.equal(await committedRow.getAttribute("aria-busy"), null);
-      assert.equal(await committedRow.getAttribute("aria-pressed"), "true", "the committed row is the selected conversation");
-      expectContract(await committedRow.getAttribute("aria-current") === "page", "the selected conversation row does not expose aria-current=page (Valdi exposes aria-pressed)");
+      assert.equal(await committedRow.getAttribute("aria-current"), "page", "the committed row is the current conversation");
+      assert.equal(await committedRow.getAttribute("aria-pressed"), null, "a navigation row is not a toggle");
       // A draft's id sits on the whole row container, a conversation's on the tap
       // target inside it; compare the containers so only the slot is measured.
       const committedPosition = await committedRow.locator("xpath=..").boundingBox();

@@ -652,6 +652,24 @@ const INTERACTIVE_SELECTOR = '[role="button"], [role="switch"], [role="radio"], 
 const DIALOG_SELECTOR =
   '#remove-dialog, #preview-delete-dialog, #gallery-sheet, #welcome-actionsheet, [id$="-modal-dialog"], [id$="-action-sheet"]';
 
+/**
+ * Sidebar navigation rows, identified by the accessibility ids that
+ * `WorkbenchSidebarSurface` owns. A conversation row is a link to a page, so its
+ * selection is `aria-current="page"`, not a pressed toggle. A draft row exists
+ * only while a submitted first message waits for the directory, so it is busy.
+ * The Valdi web renderer has no binding for either state; this layer projects them.
+ */
+const SIDEBAR_CONVERSATION_ROW_PREFIX = "oc-sidebar-row-";
+const SIDEBAR_DRAFT_ROW_PREFIX = "oc-sidebar-draft-";
+const SIDEBAR_ROW_CONTROL_PREFIXES = ["oc-sidebar-row-more-", "oc-sidebar-row-action-", "oc-sidebar-row-context-"];
+
+function sidebarNavigationRowKind(element: Element): "conversation" | "draft" | null {
+  const id = element.id;
+  if (id.startsWith(SIDEBAR_DRAFT_ROW_PREFIX)) return "draft";
+  if (!id.startsWith(SIDEBAR_CONVERSATION_ROW_PREFIX)) return null;
+  return SIDEBAR_ROW_CONTROL_PREFIXES.some((prefix) => id.startsWith(prefix)) ? null : "conversation";
+}
+
 function setAttrIfChanged(element: Element, name: string, value: string): void {
   if (element.getAttribute(name) !== value) {
     element.setAttribute(name, value);
@@ -717,7 +735,18 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
       if (!isSegmentOption && !element.classList.contains("oc-dock-item")) {
         setTabIndexIfChanged(element, element.getAttribute("aria-disabled") === "true" ? -1 : 0);
       }
-      if (element.hasAttribute("aria-selected")) {
+      const navigationRow = isSegmentOption ? null : sidebarNavigationRowKind(element);
+      if (navigationRow) {
+        // The renderer writes aria-selected whenever the selection changes, so a
+        // present value is the latest selection; project it and drop the raw one.
+        if (element.hasAttribute("aria-selected")) {
+          if (element.getAttribute("aria-selected") === "true") setAttrIfChanged(element, "aria-current", "page");
+          else removeAttrIfPresent(element, "aria-current");
+          removeAttrIfPresent(element, "aria-selected");
+        }
+        removeAttrIfPresent(element, "aria-pressed");
+        if (navigationRow === "draft") setAttrIfChanged(element, "aria-busy", "true");
+      } else if (element.hasAttribute("aria-selected")) {
         const selectedVal = element.getAttribute("aria-selected") ?? "false";
         setAttrIfChanged(element, isSegmentOption ? "aria-checked" : "aria-pressed", selectedVal);
         removeAttrIfPresent(element, "aria-selected");
