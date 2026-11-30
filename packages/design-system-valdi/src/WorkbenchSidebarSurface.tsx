@@ -37,6 +37,10 @@ export type WorkbenchSidebarTaskRowItem = {
   readonly threadId: string;
   readonly title: string;
   readonly subtitle?: string;
+  readonly badgeSlot?: {
+    readonly name: string;
+    readonly placement: "leading" | "trailing" | "metadata" | "title";
+  };
   readonly leadingEmoji?: string;
   readonly leadingIcon?: IconName;
   readonly leadingColor?: string;
@@ -96,6 +100,7 @@ export type WorkbenchSidebarSectionItem = {
   readonly id: string;
   readonly title: string;
   readonly icon: IconName;
+  readonly avatarSlot?: string;
   readonly flat: boolean;
   readonly collapsed: boolean;
   readonly runningCount?: number;
@@ -890,7 +895,11 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       alignItems="center"
                       gap={6}
                     >
-                      <Icon name={section.icon} size={13.5} color={c.muted} />
+                      {section.avatarSlot ? (
+                        <custom-view webClass="OpenCraftNamedSlot" name={section.avatarSlot} minHeight={0} />
+                      ) : (
+                        <Icon name={section.icon} size={13.5} color={c.muted} />
+                      )}
                       <label
                         value={section.title}
                         font={systemMediumFont(m.touch ? 13.5 : 12.5)}
@@ -1053,8 +1062,20 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       // Thread Row
                       const indent = Math.min(3, item.depth) * 14;
                       const menuOpen = vm.activeMenuRowKey === item.key;
-                      const secondLine = [item.stateLabel, item.subtitle].filter(Boolean).join(" · ");
+                      const placement = item.badgeSlot?.placement;
+                      const hasMetadataBadge = placement === "metadata";
+                      const secondLine = [hasMetadataBadge ? undefined : item.stateLabel, item.subtitle]
+                        .filter(Boolean).join(" · ");
                       const hasSecondLine = secondLine.length > 0;
+                      const titleAccessory = placement === "title" || placement === "trailing";
+                      const separateSubtitle = titleAccessory && hasSecondLine;
+                      const touchActionLane = titleAccessory && m.touch;
+                      const actionSize = touchActionLane ? 44 : m.touch ? 34 : 24;
+                      const indicator = titleAccessory && (menuOpen || item.forking) ? "none" : item.indicator;
+                      const selectThread = item.disabled ? undefined : () => {
+                        triggerHaptic("selection");
+                        vm.onSelectThread(item.hostId, item.threadId);
+                      };
 
                       <view
                         key={item.key}
@@ -1066,7 +1087,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         marginLeft={indent}
                         minHeight={hasSecondLine ? (m.touch ? 50 : 40) : m.touch ? 42 : 33}
                         paddingLeft={10}
-                        paddingRight={item.hasActions ? 4 : 10}
+                        paddingRight={titleAccessory || item.hasActions ? 4 : 10}
                         paddingTop={hasSecondLine ? 4 : 2}
                         paddingBottom={hasSecondLine ? 4 : 2}
                         borderRadius={m.radii.control}
@@ -1074,22 +1095,20 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         opacity={item.disabled ? 0.5 : 1}
                         flexDirection="row"
                         alignItems="center"
-                        gap={4}
+                        flexWrap={hasMetadataBadge || separateSubtitle ? "wrap" : undefined}
+                        columnGap={4}
+                        rowGap={0}
                       >
+                        {item.badgeSlot && placement === "leading" && (
+                          <custom-view webClass="OpenCraftNamedSlot" name={item.badgeSlot.name} minHeight={0} />
+                        )}
                         <view
                           accessibilityId={`oc-sidebar-row-${item.domId}`}
                           accessibilityLabel={item.title}
                           accessibilityCategory="button"
                           accessibilityStateSelected={item.selected}
                           accessibilityStateDisabled={item.disabled}
-                          onTap={
-                            item.disabled
-                              ? undefined
-                              : () => {
-                                  triggerHaptic("selection");
-                                  vm.onSelectThread(item.hostId, item.threadId);
-                                }
-                          }
+                          onTap={selectThread}
                           flexGrow={1}
                           flexShrink={1}
                           flexBasis={0}
@@ -1127,7 +1146,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                               />
                               {item.hasSchedule && <Icon name="clock" size={12.5} color={c.muted} />}
                             </view>
-                            {hasSecondLine && (
+                            {hasSecondLine && !separateSubtitle && (
                               <label
                                 value={secondLine}
                                 font={systemFont(m.touch ? 12 : 11.5)}
@@ -1138,11 +1157,25 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                           </view>
                         </view>
 
-                        {/* Trailing Activity Indicator + Shared Row Menu Trigger */}
-                        <view flexDirection="row" alignItems="center" gap={2} flexShrink={0}>
-                          {item.indicator === "running" ? (
+                        {item.badgeSlot && titleAccessory && (
+                          <custom-view webClass="OpenCraftNamedSlot" name={item.badgeSlot.name} minHeight={0} />
+                        )}
+
+                        <view
+                          class={touchActionLane
+                            ? "oc-sidebar-row-action-lane-touch"
+                            : titleAccessory ? "oc-sidebar-row-action-lane" : undefined}
+                          width={titleAccessory ? actionSize : undefined}
+                          height={titleAccessory ? actionSize : undefined}
+                          justifyContent={titleAccessory ? "center" : undefined}
+                          flexDirection="row"
+                          alignItems="center"
+                          gap={2}
+                          flexShrink={0}
+                        >
+                          {indicator === "running" ? (
                             <view
-                              class="oc-spin-ring"
+                              class="oc-spin-ring oc-sidebar-row-status"
                               width={16}
                               height={16}
                               alignItems="center"
@@ -1150,9 +1183,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             >
                               <Icon name="spinner" size={13.5} color={c.accent} />
                             </view>
-                          ) : item.indicator === "goal" ? (
+                          ) : indicator === "goal" ? (
                             <view
-                              class="oc-goal-pulse"
+                              class="oc-goal-pulse oc-sidebar-row-status"
                               width={16}
                               height={16}
                               alignItems="center"
@@ -1160,19 +1193,21 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             >
                               <Icon name="target" size={14} color={c.muted} />
                             </view>
-                          ) : item.indicator === "attention" ? (
-                            <view width={14} height={14} alignItems="center" justifyContent="center">
+                          ) : indicator === "attention" ? (
+                            <view class="oc-sidebar-row-status" width={14} height={14} alignItems="center" justifyContent="center">
                               <view width={6} height={6} borderRadius={3} backgroundColor={c.warning} />
                             </view>
-                          ) : item.indicator === "unread" ? (
-                            <view width={14} height={14} alignItems="center" justifyContent="center">
+                          ) : indicator === "unread" ? (
+                            <view class="oc-sidebar-row-status" width={14} height={14} alignItems="center" justifyContent="center">
                               <view width={6} height={6} borderRadius={3} backgroundColor={c.accent} />
                             </view>
                           ) : null}
 
                           {item.hasActions && !item.disabled && (
                             <view
-                              class="oc-ghost-button oc-sidebar-row-more"
+                              class={touchActionLane || item.forking
+                                ? "oc-ghost-button oc-sidebar-row-more oc-sidebar-row-more-visible"
+                                : "oc-ghost-button oc-sidebar-row-more"}
                               accessibilityId={`oc-sidebar-row-more-${item.domId}`}
                               accessibilityLabel={item.title}
                               accessibilityCategory="button"
@@ -1180,8 +1215,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                                 triggerHaptic("light");
                                 vm.onOpenRowMenu(item.key);
                               }}
-                              width={m.touch ? 34 : 24}
-                              height={m.touch ? 34 : 24}
+                              position={titleAccessory ? "absolute" : undefined}
+                              width={actionSize}
+                              height={actionSize}
                               borderRadius={6}
                               alignItems="center"
                               justifyContent="center"
@@ -1196,6 +1232,30 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             </view>
                           )}
                         </view>
+                        {separateSubtitle && (
+                          <label
+                            value={secondLine}
+                            font={systemFont(m.touch ? 12 : 11.5)}
+                            color={c.muted}
+                            width="100%"
+                            numberOfLines={1}
+                            onTap={selectThread}
+                          />
+                        )}
+                        {item.badgeSlot && hasMetadataBadge && (
+                          <view width="100%" flexDirection="row" alignItems="center" gap={4}>
+                            <custom-view webClass="OpenCraftNamedSlot" name={item.badgeSlot.name} minHeight={0} />
+                            {item.stateLabel && (
+                              <label
+                                value={item.stateLabel}
+                                font={systemFont(m.touch ? 12 : 11.5)}
+                                color={c.muted}
+                                flexShrink={1}
+                                numberOfLines={1}
+                              />
+                            )}
+                          </view>
+                        )}
                       </view>;
                     })}
                 </view>;

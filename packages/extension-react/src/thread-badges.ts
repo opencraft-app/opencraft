@@ -12,7 +12,7 @@ export interface ThreadBadgeProps {
 }
 export interface ThreadBadgeContribution {
   readonly id: string;
-  /** Title selects a single visible title row without project/status metadata. */
-  readonly placement?: "trailing" | "metadata" | "title";
+  /** Defaults to trailing. Title keeps its accessory beside the title and omits project/status metadata. */
+  readonly placement?: "leading" | "trailing" | "metadata" | "title";
   readonly Component: ComponentType<ThreadBadgeProps>;
 }

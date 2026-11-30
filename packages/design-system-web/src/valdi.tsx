@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { isTouchPresentation, subscribeTouchPresentation } from "./input-presentation";
 import {
   ValdiWebRenderer,
+  registerWebViewClass,
   setValdiThemeColors,
   setValdiTouchDensity,
   type ColorTokens,
@@ -202,6 +203,18 @@ export {
   type WorkbenchSidebarTaskRowItem,
   type WorkbenchSidebarUsageModel,
 } from "../vendor/valdi-web/valdi-web-bundle.mjs";
+
+// A named slot keeps contributed React controls in the host DOM, where
+// their styles, focus behavior and overlay containers already live.
+registerWebViewClass("OpenCraftNamedSlot", (container) => {
+  const slot = container.ownerDocument.createElement("slot");
+  container.append(slot);
+  return {
+    changeAttribute(attribute, value) {
+      if (attribute === "name") slot.name = typeof value === "string" ? value : "";
+    },
+  };
+});
 
 const VALDI_SHADOW_STYLES = `
 :host {
@@ -413,8 +426,32 @@ input {
   }
 }
 
+/* The title accessory and label keep their own space while the status and
+   action share the trailing target. */
+.oc-sidebar-row-action-lane:has(> .oc-sidebar-row-status) > .oc-sidebar-row-more:not(:focus-visible) > * {
+  opacity: 0;
+}
+.oc-sidebar-row-action-lane:has(> .oc-sidebar-row-more:focus-visible) > .oc-sidebar-row-status {
+  visibility: hidden;
+}
+
+/* Keep both cues legible inside the same touch action target. */
+.oc-sidebar-row-action-lane-touch:has(> .oc-sidebar-row-more) > .oc-sidebar-row-status {
+  translate: -9px 0;
+}
+.oc-sidebar-row-action-lane-touch:has(> .oc-sidebar-row-status) > .oc-sidebar-row-more > * {
+  translate: 9px 0;
+}
+
 @media (any-hover: hover) and (any-pointer: fine) {
-  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row:not(.oc-row-menu-open) .oc-sidebar-row-more {
+  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row-action-lane:has(> .oc-sidebar-row-more:hover) > .oc-sidebar-row-status {
+    visibility: hidden;
+  }
+  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row-action-lane > .oc-sidebar-row-more:hover > * {
+    opacity: 1;
+  }
+
+  :host-context(:root:not([data-touch-interaction])) .oc-sidebar-row:not(.oc-row-menu-open) .oc-sidebar-row-more:not(.oc-sidebar-row-more-visible) {
     opacity: 0;
   }
 
@@ -1214,10 +1251,12 @@ export interface ValdiSurfaceProps<TViewModel extends object> {
   readonly context?: Record<string, unknown>;
   readonly className?: string;
   readonly style?: CSSProperties;
+  readonly children?: ReactNode;
   readonly "data-testid"?: string;
 }
 
 const EMPTY_RECORD: Record<string, unknown> = {};
+const VALDI_MOUNT_STYLE = { width: "100%", height: "100%" };
 
 const activeThemeListeners = new Set<() => void>();
 let hostThemeObserver: MutationObserver | null = null;
@@ -1516,9 +1555,10 @@ export function ValdiSurface<TViewModel extends object>({
   context = EMPTY_RECORD,
   className,
   style,
+  children,
   "data-testid": testId,
 }: ValdiSurfaceProps<TViewModel>) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const rendererHostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ValdiWebRenderer | null>(null);
   const latestRef = useRef({ component, viewModel, componentProps, context });
   const lastRenderedRef = useRef<{
@@ -1530,18 +1570,12 @@ export function ValdiSurface<TViewModel extends object>({
   latestRef.current = { component, viewModel, componentProps, context };
 
   useLayoutEffect(() => {
-    const rootElement = containerRef.current;
+    const rootElement = rendererHostRef.current;
     if (!rootElement) return;
     syncValdiHostTheme();
-    // ValdiWebRenderer attaches a ShadowRoot once per host element; create a fresh
-    // inner mount node so React StrictMode remounts and component swaps stay clean.
-    const mountNode = document.createElement("div");
-    mountNode.style.width = "100%";
-    mountNode.style.height = "100%";
-    rootElement.replaceChildren(mountNode);
-
-    const renderer = new ValdiWebRenderer(mountNode);
-    const shadowRoot = mountNode.shadowRoot;
+    // The renderer owns the ShadowRoot. React owns the light-DOM slot content.
+    const renderer = new ValdiWebRenderer(rootElement);
+    const shadowRoot = rootElement.shadowRoot;
     const detachEnhancements = shadowRoot ? attachValdiWebEnhancements(shadowRoot) : () => {};
     rendererRef.current = renderer;
     const initial = latestRef.current;
@@ -1570,7 +1604,7 @@ export function ValdiSurface<TViewModel extends object>({
       lastRenderedRef.current = null;
       detachEnhancements();
       renderer.destroy();
-      mountNode.remove();
+      shadowRoot?.replaceChildren();
     };
   }, [component]);
 
@@ -1591,5 +1625,7 @@ export function ValdiSurface<TViewModel extends object>({
     renderer.renderRootComponent(component, componentProps, withResolvedHostTheme(viewModel), context);
   }, [component, componentProps, viewModel, context]);
 
-  return <div ref={containerRef} className={className} style={style} data-valdi-surface="" data-testid={testId} />;
+  return <div className={className} style={style} data-valdi-surface="" data-testid={testId}>
+    <div ref={rendererHostRef} style={VALDI_MOUNT_STYLE}>{children}</div>
+  </div>;
 }

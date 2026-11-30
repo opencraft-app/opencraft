@@ -85,7 +85,9 @@ try {
     [
       `import webRendererModule from "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js";`,
       `import designModule from "./opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js";`,
+      `import webViewRegistryModule from "./opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js";`,
       `export const ValdiWebRenderer = webRendererModule.ValdiWebRenderer;`,
+      `export const registerWebViewClass = webViewRegistryModule.registerWebViewClass;`,
       ...runtimeExportNames.map((name) => `export const ${name} = designModule.${name};`),
     ].join("\n") + "\n",
   );

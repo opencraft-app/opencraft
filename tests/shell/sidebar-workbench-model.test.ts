@@ -156,3 +156,60 @@ test("projectWorkbenchSidebarModel folds >3 sub-agents by default and auto-expan
     ["parent", "c1", "c2", "c3", "c4", "c5"],
   );
 });
+
+test("the sidebar projects badge placement and group avatars from plugin contributions", () => {
+  const avatar = { avatarUrl: "https://example.test/photo.png", identity: { kind: "fixture", name: "Ada" } };
+  const snapshot = {
+    revision: 1,
+    mode: null,
+    modes: [{ id: "author", label: "Author" }],
+    hideRowBadge: true,
+    notice: null,
+  };
+  const input = {
+    threads: [makeThread({ id: "t-a", title: "Conversation A" })],
+    activeHostId: "local",
+    activeThreadId: "t-a",
+    showScheduled: false,
+    scheduledCollapsedPreference: true,
+    hasThreadActions: false,
+    hasPinAction: false,
+    query: "",
+    serverFilter: { serverId: "", label: "" },
+    accessScope: "recent" as const,
+    expandedSubtreeParents: new Set<string>(),
+    limits: defaultLimits,
+    nowMs: 1_763_400_000_000,
+    untitledLabel: "Untitled",
+    threadListGrouping: {
+      id: "authors",
+      getSnapshot: () => snapshot,
+      subscribe: () => () => {},
+      watch: () => () => {},
+      project: (threads: readonly import("@opencraft/extension-react").ThreadListReference[]) => [
+        { id: "ada", label: "Ada", ...avatar, collapsed: false, threads },
+      ],
+      setMode: () => {},
+      toggleGroup: () => {},
+    },
+  };
+  const rowPlacement = (model: ReturnType<typeof projectWorkbenchSidebarModel>) =>
+    model.sections[0]?.items.find((row) => row.kind === "thread")?.badgePlacement;
+
+  for (const placement of ["leading", "trailing", "metadata", "title"] as const) {
+    assert.equal(rowPlacement(projectWorkbenchSidebarModel({
+      ...input, badgePlacement: placement, groupingSnapshot: snapshot,
+    })), placement, "hideRowBadge applies only while a grouping mode is active");
+  }
+  const grouped = projectWorkbenchSidebarModel({
+    ...input, badgePlacement: "leading", groupingSnapshot: { ...snapshot, mode: "author" },
+  });
+  assert.equal(rowPlacement(grouped), undefined);
+  assert.deepEqual(grouped.sections[0]?.groupAvatar, avatar);
+  assert.equal(rowPlacement(projectWorkbenchSidebarModel({
+    ...input, badgePlacement: "trailing", groupingSnapshot: { ...snapshot, mode: "author", hideRowBadge: false },
+  })), "trailing");
+  assert.equal(rowPlacement(projectWorkbenchSidebarModel({
+    ...input, groupingSnapshot: { ...snapshot, hideRowBadge: false },
+  })), undefined);
+});

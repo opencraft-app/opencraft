@@ -3,6 +3,7 @@ import type { ThreadBadgeContribution } from "@opencraft/extension-react";
 
 // Adding a typed placement must also update runtime acceptance.
 const placements = {
+  leading: true,
   trailing: true,
   metadata: true,
   title: true,
