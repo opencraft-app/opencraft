@@ -345,4 +345,21 @@ test('Hands terminal defaults null or omitted cwd to workspace root, allows conf
     OPENCRAFT_TERMINAL_WORKSPACE_ROOTS: JSON.stringify([join(badRoot, 'evil-link')]),
   });
   await assert.rejects(startHandsTerminal(badPaths, { verify: false }), /OPENCRAFT_TERMINAL_WORKSPACE_ROOTS|overlap|outside/);
+
+  // Symlinked projectless directories (sessions/dsh or sessions/codex) escaping to / or outside are rejected at startup.
+  for (const [label, sub, target] of [
+    ['dsh-root', 'dsh', '/'],
+    ['dsh-outside', 'dsh', outside],
+    ['codex-outside', 'codex', outside],
+  ] as const) {
+    const symRoot = await mkdtemp(join(tmpdir(), `oc-hands-sym-${label}-`));
+    t.after(() => rm(symRoot, { recursive: true, force: true }));
+    await mkdir(join(symRoot, 'work', 'sessions'), { recursive: true });
+    await symlink(target, join(symRoot, 'work', 'sessions', sub));
+    const symPaths = deploymentPaths({
+      OPENCRAFT_DATA_DIR: join(symRoot, 'state'),
+      OPENCRAFT_WORKSPACE_DIR: join(symRoot, 'work'),
+    });
+    await assert.rejects(startHandsTerminal(symPaths, { verify: false }), /escapes|non-root|symlink/, label);
+  }
 });

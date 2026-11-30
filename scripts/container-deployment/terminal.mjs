@@ -29,17 +29,45 @@ async function canonicalPath(target) {
 }
 
 async function resolveTerminalRoots(paths) {
-  const basePaths = [paths.runtimeDirectory, paths.codexProjectlessDirectory];
-  if (paths.dshProjectlessDirectory && (
-    isWithinRoot(paths.runtimeDirectory, paths.dshProjectlessDirectory)
-    || (paths.executionDirectory && isWithinRoot(paths.executionDirectory, paths.dshProjectlessDirectory))
-  )) {
-    await mkdir(paths.dshProjectlessDirectory, { recursive: true, mode: 0o700 });
-    basePaths.push(paths.dshProjectlessDirectory);
-  }
-  const roots = [];
+  const canonicalRuntime = await realpath(paths.runtimeDirectory);
+  if (canonicalRuntime === '/' || !(await stat(canonicalRuntime)).isDirectory())
+    throw new Error('Terminal runtime workspace must be an existing non-root directory');
+  const canonicalExecution = paths.executionDirectory ? await realpath(paths.executionDirectory) : null;
+  const roots = [canonicalRuntime];
   const addRoot = root => { if (!roots.includes(root)) roots.push(root); };
-  for (const path of basePaths) addRoot(await realpath(path));
+
+  const resolveProjectlessRoot = async (directory, { required }) => {
+    if (!directory) return;
+    const inRuntime = isWithinRoot(paths.runtimeDirectory, directory);
+    const inExecution = Boolean(paths.executionDirectory && isWithinRoot(paths.executionDirectory, directory));
+    if (!inRuntime && !inExecution) {
+      if (!required) return;
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const canonical = await realpath(directory);
+      if (canonical === '/' || !(await stat(canonical)).isDirectory())
+        throw new Error(`Terminal projectless directory ${directory} must resolve to a non-root directory`);
+      addRoot(canonical);
+      return;
+    }
+    const nearest = await canonicalPath(directory);
+    const nearestContained = (inRuntime && isWithinRoot(canonicalRuntime, nearest))
+      || (inExecution && canonicalExecution !== null && isWithinRoot(canonicalExecution, nearest));
+    if (nearest === '/' || !nearestContained)
+      throw new Error(`Terminal projectless directory ${directory} escapes its mount via symlink`);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const canonical = await realpath(directory);
+    if (canonical === '/' || !(await stat(canonical)).isDirectory())
+      throw new Error(`Terminal projectless directory ${directory} must resolve to a non-root directory`);
+    const contained = (inRuntime && isWithinRoot(canonicalRuntime, canonical))
+      || (inExecution && canonicalExecution !== null && isWithinRoot(canonicalExecution, canonical));
+    if (!contained)
+      throw new Error(`Terminal projectless directory ${directory} escapes its mount via symlink`);
+    addRoot(canonical);
+  };
+
+  await resolveProjectlessRoot(paths.codexProjectlessDirectory, { required: true });
+  await resolveProjectlessRoot(paths.dshProjectlessDirectory, { required: false });
+
   const extraRoots = paths.terminalWorkspaceRoots ?? [];
   if (extraRoots.length > 0) {
     const reservedCandidates = [
@@ -77,7 +105,6 @@ export async function startHandsTerminal(paths, { verify = true } = {}) {
   const directory = await lstat(paths.terminalDirectory);
   if (!directory.isDirectory() || directory.isSymbolicLink() || directory.uid !== process.getuid() || directory.mode & 0o077)
     throw new Error('Terminal owner directory must be private');
-  await mkdir(paths.codexProjectlessDirectory, { recursive: true, mode: 0o700 });
   try { await writeFile(paths.terminalToken, randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' }); }
   catch (error) { if (error.code !== 'EEXIST') throw error; }
   const token = await readPrivateToken(paths.terminalToken);

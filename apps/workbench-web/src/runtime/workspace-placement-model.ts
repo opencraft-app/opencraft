@@ -72,6 +72,11 @@ export function placementProblem(execution: ComposerExecutionTarget, catalog: Wo
   return null;
 }
 
+/** A host's filesystem root (`/`) is a browse starting point, never a default execution workspace. */
+export function defaultDraftWorkspaceCwd(browseRoot: string | null | undefined): string | null {
+  return browseRoot && browseRoot !== '/' ? browseRoot : null;
+}
+
 /** Keeps the filesystem-root browse fallback for file pickers without sending `/` as a terminal cwd. */
 export function resolvePanelToolbarWorkspaces(options: {
   readonly explicitCwd: string | null | undefined;
@@ -80,6 +85,6 @@ export function resolvePanelToolbarWorkspaces(options: {
   const explicit = options.explicitCwd ?? null;
   const browseRoot = options.browseRootCwd ?? null;
   const cwd = explicit ?? browseRoot;
-  const terminalCwd = explicit ?? (browseRoot !== '/' ? browseRoot : null);
+  const terminalCwd = explicit ?? defaultDraftWorkspaceCwd(browseRoot);
   return { cwd, terminalCwd };
 }

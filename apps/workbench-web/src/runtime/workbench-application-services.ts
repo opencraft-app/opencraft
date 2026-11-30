@@ -1,4 +1,5 @@
 import { endpointLabel, type WebHostDefinition } from "./web-host-definition";
+import { defaultDraftWorkspaceCwd } from "./workspace-placement-model";
 export { parseWebHostDefinitions, type WebHostDefinition } from "./web-host-definition";
 import type { ChannelSearchRegistry } from './channel-search-contribution';
 import { parseConversationRef } from "@opencraft/appserver-protocol/collaboration";
@@ -632,7 +633,7 @@ export function createWebWorkbenchCommands(input: {
         || current.location.key.threadId !== threadId || (pending && !equalWorkbenchLocation(pending, current.location))) return;
       input.navigation.forgetView(current.routeScopeId);
       const surface = current.applicationRoute;
-      const cwd = input.hostProfiles.getSnapshot().profiles.find(profile => profile.hostId === hostId)?.workspaceBrowseRoots[0] ?? null;
+      const cwd = defaultDraftWorkspaceCwd(input.hostProfiles.getSnapshot().profiles.find(profile => profile.hostId === hostId)?.workspaceBrowseRoots[0]);
       commands.navigateToHome({ execution: { hostId: asHostId(hostId), workspace: {
         cwd, runtimeWorkspaceRoots: cwd ? [cwd] : [],
       } }, mode: "replace" });
@@ -763,7 +764,7 @@ export function createWebWorkbenchCommands(input: {
         if (!target) throw new Error("没有可用于新建聊天的连接。");
         // A different Host cannot inherit a remote filesystem/project identity.
         if (target.hostId !== execution.hostId) {
-          const cwd = target.workspaceBrowseRoots[0] ?? null;
+          const cwd = defaultDraftWorkspaceCwd(target.workspaceBrowseRoots[0]);
           execution = { hostId: asHostId(target.hostId), workspace: { cwd, runtimeWorkspaceRoots: cwd ? [cwd] : [] } };
         }
       }

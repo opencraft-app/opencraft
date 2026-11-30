@@ -98,8 +98,13 @@ test("terminal contributes a direct shortcut and a type for the shared panel pic
 });
 
 test("panel toolbar keeps root browse cwd for files while passing null terminalCwd for temporary headless drafts", async () => {
-  const { resolvePanelToolbarWorkspaces } = await import("../../apps/workbench-web/src/runtime/workspace-placement-model");
+  const { defaultDraftWorkspaceCwd, resolvePanelToolbarWorkspaces } = await import("../../apps/workbench-web/src/runtime/workspace-placement-model");
+  assert.equal(defaultDraftWorkspaceCwd("/"), null);
+  assert.equal(defaultDraftWorkspaceCwd(null), null);
+  assert.equal(defaultDraftWorkspaceCwd(undefined), null);
+  assert.equal(defaultDraftWorkspaceCwd("/home/alice"), "/home/alice");
   assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: null, browseRootCwd: "/" }), { cwd: "/", terminalCwd: null });
+  assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: "/", browseRootCwd: "/" }), { cwd: "/", terminalCwd: "/" });
   assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: "/data/code/app", browseRootCwd: "/" }), { cwd: "/data/code/app", terminalCwd: "/data/code/app" });
   assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: null, browseRootCwd: "/home/alice" }), { cwd: "/home/alice", terminalCwd: "/home/alice" });
   assert.deepEqual(resolvePanelToolbarWorkspaces({ explicitCwd: null, browseRootCwd: null }), { cwd: null, terminalCwd: null });

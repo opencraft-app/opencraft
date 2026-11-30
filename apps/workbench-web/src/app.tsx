@@ -9,7 +9,7 @@ import { RouteViewStack } from "./components/route-view-stack";
 import { supportsWorkspaceFiles, workspaceProjectDirectoryRoot } from '@opencraft/appserver-protocol';
 import { isWorkspacePathWithinRoot } from "./components/workspace-directory-model";
 import { useWorkspaceCatalog } from './runtime/use-workspace-catalog';
-import { placementProblem, resolvePanelToolbarWorkspaces } from './runtime/workspace-placement-model';
+import { defaultDraftWorkspaceCwd, placementProblem, resolvePanelToolbarWorkspaces } from './runtime/workspace-placement-model';
 import { channelSearchSource } from './runtime/channel-search-contribution';
 import { ConversationAppearanceProvider, ConversationAppearanceButton } from "./components/conversation-appearance";
 import type { AttachmentProgress } from "@opencraft/composer-editor";
@@ -1609,7 +1609,8 @@ export function App({
     if (modelId && (draft === null || targetOnboardingHostId !== snapshot.hostId)) {
       const targetProfile = hostCatalog.profiles.find(profile => profile.hostId === targetOnboardingHostId) ?? activeHost;
       if (draft === null) {
-        hostCatalog.navigateToHome({ execution: { collaborationSpaceId: serverSpaces.selected, hostId: asHostId(targetOnboardingHostId), workspace: { cwd: targetProfile.workspaceBrowseRoots[0] ?? null, runtimeWorkspaceRoots: targetProfile.workspaceBrowseRoots } }, entrypoint: "new-chat" });
+        const onboardingCwd = defaultDraftWorkspaceCwd(targetProfile.workspaceBrowseRoots[0]);
+        hostCatalog.navigateToHome({ execution: { collaborationSpaceId: serverSpaces.selected, hostId: asHostId(targetOnboardingHostId), workspace: { cwd: onboardingCwd, runtimeWorkspaceRoots: onboardingCwd ? targetProfile.workspaceBrowseRoots : [] } }, entrypoint: "new-chat" });
       }
       await hostCatalog.selectHost(targetOnboardingHostId, { model: modelId, effort: null, serviceTier: null });
       if (epoch !== onboardingFinishEpoch.current) return;
