@@ -1005,17 +1005,30 @@ export class PiEngine {
         return { turn: await this.dispatchQueue(session, turnId, true) };
       }
       if (clientId && await (await this.native(session)).execution(turnId)) throw new Error("This message identity has already been withdrawn");
-      if (session.active) throw new Error("Pi thread already has an active turn");
-      if (session.archived) throw new Error("Unarchive the Pi thread before executing");
-      await this.refreshHostTools(session, clientId ?? undefined);
-      // Validate the full submission before applying persistent overrides.
-      assertPiFields(params);
-      const ref = selection(params.model ?? session.model), model = (await this.modelsRuntime).getModel(ref.provider, ref.modelId);
-      if (!model) throw new Error("Pi model is unavailable");
-      const cwd = await workspace(params, session.cwd);
-      if (Array.isArray(params.input)) validatePiSkillInput(params.input, cwd, this.options.modelDirectory ?? this.options.directory);
-      let content = await this.compileInput(params.input, params.additionalContext, cwd, model, session.id);
-      const { native } = await this.configure(session, params, false, true);
+      const prepare = async () => {
+        if (session.active) throw new Error("Pi thread already has an active turn");
+        if (session.archived) throw new Error("Unarchive the Pi thread before executing");
+        await this.refreshHostTools(session, clientId ?? undefined);
+        // Validate the full submission before applying persistent overrides.
+        assertPiFields(params);
+        const ref = selection(params.model ?? session.model), model = (await this.modelsRuntime).getModel(ref.provider, ref.modelId);
+        if (!model) throw new Error("Pi model is unavailable");
+        const cwd = await workspace(params, session.cwd);
+        if (Array.isArray(params.input)) validatePiSkillInput(params.input, cwd, this.options.modelDirectory ?? this.options.directory);
+        const content = await this.compileInput(params.input, params.additionalContext, cwd, model, session.id);
+        const { native } = await this.configure(session, params, false, true);
+        return { native, content };
+      };
+      const prepared = await prepare().catch(error => {
+        if (canAdmit) throw error;
+        throw new AppServerRpcError({
+          code: typeof error?.code === "number" ? error.code : -32000,
+          message: error instanceof Error ? error.message : "Pi input preparation failed",
+          data: { ...(error instanceof AppServerRpcError ? error.data as object : {}), resultUnknown: false, submissionOutcome: "rejected" },
+        });
+      });
+      const { native } = prepared;
+      let content = prepared.content;
       const createdAtMs = Date.now();
       const turn: PiTurn = { id: turnId, items: [{ type: "userMessage", id: `${turnId}:user`, clientId, content: params.input }], itemsView: "full", status: "inProgress", error: null,
         startedAt: Math.floor(createdAtMs / 1000), completedAt: null, durationMs: null };

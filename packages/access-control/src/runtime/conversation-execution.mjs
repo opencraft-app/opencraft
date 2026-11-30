@@ -90,8 +90,9 @@ export function callConversationHost(appHost, binding, requestId, method, params
               if (frame.method || !['init', 'operation', 'follow-up'].includes(frame.id)) return;
               if (frame.error) { engineMessage = frame.error.message;
                 if (frame.id === 'follow-up') return finish(null, {
-                  firstMessageState: frame.error.data?.resultUnknown !== true
-                    && [400, 401, 403, 404, -32600, -32601, -32602].includes(frame.error.code) ? 'rejected' : 'unknown',
+                  firstMessageState: frame.error.data?.resultUnknown !== true && frame.error.data?.submissionOutcome !== 'unknown'
+                    && (frame.error.data?.submissionOutcome === 'rejected'
+                    || [400, 401, 403, 404, -32600, -32601, -32602].includes(frame.error.code)) ? 'rejected' : 'unknown',
                 });
                 if (frame.id === 'operation' && (method === 'thread/archive' || method === 'thread/unarchive'))
                   return finish(archiveFailure(frame.error));
@@ -238,14 +239,11 @@ async function createManagedConversation({
 }) {
   let ref = null, allocationError;
   let firstMessageState = 'unknown';
-  let requestedStart = false;
   try {
     const result = await callConversationHost(getAppHost(), binding(''), 'create', 'thread/start', {}, context, 35_000,
       initialized => {
         assertCurrent();
-        const request = managedThreadStart(initialized, workspace, permission, engine);
-        requestedStart = true;
-        return request;
+        return managedThreadStart(initialized, workspace, permission, engine);
       }, async result => {
         const allocated = reference(result);
         if (!allocated) return null;
@@ -264,7 +262,7 @@ async function createManagedConversation({
     if (allocationError) throw allocationError;
     if (!ref && error.status === 403) throw fault(403, 'creation_forbidden');
     if (!ref && error.status === 401) throw error;
-    if (!ref && (!requestedStart || error.status === 400)) throw fault(400, 'creation_rejected');
+    if (!ref && error.status === 400) throw fault(400, 'creation_rejected');
   }
   return { operationKey, ref, creationState: ref ? 'created' : 'unknown', firstMessageState };
 }

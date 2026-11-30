@@ -109,6 +109,7 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     models: Object.assign(models, { getAvailableSnapshot: () => piModelAvailable ? faux.models : [] }) as unknown as ModelRuntime });
 
   const dshThreads = new Map<string, any>();
+  let rejectFirst = false, fenceStarts = false;
   const replies = new Map<string, { state: "delivered"; turnId: string }>();
   const dshReply = (threadId: string, text: string, response: string) => {
     const thread = dshThreads.get(threadId);
@@ -148,6 +149,9 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
       }
       if (method === "turn/start") {
         assert.equal(clients.get(params.threadId), lane);
+        if (rejectFirst) {
+          return socket.send(JSON.stringify({ id, error: { code: -32603, data: { submissionOutcome: "rejected" } } }));
+        }
         return respond({ turn: dshReply(params.threadId, params.input[0].text, "DSH new reply") });
       }
       const thread = dshThreads.get(params.threadId);
@@ -164,11 +168,17 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
       assert.fail("Unexpected DSH operation: " + method);
     });
   });
-  const engineHost = await startEngineHost({ providers: [pi], defaultEngine: "pi", legacy: {
-    id: "dsh", label: "DSH", async start() {
-      return { websocketUrl: "ws://127.0.0.1:" + address.port, async close() {} };
+  const engineHost = await startEngineHost({ providers: [pi], defaultEngine: "pi",
+    async admitRequest(method, dispatch) {
+      if (fenceStarts && method === "thread/start") throw new Error("Host admission is fenced");
+      return dispatch();
     },
-  } });
+    legacy: {
+      id: "dsh", label: "DSH", async start() {
+        return { websocketUrl: "ws://127.0.0.1:" + address.port, async close() {} };
+      },
+    },
+  });
   close.push(() => engineHost.close());
   const piClient = { notify() {}, async request() { throw Error("Unexpected Pi tool"); } };
   const existing = (await pi.request("thread/start", { cwd: dir }, piClient)).thread.id;
@@ -256,6 +266,7 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     const created = await cli.create(target, "new input", engine + "-create");
     assert.equal(created.firstMessageState, "submitted");
     assert.ok(created.ref);
+    assert.equal(spaces.hasAssignment(serverId, created.ref.threadId), true);
     assert.equal(spaces.spaceFor(serverId, created.ref.threadId), "myself");
     assert.deepEqual(await cli.create(target, "new input", engine + "-create"), created);
     assert.deepEqual(await readUntil(created.ref, label + " new reply"), ["new input", label + " new reply"]);
@@ -268,6 +279,7 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     } while (cursor);
     assert.deepEqual(entries, ["new input", label + " new reply"]);
     await assert.rejects(nonMember.read(created.ref), denied);
+    assert.equal((await member.tail(created.ref, 1)).history.entries.at(-1)?.text, label + " new reply");
     access.set(serverId, created.ref.threadId, "private", 1, alice);
     await assert.rejects(member.tail(created.ref, 1), denied);
     await readUntil(old, label + " before upgrade");
@@ -284,6 +296,19 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     (error: any) => error.data?.code === "creation_rejected");
   const rejected = await cli.lookupCreation(piServer, "pi-no-model");
   assert.equal(rejected.receipt?.creationState, "rejected");
+  const dshTarget = { serverId: "server:fixture:dsh", cwd: dir };
+  fenceStarts = true;
+  const fenced = await cli.create(dshTarget, "temporarily fenced", "dsh-fenced");
+  assert.equal(fenced.ref, null);
+  assert.equal(fenced.creationState, "unknown");
+  assert.equal((await cli.lookupCreation(dshTarget.serverId, "dsh-fenced")).receipt?.creationState, "unknown");
+  fenceStarts = false;
+  rejectFirst = true;
+  const inputRejected = await cli.create(dshTarget, "rejected before prompting", "dsh-first-rejected");
+  assert.ok(inputRejected.ref);
+  assert.equal(inputRejected.firstMessageState, "rejected");
+  assert.equal((await cli.lookupCreation(dshTarget.serverId, "dsh-first-rejected")).receipt?.firstMessageState, "rejected");
+  assert.deepEqual((await cli.tail(inputRejected.ref, 1)).history.entries, []);
 });
 
 test("create resolves Server project roots, preserves the Actor lane and returns the known thread after uncertain first input", async (t) => {
