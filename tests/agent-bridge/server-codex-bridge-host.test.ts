@@ -38,6 +38,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
   let unarchiveFault: "before" | "after" | "after-confirmed" | undefined;
+  let loseArchiveReply = false;
   let seq = 0;
   const archiveRequests: string[] = [];
 
@@ -177,7 +178,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
             ? `no rollout found for thread id ${current.id}` : `no archived rollout found for thread id ${current.id}` } }));
           return;
         }
-        const fault = !archived ? unarchiveFault : undefined;
+        const fault = archived && loseArchiveReply ? "after-confirmed" : !archived ? unarchiveFault : undefined;
+        if (archived) loseArchiveReply = false;
         if (!archived) unarchiveFault = undefined;
         if (fault !== "before") {
           await rename(rollout(current.id, current.archived), rollout(current.id, archived));
@@ -538,7 +540,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     await readFile(rollout(nativeId, true));
     await assert.rejects(readFile(rollout(nativeId, false)), { code: "ENOENT" });
     const childRef = { ...ref, threadId: child1.threadId };
-    assert.deepEqual(await execution.setArchived!(childRef, "archive", writeContext), { ref: childRef, archived: true });
+    const childArchive = "child-archive-without-reply";
+    loseArchiveReply = true;
+    await bridgeHost.accept({ ...childRef, commandId: childArchive, method: "session/archive", params: {} });
+    await until(() => bridgeHost.query(childArchive), receipt => receipt?.state === "unknown");
+    assert.equal((await execution.metadata!(childRef)).archived, true);
 
     await restart();
     await bridgeHost.add({ ...generation, id: "codex-2" });
@@ -568,6 +574,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       await rpc("archived-delete", "thread/delete", { threadId: childRef.threadId }, aliceContext);
       await assert.rejects(readFile(rollout(native.native_id, true)), { code: "ENOENT" });
       assert.deepEqual(lifecycleRequests.splice(0), ["thread/delete"]);
+      assert.equal((await bridgeHost.query(childArchive))?.state, "unknown");
     });
     await assert.rejects(archive(), { code: "archive_state_conflict" });
     const entered = Promise.withResolvers<void>();
@@ -659,6 +666,27 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       assert.equal((await show()).archived, false);
       assert.deepEqual((await log()).entries, continued.entries);
     });
+
+    for (const changeGeneration of [false, true]) {
+      await rt.test(`native unarchive during host downtime is discoverable (new generation: ${changeGeneration})`, async () => {
+        assert.deepEqual(await archive(), { ref, archived: true });
+        await restart(async () => {
+          await rename(rollout(nativeId, true), rollout(nativeId, false));
+          Object.assign(sessions.get(nativeId)!, { archived: false, loaded: false });
+        });
+        if (changeGeneration) {
+          await bridgeHost.add({ ...generation, id: "codex-3" });
+          await bridgeHost.activate("codex-3", "codex-2");
+        }
+        const retained = async () => (await bridgeHost.snapshot()).routes.find((row: { route: string }) => row.route === route);
+        assert.equal((await retained()).archive_state, "archived");
+        assert.equal((await show()).archived, false);
+        assert.equal((await retained()).generation, changeGeneration ? "codex-3" : "codex-2");
+        assert.equal((await retained()).archive_state, "active");
+        assert.deepEqual((await log()).entries, continued.entries);
+        assert.equal(await listed(), true);
+      });
+    }
 
     await rt.test("confirmed lifecycle changes replay with the Gateway offline", async () => {
       await appHost.close();

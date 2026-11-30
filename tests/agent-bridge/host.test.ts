@@ -3728,7 +3728,7 @@ test("detached migration applies the target lifecycle and discards passive callb
   await store.call("beginArchiveMigration", { route, from: "g1", to: "g2" });
   await notify("g2", "unarchive", "thread/unarchived");
   assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, false);
-  await store.call("rebindRoute", { route, from: "g1", to: "g2", detachedArchive: true });
+  await store.call("rebindRoute", { route, from: "g1", to: "g2", detachedArchive: true, inspectedState: "archived" });
   await store.call("endArchiveMigration", { route });
   assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, true);
 

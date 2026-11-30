@@ -12,6 +12,7 @@ import {
 } from "@opencraft/agent-bridge-protocol";
 import { CodexBridge, CodexBridgeError, type CodexOwnerPort } from "./codex.js";
 import { codexDeclaration } from "./codex-declaration.js";
+import { rolloutArchiveState } from "./codex-archive-state.js";
 import { EPHEMERAL_THREAD_NOTIFICATIONS, type ConfirmedArchiveState } from "./types.js";
 
 export const DEFAULT_CODEX_STREAM_COALESCE_MS = 10;
@@ -41,14 +42,6 @@ function identifier(value: unknown): string {
   if (typeof value !== "string" || !value || value.length > 512)
     throw new CodexBridgeError("invalid", "Expected identifier");
   return value;
-}
-// Codex's Thread has no archive flag. Its persisted rollout location distinguishes
-// active and archived sessions, including when both have status "notLoaded".
-function rolloutArchiveState(thread: Record<string, unknown>): ConfirmedArchiveState | undefined {
-  if (typeof thread.path !== "string") return;
-  const path = thread.path.replaceAll("\\", "/");
-  if (/\/archived_sessions\/rollout-[^/]+\.jsonl(?:\.zst)?$/u.test(path)) return "archived";
-  if (/\/sessions\/\d{4}\/\d{2}\/\d{2}\/rollout-[^/]+\.jsonl(?:\.zst)?$/u.test(path)) return "active";
 }
 class CodexArchiveConflict extends CodexBridgeError {
   constructor(

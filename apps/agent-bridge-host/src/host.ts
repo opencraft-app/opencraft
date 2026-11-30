@@ -28,6 +28,7 @@ import {
   type BridgeHistorySelection, type BridgeStreamMessage, type Command, type ConfirmedArchiveState, type EphemeralEvent, type EphemeralEventPage, type Generation, type Receipt,
 } from "./types.js";
 import { HostQueue } from "./queue.js";
+import { rolloutArchiveState } from "./codex-archive-state.js";
 const CODEX_RECONNECT_DELAY_MS = 1_000;
 type CliFailureStage = "source" | "previous-lease" | "issue" | "reservation" | "cancelled" | "provider" | "native-configuration";
 class CodexAttachmentUnavailable extends Error {
@@ -680,8 +681,8 @@ export class BridgeHost {
           executionEpoch: epoch,
         });
         if (retained && archiveEvidence(reply).state === "archived") {
-          const high = await this.storage.call<number | undefined>("confirmRetainedArchive", {
-            route, generation: peer.config.id, revision: retained.archiveRevision,
+          const high = await this.storage.call<number | undefined>("reconcileRetainedArchive", {
+            route, generation: peer.config.id, revision: retained.archiveRevision, state: "archived",
           });
           if (high !== undefined) this.notifyOutbox(high);
           return false;
@@ -742,9 +743,14 @@ export class BridgeHost {
           const inspected = await target.request(`host-migrate:${randomUUID()}`, "history/read", {
             threadId: route, view: "thread", includeTurns: false, retainedNativeSessionId: state.nativeId,
           });
-          if (!successful(inspected) || object(object(inspected.result).thread).id !== state.nativeId) return;
+          if (!successful(inspected)) return;
+          const inspectedThread = object(object(inspected.result).thread);
+          if (inspectedThread.id !== state.nativeId) return;
           const notification = await this.storage.call<{ high: number; active: boolean } | undefined>(
-            "rebindRoute", { route, from, to, detachedArchive: true },
+            "rebindRoute", {
+              route, from, to, detachedArchive: true, inspectedThread,
+              inspectedState: rolloutArchiveState(inspectedThread),
+            },
           );
           this.rebinding.add(route);
           if (notification) {
@@ -1316,19 +1322,31 @@ export class BridgeHost {
       threadId: route,
       executionEpoch: binding.epoch,
     });
+    const result = "result" in response ? response.result : undefined;
+    const thread = (result as { thread?: unknown } | null)?.thread;
+    const metadataOnly = params.view === "thread" && params.includeTurns !== true;
+    if (metadataOnly && peer.supportsRetainedArchives && current.archiveState === "archived" &&
+      !current.archivePending && current.nativeId !== null && thread && typeof thread === "object" && !Array.isArray(thread)) {
+      const inspected = object(thread);
+      if (inspected.id === current.nativeId && rolloutArchiveState(inspected) === "active") {
+        const high = await this.storage.call<number | undefined>("reconcileRetainedArchive", {
+          route, generation: binding.generation, revision: current.archiveRevision, state: "active", inspectedThread: inspected,
+        });
+        if (high !== undefined) {
+          this.notifyOutbox(high);
+          this.queue.schedule(route);
+        }
+      }
+    }
     const after = await readBinding();
     assertReadable(after);
     if (this.closing || after.generation !== binding.generation || after.epoch !== binding.epoch)
       throw Error("Observation owner changed");
     if ("error" in response) throw Object.assign(Error(response.error.message), response.error);
     if (!("result" in response)) throw Error("Invalid observation response");
-    const result = response.result;
-    if (params.view === "thread" && (after.archiveState === "archived"
-      || (params.includeTurns !== true && after.archiveState === "active"))) {
-      const thread = (result as { thread?: unknown } | null)?.thread;
-      if (thread && typeof thread === "object" && !Array.isArray(thread))
-        return { ...result as object, thread: { ...thread, archived: after.archiveState === "archived" } };
-    }
+    if (params.view === "thread" && (after.archiveState === "archived" || metadataOnly && after.archiveState === "active") &&
+      thread && typeof thread === "object" && !Array.isArray(thread))
+      return { ...result as object, thread: { ...thread, archived: after.archiveState === "archived" } };
     return result;
   }
   /** thread/queue/* for a bridge Thread; the queue is Host state, never a provider command. */

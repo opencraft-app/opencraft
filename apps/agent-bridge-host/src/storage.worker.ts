@@ -40,7 +40,7 @@ let cachedOutboxHigh: number | undefined;
 const routeGenerations = new Map<string, string | null>();
 // In-flight probes may only reconcile against the lifecycle state they read.
 const archiveRevisions = new Map<string, number>();
-type ArchiveMigration = { from: string; to: string; observed?: ConfirmedArchiveState };
+type ArchiveMigration = { from: string; to: string; revision: number; observed?: ConfirmedArchiveState };
 const archiveMigrations = new Map<string, ArchiveMigration>();
 const detachedArchiveRoutes = new Map<string, Set<string>>();
 let nextArchiveRevision = 0;
@@ -110,9 +110,9 @@ function publishArchiveChange(route: string, generation: string, state: Confirme
   }));
 }
 function updateArchiveState(route: string, generation: string, state: ConfirmedArchiveState | 'unconfirmed',
-  options: { publish: boolean; nativeNotification?: boolean; unarchivedThread?: ThreadCatalogEntry }): boolean {
+  options: { publish: boolean; advanceRevision?: boolean; unarchivedThread?: ThreadCatalogEntry }): boolean {
   const changed = run('UPDATE routes SET archive_state=? WHERE route=? AND archive_state<>?', state, route, state).changes !== 0;
-  if (changed || options.nativeNotification) archiveRevisions.set(route, ++nextArchiveRevision);
+  if (changed || options.advanceRevision) archiveRevisions.set(route, ++nextArchiveRevision);
   if (!options.publish || state === 'unconfirmed') return false;
   if (changed) publishArchiveChange(route, generation, state, options.unarchivedThread);
   else if (options.unarchivedThread) {
@@ -278,10 +278,10 @@ const unsettledInput = (input: CanonicalInputState): boolean => {
   if (input.disposition === 'queued' || input.disposition === null) return true;
   return ['pending', 'registered', 'queued', 'unknown'].includes(input.outcome);
 };
-const busy = (route: string, detachedArchive = false): boolean => {
+const busy = (route: string, ignoreUnknownArchive = false): boolean => {
   const state = checkpoint(route);
   return !!get(`SELECT 1 FROM commands WHERE route=? AND state IN ('registered','dispatching','unknown')
-    AND NOT (?=1 AND state='unknown' AND method IN ('session/archive','session/unarchive'))`, route, detachedArchive ? 1 : 0)
+    AND NOT (?=1 AND state='unknown' AND method IN ('session/archive','session/unarchive'))`, route, ignoreUnknownArchive ? 1 : 0)
     || !!get('SELECT 1 FROM interactions WHERE route=?', route)
     || Object.keys(state.streams).length > 0
     || Object.values(state.inputs).some(unsettledInput)
@@ -333,10 +333,10 @@ const operations: Record<string, (args: any) => any> = {
   },
   beginArchiveMigration: ({ route, from, to }: { route: string; from: string; to: string }) => {
     require(routeOwnedBy(route, from) && meta('current') === to, 'Archive route changed meanwhile');
-    archiveMigrations.set(route, { from, to });
+    archiveMigrations.set(route, { from, to, revision: archiveRevision(route) });
   },
   endArchiveMigration: ({ route }: { route: string }) => { archiveMigrations.delete(route); },
-  rebindRoute: ({ route, from, to, detachedArchive }: any) => tx(() => {
+  rebindRoute: ({ route, from, to, detachedArchive, inspectedState, inspectedThread }: any) => tx(() => {
     const binding = get("SELECT generation,archive_state FROM routes WHERE route=?", route);
     require(binding?.generation === from, "Route moved meanwhile");
     require(get('SELECT 1 FROM generations WHERE id=? AND retired=0', to), 'Generation unavailable');
@@ -354,9 +354,12 @@ const operations: Record<string, (args: any) => any> = {
       detachedArchiveRoutes.set(from, detached);
     }
     routeGenerations.set(route, to);
-    if (migration?.observed !== undefined &&
-      updateArchiveState(route, to, migration.observed, { publish: true, nativeNotification: true }))
-      return { high: outboxHigh(), active: migration.observed === 'active' };
+    const state = migration?.observed ?? (migration?.revision === archiveRevision(route) ? inspectedState : undefined);
+    if (state === "archived" || state === "active") {
+      const unarchivedThread = state === "active" && migration?.observed === undefined ? threadCatalogEntry(inspectedThread) ?? undefined : undefined;
+      if (updateArchiveState(route, to, state, { publish: true, unarchivedThread }))
+        return { high: outboxHigh(), active: state === "active" };
+    }
   }),
   // A generation nothing is bound to any more, and whose events are acknowledged, is retired.
   retireUnused: ({ id }: any) => tx(() => {
@@ -463,7 +466,7 @@ const operations: Record<string, (args: any) => any> = {
           'Cannot archive a Thread while input delivery is in progress');
     }
     if (command.method === 'session/delete' && binding.archive_state === 'archived')
-      require(!busy(route), 'Cannot delete a Thread while work is in progress');
+      require(!busy(route, true), 'Cannot delete a Thread while work is in progress');
     if (command.method === 'session/resume') {
       const native = get('SELECT native_id,restorable FROM native_sessions WHERE route=?', route);
       const requested = command.params?.providerThreadId ?? command.params?.nativeSessionId;
@@ -490,9 +493,12 @@ const operations: Record<string, (args: any) => any> = {
         nativeId: get('SELECT native_id FROM native_sessions WHERE route=? AND restorable=1', route)?.native_id ?? null,
       } : {}) };
   },
-  confirmRetainedArchive: ({ route, generation, revision }: { route: string; generation: string; revision: number }) => tx(() => {
-    if (!routeOwnedBy(route, generation) || archiveRevision(route) !== revision || !queueActive(route)) return;
-    if (updateArchiveState(route, generation, 'archived', { publish: true })) return outboxHigh();
+  reconcileRetainedArchive: ({ route, generation, revision, state, inspectedThread }: {
+    route: string; generation: string; revision: number; state: ConfirmedArchiveState; inspectedThread?: unknown;
+  }) => tx(() => {
+    if (!routeOwnedBy(route, generation) || archiveRevision(route) !== revision || archivePending(route)) return;
+    const unarchivedThread = state === "active" ? threadCatalogEntry(inspectedThread) ?? undefined : undefined;
+    if (updateArchiveState(route, generation, state, { publish: true, unarchivedThread })) return outboxHigh();
   }),
   restorableRoutes: ({ generation }: any) => all(
     'SELECT routes.route FROM routes JOIN native_sessions USING(route) WHERE routes.generation=? AND native_sessions.restorable=1',
@@ -535,7 +541,7 @@ const operations: Record<string, (args: any) => any> = {
         const unarchivedThread = durableArchive && row.method === "session/unarchive"
           ? threadCatalogEntry(response?.result?.thread) ?? undefined : undefined;
         updateArchiveState(row.route, row.generation, archiveState, {
-          publish: durableArchive || state === "rejected", unarchivedThread,
+          publish: durableArchive || state === "rejected", advanceRevision: durableArchive, unarchivedThread,
         });
       }
     }
@@ -686,7 +692,7 @@ const operations: Record<string, (args: any) => any> = {
           WHERE route=? AND generation=? AND method=? AND state='dispatching'`,
           route, generation, params.method === 'thread/archived' ? 'session/archive' : 'session/unarchive');
         const structuralWritten = !nativeArchive || updateArchiveState(
-          route, generation, params.method === 'thread/archived' ? 'archived' : 'active', { publish: true, nativeNotification: true },
+          route, generation, params.method === 'thread/archived' ? 'archived' : 'active', { publish: true, advanceRevision: true },
         );
         if (!nativeArchive)
           insertOutbox(route, generation, JSON.stringify({ method: params.method, params: { ...params.params, threadId: route } }));
@@ -789,7 +795,8 @@ const operations: Record<string, (args: any) => any> = {
     return { abandoned: true };
   }),
   releaseRoute: ({ route }: any) => tx(() => {
-    require(!busy(route), 'Thread still has work or unknown custody');
+    const deleted = !!get("SELECT 1 FROM commands WHERE route=? AND method='session/delete' AND state='accepted'", route);
+    require(!busy(route, deleted), 'Thread still has work or unknown custody');
     require(get("SELECT 1 FROM commands WHERE route=? AND method IN ('session/close','session/delete') AND state='accepted'", route), 'Native close required');
     require(!get('SELECT 1 FROM outbox WHERE route=?', route), 'Thread events remain unacknowledged');
     flushRouteCheckpoint(route);
