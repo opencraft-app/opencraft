@@ -1900,17 +1900,26 @@ export class CodexEngineAdapter implements DuplexTransport {
           this.cancelNativeRelease(threadId);
         }
         if (pending.historyTiming) pending.historyTiming.nativeStarted = performance.now();
-        try{await this.writePhysical({ ...message, id: physicalId }, () => {
-          this.validateSubmissionContext(context);
-          if (message.method === "thread/archive" || message.method === "thread/unarchive") context.resourceOwner?.assertCurrent();
-          if (message.method === "thread/name/set" && context.orchestrationOperationId && context.orchestrationCanAdmit?.() !== true) {
-            throw new OrchestrationControlError(403, "Orchestration delegation was revoked");
-          }
-          const owned = ownsRequest();
-          resumeStage("native-dispatch", owned ? "attempted" : "client-replaced");
-          return owned;
-        }); resumeStage("native-dispatch", "written");}
-        catch(error){resumeStage("native-dispatch", "failed");if(pending.usageAttemptId)this.tokenUsage?.attemptOutcome(pending.usageAttemptId,"unknown");throw error;}
+        const archiving = message.method === "thread/archive" || message.method === "thread/unarchive";
+        try {
+          if (archiving) await context.resourceOwner?.authorizeWrite?.();
+          await this.writePhysical({ ...message, id: physicalId }, () => {
+            this.validateSubmissionContext(context);
+            if (archiving && !context.resourceOwner?.authorizeWrite) context.resourceOwner?.assertCurrent();
+            if (message.method === "thread/name/set" && context.orchestrationOperationId && context.orchestrationCanAdmit?.() !== true) {
+              throw new OrchestrationControlError(403, "Orchestration delegation was revoked");
+            }
+            const owned = ownsRequest();
+            resumeStage("native-dispatch", owned ? "attempted" : "client-replaced");
+            return owned;
+          });
+          resumeStage("native-dispatch", "written");
+        } catch (error) {
+          if (archiving) this.pending.delete(physicalId);
+          resumeStage("native-dispatch", "failed");
+          if (pending.usageAttemptId) this.tokenUsage?.attemptOutcome(pending.usageAttemptId, "unknown");
+          throw error;
+        }
       };
       if (message.method === "thread/resume") {
         const threadId = string(params.threadId);

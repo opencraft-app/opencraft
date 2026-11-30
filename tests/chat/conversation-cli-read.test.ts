@@ -312,7 +312,7 @@ test('archive mutations enforce Actor, resource and action authority through nat
     async setArchived(target, action, context) {
       assert.deepEqual(target, ref);
       if (loseGrantBeforeWrite) actors.setGrant(reader.actorId, encodeConversationRef(ref), 'conversation.archive', false, 'operator');
-      context.resourceOwner!.assertCurrent();
+      await context.resourceOwner!.authorizeWrite!();
       writes++;
       return { ref, archived: action === 'archive' };
     },

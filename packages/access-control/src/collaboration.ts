@@ -492,28 +492,33 @@ export class Collaboration {
     args: Record<string, unknown>, submission?: TransportSubmissionContext) {
     fields(args, ['reference']);
     const ref = this.#parseConversation(args.reference), permission = 'conversation.' + action;
+    const denied = () => new CollaborationError(403, 'conversation_action_denied');
     const assertScope = () => {
-      submission?.resourceOwner?.assertCurrent();
+      try { submission?.resourceOwner?.assertCurrent(); }
+      catch { throw denied(); }
       if (!this.#conversationBaseAllowed(context, ref) || this.actors.get(context.actorId)?.kind !== 'human')
-        throw new CollaborationError(403, 'conversation_action_denied');
+        throw denied();
     };
     assertScope();
     const readOwner = this.readConversationOwner, execution = this.execution;
     if (!readOwner || !execution.setArchived) throw new CollaborationError(409, 'unsupported_capability');
-    const owner = await readOwner(ref.threadId);
+    let owner: Awaited<ReturnType<typeof readOwner>>;
     const assertCurrent = () => {
       assertScope();
-      if (!this.#conversationOwnerAllowed(context, ref, permission, owner))
-        throw new CollaborationError(403, 'conversation_action_denied');
+      if (!this.#conversationOwnerAllowed(context, ref, permission, owner)) throw denied();
     };
-    assertCurrent();
+    const authorizeWrite = async () => {
+      owner = await readOwner(ref.threadId);
+      assertCurrent();
+    };
+    await authorizeWrite();
     if (execution.directory?.().servers.find(server => server.serverId === ref.serverId)?.capabilities[action] !== true)
       throw new CollaborationError(409, 'unsupported_capability');
     const result = await execution.setArchived(ref, action, {
       ...submission, sender: submission?.sender ?? null, actorContext: context,
-      resourceOwner: { id: submission?.resourceOwner?.id ?? 'conversation-archive:' + context.actorId, assertCurrent },
+      resourceOwner: { id: submission?.resourceOwner?.id ?? 'conversation-archive:' + context.actorId, assertCurrent, authorizeWrite },
     });
-    assertCurrent();
+    await authorizeWrite();
     return result;
   }
   async createConversation(context: ActorContext, body: Record<string, unknown>, submission?: TransportSubmissionContext) {

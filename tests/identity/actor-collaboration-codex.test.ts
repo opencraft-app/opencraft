@@ -19,7 +19,8 @@ import { createRoutedConversationExecution } from '@opencraft/access-control/con
 import { ExecutionEnvironmentTransport } from "../../apps/headless-server/src/execution-environment-transport";
 import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
 
-async function fixture(t: any, { useExecutionEnvironment = false, archive = false } = {}) {
+async function fixture(t: any, { useExecutionEnvironment = false, archive = false,
+  readArchiveOwner = async (): Promise<{ serverId: string; ownerActorId: string } | null> => null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'actor-codex-'));
   const executionEnvironment = useExecutionEnvironment
     ? await ExecutionEnvironmentRuntime.open(root, { create: true })
@@ -67,7 +68,7 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
   const execution = archive ? createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: ['pi'] })
     : createConversationExecution(() => host, {serverId:"fixture",hostId:"local-codex"});
   service = new Collaboration(join(root, 'collaboration.sqlite'), actors, execution,
-    Date.now, () => true, undefined, undefined, undefined, archive ? async () => null : undefined);
+    Date.now, () => true, undefined, undefined, undefined, archive ? readArchiveOwner : undefined);
   t.after(async () => { await service.close(); await host.close(); executionEnvironment?.close(); actors.close(); await rm(root, { recursive: true, force: true }); });
   await host.ensureHostConnected('local-codex');
   let next = 0;
@@ -266,7 +267,12 @@ test('Human receiving a message in a shared conversation cancels through the rea
 });
 
 test('Headless SSH gateway archives through the Host and restores list, metadata and delivery', async t => {
-  const f = await fixture(t, { archive: true });
+  let checksUntilTransfer = 0;
+  const serverId = 'server:fixture:codex';
+  const f = await fixture(t, { archive: true, readArchiveOwner: async () => {
+    if (!checksUntilTransfer || --checksUntilTransfer > 0) return null;
+    return { serverId, ownerActorId: 'new-owner' };
+  } });
   const actor = f.actors.resolveHuman({
     provider: 'local', subject: 'employee', displayName: 'Employee', expiresAt: Date.now() + 60_000,
   })!;
@@ -277,7 +283,7 @@ test('Headless SSH gateway archives through the Host and restores list, metadata
   }));
   try {
     await client.connect();
-    const ref = { serverId: 'server:fixture:codex', threadId: f.threadId };
+    const ref = { serverId, threadId: f.threadId };
     const { servers } = await client.servers();
     assert.deepEqual(servers.map(server => [server.engine, server.capabilities.archive, server.capabilities.unarchive]),
       [['codex', true, true], ['pi', false, false]]);
@@ -294,6 +300,10 @@ test('Headless SSH gateway archives through the Host and restores list, metadata
     await assert.rejects(client.setArchived(ref, 'unarchive'), { data: { status: 409, code: 'archive_state_conflict' } });
     assert.deepEqual(await active(), [ref]);
     assert.equal((await client.metadata(ref)).archived, false);
+    checksUntilTransfer = 2;
+    await assert.rejects(client.setArchived(ref, 'archive'), { data: { status: 403, code: 'conversation_action_denied' } });
+    assert.equal(checksUntilTransfer, 0, 'the Host refreshed ownership immediately before the write');
+    assert.deepEqual(await active(), [ref]);
     assert.deepEqual(f.archiveStates, ['archived', 'active']);
     const sent = await client.send(ref, 'check restored delivery', 'after-archive', { mode: 'queue' });
     const deadline = Date.now() + 5_000;

@@ -1065,7 +1065,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       let result: unknown;
       let acceptedReplay = false;
       if (!historyRead) await this.gateway.hydrateThread(threadId);
-      context.resourceOwner?.assertCurrent();
+      if ((method === "thread/archive" || method === "thread/unarchive") && context.resourceOwner?.authorizeWrite)
+        await context.resourceOwner.authorizeWrite();
+      else context.resourceOwner?.assertCurrent();
       if (!context.commitExecution && ["turn/start", "turn/steer", "turn/interrupt"].includes(method))
         this.policy.beforeUserInput?.(method, threadId);
       if (typeof p.permissions === "string" && this.policy.resolvePermissions) {

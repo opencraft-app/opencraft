@@ -38,6 +38,31 @@ export function callConversationHost(appHost, binding, requestId, method, params
       error ? reject(error) : resolve(result);
     };
     const timer = setTimeout(() => finish(new Error('Actor execution outcome unknown')), timeoutMs); timer.unref();
+    const owner = submissionContext?.resourceOwner;
+    let writeAuthorized = false;
+    // This callback is in process. A rejection before dispatch remains known
+    // even if the revoked logical lane can no longer deliver a Host response.
+    const context = owner?.authorizeWrite ? { ...submissionContext, resourceOwner: {
+      ...owner,
+      assertCurrent() {
+        try { owner.assertCurrent(); }
+        catch (error) {
+          if (!writeAuthorized) finish(error);
+          throw error;
+        }
+      },
+      async authorizeWrite() {
+        try {
+          await owner.authorizeWrite();
+          if (finished) throw new Error('Conversation write admission expired');
+          owner.assertCurrent();
+          writeAuthorized = true;
+        } catch (error) {
+          finish(error);
+          throw error;
+        }
+      },
+    } } : submissionContext;
     const send = (id, operation, arguments_) => receive?.({ type: 'host/send', requestId: `send-${id}`, hostId: binding.hostId, leaseId, generation,
       frame: JSON.stringify({ id, method: operation, params: arguments_ }) });
     try {
@@ -91,7 +116,7 @@ export function callConversationHost(appHost, binding, requestId, method, params
             } catch (error) { finish(error); }
           } else if (message.type === 'fatal' || message.type === 'host/status' && ['failed', 'closed'].includes(message.status.state)) finish(new Error('Actor Host closed'));
         },
-      }, clientId, submissionContext ?? { sender: null, collaborationRequestId: requestId }, submissionContext === undefined || trustedOrchestration);
+      }, clientId, context ?? { sender: null, collaborationRequestId: requestId }, submissionContext === undefined || trustedOrchestration);
       receive?.({ type: 'hello', protocolVersion: APP_HOST_PROTOCOL_VERSION, rendererId: clientId });
     } catch (error) { finish(error); }
   });
@@ -119,11 +144,11 @@ const fault = (status, code) => Object.assign(new Error(code === 'model_catalog_
   ? 'Models are temporarily unavailable. Try again later.' : code), { status, code });
 
 function archiveFailure(error) {
+  if (error.code === 401 || error.code === 403) return fault(error.code, 'conversation_action_denied');
   if (error.data?.resultUnknown === true || error.data?.submissionOutcome === 'unknown')
     return fault(503, 'archive_outcome_unknown');
   if (error.code === -32601 || error.data?.bridgeErrorKind === 'unsupported')
     return fault(409, 'unsupported_capability');
-  if (error.code === 401 || error.code === 403) return fault(error.code, 'conversation_action_denied');
   if (error.code === -32004 || error.code === 404) return fault(404, 'conversation_unavailable');
   if ([-32600, -32602, 400, 409].includes(error.code) || error.data?.submissionOutcome === 'rejected')
     return fault(409, 'archive_state_conflict');

@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
 import { WebSocketServer } from "ws";
+import { AppHostServer } from "@opencraft/app-host-server";
+import { createRoutedConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
@@ -20,6 +22,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; name?: string; turns: any[] }>();
   let seq = 0;
+  const archiveRequests: string[] = [];
 
   const coreHttp = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -133,6 +136,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
             },
           }),
         );
+        return;
+      }
+      if (frame.method === "thread/archive") {
+        archiveRequests.push(frame.params.threadId);
+        socket.send(JSON.stringify({ id: frame.id, result: {} }));
         return;
       }
       if (frame.method === "thread/name/set") {
@@ -385,4 +393,24 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   const childRead = await rpc("9", "thread/read", { threadId: child1.threadId, includeTurns: false }, aliceContext);
   assert.equal(childRead.thread.parentThreadId, "bridge:codex:parent");
+
+  const appHost = new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
+  t.after(() => appHost.close());
+  const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
+  let authorizations = 0;
+  for (const threadId of [parentId, "historical-thread-without-bridge-owner"]) {
+    await assert.rejects(execution.setArchived!({ serverId: "server:test:codex", threadId }, "archive", {
+      sender: null,
+      resourceOwner: {
+        id: "archive-actor",
+        assertCurrent() {},
+        async authorizeWrite() {
+          authorizations++;
+          throw Object.assign(Error("Conversation action denied"), { code: "conversation_action_denied", status: 403 });
+        },
+      },
+    }), { code: "conversation_action_denied", status: 403 });
+  }
+  assert.equal(authorizations, 2, "both Bridge and its native fallback checked the final write");
+  assert.deepEqual(archiveRequests, []);
 });
