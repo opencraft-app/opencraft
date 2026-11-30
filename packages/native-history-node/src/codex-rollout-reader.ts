@@ -20,6 +20,13 @@ export class RolloutOutsideHomeError extends Error {
   constructor() { super("Rollout source outside native home"); }
 }
 
+export class RolloutSourceReplacedError extends Error {
+  constructor() {
+    super("Rollout source replaced");
+    this.name = "RolloutSourceReplacedError";
+  }
+}
+
 export async function canonicalRolloutPath(path: string, nativeHome: string): Promise<string> {
   const root = await realpath(nativeHome), canonical = await realpath(path), child = relative(root, canonical);
   if (!child || child === ".." || child.startsWith("../") || isAbsolute(child)) throw new RolloutOutsideHomeError();
@@ -72,7 +79,7 @@ export async function readRolloutIncrement<T>(options: RolloutReadOptions<T>): P
   try {
     const stat = await file.stat(), identity = `${stat.dev}:${stat.ino}`;
     if (!Number.isSafeInteger(options.cursor) || options.cursor < 0 || options.cursor > stat.size
-      || (options.identity !== null && options.identity !== identity)) throw new Error("Rollout source replaced");
+      || (options.identity !== null && options.identity !== identity)) throw new RolloutSourceReplacedError();
     const capacity = 1024 * 1024;
     const buffer = Buffer.alloc(Math.min(capacity, stat.size - options.cursor));
     const { bytesRead } = await file.read(buffer, 0, buffer.length, options.cursor);

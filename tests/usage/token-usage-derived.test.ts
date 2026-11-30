@@ -280,6 +280,92 @@ for (const mode of ["truncate", "replace"] as const) {
  }));
 }
 
+test("a preset source-replaced rollout with a changed inode is not rewritten on later passes, and a later readable source still updates",()=>fixture(async f=>{
+ await writeFile(f.path,start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2));
+ const d=f.open();await drain(d);assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,false);
+ await rename(f.path,f.path+".orig");
+ await writeFile(f.path,start()+count("999","999"));
+ const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"));
+ retained.prepare("UPDATE usage_files SET error='source-replaced', complete=1 WHERE thread_id=?").run(thread);retained.close();
+ await drain(d);
+ const probe=new DatabaseSync(join(f.directory,"token-usage-derived.sqlite"),{readOnly:true});
+ const version=()=>Number(probe.prepare("PRAGMA data_version").get()!.data_version);
+ try{
+  const marked=version();
+  for(let i=0;i<3;i++)await drain(d);
+  assert.equal(version(),marked,"steady source-replaced passes must not write token-usage-derived.sqlite");
+  assert.equal(snapshot(d).summary.tokens,"5","replacement bytes are not adopted");
+  assert.equal(snapshot(d).coverage.partial,true);
+  await rm(f.path);await rename(f.path+".orig",f.path);
+  await appendFile(f.path,count("9","4",3)+line("event_msg",{type:"task_complete",turn_id:turn},4));
+  await drain(d);
+  assert.equal(snapshot(d).summary.tokens,"9");assert.equal(snapshot(d).summary.categories.settled,"9");assert.equal(snapshot(d).coverage.partial,false);
+  const recovered=version();
+  await drain(d);
+  assert.equal(version(),recovered,"a recovered rollout is not rewritten on the next pass");
+ }finally{probe.close();}
+}));
+
+test("a source-replaced rollout with a stable session mismatch is not rewritten on later passes",()=>fixture(async f=>{
+ const other="019a0000-0000-7000-8000-000000000099";
+ await writeFile(f.path,line("session_meta",{id:other,model_provider:"provider"})+line("event_msg",{type:"task_started",turn_id:turn})+count("5","5"));
+ const d=f.open();await drain(d);
+ const probe=new DatabaseSync(join(f.directory,"token-usage-derived.sqlite"),{readOnly:true});
+ const version=()=>Number(probe.prepare("PRAGMA data_version").get()!.data_version);
+ try{
+  const marked=version();
+  for(let i=0;i<3;i++)await drain(d);
+  assert.equal(version(),marked,"session mismatch must not rewrite token-usage-derived.sqlite once recorded");
+  assert.equal(snapshot(d).coverage.partial,true);
+  const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"),{readOnly:true});
+  try{assert.equal(retained.prepare("SELECT error FROM usage_files").get()!.error,"source-replaced");}finally{retained.close();}
+ }finally{probe.close();}
+}));
+
+test("a resolver failure before rollout identity is known is retried in the same instance",()=>fixture(async f=>{
+ await writeFile(f.path,start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2));
+ let unavailable=true;
+ const storage=new CodexNativeStorage(()=>f.home);
+ const d=new RolloutDerivedTokenUsage({databasePath:join(f.directory,"token-usage.sqlite"),nativeHome:f.home,serverId:"server",
+  resolveSource:async(id,path)=>{if(unavailable)throw new Error("Native HOME is unavailable");return storage.resolve(id,path);}});
+ try{
+  await drain(d);assert.notEqual(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,true);
+  const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"),{readOnly:true});
+  try{const row=retained.prepare("SELECT identity,error,complete FROM usage_files").get()!;assert.equal(row.identity,null);assert.equal(row.error,"source-replaced");assert.equal(row.complete,1);}finally{retained.close();}
+  unavailable=false;await drain(d);
+  assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).summary.categories.settled,"5");assert.equal(snapshot(d).coverage.partial,false);
+ }finally{d.close();}
+}));
+
+test("a same-size in-place correction of a session mismatch is read again",()=>fixture(async f=>{
+ const other="019a0000-0000-7000-8000-000000000099";
+ const body=line("event_msg",{type:"task_started",turn_id:turn})+line("turn_context",{turn_id:turn,model:"model-a"})+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2);
+ const bad=line("session_meta",{id:other,model_provider:"provider"})+body,good=line("session_meta",{id:thread,model_provider:"provider"})+body;
+ assert.equal(Buffer.byteLength(bad),Buffer.byteLength(good));
+ await writeFile(f.path,bad);
+ const d=f.open();await drain(d);assert.notEqual(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,true);
+ const before=await stat(f.path);
+ await writeFile(f.path,good);
+ const after=await stat(f.path);
+ assert.equal(after.ino,before.ino);assert.equal(after.size,before.size);assert.notEqual(after.mtimeMs,before.mtimeMs);
+ await drain(d);
+ assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).summary.categories.settled,"5");assert.equal(snapshot(d).coverage.partial,false);
+}));
+
+test("a same-inode truncate that is written back is read again",()=>fixture(async f=>{
+ const original=start()+count("5","5")+line("event_msg",{type:"task_complete",turn_id:turn},2);
+ await writeFile(f.path,original);
+ const d=f.open();await drain(d);assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,false);
+ const inode=(await stat(f.path)).ino;
+ await writeFile(f.path,start());
+ assert.equal((await stat(f.path)).ino,inode,"truncate keeps the inode");
+ await drain(d);assert.equal(snapshot(d).summary.tokens,"5");assert.equal(snapshot(d).coverage.partial,true);
+ await writeFile(f.path,original+count("9","4",3)+line("event_msg",{type:"task_complete",turn_id:turn},4));
+ assert.equal((await stat(f.path)).ino,inode,"rewrite keeps the inode");
+ await drain(d);
+ assert.equal(snapshot(d).summary.tokens,"9");assert.equal(snapshot(d).summary.categories.settled,"9");assert.equal(snapshot(d).coverage.partial,false);
+}));
+
 test("close during the unchanged-file stat does not access a closed database",()=>fixture(async f=>{
  await writeFile(f.path,start()+count("5","5"));const d=f.open();await drain(d);
  const pending=d.step();d.close();assert.equal(await pending,false);
