@@ -305,6 +305,28 @@ test('Headless SSH gateway archives through the Host and restores list, metadata
     assert.equal(checksUntilTransfer, 0, 'the Host refreshed ownership immediately before the write');
     assert.deepEqual(await active(), [ref]);
     assert.deepEqual(f.archiveStates, ['archived', 'active']);
+
+    let finalChecks = 0;
+    const execution = createRoutedConversationExecution(() => f.host, { machineId: 'fixture', engines: [] });
+    await assert.rejects(execution.setArchived!(ref, 'archive', {
+      sender: null,
+      resourceOwner: {
+        id: actor.actorId,
+        assertCurrent() {},
+        async authorizeWrite() {
+          return () => {
+            finalChecks++;
+            throw Object.assign(Error('Conversation action denied'), { code: 'conversation_action_denied', status: 403 });
+          };
+        },
+      },
+    }), { code: 'conversation_action_denied', status: 403 });
+    assert.equal(finalChecks, 1);
+    assert.deepEqual(await active(), [ref]);
+
+    await f.rpc('test/setMetadata', { threadId: f.threadId, metadata: { archiveOutcomeUnknown: true } });
+    await assert.rejects(client.setArchived(ref, 'archive'), { data: { status: 503, code: 'archive_outcome_unknown' } });
+    assert.deepEqual(f.archiveStates, ['archived', 'active']);
     const sent = await client.send(ref, 'check restored delivery', 'after-archive', { mode: 'queue' });
     const deadline = Date.now() + 5_000;
     let state: string;

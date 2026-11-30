@@ -53,10 +53,17 @@ export function callConversationHost(appHost, binding, requestId, method, params
       },
       async authorizeWrite() {
         try {
-          await owner.authorizeWrite();
-          if (finished) throw new Error('Conversation write admission expired');
-          owner.assertCurrent();
-          writeAuthorized = true;
+          const assertWrite = await owner.authorizeWrite();
+          return () => {
+            try {
+              if (finished) throw new Error('Conversation write admission expired');
+              assertWrite();
+              writeAuthorized = true;
+            } catch (error) {
+              finish(error);
+              throw error;
+            }
+          };
         } catch (error) {
           finish(error);
           throw error;
@@ -144,9 +151,9 @@ const fault = (status, code) => Object.assign(new Error(code === 'model_catalog_
   ? 'Models are temporarily unavailable. Try again later.' : code), { status, code });
 
 function archiveFailure(error) {
-  if (error.code === 401 || error.code === 403) return fault(error.code, 'conversation_action_denied');
   if (error.data?.resultUnknown === true || error.data?.submissionOutcome === 'unknown')
     return fault(503, 'archive_outcome_unknown');
+  if (error.code === 401 || error.code === 403) return fault(error.code, 'conversation_action_denied');
   if (error.code === -32601 || error.data?.bridgeErrorKind === 'unsupported')
     return fault(409, 'unsupported_capability');
   if (error.code === -32004 || error.code === 404) return fault(404, 'conversation_unavailable');

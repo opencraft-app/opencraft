@@ -147,6 +147,10 @@ input.on("line", line => {
     return;
   }
   if (message.method === "thread/archive") {
+    if (threadMetadata.get(message.params.threadId)?.archiveOutcomeUnknown) {
+      send({ id: message.id, error: { code: 403, message: "Archive reply unknown", data: { resultUnknown: true } } });
+      return;
+    }
     if (process.env.OPENCRAFT_TEST_ARCHIVE_STATE && archivedThreads.has(message.params.threadId)) {
       send({ id: message.id, error: { code: -32600, message: "Thread is already archived" } });
       return;

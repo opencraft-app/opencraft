@@ -1902,10 +1902,13 @@ export class CodexEngineAdapter implements DuplexTransport {
         if (pending.historyTiming) pending.historyTiming.nativeStarted = performance.now();
         const archiving = message.method === "thread/archive" || message.method === "thread/unarchive";
         try {
-          if (archiving) await context.resourceOwner?.authorizeWrite?.();
+          const assertWrite = archiving ? await context.resourceOwner?.authorizeWrite?.() : undefined;
           await this.writePhysical({ ...message, id: physicalId }, () => {
             this.validateSubmissionContext(context);
-            if (archiving && !context.resourceOwner?.authorizeWrite) context.resourceOwner?.assertCurrent();
+            if (archiving) {
+              if (assertWrite) assertWrite();
+              else context.resourceOwner?.assertCurrent();
+            }
             if (message.method === "thread/name/set" && context.orchestrationOperationId && context.orchestrationCanAdmit?.() !== true) {
               throw new OrchestrationControlError(403, "Orchestration delegation was revoked");
             }

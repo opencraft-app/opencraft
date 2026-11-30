@@ -16,8 +16,8 @@ export interface TransportSubmissionContext {
   readonly resourceOwner?: {
     readonly id: string;
     readonly assertCurrent: () => void;
-    /** Canonical resource checks that the Host must await immediately before dispatching a write. */
-    readonly authorizeWrite?: () => Promise<void>;
+    /** Refresh canonical authorization and return the synchronous guard for native dispatch. */
+    readonly authorizeWrite?: () => Promise<() => void>;
   };
   readonly validUntil?: number;
   /** Headless-owned collaboration admission. Never decoded from a wire frame. */

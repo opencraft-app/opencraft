@@ -510,6 +510,7 @@ export class Collaboration {
     const authorizeWrite = async () => {
       owner = await readOwner(ref.threadId);
       assertCurrent();
+      return assertCurrent;
     };
     await authorizeWrite();
     if (execution.directory?.().servers.find(server => server.serverId === ref.serverId)?.capabilities[action] !== true)

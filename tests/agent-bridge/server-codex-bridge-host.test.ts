@@ -397,20 +397,25 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const appHost = new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
   t.after(() => appHost.close());
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
-  let authorizations = 0;
+  let finalChecks = 0;
   for (const threadId of [parentId, "historical-thread-without-bridge-owner"]) {
-    await assert.rejects(execution.setArchived!({ serverId: "server:test:codex", threadId }, "archive", {
-      sender: null,
-      resourceOwner: {
-        id: "archive-actor",
-        assertCurrent() {},
-        async authorizeWrite() {
-          authorizations++;
-          throw Object.assign(Error("Conversation action denied"), { code: "conversation_action_denied", status: 403 });
+    for (const revokeDuringRefresh of [true, false]) {
+      await assert.rejects(execution.setArchived!({ serverId: "server:test:codex", threadId }, "archive", {
+        sender: null,
+        resourceOwner: {
+          id: "archive-actor",
+          assertCurrent() {},
+          async authorizeWrite() {
+            const deny = () => {
+              throw Object.assign(Error("Conversation action denied"), { code: "conversation_action_denied", status: 403 });
+            };
+            if (revokeDuringRefresh) deny();
+            return () => { finalChecks++; deny(); };
+          },
         },
-      },
-    }), { code: "conversation_action_denied", status: 403 });
+      }), { code: "conversation_action_denied", status: 403 });
+    }
   }
-  assert.equal(authorizations, 2, "both Bridge and its native fallback checked the final write");
+  assert.equal(finalChecks, 2, "both Bridge and its native fallback checked immediately before dispatch");
   assert.deepEqual(archiveRequests, []);
 });

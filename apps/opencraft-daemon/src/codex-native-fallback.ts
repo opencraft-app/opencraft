@@ -139,7 +139,8 @@ export class CodexNativeFallback implements DuplexTransport {
       if (method === "thread/history/cancel") return reply({ result: { cancelled: false } });
       if (CODEX_FALLBACK_THREAD_READS.includes(method) || CODEX_FALLBACK_NATIVE_METHODS.includes(method)) {
         if (method === "thread/archive" || method === "thread/unarchive") {
-          if (context.resourceOwner?.authorizeWrite) await context.resourceOwner.authorizeWrite();
+          const assertWrite = await context.resourceOwner?.authorizeWrite?.();
+          if (assertWrite) assertWrite();
           else context.resourceOwner?.assertCurrent();
         }
         return reply({ result: (await this.native.request(method, params)) ?? null });
