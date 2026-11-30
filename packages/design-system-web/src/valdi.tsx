@@ -661,7 +661,13 @@ const DIALOG_SELECTOR =
  */
 const SIDEBAR_CONVERSATION_ROW_PREFIX = "oc-sidebar-row-";
 const SIDEBAR_DRAFT_ROW_PREFIX = "oc-sidebar-draft-";
+/** A held touch that opens a row's menu; matches the retired DOM sidebar (Radix context menu). */
+const SIDEBAR_ROW_LONG_PRESS_MS = 700;
+/** Movement that turns a held touch into a scroll. */
+const TOUCH_SLOP_PX = 10;
 const SIDEBAR_ROW_CONTROL_PREFIXES = ["oc-sidebar-row-more-", "oc-sidebar-row-action-", "oc-sidebar-row-context-"];
+/** A sidebar section heading discloses its rows; its selection means "expanded". */
+const SIDEBAR_SECTION_PREFIX = "oc-sidebar-section-";
 
 function sidebarNavigationRowKind(element: Element): "conversation" | "draft" | null {
   const id = element.id;
@@ -736,7 +742,17 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
         setTabIndexIfChanged(element, element.getAttribute("aria-disabled") === "true" ? -1 : 0);
       }
       const navigationRow = isSegmentOption ? null : sidebarNavigationRowKind(element);
-      if (navigationRow) {
+      if (!isSegmentOption && element.id.startsWith(SIDEBAR_SECTION_PREFIX)) {
+        if (element.hasAttribute("aria-selected")) {
+          setAttrIfChanged(
+            element,
+            "aria-expanded",
+            element.getAttribute("aria-selected") === "true" ? "true" : "false",
+          );
+          removeAttrIfPresent(element, "aria-selected");
+        }
+        removeAttrIfPresent(element, "aria-pressed");
+      } else if (navigationRow) {
         // The renderer writes aria-selected whenever the selection changes, so a
         // present value is the latest selection; project it and drop the raw one.
         if (element.hasAttribute("aria-selected")) {
@@ -1083,14 +1099,114 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
     { capture: true, signal },
   );
 
+  // The row's contextual menu opens from a right click and, on touch screens,
+  // from a held contact. Both go through the row's More button so the menu has
+  // one owner. A held contact belongs to the menu: its release must not also
+  // tap (select) the row or land on the menu that just opened.
+  const rowMenuTrigger = (target: EventTarget | null): HTMLElement | null => {
+    const element = target instanceof Element ? target : null;
+    if (!element || element.closest(".oc-sidebar-row-more")) return null;
+    const moreBtn = element.closest<HTMLElement>(".oc-sidebar-row")?.querySelector<HTMLElement>(".oc-sidebar-row-more");
+    return moreBtn && moreBtn.getAttribute("aria-disabled") !== "true" ? moreBtn : null;
+  };
+  interface HeldContact {
+    readonly pointerId: number;
+    readonly x: number;
+    readonly y: number;
+    timer: number | undefined;
+    opened: boolean;
+  }
+  let heldContact: HeldContact | null = null;
+  let swallowContactClick = false;
+  const releaseHeldContact = () => {
+    if (heldContact?.timer !== undefined) window.clearTimeout(heldContact.timer);
+    if (heldContact?.opened) swallowContactClick = true;
+    heldContact = null;
+  };
+
+  root.addEventListener(
+    "pointerdown",
+    (rawEvent) => {
+      const event = rawEvent as PointerEvent;
+      releaseHeldContact();
+      swallowContactClick = false;
+      if ((event.pointerType !== "touch" && event.pointerType !== "pen") || !event.isPrimary || event.button !== 0) {
+        return;
+      }
+      const moreBtn = rowMenuTrigger(event.target);
+      if (!moreBtn) return;
+      const contact: HeldContact = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        timer: undefined,
+        opened: false,
+      };
+      contact.timer = window.setTimeout(() => {
+        contact.timer = undefined;
+        if (heldContact !== contact || !moreBtn.isConnected) return;
+        contact.opened = true;
+        lastContextAnchorY = contact.y;
+        moreBtn.click();
+      }, SIDEBAR_ROW_LONG_PRESS_MS);
+      heldContact = contact;
+    },
+    { capture: true, signal },
+  );
+  root.addEventListener(
+    "pointermove",
+    (rawEvent) => {
+      const event = rawEvent as PointerEvent;
+      if (!heldContact || heldContact.opened || event.pointerId !== heldContact.pointerId) return;
+      if (Math.hypot(event.clientX - heldContact.x, event.clientY - heldContact.y) > TOUCH_SLOP_PX)
+        releaseHeldContact();
+    },
+    { capture: true, signal },
+  );
+  for (const type of ["pointerup", "pointercancel"] as const) {
+    root.addEventListener(
+      type,
+      (rawEvent) => {
+        if (heldContact && (rawEvent as PointerEvent).pointerId === heldContact.pointerId) releaseHeldContact();
+      },
+      { capture: true, signal },
+    );
+  }
+  root.addEventListener(
+    "touchend",
+    (event) => {
+      // Cancels the compatibility click of a contact that opened the menu.
+      if (heldContact?.opened || swallowContactClick) event.preventDefault();
+    },
+    { capture: true, passive: false, signal },
+  );
+  root.addEventListener(
+    "click",
+    (event) => {
+      if (!swallowContactClick) return;
+      swallowContactClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { capture: true, signal },
+  );
+
   root.addEventListener(
     "contextmenu",
     (rawEvent) => {
       const event = rawEvent as MouseEvent;
-      const target = event.target instanceof Element ? event.target : null;
-      const row = target?.closest<HTMLElement>(".oc-sidebar-row");
-      const moreBtn = row?.querySelector<HTMLElement>(".oc-sidebar-row-more");
-      if (!row || !moreBtn || moreBtn.getAttribute("aria-disabled") === "true") return;
+      if (heldContact) {
+        // The browser recognised the held contact first (Android): it owns the menu.
+        if (heldContact.timer !== undefined) window.clearTimeout(heldContact.timer);
+        heldContact.timer = undefined;
+        if (heldContact.opened) {
+          event.preventDefault();
+          return;
+        }
+        heldContact.opened = true;
+      }
+      const moreBtn = rowMenuTrigger(event.target);
+      if (!moreBtn) return;
       event.preventDefault();
       event.stopPropagation();
       lastContextAnchorY = event.clientY;

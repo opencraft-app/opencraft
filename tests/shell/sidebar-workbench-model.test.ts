@@ -3,6 +3,7 @@ import test from "node:test";
 import { legacyDirectServerProjectionFromHost } from "@opencraft/workbench-runtime";
 import type { SidebarThread } from "../../apps/workbench-web/src/components/sidebar";
 import {
+  createSidebarRowLookups,
   projectWorkbenchSidebarModel,
   SIDEBAR_PINNED_PAGE_SIZE,
   SIDEBAR_RECENT_PAGE_SIZE,
@@ -155,4 +156,60 @@ test("projectWorkbenchSidebarModel folds >3 sub-agents by default and auto-expan
     autoExpanded.orderedNavigableTargets.map((t) => t.threadId),
     ["parent", "c1", "c2", "c3", "c4", "c5"],
   );
+});
+
+test("projectWorkbenchSidebarModel reuses host row answers until the lookup function changes", () => {
+  const threads = Array.from({ length: 12 }, (_, i) =>
+    makeThread({ id: `t${i}`, title: `Conversation ${i}`, updatedAt: 1_763_400_000 - i }),
+  );
+  const titleCalls: string[] = [];
+  const capabilityCalls: string[] = [];
+  const pendingTitle = (_host: string, id: string) => (titleCalls.push(id), id === "t0" ? "Renamed in flight" : null);
+  const threadCapabilities = (_host: string, id?: string) => (
+    capabilityCalls.push(id ?? ""),
+    { rename: true, archive: true, fork: true, delete: true, pin: true }
+  );
+  const rowLookups = createSidebarRowLookups();
+  const project = (query: string, lookups: typeof pendingTitle = pendingTitle) =>
+    projectWorkbenchSidebarModel({
+      threads,
+      activeHostId: "local",
+      activeThreadId: "t1",
+      query,
+      serverFilter: { serverId: "", label: "" },
+      accessScope: "recent",
+      showScheduled: false,
+      scheduledCollapsedPreference: true,
+      expandedSubtreeParents: new Set(),
+      limits: defaultLimits,
+      nowMs: 1_763_400_000_000,
+      untitledLabel: "Untitled",
+      pendingTitle: lookups,
+      threadCapabilities,
+      rowLookups,
+      hasThreadActions: true,
+      hasPinAction: true,
+      groupingSnapshot: { revision: 0, mode: null, modes: [], hideRowBadge: false, notice: null },
+    });
+  const titles = (model: ReturnType<typeof project>) =>
+    model.sections.flatMap((section) => section.items.flatMap((item) => (item.kind === "thread" ? [item.title] : [])));
+
+  assert.equal(titles(project(""))[0], "Renamed in flight");
+  const firstTitleCalls = titleCalls.length;
+  const firstCapabilityCalls = capabilityCalls.length;
+  assert.ok(firstTitleCalls > 0 && firstCapabilityCalls > 0);
+
+  // Searching narrows and re-projects rows; only rows never shown before
+  // (t10 and t11 were beyond the first page) are asked about.
+  assert.deepEqual(titles(project("conversation 1")), ["Conversation 1", "Conversation 10", "Conversation 11"]);
+  assert.deepEqual(titleCalls.slice(firstTitleCalls), ["t10", "t11"]);
+  assert.deepEqual(capabilityCalls.slice(firstCapabilityCalls), ["t10", "t11"]);
+  const afterSearch = titleCalls.length;
+  assert.deepEqual(titles(project("")).slice(0, 2), ["Renamed in flight", "Conversation 1"]);
+  assert.equal(titleCalls.length, afterSearch, "clearing the search asks the host nothing");
+
+  // A new lookup function is how a caller says its answers changed.
+  const nextTitle = (_host: string, id: string) => (titleCalls.push(id), id === "t0" ? "Committed title" : null);
+  assert.equal(titles(project("", nextTitle))[0], "Committed title");
+  assert.ok(titleCalls.length > afterSearch);
 });

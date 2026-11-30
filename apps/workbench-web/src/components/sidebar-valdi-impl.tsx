@@ -41,6 +41,7 @@ import { useUiPreferencesRuntime } from "../runtime/ui-preferences-runtime";
 import { useTouchLayout } from "../runtime/use-touch-layout";
 import { useValdiTouchDensity } from "../runtime/valdi-touch-density";
 import {
+  createSidebarRowLookups,
   projectWorkbenchSidebarModel,
   SIDEBAR_PINNED_PAGE_SIZE,
   SIDEBAR_PROJECT_PAGE_SIZE,
@@ -187,6 +188,8 @@ const noThreadActions: ThreadActionCallbacks = {
 const noSubscribe = () => () => {};
 const getDefaultGrouping = () => defaultGrouping;
 const EMPTY_TOOL_ITEMS: readonly WorkbenchToolActionItem[] = [];
+/** Stable default for absent list props, so memoised projections see an unchanged input. */
+const NO_ITEMS: readonly never[] = Object.freeze([]);
 
 const mapSidebarIcon = mapValdiSidebarIcon;
 
@@ -300,12 +303,12 @@ function SidebarInner(props: SidebarProps) {
     onOpenSettings,
     pendingHostId = null,
     pendingThreadId = null,
-    primaryActions = [],
-    footerActions = [],
+    primaryActions = NO_ITEMS,
+    footerActions = NO_ITEMS,
     footerAccessory,
     managementNavigation = null,
-    catalogs = [],
-    bots = [],
+    catalogs = NO_ITEMS,
+    bots = NO_ITEMS,
     showFooter = true,
     showStart = true,
     showNewChat = false,
@@ -315,8 +318,8 @@ function SidebarInner(props: SidebarProps) {
     threadListGrouping = null,
     threadCapabilities,
     pendingTitle,
-    pendingDraftRows = [],
-    threadCatalogs = [],
+    pendingDraftRows = NO_ITEMS,
+    threadCatalogs = NO_ITEMS,
     threadCatalogDiscovery = null,
     onRetryThreadCatalog,
     onRetryThreadCatalogDiscovery,
@@ -538,6 +541,7 @@ function SidebarInner(props: SidebarProps) {
   const accordionScope = JSON.stringify([threadListGrouping?.id ?? null, grouping.mode, Boolean(query.trim())]);
   const openSectionOverride = sectionIntent?.scope === accordionScope ? sectionIntent.key : undefined;
 
+  const [rowLookups] = useState(createSidebarRowLookups);
   const projection = useMemo(
     () =>
       projectWorkbenchSidebarModel({
@@ -568,6 +572,7 @@ function SidebarInner(props: SidebarProps) {
         formatLabel: formatThreadLabel,
         pendingTitle,
         threadCapabilities,
+        rowLookups,
         hasThreadActions: Boolean(threadActions),
         hasPinAction: Boolean(threadActions?.onSetPinned),
         threadListGrouping,
@@ -718,12 +723,14 @@ function SidebarInner(props: SidebarProps) {
     [dismiss],
   );
 
-  // Locate active menu row item
+  // The row menu belongs to a row that can still be acted on. A row that is
+  // removed, hidden or becomes unavailable releases the menu, and restoring the
+  // row later does not bring the old menu back.
   const activeMenuRow = useMemo<SidebarProjectedThreadItem | null>(() => {
     if (!activeMenuRowKey) return null;
     for (const sec of projection.sections) {
       for (const item of sec.items) {
-        if (item.kind === "thread" && item.key === activeMenuRowKey) return item;
+        if (item.kind === "thread" && item.key === activeMenuRowKey) return item.disabled ? null : item;
       }
     }
     return null;

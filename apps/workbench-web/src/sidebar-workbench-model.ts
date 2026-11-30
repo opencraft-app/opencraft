@@ -142,6 +142,46 @@ export interface SidebarCatalogFeedbackItem {
   readonly serverLabel?: string;
 }
 
+/**
+ * Host answers about one conversation: its in-flight title and the actions it
+ * allows. Callers follow the convention the projection's memoisation already
+ * relies on and pass a new lookup function when its answers change, so an
+ * answer is reused per thread object while its function is unchanged. A search,
+ * scope, paging or selection change then filters and re-projects rows without
+ * asking the host again. Owned by the view that runs the projection.
+ */
+export interface SidebarRowLookups {
+  title(thread: SidebarThread, pendingTitle: (hostId: string, threadId: string) => string | null): string | null;
+  capabilities(
+    thread: SidebarThread,
+    threadCapabilities: (hostId: string, threadId?: string) => ThreadActionCapabilities,
+  ): ThreadActionCapabilities;
+}
+
+export function createSidebarRowLookups(): SidebarRowLookups {
+  const titles = new WeakMap<SidebarThread, { readonly source: unknown; readonly value: string | null }>();
+  const capabilities = new WeakMap<
+    SidebarThread,
+    { readonly source: unknown; readonly value: ThreadActionCapabilities }
+  >();
+  return {
+    title(thread, pendingTitle) {
+      const cached = titles.get(thread);
+      if (cached?.source === pendingTitle) return cached.value;
+      const value = pendingTitle(thread.connectionHostId, thread.id);
+      titles.set(thread, { source: pendingTitle, value });
+      return value;
+    },
+    capabilities(thread, threadCapabilities) {
+      const cached = capabilities.get(thread);
+      if (cached?.source === threadCapabilities) return cached.value;
+      const value = threadCapabilities(thread.connectionHostId, thread.id);
+      capabilities.set(thread, { source: threadCapabilities, value });
+      return value;
+    },
+  };
+}
+
 export interface WorkbenchSidebarProjectionInput {
   readonly threads: readonly SidebarThread[];
   readonly pendingDraftRows?: readonly SidebarDraftRowInput[];
@@ -163,6 +203,8 @@ export interface WorkbenchSidebarProjectionInput {
   readonly formatLabel?: (label: ThreadListLabel) => string;
   readonly pendingTitle?: (hostId: string, threadId: string) => string | null;
   readonly threadCapabilities?: (hostId: string, threadId?: string) => ThreadActionCapabilities;
+  /** Reuses host answers across projections; without it every projection asks again. */
+  readonly rowLookups?: SidebarRowLookups;
   readonly hasThreadActions: boolean;
   readonly hasPinAction: boolean;
   readonly threadListGrouping?: ThreadListGroupingContribution | null;
@@ -242,6 +284,7 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
     formatLabel = (v) => (typeof v === "string" ? v : v.defaultMessage),
     pendingTitle,
     threadCapabilities,
+    rowLookups = createSidebarRowLookups(),
     hasThreadActions,
     hasPinAction,
     threadListGrouping = null,
@@ -451,12 +494,12 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
     const pending = pendingHostId === thread.connectionHostId && pendingThreadId === thread.id;
     const active = activeHostId === thread.connectionHostId && activeThreadId === thread.id;
     const selected = pendingHostId !== null && pendingThreadId !== null ? pending : active;
-    const resolvedTitle = pendingTitle?.(thread.connectionHostId, thread.id) ?? thread.title;
+    const resolvedTitle = (pendingTitle ? rowLookups.title(thread, pendingTitle) : null) ?? thread.title;
     const title = resolvedTitle || untitledLabel;
     const interactionUnavailable = thread.interactionAvailable === false;
     const offlinePreviewable = interactionUnavailable && Boolean(thread.offlinePreviewable);
     const disabled = interactionUnavailable && !offlinePreviewable;
-    const rawCapabilities = threadCapabilities?.(thread.connectionHostId, thread.id) ?? {
+    const rawCapabilities = (threadCapabilities ? rowLookups.capabilities(thread, threadCapabilities) : undefined) ?? {
       rename: hasThreadActions,
       archive: hasThreadActions,
       fork: hasThreadActions,
