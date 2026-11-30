@@ -1,4 +1,5 @@
 import { animate } from "motion/mini";
+import { icons } from "./icons.mjs";
 
 const RELEASES_INDEX_URL = "https://releases.opencraft.app/releases/index.json";
 const GITHUB_RELEASES_BASE = "https://github.com/opencraft-app/opencraft/releases/tag/";
@@ -8,12 +9,21 @@ const THEME_STORAGE_KEY = "opencraft.website.theme";
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
 
+function setSvgIcon(container, svgMarkup) {
+  if (!container || !svgMarkup) return;
+  const doc = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+  const svg = doc.documentElement;
+  if (svg && svg.tagName.toLowerCase() === "svg") {
+    container.replaceChildren(document.importNode(svg, true));
+  }
+}
+
 function readStoredTheme() {
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === "light" || saved === "dark") return saved;
   } catch {
-    // Ignore restricted storage contexts.
+    // Ignore storage access errors.
   }
   return null;
 }
@@ -31,12 +41,7 @@ function applyTheme(theme) {
   }
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute("content", theme === "light" ? "#f6f5f0" : "#141513");
-  }
-  for (const button of document.querySelectorAll("[data-theme-toggle]")) {
-    const label = button.querySelector("[data-theme-label]");
-    if (!label) continue;
-    label.textContent = theme === "light" ? button.dataset.labelDark : button.dataset.labelLight;
+    metaTheme.setAttribute("content", theme === "light" ? "#fafafa" : "#0b0c0b");
   }
 }
 
@@ -68,21 +73,21 @@ function detectClientPlatform() {
   const platform = navigator.platform || "";
   const isIPad = /iPad/i.test(ua) || (platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (/iPhone|iPod/i.test(ua) || isIPad) {
-    return { id: "ios", osName: isIPad ? "iPadOS" : "iOS", assetKey: null };
+    return { id: "ios", osName: isIPad ? "iPadOS" : "iOS", assetKey: null, icon: icons.apple };
   }
   if (/Android/i.test(ua)) {
-    return { id: "android", osName: "Android", assetKey: "androidArm64Apk" };
+    return { id: "android", osName: "Android", assetKey: "androidArm64Apk", icon: icons.android };
   }
   if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) {
-    return { id: "mac", osName: "macOS", assetKey: "darwinUniversalDmg" };
+    return { id: "mac", osName: "macOS", assetKey: "darwinUniversalDmg", icon: icons.apple };
   }
   if (/Win/i.test(platform) || /Windows/i.test(ua)) {
-    return { id: "win", osName: "Windows", assetKey: "win32X64Setup" };
+    return { id: "win", osName: "Windows", assetKey: "win32X64Setup", icon: icons.windows };
   }
   if (/Linux/i.test(platform) || /Linux/i.test(ua)) {
-    return { id: "linux", osName: "Linux", assetKey: "linuxX64AppImage" };
+    return { id: "linux", osName: "Linux", assetKey: "linuxX64AppImage", icon: icons.linux };
   }
-  return { id: "unknown", osName: "", assetKey: null };
+  return { id: "unknown", osName: "", assetKey: null, icon: icons.desktop };
 }
 
 function parseSemver(version) {
@@ -123,19 +128,24 @@ function formatDate(iso) {
   return new Intl.DateTimeFormat(lang, { year: "numeric", month: "short", day: "numeric" }).format(date);
 }
 
-async function copyTextWithFeedback(button, text, idleLabel, copiedLabel) {
+async function copyTextWithFeedback(button, text, copiedLabel) {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    const labelTarget = button.querySelector("[data-copy-text]") || button;
-    labelTarget.textContent = copiedLabel;
+    const labelTarget = button.querySelector("[data-copy-text]") || button.querySelector("span:last-child");
+    const previous = labelTarget ? labelTarget.textContent : null;
+    if (labelTarget && !button.classList.contains("cmd-pill")) {
+      labelTarget.textContent = copiedLabel;
+    }
     button.dataset.copied = "true";
     window.setTimeout(() => {
-      labelTarget.textContent = idleLabel;
+      if (labelTarget && previous !== null && !button.classList.contains("cmd-pill")) {
+        labelTarget.textContent = previous;
+      }
       delete button.dataset.copied;
-    }, 1800);
+    }, 1600);
   } catch {
-    // Clipboard unavailable; leave idle state intact.
+    // Clipboard unavailable.
   }
 }
 
@@ -157,23 +167,23 @@ function pickNewestOverall(archive) {
 
 function hydrateHomeHero(archive) {
   const heroBtn = document.querySelector("[data-hero-download]");
+  const client = detectClientPlatform();
+  const osIconSlot = document.querySelector("[data-hero-os-icon]");
+  if (osIconSlot && client.icon) {
+    setSvgIcon(osIconSlot, client.icon);
+  }
+
   const newest = pickNewestOverall(archive);
   if (!newest) return;
 
-  const pill = document.querySelector("[data-latest-pill]");
   const pillVersion = document.querySelector("[data-latest-version]");
-  if (pill && pillVersion) {
-    pillVersion.textContent = newest.tag;
-    pill.hidden = false;
+  if (pillVersion) {
+    pillVersion.textContent = `OpenCraft ${newest.tag}`;
   }
 
-  if (!heroBtn) return;
-  const client = detectClientPlatform();
-  if (!client.osName) return;
-
+  if (!heroBtn || !client.osName) return;
   const isZh = (document.documentElement.lang || "").toLowerCase().startsWith("zh");
   const labelEl = heroBtn.querySelector("[data-hero-download-label]");
-  const versionEl = heroBtn.querySelector("[data-hero-download-version]");
 
   const stableRelease = pickBestRelease(archive, "stable");
   const targetRelease = stableRelease || newest;
@@ -186,10 +196,6 @@ function hydrateHomeHero(archive) {
   }
   if (asset?.url) {
     heroBtn.href = asset.url;
-    if (versionEl) {
-      versionEl.textContent = targetRelease.tag;
-      versionEl.hidden = false;
-    }
   } else if (client.id === "ios") {
     heroBtn.href = `${heroBtn.getAttribute("href")}#mobile`;
   }
@@ -199,9 +205,7 @@ function hydrateDownloadPage(archive) {
   const root = document.querySelector("[data-download-root]");
   if (!root || !archive) return;
 
-  const copyLabel = root.dataset.copyLabel || "Copy SHA-256";
   const copiedLabel = root.dataset.copiedLabel || "Copied";
-  const isZh = (document.documentElement.lang || "").toLowerCase().startsWith("zh");
   const client = detectClientPlatform();
 
   const stableLatest = pickBestRelease(archive, "stable");
@@ -256,8 +260,6 @@ function hydrateDownloadPage(archive) {
 
     const iosIpaLink = root.querySelector("[data-ios-ipa-link]");
     if (iosIpaLink) {
-      iosIpaLink.href = `${ghReleaseUrl}/OpenCraft-${release.version}-ios-unsigned.ipa`;
-      // GitHub release asset download paths use /releases/download/<tag>/<name>
       iosIpaLink.href = `https://github.com/opencraft-app/opencraft/releases/download/${encodeURIComponent(release.tag)}/OpenCraft-${encodeURIComponent(release.version)}-ios-unsigned.ipa`;
     }
 
@@ -267,7 +269,7 @@ function hydrateDownloadPage(archive) {
     }
 
     const dockerCode = root.querySelector("[data-docker-cmd]");
-    const dockerCopyBtn = dockerCode?.closest(".code-box")?.querySelector("[data-copy-snippet]");
+    const dockerCopyBtn = dockerCode?.closest("[data-copy-snippet]");
     const dockerCmd = `docker pull ghcr.io/opencraft-app/opencraft-server:${release.version}`;
     if (dockerCode) dockerCode.textContent = dockerCmd;
     if (dockerCopyBtn) dockerCopyBtn.dataset.snippet = dockerCmd;
@@ -296,35 +298,6 @@ function hydrateDownloadPage(archive) {
         }
       }
     }
-
-    const spotlightTitle = root.querySelector("[data-spotlight-title]");
-    const spotlightDesc = root.querySelector("[data-spotlight-desc]");
-    const spotlightBtn = root.querySelector("[data-spotlight-btn]");
-    const spotlightBtnLabel = root.querySelector("[data-spotlight-btn-label]");
-    const spotlightSize = root.querySelector("[data-spotlight-size]");
-    const spotlightSha = root.querySelector("[data-spotlight-sha]");
-
-    const asset = client.assetKey ? release.platforms?.[client.assetKey] : null;
-    if (asset && spotlightBtn && spotlightTitle && spotlightDesc && spotlightBtnLabel) {
-      spotlightTitle.textContent = `${client.osName} · ${release.tag}`;
-      spotlightDesc.textContent = `${asset.name} · SHA-256 ${asset.sha256.slice(0, 12)}…`;
-      spotlightBtn.href = asset.url;
-      spotlightBtnLabel.textContent = isZh ? `下载 ${client.osName} 安装包` : `Download for ${client.osName}`;
-      if (spotlightSize) {
-        spotlightSize.textContent = formatBytes(asset.size);
-        spotlightSize.hidden = false;
-      }
-      if (spotlightSha) {
-        shaRegistry.set(spotlightSha, asset.sha256);
-        spotlightSha.hidden = false;
-      }
-    } else if (client.id === "ios" && spotlightBtn && spotlightTitle && spotlightBtnLabel) {
-      spotlightTitle.textContent = `${client.osName} · ${release.tag}`;
-      spotlightBtn.href = "#mobile";
-      spotlightBtnLabel.textContent = isZh ? "查看 iOS / TestFlight 安装方式" : "View iOS & TestFlight options";
-      if (spotlightSize) spotlightSize.hidden = true;
-      if (spotlightSha) spotlightSha.hidden = true;
-    }
   }
 
   for (const btn of root.querySelectorAll("[data-channel-select]")) {
@@ -347,15 +320,14 @@ function hydrateDownloadPage(archive) {
   });
 
   root.addEventListener("click", (event) => {
-    const shaTarget = event.target.closest("[data-asset-sha], [data-spotlight-sha]");
+    const shaTarget = event.target.closest("[data-asset-sha]");
     if (shaTarget && shaRegistry.has(shaTarget)) {
-      void copyTextWithFeedback(shaTarget, shaRegistry.get(shaTarget), copyLabel, copiedLabel);
+      void copyTextWithFeedback(shaTarget, shaRegistry.get(shaTarget), copiedLabel);
       return;
     }
     const snippetBtn = event.target.closest("[data-copy-snippet]");
     if (snippetBtn && snippetBtn.dataset.snippet) {
-      const idle = snippetBtn.textContent.trim() || "Copy";
-      void copyTextWithFeedback(snippetBtn, snippetBtn.dataset.snippet, idle, copiedLabel);
+      void copyTextWithFeedback(snippetBtn, snippetBtn.dataset.snippet, copiedLabel);
     }
   });
 
@@ -397,56 +369,57 @@ function hydrateChangelogPage(archive) {
 
   if (!dynamicReleases.length) return;
 
-  const container = root.querySelector("[data-live-releases]");
   const list = root.querySelector("[data-live-releases-list]");
-  if (!container || !list) return;
+  if (!list) return;
 
   const downloadBase = root.dataset.downloadHref || "/download/";
-  const getBuildLabel = root.dataset.getBuildLabel || "Get this build";
+  const getBuildLabel = root.dataset.getBuildLabel || "Download";
   const commitLabel = root.dataset.commitLabel || "Commit";
+  const defaultSummary = root.dataset.defaultSummary || "";
 
   list.replaceChildren(
     ...dynamicReleases.map((release) => {
-      const card = document.createElement("article");
-      card.className = "cl-live-card";
+      const row = document.createElement("article");
+      row.className = "cl-row";
 
-      const head = document.createElement("div");
-      head.className = "cl-live-head";
+      const rail = document.createElement("div");
+      rail.className = "cl-rail";
 
-      const titleGroup = document.createElement("div");
-      titleGroup.className = "cl-live-title";
+      const verLine = document.createElement("div");
+      verLine.className = "cl-ver-line";
 
-      const h3 = document.createElement("h3");
-      h3.textContent = release.tag;
+      const h2 = document.createElement("h2");
+      h2.textContent = release.tag;
 
       const badge = document.createElement("span");
-      badge.className = release.channel === "beta" ? "tier-badge accent" : "tier-badge";
+      badge.className = release.channel === "beta" ? "subtle-tag" : "subtle-tag stable";
       badge.textContent = release.channel === "beta" ? "Beta" : "Stable";
+
+      verLine.append(h2, badge);
 
       const date = document.createElement("span");
       date.className = "cl-date";
       date.textContent = formatDate(release.publishedAt);
 
-      titleGroup.append(h3, badge, date);
-
-      const links = document.createElement("div");
-      links.className = "cl-live-links";
-
       const dlLink = document.createElement("a");
+      dlLink.className = "cl-rail-link";
       dlLink.href = `${downloadBase}?channel=${encodeURIComponent(release.channel)}`;
       dlLink.textContent = `${getBuildLabel} →`;
 
-      const commitLink = document.createElement("a");
-      commitLink.href = `${GITHUB_COMMIT_BASE}${encodeURIComponent(release.commit)}`;
-      commitLink.textContent = `${commitLabel} ${release.commit.slice(0, 8)} ↗`;
-
       const ghLink = document.createElement("a");
+      ghLink.className = "cl-rail-link";
       ghLink.href = `${GITHUB_RELEASES_BASE}${encodeURIComponent(release.tag)}`;
       ghLink.textContent = "GitHub Release ↗";
 
-      links.append(dlLink, commitLink, ghLink);
-      head.append(titleGroup, links);
-      card.append(head);
+      const commitLink = document.createElement("a");
+      commitLink.className = "cl-rail-link";
+      commitLink.href = `${GITHUB_COMMIT_BASE}${encodeURIComponent(release.commit)}`;
+      commitLink.textContent = `${commitLabel} ${release.commit.slice(0, 8)} ↗`;
+
+      rail.append(verLine, date, dlLink, ghLink, commitLink);
+
+      const body = document.createElement("div");
+      body.className = "cl-body";
 
       if (release.notes) {
         const lines = release.notes
@@ -454,30 +427,39 @@ function hydrateChangelogPage(archive) {
           .map((l) => l.trim())
           .filter((l) => l && !l.startsWith("The release manifest identifies"));
         const introLines = lines.filter((l) => !l.startsWith("- "));
-        const bulletLines = lines.filter((l) => l.startsWith("- ")).slice(0, 5);
+        const bulletLines = lines.filter((l) => l.startsWith("- "));
+
         if (introLines.length) {
-          const notes = document.createElement("p");
-          notes.className = "cl-live-notes";
-          appendRichNoteText(notes, introLines[0]);
-          card.append(notes);
+          const lead = document.createElement("p");
+          lead.className = "cl-lead";
+          appendRichNoteText(lead, introLines[0]);
+          body.append(lead);
         }
         if (bulletLines.length) {
           const ul = document.createElement("ul");
-          ul.className = "cl-live-bullets";
+          ul.className = "cl-bullets";
           for (const item of bulletLines) {
             const li = document.createElement("li");
             appendRichNoteText(li, item.slice(2));
             ul.append(li);
           }
-          card.append(ul);
+          body.append(ul);
+        } else if (defaultSummary) {
+          const ul = document.createElement("ul");
+          ul.className = "cl-bullets";
+          const li = document.createElement("li");
+          li.textContent = defaultSummary;
+          ul.append(li);
+          body.append(ul);
         }
       }
 
-      return card;
+      row.append(rail, body);
+      return row;
     }),
   );
 
-  container.hidden = false;
+  list.hidden = false;
 }
 
 async function hydrateReleaseMetadata() {
@@ -495,7 +477,7 @@ async function hydrateReleaseMetadata() {
     hydrateDownloadPage(archive);
     hydrateChangelogPage(archive);
   } catch {
-    // Static HTML links remain fully functional when offline or blocked.
+    // Static HTML links remain usable.
   }
 }
 
@@ -503,8 +485,8 @@ function enter(element, delay = 0) {
   if (!element || reducedMotion.matches) return;
   animate(
     element,
-    { opacity: [0.72, 1], transform: ["translateY(9px)", "translateY(0)"] },
-    { duration: 0.56, ease: [0.22, 1, 0.36, 1], delay },
+    { opacity: [0.76, 1], transform: ["translateY(8px)", "translateY(0)"] },
+    { duration: 0.48, ease: [0.22, 1, 0.36, 1], delay },
   );
 }
 
@@ -513,27 +495,11 @@ void hydrateReleaseMetadata();
 
 if (!reducedMotion.matches) {
   enter(
-    document.querySelector(".hero-copy") || document.querySelector(".dl-hero") || document.querySelector(".cl-hero"),
+    document.querySelector(".hero-center") ||
+      document.querySelector(".dl-header") ||
+      document.querySelector(".cl-header"),
   );
-  enter(document.querySelector(".hero-stage"), 0.07);
-
-  if ("IntersectionObserver" in window) {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          enter(entry.target);
-          observer.unobserve(entry.target);
-        }
-      },
-      { threshold: 0.12 },
-    );
-    document
-      .querySelectorAll(".benefit-grid article, .mode-card, .tier-section, .cl-entry, .start, .archive-banner")
-      .forEach((element) => {
-        observer.observe(element);
-      });
-  }
+  enter(document.querySelector(".stage-shell"), 0.06);
 }
 
 const figure = document.querySelector(".hero-art");
@@ -545,7 +511,7 @@ if (figure && !reducedMotion.matches && "WebGL2RenderingContext" in window && "R
       const { playHeroLight } = await import("./hero-light.mjs");
       playHeroLight(figure, reducedMotion);
     } catch {
-      // The static image is the fallback for unsupported graphics.
+      // Static fallback image remains visible.
     }
   };
   if ("requestIdleCallback" in window) requestIdleCallback(preload, { timeout: 1200 });
