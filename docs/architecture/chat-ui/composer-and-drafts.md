@@ -27,6 +27,11 @@ control reflects pending state in place; selection validation still gates
 submission. Actionable setup/authentication failures retain their existing
 recovery UI, and asynchronous operation failures use the Workbench notice owner.
 
+A session model picker uses its managed tooltip for a failed model catalog.
+Keyboard focus and pointer hover can reveal the localized failure description
+while the button keeps its model name and the menu retains its retry action.
+Healthy model labels use a tooltip only when truncated.
+
 ## Browser reconnect outbox
 
 Delivery uncertainty is owned by the conversation runtime, not by connection
@@ -172,6 +177,12 @@ with the existing retry action. Removal, cancellation or Host disposal ends the
 wait; it cannot redirect to a replacement Host/account. Inline image processing
 remains independent of Host readiness. This retains bytes within the running
 Application, without changing the refresh persistence limits below.
+
+For an existing conversation with a ready Host and an empty local queue, a first
+submission with attachments or attached context can wait for the initial history
+in the online command owner. History and connection checks still gate dispatch.
+While offline or behind waiting local messages, these transient inputs remain in
+the draft. The durable text outbox cannot store their handles.
 
 ## Browser-local input drafts
 

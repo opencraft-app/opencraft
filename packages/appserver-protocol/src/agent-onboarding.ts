@@ -1,5 +1,5 @@
 import type { NativeConversationProject } from "./native-conversation-project";
-export type OnboardingAgentId = "codex" | "cursor" | "claude" | "codebuddy";
+export type OnboardingAgentId = "codex" | "cursor" | "claude" | "gemini" | "codebuddy";
 
 export interface OnboardingActivity {
   readonly kind: "sign-in" | "install" | "upgrade";
@@ -76,7 +76,7 @@ export interface AgentOnboardingMethodMap {
     params: { id: "codex" | "cursor"; conversationIds: readonly string[] };
     result: { imported: readonly { id: string; threadId: string }[]; failed: readonly string[] };
   };
-  "opencraft/agents/onboarding/status": { params: Record<string, never>; result: OnboardingSnapshot };
+  "opencraft/agents/onboarding/status": { params: { rescan?: boolean }; result: OnboardingSnapshot };
   "opencraft/agents/onboarding/act": {
     params: { id: string; action: "sign-in" | "install" | "upgrade" | "submit-code" | "cancel"; code?: string };
     result: OnboardingSnapshot;

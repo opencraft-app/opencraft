@@ -63,6 +63,7 @@ import { openMcpAppsService } from "@opencraft/mcp-apps/node";
 import { McpAppsTransport } from "@opencraft/mcp-apps/transport";
 import { AppServerIdentityOverlay } from "@opencraft/opencraft-daemon/appserver-identity-overlay";
 import { TokenUsageQueryTransport } from "@opencraft/opencraft-daemon/token-usage-query-transport";
+import { CodexCoreAgentUsageTransport } from "@opencraft/opencraft-daemon/codex-core-agent-usage-transport";
 import { TokenUsageQueryService } from "@opencraft/opencraft-daemon/token-usage-query-service";
 import { CodexEngineAdapter } from "@opencraft/opencraft-daemon/codex-engine-adapter";
 import { defaultWorkspace } from "@opencraft/opencraft-daemon/workspace-host";
@@ -696,18 +697,25 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     // The App Host server: the client-session module dispatches each Host id to its
     // transport. Each Host's inner engine transport, and the account and push layers
     // around it, are Node constructions (gateway-split §4.1.1 "client-session").
+    const codexCoreUsageControl = options.codexCoreEndpoint && options.codexCoreAuthToken
+      ? new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken)
+      : null;
     const appHostServer = clientSession.openAppHost({
       transports: {
         channels: () => new ImChannelsAppServer(() => actorCollaboration),
-        server: () => new TokenUsageQueryTransport(new MachineIdentityTransport(machineIdentity,'OpenCraft',async () => {
-          const engine = new WebSocketTransport({
-            url: agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
-            createSocket: url => new WebSocket(url),
+        server: () => {
+          const machine = new MachineIdentityTransport(machineIdentity,'OpenCraft',async () => {
+            const engine = new WebSocketTransport({
+              url: agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
+              createSocket: url => new WebSocket(url),
+            });
+            const transport = agentIdentity?.wrapTransport(engine) ?? engine;
+            return new AgentDriverTransport(new ExecutionOwnershipTransport(new ModelCapabilityTransport(new ImageModelTransport(transport, new ImageGenerationConfiguration(fileStateDocumentStore(join(dataDirectory,'models')), new ModelCredentialRepository(fileSecretStore(join(dataDirectory,'models'))))), {read:()=>new ModelConfigurationRepository(fileStateDocumentStore(join(dataDirectory,'models'))).read(),credential:async ref=>(await new ModelCredentialRepository(fileSecretStore(join(dataDirectory,'models'))).resolve(ref))??process.env[ref]}), executionStore, resolveExecutionNative), actorCollaboration,
+              threadId => conversationExecution.serverForHost('opencraft-server', threadId), signExecutionCli, operator.context);
           });
-          const transport = agentIdentity?.wrapTransport(engine) ?? engine;
-          return new AgentDriverTransport(new ExecutionOwnershipTransport(new ModelCapabilityTransport(new ImageModelTransport(transport, new ImageGenerationConfiguration(fileStateDocumentStore(join(dataDirectory,'models')), new ModelCredentialRepository(fileSecretStore(join(dataDirectory,'models'))))), {read:()=>new ModelConfigurationRepository(fileStateDocumentStore(join(dataDirectory,'models'))).read(),credential:async ref=>(await new ModelCredentialRepository(fileSecretStore(join(dataDirectory,'models'))).resolve(ref))??process.env[ref]}), executionStore, resolveExecutionNative), actorCollaboration,
-            threadId => conversationExecution.serverForHost('opencraft-server', threadId), signExecutionCli, operator.context);
-        }), usageQueries, actorId => actorStore.get(actorId)),
+          const withUsage = codexCoreUsageControl ? new CodexCoreAgentUsageTransport(machine, codexCoreUsageControl) : machine;
+          return new TokenUsageQueryTransport(withUsage, usageQueries, actorId => actorStore.get(actorId));
+        },
         remoteCodex: (binding, hostId) => new MachineIdentityTransport(null, "Codex", () => createRemoteCodexTransport(binding, hostId)),
         localCodex: hostId => {
         // Host-owned dynamic tools (browser), for local and bridge Threads alike.

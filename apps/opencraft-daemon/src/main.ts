@@ -22,6 +22,7 @@ import WebSocket from "ws";
 
 import { readDaemonMachineIdentity } from "./machine-identity.js";
 import { MachineIdentityTransport } from "./machine-transport.js";
+import { CodexCoreAgentUsageTransport } from "./codex-core-agent-usage-transport.js";
 import { TurnActivityKeepAwake, type SleepInhibitor } from "./keep-awake.js";
 
 import { CodexProviderBridge } from "./codex-provider-bridge.js";
@@ -235,7 +236,7 @@ export async function startOpenCraftDaemon(options: {
     createTransport(hostId) {
       if(hostId===CHANNELS_HOST_ID && collaboration) return new ImChannelsAppServer(()=>collaboration);
       if (hostId !== "local" && hostId !== "local-codex") throw new Error(`OpenCraft Daemon does not own Host ${hostId}`);
-      const transport = new MachineIdentityTransport(machineIdentity, hostId === "local" ? "OpenCraft" : "Codex", async () => {
+      const baseTransport = new MachineIdentityTransport(machineIdentity, hostId === "local" ? "OpenCraft" : "Codex", async () => {
       if (hostId === "local") {
         localAgentStarting ??= startLocalAgentHost({
           storage,
@@ -338,6 +339,13 @@ export async function startOpenCraftDaemon(options: {
       }
       throw new Error(`OpenCraft Daemon does not own Host ${hostId}`);
       });
+      const transport =
+        hostId === "local" && options.codexCoreEndpoint
+          ? new CodexCoreAgentUsageTransport(
+              baseTransport,
+              new CodexCoreControlClient(options.codexCoreEndpoint, options.authToken),
+            )
+          : baseTransport;
       transport.subscribeMessage((frame) => keepAwake.observeFrame(hostId, frame));
       transport.subscribeStatus((status) => {
         if (status.state === "closed" || status.state === "failed") keepAwake.releaseHost(hostId);

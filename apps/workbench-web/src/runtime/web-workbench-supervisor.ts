@@ -558,7 +558,12 @@ export async function createWebWorkbenchApplicationSupervisor(
       await extensions.loadOptional('opencraft.account', async () =>
         (await import('@opencraft/plugin-local-account/client')).createLocalAccountExtension(globalThis.fetch.bind(globalThis)));
     }
-    if (headlessAppHost !== null || electronAppHost !== null || import.meta.env.VITE_INCLUDE_LOCAL_ASSETS === "true") {
+    if (
+      headlessAppHost !== null ||
+      electronAppHost !== null ||
+      hasDeploymentAppHost ||
+      import.meta.env.VITE_INCLUDE_LOCAL_ASSETS === "true"
+    ) {
       const assets = serverExtensions.find(extension => extension.assets)?.assets
         ?? (headlessAppHost !== null ? options.serverAssetsContribution : undefined);
       await extensions.loadOptional("opencraft.assets", async () =>

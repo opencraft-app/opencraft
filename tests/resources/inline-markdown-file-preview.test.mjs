@@ -44,12 +44,14 @@ test('inline document path click opens the existing right-panel resource flow', 
   const props=(code, overrides={})=>({node:{kind:'inline-code',code},context:{...context,...overrides},renderNodes:()=>null});
   const mediaProps=(value, overrides={})=>({node:{kind:'text',text:value,segments:[{key:'text',text:value,entering:false}]},context:{...context,...overrides},renderNodes:()=>null});
   try {
+    const shundeUrl=encodeURI('file:///home/agentuser/顺德攻略.md');
+    const jiangxiUrl=encodeURI('file:///home/agentuser/国庆江西行作文.md');
     await act(()=>root.render(React.createElement(Inline,props('/home/agentuser/顺德攻略.md'))));
     assert.equal(calls.length,0,'render must not read or open files');
     const link=document.querySelector('a');
     assert.ok(link,'screenshot path must be actionable');
     await act(()=>link.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true})));
-    assert.deepEqual(calls,['file:///home/agentuser/顺德攻略.md']);
+    assert.deepEqual(calls,[shundeUrl]);
     const panel=ctx.workbenchPanels.getOwnerSnapshot('bot-a:thread-a');
     assert.equal(panel.right.open,true);
     assert.equal(panel.right.tabs[0].resource,calls[0]);
@@ -62,18 +64,18 @@ test('inline document path click opens the existing right-panel resource flow', 
     assert.ok(mediaLink,'Hermes MEDIA Markdown path must be actionable');
     // Compact resource references show the object name; the full target stays in the hint and href.
     assert.equal(mediaLink.textContent,'国庆江西行作文.md');
-    assert.equal(mediaLink.getAttribute('title'),'file:///home/agentuser/国庆江西行作文.md');
-    assert.equal(mediaLink.getAttribute('href'),'file:///home/agentuser/国庆江西行作文.md');
+    assert.equal(mediaLink.getAttribute('title'),jiangxiUrl);
+    assert.equal(mediaLink.getAttribute('href'),jiangxiUrl);
     assert.equal(calls.length,1,'rendering a MEDIA path must not read or open a file');
     await act(()=>mediaLink.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true})));
-    assert.deepEqual(calls,['file:///home/agentuser/顺德攻略.md','file:///home/agentuser/国庆江西行作文.md']);
+    assert.deepEqual(calls,[shundeUrl,jiangxiUrl]);
     assert.equal(ctx.workbenchPanels.getOwnerSnapshot('bot-a:thread-a').right.tabs.at(-1).resource,calls.at(-1));
     for (const path of ['/tmp/report.pdf','/tmp/clip.mp4','/tmp/voice.mp3','/tmp/image.png','/tmp/archive.zip','/tmp/no-extension']) {
       await act(()=>root.render(React.createElement(Media,mediaProps('MEDIA:'+path))));
       assert.ok(document.querySelector('a'),path);
       assert.equal(document.querySelector('a').getAttribute('href'),'file://'+path);
     }
-    for (const [value, target] of [['MEDIA:report.pdf','file:///home/agentuser/report.pdf'],['MEDIA:assets/clip.webm','file:///home/agentuser/assets/clip.webm'],['MEDIA:"/tmp/未知 文件.xyz"','file:///tmp/未知 文件.xyz'],['MEDIA:https://example.com/a.pdf','https://example.com/a.pdf']]) {
+    for (const [value, target] of [['MEDIA:report.pdf','file:///home/agentuser/report.pdf'],['MEDIA:assets/clip.webm','file:///home/agentuser/assets/clip.webm'],['MEDIA:"/tmp/未知 文件.xyz"',encodeURI('file:///tmp/未知 文件.xyz')],['MEDIA:https://example.com/a.pdf','https://example.com/a.pdf']]) {
       await act(()=>root.render(React.createElement(Media,mediaProps(value))));
       assert.equal(document.querySelector('a')?.getAttribute('href'),target,value);
     }
@@ -86,11 +88,11 @@ test('inline document path click opens the existing right-panel resource flow', 
     const inlineMediaLink=document.querySelector('a');
     assert.ok(inlineMediaLink,'backticked MEDIA Markdown path must be actionable');
     assert.equal(inlineMediaLink.textContent,'国庆江西行作文.md');
-    assert.equal(inlineMediaLink.getAttribute('title'),'file:///home/agentuser/国庆江西行作文.md');
-    assert.equal(inlineMediaLink.getAttribute('href'),'file:///home/agentuser/国庆江西行作文.md');
+    assert.equal(inlineMediaLink.getAttribute('title'),jiangxiUrl);
+    assert.equal(inlineMediaLink.getAttribute('href'),jiangxiUrl);
     assert.equal(calls.length,2,'rendering inline MEDIA must not read or open a file');
     await act(()=>inlineMediaLink.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true})));
-    assert.equal(calls.at(-1),'file:///home/agentuser/国庆江西行作文.md');
+    assert.equal(calls.at(-1),jiangxiUrl);
     assert.equal(ctx.workbenchPanels.getOwnerSnapshot('bot-a:thread-a').right.tabs.at(-1).resource,calls.at(-1));
     for(const value of ['MEDIA:javascript:alert(1)','MEDIA://example.com/a.md',
       'MEDIA:/tmp/a.md; cat /tmp/b.md','See MEDIA:/tmp/a.md','MEDIA:/tmp/a.md and more']){

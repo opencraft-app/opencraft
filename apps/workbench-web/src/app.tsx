@@ -2,6 +2,7 @@ import { AppShellStandardPage } from "./components/app-shell-standard-page";
 import { SettingsSidebarNavigation } from "./components/settings-sidebar-navigation";
 import {ConversationArchivedBadge, ConversationUnavailableState} from "./components/conversation-archived";
 import { isReadOnlyRelayHostProfile } from "./runtime/cloud-relay-client";
+import { resolveOnboardingHostId, useSilentOnboardingRescan } from "./runtime/use-silent-onboarding-rescan";
 import { recordQueueError } from "./runtime/queue-error-history";
 import { routeStackPresentation } from "./components/route-stack-motion";
 import { RouteViewStack } from "./components/route-view-stack";
@@ -65,6 +66,11 @@ import { ApplicationsSidebarFrame } from "./components/applications-sidebar";
 import { ApplicationRouteMotion, useApplicationDesktopBackdrop } from "./components/application-desktop-motion";
 import { ImageEditorContext } from "@opencraft/extension-react";
 import { submitEmbeddedPrompt } from "./embedded-chat/embedded-prompt-submission";
+import {
+  projectEmbeddedSession,
+  type EmbeddedSessionMetadataProjector,
+  type EmbeddedWorkbenchAppSession,
+} from "./embedded-chat/embedded-session-projection";
 import { isEmbeddedConversationPainted } from "./embedded-chat/embedded-paint";
 import { createDeferredView } from "@opencraft/extension-react";
 const WorkspaceResourcePreviewPanel = createDeferredView(async () => (await import("./panels/workspace-resource-panel")).WorkspaceResourcePreviewPanel);
@@ -75,6 +81,8 @@ import { applyApplicationBranding } from "./runtime/application-branding";
 import { shouldTypeToCompose } from "./type-to-compose";
 import { findStandaloneHostComposerAction } from "@opencraft/workbench-runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { embeddedWorkspaceResource, refreshEmbeddedWorkspaceFiles } from "./embedded-chat/embedded-workspace-actions";
+import { fileBlobResource } from "./runtime/blob-files";
 import { useDefaultFollowUpAction } from "./runtime/use-default-follow-up-action";
 import { useIntl } from "@opencraft/i18n/react";
 import { groupWorkInMachines, machineName, machineRole } from "./runtime/work-in-presentation";
@@ -84,6 +92,7 @@ import {
   retargetSubmitIntentForFollowUp,
   type ComposerAttachment,
   type ComposerFollowUpAction,
+  type ComposerMentionInline,
   type SubmitIntent,
 } from "@opencraft/composer-core";
 import {
@@ -305,27 +314,25 @@ function humanizeCatalogValue(value: string): string {
     .join(" ");
 }
 
-export interface EmbeddedWorkbenchAppSession {
-  readonly chatId: string;
-  readonly title: string;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly readOnly: boolean;
-  readonly running: boolean;
-  readonly pinned: boolean;
-}
+export type { EmbeddedWorkbenchAppSession } from "./embedded-chat/embedded-session-projection";
 
 export interface EmbeddedWorkbenchAppActions {
   submitPrompt(text: string): boolean;
+  openWorkspaceFile(path: string): boolean;
+  refreshWorkspaceFiles(threadId: string): Promise<void>;
+  insertComposerMention(mention: ComposerMentionInline): boolean;
   selectThread(threadId: string): Promise<void>;
   createThread(): Promise<void>;
   loadMoreThreads(): Promise<void>;
+  refreshThreads(): Promise<void>;
   renameThread(threadId: string, title: string): Promise<void>;
   deleteThread(threadId: string): Promise<void>;
   setThreadPinned(threadId: string, pinned: boolean): Promise<void>;
 }
 
 export interface EmbeddedWorkbenchAppPresentation {
+  /** Opt in to projecting display metadata for catalog rows in this embed. */
+  readonly projectSessionMetadata?: EmbeddedSessionMetadataProjector;
   readonly modelSelectionPolicy?: import("@opencraft/composer-core").ModelSelectionPolicy;
   readonly onConfigureModels?: () => void;
   readonly panelHost?: {
@@ -1038,7 +1045,7 @@ export function App({
       ? conversationViewActivation.phase === "error"
       : snapshot.conversation?.error != null),
   });
-  useConversationRecoveryDiagnostic({
+  const recoveryDiagnostic = useConversationRecoveryDiagnostic({
     scope: JSON.stringify([displayScope, snapshot.hostId, activeThreadId]),
     failed: recoveryPresentation === "cold-error" || recoveryPresentation === "warm-error",
     active: recoveryPresentation !== "none",
@@ -1572,28 +1579,42 @@ export function App({
     catch { /* Ignore storage restrictions. */ }
     setOnboardingOverlay(null);
   }, [onboardingOverlay, composerCatalog.modelsReady, composerCatalog.models.length, noUsableModels]);
+  const onboardingHostId = useMemo(
+    () => resolveOnboardingHostId(snapshot.hostId, hostCatalog.profiles),
+    [snapshot.hostId, hostCatalog.profiles],
+  );
   const finishOnboarding = async (modelId?: string) => {
     const epoch = ++onboardingFinishEpoch.current;
+    const targetOnboardingHostId = modelId ? onboardingHostId : snapshot.hostId;
     if (modelId) {
       const revision = hostCatalog.navigation.getSnapshot().revision;
       const account = hostCatalog.threadAttention.getScope();
       const display = hostCatalog.displayContinuity.getScope();
-      const latest = await queryClient.fetchQuery({ ...composerCapabilitiesOptions(snapshot.hostId, null, runtime.resources.composerCatalog), staleTime: 0 });
+      const hasSelectedModel =
+        targetOnboardingHostId === snapshot.hostId
+          ? (await queryClient.fetchQuery({ ...composerCapabilitiesOptions(snapshot.hostId, null, runtime.resources.composerCatalog), staleTime: 0 }))
+              .models.some(model => model.id === modelId || model.model === modelId)
+          : await hostCatalog.agentRuntimes.request(targetOnboardingHostId, "model/list", {}).then(res =>
+              Array.isArray((res as { data?: unknown })?.data)
+              && ((res as { data: { id?: string; model?: string }[] }).data).some(model => model.id === modelId || model.model === modelId));
       if (epoch !== onboardingFinishEpoch.current) return;
       if (revision !== hostCatalog.navigation.getSnapshot().revision || account !== hostCatalog.threadAttention.getScope()
         || display !== hostCatalog.displayContinuity.getScope()) throw new Error("Onboarding selection scope changed");
-      if (!latest.models.some(model => model.id === modelId || model.model === modelId)) throw new Error("Selected agent model is unavailable");
+      if (!hasSelectedModel) throw new Error("Selected agent model is unavailable");
     }
-    if (modelId && draft === null) {
-      hostCatalog.navigateToHome({ execution: { collaborationSpaceId:serverSpaces.selected,hostId: asHostId(snapshot.hostId), workspace: { cwd: activeHost.workspaceBrowseRoots[0] ?? null, runtimeWorkspaceRoots: activeHost.workspaceBrowseRoots } }, entrypoint: "new-chat" });
-      await hostCatalog.selectHost(snapshot.hostId, { model: modelId, effort: null, serviceTier: null });
+    if (modelId && (draft === null || targetOnboardingHostId !== snapshot.hostId)) {
+      const targetProfile = hostCatalog.profiles.find(profile => profile.hostId === targetOnboardingHostId) ?? activeHost;
+      if (draft === null) {
+        hostCatalog.navigateToHome({ execution: { collaborationSpaceId: serverSpaces.selected, hostId: asHostId(targetOnboardingHostId), workspace: { cwd: targetProfile.workspaceBrowseRoots[0] ?? null, runtimeWorkspaceRoots: targetProfile.workspaceBrowseRoots } }, entrypoint: "new-chat" });
+      }
+      await hostCatalog.selectHost(targetOnboardingHostId, { model: modelId, effort: null, serviceTier: null });
       if (epoch !== onboardingFinishEpoch.current) return;
     }
     try { localStorage.setItem("opencraft.onboarding.completedAt", new Date().toISOString()); }
     catch { /* The gate can still close when storage is unavailable. */ }
     const remembered = onboardingNewThreadSelection(modelId);
     if (remembered) composerCatalog.rememberModelDefaults?.(remembered);
-    if (modelId && draft !== null) composerController.dispatch({ type: "set-selections", patch: { model: modelId } });
+    if (modelId && draft !== null && targetOnboardingHostId === snapshot.hostId) composerController.dispatch({ type: "set-selections", patch: { model: modelId } });
     setOnboardingOverlay(null);
   };
   useEffect(() => {
@@ -1662,21 +1683,32 @@ export function App({
   const readOnboardingAccount = useCallback(() => hostCatalog.threadAttention.getScope() ?? "anonymous", [hostCatalog]);
   const onboardingAccount = useSyncExternalStore(hostCatalog.threadAttention.subscribe, readOnboardingAccount, readOnboardingAccount);
   const onboardingDisplay = useSyncExternalStore(hostCatalog.displayContinuity.subscribe, hostCatalog.displayContinuity.getScope, hostCatalog.displayContinuity.getScope);
-  const onboardingQueryKey = useMemo(() => ["agent-onboarding", snapshot.hostId, JSON.stringify([onboardingAccount, onboardingDisplay])] as const, [snapshot.hostId, onboardingAccount, onboardingDisplay]);
+  const onboardingQueryKey = useMemo(() => ["agent-onboarding", onboardingHostId, JSON.stringify([onboardingAccount, onboardingDisplay])] as const, [onboardingHostId, onboardingAccount, onboardingDisplay]);
   const composerOnboarding = useQuery({
     queryKey: onboardingQueryKey,
     enabled: filterNewAgents,
     staleTime: 30_000,
     retry: false,
     queryFn: async () => {
-      const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, "opencraft/agents/onboarding/status", {});
+      const result = await hostCatalog.agentRuntimes.request(onboardingHostId, "opencraft/agents/onboarding/status", {});
       if (!result || typeof result !== "object" || !Array.isArray((result as { agents?: unknown }).agents)) throw new Error("Invalid onboarding status");
       return result;
     },
     refetchInterval: query => query.state.data?.agents.some(agent => agent.activity?.phase === "running") ? 2000 : false,
   });
+  useSilentOnboardingRescan({
+    enabled: filterNewAgents && !composerOnboarding.isPending,
+    hostId: onboardingHostId,
+    queryKey: onboardingQueryKey,
+    queryClient,
+    requestRescan: () => hostCatalog.agentRuntimes.request(onboardingHostId, "opencraft/agents/onboarding/status", { rescan: true }),
+    onReadinessChanged: () => {
+      composerCatalog.retryModels();
+      if (onboardingHostId !== snapshot.hostId) engineCatalog.groups.find(group => group.hostId === onboardingHostId)?.retry?.();
+    },
+  });
   const runComposerOnboardingAction = useCallback(async (agentId: string, action: "sign-in" | "install" | "upgrade" | "submit-code" | "cancel", code?: string) => {
-    const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, "opencraft/agents/onboarding/act", {
+    const result = await hostCatalog.agentRuntimes.request(onboardingHostId, "opencraft/agents/onboarding/act", {
       id: agentId,
       action,
       ...(code ? { code } : {}),
@@ -1685,7 +1717,8 @@ export function App({
       queryClient.setQueryData(onboardingQueryKey, result);
     }
     composerCatalog.retryModels();
-  }, [hostCatalog.agentRuntimes, snapshot.hostId, queryClient, onboardingQueryKey, composerCatalog]);
+    if (onboardingHostId !== snapshot.hostId) engineCatalog.groups.find(group => group.hostId === onboardingHostId)?.retry?.();
+  }, [hostCatalog.agentRuntimes, onboardingHostId, snapshot.hostId, queryClient, onboardingQueryKey, composerCatalog, engineCatalog.groups]);
   const residentHarnessEntries = useMemo(() => {
     if (!filterNewAgents) return undefined;
     const defaults: readonly { id: "codex" | "claude" | "cursor" | "codebuddy"; engineId: string; label: string; canInstallPackage: boolean; installUrl: string }[] = [
@@ -1698,7 +1731,7 @@ export function App({
     return defaults.map(spec => {
       const observed = observedById.get(spec.id);
       const engineId = observed?.engineId ?? spec.engineId;
-      const enabled = agentAvailability.enabled(snapshot.hostId, engineId);
+      const enabled = agentAvailability.enabled(onboardingHostId, engineId);
       const canInstallPackage = observed?.canInstallPackage ?? spec.canInstallPackage;
       const installUrl = observed?.installUrl ?? spec.installUrl;
       return {
@@ -1720,11 +1753,15 @@ export function App({
         onSignIn: () => { void runComposerOnboardingAction(spec.id, "sign-in"); },
         onCancel: () => { void runComposerOnboardingAction(spec.id, "cancel"); },
         onSubmitCode: (code: string) => { void runComposerOnboardingAction(spec.id, "submit-code", code); },
-        onRecheck: () => { void composerOnboarding.refetch(); composerCatalog.retryModels(); },
-        onEnable: () => { void agentAvailability.setEnabled(snapshot.hostId, engineId, true); },
+        onRecheck: () => {
+          void composerOnboarding.refetch();
+          composerCatalog.retryModels();
+          if (onboardingHostId !== snapshot.hostId) engineCatalog.groups.find(group => group.hostId === onboardingHostId)?.retry?.();
+        },
+        onEnable: () => { void agentAvailability.setEnabled(onboardingHostId, engineId, true); },
       };
     });
-  }, [filterNewAgents, intl, composerOnboarding.data, composerOnboarding.refetch, agentAvailability, snapshot.hostId, runComposerOnboardingAction, composerCatalog]);
+  }, [filterNewAgents, intl, composerOnboarding.data, composerOnboarding.refetch, agentAvailability, onboardingHostId, snapshot.hostId, runComposerOnboardingAction, composerCatalog, engineCatalog.groups]);
   const composerSelectionCatalog = useMemo<ComposerSelectionCatalog>(
     () => ({
       currentAgentId: currentThreadAgent?.id ?? null,
@@ -1776,7 +1813,7 @@ export function App({
         machineRole: role,
         isLocalMachine: role === "local",
         isConversationMachine: ownerMachine?.id === activeMachine?.id,
-        residentAgents: group.hostId === snapshot.hostId ? residentHarnessEntries : undefined,
+        residentAgents: group.hostId === onboardingHostId ? residentHarnessEntries : undefined,
         models: projectComposerModelChoices((canContinueWithAgent ? group.models.length ? group.models : composerCatalog.models : group.hostId === snapshot.hostId ? composerCatalog.models : group.models).filter(model => canContinueWithAgent
           ? model.agentId === conversationAgent || agentAvailability.enabled(group.hostId, model.agentId ?? hostGroupAgentId(group.hostId) ?? "host")
           : filterModelsForNewDraft([model], group.hostId, snapshot.hostId, agentAvailability.enabled, hostGroupAgentId(group.hostId)).length > 0)),
@@ -1811,7 +1848,7 @@ export function App({
         composerCatalog.permissionProfileError?.message ?? null,
     }),
     [
-      filterNewAgents, canContinueWithAgent, conversationAgent, currentThreadAgent, activeThreadId, agentAvailability, openSettingsFromConversation, modelSelectionPolicy, embedded?.onConfigureModels, presentation.executionSelection, engineCatalog, draft, hostCatalog, snapshot.hostId, hostGroupLabel, hostGroupAgentId, machines, activeMachine, intl, residentHarnessEntries, composerOnboarding.refetch,
+      filterNewAgents, canContinueWithAgent, conversationAgent, currentThreadAgent, activeThreadId, agentAvailability, openSettingsFromConversation, modelSelectionPolicy, embedded?.onConfigureModels, presentation.executionSelection, engineCatalog, draft, hostCatalog, onboardingHostId, snapshot.hostId, hostGroupLabel, hostGroupAgentId, machines, activeMachine, intl, residentHarnessEntries, composerOnboarding.refetch,
       settingsContributionSnapshot, extensionPlatform, internalDeveloperMode,
       composerCatalog.isFetching,
       composerCatalog.modelError,
@@ -1879,16 +1916,7 @@ export function App({
     if (embedded === undefined) return [];
     return catalog.threads.map((thread): EmbeddedWorkbenchAppSession => {
       const protocolThread = catalog.protocolThreads.find((candidate) => candidate.id === thread.id);
-      const updatedAt = protocolThread?.updatedAt ?? 0;
-      return {
-        chatId: thread.id,
-        title: thread.title,
-        createdAt: updatedAt,
-        updatedAt,
-        readOnly: false,
-        running: thread.status === "running",
-        pinned: thread.pinned === true,
-      };
+      return projectEmbeddedSession(thread, protocolThread, embedded.projectSessionMetadata);
     });
   }, [catalog.protocolThreads, catalog.threads, embedded]);
   useEffect(() => {
@@ -1923,9 +1951,41 @@ export function App({
       embedded.onReady(activeThreadId);
     }
   }, [activeThreadId, conversationViewActivation.error, conversationViewActivation.phase, embedded, snapshot.hostId]);
-  useEffect(() => {
-    if (embedded === undefined) return;
-    return embedded.bindActions({
+  const embeddedWorkspaceReadScope = embedded && fileBlobResource(runtime, snapshot.hostId, "").scope;
+  // Action registration can change during a turn without changing its resource owner.
+  const embeddedWorkspaceLease = useMemo(() => ({ active: false }), [
+    embedded?.hostId, embeddedWorkspaceReadScope, activeThreadId, conversationRouteOpen,
+    panelOwnerId, panelPresentationId, showingDisplayCache, snapshot.phase,
+  ]);
+  useLayoutEffect(() => {
+    embeddedWorkspaceLease.active = true;
+    return () => { embeddedWorkspaceLease.active = false; };
+  }, [embeddedWorkspaceLease]);
+  useLayoutEffect(() => {
+    if (embedded === undefined || embeddedWorkspaceReadScope === undefined) return;
+    let bound = true;
+    const composerDraftId = composerController.getSnapshot().draft.id;
+    const isCurrent = () => bound && conversationRouteOpen && snapshot.hostId === embedded.hostId
+      && snapshot.phase === "ready" && !showingDisplayCache
+      && fileBlobResource(runtime, snapshot.hostId, "").scope === embeddedWorkspaceReadScope;
+    const unbind = embedded.bindActions({
+      openWorkspaceFile: (path) => {
+        if (!isCurrent() || !presentation.rightPanel
+          || (!workspaceFileThreadId && runtime.resources.host.canRequest?.("fs/readFile") === false)) return false;
+        const resource = embeddedWorkspaceResource(path);
+        if (resource === null) return false;
+        panelRuntime.panels.open(panelOwnerId, "resource", { resource, workspaceFileThreadId });
+        return true;
+      },
+      refreshWorkspaceFiles: async (threadId) => {
+        if (draft !== null || activeThreadId !== threadId || !isCurrent()) return;
+        await refreshEmbeddedWorkspaceFiles(queryClient, blobs, snapshot.hostId,
+          [panelOwnerId, embeddedWorkspaceReadScope], () => embeddedWorkspaceLease.active
+            && runtime.getSnapshot().phase === "ready"
+            && fileBlobResource(runtime, snapshot.hostId, "").scope === embeddedWorkspaceReadScope);
+      },
+      insertComposerMention: (mention) => isCurrent()
+        && composerController.getSnapshot().draft.id === composerDraftId && composerController.insertMention(mention),
       submitPrompt: (text) => {
         if (composerController.getSnapshot().draft.target.type !== "new-thread") {
           navigateToHome();
@@ -1938,6 +1998,7 @@ export function App({
         await hostCatalog.navigate(createWorkbenchThreadLocation(embedded.hostId, threadId));
       },
       createThread: async () => { navigateToHome(); },
+      refreshThreads: catalog.refreshFirstPage,
       loadMoreThreads: async () => {
         const result = await catalog.fetchNextPage();
         if (result !== null && typeof result === "object" && "isError" in result && result.isError) {
@@ -1957,7 +2018,11 @@ export function App({
         await threadPinWriter.set({ hostId: embedded.hostId, threadId }, pinned);
       },
     });
-  }, [activeThreadId, catalog.fetchNextPage, composerController, embedded, hostCatalog, threadPinWriter, navigateToHome, queryClient, sendMessage, snapshot.phase]);
+    return () => { bound = false; unbind(); };
+  }, [activeThreadId, blobs, catalog.fetchNextPage, catalog.refreshFirstPage, composerController, conversationRouteOpen, draft?.id,
+    embedded, embeddedWorkspaceLease, embeddedWorkspaceReadScope, hostCatalog, navigateToHome, panelOwnerId, panelPresentationId, panelRuntime.panels,
+    presentation.rightPanel, queryClient, runtime, sendMessage, showingDisplayCache, snapshot.hostId, snapshot.phase,
+    threadPinWriter, workspaceFileThreadId]);
   const workspaceSelectionEpoch = useRef(0);
   useLayoutEffect(() => {
     workspaceSelectionEpoch.current++;
@@ -2269,6 +2334,7 @@ export function App({
     ? conversationPresentation?.({
       hostId: snapshot.hostId, threadId: activeThreadId, extra: activeProtocolThread?.extra,
       ready: snapshot.phase === "ready", authoritative: snapshot.conversation?.authoritative === true,
+      activeTurnId: snapshot.conversation?.activeTurn?.turnId ?? null,
       canFork: hostCatalog.threadManagement.capabilities(snapshot.hostId, activeThreadId ?? undefined).fork,
       readExtra: async () => (await hostCatalog.agentRuntimes.request(snapshot.hostId, "thread/read", {
         threadId: activeThreadId, includeTurns: false,
@@ -2280,6 +2346,10 @@ export function App({
         openThread: childId => hostCatalog.navigate(createWorkbenchThreadLocation(snapshot.hostId, childId)),
       }),
     }) : null;
+  const recoveryRenderer = conversationContribution?.renderRecovery;
+  const retryPresentedRecovery = recoveryAccessFailure !== null || snapshot.phase !== "ready"
+    ? retryConnectionAdmission
+    : activeThreadLease === null ? undefined : () => { void activeThreadLease.retryRestore().catch(() => undefined); };
   useConversationHistoryRefresh(activeThreadLease,
     conversationContribution?.refreshHistory === true && snapshot.phase === "ready", refreshConversationCatalog);
   const headerThreadId = activeThreadId ?? "";
@@ -2824,14 +2894,19 @@ export function App({
                       onRetry={(intent) => hostCatalog.submit(intent).then(() => undefined)}
                     /> : recoveryPresentation === "cold-loading" || recoveryPresentation === "cold-error"
                     ? <ConversationRecoveryEmptyState
+                        renderRecovery={recoveryRenderer} reconnecting={snapshot.phase === "reconnecting"}
+                        diagnostic={recoveryDiagnostic}
                         failed={recoveryPresentation === "cold-error"}
                         requiresUpdate={recoveryRequiresUpdate}
-                        accessFailure={recoveryAccessFailure} onRetry={retryConnectionAdmission}
+                        accessFailure={recoveryAccessFailure} onRetry={retryPresentedRecovery}
                       />
                     : undefined}
                   key={activeConversationRestoreKey ?? "empty"}
                   documentContext={{
                     conversationId: activeThreadId,
+                    renderAssistantFrame: conversationContribution?.renderAssistantFrame,
+                    renderAssistantActions: !showingDisplayCache && snapshot.conversation?.authoritative === true
+                      ? conversationContribution?.renderAssistantActions : undefined,
                     submissionRecovery: showingDisplayCache ? undefined : deliveryRecoveryActions,
                     beginImageEdit: beginConversationImageEdit,
                     mcpApps: mcpAppOwner ?? undefined,
@@ -2980,10 +3055,12 @@ export function App({
                       className="thread-composer-region"
                       data-thread-find-composer="true"
                     >
-                    {(draft === null && recoveryPresentation === "warm-error") || (recoveryAccessFailure !== null && (draft !== null || recoveryPresentation !== 'cold-error')) ? <ConversationRecoveryNotice
-                      failed requiresUpdate={recoveryRequiresUpdate}
-                      accessFailure={recoveryAccessFailure} onRetry={retryConnectionAdmission}
-                    /> : null}
+                    {(draft === null && recoveryPresentation === "warm-error") || (recoveryAccessFailure !== null && (draft !== null || recoveryPresentation !== 'cold-error'))
+                      ? <ConversationRecoveryNotice
+                        renderRecovery={recoveryRenderer} reconnecting={snapshot.phase === "reconnecting"}
+                        diagnostic={recoveryDiagnostic} failed requiresUpdate={recoveryRequiresUpdate}
+                        accessFailure={recoveryAccessFailure} onRetry={retryPresentedRecovery}
+                      /> : null}
                     {conversationContribution?.beforeComposer}
                     <ContinuationFailureNotice scope={JSON.stringify([snapshot.hostId, activeThreadId])}
                       error={snapshot.conversation?.continuation.error} />

@@ -1,25 +1,53 @@
 import { AGENT_PROVIDERS, externalSource } from "@opencraft/agent-bridge-protocol";
-import type { OnboardingActivity, OnboardingAgentId, OnboardingAgentSnapshot, OnboardingSnapshot } from "@opencraft/appserver-protocol";
+import type {
+  OnboardingActivity,
+  OnboardingAgentId,
+  OnboardingAgentSnapshot,
+  OnboardingSnapshot,
+} from "@opencraft/appserver-protocol";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
-import { access, chmod, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { arch, homedir, platform as osPlatform } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
 type ProviderEntry = (typeof AGENT_PROVIDERS)[number];
 
 /** Engine identity per agent, from the shared provider catalog. */
-export const ONBOARDING_AGENT_ENGINES = Object.fromEntries(AGENT_PROVIDERS.map(provider => [provider.id, provider.engineId])) as
-  { readonly [P in ProviderEntry as P["id"]]: P["engineId"] };
+export const ONBOARDING_AGENT_ENGINES = Object.fromEntries(
+  AGENT_PROVIDERS.map((provider) => [provider.id, provider.engineId]),
+) as { readonly [P in ProviderEntry as P["id"]]: P["engineId"] };
 
 /** Local CLIs the first-run agent step can see: each provider's user-installed source. */
-export const ONBOARDING_AGENTS = AGENT_PROVIDERS.flatMap(provider => {
+export const ONBOARDING_AGENTS = AGENT_PROVIDERS.flatMap((provider) => {
   const source = externalSource(provider);
-  return source ? [{
-    id: provider.id, name: provider.displayName, commands: source.commands, versionArgs: source.versionArgs,
-    statusArgs: source.statusArgs, signInArgs: source.signInArgs, signInEnv: source.signInEnv,
-    installPackage: source.installPackage, installUrl: source.installUrl,
-  }] : [];
+  return source
+    ? [
+        {
+          id: provider.id,
+          name: provider.displayName,
+          commands: source.commands,
+          versionArgs: source.versionArgs,
+          statusArgs: source.statusArgs,
+          signInArgs: source.signInArgs,
+          signInEnv: source.signInEnv,
+          installPackage: source.installPackage,
+          installUrl: source.installUrl,
+        },
+      ]
+    : [];
 });
 
 export type { OnboardingActivity, OnboardingAgentId, OnboardingAgentSnapshot, OnboardingSnapshot };
@@ -81,6 +109,19 @@ const SHELL_CAPTURED_ENV_KEYS = [
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_SMALL_FAST_MODEL",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "CODEBUDDY_API_KEY",
+  "CURSOR_API_KEY",
 ] as const;
 
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu;
@@ -107,7 +148,12 @@ export function parseSignInOutput(output: string): { url: string | null; userCod
   return { url, userCode: USER_CODE.exec(withoutUrls)?.[0] ?? null };
 }
 
-export function interpretAuth(id: OnboardingAgentId, stdout: string, stderr: string, code: number): { authenticated: boolean | null; account: string | null } {
+export function interpretAuth(
+  id: OnboardingAgentId,
+  stdout: string,
+  stderr: string,
+  code: number,
+): { authenticated: boolean | null; account: string | null } {
   const text = stripTerminal(`${stdout}\n${stderr}`).trim();
   if (id === "claude") {
     const start = text.indexOf("{");
@@ -116,12 +162,15 @@ export function interpretAuth(id: OnboardingAgentId, stdout: string, stderr: str
       try {
         const parsed = JSON.parse(text.slice(start, end + 1)) as { loggedIn?: unknown };
         if (typeof parsed.loggedIn === "boolean") return { authenticated: parsed.loggedIn, account: null };
-      } catch { /* Status text is not JSON. */ }
+      } catch {
+        /* Status text is not JSON. */
+      }
     }
   }
   if (!text) return { authenticated: null, account: null };
   const account = EMAIL.exec(text)?.[0] ?? null;
-  if (/not (?:logged|signed) in|logged out|sign in required|authentication required/iu.test(text)) return { authenticated: false, account: null };
+  if (/not (?:logged|signed) in|logged out|sign in required|authentication required/iu.test(text))
+    return { authenticated: false, account: null };
   if (/(?:^|[^a-z])(?:logged|signed) in/iu.test(text)) return { authenticated: true, account };
   return { authenticated: null, account: null };
 }
@@ -138,7 +187,10 @@ function decodeJwtEmail(token: unknown): string | null {
   }
 }
 
-export async function readLocalCodexAuth(env: NodeJS.ProcessEnv, home: string): Promise<{ authenticated: true; account: string | null } | null> {
+export async function readLocalCodexAuth(
+  env: NodeJS.ProcessEnv,
+  home: string,
+): Promise<{ authenticated: true; account: string | null } | null> {
   if (env.OPENAI_API_KEY?.trim()) return { authenticated: true, account: null };
   const codexHome = env.CODEX_HOME?.trim() || join(home, ".codex");
   try {
@@ -147,8 +199,10 @@ export async function readLocalCodexAuth(env: NodeJS.ProcessEnv, home: string): 
       tokens?: { access_token?: unknown; refresh_token?: unknown; id_token?: unknown };
     };
     const apiKey = typeof parsed?.OPENAI_API_KEY === "string" && parsed.OPENAI_API_KEY.trim().length > 0;
-    const accessToken = typeof parsed?.tokens?.access_token === "string" && parsed.tokens.access_token.trim().length > 0;
-    const refreshToken = typeof parsed?.tokens?.refresh_token === "string" && parsed.tokens.refresh_token.trim().length > 0;
+    const accessToken =
+      typeof parsed?.tokens?.access_token === "string" && parsed.tokens.access_token.trim().length > 0;
+    const refreshToken =
+      typeof parsed?.tokens?.refresh_token === "string" && parsed.tokens.refresh_token.trim().length > 0;
     if (apiKey || accessToken || refreshToken) {
       return {
         authenticated: true,
@@ -161,7 +215,10 @@ export async function readLocalCodexAuth(env: NodeJS.ProcessEnv, home: string): 
   return null;
 }
 
-export async function readLocalCursorAuth(env: NodeJS.ProcessEnv, home: string): Promise<{ authenticated: true; account: string | null } | null> {
+export async function readLocalCursorAuth(
+  env: NodeJS.ProcessEnv,
+  home: string,
+): Promise<{ authenticated: true; account: string | null } | null> {
   for (const candidate of [
     join(env.XDG_CONFIG_HOME?.trim() || join(home, ".config"), "cursor", "auth.json"),
     join(env.CURSOR_CONFIG_DIR?.trim() || join(home, ".cursor"), "cli-config.json"),
@@ -172,7 +229,12 @@ export async function readLocalCursorAuth(env: NodeJS.ProcessEnv, home: string):
         return { authenticated: true, account: typeof parsed.email === "string" ? parsed.email : null };
       }
       const authInfo = parsed?.authInfo;
-      if (authInfo && typeof authInfo === "object" && ((typeof authInfo.accessToken === "string" && authInfo.accessToken.trim()) || (typeof authInfo.email === "string" && authInfo.email.trim()))) {
+      if (
+        authInfo &&
+        typeof authInfo === "object" &&
+        ((typeof authInfo.accessToken === "string" && authInfo.accessToken.trim()) ||
+          (typeof authInfo.email === "string" && authInfo.email.trim()))
+      ) {
         return { authenticated: true, account: typeof authInfo.email === "string" ? authInfo.email : null };
       }
     } catch {
@@ -187,26 +249,63 @@ export async function readLocalClaudeAuth(
   home: string,
   exec?: OnboardingDeps["exec"],
 ): Promise<{ authenticated: boolean; account: string | null }> {
-  if (env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim()) {
+  if (
+    env.ANTHROPIC_API_KEY?.trim() ||
+    env.ANTHROPIC_AUTH_TOKEN?.trim() ||
+    env.CLAUDE_CODE_USE_BEDROCK === "1" ||
+    env.CLAUDE_CODE_USE_VERTEX === "1"
+  ) {
     return { authenticated: true, account: null };
   }
   const claudeDir = env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
+  for (const settingsName of ["settings.local.json", "settings.json"]) {
+    try {
+      const settings = JSON.parse(await readFile(join(claudeDir, settingsName), "utf8")) as Record<string, any>;
+      const settingsEnv =
+        settings?.env && typeof settings.env === "object" ? (settings.env as Record<string, unknown>) : null;
+      const hasSettingsToken =
+        (typeof settings?.apiKeyHelper === "string" && settings.apiKeyHelper.trim().length > 0) ||
+        (typeof settingsEnv?.ANTHROPIC_API_KEY === "string" && settingsEnv.ANTHROPIC_API_KEY.trim().length > 0) ||
+        (typeof settingsEnv?.ANTHROPIC_AUTH_TOKEN === "string" && settingsEnv.ANTHROPIC_AUTH_TOKEN.trim().length > 0) ||
+        settingsEnv?.CLAUDE_CODE_USE_BEDROCK === "1" ||
+        settingsEnv?.CLAUDE_CODE_USE_VERTEX === "1";
+      if (hasSettingsToken) {
+        return { authenticated: true, account: null };
+      }
+    } catch {
+      /* Ignore missing or unreadable settings file. */
+    }
+  }
   try {
     const creds = JSON.parse(await readFile(join(claudeDir, ".credentials.json"), "utf8")) as Record<string, any>;
     if (creds?.claudeAiOauth?.accessToken || creds?.accessToken) {
       return { authenticated: true, account: null };
     }
-  } catch { /* Ignore missing credentials file. */ }
+  } catch {
+    /* Ignore missing credentials file. */
+  }
   try {
     const cfg = JSON.parse(await readFile(join(home, ".claude.json"), "utf8")) as Record<string, any>;
     const email = typeof cfg?.oauthAccount?.emailAddress === "string" ? cfg.oauthAccount.emailAddress : null;
-    if (cfg?.oauthAccount?.accountUuid || email || (typeof cfg?.primaryApiKey === "string" && cfg.primaryApiKey.trim())) {
+    if (
+      cfg?.oauthAccount?.accountUuid ||
+      email ||
+      (typeof cfg?.primaryApiKey === "string" && cfg.primaryApiKey.trim())
+    ) {
       return { authenticated: true, account: email };
     }
-  } catch { /* Ignore missing config file. */ }
+  } catch {
+    /* Ignore missing config file. */
+  }
   if (process.platform === "darwin" && exec) {
-    const kc = await exec("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials"], 3000, env).catch(() => ({ code: 1, stdout: "", stderr: "" }));
-    if (kc.code === 0) return { authenticated: true, account: null };
+    for (const serviceName of ["Claude Code-credentials", "Claude Code"]) {
+      const kc = await exec("/usr/bin/security", ["find-generic-password", "-s", serviceName], 3000, env).catch(() => ({
+        code: 1,
+        stdout: "",
+        stderr: "",
+      }));
+      if (kc.code === 0) return { authenticated: true, account: null };
+    }
   }
   return { authenticated: false, account: null };
 }
@@ -216,14 +315,16 @@ async function probeCodeBuddyAcpAuth(executable: string, env: NodeJS.ProcessEnv)
   if (env.CODEBUDDY_API_KEY?.trim()) return true;
   const cached = codeBuddyAuthCache.get(executable);
   if (cached && Date.now() - cached.at < 30_000) return cached.authenticated;
-  return new Promise(resolvePromise => {
+  return new Promise((resolvePromise) => {
     let settled = false;
     const finish = (value: boolean | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (typeof value === "boolean") codeBuddyAuthCache.set(executable, { at: Date.now(), authenticated: value });
-      try { child.kill("SIGTERM"); } catch {}
+      try {
+        child.kill("SIGTERM");
+      } catch {}
       resolvePromise(value);
     };
     const child = spawn(executable, ["--acp"], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -235,7 +336,7 @@ async function probeCodeBuddyAcpAuth(executable: string, env: NodeJS.ProcessEnv)
     child.once("exit", () => finish(null));
     child.stdin.on("error", () => {});
     child.stderr.resume();
-    child.stdout.on("data", chunk => {
+    child.stdout.on("data", (chunk) => {
       buffer += chunk.toString("utf8");
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
@@ -245,28 +346,51 @@ async function probeCodeBuddyAcpAuth(executable: string, env: NodeJS.ProcessEnv)
           const msg = JSON.parse(line) as Record<string, any>;
           if (msg.id === 1 && msg.result && !sentSession) {
             sentSession = true;
-            child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: homedir(), mcpServers: [] } }) + "\n");
+            child.stdin.write(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "session/new",
+                params: { cwd: homedir(), mcpServers: [] },
+              }) + "\n",
+            );
           } else if (msg.id === 2) {
             if (msg.result?.sessionId) finish(true);
-            else if (msg.error && (/auth/iu.test(String(msg.error.message ?? "")) || msg.error.data?.category === "auth")) finish(false);
+            else if (
+              msg.error &&
+              (/auth/iu.test(String(msg.error.message ?? "")) || msg.error.data?.category === "auth")
+            )
+              finish(false);
             else finish(null);
           }
         } catch {}
       }
     });
-    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "opencraft", version: "1" } } }) + "\n");
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "opencraft", version: "1" } },
+      }) + "\n",
+    );
   });
 }
 
 export function firstVersionLine(stdout: string): string | null {
-  const line = stripTerminal(stdout).split("\n").map(item => item.trim()).find(Boolean);
+  const line = stripTerminal(stdout)
+    .split("\n")
+    .map((item) => item.trim())
+    .find(Boolean);
   return line ? line.slice(0, 80) : null;
 }
 
 function userShimDirectories(env: NodeJS.ProcessEnv, home: string): string[] {
-  const pnpmHome = env.PNPM_HOME?.trim()
-    || (process.platform === "darwin" ? join(home, "Library", "pnpm") : join(home, ".local", "share", "pnpm"));
+  const pnpmHome =
+    env.PNPM_HOME?.trim() ||
+    (process.platform === "darwin" ? join(home, "Library", "pnpm") : join(home, ".local", "share", "pnpm"));
   return [
+    join(home, ".claude", "local"),
     join(home, ".local", "bin"),
     join(home, ".local", "share", "mise", "shims"),
     join(home, ".asdf", "shims"),
@@ -279,7 +403,11 @@ function userShimDirectories(env: NodeJS.ProcessEnv, home: string): string[] {
   ];
 }
 
-function explicitExecutableCandidates(commands: readonly string[], env: NodeJS.ProcessEnv, dataDirectory?: string): string[] {
+function explicitExecutableCandidates(
+  commands: readonly string[],
+  env: NodeJS.ProcessEnv,
+  dataDirectory?: string,
+): string[] {
   const candidates: string[] = [];
   if (commands.includes("codex")) {
     for (const raw of [env.OPENCRAFT_CODEX_EXECUTABLE, env.CODEX_CLI_PATH]) {
@@ -326,34 +454,41 @@ function desktopAppBundleCandidates(commands: readonly string[], home: string): 
 
 export async function resolveExecutable(
   commands: readonly string[],
-  deps: Pick<OnboardingDeps, "env" | "homedir" | "dataDirectory" | "exists" | "cursorVersions" | "nodeBinDirectories" | "shellEnvironment">,
+  deps: Pick<
+    OnboardingDeps,
+    "env" | "homedir" | "dataDirectory" | "exists" | "cursorVersions" | "nodeBinDirectories" | "shellEnvironment"
+  >,
 ): Promise<string | null> {
   for (const explicit of explicitExecutableCandidates(commands, deps.env, deps.dataDirectory)) {
     if (await deps.exists(explicit)) return explicit;
   }
-  const shellEnv = await deps.shellEnvironment?.().catch(() => ({} as Readonly<Record<string, string>>));
-  const dirs = [...new Set([
-    ...(deps.env.PATH ?? "").split(delimiter),
-    ...(shellEnv?.PATH ?? "").split(delimiter),
-    dirname(process.execPath),
-    ...userShimDirectories(deps.env, deps.homedir),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-  ].filter(Boolean))];
+  const shellEnv = await deps.shellEnvironment?.().catch(() => ({}) as Readonly<Record<string, string>>);
+  const dirs = [
+    ...new Set(
+      [
+        ...(deps.env.PATH ?? "").split(delimiter),
+        ...(shellEnv?.PATH ?? "").split(delimiter),
+        dirname(process.execPath),
+        ...userShimDirectories(deps.env, deps.homedir),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+      ].filter(Boolean),
+    ),
+  ];
   for (const command of commands) {
     for (const dir of dirs) {
       const candidate = join(dir, command);
       if (await deps.exists(candidate)) return candidate;
     }
   }
-  for (const dir of await deps.nodeBinDirectories?.() ?? []) {
+  for (const dir of (await deps.nodeBinDirectories?.()) ?? []) {
     for (const command of commands) {
       const candidate = join(dir, command);
       if (await deps.exists(candidate)) return candidate;
     }
   }
   if (commands.includes("cursor-agent")) {
-    const versions = [...await deps.cursorVersions()].sort((left, right) => right.localeCompare(left));
+    const versions = [...(await deps.cursorVersions())].sort((left, right) => right.localeCompare(left));
     for (const version of versions) {
       const candidate = join(deps.homedir, ".local", "share", "cursor-agent", "versions", version, "cursor-agent");
       if (await deps.exists(candidate)) return candidate;
@@ -366,7 +501,7 @@ export async function resolveExecutable(
 }
 
 function definition(id: string) {
-  return ONBOARDING_AGENTS.find(agent => agent.id === id);
+  return ONBOARDING_AGENTS.find((agent) => agent.id === id);
 }
 
 function tail(text: string): string {
@@ -375,7 +510,10 @@ function tail(text: string): string {
 }
 
 function failureMessage(log: string): string | null {
-  const line = log.split("\n").map(item => item.trim()).find(item => item && !item.startsWith("$ "));
+  const line = log
+    .split("\n")
+    .map((item) => item.trim())
+    .find((item) => item && !item.startsWith("$ "));
   return line ? line.slice(0, 180) : null;
 }
 
@@ -411,7 +549,10 @@ interface LiveTask {
 function activityOf(task: LiveTask | undefined): OnboardingActivity | null {
   if (!task) return null;
   const guide = task.kind === "sign-in" ? parseSignInOutput(task.log) : { url: null, userCode: null };
-  const awaitingCode = task.kind === "sign-in" && task.phase === "running" && /paste (?:the authorization )?code/iu.test(stripTerminal(task.log));
+  const awaitingCode =
+    task.kind === "sign-in" &&
+    task.phase === "running" &&
+    /paste (?:the authorization )?code/iu.test(stripTerminal(task.log));
   return {
     kind: task.kind,
     phase: task.phase,
@@ -429,6 +570,8 @@ export class AgentOnboardingService {
   private readonly expiredAuth = new Set<OnboardingAgentId>();
   private cacheLoaded: Promise<void> | null = null;
   private cacheWrite: Promise<void> = Promise.resolve();
+  private lastRescanAt = 0;
+  private binDirsFingerprint: string | null = null;
   private closed = false;
 
   constructor(
@@ -450,7 +593,12 @@ export class AgentOnboardingService {
         const parsed = JSON.parse(raw) as Partial<PersistedProbeCacheFile>;
         if (parsed.schemaVersion !== 1 || !parsed.entries || typeof parsed.entries !== "object") return;
         for (const [id, entry] of Object.entries(parsed.entries)) {
-          if (entry && typeof entry.executable === "string" && typeof entry.binaryFingerprint === "string" && !this.probeCache.has(id)) {
+          if (
+            entry &&
+            typeof entry.executable === "string" &&
+            typeof entry.binaryFingerprint === "string" &&
+            !this.probeCache.has(id)
+          ) {
             this.probeCache.set(id, entry);
           }
         }
@@ -469,7 +617,10 @@ export class AgentOnboardingService {
       entries: Object.fromEntries(this.probeCache.entries()),
     };
     const serialized = JSON.stringify(payload);
-    this.cacheWrite = this.cacheWrite.catch(() => undefined).then(() => writer(cachePath, serialized)).catch(() => undefined);
+    this.cacheWrite = this.cacheWrite
+      .catch(() => undefined)
+      .then(() => writer(cachePath, serialized))
+      .catch(() => undefined);
   }
 
   invalidateProbeCache(id?: OnboardingAgentId): void {
@@ -486,16 +637,54 @@ export class AgentOnboardingService {
     this.invalidateProbeCache(id);
   }
 
-  async status(): Promise<OnboardingSnapshot> {
+  private async computeBinDirsFingerprint(): Promise<string> {
+    const dirs = [
+      ...(this.deps.env.PATH ?? "").split(delimiter),
+      ...userShimDirectories(this.deps.env, this.deps.homedir),
+      join(this.deps.homedir, ".claude", "local"),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+    ].filter(Boolean);
+    const uniqueDirs = [...new Set(dirs)];
+    const stats = await Promise.all(
+      uniqueDirs.map(async (dir) => {
+        try {
+          const info = await stat(dir);
+          return info.isDirectory() ? `${dir}:${Math.trunc(info.mtimeMs)}` : `${dir}:none`;
+        } catch {
+          return `${dir}:none`;
+        }
+      }),
+    );
+    return stats.join("|");
+  }
+
+  async status(options?: { readonly rescan?: boolean }): Promise<OnboardingSnapshot> {
     if (this.closed) throw new Error("Agent onboarding is closed");
     await this.ensureProbeCacheLoaded();
-    const agents = await Promise.all(ONBOARDING_AGENTS.map(agent => this.probe(agent)));
+    const rescan = options?.rescan === true && Date.now() - this.lastRescanAt >= 2_500;
+    if (rescan) {
+      this.lastRescanAt = Date.now();
+      if (this.deps.homedir === homedir()) {
+        const nextBinFp = await this.computeBinDirsFingerprint().catch(() => null);
+        if (nextBinFp !== null) {
+          if (this.binDirsFingerprint !== null && this.binDirsFingerprint !== nextBinFp) {
+            this.deps.invalidateShellEnvironment?.();
+          }
+          this.binDirsFingerprint = nextBinFp;
+        }
+      } else {
+        this.deps.invalidateShellEnvironment?.();
+      }
+    }
+    const agents = await Promise.all(ONBOARDING_AGENTS.map((agent) => this.probe(agent, rescan)));
     return { agents };
   }
 
   async act(input: unknown): Promise<OnboardingSnapshot> {
     if (this.closed) throw new Error("Agent onboarding is closed");
-    const params = input && typeof input === "object" ? input as { id?: unknown; action?: unknown; code?: unknown } : {};
+    const params =
+      input && typeof input === "object" ? (input as { id?: unknown; action?: unknown; code?: unknown }) : {};
     const agent = definition(typeof params.id === "string" ? params.id : "");
     if (!agent) throw new Error("Unknown agent");
     const action = params.action;
@@ -508,12 +697,12 @@ export class AgentOnboardingService {
       const code = typeof params.code === "string" ? params.code.trim() : "";
       if (!code || code.length > 4096 || /[\r\n]/u.test(code)) throw new Error("Invalid authorization code");
       const task = this.tasks.get(agent.id);
-      if (!task || task.phase !== "running" || !task.process?.write) throw new Error("No active sign-in is waiting for a code");
+      if (!task || task.phase !== "running" || !task.process?.write)
+        throw new Error("No active sign-in is waiting for a code");
       task.process.write(`${code}\n`);
-      await Promise.race([task.process.exited, new Promise(resolvePromise => setTimeout(resolvePromise, 4000))]);
+      await Promise.race([task.process.exited, new Promise((resolvePromise) => setTimeout(resolvePromise, 4000))]);
       this.invalidateProbeCache(agent.id);
-    }
-    else throw new Error("Unknown onboarding action");
+    } else throw new Error("Unknown onboarding action");
     return this.status();
   }
 
@@ -531,7 +720,11 @@ export class AgentOnboardingService {
     this.tasks.delete(id);
   }
 
-  private startManagedFallbackInstall(agent: (typeof ONBOARDING_AGENTS)[number], kind: "install" | "upgrade", initialLog = ""): void {
+  private startManagedFallbackInstall(
+    agent: (typeof ONBOARDING_AGENTS)[number],
+    kind: "install" | "upgrade",
+    initialLog = "",
+  ): void {
     const abort = new AbortController();
     const task: LiveTask = {
       kind,
@@ -544,8 +737,14 @@ export class AgentOnboardingService {
     };
     this.tasks.set(agent.id, task);
     task.timer = setTimeout(() => this.fail(agent.id, "Timed out"), INSTALL_TIMEOUT_MS);
-    void this.deps.installManagedAgent!(agent.id, chunk => { task.log += chunk; }, abort.signal)
-      .then(ok => {
+    void this.deps.installManagedAgent!(
+      agent.id,
+      (chunk) => {
+        task.log += chunk;
+      },
+      abort.signal,
+    )
+      .then((ok) => {
         if (this.tasks.get(agent.id) !== task) return;
         if (task.timer) clearTimeout(task.timer);
         task.timer = null;
@@ -554,13 +753,16 @@ export class AgentOnboardingService {
         if (ok) this.tasks.delete(agent.id);
         else this.fail(agent.id, failureMessage(task.log) ?? "Managed installation failed");
       })
-      .catch(error => {
+      .catch((error) => {
         if (this.tasks.get(agent.id) !== task) return;
         this.fail(agent.id, error instanceof Error ? error.message : "Managed installation failed");
       });
   }
 
-  private async start(agent: (typeof ONBOARDING_AGENTS)[number], kind: "sign-in" | "install" | "upgrade"): Promise<void> {
+  private async start(
+    agent: (typeof ONBOARDING_AGENTS)[number],
+    kind: "sign-in" | "install" | "upgrade",
+  ): Promise<void> {
     const current = this.tasks.get(agent.id);
     if (current?.phase === "running") return;
     if (kind === "sign-in") this.expiredAuth.delete(agent.id);
@@ -577,21 +779,43 @@ export class AgentOnboardingService {
       }
       throw new Error(installing ? "npm is not available" : "Agent is not installed");
     }
-    const headlessLinuxCodex = kind === "sign-in" && agent.id === "codex" && process.platform === "linux" && !this.deps.env.DISPLAY && !this.deps.env.WAYLAND_DISPLAY;
-    const args = kind === "upgrade"
-      ? ["install", "-g", `${agent.installPackage!}@latest`]
-      : kind === "install"
-        ? ["install", "-g", agent.installPackage!]
-        : headlessLinuxCodex
-          ? [...agent.signInArgs, "--device-auth"]
-          : agent.signInArgs;
-    const env = { ...await localAgentEnvironment(this.deps, executable), ...agent.signInEnv };
+    if (kind === "sign-in" && agent.signInArgs.length === 0) {
+      throw new Error("Sign in from the native agent client before connecting");
+    }
+    const headlessLinuxCodex =
+      kind === "sign-in" &&
+      agent.id === "codex" &&
+      process.platform === "linux" &&
+      !this.deps.env.DISPLAY &&
+      !this.deps.env.WAYLAND_DISPLAY;
+    const args =
+      kind === "upgrade"
+        ? ["install", "-g", `${agent.installPackage!}@latest`]
+        : kind === "install"
+          ? ["install", "-g", agent.installPackage!]
+          : headlessLinuxCodex
+            ? [...agent.signInArgs, "--device-auth"]
+            : agent.signInArgs;
+    const env = { ...(await localAgentEnvironment(this.deps, executable)), ...agent.signInEnv };
     const child = this.deps.spawn(executable, args, env);
-    const task: LiveTask = { kind, phase: "running", message: null, log: `$ ${args.join(" ")}\n`, process: child, abort: null, timer: null };
+    const task: LiveTask = {
+      kind,
+      phase: "running",
+      message: null,
+      log: `$ ${args.join(" ")}\n`,
+      process: child,
+      abort: null,
+      timer: null,
+    };
     this.tasks.set(agent.id, task);
-    child.onOutput(chunk => { task.log += chunk; });
-    task.timer = setTimeout(() => this.fail(agent.id, "Timed out"), installing ? INSTALL_TIMEOUT_MS : SIGN_IN_TIMEOUT_MS);
-    void child.exited.then(result => {
+    child.onOutput((chunk) => {
+      task.log += chunk;
+    });
+    task.timer = setTimeout(
+      () => this.fail(agent.id, "Timed out"),
+      installing ? INSTALL_TIMEOUT_MS : SIGN_IN_TIMEOUT_MS,
+    );
+    void child.exited.then((result) => {
       if (this.tasks.get(agent.id) !== task) return;
       if (task.timer) clearTimeout(task.timer);
       task.process = null;
@@ -603,7 +827,12 @@ export class AgentOnboardingService {
           this.expiredAuth.delete(agent.id);
           this.onSignedIn?.(agent.id);
         }
-      } else if (installing && agent.id === "codex" && this.deps.installManagedAgent && /EACCES|EPERM|permission denied/iu.test(task.log)) {
+      } else if (
+        installing &&
+        agent.id === "codex" &&
+        this.deps.installManagedAgent &&
+        /EACCES|EPERM|permission denied/iu.test(task.log)
+      ) {
         this.startManagedFallbackInstall(agent, kind, `${task.log}\n$ fallback standalone ${agent.id}\n`);
       } else {
         this.fail(agent.id, failureMessage(task.log) ?? `Exited with code ${result.code ?? "unknown"}`);
@@ -628,17 +857,46 @@ export class AgentOnboardingService {
     if (!this.deps.statFile) return null;
     if (id === "codex") {
       const codexHome = this.deps.env.CODEX_HOME?.trim() || join(this.deps.homedir, ".codex");
-      return fingerprintKey(await this.deps.statFile(join(codexHome, "auth.json")));
+      const [authFp, cfgFp] = await Promise.all([
+        this.deps.statFile(join(codexHome, "auth.json")),
+        this.deps.statFile(join(codexHome, "config.toml")),
+      ]);
+      return `${fingerprintKey(authFp) ?? "none"}|${fingerprintKey(cfgFp) ?? "none"}`;
     }
     if (id === "cursor") {
-      const a = await this.deps.statFile(join(this.deps.env.XDG_CONFIG_HOME?.trim() || join(this.deps.homedir, ".config"), "cursor", "auth.json"));
-      const b = await this.deps.statFile(join(this.deps.env.CURSOR_CONFIG_DIR?.trim() || join(this.deps.homedir, ".cursor"), "cli-config.json"));
+      const [a, b] = await Promise.all([
+        this.deps.statFile(
+          join(this.deps.env.XDG_CONFIG_HOME?.trim() || join(this.deps.homedir, ".config"), "cursor", "auth.json"),
+        ),
+        this.deps.statFile(
+          join(this.deps.env.CURSOR_CONFIG_DIR?.trim() || join(this.deps.homedir, ".cursor"), "cli-config.json"),
+        ),
+      ]);
       return `${fingerprintKey(a) ?? "none"}|${fingerprintKey(b) ?? "none"}`;
+    }
+    if (id === "claude") {
+      const claudeDir = this.deps.env.CLAUDE_CONFIG_DIR?.trim() || join(this.deps.homedir, ".claude");
+      const [creds, settings, localSettings, rootCfg] = await Promise.all([
+        this.deps.statFile(join(claudeDir, ".credentials.json")),
+        this.deps.statFile(join(claudeDir, "settings.json")),
+        this.deps.statFile(join(claudeDir, "settings.local.json")),
+        this.deps.statFile(join(this.deps.homedir, ".claude.json")),
+      ]);
+      return [creds, settings, localSettings, rootCfg].map((fp) => fingerprintKey(fp) ?? "none").join("|");
+    }
+    if (id === "codebuddy") {
+      const cbDir = this.deps.env.CODEBUDDY_CONFIG_DIR?.trim() || join(this.deps.homedir, ".codebuddy");
+      const stateFp = await this.deps.statFile(join(cbDir, "user-state.json"));
+      return fingerprintKey(stateFp) ?? "none";
+    }
+    if (id === "gemini") {
+      const oauthFp = await this.deps.statFile(join(this.deps.homedir, ".gemini", "oauth_creds.json"));
+      return fingerprintKey(oauthFp) ?? "none";
     }
     return null;
   }
 
-  private async probe(agent: (typeof ONBOARDING_AGENTS)[number]): Promise<OnboardingAgentSnapshot> {
+  private async probe(agent: (typeof ONBOARDING_AGENTS)[number], rescan = false): Promise<OnboardingAgentSnapshot> {
     const executable = await resolveExecutable(agent.commands, this.deps);
     const base = {
       id: agent.id,
@@ -655,20 +913,29 @@ export class AgentOnboardingService {
     if (runningSignIn?.phase === "running" && runningSignIn.kind === "sign-in") {
       return { ...base, installed: true, version: null, authenticated: null, account: null };
     }
-    if (this.expiredAuth.has(agent.id)) {
-      const cachedEntry = this.probeCache.get(agent.id);
-      return { ...base, installed: true, version: cachedEntry?.version ?? null, authenticated: false, account: null };
-    }
     const binaryFp = this.deps.statFile ? fingerprintKey(await this.deps.statFile(executable)) : null;
     const authFp = binaryFp ? await this.authFileFingerprint(agent.id) : null;
     const cached = binaryFp ? this.probeCache.get(agent.id) : undefined;
-    const cachedVersionValid = Boolean(cached && cached.executable === executable && cached.binaryFingerprint === binaryFp && cached.version);
+    if (this.expiredAuth.has(agent.id)) {
+      const authChangedSinceExpiry = Boolean(cached && (cached.authFingerprint ?? null) !== authFp);
+      const allowRescanAfterExpiry = rescan && Date.now() - (cached?.checkedAt ?? 0) >= 4_000;
+      if (!authChangedSinceExpiry && !allowRescanAfterExpiry) {
+        return { ...base, installed: true, version: cached?.version ?? null, authenticated: false, account: null };
+      }
+    }
+    const cachedVersionValid = Boolean(
+      cached && cached.executable === executable && cached.binaryFingerprint === binaryFp && cached.version,
+    );
+    const bypassNegativeCacheOnRescan =
+      rescan && cached?.authenticated !== true && Date.now() - (cached?.checkedAt ?? 0) >= 4_000;
     const cachedAuthValid = Boolean(
-      cachedVersionValid
-      && cached?.checkedAt
-      && Date.now() - cached.checkedAt < AUTH_CACHE_TTL_MS
-      && (cached.authFingerprint ?? null) === authFp
-      && typeof cached.authenticated === "boolean",
+      !bypassNegativeCacheOnRescan &&
+      !this.expiredAuth.has(agent.id) &&
+      cachedVersionValid &&
+      cached?.checkedAt &&
+      Date.now() - cached.checkedAt < AUTH_CACHE_TTL_MS &&
+      (cached.authFingerprint ?? null) === authFp &&
+      typeof cached.authenticated === "boolean",
     );
     if (cachedVersionValid && cachedAuthValid) {
       return {
@@ -680,50 +947,79 @@ export class AgentOnboardingService {
       };
     }
 
-    const isRealLocalDeps = this.deps.homedir === homedir();
-    const localFastCodex = agent.id === "codex" && isRealLocalDeps ? await readLocalCodexAuth(this.deps.env, this.deps.homedir) : null;
-    const localFastCursor = agent.id === "cursor" && isRealLocalDeps ? await readLocalCursorAuth(this.deps.env, this.deps.homedir) : null;
+    if (bypassNegativeCacheOnRescan && agent.id === "codebuddy") {
+      codeBuddyAuthCache.delete(executable);
+    }
     const env = await localAgentEnvironment(this.deps, executable);
+    const isRealLocalDeps = this.deps.homedir === homedir();
+    const localFastCodex =
+      agent.id === "codex" && isRealLocalDeps ? await readLocalCodexAuth(env, this.deps.homedir) : null;
+    const localFastCursor =
+      agent.id === "cursor" && isRealLocalDeps ? await readLocalCursorAuth(env, this.deps.homedir) : null;
     const statusTimeout = 15_000;
     const versionResult = cachedVersionValid
       ? { stdout: cached!.version ?? "", stderr: "", code: 0 }
-      : await this.deps.exec(executable, agent.versionArgs, statusTimeout, env).catch(() => ({ stdout: "", stderr: "", code: 1 }));
+      : await this.deps
+          .exec(executable, agent.versionArgs, statusTimeout, env)
+          .catch(() => ({ stdout: "", stderr: "", code: 1 }));
     const version = cachedVersionValid ? cached!.version : firstVersionLine(versionResult.stdout);
     // Claude Code 1.x lacks the `auth status` subcommand and opens an interactive TUI prompt instead.
     const legacyClaudeCli = agent.id === "claude" && Boolean(version && /^1\./u.test(version.trim()));
     const skipStatusProcess = Boolean(localFastCodex) || (legacyClaudeCli && isRealLocalDeps);
-    const status = agent.statusArgs.length && !skipStatusProcess
-      ? await this.deps.exec(executable, agent.statusArgs, statusTimeout, env).catch(() => ({ stdout: "", stderr: "", code: 1 }))
-      : { stdout: "", stderr: "", code: 0 };
+    const status =
+      agent.statusArgs.length && !skipStatusProcess
+        ? await this.deps
+            .exec(executable, agent.statusArgs, statusTimeout, env)
+            .catch(() => ({ stdout: "", stderr: "", code: 1 }))
+        : { stdout: "", stderr: "", code: 0 };
     const auth = localFastCodex
       ? localFastCodex
       : legacyClaudeCli && isRealLocalDeps
-        ? await readLocalClaudeAuth(this.deps.env, this.deps.homedir, this.deps.exec)
-        : agent.id === "codebuddy"
+        ? await readLocalClaudeAuth(env, this.deps.homedir, this.deps.exec)
+        : agent.id === "gemini"
           ? {
-              authenticated: versionResult.code !== 0
-                ? null
-                : isRealLocalDeps
-                  ? await probeCodeBuddyAcpAuth(executable, env)
-                  : interpretAuth(agent.id, status.stdout, status.stderr, status.code).authenticated,
+              authenticated:
+                versionResult.code !== 0
+                  ? null
+                  : Boolean(env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim()) ||
+                    (await access(join(this.deps.homedir, ".gemini", "oauth_creds.json"), constants.R_OK).then(
+                      () => true,
+                      () => false,
+                    )),
               account: null,
             }
-          : await (async () => {
-              const interpreted = interpretAuth(agent.id, status.stdout, status.stderr, status.code);
-              if (interpreted.authenticated === null && localFastCursor) return localFastCursor;
-              if (interpreted.authenticated === null && agent.id === "claude" && isRealLocalDeps) {
-                return readLocalClaudeAuth(this.deps.env, this.deps.homedir, this.deps.exec);
+          : agent.id === "codebuddy"
+            ? {
+                authenticated:
+                  versionResult.code !== 0
+                    ? null
+                    : isRealLocalDeps
+                      ? await probeCodeBuddyAcpAuth(executable, env)
+                      : interpretAuth(agent.id, status.stdout, status.stderr, status.code).authenticated,
+                account: null,
               }
-              return interpreted;
-            })();
+            : await (async () => {
+                const interpreted = interpretAuth(agent.id, status.stdout, status.stderr, status.code);
+                if (interpreted.authenticated === null && localFastCursor) return localFastCursor;
+                if (interpreted.authenticated !== true && agent.id === "claude" && isRealLocalDeps) {
+                  const localClaude = await readLocalClaudeAuth(env, this.deps.homedir, this.deps.exec);
+                  if (localClaude.authenticated) return localClaude;
+                }
+                return interpreted;
+              })();
+    if (auth.authenticated === true) {
+      this.expiredAuth.delete(agent.id);
+    }
+    const effectiveAuthenticated = this.expiredAuth.has(agent.id) ? false : auth.authenticated;
+    const effectiveAccount = this.expiredAuth.has(agent.id) ? null : auth.account;
     if (binaryFp && version) {
       this.probeCache.set(agent.id, {
         executable,
         binaryFingerprint: binaryFp,
         version,
         authFingerprint: authFp,
-        authenticated: auth.authenticated,
-        account: auth.account,
+        authenticated: effectiveAuthenticated,
+        account: effectiveAccount,
         checkedAt: Date.now(),
       });
       this.persistProbeCache();
@@ -732,13 +1028,17 @@ export class AgentOnboardingService {
       ...base,
       installed: true,
       version,
-      authenticated: auth.authenticated,
-      account: auth.account,
+      authenticated: effectiveAuthenticated,
+      account: effectiveAccount,
     };
   }
 }
 
-export function augmentedAgentPath(env: NodeJS.ProcessEnv = process.env, home: string = homedir(), extraPaths: readonly string[] = []): string {
+export function augmentedAgentPath(
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+  extraPaths: readonly string[] = [],
+): string {
   const extras = [
     ...extraPaths,
     dirname(process.execPath),
@@ -763,7 +1063,8 @@ export async function localAgentEnvironment(
 ): Promise<NodeJS.ProcessEnv> {
   const [bins, shellEnv] = await Promise.all([
     deps.nodeBinDirectories?.() ?? Promise.resolve([] as readonly string[]),
-    deps.shellEnvironment?.().catch(() => ({} as Readonly<Record<string, string>>)) ?? Promise.resolve({} as Readonly<Record<string, string>>),
+    deps.shellEnvironment?.().catch(() => ({}) as Readonly<Record<string, string>>) ??
+      Promise.resolve({} as Readonly<Record<string, string>>),
   ]);
   const companionDirs: string[] = [];
   const rgName = process.platform === "win32" ? "rg.exe" : "rg";
@@ -786,33 +1087,53 @@ export async function localAgentEnvironment(
   const shellPathParts = (shellEnv.PATH ?? "").split(delimiter).filter(Boolean);
   return {
     ...mergedEnv,
-    PATH: [...new Set([
-      ...companionDirs,
-      ...augmentedPath(mergedEnv, deps.homedir).split(delimiter),
-      ...shellPathParts,
-      ...bins,
-    ].filter(Boolean))].join(delimiter),
+    PATH: [
+      ...new Set(
+        [
+          ...companionDirs,
+          ...augmentedPath(mergedEnv, deps.homedir).split(delimiter),
+          ...shellPathParts,
+          ...bins,
+        ].filter(Boolean),
+      ),
+    ].join(delimiter),
   };
 }
 
-function execCapture(command: string, args: readonly string[], timeoutMs: number, env: NodeJS.ProcessEnv): Promise<CommandResult> {
-  return new Promise(resolvePromise => {
-    execFile(command, [...args], { timeout: timeoutMs, env, maxBuffer: 128 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-      const rawCode = (error as { code?: string | number } | null)?.code;
-      const code: number = typeof rawCode === "number" ? rawCode : error ? 1 : 0;
-      resolvePromise({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), code });
-    });
+function execCapture(
+  command: string,
+  args: readonly string[],
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv,
+): Promise<CommandResult> {
+  return new Promise((resolvePromise) => {
+    execFile(
+      command,
+      [...args],
+      { timeout: timeoutMs, env, maxBuffer: 128 * 1024, windowsHide: true },
+      (error, stdout, stderr) => {
+        const rawCode = (error as { code?: string | number } | null)?.code;
+        const code: number = typeof rawCode === "number" ? rawCode : error ? 1 : 0;
+        resolvePromise({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), code });
+      },
+    );
   });
 }
 
-async function probeLoginShellEnvironment(baseEnv: NodeJS.ProcessEnv, home: string): Promise<Readonly<Record<string, string>>> {
+async function probeLoginShellEnvironment(
+  baseEnv: NodeJS.ProcessEnv,
+  home: string,
+): Promise<Readonly<Record<string, string>>> {
   if (process.platform === "win32") return {};
   const shell = baseEnv.SHELL?.trim() || (process.platform === "darwin" ? "/bin/zsh" : "/bin/sh");
   const startMarker = "__OPENCRAFT_ENV_START__";
   const endMarker = "__OPENCRAFT_ENV_END__";
   const script = `printf '%s\\n' '${startMarker}'; env; printf '%s\\n' '${endMarker}'`;
   const captured: Record<string, string> = {};
-  for (const flags of [["-ilc", script], ["-lc", script]] as const) {
+  for (const flags of [
+    ["-ilc", script],
+    ["-lc", script],
+  ] as const) {
     const res = await execCapture(shell, flags, SHELL_PROBE_TIMEOUT_MS, { ...baseEnv, HOME: home });
     const startIdx = res.stdout.indexOf(startMarker);
     const endIdx = res.stdout.indexOf(endMarker);
@@ -849,7 +1170,12 @@ function codexArchiveAssetName(): string | null {
   return null;
 }
 
-async function installStandaloneCodex(dataDirectory: string, env: NodeJS.ProcessEnv, onLog: (chunk: string) => void, signal: AbortSignal): Promise<boolean> {
+async function installStandaloneCodex(
+  dataDirectory: string,
+  env: NodeJS.ProcessEnv,
+  onLog: (chunk: string) => void,
+  signal: AbortSignal,
+): Promise<boolean> {
   const asset = codexArchiveAssetName();
   if (!asset) {
     onLog("Standalone Codex archive is not available for this platform.\n");
@@ -880,7 +1206,7 @@ async function installStandaloneCodex(dataDirectory: string, env: NodeJS.Process
     }
     await rm(archivePath, { force: true }).catch(() => undefined);
     const entries = await readdir(binDir);
-    const binaryEntry = entries.find(item => item === "codex" || item.startsWith("codex-"));
+    const binaryEntry = entries.find((item) => item === "codex" || item.startsWith("codex-"));
     if (!binaryEntry) {
       onLog("Downloaded archive did not contain a codex executable.\n");
       await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
@@ -906,42 +1232,60 @@ async function installStandaloneCodex(dataDirectory: string, env: NodeJS.Process
 export function createOnboardingDeps(env: NodeJS.ProcessEnv = process.env, dataDirectory?: string): OnboardingDeps {
   const home = env.HOME || env.USERPROFILE || homedir();
   let shellEnvFlight: Promise<Readonly<Record<string, string>>> | null = null;
-  const invalidateShellEnvironment = () => { shellEnvFlight = null; };
+  const invalidateShellEnvironment = () => {
+    shellEnvFlight = null;
+  };
   return {
     env,
     homedir: home,
     ...(dataDirectory ? { dataDirectory } : {}),
     async exists(file) {
-      try { await access(file, constants.X_OK); return true; } catch { return false; }
+      try {
+        await access(file, constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
     },
     async cursorVersions() {
-      try { return await readdir(join(home, ".local", "share", "cursor-agent", "versions")); }
-      catch { return []; }
+      try {
+        return await readdir(join(home, ".local", "share", "cursor-agent", "versions"));
+      } catch {
+        return [];
+      }
     },
     async nodeBinDirectories() {
       const found: string[] = [];
       const nvmRoot = join(env.NVM_DIR || join(home, ".nvm"), "versions", "node");
       try {
-        const nvmDirs = (await readdir(nvmRoot, { withFileTypes: true })).filter(entry => entry.isDirectory())
-          .map(entry => entry.name).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
-          .map(version => join(nvmRoot, version, "bin"));
+        const nvmDirs = (await readdir(nvmRoot, { withFileTypes: true }))
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+          .map((version) => join(nvmRoot, version, "bin"));
         found.push(...nvmDirs);
-      } catch { /* Ignore missing nvm root. */ }
+      } catch {
+        /* Ignore missing nvm root. */
+      }
       for (const fnmRoot of [
         join(home, ".local", "share", "fnm", "node-versions"),
         join(home, "Library", "Application Support", "fnm", "node-versions"),
       ]) {
         try {
-          const fnmDirs = (await readdir(fnmRoot, { withFileTypes: true })).filter(entry => entry.isDirectory())
-            .map(entry => entry.name).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
-            .map(version => join(fnmRoot, version, "installation", "bin"));
+          const fnmDirs = (await readdir(fnmRoot, { withFileTypes: true }))
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name)
+            .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+            .map((version) => join(fnmRoot, version, "installation", "bin"));
           found.push(...fnmDirs);
-        } catch { /* Ignore missing fnm root. */ }
+        } catch {
+          /* Ignore missing fnm root. */
+        }
       }
       return found;
     },
     shellEnvironment() {
-      return shellEnvFlight ??= probeLoginShellEnvironment(env, home);
+      return (shellEnvFlight ??= probeLoginShellEnvironment(env, home));
     },
     invalidateShellEnvironment,
     async statFile(file) {
@@ -954,7 +1298,11 @@ export function createOnboardingDeps(env: NodeJS.ProcessEnv = process.env, dataD
       }
     },
     async readTextFile(file) {
-      try { return await readFile(file, "utf8"); } catch { return null; }
+      try {
+        return await readFile(file, "utf8");
+      } catch {
+        return null;
+      }
     },
     async writeTextFile(file, content) {
       await mkdir(dirname(file), { recursive: true, mode: 0o700 });
@@ -962,48 +1310,76 @@ export function createOnboardingDeps(env: NodeJS.ProcessEnv = process.env, dataD
       await writeFile(tmp, content, { mode: 0o600 });
       await rename(tmp, file);
     },
-    ...(dataDirectory ? {
-      installManagedAgent(id: OnboardingAgentId, onLog: (chunk: string) => void, signal: AbortSignal) {
-        if (id === "codex") return installStandaloneCodex(dataDirectory, env, onLog, signal);
-        return Promise.resolve(false);
-      },
-    } : {}),
+    ...(dataDirectory
+      ? {
+          installManagedAgent(id: OnboardingAgentId, onLog: (chunk: string) => void, signal: AbortSignal) {
+            if (id === "codex") return installStandaloneCodex(dataDirectory, env, onLog, signal);
+            return Promise.resolve(false);
+          },
+        }
+      : {}),
     exec(command, args, timeoutMs, commandEnv) {
       return new Promise((resolvePromise, reject) => {
-        execFile(command, args, { timeout: timeoutMs, env: commandEnv, maxBuffer: 64 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-          const rawCode = (error as { code?: string | number } | null)?.code;
-          const code: number = typeof rawCode === "number" ? rawCode : error ? 1 : 0;
-          if (rawCode === "ENOENT" || code === 127) {
-            invalidateShellEnvironment();
-          }
-          if (rawCode === "ENOENT") reject(error);
-          else resolvePromise({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), code });
-        });
+        execFile(
+          command,
+          args,
+          { timeout: timeoutMs, env: commandEnv, maxBuffer: 64 * 1024, windowsHide: true },
+          (error, stdout, stderr) => {
+            const rawCode = (error as { code?: string | number } | null)?.code;
+            const code: number = typeof rawCode === "number" ? rawCode : error ? 1 : 0;
+            if (rawCode === "ENOENT" || code === 127) {
+              invalidateShellEnvironment();
+            }
+            if (rawCode === "ENOENT") reject(error);
+            else resolvePromise({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), code });
+          },
+        );
       });
     },
     spawn(command, args, commandEnv) {
-      const child: ChildProcess = spawn(command, args, { env: commandEnv, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const child: ChildProcess = spawn(command, args, {
+        env: commandEnv,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
       const listeners = new Set<(chunk: string) => void>();
       let exit: { code: number | null } | null = null;
       let resolveExit: (result: { code: number | null }) => void = () => undefined;
-      const exited = new Promise<{ code: number | null }>(resolvePromise => { resolveExit = resolvePromise; });
-      const emit = (chunk: Buffer) => { const text = chunk.toString("utf8"); for (const listener of listeners) listener(text); };
+      const exited = new Promise<{ code: number | null }>((resolvePromise) => {
+        resolveExit = resolvePromise;
+      });
+      const emit = (chunk: Buffer) => {
+        const text = chunk.toString("utf8");
+        for (const listener of listeners) listener(text);
+      };
       child.stdout?.on("data", emit);
       child.stderr?.on("data", emit);
       child.stdin?.on("error", () => {});
-      child.once("error", err => {
+      child.once("error", (err) => {
         if ((err as NodeJS.ErrnoException)?.code === "ENOENT") invalidateShellEnvironment();
-        if (!exit) { exit = { code: 1 }; resolveExit(exit); }
+        if (!exit) {
+          exit = { code: 1 };
+          resolveExit(exit);
+        }
       });
-      child.once("exit", code => {
+      child.once("exit", (code) => {
         if (code === 127) invalidateShellEnvironment();
-        if (!exit) { exit = { code }; resolveExit(exit); }
+        if (!exit) {
+          exit = { code };
+          resolveExit(exit);
+        }
       });
       return {
-        kill() { if (child.exitCode === null && !child.killed) child.kill("SIGTERM"); },
-        write(input: string) { if (child.exitCode === null && !child.killed) child.stdin?.write(input); },
+        kill() {
+          if (child.exitCode === null && !child.killed) child.kill("SIGTERM");
+        },
+        write(input: string) {
+          if (child.exitCode === null && !child.killed) child.stdin?.write(input);
+        },
         exited,
-        onOutput(listener) { listeners.add(listener); },
+        onOutput(listener) {
+          listeners.add(listener);
+        },
       };
     },
   };
