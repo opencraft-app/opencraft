@@ -61,6 +61,7 @@
     "./codex-native-reader": "./src/codex-native-reader.ts",
     "./appserver-identity-overlay": "./src/appserver-identity-overlay.ts",
     "./token-usage-query-transport": "./src/token-usage-query-transport.ts",
+    "./codex-core-agent-usage-transport": "./src/codex-core-agent-usage-transport.ts",
     "./token-usage-query-service": "./src/token-usage-query-service.ts",
     "./codex-engine-adapter": "./src/codex-engine-adapter.ts",
     "./workspace-host": "./src/workspace-host.ts",
