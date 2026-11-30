@@ -2,6 +2,7 @@ import { AppShellStandardPage } from "./components/app-shell-standard-page";
 import { SettingsSidebarNavigation } from "./components/settings-sidebar-navigation";
 import {ConversationArchivedBadge, ConversationUnavailableState} from "./components/conversation-archived";
 import { isReadOnlyRelayHostProfile } from "./runtime/cloud-relay-client";
+import { resolveOnboardingHostId, useSilentOnboardingRescan } from "./runtime/use-silent-onboarding-rescan";
 import { recordQueueError } from "./runtime/queue-error-history";
 import { routeStackPresentation } from "./components/route-stack-motion";
 import { RouteViewStack } from "./components/route-view-stack";
@@ -1572,28 +1573,42 @@ export function App({
     catch { /* Ignore storage restrictions. */ }
     setOnboardingOverlay(null);
   }, [onboardingOverlay, composerCatalog.modelsReady, composerCatalog.models.length, noUsableModels]);
+  const onboardingHostId = useMemo(
+    () => resolveOnboardingHostId(snapshot.hostId, hostCatalog.profiles),
+    [snapshot.hostId, hostCatalog.profiles],
+  );
   const finishOnboarding = async (modelId?: string) => {
     const epoch = ++onboardingFinishEpoch.current;
+    const targetOnboardingHostId = modelId ? onboardingHostId : snapshot.hostId;
     if (modelId) {
       const revision = hostCatalog.navigation.getSnapshot().revision;
       const account = hostCatalog.threadAttention.getScope();
       const display = hostCatalog.displayContinuity.getScope();
-      const latest = await queryClient.fetchQuery({ ...composerCapabilitiesOptions(snapshot.hostId, null, runtime.resources.composerCatalog), staleTime: 0 });
+      const hasSelectedModel =
+        targetOnboardingHostId === snapshot.hostId
+          ? (await queryClient.fetchQuery({ ...composerCapabilitiesOptions(snapshot.hostId, null, runtime.resources.composerCatalog), staleTime: 0 }))
+              .models.some(model => model.id === modelId || model.model === modelId)
+          : await hostCatalog.agentRuntimes.request(targetOnboardingHostId, "model/list", {}).then(res =>
+              Array.isArray((res as { data?: unknown })?.data)
+              && ((res as { data: { id?: string; model?: string }[] }).data).some(model => model.id === modelId || model.model === modelId));
       if (epoch !== onboardingFinishEpoch.current) return;
       if (revision !== hostCatalog.navigation.getSnapshot().revision || account !== hostCatalog.threadAttention.getScope()
         || display !== hostCatalog.displayContinuity.getScope()) throw new Error("Onboarding selection scope changed");
-      if (!latest.models.some(model => model.id === modelId || model.model === modelId)) throw new Error("Selected agent model is unavailable");
+      if (!hasSelectedModel) throw new Error("Selected agent model is unavailable");
     }
-    if (modelId && draft === null) {
-      hostCatalog.navigateToHome({ execution: { collaborationSpaceId:serverSpaces.selected,hostId: asHostId(snapshot.hostId), workspace: { cwd: activeHost.workspaceBrowseRoots[0] ?? null, runtimeWorkspaceRoots: activeHost.workspaceBrowseRoots } }, entrypoint: "new-chat" });
-      await hostCatalog.selectHost(snapshot.hostId, { model: modelId, effort: null, serviceTier: null });
+    if (modelId && (draft === null || targetOnboardingHostId !== snapshot.hostId)) {
+      const targetProfile = hostCatalog.profiles.find(profile => profile.hostId === targetOnboardingHostId) ?? activeHost;
+      if (draft === null) {
+        hostCatalog.navigateToHome({ execution: { collaborationSpaceId: serverSpaces.selected, hostId: asHostId(targetOnboardingHostId), workspace: { cwd: targetProfile.workspaceBrowseRoots[0] ?? null, runtimeWorkspaceRoots: targetProfile.workspaceBrowseRoots } }, entrypoint: "new-chat" });
+      }
+      await hostCatalog.selectHost(targetOnboardingHostId, { model: modelId, effort: null, serviceTier: null });
       if (epoch !== onboardingFinishEpoch.current) return;
     }
     try { localStorage.setItem("opencraft.onboarding.completedAt", new Date().toISOString()); }
     catch { /* The gate can still close when storage is unavailable. */ }
     const remembered = onboardingNewThreadSelection(modelId);
     if (remembered) composerCatalog.rememberModelDefaults?.(remembered);
-    if (modelId && draft !== null) composerController.dispatch({ type: "set-selections", patch: { model: modelId } });
+    if (modelId && draft !== null && targetOnboardingHostId === snapshot.hostId) composerController.dispatch({ type: "set-selections", patch: { model: modelId } });
     setOnboardingOverlay(null);
   };
   useEffect(() => {
@@ -1662,21 +1677,32 @@ export function App({
   const readOnboardingAccount = useCallback(() => hostCatalog.threadAttention.getScope() ?? "anonymous", [hostCatalog]);
   const onboardingAccount = useSyncExternalStore(hostCatalog.threadAttention.subscribe, readOnboardingAccount, readOnboardingAccount);
   const onboardingDisplay = useSyncExternalStore(hostCatalog.displayContinuity.subscribe, hostCatalog.displayContinuity.getScope, hostCatalog.displayContinuity.getScope);
-  const onboardingQueryKey = useMemo(() => ["agent-onboarding", snapshot.hostId, JSON.stringify([onboardingAccount, onboardingDisplay])] as const, [snapshot.hostId, onboardingAccount, onboardingDisplay]);
+  const onboardingQueryKey = useMemo(() => ["agent-onboarding", onboardingHostId, JSON.stringify([onboardingAccount, onboardingDisplay])] as const, [onboardingHostId, onboardingAccount, onboardingDisplay]);
   const composerOnboarding = useQuery({
     queryKey: onboardingQueryKey,
     enabled: filterNewAgents,
     staleTime: 30_000,
     retry: false,
     queryFn: async () => {
-      const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, "opencraft/agents/onboarding/status", {});
+      const result = await hostCatalog.agentRuntimes.request(onboardingHostId, "opencraft/agents/onboarding/status", {});
       if (!result || typeof result !== "object" || !Array.isArray((result as { agents?: unknown }).agents)) throw new Error("Invalid onboarding status");
       return result;
     },
     refetchInterval: query => query.state.data?.agents.some(agent => agent.activity?.phase === "running") ? 2000 : false,
   });
+  useSilentOnboardingRescan({
+    enabled: filterNewAgents && !composerOnboarding.isPending,
+    hostId: onboardingHostId,
+    queryKey: onboardingQueryKey,
+    queryClient,
+    requestRescan: () => hostCatalog.agentRuntimes.request(onboardingHostId, "opencraft/agents/onboarding/status", { rescan: true }),
+    onReadinessChanged: () => {
+      composerCatalog.retryModels();
+      if (onboardingHostId !== snapshot.hostId) engineCatalog.groups.find(group => group.hostId === onboardingHostId)?.retry?.();
+    },
+  });
   const runComposerOnboardingAction = useCallback(async (agentId: string, action: "sign-in" | "install" | "upgrade" | "submit-code" | "cancel", code?: string) => {
-    const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, "opencraft/agents/onboarding/act", {
+    const result = await hostCatalog.agentRuntimes.request(onboardingHostId, "opencraft/agents/onboarding/act", {
       id: agentId,
       action,
       ...(code ? { code } : {}),
@@ -1685,7 +1711,8 @@ export function App({
       queryClient.setQueryData(onboardingQueryKey, result);
     }
     composerCatalog.retryModels();
-  }, [hostCatalog.agentRuntimes, snapshot.hostId, queryClient, onboardingQueryKey, composerCatalog]);
+    if (onboardingHostId !== snapshot.hostId) engineCatalog.groups.find(group => group.hostId === onboardingHostId)?.retry?.();
+  }, [hostCatalog.agentRuntimes, onboardingHostId, snapshot.hostId, queryClient, onboardingQueryKey, composerCatalog, engineCatalog.groups]);
   const residentHarnessEntries = useMemo(() => {
     if (!filterNewAgents) return undefined;
     const defaults: readonly { id: "codex" | "claude" | "cursor" | "codebuddy"; engineId: string; label: string; canInstallPackage: boolean; installUrl: string }[] = [
@@ -1698,7 +1725,7 @@ export function App({
     return defaults.map(spec => {
       const observed = observedById.get(spec.id);
       const engineId = observed?.engineId ?? spec.engineId;
-      const enabled = agentAvailability.enabled(snapshot.hostId, engineId);
+      const enabled = agentAvailability.enabled(onboardingHostId, engineId);
       const canInstallPackage = observed?.canInstallPackage ?? spec.canInstallPackage;
       const installUrl = observed?.installUrl ?? spec.installUrl;
       return {
@@ -1720,11 +1747,15 @@ export function App({
         onSignIn: () => { void runComposerOnboardingAction(spec.id, "sign-in"); },
         onCancel: () => { void runComposerOnboardingAction(spec.id, "cancel"); },
         onSubmitCode: (code: string) => { void runComposerOnboardingAction(spec.id, "submit-code", code); },
-        onRecheck: () => { void composerOnboarding.refetch(); composerCatalog.retryModels(); },
-        onEnable: () => { void agentAvailability.setEnabled(snapshot.hostId, engineId, true); },
+        onRecheck: () => {
+          void composerOnboarding.refetch();
+          composerCatalog.retryModels();
+          if (onboardingHostId !== snapshot.hostId) engineCatalog.groups.find(group => group.hostId === onboardingHostId)?.retry?.();
+        },
+        onEnable: () => { void agentAvailability.setEnabled(onboardingHostId, engineId, true); },
       };
     });
-  }, [filterNewAgents, intl, composerOnboarding.data, composerOnboarding.refetch, agentAvailability, snapshot.hostId, runComposerOnboardingAction, composerCatalog]);
+  }, [filterNewAgents, intl, composerOnboarding.data, composerOnboarding.refetch, agentAvailability, onboardingHostId, snapshot.hostId, runComposerOnboardingAction, composerCatalog, engineCatalog.groups]);
   const composerSelectionCatalog = useMemo<ComposerSelectionCatalog>(
     () => ({
       currentAgentId: currentThreadAgent?.id ?? null,
@@ -1776,7 +1807,7 @@ export function App({
         machineRole: role,
         isLocalMachine: role === "local",
         isConversationMachine: ownerMachine?.id === activeMachine?.id,
-        residentAgents: group.hostId === snapshot.hostId ? residentHarnessEntries : undefined,
+        residentAgents: group.hostId === onboardingHostId ? residentHarnessEntries : undefined,
         models: projectComposerModelChoices((canContinueWithAgent ? group.models.length ? group.models : composerCatalog.models : group.hostId === snapshot.hostId ? composerCatalog.models : group.models).filter(model => canContinueWithAgent
           ? model.agentId === conversationAgent || agentAvailability.enabled(group.hostId, model.agentId ?? hostGroupAgentId(group.hostId) ?? "host")
           : filterModelsForNewDraft([model], group.hostId, snapshot.hostId, agentAvailability.enabled, hostGroupAgentId(group.hostId)).length > 0)),
@@ -1811,7 +1842,7 @@ export function App({
         composerCatalog.permissionProfileError?.message ?? null,
     }),
     [
-      filterNewAgents, canContinueWithAgent, conversationAgent, currentThreadAgent, activeThreadId, agentAvailability, openSettingsFromConversation, modelSelectionPolicy, embedded?.onConfigureModels, presentation.executionSelection, engineCatalog, draft, hostCatalog, snapshot.hostId, hostGroupLabel, hostGroupAgentId, machines, activeMachine, intl, residentHarnessEntries, composerOnboarding.refetch,
+      filterNewAgents, canContinueWithAgent, conversationAgent, currentThreadAgent, activeThreadId, agentAvailability, openSettingsFromConversation, modelSelectionPolicy, embedded?.onConfigureModels, presentation.executionSelection, engineCatalog, draft, hostCatalog, onboardingHostId, snapshot.hostId, hostGroupLabel, hostGroupAgentId, machines, activeMachine, intl, residentHarnessEntries, composerOnboarding.refetch,
       settingsContributionSnapshot, extensionPlatform, internalDeveloperMode,
       composerCatalog.isFetching,
       composerCatalog.modelError,

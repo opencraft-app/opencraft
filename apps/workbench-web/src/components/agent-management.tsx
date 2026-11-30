@@ -2,12 +2,13 @@ import { useCallback, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAppServerHosts, useAppServerHostSnapshot, useComposerCatalog } from "../runtime/appserver-runtime-context";
 import { useAgentAvailability } from "../runtime/use-agent-availability";
+import { resolveOnboardingHostId } from "../runtime/use-silent-onboarding-rescan";
 import { AgentOnboarding, type AgentOnboardingProps } from "./agent-onboarding";
 
 export function HostAgentOnboarding({ targetHostId, ...props }: Pick<AgentOnboardingProps, "presentation" | "onFinish" | "onClose" | "onUseModels" | "onImported"> & { targetHostId?: string }) {
   const snapshot = useAppServerHostSnapshot();
-  const hostId = targetHostId ?? snapshot.hostId;
   const hosts = useAppServerHosts();
+  const hostId = resolveOnboardingHostId(targetHostId ?? snapshot.hostId, hosts.profiles);
   const query = useQueryClient();
   const readAccount = useCallback(() => hosts.threadAttention.getScope() ?? "anonymous", [hosts]);
   const account = useSyncExternalStore(hosts.threadAttention.subscribe, readAccount, readAccount);
