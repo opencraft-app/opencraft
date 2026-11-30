@@ -162,7 +162,7 @@ function Fixture() {
   const preferences = useUiPreferencesRuntime();
   useEffect(() => bindInteractionDensity(document, preferences), [preferences]);
   const [selected, setSelected] = useState("t-run");
-  const [running, setRunning] = useState(true);
+  const [activity, setActivity] = useState("running");
   const [threadSelections, setThreadSelections] = useState(0);
   const [destination, setDestination] = useState("context");
   const [routeSettingsSlug, setRouteSettingsSlug] = useState(null);
@@ -194,7 +194,7 @@ function Fixture() {
     density: (touch) => preferences.set("interface.touchFriendly", touch ? "on" : "off"),
     theme: setThemePreference,
     setPlacement,
-    setRunning,
+    setActivity,
     group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
     photos: { explicitPhoto, resolvedPhoto },
     state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
@@ -203,7 +203,8 @@ function Fixture() {
   const threads = initialThreads.map((t) => ({
     ...t,
     pinned: pinnedIds.includes(t.id),
-    status: t.id === "t-run" && !running ? "ready" : t.status,
+    status: t.id === "t-run" && activity !== "running" ? "ready" : t.status,
+    goalActive: t.id === "t-run" && activity === "goal",
   }));
   const route = routeSettingsSlug !== null ? { kind: "settings", slug: routeSettingsSlug } : { kind: "conversation" };
   const routeSettingsOpen = routeSettingsSlug !== null;
@@ -605,12 +606,22 @@ try {
   const runningPicture = await visibleBox(avatar);
   const runningIndicator = await visibleBox(activity);
   assert.ok(runningPicture.x + runningPicture.width <= runningIndicator.x, "The avatar is between the title and status");
-  await page.evaluate(() => (window as any).fixture.setRunning(false));
+  await page.evaluate(() => (window as any).fixture.setActivity("ready"));
   await activity.waitFor({ state: "hidden" });
   const idlePicture = await visibleBox(avatar);
   assert.equal(idlePicture.x, runningPicture.x, "Status changes leave the trailing avatar in place");
+
+  // The pulsing Goal glyph yields its paint to the More action on hover.
+  await page.evaluate(() => (window as any).fixture.setActivity("goal"));
+  await activity.waitFor({ state: "visible" });
+  const more = page.locator("#oc-sidebar-row-more-recent_local_t-run");
+  await more.hover();
+  await activity.waitFor({ state: "hidden" });
+  await more.click();
+  await page.locator("#oc-sidebar-row-context-menu").waitFor();
+  await page.keyboard.press("Escape");
   await page.evaluate(() => {
-    (window as any).fixture.setRunning(true);
+    (window as any).fixture.setActivity("running");
     (window as any).fixture.setPlacement("title");
   });
   const draft = page.getByRole("textbox", { name: "Draft" });
@@ -685,6 +696,15 @@ try {
   await touchPopup.waitFor({ state: "visible" });
   assert.equal((await touchPage.evaluate(() => (window as any).fixture.state())).threadSelections, 0);
   await touchPage.screenshot({ path: resolve(output, "touch-participants-tap.png") });
+  await touchPage.keyboard.press("Escape");
+  await touchPopup.waitFor({ state: "hidden" });
+  await touchPage.locator("#oc-sidebar-row-more-recent_local_t-run").tap();
+  const touchActions = touchPage.locator("#oc-sidebar-row-action-sheet");
+  await touchActions.waitFor({ state: "visible" });
+  await touchPage.locator("#oc-sidebar-row-action-sheet-cancel").tap();
+  await touchActions.waitFor({ state: "hidden" });
+  await touchTrigger.tap();
+  await touchPopup.waitFor({ state: "visible" });
   await touchPage.evaluate(() => (window as any).fixture.group("author", true));
   await touchPopup.waitFor({ state: "hidden" });
   await touchTrigger.waitFor({ state: "detached" });
