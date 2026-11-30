@@ -439,13 +439,10 @@ export class CodexBridgeRuntime {
         // active execution through its own persisted native binding.
         if (this.creating.has(threadId))
           throw new CodexBridgeError("explicit-reject", "Session creation already pending");
-        try {
-          this.adapter.nativeSession(threadId);
-          throw new CodexBridgeError("explicit-reject", "Session already exists");
-        } catch (error) {
-          if (!(error instanceof CodexBridgeError) || error.message !== "Session is not bound") throw error;
-        }
         const nativeId = identifier(p.providerThreadId);
+        const previous = this.adapter.boundNativeSession(threadId);
+        if (previous !== undefined && (p.recoverActive !== true || previous !== nativeId))
+          throw new CodexBridgeError("explicit-reject", "Session already exists");
         if (p.recoverActive === true) this.retainArchiveRoute(threadId, nativeId);
         this.creating.add(threadId);
         let recovering = false;
@@ -453,15 +450,18 @@ export class CodexBridgeRuntime {
           const read = object(
             object(await this.owner.request("thread/read", { threadId: nativeId, includeTurns: false })).thread,
           );
-          if (p.recoverActive === true && read.id === nativeId && rolloutArchiveState(read) === "archived")
+          if (p.recoverActive === true && read.id === nativeId && rolloutArchiveState(read) === "archived") {
+            this.adapter.forgetBinding(threadId);
             throw new CodexArchiveConflict("Native session is archived", "archived", true);
+          }
           const status = object(read.status).type;
           const recoverRunning = p.recoverActive === true && status === "active";
           if (read.id !== nativeId || (!recoverRunning && !["idle", "notLoaded"].includes(String(status))))
             throw new CodexBridgeError("explicit-reject", "Only an idle existing session can be adopted");
+          if (status === "notLoaded") this.adapter.forgetBinding(threadId);
           const open = Array.isArray(p.openTurns) ? p.openTurns.map(identifier) : [];
           let outcomes = !recoverRunning && open.length ? await this.readOpenTurnOutcomes(nativeId, open) : [];
-          if (recoverRunning) {
+          if (recoverRunning && this.adapter.boundNativeSession(threadId) === undefined) {
             // Install the route before subscribing to the existing loop so
             // completion and approval replay can reach it during resume.
             this.adapter.bind(threadId, nativeId);
@@ -471,7 +471,7 @@ export class CodexBridgeRuntime {
           if (object(result.thread).id !== nativeId)
             throw new CodexBridgeError("explicit-reject", "Native session identity changed during adoption");
           if (recoverRunning) outcomes = await this.readOpenTurnOutcomes(nativeId, open, true);
-          else this.adapter.bind(threadId, nativeId);
+          else if (this.adapter.boundNativeSession(threadId) === undefined) this.adapter.bind(threadId, nativeId);
           this.callback("thread/identity", { threadId, providerThreadId: nativeId, sessionRestorable: true });
           if (outcomes.length) this.adapter.recovered(threadId, outcomes);
           return result;

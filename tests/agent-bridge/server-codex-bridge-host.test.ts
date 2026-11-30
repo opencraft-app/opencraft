@@ -35,6 +35,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await Promise.all([false, true].map(archived => mkdir(dirname(rollout("fixture", archived)), { recursive: true })));
   const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[] }>();
   let pauseUnarchive = async () => {};
+  let pauseNativeResume: (() => Promise<void>) | undefined;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
   let unarchiveFault: "before" | "after" | "after-confirmed" | undefined;
@@ -92,10 +93,18 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         return;
       }
       if (frame.method === "initialized") return;
-      if (frame.method === "thread/start") {
+      if (frame.method === "thread/start" || frame.method === "thread/fork") {
+        const source = frame.method === "thread/fork" ? sessions.get(frame.params.threadId) : undefined;
+        if (frame.method === "thread/fork") {
+          lifecycleRequests.push(frame.method);
+          if (!source?.loaded) {
+            socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Fork source is not loaded" } }));
+            return;
+          }
+        }
         const id = `native-${++seq}`;
-        const cwd = String(frame.params?.cwd ?? root);
-        sessions.set(id, { id, cwd, loaded: true, archived: false, turns: [] });
+        const cwd = source?.cwd ?? String(frame.params?.cwd ?? root);
+        sessions.set(id, { id, cwd, loaded: true, archived: false, turns: structuredClone(source?.turns ?? []) });
         await writeFile(rollout(id, false), "");
         socket.send(
           JSON.stringify({
@@ -118,6 +127,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         return;
       }
       if (frame.method === "thread/resume") {
+        if (pauseNativeResume) {
+          const pause = pauseNativeResume;
+          pauseNativeResume = undefined;
+          await pause();
+        }
         const current = sessions.get(frame.params.threadId) ?? {
           id: frame.params.threadId,
           cwd: root,
@@ -516,6 +530,19 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     const archive = () => execution.setArchived!(ref, "archive", writeContext);
     const unarchive = () => execution.setArchived!(ref, "unarchive", writeContext);
     const show = () => execution.metadata!(ref);
+    const assertPassiveShow = async () => {
+      const unexpectedResume = Promise.withResolvers<void>();
+      pauseNativeResume = async () => { unexpectedResume.resolve(); };
+      try {
+        assert.equal((await show()).archived, false);
+        await Promise.race([
+          unexpectedResume.promise.then(() => assert.fail("Metadata show resumed native execution")),
+          new Promise(resolve => setTimeout(resolve, 80)),
+        ]);
+      } finally {
+        pauseNativeResume = undefined;
+      }
+    };
     const listed = async () => (await execution.discoverMetadata!({ serverId: ref.serverId }))
       .conversations.some(row => row.ref.threadId === parentId);
     const log = () => execution.readTail!(ref, 10);
@@ -592,8 +619,25 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       await unarchiving;
     }
     assert.deepEqual(await unarchiving, { ref, archived: false });
-    assert.equal((await show()).archived, false);
-    assert.deepEqual(lifecycleRequests, ["thread/archive", "thread/unarchive", "thread/resume"]);
+    await assertPassiveShow();
+    assert.deepEqual(lifecycleRequests, ["thread/archive", "thread/unarchive"]);
+    await rt.test("fork waits for the source attachment immediately after unarchive", async () => {
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      pauseNativeResume = () => { entered.resolve(); return release.promise; };
+      const pendingFork = rpc("fork-after-unarchive", "thread/fork", { threadId: parentId }, aliceContext);
+      try {
+        await Promise.race([entered.promise, pendingFork.then(() => assert.fail("Fork ran before source attachment"))]);
+        assert.equal(sessions.get(nativeId)?.loaded, false);
+        assert.deepEqual(lifecycleRequests, ["thread/archive", "thread/unarchive"]);
+      } finally {
+        release.resolve();
+        pauseNativeResume = undefined;
+      }
+      const forked = await pendingFork;
+      assert.match(forked.thread.id, /^bridge:codex:/u);
+      assert.deepEqual(lifecycleRequests, ["thread/archive", "thread/unarchive", "thread/resume", "thread/fork"]);
+    });
     assert.deepEqual((await log()).entries, prefix);
     assert.deepEqual((await execution.readBounded!(ref, null)).entries, prefix.slice(0, 1));
     assert.equal(await listed(), true);
@@ -680,7 +724,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         }
         const retained = async () => (await bridgeHost.snapshot()).routes.find((row: { route: string }) => row.route === route);
         assert.equal((await retained()).archive_state, "archived");
-        assert.equal((await show()).archived, false);
+        await assertPassiveShow();
         assert.equal((await retained()).generation, changeGeneration ? "codex-3" : "codex-2");
         assert.equal((await retained()).archive_state, "active");
         assert.deepEqual((await log()).entries, continued.entries);
@@ -694,7 +738,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       await rename(rollout(nativeId, true), rollout(nativeId, false));
       Object.assign(sessions.get(nativeId)!, { archived: false, loaded: false });
       lifecycleRequests.length = 0;
-      assert.equal((await show()).archived, false);
+      await assertPassiveShow();
       assert.deepEqual((await log()).entries, continued.entries);
       assert.deepEqual(lifecycleRequests, ["thread/resume"]);
 

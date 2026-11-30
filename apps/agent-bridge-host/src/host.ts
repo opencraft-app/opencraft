@@ -615,6 +615,11 @@ export class BridgeHost {
       ? createHash("sha256").update(stable({ ...command, params: legacyParams })).digest("hex")
       : undefined;
     const route = routeKey(command.serverId, command.threadId);
+    if (command.method === "session/fork") {
+      const source = routeKey(command.serverId, identifier(command.params.sourceThreadId));
+      const { generation } = await this.retainedRoute(source);
+      if (generation && this.generations.get(generation)?.provider.providerId === "codex") await this.migrate(source);
+    }
     if (command.method === "session/resume") {
       const state = await this.storage.call<{ nativeSession: { native_id: string; restorable: number } | null }>(
         "threadState",
@@ -703,7 +708,7 @@ export class BridgeHost {
     this.rebinds.set(route, { peer, operation });
     return operation;
   }
-  private readonly migrations = new Map<string, Promise<void>>();
+  private readonly migrations = new Map<string, { operation: Promise<void>; archivedOnly: boolean }>();
   /**
    * Move an idle route from an older generation to the current one, so provider
    * updates reach existing Threads: the old provider releases the native
@@ -711,12 +716,16 @@ export class BridgeHost {
    * Both generations must declare adoption. Any refusal leaves the route where
    * it is; it simply runs on its generation and is tried again at its next turn.
    */
-  private migrate(route: string): Promise<void> {
+  private migrate(route: string, archivedOnly = false): Promise<void> {
     const pending = this.migrations.get(route);
-    if (pending) return pending;
+    if (pending) {
+      if (archivedOnly || !pending.archivedOnly) return pending.operation;
+      return pending.operation.then(() => this.migrate(route));
+    }
     const operation = (async () => {
       type Candidate = { generation: string | null; current: string; archiveState?: ConfirmedArchiveState | "unconfirmed"; nativeId: string | null; busy: boolean };
       let state = await this.storage.call<Candidate>("migration", { route });
+      if (archivedOnly && state.archiveState === "active") return;
       // Reads and resumes the window sends just before a turn settle quickly; wait for them, not for work.
       for (let attempt = 0; state.archiveState === "active" && state.busy && state.generation !== state.current && attempt < 30; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -823,7 +832,7 @@ export class BridgeHost {
         this.migrations.delete(route);
         return this.drain();
       });
-    this.migrations.set(route, operation);
+    this.migrations.set(route, { operation, archivedOnly });
     return operation;
   }
   private queueRoute(route: string): Promise<{ generation: string | null; epoch: number; queueActive: boolean }> {
@@ -937,7 +946,16 @@ export class BridgeHost {
         await this.settleCommand({ id: command.commandId, state: "rejected" });
         return;
       }
-      const codexArchive = peer.config.provider.providerId === "codex" && isArchiveCommand(command.method);
+      const codex = peer.config.provider.providerId === "codex";
+      const codexArchive = codex && isArchiveCommand(command.method);
+      const forkSource = command.method === "session/fork"
+        ? routeKey(command.serverId, identifier(command.params.sourceThreadId)) : undefined;
+      if (codex && forkSource !== undefined) {
+        const source = await this.retainedRoute(forkSource);
+        if (source.generation !== receipt.generation || source.archiveState !== "active" || source.archivePending ||
+          !(await this.bound(peer, forkSource, source.epoch)))
+          throw Error("Fork source execution is unavailable");
+      }
       const retainedDelete = peer.supportsRetainedArchives && command.method === "session/delete"
         ? await this.retainedRoute(receipt.route) : undefined;
       const detachedDeleteId = retainedDelete?.archiveState === "archived" ? retainedDelete.nativeId : null;
@@ -1073,9 +1091,7 @@ export class BridgeHost {
         const path = [...new Set(paths.flatMap(value => value?.split(":") ?? []))].join(":");
         cliEnvironment = { ...cliEnvironment, ...git, ...(path ? { PATH: path } : {}) };
       }
-      // A fork names its source by public Thread; the provider knows sessions by route.
-      if (command.method === "session/fork")
-        providerParams.sourceThreadId = routeKey(command.serverId, identifier(command.params.sourceThreadId));
+      if (forkSource !== undefined) providerParams.sourceThreadId = forkSource;
       // Recovery treats only committed dispatches as potentially sent.
       if (!dispatched) await recordDispatch();
       const start = command.method === "turn/start" ? { observed: false, commandId: command.commandId } : undefined;
@@ -1282,7 +1298,8 @@ export class BridgeHost {
       throw Object.assign(Error("Invalid archive history intent"), { code: -32602, kind: "invalid" });
     if (Buffer.byteLength(stable(params)) > 512 * 1024) throw Error("Observation too large");
     const route = routeKey(identifier(body.serverId), identifier(body.threadId));
-    const forHistory = openArchivedHistory !== true && !(params.view === "thread" && params.includeTurns !== true);
+    const metadataOnly = params.view === "thread" && params.includeTurns !== true;
+    const forHistory = openArchivedHistory !== true && !metadataOnly;
     const readBinding = () => this.retainedRoute(route, forQueue, forHistory);
     const assertReadable = ({ archiveState, queueActive }: Awaited<ReturnType<typeof readBinding>>) => {
       if (forQueue && !queueActive) throw Error("Thread archive state prevents queue observation");
@@ -1297,7 +1314,8 @@ export class BridgeHost {
     let binding = await readBinding();
     if ((this.rebinding.has(route) || binding.archiveState === "archived" || binding.archiveState === "unconfirmed")
       && !binding.archivePending) {
-      await this.migrate(route);
+      const codex = binding.generation !== null && this.generations.get(binding.generation)?.provider.providerId === "codex";
+      await this.migrate(route, metadataOnly && codex);
       binding = await readBinding();
     }
     assertReadable(binding);
@@ -1310,7 +1328,9 @@ export class BridgeHost {
     if (this.closing || current.generation !== binding.generation || current.epoch !== binding.epoch)
       throw Error("Observation owner changed");
     const codex = peer.config.provider.providerId === "codex";
-    let retainedNativeId = codex && (current.archiveState !== "active" || current.archivePending) ? current.nativeId : null;
+    const passiveMetadata = metadataOnly && peer.supportsRetainedArchives;
+    let retainedNativeId = codex && (passiveMetadata || current.archiveState !== "active" || current.archivePending)
+      ? current.nativeId : null;
     if (retainedNativeId === null && this.rebinding.has(route)) {
       const recovered = await this.bound(peer, route, binding.epoch);
       const latest = await readBinding();
@@ -1327,17 +1347,18 @@ export class BridgeHost {
     });
     const result = "result" in response ? response.result : undefined;
     const thread = (result as { thread?: unknown } | null)?.thread;
-    const metadataOnly = params.view === "thread" && params.includeTurns !== true;
-    if (metadataOnly && peer.supportsRetainedArchives && current.archiveState === "archived" &&
+    if (passiveMetadata && (current.archiveState === "active" || current.archiveState === "archived") &&
       !current.archivePending && current.nativeId !== null && thread && typeof thread === "object" && !Array.isArray(thread)) {
       const inspected = object(thread);
-      if (inspected.id === current.nativeId && rolloutArchiveState(inspected) === "active") {
+      const state = inspected.id === current.nativeId ? rolloutArchiveState(inspected) : undefined;
+      if (state !== undefined && state !== current.archiveState) {
         const high = await this.storage.call<number | undefined>("reconcileRetainedArchive", {
-          route, generation: binding.generation, revision: current.archiveRevision, state: "active", inspectedThread: inspected,
+          route, generation: binding.generation, revision: current.archiveRevision, state, inspectedThread: inspected,
         });
         if (high !== undefined) {
+          if (state === "archived") this.rebinding.add(route);
           this.notifyOutbox(high);
-          this.queue.schedule(route);
+          if (state === "active") this.queue.schedule(route);
         }
       }
     }
