@@ -1,25 +1,62 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
 import { WebSocketServer, type WebSocket } from "ws";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
+import { InterruptedTurnRecovery } from "@opencraft/host-recovery";
 import { ModelPolicyStore } from "@opencraft/model-usage-policy";
 import { ModelPolicyTransport, projectModelCatalog } from "@opencraft/model-usage-policy/transport";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/server-codex-bridge-host.js";
 import { OpenCraftHostQueue } from "../../apps/opencraft-daemon/src/opencraft-host-queue.js";
+import type { CodexRuntimeEndpoints } from "../../apps/opencraft-daemon/src/codex-native-core-transport.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 
 type Frame = Record<string, any>;
 
-test("oversized orchestration history stays bounded and legacy queue receipts remain available", async (t) => {
+let sharedBridgeArtifact: { dir: string; path: string; digest: string } | undefined;
+async function ensureCodexBridgeArtifact() {
+  if (sharedBridgeArtifact) return sharedBridgeArtifact;
+  const dir = await mkdtemp("/tmp/ocsb-artifact-");
+  const path = join(dir, "codex-main.cjs");
+  await build({
+    entryPoints: [resolve("apps/agent-bridge-host/src/codex-main.ts")],
+    outfile: path,
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+  });
+  const digest = createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+  sharedBridgeArtifact = { dir, path, digest };
+  return sharedBridgeArtifact;
+}
+
+test.after(async () => {
+  if (sharedBridgeArtifact) {
+    await rm(sharedBridgeArtifact.dir, { recursive: true, force: true });
+    sharedBridgeArtifact = undefined;
+  }
+});
+
+interface RegressionFixtureOptions {
+  readonly separateRuntimeSocket?: boolean;
+  readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
+  readonly extraSessions?: (root: string) => Array<[string, Frame]>;
+  readonly onItemsList?: (frame: Frame, session: Frame) => Frame | undefined;
+}
+
+async function createRegressionFixture(t: test.TestContext, options: RegressionFixtureOptions = {}) {
   const root = await mkdtemp("/tmp/ocsb-regression-");
   const coreSock = join(root, "core.sock");
+  const runtimeControlSock = join(root, "runtime-control.sock");
   const nativeSock = join(root, "native.sock");
+  const wrongNativeSock = join(root, "wrong-native.sock");
   const bridgeToken = "private-bridge-token-00000000000000000000";
   const largeThread = "legacy-large-thread";
   const largeText = "x".repeat(256 * 1024);
@@ -43,11 +80,14 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
       error: null,
       items: [
         { id: "large-latest-u", type: "userMessage", clientId: "latest", content: [{ type: "text", text: "finish" }] },
-        { id: "large-latest-a", type: "agentMessage", text: "orchestration finished", phase: "final_answer" },
+        { id: "large-latest-tool", type: "commandExecution", aggregatedOutput: "tool-noise" },
+        { id: "large-latest-a1", type: "agentMessage", text: "first segment", phase: "commentary" },
+        { id: "large-latest-a2", type: "agentMessage", text: "orchestration finished", phase: "final_answer" },
       ],
     },
   ]);
-  const sessions = new Map<string, any>([
+
+  const sessions = new Map<string, Frame>([
     [
       largeThread,
       {
@@ -55,17 +95,34 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
         cwd: root,
         archived: false,
         loaded: false,
+        status: { type: "notLoaded" },
         model: "gpt-test",
         reasoningEffort: "high",
         turns: largeTurns,
       },
     ],
+    ...(options.extraSessions?.(root) ?? []),
   ]);
+
   let sequence = 0;
   let fullLargeReads = 0;
+  let wrongNativeConnections = 0;
+  let fenceCalls = 0;
+  let fenceTripped = false;
+  let runtimeHealthCalls = 0;
   const sockets = new Map<WebSocket, string>();
   const hostServiceCloses: string[] = [];
   const requests: Frame[] = [];
+
+  const healthPayload = (socketPath: string) =>
+    JSON.stringify({
+      protocolVersion: 1,
+      pid: process.pid,
+      codexPid: process.pid,
+      nativeSocket: socketPath,
+      executionIncarnation: "inc-1",
+      accounts: [],
+    });
 
   const coreHttp = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -86,17 +143,46 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
       res.end(JSON.stringify({ accounts: [] }));
       return;
     }
-    res.end(
-      JSON.stringify({
-        protocolVersion: 1,
-        pid: process.pid,
-        codexPid: process.pid,
-        nativeSocket: nativeSock,
-        executionIncarnation: "inc-1",
-        accounts: [],
-      }),
-    );
+    res.end(healthPayload(options.separateRuntimeSocket ? wrongNativeSock : nativeSock));
   });
+
+  const extraServers: Server[] = [];
+  let coreRuntime: CodexRuntimeEndpoints | undefined;
+  let wrongNativeWs: WebSocketServer | undefined;
+  if (options.separateRuntimeSocket) {
+    const runtimeControlHttp = createServer((req, res) => {
+      if (req.headers.authorization !== "Bearer runtime-secret") {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      runtimeHealthCalls++;
+      res.setHeader("content-type", "application/json");
+      // Runtime control returns the in-container path; coreRuntime.nativeSocket overrides it.
+      res.end(healthPayload(wrongNativeSock));
+    });
+    const wrongNativeHttp = createServer();
+    wrongNativeWs = new WebSocketServer({ server: wrongNativeHttp });
+    wrongNativeWs.on("connection", (socket) => {
+      wrongNativeConnections++;
+      socket.terminate();
+    });
+    await Promise.all([
+      new Promise<void>((resolve) => runtimeControlHttp.listen(runtimeControlSock, resolve)),
+      new Promise<void>((resolve) => wrongNativeHttp.listen(wrongNativeSock, resolve)),
+    ]);
+    extraServers.push(runtimeControlHttp, wrongNativeHttp);
+    coreRuntime = {
+      endpoint: runtimeControlSock,
+      token: async () => "runtime-secret",
+      nativeSocket: nativeSock,
+      fence: async (operation) => {
+        fenceCalls++;
+        if (fenceTripped) throw new Error("Workspace incarnation changed");
+        return operation();
+      },
+    };
+  }
 
   const nativeHttp = createServer();
   const nativeWs = new WebSocketServer({ server: nativeHttp });
@@ -132,6 +218,7 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
           cwd: String(frame.params?.cwd ?? root),
           archived: false,
           loaded: true,
+          status: { type: "idle" },
           model: frame.params?.model ?? "gpt-test",
           reasoningEffort: "high",
           turns: [],
@@ -150,7 +237,10 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
       }
       if (frame.method === "thread/unsubscribe") {
         const current = sessions.get(frame.params.threadId);
-        if (current) current.loaded = false;
+        if (current) {
+          current.loaded = false;
+          current.status = { type: "notLoaded" };
+        }
         send(socket, { id: frame.id, result: {} });
         return;
       }
@@ -158,6 +248,7 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
         const current = sessions.get(frame.params.threadId);
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
         current.loaded = true;
+        current.status = { type: "idle" };
         send(socket, {
           id: frame.id,
           result: {
@@ -178,7 +269,7 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
         if (frame.params.includeTurns === true && frame.params.threadId === largeThread) {
           fullLargeReads++;
-          await new Promise((resolve) => setTimeout(resolve, 250));
+          await new Promise((resolve) => setTimeout(resolve, 150));
         }
         send(socket, {
           id: frame.id,
@@ -187,7 +278,7 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
               id: current.id,
               cwd: current.cwd,
               path: join(root, `${current.id}.jsonl`),
-              status: { type: current.loaded ? "idle" : "notLoaded" },
+              status: current.status ?? { type: current.loaded ? "idle" : "notLoaded" },
               model: current.model,
               reasoningEffort: current.reasoningEffort,
               turns: frame.params.includeTurns === true ? current.turns : [],
@@ -198,17 +289,36 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
       }
       if (frame.method === "thread/turns/list") {
         const current = sessions.get(frame.params.threadId);
+        if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
         const ordered = frame.params.sortDirection === "desc" ? [...current.turns].reverse() : [...current.turns];
-        const data = ordered.slice(0, frame.params.limit ?? 10).map((turn: any) => ({
-          ...turn,
-          items: frame.params.itemsView === "notLoaded" ? [] : turn.items,
-          itemsView: frame.params.itemsView ?? "summary",
-        }));
-        send(socket, { id: frame.id, result: { data, nextCursor: null } });
+        const offset = Number(frame.params.cursor ?? 0);
+        const limit = Number(frame.params.limit ?? 10);
+        const end = offset + limit;
+        const data = ordered.slice(offset, end).map((turn: any) => {
+          // Real native summary returns partial items (not the complete final assistant answer).
+          const items =
+            frame.params.itemsView === "notLoaded"
+              ? []
+              : frame.params.itemsView === "summary"
+                ? turn.items.filter((item: any) => item.type === "userMessage").slice(0, 1)
+                : turn.items;
+          return {
+            ...turn,
+            items,
+            itemsView: frame.params.itemsView ?? "summary",
+          };
+        });
+        send(socket, { id: frame.id, result: { data, nextCursor: end < ordered.length ? String(end) : null } });
         return;
       }
       if (frame.method === "thread/items/list") {
         const current = sessions.get(frame.params.threadId);
+        if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
+        const custom = options.onItemsList?.(frame, current);
+        if (custom) {
+          send(socket, { id: frame.id, ...custom });
+          return;
+        }
         let entries = current.turns.flatMap((turn: any) =>
           frame.params.turnId === undefined || frame.params.turnId === turn.id
             ? turn.items.map((item: any) => ({ turnId: turn.id, item }))
@@ -216,7 +326,8 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
         );
         if (frame.params.sortDirection === "desc") entries = entries.reverse();
         const offset = Number(frame.params.cursor ?? 0);
-        const end = offset + Number(frame.params.limit ?? 10);
+        const limit = Number(frame.params.limit ?? 10);
+        const end = offset + limit;
         send(socket, {
           id: frame.id,
           result: { data: entries.slice(offset, end), nextCursor: end < entries.length ? String(end) : null },
@@ -284,15 +395,16 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
   ]);
 
   const coreConfig = join(root, "core.json");
-  await writeFile(coreConfig, JSON.stringify({ endpoint: coreSock, token: "core-token" }), { mode: 0o600 });
-  const artifact = join(root, "codex-main.cjs");
-  await build({
-    entryPoints: [resolve("apps/agent-bridge-host/src/codex-main.ts")],
-    outfile: artifact,
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-  });
+  await writeFile(
+    coreConfig,
+    JSON.stringify({
+      endpoint: coreSock,
+      token: "core-token",
+      ...(options.separateRuntimeSocket ? { nativeSocket: nativeSock } : {}),
+    }),
+    { mode: 0o600 },
+  );
+  const artifact = await ensureCodexBridgeArtifact();
   const bridgeHost = await BridgeHost.open({
     path: join(root, "engine-host.sqlite"),
     policy: { id: "server-single-stack-regression", capacity: { cpuMillis: 16000, memoryBytes: 32 * 1024 ** 3 } },
@@ -306,29 +418,22 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
   const attachment = await attachGateway(bridgeHost, bridgeToken);
   const generation = {
     id: "codex-1",
-    artifact,
-    digest: createHash("sha256")
-      .update(await readFile(artifact))
-      .digest("hex"),
+    artifact: artifact.path,
+    digest: artifact.digest,
     provider: codexDeclaration,
-    launch: { command: [process.execPath, artifact, coreConfig], cwd: root, env: {} },
+    launch: { command: [process.execPath, artifact.path, coreConfig], cwd: root, env: {} },
   };
   await bridgeHost.add(generation);
   await bridgeHost.activate("codex-1", "");
 
   const codexDirectory = join(root, "codex");
-  const legacyRequest = "legacy-collaboration-request";
-  const seeded = new OpenCraftHostQueue(codexDirectory, undefined, { recoverPending: false });
-  const seededRow = seeded.add(largeThread, `actor-input:${legacyRequest}`, [
-    { type: "text", text: "legacy actor input" },
-  ]);
-  assert.equal(seeded.claim(largeThread, seededRow.id, "large-latest")?.state, "dispatching");
-  assert.equal(seeded.settle(largeThread, seededRow.id, "unknown", "steer-delivery-unconfirmed", "large-latest"), true);
-  seeded.close();
+  await mkdir(codexDirectory, { recursive: true });
+  await options.seed?.(codexDirectory, root);
 
   const host = createServerCodexBridgeHost({
     coreEndpoint: coreSock,
     coreAuthToken: "core-token",
+    ...(coreRuntime ? { coreRuntime } : {}),
     bridge: {
       url: attachment.url,
       token: bridgeToken,
@@ -368,9 +473,14 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
     await bridgeHost.close();
     for (const client of nativeWs.clients) client.terminate();
     nativeWs.close();
+    if (wrongNativeWs) {
+      for (const client of wrongNativeWs.clients) client.terminate();
+      wrongNativeWs.close();
+    }
     await Promise.all([
       new Promise<void>((resolve) => nativeHttp.close(() => resolve())),
       new Promise<void>((resolve) => coreHttp.close(() => resolve())),
+      ...extraServers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
     ]);
     await rm(root, { recursive: true, force: true });
   });
@@ -399,33 +509,129 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
   };
 
   await rpc("initialize", "initialize", { clientInfo: { name: "regression", version: "1" }, capabilities: {} });
-  const started = await rpc("start", "thread/start", { cwd: root, model: "gpt-test" });
-  const bridgeThread = started.thread.id;
 
+  return {
+    root,
+    largeThread,
+    sessions,
+    requests,
+    warnings,
+    hostServiceCloses,
+    rpc,
+    nativeWs,
+    sockets,
+    get fullLargeReads() {
+      return fullLargeReads;
+    },
+    get wrongNativeConnections() {
+      return wrongNativeConnections;
+    },
+    get fenceCalls() {
+      return fenceCalls;
+    },
+    get runtimeHealthCalls() {
+      return runtimeHealthCalls;
+    },
+    tripFence() {
+      fenceTripped = true;
+      for (const [ws, role] of sockets) {
+        if (role === "opencraft-history-reader") ws.terminate();
+      }
+    },
+  };
+}
+
+test("historyReads obeys coreRuntime.nativeSocket and fence instead of account Core nativeSocket", async (t) => {
+  const f = await createRegressionFixture(t, { separateRuntimeSocket: true });
+  const operationId = "runtime-socket-op";
+  const orchestrationContext = {
+    sender: null,
+    orchestrationOperationId: operationId,
+    orchestrationCanAdmit: () => true,
+  };
+
+  const [status, inspect, fullRead] = await Promise.all([
+    f.rpc(
+      "orch-status",
+      "opencraft/orchestration/status",
+      { operationId, threadId: f.largeThread },
+      orchestrationContext,
+    ),
+    f.rpc(
+      "orch-inspect",
+      "opencraft/orchestration/inspect",
+      { operationId, threadId: f.largeThread, limit: 1 },
+      orchestrationContext,
+    ),
+    f.rpc("legacy-full", "thread/read", { threadId: f.largeThread, includeTurns: true }),
+  ]);
+
+  assert.equal(status.state, "completed");
+  assert.equal(status.summary, "orchestration finished");
+  assert.equal(inspect.entries.at(-1).text, "orchestration finished");
+  assert.equal(fullRead.thread.turns.length, 81);
+  assert.equal(
+    f.wrongNativeConnections,
+    0,
+    "isolated history reads must dial coreRuntime.nativeSocket, never account Core's socket",
+  );
+  assert.ok(f.fenceCalls >= 2, "both shared reader and isolated history reads must execute through coreRuntime.fence");
+  assert.ok(f.runtimeHealthCalls >= 2);
+  assert.equal(f.hostServiceCloses.length, 0);
+
+  // When the workspace incarnation fence trips after old listener sockets close,
+  // the replacement isolated slot re-checks coreRuntime.fence and fails closed without dialling.
+  const fenceBefore = f.fenceCalls;
+  const readsBefore = f.requests.length;
+  f.tripFence();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await assert.rejects(
+    f.rpc("fenced-read", "thread/read", { threadId: f.largeThread, includeTurns: false }),
+    (error: any) => error.code === -32073,
+  );
+  assert.ok(f.fenceCalls > fenceBefore, "replacement isolated slot must re-check coreRuntime.fence");
+  assert.equal(f.requests.length, readsBefore, "a tripped fence must fail before sending any native read");
+  assert.equal(f.wrongNativeConnections, 0);
+  assert.equal(f.hostServiceCloses.length, 0);
+});
+
+test("oversized legacy history reads stay isolated from control plane and real model policy denials remain -32043", async (t) => {
+  const f = await createRegressionFixture(t);
+  const started = await f.rpc("start", "thread/start", { cwd: f.root, model: "gpt-test" });
+  const bridgeThread = started.thread.id;
   const operationId = "oversized-status-operation";
   const orchestrationContext = {
     sender: null,
     orchestrationOperationId: operationId,
     orchestrationCanAdmit: () => true,
   };
+
   const operations = await Promise.allSettled([
-    rpc("orch-status", "opencraft/orchestration/status", { operationId, threadId: largeThread }, orchestrationContext),
-    rpc("turn", "turn/start", {
+    f.rpc(
+      "orch-status",
+      "opencraft/orchestration/status",
+      { operationId, threadId: f.largeThread },
+      orchestrationContext,
+    ),
+    f.rpc(
+      "orch-inspect",
+      "opencraft/orchestration/inspect",
+      { operationId, threadId: f.largeThread, limit: 1 },
+      orchestrationContext,
+    ),
+    f.rpc("legacy-full-read", "thread/read", { threadId: f.largeThread, includeTurns: true }),
+    f.rpc("legacy-paged-read", "thread/read", {
+      threadId: f.largeThread,
+      includeTurns: false,
+      initialTurnsPage: { limit: 1, sortDirection: "desc", itemsView: "full" },
+    }),
+    f.rpc("turn", "turn/start", {
       threadId: bridgeThread,
-      clientUserMessageId: "msg-policy",
+      clientUserMessageId: "msg-policy-ok",
       input: [{ type: "text", text: "hello" }],
     }),
-    rpc("pins", "opencraft/thread-pins/list", {}),
-    rpc("models", "model/list", {}),
-    rpc(
-      "legacy-receipt",
-      "thread/queue/collaborationReceipt",
-      { threadId: largeThread, includeCompletion: true },
-      {
-        sender: null,
-        collaborationRequestId: legacyRequest,
-      },
-    ),
+    f.rpc("pins", "opencraft/thread-pins/list", {}),
+    f.rpc("models", "model/list", {}),
   ]);
 
   const failures = operations.filter((result) => result.status === "rejected");
@@ -434,24 +640,468 @@ test("oversized orchestration history stays bounded and legacy queue receipts re
     [],
     operations.map((result) => (result.status === "rejected" ? result.reason : "fulfilled")).join("\n"),
   );
-  const [status, , , , receipt] = operations.map((result) => (result.status === "fulfilled" ? result.value : null));
+  const [status, inspect, fullRead, pagedRead] = operations.map((result) =>
+    result.status === "fulfilled" ? result.value : null,
+  );
   assert.equal(status.state, "completed");
   assert.equal(status.summary, "orchestration finished");
-  assert.equal(receipt.receipt.state, "unknown");
-  assert.equal(receipt.receipt.targetTurnId, "large-latest");
-
-  assert.equal(fullLargeReads, 0, "orchestration status must not pull the complete oversized transcript");
-  assert.equal(hostServiceCloses.length, 0, "the shared host-services native connection must stay open");
-  assert.equal(warnings.filter((line) => line.includes("thread-pins-failed")).length, 0);
+  assert.equal(inspect.entries.at(-1).text, "orchestration finished");
+  assert.equal(fullRead.thread.turns.length, 81, "client >16 MiB legacy read must succeed on isolated reader");
+  assert.equal(pagedRead.initialTurnsPage.data.length, 1);
+  assert.equal(pagedRead.initialTurnsPage.data[0].id, "large-latest");
   assert.equal(
-    operations.filter((result) => result.status === "rejected" && result.reason?.code === -32043).length,
-    0,
-    "no policy probe may report a transport failure as model_usage_restricted",
+    f.fullLargeReads,
+    1,
+    "only the explicit client includeTurns:true call may pull the full oversized transcript",
   );
   assert.equal(
-    requests
-      .filter((request) => request.method === "thread/read" && request.params.threadId === largeThread)
-      .every((request) => request.params.includeTurns === false),
+    f.requests
+      .filter((request) => request.method === "thread/read" && request.params.includeTurns === true)
+      .every((request) => request.socketRole === "opencraft-history-reader"),
     true,
+    "legacy full transcript reads must run on the isolated history reader, never opencraft-host-services",
   );
+  assert.equal(
+    f.requests.some(
+      (request) =>
+        request.method === "thread/turns/list" &&
+        request.params.threadId === f.largeThread &&
+        request.params.itemsView === "summary",
+    ),
+    false,
+    "orchestration reads must not depend on incomplete itemsView:summary",
+  );
+  assert.equal(f.hostServiceCloses.length, 0, "the shared host-services native connection must stay open");
+  assert.equal(f.warnings.filter((line) => line.includes("thread-pins-failed")).length, 0);
+
+  // Real model policy restrictions must continue returning -32043 without dispatching turn/start.
+  const turnsBefore = f.requests.filter((request) => request.method === "turn/start").length;
+  await assert.rejects(
+    f.rpc("turn-denied", "turn/start", {
+      threadId: bridgeThread,
+      effort: "ultra",
+      clientUserMessageId: "msg-policy-denied",
+      input: [{ type: "text", text: "blocked" }],
+    }),
+    (error: any) => error.code === -32043 && error.data?.code === "model_usage_restricted",
+  );
+  assert.equal(
+    f.requests.filter((request) => request.method === "turn/start").length,
+    turnsBefore,
+    "restricted turn/start must not be forwarded to native",
+  );
+
+  // Bridge-owned thread status & inspect also use bounded notLoaded + items/list path and return summary.
+  const bridgeStatus = await f.rpc(
+    "bridge-orch-status",
+    "opencraft/orchestration/status",
+    { operationId, threadId: bridgeThread },
+    orchestrationContext,
+  );
+  const bridgeInspect = await f.rpc(
+    "bridge-orch-inspect",
+    "opencraft/orchestration/inspect",
+    { operationId, threadId: bridgeThread, limit: 1 },
+    orchestrationContext,
+  );
+  assert.equal(bridgeStatus.state, "completed");
+  assert.equal(bridgeStatus.summary, "ack");
+  assert.equal(bridgeInspect.entries.at(-1).text, "ack");
+});
+
+test("legacy collaborationReceipt returns null without row, enforces admission, and runs bounded isolated completion", async (t) => {
+  const legacyUnknownRequest = "legacy-unknown-request";
+  const legacyDeliveredRequest = "legacy-delivered-request";
+  const legacyTooOldRequest = "legacy-too-old-request";
+  const pagedTurnThread = "legacy-paged-completion-thread";
+  const deepTurns = Array.from({ length: 550 }, (_, index) => ({
+    id: `old-turn-${index}`,
+    status: "completed",
+    error: null,
+    items: [],
+  }));
+  const multiPageItems = Array.from({ length: 105 }, (_, index) =>
+    index === 0
+      ? { id: "mp-a-0", type: "agentMessage", text: "page-1-answer", phase: "commentary" }
+      : index === 104
+        ? { id: "mp-a-104", type: "agentMessage", text: "page-2-answer", phase: "final_answer" }
+        : { id: `mp-tool-${index}`, type: "commandExecution", aggregatedOutput: `step-${index}` },
+  );
+
+  const f = await createRegressionFixture(t, {
+    extraSessions: (root) => [
+      [
+        pagedTurnThread,
+        {
+          id: pagedTurnThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          model: "gpt-test",
+          reasoningEffort: "high",
+          turns: [
+            ...deepTurns,
+            {
+              id: "multi-page-turn",
+              status: "completed",
+              error: null,
+              items: multiPageItems,
+            },
+          ],
+        },
+      ],
+    ],
+    seed: (codexDirectory) => {
+      const seeded = new OpenCraftHostQueue(codexDirectory, undefined, { recoverPending: false });
+      const unknownRow = seeded.add("legacy-large-thread", `actor-input:${legacyUnknownRequest}`, [
+        { type: "text", text: "legacy unknown input" },
+      ]);
+      assert.equal(seeded.claim("legacy-large-thread", unknownRow.id, "large-latest")?.state, "dispatching");
+      assert.equal(
+        seeded.settle("legacy-large-thread", unknownRow.id, "unknown", "steer-delivery-unconfirmed", "large-latest"),
+        true,
+      );
+
+      const deliveredRow = seeded.add(pagedTurnThread, `actor-input:${legacyDeliveredRequest}`, [
+        { type: "text", text: "legacy delivered input" },
+      ]);
+      assert.equal(seeded.claim(pagedTurnThread, deliveredRow.id, "multi-page-turn")?.state, "dispatching");
+      assert.equal(seeded.settle(pagedTurnThread, deliveredRow.id, "delivered", null, "multi-page-turn"), true);
+
+      const tooOldRow = seeded.add(pagedTurnThread, `actor-input:${legacyTooOldRequest}`, [
+        { type: "text", text: "legacy very old input" },
+      ]);
+      assert.equal(seeded.claim(pagedTurnThread, tooOldRow.id, "old-turn-0")?.state, "dispatching");
+      assert.equal(seeded.settle(pagedTurnThread, tooOldRow.id, "delivered", null, "old-turn-0"), true);
+      seeded.close();
+    },
+  });
+
+  // 1. Missing host queue row on unowned legacy thread (and legacy URI threadId) returns { receipt: null }.
+  const noRow = await f.rpc(
+    "receipt-no-row",
+    "thread/queue/collaborationReceipt",
+    { threadId: f.largeThread },
+    { sender: null, collaborationRequestId: "fresh-first-handoff" },
+  );
+  assert.deepEqual(noRow, { receipt: null });
+
+  const oldUriNoRow = await f.rpc(
+    "receipt-old-uri",
+    "thread/queue/collaborationReceipt",
+    { threadId: "opencraft://conversation/legacy-old-1" },
+    { sender: null, collaborationRequestId: "fresh-old-uri-handoff" },
+  );
+  assert.deepEqual(oldUriNoRow, { receipt: null });
+
+  // 2. Missing collaborationRequestId must be rejected (-32600), not return null.
+  await assert.rejects(
+    f.rpc("receipt-untrusted", "thread/queue/collaborationReceipt", { threadId: f.largeThread }, { sender: null }),
+    (error: any) => error.code === -32600,
+  );
+
+  // 3. Orphaned bridge:codex:* thread must still be refused rather than returning fabricated { receipt: null }.
+  await assert.rejects(
+    f.rpc(
+      "receipt-orphan-bridge",
+      "thread/queue/collaborationReceipt",
+      { threadId: "bridge:codex:does-not-exist" },
+      { sender: null, collaborationRequestId: "fresh-bridge-handoff" },
+    ),
+    /retained owner|refused/u,
+  );
+
+  // 4. Bridge-owned thread forwards to bridge queue (returning null when absent).
+  const started = await f.rpc("start-bridge", "thread/start", { cwd: f.root, model: "gpt-test" });
+  const bridgeNoRow = await f.rpc(
+    "receipt-bridge-no-row",
+    "thread/queue/collaborationReceipt",
+    { threadId: started.thread.id },
+    { sender: null, collaborationRequestId: "fresh-bridge-row" },
+  );
+  assert.deepEqual(bridgeNoRow, { receipt: null });
+
+  // 5. Unknown legacy row returns unknown state with pending completion.
+  const unknownReceipt = await f.rpc(
+    "receipt-unknown",
+    "thread/queue/collaborationReceipt",
+    { threadId: f.largeThread, includeCompletion: true },
+    { sender: null, collaborationRequestId: legacyUnknownRequest },
+  );
+  assert.equal(unknownReceipt.receipt.state, "unknown");
+  assert.equal(unknownReceipt.receipt.targetTurnId, "large-latest");
+  assert.equal(unknownReceipt.receipt.completion.status, "unknown");
+  assert.equal(unknownReceipt.receipt.completion.unavailable, undefined);
+
+  // 6. Delivered legacy row actually executes readTurn + multi-page readItems on isolated history reader.
+  const reqStart = f.requests.length;
+  const deliveredReceipt = await f.rpc(
+    "receipt-delivered",
+    "thread/queue/collaborationReceipt",
+    { threadId: pagedTurnThread, includeCompletion: true },
+    { sender: null, collaborationRequestId: legacyDeliveredRequest },
+  );
+  const completionRequests = f.requests.slice(reqStart);
+  assert.equal(deliveredReceipt.receipt.state, "delivered");
+  assert.equal(deliveredReceipt.receipt.targetTurnId, "multi-page-turn");
+  assert.deepEqual(deliveredReceipt.receipt.completion, {
+    version: 1,
+    turnId: "multi-page-turn",
+    status: "completed",
+    text: "page-1-answer\npage-2-answer",
+    truncated: false,
+  });
+  const turnLists = completionRequests.filter((request) => request.method === "thread/turns/list");
+  const itemLists = completionRequests.filter((request) => request.method === "thread/items/list");
+  assert.equal(turnLists.length, 1);
+  assert.equal(turnLists[0]!.socketRole, "opencraft-history-reader");
+  assert.equal(turnLists[0]!.params.itemsView, "notLoaded");
+  assert.equal(itemLists.length, 2, "must paginate across multiple thread/items/list pages");
+  assert.ok(itemLists.every((request) => request.socketRole === "opencraft-history-reader"));
+
+  // 7. Turn beyond the 5-page bounded lookup stops at 5 pages and reports unavailable without full read.
+  const oldStart = f.requests.length;
+  const tooOldReceipt = await f.rpc(
+    "receipt-too-old",
+    "thread/queue/collaborationReceipt",
+    { threadId: pagedTurnThread, includeCompletion: true },
+    { sender: null, collaborationRequestId: legacyTooOldRequest },
+  );
+  const oldRequests = f.requests.slice(oldStart);
+  assert.equal(tooOldReceipt.receipt.completion.unavailable, true);
+  assert.equal(tooOldReceipt.receipt.completion.status, "unknown");
+  assert.equal(
+    oldRequests.filter((request) => request.method === "thread/turns/list").length,
+    5,
+    "completion turn lookup must be bounded to 5 pages",
+  );
+  assert.equal(oldRequests.filter((request) => request.method === "thread/read").length, 0);
+  assert.equal(f.hostServiceCloses.length, 0);
+});
+
+test("orchestration status reflects legacy host queue states and active/recovering/terminal turn lifecycles", async (t) => {
+  const unknownThread = "legacy-queue-unknown";
+  const queuedThread = "legacy-queue-queued";
+  const pausedThread = "legacy-queue-paused";
+  const abandonedThread = "legacy-queue-abandoned";
+  const activeThread = "legacy-turn-active";
+  const recoveringThread = "legacy-turn-recovering";
+  const failedThread = "legacy-turn-failed";
+  const interruptedThread = "legacy-turn-interrupted";
+  const oversizedItemsThread = "legacy-oversized-items-page";
+
+  let shrunkItemCalls = 0;
+
+  const completedTurn = (id: string, answer: string) => ({
+    id,
+    status: "completed",
+    error: null,
+    items: [
+      { id: `${id}-u`, type: "userMessage", content: [{ type: "text", text: "prompt" }] },
+      { id: `${id}-a`, type: "agentMessage", text: answer, phase: "final_answer" },
+    ],
+  });
+
+  const f = await createRegressionFixture(t, {
+    extraSessions: (root) => [
+      [
+        unknownThread,
+        {
+          id: unknownThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [completedTurn("t-unk", "done")],
+        },
+      ],
+      [
+        queuedThread,
+        {
+          id: queuedThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [completedTurn("t-q", "done")],
+        },
+      ],
+      [
+        pausedThread,
+        {
+          id: pausedThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [completedTurn("t-p", "done")],
+        },
+      ],
+      [
+        abandonedThread,
+        { id: abandonedThread, cwd: root, archived: false, loaded: false, status: { type: "notLoaded" }, turns: [] },
+      ],
+      [
+        activeThread,
+        {
+          id: activeThread,
+          cwd: root,
+          archived: false,
+          loaded: true,
+          status: { type: "active" },
+          turns: [
+            {
+              id: "t-act",
+              status: "inProgress",
+              error: null,
+              items: [{ id: "act-u", type: "userMessage", content: [{ type: "text", text: "running" }] }],
+            },
+          ],
+        },
+      ],
+      [
+        recoveringThread,
+        {
+          id: recoveringThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [{ id: "t-rec", status: "interrupted", error: null, items: [] }],
+        },
+      ],
+      [
+        failedThread,
+        {
+          id: failedThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [
+            {
+              id: "t-fail",
+              status: "failed",
+              error: { message: "boom" },
+              items: [{ id: "fail-a", type: "agentMessage", text: "failed summary", phase: "final_answer" }],
+            },
+          ],
+        },
+      ],
+      [
+        interruptedThread,
+        {
+          id: interruptedThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [
+            {
+              id: "t-int",
+              status: "interrupted",
+              error: null,
+              items: [{ id: "int-a", type: "agentMessage", text: "interrupted summary", phase: "final_answer" }],
+            },
+          ],
+        },
+      ],
+      [
+        oversizedItemsThread,
+        {
+          id: oversizedItemsThread,
+          cwd: root,
+          archived: false,
+          loaded: false,
+          status: { type: "notLoaded" },
+          turns: [completedTurn("t-big-items", "recovered after page shrink")],
+        },
+      ],
+    ],
+    onItemsList: (frame) => {
+      if (frame.params.threadId === oversizedItemsThread && Number(frame.params.limit) > 5) {
+        shrunkItemCalls++;
+        return {
+          error: {
+            code: -32072,
+            message: "History response is too large; use a smaller history page",
+            data: { code: "HISTORY_RESPONSE_TOO_LARGE", retryable: false },
+          },
+        };
+      }
+      return undefined;
+    },
+    seed: async (codexDirectory) => {
+      const queue = new OpenCraftHostQueue(codexDirectory, undefined, { recoverPending: false });
+      const unknownRow = queue.add(unknownThread, "actor-input:req-unk", [{ type: "text", text: "u" }]);
+      queue.claim(unknownThread, unknownRow.id, "t-unk");
+      queue.settle(unknownThread, unknownRow.id, "unknown", "steer-delivery-unconfirmed", "t-unk");
+
+      queue.add(queuedThread, "actor-input:req-q", [{ type: "text", text: "q" }]);
+
+      const pausedRow = queue.add(pausedThread, "actor-input:req-p", [{ type: "text", text: "p" }]);
+      queue.claim(pausedThread, pausedRow.id, null);
+      queue.settle(pausedThread, pausedRow.id, "queued", "model-restricted", null);
+
+      const abandonedRow = queue.add(abandonedThread, "actor-input:req-ab", [{ type: "text", text: "ab" }]);
+      queue.delete(abandonedThread, abandonedRow.id);
+      queue.close();
+
+      const recovery = new InterruptedTurnRecovery(codexDirectory, {
+        serialize: (_id, work) => work(),
+        inspect: async () => "unknown",
+        continue: async () => null,
+        changed: () => {},
+      });
+      recovery.started(recoveringThread, "t-rec");
+      recovery.lost(recoveringThread);
+      await recovery.close();
+    },
+  });
+
+  const statusOf = (threadId: string) => {
+    const operationId = `op-${threadId}`;
+    return f.rpc(
+      `status-${threadId}`,
+      "opencraft/orchestration/status",
+      { operationId, threadId },
+      { sender: null, orchestrationOperationId: operationId, orchestrationCanAdmit: () => true },
+    );
+  };
+
+  // Legacy queue states must be reflected instead of falling through -32601 to false -> completed.
+  assert.equal((await statusOf(unknownThread)).state, "unconfirmed");
+  assert.equal((await statusOf(queuedThread)).state, "starting");
+  const pausedStatus = await statusOf(pausedThread);
+  assert.equal(pausedStatus.state, "failed");
+  assert.match(pausedStatus.summary, /queue is paused/u);
+  const abandonedStatus = await statusOf(abandonedThread);
+  assert.equal(abandonedStatus.state, "failed");
+  assert.match(abandonedStatus.summary, /never started/u);
+
+  // Active, recovering, failed, interrupted lifecycles.
+  const beforeActive = f.requests.length;
+  assert.equal((await statusOf(activeThread)).state, "active");
+  assert.equal(
+    f.requests.slice(beforeActive).filter((request) => request.method === "thread/items/list").length,
+    0,
+    "active status check must not fetch turn items",
+  );
+  assert.equal((await statusOf(recoveringThread)).state, "recovering");
+
+  const failedStatus = await statusOf(failedThread);
+  assert.equal(failedStatus.state, "failed");
+  assert.equal(failedStatus.summary, "failed summary");
+
+  const interruptedStatus = await statusOf(interruptedThread);
+  assert.equal(interruptedStatus.state, "unconfirmed");
+  assert.equal(interruptedStatus.summary, "interrupted summary");
+
+  // Oversized single-turn item page retries with a smaller page limit and still extracts the summary.
+  const shrunkStatus = await statusOf(oversizedItemsThread);
+  assert.equal(shrunkStatus.state, "completed");
+  assert.equal(shrunkStatus.summary, "recovered after page shrink");
+  assert.ok(shrunkItemCalls >= 1);
+  assert.equal(f.hostServiceCloses.length, 0);
 });

@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { ModelPolicyStore,assertModelPolicy,projectModels,createDshPolicyBoundary } from '@opencraft/model-usage-policy';
 import { modelPolicyHttp } from '@opencraft/model-usage-policy/http';
 import { ModelPolicyTransport, projectModelCatalog } from '@opencraft/model-usage-policy/transport';
+import { AppServerRpcError, isRetryableAppServerRpcError } from '@opencraft/appserver-client';
 import { PiEngine,piModel } from '../../plugins/pi-engine/src/index.js';
 import { createModels } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall, fauxProvider } from '@earendil-works/pi-ai/providers/faux';
@@ -247,4 +248,73 @@ test("effort restriction permits models whose declared efforts are all allowed, 
   }));
   assert.equal(replies.length, 0);
   assert.deepEqual(forwarded.map(m => m.id), ["configured-null-default", "collaboration-null-effort-with-param"]);
+});
+
+test("policy transport reserves -32043 for real policy denials and returns non-retryable -32000 on probe or projection failure without forwarding turn/start", async t => {
+  const f = await fixture(t);
+  f.store.write(0, [{ engine: "codex", effort: "ultra" }], "admin");
+  let listener: (s: string) => void = () => {};
+  let failProbes = true;
+  const forwarded: any[] = [];
+  const inner: any = {
+    status: { state: "open" },
+    connect: async () => {},
+    close: async () => {},
+    subscribeStatus: () => () => {},
+    subscribeMessage: (fn: any) => { listener = fn; return () => {}; },
+    async send(frame: string) {
+      const m = JSON.parse(frame);
+      if (String(m.id).startsWith("model-policy:")) {
+        if (failProbes && m.method === "model/list") {
+          listener(JSON.stringify({ id: m.id, error: { code: -32000, message: "Codex native connection closed" } }));
+          return;
+        }
+        listener(JSON.stringify({
+          id: m.id,
+          result: m.method === "thread/read"
+            ? { thread: { model: "gpt-test", reasoningEffort: "high" } }
+            : { data: [{ model: "gpt-test", defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "ultra" }] }] },
+        }));
+        return;
+      }
+      forwarded.push(m);
+      if (m.method === "model/list") {
+        listener(JSON.stringify({ id: m.id, result: { data: [{ model: "gpt-test" }] } }));
+      }
+    },
+  };
+  let failProjection = false;
+  const gateway = new ModelPolicyTransport(inner, f.path, "codex", async (...args) => {
+    if (failProjection) throw new Error("model_policy_unavailable");
+    return projectModelCatalog(...args);
+  });
+  const replies: any[] = [];
+  gateway.subscribeMessage(s => replies.push(JSON.parse(s)));
+  t.after(() => gateway.close());
+
+  // 1. Transport failure during policy probe must return non-retryable -32000 (not -32043) and never dispatch turn/start.
+  await gateway.send(JSON.stringify({ id: "probe-fail", method: "turn/start", params: { threadId: "t", effort: "high" } }));
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].error.code, -32000);
+  assert.equal(
+    isRetryableAppServerRpcError(new AppServerRpcError(replies[0].error)),
+    false,
+    "probe failure must not be marked retryable",
+  );
+  assert.equal(forwarded.filter(m => m.method === "turn/start").length, 0);
+
+  // 2. Real policy denial must still return -32043 with model_usage_restricted and never dispatch turn/start.
+  failProbes = false;
+  await gateway.send(JSON.stringify({ id: "policy-deny", method: "turn/start", params: { threadId: "t", effort: "ultra" } }));
+  assert.equal(replies.length, 2);
+  assert.equal(replies[1].error.code, -32043);
+  assert.equal(replies[1].error.data.code, "model_usage_restricted");
+  assert.equal(forwarded.filter(m => m.method === "turn/start").length, 0);
+
+  // 3. Policy store unavailable during model/list projection must return -32000, not -32043.
+  failProjection = true;
+  await gateway.send(JSON.stringify({ id: "list-proj-fail", method: "model/list", params: {} }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(replies.length, 3);
+  assert.equal(replies[2].error.code, -32000);
 });

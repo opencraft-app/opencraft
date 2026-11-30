@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { CodexCoreControlClient } from "@opencraft/account-pool-host";
+import { CodexCoreReadIsolation } from "@opencraft/account-pool-host/codex-core-read-isolation";
 import { codexPermissionMode, parsePermissionModeProfileId } from "@opencraft/appserver-protocol";
 import type { BridgeGatewayOptions } from "@opencraft/agent-bridge-host/gateway";
 import { codexAttachmentsService } from "./codex-attachments-service.js";
@@ -55,6 +57,21 @@ export function createCodexBridgeHost(options: CodexBridgeHostOptions): CodexHos
   const directory = options.codexDataDirectory;
   const reader = new CodexNativeReader(options.coreEndpoint, options.coreAuthToken);
   const control = new CodexCoreControlClient(options.coreEndpoint, options.coreAuthToken);
+  const historyReads = new CodexCoreReadIsolation(
+    (signal) => reader.health(signal),
+    { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
+  );
+  const isolatedRead = async (method: string, params: Value): Promise<unknown> => {
+    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params })));
+    if (reply.error) {
+      const failure = object(reply.error);
+      throw Object.assign(
+        new Error(typeof failure.message === "string" && failure.message ? failure.message : "Codex history read failed"),
+        failure,
+      );
+    }
+    return reply.result;
+  };
   const paused = () => codexAdmissionPaused(directory);
   const attachments = codexAttachmentsService({
     directory,
@@ -64,7 +81,7 @@ export function createCodexBridgeHost(options: CodexBridgeHostOptions): CodexHos
       return typeof home === "string" ? home : undefined;
     },
   });
-  const bridge = new CodexProviderBridge(new CodexNativeFallback(reader), options.bridge, {
+  const bridge = new CodexProviderBridge(new CodexNativeFallback(reader, { request: isolatedRead }), options.bridge, {
     exclusive: true,
     resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
     projectlessWorkspace: async () => {
@@ -110,7 +127,14 @@ export function createCodexBridgeHost(options: CodexBridgeHostOptions): CodexHos
         }),
         // Inputs the local Host still had queued move to the Host queue of their Thread.
         codexLegacyHandoffService(directory, clients),
-        { handles: () => false, request: () => null, close: () => reader.close() },
+        {
+          handles: () => false,
+          request: () => null,
+          close: () => {
+            reader.close();
+            historyReads.close();
+          },
+        },
       ];
       return services;
     },

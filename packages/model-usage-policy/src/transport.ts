@@ -39,7 +39,7 @@ export class ModelPolicyTransport implements DuplexTransport {
         }, () => {
           if (epoch !== this.projectionEpoch) return;
           delete message.result;
-          this.emit({ ...message, error: { code: -32043, message: 'Model policy unavailable. Try again.' } });
+          this.emit({ ...message, error: { code: -32000, message: 'Model policy unavailable. Try again.' } });
         });
         return;
       }

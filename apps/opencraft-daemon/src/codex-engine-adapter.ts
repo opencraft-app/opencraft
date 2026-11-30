@@ -1316,7 +1316,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     try { await this.checkModelPolicy(message.method, record(message.params)); }
     catch (cause) {
       const error=cause as Error & {code?:number;data?:unknown};
-      this.emit({id:message.id,error:{code:error.code ?? -32043,message:error.message,data:error.data}},clientId);return;
+      this.emit({id:message.id,error:{code:error.code ?? -32000,message:error.message,data:error.data}},clientId);return;
     }
 
     if (message.method === "runtime/client/disconnect") {
@@ -2531,7 +2531,7 @@ export class CodexEngineAdapter implements DuplexTransport {
             if (pending.timer) clearTimeout(pending.timer);
             const failure = () => {
               if (this.validClientRequest(pending)) this.emit({ id: pending.originalId,
-                error: { code: -32043, message: "Model catalog is unavailable" } }, pending.clientId);
+                error: { code: -32000, message: "Model catalog is unavailable" } }, pending.clientId);
             };
             let actor: string | null;
             try { actor = pending.gatewayViewer?.() ?? null; }

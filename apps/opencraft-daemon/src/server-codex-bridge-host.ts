@@ -147,7 +147,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const reader = new CodexNativeReader(options.coreEndpoint, options.coreAuthToken, 30_000, options.coreRuntime);
   const control = new CodexCoreControlClient(options.coreEndpoint, options.coreAuthToken);
   const historyReads = new CodexCoreReadIsolation(
-    async (signal) => ({ nativeSocket: (await control.health(signal, "native")).nativeSocket }),
+    (signal) => reader.health(signal),
     { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
   );
   const isolatedRead = async (method: string, params: Value): Promise<unknown> => {
@@ -361,7 +361,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       }
     })());
 
-  const fallback = new CodexNativeFallback(reader);
+  const fallback = new CodexNativeFallback(reader, { request: isolatedRead });
   const statefulFallback: DuplexTransport = {
     get status(): TransportStatus {
       return fallback.status;
@@ -587,33 +587,63 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         }),
         codexHostQueueReceiptService({
           queue: () => hostQueue,
+          identities,
           clients,
           readTurn: async (threadId, turnId) => {
             let cursor: string | undefined;
             const seen = new Set<string>();
-            for (let page = 0; page < 100; page++) {
-              const result = object(await isolatedRead("thread/turns/list", {
-                threadId, limit: 100, sortDirection: "desc", itemsView: "notLoaded", ...(cursor ? { cursor } : {}),
-              }));
+            const deadline = performance.now() + 15_000;
+            for (let page = 0; page < 5; page++) {
+              if (performance.now() >= deadline) throw new Error("Codex completion turn lookup timed out");
+              const result = object(
+                await isolatedRead("thread/turns/list", {
+                  threadId,
+                  limit: 100,
+                  sortDirection: "desc",
+                  itemsView: "notLoaded",
+                  ...(cursor ? { cursor } : {}),
+                }),
+              );
               const turn = (Array.isArray(result.data) ? result.data : []).map(object).find((entry) => entry.id === turnId);
               if (turn) return turn;
               if (result.nextCursor == null) return undefined;
-              if (typeof result.nextCursor !== "string" || seen.has(result.nextCursor)) throw new Error("Codex turn history did not advance");
+              if (typeof result.nextCursor !== "string" || seen.has(result.nextCursor))
+                throw new Error("Codex turn history did not advance");
               seen.add(result.nextCursor);
               cursor = result.nextCursor;
             }
             return undefined;
           },
-          readItems: (threadId, turnId, cursor) => isolatedRead("thread/items/list", {
-            threadId, turnId, cursor, limit: 100, sortDirection: "asc",
-          }),
+          readItems: async (threadId, turnId, cursor) => {
+            let limit = 100;
+            while (true) {
+              try {
+                return await isolatedRead("thread/items/list", {
+                  threadId,
+                  turnId,
+                  cursor,
+                  limit,
+                  sortDirection: "asc",
+                });
+              } catch (error) {
+                if (isHistoryResponseTooLarge(error) && limit > 1) {
+                  limit = limit > 20 ? 20 : limit > 5 ? 5 : 1;
+                  continue;
+                }
+                throw error;
+              }
+            }
+          },
         }),
         codexBridgeOrchestrationService({
           clients,
+          hostQueue: () => hostQueue,
+          isBridgeOwned: (threadId) => threadId.startsWith("bridge:codex:") || identities.owns(threadId),
           continuation: () => continuation,
           incarnation: () => hostIncarnation,
           readHistory: (method, params) =>
-            typeof params.threadId === "string" && identities.toNative(params.threadId)
+            typeof params.threadId === "string" &&
+            (params.threadId.startsWith("bridge:codex:") || identities.owns(params.threadId))
               ? clients.request(method, params)
               : isolatedRead(method, params),
         }),
@@ -864,11 +894,18 @@ function codexDesktopService(
  * with deterministic `bridge:codex:orch-*` identities — no Core callback lane or
  * legacy `CodexEngineAdapter` needed.
  */
+const isHistoryResponseTooLarge = (error: unknown): boolean => {
+  const failure = object(error);
+  return failure.code === -32072 || object(failure.data).code === "HISTORY_RESPONSE_TOO_LARGE";
+};
+
 /** Legacy Host-queue receipts are Host state, not native Codex capability. A row
  * left behind by the pre-bridge Host answers without adopting or materializing
- * the old Thread; bridge-owned rows still forward to Thread routing. */
+ * the old Thread; unowned legacy Threads without a row return `{ receipt: null }`
+ * and only bridge-owned Threads forward to Thread routing. */
 function codexHostQueueReceiptService(options: {
   readonly queue: () => OpenCraftHostQueue | undefined;
+  readonly identities: ReturnType<CodexProviderBridge["threadIdentities"]>;
   readonly clients: CodexHostServiceClients;
   readonly readTurn: (threadId: string, turnId: string) => Promise<Value | undefined>;
   readonly readItems: (threadId: string, turnId: string, cursor: string | null) => Promise<unknown>;
@@ -878,60 +915,96 @@ function codexHostQueueReceiptService(options: {
     request: async (method, rawParams, context) => {
       const params = object(rawParams);
       const threadId = text(params.threadId);
+      if (!threadId) throw Object.assign(new Error("Queue request requires threadId"), { code: -32602 });
       const requestId = context.collaborationRequestId;
+      if (!requestId) throw Object.assign(new Error("Trusted Actor admission required"), { code: -32600 });
+      context.resourceOwner?.assertCurrent();
+      const publicId = options.identities.toPublic(threadId);
+      if (publicId !== undefined && publicId !== threadId) {
+        return options.clients.request(method, params, 30_000, context);
+      }
       const queue = options.queue();
-      const row = queue && requestId ? queue.findByClientId(threadId, `actor-input:${requestId}`) : null;
-      if (!row) return options.clients.request(method, params, 30_000, context);
-      const completion = params.includeCompletion === true
-        ? await readInputCompletion(threadId, row, queue!.deliveries, options.readTurn, options.readItems)
-        : undefined;
-      return {
-        receipt: {
-          id: row.id,
-          state: row.state,
-          targetTurnId: row.targetTurnId,
-          ...(completion ? { completion } : {}),
-        },
-      };
+      const row = queue ? queue.findByClientId(threadId, `actor-input:${requestId}`) : null;
+      if (row) {
+        const completion =
+          params.includeCompletion === true
+            ? await readInputCompletion(threadId, row, queue!.deliveries, options.readTurn, options.readItems)
+            : undefined;
+        return {
+          receipt: {
+            id: row.id,
+            state: row.state,
+            targetTurnId: row.targetTurnId,
+            ...(completion ? { completion } : {}),
+          },
+        };
+      }
+      if (threadId.startsWith("bridge:codex:") || options.identities.owns(threadId)) {
+        return options.clients.request(method, params, 30_000, context);
+      }
+      if (!queue) throw Object.assign(new Error("Host queue storage is unavailable"), { code: -32000 });
+      return { receipt: null };
     },
     close: () => {},
   };
 }
 
+type PendingInputState = "pending" | "unknown" | "paused" | "abandoned" | false;
+
 function codexBridgeOrchestrationService(options: {
   readonly clients: CodexHostServiceClients;
+  readonly hostQueue?: () => OpenCraftHostQueue | undefined;
+  readonly isBridgeOwned?: (threadId: string) => boolean;
   readonly readHistory?: (method: string, params: Value) => Promise<unknown>;
   readonly continuation: () => CodexContinuationService | undefined;
   readonly incarnation: () => string;
 }): CodexHostService {
   const operations = new Map<string, { fingerprint: string; threadId: string }>();
-  const pendingState = new Map<string, "pending" | "unknown" | "paused" | "abandoned" | false>();
+  const pendingState = new Map<string, PendingInputState>();
+
+  const legacyQueueState = (threadId: string): PendingInputState => {
+    const queue = options.hostQueue?.();
+    if (!queue) return false;
+    const rows = queue.list(threadId);
+    if (rows.some((row) => row.state === "unknown")) return "unknown";
+    const head = rows.find((row) => ["queued", "dispatching", "steering"].includes(row.state));
+    if (head) {
+      return head.state === "queued" && ["session-tools-unavailable", "model-restricted"].includes(head.pausedReason ?? "")
+        ? "paused"
+        : "pending";
+    }
+    const outcomes = queue.inputOutcomes(threadId);
+    return outcomes.discarded > 0 && outcomes.delivered === 0 ? "abandoned" : false;
+  };
 
   const refreshQueueState = async (threadId: string) => {
     if (!threadId) return;
+    const legacy = legacyQueueState(threadId);
+    if (!options.isBridgeOwned?.(threadId)) {
+      pendingState.set(threadId, legacy);
+      return;
+    }
     try {
       const queue = object(await options.clients.request("thread/queue/list", { threadId }));
       const rows = [
         ...(Array.isArray(queue.data) ? queue.data : []),
         ...(Array.isArray(queue.steering) ? queue.steering : []),
       ].map(object);
+      let bridgeState: PendingInputState = false;
       if (rows.some((row) => row.state === "unknown")) {
-        pendingState.set(threadId, "unknown");
-        return;
+        bridgeState = "unknown";
+      } else {
+        const head = rows.find((row) => ["queued", "dispatching", "steering"].includes(text(row.state)));
+        if (head) {
+          bridgeState =
+            head.state === "queued" && ["session-tools-unavailable", "model-restricted"].includes(text(head.pausedReason))
+              ? "paused"
+              : "pending";
+        }
       }
-      const head = rows.find((row) => ["queued", "dispatching", "steering"].includes(text(row.state)));
-      if (head) {
-        pendingState.set(
-          threadId,
-          head.state === "queued" && ["session-tools-unavailable", "model-restricted"].includes(text(head.pausedReason))
-            ? "paused"
-            : "pending",
-        );
-        return;
-      }
-      pendingState.set(threadId, false);
+      pendingState.set(threadId, bridgeState === "unknown" || legacy === "unknown" ? "unknown" : bridgeState || legacy);
     } catch {
-      pendingState.set(threadId, false);
+      pendingState.set(threadId, legacy);
     }
   };
 
@@ -994,22 +1067,84 @@ function codexBridgeOrchestrationService(options: {
       }
       return options.clients.request(method, params);
     },
-    read: async (threadId, limit) => {
-      if (!options.readHistory) {
-        const read = object(await options.clients.request("thread/read", { threadId, includeTurns: true }));
-        const thread = object(read.thread);
-        const turns = Array.isArray(thread.turns) ? thread.turns.slice(-limit) : [];
-        return { thread: { ...thread, turns } as unknown as AppServerThread };
-      }
+    read: async (threadId, limit, readOptions) => {
+      const readHistory =
+        options.readHistory ?? ((method: string, params: Value) => options.clients.request(method, params));
       const [metadata, page] = await Promise.all([
-        options.readHistory("thread/read", { threadId, includeTurns: false }),
-        options.readHistory("thread/turns/list", {
-          threadId, limit, sortDirection: "desc", itemsView: "summary",
+        readHistory("thread/read", { threadId, includeTurns: false }),
+        readHistory("thread/turns/list", {
+          threadId,
+          limit,
+          sortDirection: "desc",
+          itemsView: "notLoaded",
         }),
       ]);
       const thread = object(object(metadata).thread);
-      const turns = (Array.isArray(object(page).data) ? object(page).data as unknown[] : []).reverse();
-      return { thread: { ...thread, turns } as unknown as AppServerThread };
+      const rawTurns = object(page).data;
+      const descTurns = (Array.isArray(rawTurns) ? rawTurns : []).map(object);
+      if (readOptions?.includeItems === false) {
+        return { thread: { ...thread, turns: descTurns.reverse() } as unknown as AppServerThread };
+      }
+      let remainingBytes = 24_000;
+      const hydratedDesc: Value[] = [];
+      for (const turn of descTurns) {
+        const turnId = text(turn.id);
+        if (!turnId || remainingBytes <= 0) {
+          hydratedDesc.push({ ...turn, items: [] });
+          continue;
+        }
+        const itemsDesc: Value[] = [];
+        let cursor: string | null = null;
+        const seen = new Set<string>();
+        let pageLimit = 30;
+        for (let pageIndex = 0; pageIndex < 5 && remainingBytes > 0; pageIndex++) {
+          let itemPage: Value;
+          while (true) {
+            try {
+              itemPage = object(
+                await readHistory("thread/items/list", {
+                  threadId,
+                  turnId,
+                  cursor,
+                  limit: pageLimit,
+                  sortDirection: "desc",
+                }),
+              );
+              break;
+            } catch (error) {
+              if (isHistoryResponseTooLarge(error) && pageLimit > 1) {
+                pageLimit = pageLimit > 5 ? 5 : 1;
+                continue;
+              }
+              throw error;
+            }
+          }
+          const entries = Array.isArray(itemPage.data) ? itemPage.data : [];
+          for (const rawEntry of entries) {
+            const envelope = object(rawEntry);
+            const item = object(envelope.item ?? rawEntry);
+            if (typeof envelope.turnId === "string" && envelope.turnId !== turnId) continue;
+            if (item.type !== "userMessage" && item.type !== "agentMessage") continue;
+            itemsDesc.push(item);
+            const body =
+              item.type === "agentMessage"
+                ? text(item.text)
+                : (Array.isArray(item.content) ? item.content : [])
+                    .map(object)
+                    .filter((part) => part.type === "text")
+                    .map((part) => text(part.text))
+                    .join("\n");
+            if (body) remainingBytes -= Buffer.byteLength(body);
+            if (remainingBytes <= 0) break;
+          }
+          if (remainingBytes <= 0 || itemPage.nextCursor == null) break;
+          if (typeof itemPage.nextCursor !== "string" || seen.has(itemPage.nextCursor)) break;
+          seen.add(itemPage.nextCursor);
+          cursor = itemPage.nextCursor;
+        }
+        hydratedDesc.push({ ...turn, items: itemsDesc.reverse() });
+      }
+      return { thread: { ...thread, turns: hydratedDesc.reverse() } as unknown as AppServerThread };
     },
     recovery: (threadId) => options.continuation()?.snapshot(threadId) ?? null,
     pendingInput: (threadId) => pendingState.get(threadId) ?? false,
@@ -1020,7 +1155,14 @@ function codexBridgeOrchestrationService(options: {
     beforeInitialize: true,
     request: async (method, rawParams, context) => {
       const params = object(rawParams);
-      if (method === "opencraft/orchestration/status") await refreshQueueState(text(params.threadId));
+      if (
+        method === "opencraft/orchestration/status" &&
+        context.orchestrationOperationId &&
+        context.orchestrationOperationId === params.operationId &&
+        context.orchestrationCanAdmit?.()
+      ) {
+        await refreshQueueState(text(params.threadId));
+      }
       try {
         return await control.handle(method, params, context);
       } catch (error) {
