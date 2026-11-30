@@ -14,6 +14,15 @@ import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-br
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 
+async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const value = await read();
+    if (ready(value)) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.fail("Timed out waiting for Bridge state");
+}
+
 test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attribution, collaboration, and child orchestration without CodexEngineAdapter", async (t) => {
   const root = await mkdtemp("/tmp/ocsb-");
   const coreSock = join(root, "core.sock");
@@ -26,6 +35,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await Promise.all([false, true].map(archived => mkdir(dirname(rollout("fixture", archived)), { recursive: true })));
   const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[] }>();
   let pauseUnarchive = async () => {};
+  let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
   let unarchiveFault: "before" | "after" | undefined;
   let seq = 0;
@@ -60,6 +70,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   const nativeHttp = createServer();
   const nativeWs = new WebSocketServer({ server: nativeHttp });
+  const nativeArchiveNotification = (id: string, archived: boolean) => {
+    const message = JSON.stringify({ method: archived ? "thread/archived" : "thread/unarchived", params: { threadId: id } });
+    for (const socket of nativeWs.clients) socket.send(message);
+  };
   nativeWs.on("connection", (socket) => {
     socket.on("message", async (raw) => {
       const frame = JSON.parse(String(raw));
@@ -136,21 +150,20 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           socket.send(JSON.stringify({ id: frame.id, error: { code: -32602, message: "Thread not found" } }));
           return;
         }
-        socket.send(
-          JSON.stringify({
-            id: frame.id,
-            result: {
-              thread: {
-                id: current.id,
-                cwd: current.cwd,
-                name: current.name ?? null,
-                path: rollout(current.id, current.archived),
-                status: { type: current.loaded ? "idle" : "notLoaded" },
-                turns: frame.params.includeTurns ? current.turns : [],
-              },
-            },
-          }),
-        );
+        const thread = {
+          id: current.id,
+          cwd: current.cwd,
+          name: current.name ?? null,
+          path: rollout(current.id, current.archived),
+          status: { type: current.loaded ? "idle" : "notLoaded" },
+          turns: frame.params.includeTurns ? current.turns : [],
+        };
+        if (frame.params.includeTurns === false && pauseNativeMetadata) {
+          const pause = pauseNativeMetadata;
+          pauseNativeMetadata = undefined;
+          await pause();
+        }
+        socket.send(JSON.stringify({ id: frame.id, result: { thread } }));
         return;
       }
       if (frame.method === "thread/archive" || frame.method === "thread/unarchive") {
@@ -176,6 +189,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         else socket.send(JSON.stringify({ id: frame.id, result: archived ? {} : {
           thread: { id: current.id, cwd: current.cwd, path: rollout(current.id, false), status: { type: "notLoaded" }, turns: [] },
         } }));
+        if (!fault) nativeArchiveNotification(current.id, archived);
         return;
       }
       if (frame.method === "thread/turns/list") {
@@ -348,8 +362,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let host = openGateway();
   t.after(async () => {
     await host.close();
-    await attachment.close();
+    if (attachment.server.listening) await attachment.close();
     await bridgeHost.close();
+    for (const client of nativeWs.clients) client.terminate();
     nativeWs.close();
     await Promise.all([
       new Promise<void>((r) => nativeHttp.close(() => r())),
@@ -481,7 +496,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(finalChecks, 2, "both Bridge and its native fallback checked immediately before dispatch");
   assert.deepEqual(archiveRequests, []);
 
-  await t.test("retained archived Codex threads can be read and unarchived after a BridgeHost restart", async () => {
+  await t.test("retained archived Codex threads can be read and unarchived after a BridgeHost restart", async (rt) => {
     const ref = { serverId: "server:test:codex", threadId: parentId };
     const writeContext = { sender: null, resourceOwner: {
       id: "archive-actor", assertCurrent() {}, async authorizeWrite() { return () => {}; },
@@ -552,14 +567,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       threadId: parentId, clientUserMessageId: "msg-alice-2", input: [{ type: "text", text: "continued" }],
     }, aliceContext);
     assert.ok(add.queuedSubmission.id);
-    const continued = await (async () => {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const result = await log();
-        if (result.entries.some(item => item.role === "user" && item.text === "continued")) return result;
-        await new Promise(resolve => setTimeout(resolve, 25));
-      }
-      assert.fail("Queued follow-up did not reach Codex");
-    })();
+    const continued = await until(log, result =>
+      result.entries.some(item => item.role === "user" && item.text === "continued"));
     assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
     assert.ok(continued.entries.some(item => item.role === "user" && item.text === "continued"));
 
@@ -587,5 +596,49 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.deepEqual(lifecycleRequests, []);
     assert.deepEqual(await unarchive(), { ref, archived: false });
     assert.deepEqual((await log()).entries, continued.entries);
+
+    const route = JSON.stringify([ref.serverId, ref.threadId]);
+    await rt.test("a late conflict probe cannot overwrite a newer native archive notification", async () => {
+      const captured = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      pauseNativeMetadata = () => { captured.resolve(); return resume.promise; };
+      const rejected = assert.rejects(unarchive(), { code: "archive_state_conflict" });
+      try {
+        await Promise.race([captured.promise, rejected]);
+        await rename(rollout(nativeId, false), rollout(nativeId, true));
+        Object.assign(sessions.get(nativeId)!, { archived: true, loaded: false });
+        nativeArchiveNotification(nativeId, true);
+        await until(() => bridgeHost.snapshot(), snapshot =>
+          snapshot.routes.some((row: { route: string; archive_state: string }) =>
+            row.route === route && row.archive_state === "archived"));
+      } finally {
+        resume.resolve();
+        await rejected;
+      }
+      assert.equal((await show()).archived, true);
+      assert.deepEqual(await unarchive(), { ref, archived: false });
+    });
+
+    await rt.test("confirmed lifecycle changes replay with the Gateway offline", async () => {
+      await appHost.close();
+      await host.close();
+      await attachment.close();
+      await bridgeHost.close();
+      bridgeHost = await openBridgeHost();
+      const { high } = await bridgeHost.events((await bridgeHost.snapshot()).ack, 1, true);
+      const notifications = async () => (await bridgeHost.events(high))
+        .filter((event: { route: string }) => event.route === route)
+        .map((event: { payload: { method: string } }) => event.payload.method)
+        .filter((method: string) => method === "thread/archived" || method === "thread/unarchived");
+      assert.deepEqual(await notifications(), []);
+      for (const method of ["session/archive", "session/unarchive"]) {
+        await bridgeHost.accept({ ...ref, commandId: method, method, params: {} });
+        const receipt = await until(() => bridgeHost.query(method), value => value != null && ["accepted", "rejected", "unknown"].includes(value.state));
+        assert.equal(receipt?.state, "accepted", method);
+      }
+      await bridgeHost.close();
+      bridgeHost = await openBridgeHost();
+      assert.deepEqual(await notifications(), ["thread/archived", "thread/unarchived"]);
+    });
   });
 });

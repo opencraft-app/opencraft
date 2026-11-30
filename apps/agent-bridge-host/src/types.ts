@@ -22,7 +22,7 @@ export interface Receipt {
   generation: string;
   method: string;
   state: 'registered' | 'dispatching' | 'accepted' | 'rejected' | 'unknown';
-  response?: BridgeWireMessage;
+  response?: BridgeWireMessage & { archiveNotificationDurable?: true };
   identities?: { nativeThreadId?: string; turn?: { nativeId: string; id: string } };
 }
 export interface OutboxEvent { seq: number; route: string; generation: string; payload: unknown }

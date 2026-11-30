@@ -105,6 +105,7 @@ interface RetainedRoute {
   epoch: number;
   archiveState: ConfirmedArchiveState | "unconfirmed" | null;
   archivePending: boolean;
+  archiveRevision: number;
   nativeId: string | null;
   queueActive?: boolean;
 }
@@ -230,12 +231,13 @@ export class BridgeHost {
     response?: unknown;
     interactionId?: unknown;
     localStop?: boolean;
-    confirmedArchiveState?: ConfirmedArchiveState;
+    archiveEvidence?: { state: ConfirmedArchiveState; revision: number };
+    codexArchive?: boolean;
   }): Promise<Receipt | null> {
     const settled = await this.storage.call<Receipt | null>("settle", args);
     this.notifyCommand(args.id);
     if (
-      settled && (args.confirmedArchiveState !== undefined ||
+      settled && (args.archiveEvidence !== undefined || settled.response?.archiveNotificationDurable === true ||
         args.state === "accepted" && ["interaction/resolve", "session/close", "session/delete", "turn/stop"].includes(settled.method))
     ) {
       this.notifyOutbox();
@@ -654,10 +656,8 @@ export class BridgeHost {
     if (pending?.peer === peer) return pending.operation;
     const operation = (async () => {
       const codex = peer.config.provider.providerId === "codex";
-      if (codex) {
-        const retained = await this.retainedRoute(route);
-        if (retained.archiveState !== "active" || retained.archivePending) return false;
-      }
+      const retained = codex ? await this.retainedRoute(route) : undefined;
+      if (retained && (retained.archiveState !== "active" || retained.archivePending)) return false;
       const state = await this.storage.call<{
         state: { openTurns?: Record<string, unknown> };
         nativeSession: { native_id: string; restorable: number } | null;
@@ -673,8 +673,10 @@ export class BridgeHost {
           ...(codex ? { recoverActive: true } : {}),
           executionEpoch: epoch,
         });
-        if (codex && archiveEvidence(reply).state === "archived") {
-          const high = await this.storage.call<number | undefined>("confirmRetainedArchive", { route, generation: peer.config.id });
+        if (retained && archiveEvidence(reply).state === "archived") {
+          const high = await this.storage.call<number | undefined>("confirmRetainedArchive", {
+            route, generation: peer.config.id, revision: retained.archiveRevision,
+          });
           if (high !== undefined) this.notifyOutbox(high);
           return false;
         }
@@ -899,12 +901,12 @@ export class BridgeHost {
         return;
       }
       const codexArchive = peer.config.provider.providerId === "codex" && isArchiveCommand(command.method);
-      let retainedNativeSessionId: string | undefined;
+      let archiveRoute: RetainedRoute | undefined;
       if (codexArchive) {
         // Archive changes operate on the recorded rollout before any live
         // recovery. Let a recovery that already started settle first.
         await this.rebinds.get(receipt.route)?.operation.catch(() => undefined);
-        retainedNativeSessionId = (await this.retainedRoute(receipt.route)).nativeId ?? undefined;
+        archiveRoute = await this.retainedRoute(receipt.route);
       } else if (!["session/create", "session/fork", "session/adopt"].includes(command.method)) {
         try {
           if (!(await this.bound(peer, receipt.route, receipt.epoch)))
@@ -1038,6 +1040,7 @@ export class BridgeHost {
       if (!dispatched) await recordDispatch();
       const start = command.method === "turn/start" ? { observed: false, commandId: command.commandId } : undefined;
       if (start) this.cliStarts.set(receipt.route, start);
+      const retainedNativeSessionId = archiveRoute?.nativeId ?? undefined;
       let response = await peer.request(`host-command:${command.commandId}`, command.method, {
         ...providerParams,
         ...(retainedNativeSessionId !== undefined ? { retainedNativeSessionId } : {}),
@@ -1080,7 +1083,8 @@ export class BridgeHost {
         response,
         state,
         interactionId: command.params.interactionId,
-        confirmedArchiveState: evidence?.state,
+        archiveEvidence: evidence?.state !== undefined && archiveRoute ? { state: evidence.state, revision: archiveRoute.archiveRevision } : undefined,
+        codexArchive,
       });
       if (
         (["session/create", "session/fork", "session/adopt"].includes(command.method) && state === "rejected") ||

@@ -1064,6 +1064,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const execute = async () => {
       let result: unknown;
       let acceptedReplay = false;
+      let durableArchiveNotification = false;
       if (!historyRead) await this.gateway.hydrateThread(threadId);
       const assertWrite = method === "thread/archive" || method === "thread/unarchive"
         ? await context.resourceOwner?.authorizeWrite?.() : undefined;
@@ -1232,12 +1233,14 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       } else if (method === "thread/name/set") {
         result = await command("session/rename", { name: p.name });
         this.notify(threadId, "thread/name/updated", { threadId, threadName: p.name });
-      } else if (method === "thread/archive") {
-        result = await command("session/archive", {});
-        this.notify(threadId, "thread/archived", { threadId });
-      } else if (method === "thread/unarchive") {
-        result = await command("session/unarchive", {});
-        this.notify(threadId, "thread/unarchived", { threadId });
+      } else if (method === "thread/archive" || method === "thread/unarchive") {
+        const archiving = method === "thread/archive";
+        result = await this.gateway.command(threadId, commandId, archiving ? "session/archive" : "session/unarchive", {}, undefined, {
+          onDurableArchiveNotification() { durableArchiveNotification = true; },
+        });
+        if (!durableArchiveNotification) {
+          this.notify(threadId, archiving ? "thread/archived" : "thread/unarchived", { threadId });
+        }
       } else if (method === "thread/delete") {
         result = await command("session/delete", {});
         this.notify(threadId, "thread/deleted", { threadId });
@@ -1308,7 +1311,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         ? projectThreadTopologyResult(method, rawVisible, this.policy.topology)
         : rawVisible;
       // An accepted operation still belongs to the Thread after its sending client disconnects.
-      this.catalog.observeResult(method, { ...p, threadId }, visible);
+      if (!durableArchiveNotification || method === "thread/unarchive")
+        this.catalog.observeResult(method, { ...p, threadId }, visible);
       this.policy.observeIdentityResult?.(method, { ...p, threadId }, visible, context.sender);
       if (this.clients.get(client) === identity) {
         this.emit(

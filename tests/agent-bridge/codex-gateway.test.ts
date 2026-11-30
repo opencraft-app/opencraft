@@ -609,6 +609,9 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         else if (f.method === 'thread/goal/set' || f.method === 'thread/goal/get') reply({ goal: { objective: 'ship it', status: 'active' } });
         else if (f.method === 'thread/goal/clear') reply({ cleared: true });
         else reply({});
+        if (f.method === 'thread/archive' || f.method === 'thread/unarchive') {
+          event(f.method === 'thread/archive' ? 'thread/archived' : 'thread/unarchived', { threadId: f.params.threadId });
+        }
       }
       if (f.method === 'thread/start') {if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
       if(f.method==='turn/start'&&f.params.clientUserMessageId==='initial-invalid'){socket.send(JSON.stringify({id:f.id,error:{code:-32602,message:'invalid input'}}));return;}

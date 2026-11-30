@@ -1040,7 +1040,7 @@ export class BridgeGatewaySession {
     method: string,
     params: Record<string, unknown>,
     beforeDispatch?: () => void,
-    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void },
+    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void; onDurableArchiveNotification?: () => void },
   ): Promise<unknown> {
     await this.hydrateThread(threadId);
     const body = { serverId: this.ports.serverId, threadId, commandId, method, params,
@@ -1079,7 +1079,11 @@ export class BridgeGatewaySession {
           this.projectInteractionSettlement(threadId, params.interactionId);
         // The owner polling loop delivers events for commands with receipt identities.
         // Other operations and legacy Hosts still rely on the ordered event read.
-        else if (identities === undefined) await this.pull().catch(() => {});
+        else if (receipt.response?.archiveNotificationDurable === true) {
+          options?.onDurableArchiveNotification?.();
+          this.pullRequested = true;
+          await this.pull().catch(() => {});
+        } else if (identities === undefined) await this.pull().catch(() => {});
         if (alreadyAccepted) options?.onAcceptedReplay?.();
         return receipt.response && "result" in receipt.response ? receipt.response.result : null;
       }
