@@ -597,14 +597,28 @@ export class BridgeHost {
       if (retryRejectedTurn !== true || command.method !== "turn/start" || command.commandId !== `bridge-mutation:${id}`)
         throw hostRefusal(command, "Invalid rejected Turn retry");
     }
-    const { gitEnvironment, ...legacyParams } = command.params;
+    const { gitEnvironment, environmentLaunch, ...legacyParams } = command.params;
     if (gitEnvironment !== undefined && (
       command.method !== "turn/start" || typeof gitEnvironment !== "object" || gitEnvironment === null ||
       Array.isArray(gitEnvironment) || Object.entries(gitEnvironment).some(([name, value]) =>
         !/^(PATH|BASH_ENV|OPENCRAFT_GIT_[A-Z0-9_]+)$/u.test(name) || typeof value !== "string" || value.includes("\0"))
     )) throw hostRefusal(command, "Invalid Git execution environment");
-    // The session MCP configuration and Git seal are launch material. A
-    // replay of an admitted attempt must not dispatch with different material.
+    if (environmentLaunch !== undefined) {
+      const launch = object(environmentLaunch), locator = launch.locator;
+      if (
+        !["session/create", "session/fork", "turn/start"].includes(command.method) ||
+        command.params.environmentLaunchRequired !== true ||
+        Object.keys(launch).length !== 2 || !Object.hasOwn(launch, "key") || !Object.hasOwn(launch, "locator") ||
+        typeof launch.key !== "string" || launch.key.length > 512 || launch.key.includes("\0") ||
+        !locator || typeof locator !== "object" || Array.isArray(locator) ||
+        Buffer.byteLength(JSON.stringify(locator)) > 4096 || JSON.stringify(locator).includes("\0")
+      ) throw hostRefusal(command, "Invalid execution environment launch");
+    }
+    if (command.params.environmentLaunchRequired !== undefined && command.params.environmentLaunchRequired !== true)
+      throw hostRefusal(command, "Invalid execution environment launch");
+    // The session MCP configuration, Git seal and opaque ENV launch reference are
+    // launch material. They are never persisted or mixed into idempotency: a
+    // replay after custody loss cannot reuse a lease-bound staged capsule.
     const { sessionMcp: _sessionMcp, ...turnParams } = legacyParams;
     const durableParams = retryRejectedTurn === true ? turnParams : legacyParams;
     const durableCommand = { ...command, params: durableParams };
@@ -946,6 +960,20 @@ export class BridgeHost {
         await this.settleCommand({ id: command.commandId, state: "rejected" });
         return;
       }
+      if (command.params.environmentLaunchRequired === true && command.params.environmentLaunch === undefined) {
+        // Recovery must never silently run a Human creation/Turn without the
+        // lease-bound delivery that was deliberately excluded from durability.
+        await this.settleCommand({
+          id: command.commandId,
+          state: "rejected",
+          response: {
+            jsonrpc: "2.0",
+            id: `host-command:${command.commandId}`,
+            error: { code: -32084, kind: "explicit-reject", message: "Execution environment unavailable" },
+          },
+        });
+        return;
+      }
       const codex = peer.config.provider.providerId === "codex";
       const codexArchive = codex && isArchiveCommand(command.method);
       const forkSource = command.method === "session/fork"
@@ -1077,7 +1105,8 @@ export class BridgeHost {
         }
       }
       const {
-        executionSource: _executionSource, gitEnvironment, retainedNativeSessionId: _retainedNativeSessionId, ...providerParams
+        executionSource: _executionSource, gitEnvironment, environmentLaunch, environmentLaunchRequired: _environmentLaunchRequired,
+        retainedNativeSessionId: _retainedNativeSessionId, ...providerParams
       } = command.params;
       if (gitEnvironment !== undefined) {
         if (this.generations.get(receipt.generation)?.provider.providerId !== "codex") {
@@ -1101,6 +1130,7 @@ export class BridgeHost {
         ...providerParams,
         ...(retainedNativeSessionId !== undefined ? { retainedNativeSessionId } : {}),
         ...(cliEnvironment ? { cliEnvironment } : {}),
+        ...(environmentLaunch !== undefined ? { environmentLaunch } : {}),
         ...(cliEnvironment || command.params.sessionMcp !== undefined
           ? {
               cliPreparationDeadlineMs: (() => {

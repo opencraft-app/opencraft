@@ -27,6 +27,7 @@ import {
 import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission } from "./codex-admission-policy.js";
 import { readQueuedInputCompletion } from "./input-completion.js";
 import { projectThreadTopologyResult } from "./thread-orchestration-projection.js";
+import type { CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
 
 type BridgeQueueRow = {
   id: string;
@@ -172,12 +173,22 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       };
       /** Personal Git authority and launch state belong to the local execution owner. */
       executionGit?: {
-        prepare(nativeThreadId: string, inputId: string, context: TransportSubmissionContext): Promise<{
+        prepare(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, publicThreadId: string): Promise<{
           environment: Readonly<Record<string, string>>;
+          delivery?: CodexExecutionEnvironmentLaunch;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
         }>;
         notification(method: string, params: Record<string, unknown>): void;
       };
+      /** Human Thread creation reserves and seals ENV before native creation. */
+      prepareEnvironmentCreation?: (
+        params: Record<string, unknown>,
+        context: TransportSubmissionContext,
+        source?: { publicId: string; nativeId?: string },
+      ) => Promise<{
+        delivery?: CodexExecutionEnvironmentLaunch;
+        settle(outcome: "launched" | "abandoned"): Promise<void> | void;
+      } | undefined>;
       /** Dynamic tools every new bridge Thread declares (replacing same-named client declarations). */
       creationTools?: () => readonly Record<string, unknown>[];
       /** Live notifications of a bridge Thread, enriched as projectHistory enriches reads. */
@@ -1114,7 +1125,25 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         // so the admitted sender's configuration can reload the same Thread.
         if (this.policy.executionGit && native.historyMode == null && native.ephemeral !== true)
           Object.assign(native, { historyMode: "paginated" });
-        result = await command("session/create", { native });
+        let creationEnvironment: Awaited<ReturnType<NonNullable<typeof this.policy.prepareEnvironmentCreation>>> | undefined;
+        if (this.policy.prepareEnvironmentCreation) {
+          try {
+            creationEnvironment = await this.policy.prepareEnvironmentCreation(native, context);
+          } catch {
+            throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+          }
+        }
+        try {
+          result = await command("session/create", {
+            native,
+            ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
+          });
+          void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
+        } catch (error) {
+          const rejected = ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));
+          void Promise.resolve(creationEnvironment?.settle(rejected ? "abandoned" : "launched")).catch(() => {});
+          throw error;
+        }
         this.policy.observeTitle?.("thread/start", native, result);
       } else if (method === "turn/start") {
         if (!requestKey) throw Error("Stable client input identity required");
@@ -1132,7 +1161,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             if (git) {
               try {
                 if (!nativeThreadId) throw Error("Missing Native Thread identity");
-                preparation = await git.prepare(nativeThreadId, String(requestKey), context);
+                preparation = await git.prepare(nativeThreadId, String(requestKey), context, threadId);
               } catch {
                 throw Object.assign(Error("git_execution_unavailable"), { kind: "explicit-reject" });
               }
@@ -1145,6 +1174,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 executionSource: opencraftExecutionAdmission,
                 ...(opencraftSessionMcp !== undefined ? { sessionMcp: opencraftSessionMcp } : {}),
                 ...(preparation ? { gitEnvironment: preparation.environment } : {}),
+                ...(preparation?.delivery ? { environmentLaunch: preparation.delivery, environmentLaunchRequired: true } : {}),
               }, () => {
                 try {
                   context.resourceOwner?.assertCurrent();
@@ -1233,7 +1263,29 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               ],
             }
           : declared;
-        result = await this.gateway.command(forkedId!, commandId, "session/fork", { sourceThreadId: threadId, native });
+        let creationEnvironment: Awaited<ReturnType<NonNullable<typeof this.policy.prepareEnvironmentCreation>>> | undefined;
+        if (this.policy.prepareEnvironmentCreation) {
+          try {
+            creationEnvironment = await this.policy.prepareEnvironmentCreation(native, context, {
+              publicId: threadId,
+              ...(this.gateway.nativeThread(threadId) ? { nativeId: this.gateway.nativeThread(threadId)! } : {}),
+            });
+          } catch {
+            throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+          }
+        }
+        try {
+          result = await this.gateway.command(forkedId!, commandId, "session/fork", {
+            sourceThreadId: threadId,
+            native,
+            ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
+          });
+          void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
+        } catch (error) {
+          const rejected = ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));
+          void Promise.resolve(creationEnvironment?.settle(rejected ? "abandoned" : "launched")).catch(() => {});
+          throw error;
+        }
       } else if (method === "thread/name/set") {
         result = await command("session/rename", { name: p.name });
         this.notify(threadId, "thread/name/updated", { threadId, threadName: p.name });

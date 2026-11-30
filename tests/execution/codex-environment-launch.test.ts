@@ -403,6 +403,60 @@ test("a pending Codex input reloads its Thread with delivered values; a replaced
   assert.equal(relay.requests.filter((m) => m.method === "thread/start").length, 0);
 });
 
+test("Codex Core admits a Turn only with the current input's installed delivery; no-delivery input cannot inherit values", async (t) => {
+  const f = await durable(t);
+  const { assets, reader, port } = await owners(t, f);
+  const environment = receiverFor(f, assets, reader);
+  t.after(() => environment.close());
+  const relay = await relayFixture(t, f.root, environment);
+  const target = {
+    purpose: "codex" as const,
+    instance: INSTANCE,
+    key: (await relay.call("opencraft/environment/launch", {})).result.key,
+  };
+  const stage = async (locator: EnvironmentLaunchLocator) =>
+    (await relay.call("opencraft/environment/stage", { locator, reply: await port.launch(target, locator) })).result;
+
+  f.pending("bound-thread", "input-1");
+  const first: EnvironmentLaunchLocator = { kind: "turn", hostId: "local-codex", threadId: "bound-thread", inputId: "input-1" };
+  const firstStaged = await stage(first);
+  await relay.call("thread/resume", {
+    threadId: "bound-thread",
+    config: {},
+    __opencraftEnvironmentLaunch: { locator: first, key: firstStaged.key },
+  });
+  const started = await relay.call("turn/start", {
+    threadId: "bound-thread",
+    clientUserMessageId: "input-1",
+    input: [],
+  });
+  assert.equal(started.error, undefined);
+  const resume = relay.requests.find((m) => m.method === "thread/resume");
+  assert.deepEqual(resume.params.config[POLICY], { SERVICE_KEY: SECRET, PROJECT_KEY: PROJECT_VALUE });
+
+  // A later input without its own staged delivery—an old Bridge path, an internal
+  // queue start, or a shared participant B whose owner did not stage B's values—
+  // cannot inherit the environment installed for input-1.
+  const before = relay.requests.filter((m) => m.method === "turn/start").length;
+  assert.deepEqual(
+    (await relay.call("turn/start", { threadId: "bound-thread", clientUserMessageId: "input-2", input: [] })).error,
+    unavailable,
+  );
+  assert.equal(relay.requests.filter((m) => m.method === "turn/start").length, before);
+
+  // When the current input stages the same digest, no reload is required: the
+  // admission itself proves the already-installed environment belongs to it.
+  f.pending("bound-thread", "input-2");
+  const second: EnvironmentLaunchLocator = { kind: "turn", hostId: "local-codex", threadId: "bound-thread", inputId: "input-2" };
+  const secondStaged = await stage(second);
+  assert.equal(secondStaged.key, firstStaged.key);
+  assert.equal(
+    (await relay.call("turn/start", { threadId: "bound-thread", clientUserMessageId: "input-2", input: [] })).error,
+    undefined,
+  );
+  noPlaintext([...relay.sent, ...relay.received]);
+});
+
 test("wrong purpose, kind, recipient, attachment or native process are refused; an owner without delivery refuses the field", async (t) => {
   const f = await durable(t);
   const { assets, reader, port } = await owners(t, f);

@@ -20,12 +20,15 @@ import {
   OPENCRAFT_DESKTOP_RELEASE,
 } from "@opencraft/appserver-protocol/desktop";
 import type { GitExecutionHandoff, GitExecutionReservation } from "@opencraft/execution-environment/git-execution";
+import type { EnvironmentLaunchLocator } from "@opencraft/execution-environment/environment-launch-receiver";
+import type { EnvironmentMetadataPort } from "@opencraft/execution-environment/environment-metadata";
 import type { HumanGitExecutionPort } from "@opencraft/execution-environment/human-git-execution";
 import type { LocalDesktopOwner, LocalDesktopService } from "@opencraft/local-agent-host/desktop";
 import type { DatabaseOutcome } from "@opencraft/sqlite-node";
 import { BridgeExecutionAdmissionTransport, type BridgeExecutionAdmissionPort } from "./bridge-execution-admission.js";
 import { codexAttachmentsService, type CodexAttachmentsOptions } from "./codex-attachments-service.js";
 import { resolveCodexPermissions } from "./codex-bridge-host.js";
+import type { CodexEnvironmentLaunchPort } from "./codex-engine-adapter.js";
 import { collaborationQueueGuard, type CollaborationQueueOwners } from "./codex-bridge-owners.js";
 import { codexContinuationService, type CodexContinuationService } from "./codex-continuation-service.js";
 import {
@@ -85,6 +88,8 @@ export interface ServerCodexBridgeHostOptions {
   readonly prepareArtifact?: CodexAttachmentsOptions["prepareArtifact"];
   readonly readGeneratedFile?: CodexAttachmentsOptions["readGeneratedFile"];
   readonly createThreadMetadata?: ThreadMetadataFactory;
+  readonly environmentLaunch?: CodexEnvironmentLaunchPort;
+  readonly environmentMetadata?: Pick<EnvironmentMetadataPort, "bind" | "project">;
   readonly createExecutionGit?: (native: {
     inspect(value: GitExecutionHandoff): Promise<boolean>;
     inspectReservation(value: GitExecutionReservation): Promise<boolean>;
@@ -192,6 +197,39 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     inspect: inspectGitNative,
     inspectReservation: inspectGitNative,
   });
+
+  const environmentLaunch = options.environmentLaunch;
+  if (environmentLaunch && !executionGit) throw Error("Codex environment delivery requires execution admission");
+  const stageEnvironment = async (locator: EnvironmentLaunchLocator, current: () => void) => {
+    if (!environmentLaunch) throw Error("environment_launch_unavailable");
+    const capability = object(await reader.request("opencraft/environment/launch", {}));
+    current();
+    if (capability.version !== 1 || capability.turnAdmission !== true || capability.purpose !== "codex" ||
+        capability.instance !== environmentLaunch.instance || typeof capability.key !== "string" || !capability.key)
+      throw Error("environment_launch_unavailable");
+    const reply = await environmentLaunch.launch({
+      purpose: "codex", instance: environmentLaunch.instance, key: capability.key,
+    }, locator);
+    current();
+    const staged = object(await reader.request("opencraft/environment/stage", { locator, reply }));
+    current();
+    if (typeof staged.key !== "string" || !staged.key) throw Error("environment_launch_unavailable");
+    return { locator, key: staged.key };
+  };
+  const syncEnvironmentProject = async (publicId: string, nativeId: string) => {
+    if (publicId === nativeId) return;
+    const metadata = options.environmentMetadata;
+    if (!metadata) throw Error("environment_launch_unavailable");
+    // Both IDs come from the Host's Bridge binding. Project scope is read
+    // from the metadata owner and is never taken from a Turn request.
+    const project = await metadata.project("local-codex", publicId);
+    await metadata.bind("local-codex", nativeId, project);
+  };
+  const assertEnvironmentCurrent = (context: TransportSubmissionContext) => {
+    if (closed) throw Error("environment_launch_unavailable");
+    assertSubmissionIdentity(context);
+    context.resourceOwner?.assertCurrent();
+  };
 
   const attachments = codexAttachmentsService({
     directory,
@@ -421,10 +459,41 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       continuation?.beforeRoute?.(method, { threadId });
     },
     senderAttribution: () => identity !== undefined,
+    ...(environmentLaunch ? {
+      prepareEnvironmentCreation: async (params, context, source) => {
+        const actor = context.actorContext;
+        if (!actor || actor.credentialId !== null || !actor.actorId.startsWith("human://")) return undefined;
+        const current = () => assertEnvironmentCurrent(context);
+        current();
+        const incarnation = await gitNativeIncarnation();
+        if (!incarnation) throw Error("environment_launch_unavailable");
+        let nativeSource: string | null = null;
+        if (source) {
+          if (!source.nativeId || params.path) throw Error("environment_launch_unavailable");
+          nativeSource = source.nativeId;
+          await syncEnvironmentProject(source.publicId, nativeSource);
+        }
+        current();
+        const operationId = randomUUID();
+        const settle = (outcome: "launched" | "abandoned") => environmentLaunch.settleCreation(operationId, outcome);
+        await environmentLaunch.reserveCreation({
+          operationId, actorId: actor.actorId, actorGeneration: actor.generation, incarnation,
+          source: nativeSource, projectId: source ? null : text(params.projectId) || null,
+        });
+        try {
+          current();
+          const delivery = await stageEnvironment({ kind: "creation", hostId: "local-codex", operationId }, current);
+          return { delivery, settle };
+        } catch (error) {
+          await settle("abandoned").catch(() => {});
+          throw error;
+        }
+      },
+    } : {}),
     ...(executionGit
       ? {
           executionGit: {
-            prepare: async (nativeThreadId, inputId, context) => {
+            prepare: async (nativeThreadId, inputId, context, publicThreadId) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
               assertSubmissionIdentity(context);
               executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context));
@@ -441,8 +510,16 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                   inputId,
                 });
                 await snapshot.ready();
-                assertSubmissionIdentity(context);
+                const current = () => assertEnvironmentCurrent(context);
+                current();
+                let delivery;
+                if (environmentLaunch) {
+                  await syncEnvironmentProject(publicThreadId, nativeThreadId);
+                  current();
+                  delivery = await stageEnvironment({ kind: "turn", hostId: "local-codex", threadId: nativeThreadId, inputId }, current);
+                }
                 return {
+                  delivery,
                   environment: snapshot.overlay(),
                   settle: (outcome, nativeTurnId) => {
                     try {

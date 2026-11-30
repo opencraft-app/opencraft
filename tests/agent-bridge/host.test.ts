@@ -184,6 +184,33 @@ test("a rejected direct input keeps its message identity and only one retried na
   }, undefined, options), /commandId reused with different input/);
 });
 
+test("opaque environment launch references are launch material, not durable input identity", async (t) => {
+  const { host, root } = await setup(t);
+  await host.accept(command("create"));
+  await accepted(host, "create");
+  const endpoint = await attachGateway(host, token);
+  const gateway = new BridgeGateway({ url: endpoint.url, token, serverId: "server-1", inboxPath: join(root, "inbox.db") }, () => {});
+  t.after(async () => { await gateway.close(); await endpoint.close(); });
+  const native = { clientUserMessageId: "environment-draft", input: [{ type: "text", text: "same draft" }] };
+  const id = "bridge-mutation:" + createHash("sha256").update(JSON.stringify(["thread-1", "turn/start", "environment-draft"])).digest("hex");
+  const launch = (key: string) => ({
+    key,
+    locator: { kind: "turn", hostId: "local-codex", threadId: "native-thread", inputId: "environment-draft" },
+  });
+  const first = await gateway.command("thread-1", id, "turn/start", {
+    native, environmentLaunch: launch("first-staged-digest"), environmentLaunchRequired: true,
+  });
+  const duplicate = await gateway.command("thread-1", id, "turn/start", {
+    native, environmentLaunch: launch("refreshed-staged-digest"), environmentLaunchRequired: true,
+  });
+  assert.deepEqual(duplicate, first);
+  assert.equal((await host.query(id))?.state, "accepted");
+  assert.equal((await readFile(join(root, "executions"), "utf8")).trim().split("\n").length, 1);
+  const durable = await host.query(id);
+  assert.equal(JSON.stringify(durable).includes("first-staged-digest"), false);
+  assert.equal(JSON.stringify(durable).includes("refreshed-staged-digest"), false);
+});
+
 test("a replay cannot replace a direct input whose native outcome is unknown", async (t) => {
   const { host, root } = await setup(t);
   await host.accept(command("create"));

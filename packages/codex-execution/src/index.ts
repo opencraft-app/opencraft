@@ -1,3 +1,10 @@
+/** Reference to a launch staged in the private Codex owner. Only the owner
+ * parses the locator against its own admission. */
+export interface CodexExecutionEnvironmentLaunch {
+  readonly key: string;
+  readonly locator: unknown;
+}
+
 export type ConfigurationStage = 'read-thread' | 'check-idle' | 'wait-for-unload' | 'capture-settings' | 'preserve-permissions' | 'unsubscribe' | 'apply-tools' | 'restore-settings';
 type RecordValue = Record<string, any>;
 const record=(v:unknown):RecordValue=>v && typeof v==='object' && !Array.isArray(v)?v as RecordValue:{};
@@ -11,7 +18,7 @@ export async function refreshCodexExecutionConfiguration(threadId:string,config:
   ephemeral():void; cancelRelease():void; retirement():RecordValue|undefined;
   initialSettings?:RecordValue; waitForRetirement:boolean; retirementTimeoutMs?:number; pending():Error; invalidate():void; retire(live:RecordValue):void;
   unsubscribed():void; clearRetirement():void;
-}):Promise<boolean> {
+}, environmentLaunch?: CodexExecutionEnvironmentLaunch):Promise<boolean> {
   const {request,current}=ports;
       ports.stage("read-thread");
       const read = record(await request("thread/read", { threadId, includeTurns: false }));
@@ -78,7 +85,7 @@ export async function refreshCodexExecutionConfiguration(threadId:string,config:
       ports.stage("apply-tools");
       await request("thread/resume", { ...resume, threadId, excludeTurns: true, config: {
         ...config,
-      } });
+      }, ...(environmentLaunch ? { __opencraftEnvironmentLaunch: environmentLaunch } : {}) });
       ports.clearRetirement();
       if (Object.keys(live).length) {
         const settings: RecordValue = { threadId };

@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import {
   canonicalEnvironmentLaunchAdmission,
+  environmentLaunchContextV2,
   type EnvironmentCreationAdmission,
   type EnvironmentLaunchAdmission,
   type EnvironmentTurnAdmission,
@@ -33,13 +34,17 @@ export interface CodexEnvironmentLaunchOptions {
 }
 export interface CodexEnvironmentLaunch {
   /** What an execution adapter needs to request a capsule for this owner. */
-  capability(): { version: 1; purpose: "codex"; instance: string; key: string; kinds: readonly string[] };
+  capability(): { version: 1; purpose: "codex"; instance: string; key: string; kinds: readonly string[]; turnAdmission: true };
   /** Opens a relayed reply `{locator, reply}` and holds the values here. The
    * result is an opaque digest that changes with the account and the values. */
   stage(params: unknown): Promise<{ key: string }>;
   /** Installs a staged delivery into a native creation or Thread reload as
    * `shell_environment_policy.set`. Requests without the field pass unchanged. */
   apply(method: unknown, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Check the current input after other request policy; commit the check at dispatch. */
+  authorizeTurn(params: Record<string, unknown>): Promise<() => void>;
+  /** Track an installation from native dispatch to its correlated reply. */
+  installing(params: Record<string, unknown>): ((reply: Record<string, unknown>) => void) | undefined;
   /** Replaces every installed value in strings of `value`. */
   redact(value: unknown): unknown;
   close(): void;
@@ -85,7 +90,13 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
     string,
     { key: string; values: Readonly<Record<string, string>>; admission: string; expires: number }
   >();
+  // Keep uncertain installations guarded for the lifetime of this native owner.
+  // An eviction or a disconnected lane is not evidence that a runtime unloaded.
+  type Installation = { key: string; hasValues: boolean; confirmed: boolean };
+  const installed = new Map<string, Installation>();
+  const installing = new WeakMap<Record<string, unknown>, { threadId: string | null; entry: Installation }>();
   const applied: Readonly<Record<string, string>>[] = [];
+  const usedForReload = new WeakSet<object>();
   const locatorKey = (locator: EnvironmentLaunchLocator) => JSON.stringify(locator);
   return {
     capability() {
@@ -96,19 +107,24 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
         instance: receiver.target.instance,
         key: receiver.target.key,
         kinds: receiver.kinds,
+        turnAdmission: true,
       };
     },
     async stage(params) {
       try {
         if (closed || !record(params) || !exact(params, ["locator", "reply"])) return unavailable();
         const locator = environmentLaunchLocator(params.locator);
-        const snapshot = await receiver.open(locator, params.reply);
+        const reply = params.reply;
+        if (!record(reply)) return unavailable();
+        const admitted = reply.context === null ? null : environmentLaunchContextV2(reply.context).admission;
+        const snapshot = await receiver.open(locator, reply);
         // The record the values were opened against; the launch rereads it.
         const owned = await read(locator);
+        if (canonical(owned) !== canonical(admitted)) return unavailable();
         const values = Object.freeze(snapshot.overlay());
         const entries = Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1));
         const key = createHmac("sha256", secret)
-          .update(JSON.stringify([snapshot.account, entries]))
+          .update(JSON.stringify([snapshot.account, owned?.actorGeneration, owned?.membershipRevision, entries]))
           .digest("base64url");
         for (const [name, entry] of staged) if (entry.expires <= now()) staged.delete(name);
         if (staged.size >= MAX_STAGED) staged.delete(staged.keys().next().value!);
@@ -125,10 +141,15 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
         if (closed || !record(field) || !exact(field, ["locator", "key"]) || typeof field.key !== "string")
           return unavailable();
         const locator = environmentLaunchLocator(field.locator);
-        // One launch per staged delivery, consumed before any await.
         const entry = staged.get(locatorKey(locator));
-        staged.delete(locatorKey(locator));
         if (!entry || entry.key !== field.key || entry.expires <= now()) return unavailable();
+        // A Turn delivery also proves the later input. Its configuration may
+        // only be installed once, even while that input is still pending.
+        if (locator.kind === "creation") staged.delete(locatorKey(locator));
+        else {
+          if (usedForReload.has(entry)) return unavailable();
+          usedForReload.add(entry);
+        }
         const owned = await read(locator);
         if (canonical(owned) !== entry.admission) return unavailable();
         // The request must be the launch its record admits.
@@ -158,10 +179,54 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
           applied.push(entry.values);
         }
         if (closed) return unavailable();
+        installing.set(params, {
+          threadId: locator.kind === "turn" ? threadId : null,
+          entry: { key: entry.key, hasValues: Object.keys(entry.values).length > 0, confirmed: false },
+        });
         return { ...rest, config };
       } catch {
         return unavailable();
       }
+    },
+    async authorizeTurn(params) {
+      const { threadId, clientUserMessageId: inputId } = params;
+      if (typeof threadId !== "string") return () => {};
+      const prior = installed.get(threadId);
+      const locator = typeof inputId === "string"
+        ? { kind: "turn", hostId: "local-codex", threadId, inputId } as const : undefined;
+      const key = locator && locatorKey(locator);
+      const entry = key ? staged.get(key) : undefined;
+      // The input's durable admission is authority even when no capsule was
+      // staged: a Human input without delivery must fail closed rather than
+      // run with an empty or previously installed environment.
+      const owned = locator ? await read(locator) : null;
+      if (entry && canonical(owned) !== entry.admission) return unavailable();
+      return () => {
+        if (closed || installed.get(threadId) !== prior || (prior && !prior.confirmed)) return unavailable();
+        if (entry && key) {
+          if (staged.get(key) !== entry || entry.expires <= now() || prior?.key !== entry.key) return unavailable();
+          staged.delete(key);
+        } else if (owned !== null || prior?.hasValues) {
+          // Old adapters and the Host queue may send no delivery. They must
+          // never run with a previously installed Human's values, nor silently
+          // drop the current input's own values.
+          return unavailable();
+        }
+      };
+    },
+    installing(params) {
+      const launch = installing.get(params);
+      if (!launch) return undefined;
+      installing.delete(params);
+      const { threadId, entry } = launch;
+      if (threadId) installed.set(threadId, entry);
+      return (reply) => {
+        if (reply.error !== undefined || !record(reply.result) || !record(reply.result.thread)) return;
+        const id = reply.result.thread.id;
+        if (typeof id !== "string" || (threadId && (threadId !== id || installed.get(id) !== entry))) return;
+        entry.confirmed = true;
+        installed.set(id, entry);
+      };
     },
     redact(value) {
       const secrets = [...new Set(applied.flatMap((values) => Object.values(values)).filter(Boolean))].sort(
@@ -183,6 +248,7 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
     close() {
       closed = true;
       staged.clear();
+      installed.clear();
       applied.length = 0;
       secret.fill(0);
       receiver.close();

@@ -13,6 +13,9 @@ import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboratio
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
+import { EnvironmentLaunchIssuer } from "@opencraft/execution-environment/environment-delivery";
+import { createCodexEnvironmentLaunch } from "../../apps/codex-core/src/environment-launch.js";
+import { startOrchestrationCallbackRelay } from "../../apps/codex-core/src/orchestration-callback-lane.js";
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -27,13 +30,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const root = await mkdtemp("/tmp/ocsb-");
   const coreSock = join(root, "core.sock");
   const nativeSock = join(root, "native.sock");
+  const relaySock = join(root, "relay.sock");
   const bridgeToken = "private-bridge-token-00000000000000000000";
 
   const nativeHome = join(root, "native-home");
   const rollout = (id: string, archived: boolean) =>
     join(nativeHome, archived ? "archived_sessions" : "sessions/2026/11/30", `rollout-${id}.jsonl`);
   await Promise.all([false, true].map(archived => mkdir(dirname(rollout("fixture", archived)), { recursive: true })));
-  const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[] }>();
+  const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[]; env?: Record<string, string> }>();
   let pauseUnarchive = async () => {};
   let pauseNativeResume: (() => Promise<void>) | undefined;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
@@ -63,7 +67,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         protocolVersion: 1,
         pid: process.pid,
         codexPid: process.pid,
-        nativeSocket: nativeSock,
+        nativeSocket: relaySock,
         executionIncarnation: "inc-1",
         accounts: [],
       }),
@@ -104,7 +108,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         }
         const id = `native-${++seq}`;
         const cwd = source?.cwd ?? String(frame.params?.cwd ?? root);
-        sessions.set(id, { id, cwd, loaded: true, archived: false, turns: structuredClone(source?.turns ?? []) });
+        const config = frame.params?.config && typeof frame.params.config === "object" ? frame.params.config : {};
+        sessions.set(id, { id, cwd, loaded: true, archived: false, turns: structuredClone(source?.turns ?? []),
+          env: { ...(config["shell_environment_policy.set"] ?? {}) } });
         await writeFile(rollout(id, false), "");
         socket.send(
           JSON.stringify({
@@ -145,6 +151,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           return;
         }
         current.loaded = true;
+        if (frame.params.config && typeof frame.params.config === "object") {
+          const policy = frame.params.config["shell_environment_policy.set"];
+          current.env = { ...(policy && typeof policy === "object" ? policy : {}) };
+        }
         socket.send(
           JSON.stringify({
             id: frame.id,
@@ -318,6 +328,66 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     new Promise<void>((r) => nativeHttp.listen(nativeSock, r)),
   ]);
 
+  // Production receiver and capsule path in front of the fake native server;
+  // the vault side is a fixture and uses only synthetic values.
+  const projectBindings = new Map<string, string | null>();
+  const creationReservations = new Map<string, any>();
+  const environmentIssuer = new EnvironmentLaunchIssuer();
+  const environmentInstance = "server:test:codex";
+  let aliceValueLength = 8;
+  const admissionFor = (locator: any) => {
+    if (locator.kind === "creation") {
+      const reservation = creationReservations.get(locator.operationId);
+      if (!reservation?.pending) throw Error("environment_launch_unavailable");
+      return {
+        kind: "creation", account: "actor:human://fixture/alice", actorGeneration: 1, membershipRevision: 0,
+        hostId: "local-codex", operationId: locator.operationId, source: reservation.source, incarnation: "inc-1",
+      };
+    }
+    const bob = String(locator.inputId).includes("bob");
+    return {
+      kind: "turn", account: `actor:human://fixture/${bob ? "bob" : "alice"}`, actorGeneration: 1, membershipRevision: 0,
+      hostId: "local-codex", threadId: locator.threadId, inputId: locator.inputId,
+      executionId: `exec:${locator.inputId}`, leaseGeneration: 1, turnId: null, incarnation: "inc-1",
+    };
+  };
+  const environmentProject = (locator: any) => {
+    if (locator.kind === "turn") return projectBindings.get(locator.threadId) ?? null;
+    const reservation = creationReservations.get(locator.operationId);
+    return reservation?.source ? projectBindings.get(reservation.source) ?? null : reservation?.projectId ?? null;
+  };
+  const environmentValues = (account: string, projectId: string | null) => ({
+    SHARED_KEY: projectId === "alpha" ? "synthetic-project-value-with-more-length" : "synthetic-personal",
+    OWNER_KEY: (account.endsWith("/bob") ? "b" : "a").repeat(account.endsWith("/bob") ? 15 : aliceValueLength),
+    PERSONAL_ONLY: "synthetic-personal-present",
+  });
+  const environmentPort = {
+    instance: environmentInstance,
+    async reserveCreation(request: any) {
+      creationReservations.set(request.operationId, { ...request, pending: true });
+    },
+    async settleCreation(operationId: string, outcome: string) {
+      const reservation = creationReservations.get(operationId);
+      if (reservation) Object.assign(reservation, { pending: false, outcome });
+    },
+    async launch(target: any, locator: any) {
+      const admission = admissionFor(locator);
+      const context = { version: 2 as const, admission };
+      return {
+        context,
+        capsule: environmentIssuer.seal(target, context, () =>
+          environmentValues(admission.account, environmentProject(locator)), () => {}),
+      };
+    },
+  };
+  const environmentReceiver = createCodexEnvironmentLaunch({
+    issuer: environmentIssuer.key,
+    instance: environmentInstance,
+    admission: async (locator) => admissionFor(locator),
+    incarnation: async () => "inc-1",
+  });
+  const environmentRelay = await startOrchestrationCallbackRelay(relaySock, nativeSock, { environment: environmentReceiver });
+
   const coreConfig = join(root, "core.json");
   await writeFile(coreConfig, JSON.stringify({ endpoint: coreSock, token: "core-token" }), { mode: 0o600 });
   const artifact = join(root, "codex-main.cjs");
@@ -374,6 +444,16 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     },
     codexDataDirectory: join(root, "codex"),
     artifactDirectory: join(root, "artifacts"),
+    environmentLaunch: environmentPort,
+    environmentMetadata: {
+      project: async (_hostId, threadId) => projectBindings.get(threadId) ?? null,
+      bind: async (_hostId, threadId, projectId) => { projectBindings.set(threadId, projectId); },
+    },
+    createExecutionGit: () => ({
+      reserve: async () => ({ ready: async () => {}, overlay: () => ({}) }),
+      prepare: async () => { throw Error("unused"); },
+      close: async () => {},
+    }),
     collaboration: {
       command: async (_actor, body) => {
         collabCalls++;
@@ -390,6 +470,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     await host.close();
     if (attachment.server.listening) await attachment.close();
     await bridgeHost.close();
+    environmentReceiver.close();
+    await environmentRelay.close();
     for (const client of nativeWs.clients) client.terminate();
     nativeWs.close();
     await Promise.all([
@@ -426,8 +508,15 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   const aliceContext = {
     sender: { kind: "employee" as const, loginName: "alice" },
+    executionPrincipal: { provider: "local", subject: "alice", loginName: "alice" },
     validUntil: Date.now() + 60_000,
-    actorContext: { actorId: "actor-alice", generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 },
+    actorContext: { actorId: "human://fixture/alice", generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 },
+  };
+  const bobContext = {
+    sender: { kind: "employee" as const, loginName: "bob" },
+    executionPrincipal: { provider: "local", subject: "bob", loginName: "bob" },
+    validUntil: Date.now() + 60_000,
+    actorContext: { actorId: "human://fixture/bob", generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 },
   };
 
   const init = await rpc(
@@ -445,9 +534,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.deepEqual(collabRes, { echoedAction: "ping" });
 
   // Create Bridge thread, run turn with verified employee sender, and verify sender attribution on read.
-  const started = await rpc("3", "thread/start", { cwd: root, model: "gpt-test" }, aliceContext);
+  const started = await rpc("3", "thread/start", { cwd: root, model: "gpt-test", projectId: "alpha" }, aliceContext);
   const parentId = started.thread.id as string;
   assert.match(parentId, /^bridge:codex:/);
+  projectBindings.set(parentId, "alpha");
 
   await rpc(
     "4",
@@ -462,6 +552,37 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   );
   assert.equal(userItems.length, 1);
   assert.deepEqual(userItems[0].sender, { kind: "employee", loginName: "alice" });
+
+  // First-turn injection: the project-scoped synthetic value wins over the
+  // personal same-name value; assertions inspect presence/length only.
+  const nativeParent = [...sessions.values()][0]!;
+  assert.ok(nativeParent.env?.PERSONAL_ONLY?.length);
+  assert.ok(nativeParent.env?.SHARED_KEY && nativeParent.env.SHARED_KEY.length > "synthetic-personal".length);
+  assert.equal(nativeParent.env?.OWNER_KEY?.length, 8);
+
+  // A new turn in the existing Bridge session refreshes the current values.
+  aliceValueLength = 13;
+  await rpc(
+    "env-refresh",
+    "turn/start",
+    { threadId: parentId, clientUserMessageId: "msg-alice-refresh", input: [{ type: "text", text: "again" }] },
+    aliceContext,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(nativeParent.env?.OWNER_KEY?.length, 13);
+
+  // In the shared session, Bob's own turn is delivered under Bob's account,
+  // not the creator's account.
+  await rpc(
+    "env-bob",
+    "turn/start",
+    { threadId: parentId, clientUserMessageId: "msg-bob-1", input: [{ type: "text", text: "bob" }] },
+    bobContext,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(nativeParent.env?.OWNER_KEY?.length, 15);
+  const finalHistory = await rpc("env-final-history", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
+  history.thread.turns = finalHistory.thread.turns;
 
   // Orchestration prepare + idempotent create spawns a deterministic Bridge child thread directly.
   const orchContext = {
@@ -647,10 +768,16 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       threadId: parentId, clientUserMessageId: "msg-alice-2", input: [{ type: "text", text: "continued" }],
     }, aliceContext);
     assert.ok(add.queuedSubmission.id);
-    const continued = await until(log, result =>
-      result.entries.some(item => item.role === "user" && item.text === "continued"));
+    // The internal Host queue has no authenticated delivery at dispatch time.
+    // On a Thread with installed Human values it must fail closed rather than
+    // inherit the previous participant's environment.
+    await new Promise((r) => setTimeout(r, 300));
+    const continued = { entries: (await log()).entries };
     assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
-    assert.ok(continued.entries.some(item => item.role === "user" && item.text === "continued"));
+    assert.ok(!continued.entries.some(item => item.role === "user" && item.text === "continued"));
+    await rpc("continued-delete", "thread/queue/delete", {
+      threadId: parentId, queuedSubmissionId: add.queuedSubmission.id,
+    }, aliceContext);
 
     await restart();
     assert.deepEqual(await archive(), { ref, archived: true });
@@ -748,8 +875,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         threadId: parentId, clientUserMessageId: "msg-after-external-unarchive", input: [{ type: "text", text }],
       }, aliceContext);
       assert.ok(sent.queuedSubmission.id);
-      const recovered = await until(log, result => result.entries.some(item => item.role === "user" && item.text === text));
-      assert.deepEqual(recovered.entries.slice(0, continued.entries.length), continued.entries);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.deepEqual((await log()).entries, continued.entries);
+      assert.ok(!(await log()).entries.some(item => item.role === "user" && item.text === text));
+      await rpc("after-external-unarchive-delete", "thread/queue/delete", {
+        threadId: parentId, queuedSubmissionId: sent.queuedSubmission.id,
+      }, aliceContext);
       assert.deepEqual(lifecycleRequests, ["thread/resume"]);
     });
 
