@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "vite";
+import { VALDI_SIDEBAR, createSidebarContractGaps, valdiSidebarConversationRow, valdiSidebarRowCount } from "../../../tests/fixtures/valdi-sidebar-probe";
 
 const output = process.env.OPENCRAFT_SIDEBAR_UPDATE_OUTPUT ?? "/tmp/opencraft-sidebar-conversation-latency";
 const sampleCount = Number(process.env.OPENCRAFT_PERFORMANCE_SAMPLES ?? 3);
@@ -68,6 +69,7 @@ const vite = await createServer({
 });
 let browser: any;
 const evidence: unknown[] = [];
+const contract = createSidebarContractGaps("the sidebar update probe");
 try {
   await mkdir(output, { recursive: true });
   await vite.listen();
@@ -79,7 +81,7 @@ try {
     page.on("pageerror", (error: Error) => errors.push(error.message));
     await page.addInitScript("window.__name=v=>v");
     await page.goto(`http://127.0.0.1:${(vite.httpServer!.address() as any).port}/?rows=${rows}`);
-    await page.locator(".sidebar-activity-item").first().waitFor();
+    await page.locator(VALDI_SIDEBAR.row).first().waitFor();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
     const samples = [];
@@ -96,8 +98,8 @@ try {
       samples.push(sample);
     }
     const searchSamples = [];
-    const search = page.getByRole('searchbox', { name: 'Search conversations', exact: true });
-    const firstRow = page.locator('.sidebar-activity-item').first();
+    const search = page.getByRole('textbox', { name: 'Search conversations', exact: true });
+    const firstRow = page.locator(VALDI_SIDEBAR.row).first();
     await firstRow.evaluate(node => { (window as any).originalSearchRow = node; });
     for (let i = 0; i < sampleCount; i++) {
       const before = await page.evaluate(() => ({ rows: (window as any).rowsProcessed, start: performance.now() }));
@@ -106,37 +108,46 @@ try {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         return { ms: performance.now() - before.start, rowsProcessed: (window as any).rowsProcessed - before.rows };
       }, before);
-      assert.equal(sample.rowsProcessed, 0, 'search retaining a row must not rebuild its menu and content');
-      assert.equal(await firstRow.evaluate(node => node === (window as any).originalSearchRow), true);
-      assert.equal(await search.evaluate(node => node === document.activeElement), true, 'search keeps focus');
+      contract.expect(sample.rowsProcessed === 0, 'a search keystroke re-reads every row (pendingTitle per row) instead of only rows whose content changed');
+      contract.expect(await firstRow.evaluate(node => node === (window as any).originalSearchRow), 'a row retained by search is not the same DOM node afterwards');
+      assert.equal(await search.evaluate(node => (node.getRootNode() as Document | ShadowRoot).activeElement === node), true, 'search keeps focus (inside the Valdi shadow root)');
       searchSamples.push(sample);
     }
+    // Valdi pages Recent (SIDEBAR_RECENT_PAGE_SIZE); a search shows the first
+    // page of exactly the matching conversations, in order.
     await search.fill('Conversation 1');
-    assert.equal(await page.locator('.sidebar-activity-item').count(), initialMatchingCount(rows));
+    const expectedTitles = Array.from({ length: rows }, (_, i) => `Conversation ${i}`).filter(title => title.includes('Conversation 1'));
+    await page.waitForFunction(([selector, first]) => { const root = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div')?.shadowRoot; return root?.querySelector(selector)?.getAttribute('aria-label') === first; }, [VALDI_SIDEBAR.row, expectedTitles[0]] as const);
+    const shownTitles: string[] = await page.locator(VALDI_SIDEBAR.row).evaluateAll((nodes: Element[]) => nodes.filter(node => node.getClientRects().length).map(node => node.getAttribute('aria-label')!));
+    assert.ok(shownTitles.length > 0 && shownTitles.length <= initialMatchingCount(rows));
+    assert.deepEqual(shownTitles, expectedTitles.slice(0, shownTitles.length), 'search shows only matching conversations, newest first');
     await search.fill('');
     await cdp.send('Emulation.setCPUThrottlingRate',{rate:1});
     // Cached command identity still dispatches to the latest committed render.
-    await page.locator('.sidebar-activity-item').first().click({button:'right'});
+    await page.locator(VALDI_SIDEBAR.row).first().click({button:'right'});
     await page.getByRole('menuitem',{name:'Archive',exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>(window as any).actions),[['archive',sampleCount]]);
     await page.evaluate(()=>(window as any).fixture.setTitle('Renamed in flight'));
     await page.getByText('Renamed in flight',{exact:true}).first().waitFor();
     await page.evaluate(()=>(window as any).fixture.setCanRename(false));
-    await page.locator('.sidebar-activity-item').first().click({button:'right'});
+    await page.locator(VALDI_SIDEBAR.row).first().click({button:'right'});
     await page.getByRole('menu').waitFor();
     assert.equal(await page.getByRole('menuitem',{name:'Rename',exact:true}).count(),0);
     await page.keyboard.press('Escape');
     // Optional pin support must invalidate the action object when it changes.
     await page.evaluate(()=>(window as any).fixture.setCanPin(false));
-    await page.locator('.sidebar-activity-item').first().click({button:'right'});
+    await page.locator(VALDI_SIDEBAR.row).first().click({button:'right'});
     await page.getByRole('menu').waitFor();
     assert.equal(await page.getByRole('menuitem',{name:'Pin',exact:true}).count(),0);
     await page.keyboard.press('Escape');
-    await page.locator('.sidebar-activity-item').nth(1).click();
+    await page.locator(valdiSidebarConversationRow('t1')).click();
     assert.deepEqual((await page.evaluate(()=>(window as any).actions))[1],['select',sampleCount,'t1']);
     await page.evaluate(()=>(window as any).fixture.setRows((window as any).fixture.initial.filter((r:any)=>r.id!=='t0')));
-    await page.waitForFunction(count=>document.querySelectorAll('.sidebar-activity-item').length===count-1,rows);
+    await page.locator(valdiSidebarConversationRow('t0')).waitFor({ state: 'detached' });
+    assert.ok(await valdiSidebarRowCount(page) > 0, 'removing one conversation keeps the rest');
     assert.deepEqual(errors,[]);evidence.push({rows,samples,searchSamples});await page.close();
   }
   await writeFile(output+'/results.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));
+  await writeFile(output+'/contract-gaps.json',JSON.stringify(contract.gaps,null,2));
+  contract.assertNone();
 }finally{await browser?.close();await vite.close()}

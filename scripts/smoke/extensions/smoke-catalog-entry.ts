@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "vite";
 import WebSocket from "ws";
-import { VALDI_SIDEBAR, installValdiSidebarRowProbe, valdiSidebarRowCount } from "../../../tests/fixtures/valdi-sidebar-probe";
+import { VALDI_SIDEBAR, createSidebarContractGaps, installValdiSidebarRowProbe, valdiSidebarConversationRow, valdiSidebarRowCount } from "../../../tests/fixtures/valdi-sidebar-probe";
 const output = process.env.OPENCRAFT_CATALOG_ENTRY_OUTPUT ?? '/tmp/opencraft-catalog-entry';
 const nativeSocket = process.env.OPENCRAFT_CATALOG_NATIVE_SOCKET;
 const pairedReplay = nativeSocket && process.env.OPENCRAFT_CATALOG_PAIRED_REPLAY === 'true';
@@ -10,8 +10,6 @@ let replay: Map<string | null, { page: any; ms: number }> | undefined;
 const { chromium } = await import(process.env.OPENCRAFT_PLAYWRIGHT_MODULE ?? 'playwright');
 const rowsOf = (page: any) => page.locator(`${VALDI_SIDEBAR.row}:visible`);
 const rowCount = (page: any) => valdiSidebarRowCount(page);
-// Accessibility state the retired DOM sidebar exposed and the Valdi surface does
-// not (yet). These stay assertions: a gap is reported by name, never dropped.
 async function untilRows(page: any, held: (count: number) => boolean, what: string, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -21,8 +19,7 @@ async function untilRows(page: any, held: (count: number) => boolean, what: stri
     await page.waitForTimeout(25);
   }
 }
-const contractGaps: string[] = [];
-function expectContract(held: boolean, gap: string) { if (!held && !contractGaps.includes(gap)) contractGaps.push(gap); }
+const contract = createSidebarContractGaps('the catalog entry');
 let sequence = 0;
 const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 let native: WebSocket | undefined;
@@ -106,7 +103,7 @@ try {
       await page.goto(`${origin}/?theme=${theme}`); await rowsOf(page).first().waitFor();
       await page.waitForFunction(() => (window as any).catalogEntry?.snapshot().partial);
       assert.ok((await page.evaluate(() => (window as any).catalogEntry.cached()?.data.length)) > 0);
-      expectContract(await page.locator(`${VALDI_SIDEBAR.surface} [aria-busy="true"]`).count() > 0, 'the Tasks list does not expose aria-busy while the directory is partial (was aria-busy on .sidebar-tasks)');
+      contract.expect(await page.getByRole('region', { name: 'Tasks', exact: true }).getAttribute('aria-busy', { timeout: 1000 }).catch(() => null) === 'true', 'the Tasks list is not a region exposing aria-busy while the directory is partial (was the aria-busy "Tasks" section)');
       // The sidebar is an accordion that opens Recent; open Pinned to watch the pinned row.
       await page.getByRole('button', { name: 'Pinned', exact: true }).click();
       await page.getByText('Conversation 221', { exact: true }).waitFor();
@@ -174,7 +171,7 @@ try {
       assert.equal(await title.count(), 1, "promotion keeps the local row while the directory index lags");
       const draftPosition = await draftRow.boundingBox();
       await page.evaluate(() => (window as any).catalogEntry.commitDraft());
-      const committedRow = page.locator(`${VALDI_SIDEBAR.row}[id$="_pending-catalog-thread"]`);
+      const committedRow = page.locator(valdiSidebarConversationRow('pending-catalog-thread'));
       await committedRow.waitFor();
       assert.equal(await committedRow.getAttribute("aria-busy"), null);
       assert.equal(await committedRow.getAttribute("aria-current"), "page", "the committed row is the current conversation");
@@ -243,10 +240,8 @@ try {
     await page.waitForFunction(() => (window as any).catalogEntry.cached()?.data.length === 222);
     await page.close();
   }
-  if (contractGaps.length) {
-    await writeFile(`${output}/contract-gaps.json`, JSON.stringify(contractGaps, null, 2));
-    throw new Error(`The Valdi sidebar is missing ${contractGaps.length} accessibility contract(s) the catalog entry relies on:\n- ${contractGaps.join('\n- ')}`);
-  }
+  await writeFile(`${output}/contract-gaps.json`, JSON.stringify(contract.gaps, null, 2));
+  contract.assertNone();
   await writeFile(`${output}/results.json`, JSON.stringify({ mode: pairedReplay ? 'real-server-snapshot-timed-replay' : nativeSocket ? 'real-server-readonly' : 'synthetic-behavior', evidence }, null, 2));
   console.log(`Passed ${evidence.length} catalog entry scenarios`);
 } finally { await browser?.close(); native?.close(); for (const work of pending.values()) clearTimeout(work.timer); await vite.close(); }

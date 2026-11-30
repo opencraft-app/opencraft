@@ -67,3 +67,37 @@ export function installValdiSidebarRowProbe(page: EvaluatingPage): Promise<void>
     { source: countValdiSidebarRows.toString(), selectors: VALDI_SIDEBAR },
   );
 }
+
+/** The row of one conversation. Row ids end in `_<threadId>` after the section and host tokens. */
+export function valdiSidebarConversationRow(threadId: string): string {
+  return `${VALDI_SIDEBAR.row}[id$="_${threadId}"]`;
+}
+
+/**
+ * Sidebar behaviour the retired DOM sidebar guaranteed and the Valdi surface
+ * does not provide yet. A gap stays an assertion: every gap is collected and
+ * the smoke fails naming all of them, instead of the check being removed.
+ */
+export function createSidebarContractGaps(scope: string) {
+  const gaps: string[] = [];
+  return {
+    expect(held: boolean, gap: string): boolean {
+      if (!held && !gaps.includes(gap)) gaps.push(gap);
+      return held;
+    },
+    /** Record a guaranteed capability that has no Valdi counterpart to exercise. */
+    missing(gap: string): void {
+      if (!gaps.includes(gap)) gaps.push(gap);
+    },
+    get gaps(): readonly string[] {
+      return gaps;
+    },
+    /** Throws, naming every gap, if any was recorded. */
+    assertNone(): void {
+      if (gaps.length === 0) return;
+      throw new Error(
+        `The Valdi sidebar is missing ${gaps.length} contract(s) ${scope} relies on:\n- ${gaps.join("\n- ")}`,
+      );
+    },
+  };
+}
