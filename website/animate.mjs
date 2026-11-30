@@ -362,6 +362,28 @@ function hydrateDownloadPage(archive) {
   renderChannel(activeChannel);
 }
 
+function appendRichNoteText(parent, rawText) {
+  const parts = String(rawText).split(/(`[^`]+`|\[[^\]]+\]\(https:\/\/[^)]+\))/g);
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      const code = document.createElement("code");
+      code.textContent = part.slice(1, -1);
+      parent.append(code);
+      continue;
+    }
+    const linkMatch = /^\[([^\]]+)\]\((https:\/\/[^)]+)\)$/.exec(part);
+    if (linkMatch) {
+      const a = document.createElement("a");
+      a.href = linkMatch[2];
+      a.textContent = linkMatch[1];
+      parent.append(a);
+      continue;
+    }
+    parent.append(document.createTextNode(part));
+  }
+}
+
 function hydrateChangelogPage(archive) {
   const root = document.querySelector("[data-changelog-root]");
   if (!root || !Array.isArray(archive?.releases)) return;
@@ -427,10 +449,28 @@ function hydrateChangelogPage(archive) {
       card.append(head);
 
       if (release.notes) {
-        const notes = document.createElement("p");
-        notes.className = "cl-live-notes";
-        notes.textContent = release.notes.split(/\r?\n/).filter(Boolean).slice(0, 3).join(" ");
-        card.append(notes);
+        const lines = release.notes
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l && !l.startsWith("The release manifest identifies"));
+        const introLines = lines.filter((l) => !l.startsWith("- "));
+        const bulletLines = lines.filter((l) => l.startsWith("- ")).slice(0, 5);
+        if (introLines.length) {
+          const notes = document.createElement("p");
+          notes.className = "cl-live-notes";
+          appendRichNoteText(notes, introLines[0]);
+          card.append(notes);
+        }
+        if (bulletLines.length) {
+          const ul = document.createElement("ul");
+          ul.className = "cl-live-bullets";
+          for (const item of bulletLines) {
+            const li = document.createElement("li");
+            appendRichNoteText(li, item.slice(2));
+            ul.append(li);
+          }
+          card.append(ul);
+        }
       }
 
       return card;

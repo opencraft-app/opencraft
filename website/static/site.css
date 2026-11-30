@@ -917,6 +917,43 @@ h1 em {
   color: var(--muted);
   line-height: 1.6;
 }
+.cl-live-notes a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cl-live-notes code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84em;
+  color: var(--ink);
+}
+.cl-live-bullets {
+  margin-top: 10px;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.cl-live-bullets a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cl-live-bullets code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84em;
+  color: var(--ink);
+}
 
 .cl-timeline {
   display: flex;
@@ -1042,8 +1079,33 @@ h1 em {
     width: calc(100% - 36px);
   }
   .header-inner {
-    min-height: 64px;
-    padding-block: 6px;
+    min-height: 0;
+    flex-wrap: wrap;
+    padding-block: 10px 8px;
+    gap: 6px 12px;
+  }
+  .brand {
+    min-height: 36px;
+  }
+  .navigation {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+    font-size: 0.81rem;
+  }
+  .navigation a {
+    min-height: 34px;
+  }
+  .navigation .locale {
+    border: 0;
+    padding-inline-start: 0;
+  }
+  .theme-toggle {
+    min-height: 30px;
+    padding: 3px 9px;
+    font-size: 0.76rem;
   }
   .hero h1 {
     font-size: clamp(2.65rem, 10.5vw, 4.4rem);
