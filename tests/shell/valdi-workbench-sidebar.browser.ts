@@ -697,7 +697,7 @@ try {
     .filter({ has: page.locator("#oc-sidebar-row-recent_local_t-run") })
     .getByText("opencraft", { exact: true });
   await subtitle.click();
-  assert.equal((await page.evaluate(() => (window as any).fixture.state())).threadSelections, 1);
+  await page.waitForFunction(() => (window as any).fixture.state().threadSelections === 1);
   await page.evaluate(() => (window as any).fixture.setPlacement("title"));
 
   // 3. Test New Chat & Inbox & Assets top entries
