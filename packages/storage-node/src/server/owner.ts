@@ -1,5 +1,5 @@
 import { SqliteLifecycleError, type DatabaseOutcome } from "@opencraft/sqlite-node";
-import { WorkerOwner, ownerEntry, type OwnerCalls } from "@opencraft/worker-owner";
+import { WorkerOwner, ownerEntry, type OwnerCalls, type WorkerOwnerOptions } from "@opencraft/worker-owner";
 import { borrowServerDatabase } from "./borrow.js";
 import type { ServerDatabase } from "./index.js";
 import { installedServerMigrationComposition, type ServerDataContract, type ServerMigrationComposition } from "./migration-composition.js";
@@ -60,11 +60,14 @@ export async function openServerCoreOwner<T = object>(
     entry = ownerEntry(import.meta.url, "server-core-owner"),
     data,
     migrationComposition,
+    errors = [],
   }: {
     entry?: URL;
     /** Passed to the entry's domains, e.g. a SharedArrayBuffer for a commit fence. */
     data?: Record<string, unknown>;
     migrationComposition?: ServerMigrationComposition;
+    /** Extra domain error classes belonging to the caller's composition. */
+    errors?: WorkerOwnerOptions["errors"];
   } = {},
 ): Promise<ServerCoreStorage<T>> {
   const installed = installedServerMigrationComposition();
@@ -78,7 +81,7 @@ export async function openServerCoreOwner<T = object>(
   >(entry, {
     name: "Server storage",
     workerData: { directory, composition: migrationComposition ?? installed, data },
-    errors: [SqliteLifecycleError],
+    errors: [SqliteLifecycleError, ...errors],
     onFailure: (error) => {
       lost = error;
       for (const listener of [...unavailable]) {

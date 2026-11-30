@@ -100,6 +100,7 @@ import { ImChannelsAppServer } from './im-channels-appserver.mjs';
 import { createNodePasswordHasher } from '@opencraft/plugin-local-account/password-hash-node';
 import { readPrivateJson } from '@opencraft/identity-core/node';
 import { createCommitFenceBuffer, sharedMemoryCommitFence } from '@opencraft/access-control/commit-fence/shared-memory';
+import { CommitFenceDenied } from '@opencraft/access-control/commit-fence';
 import { nodeRootInputs } from './assembly/root-inputs-node.mjs';
 import { validateLoginAdmission, environmentLaunchOwner, environmentDeliveryOptions } from "./headless-identity.mjs";
 import { openLoginAdmissionPolicy } from '@opencraft/plugin-login-admission/server';
@@ -368,6 +369,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   try {
     serverStorage = await openServerCoreOwner(dataDirectory, { entry: ownerEntry(import.meta.url, 'server-core'),
       migrationComposition,
+      errors: [CommitFenceDenied],
       data: { identityFence, ...(communicationExtensionModule() ? { communicationExtensionModule: communicationExtensionModule() } : {}) } });
   } catch (error) { releaseExtensions(); throw error; }
   // Identity, admission, collaboration and deployment-level services over the

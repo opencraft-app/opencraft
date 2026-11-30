@@ -882,6 +882,48 @@ test("the packaged local operator changes live admission and audits writes witho
 });
 
 
+test("local operator reports a Worker commit denial as a conflict", { skip: process.platform === "win32" }, async (t) => {
+  const cleanup = ownedCleanup(t);
+  const { accessOperatorSocket, startAccessOperator } = await import("../../apps/headless-server/src/access-operator.ts");
+  const { openServerCoreOwner } = await import("@opencraft/storage-node/server-owner");
+  const { CommitFenceDenied } = await import("@opencraft/access-control/commit-fence");
+  const { createCommitFenceBuffer, sharedMemoryCommitFence } = await import("@opencraft/access-control/commit-fence/shared-memory");
+  const directory = await mkdtemp(join(tmpdir(), "oc-fence-"));
+  cleanup.last(() => rm(directory, { recursive: true, force: true }));
+  const fence = createCommitFenceBuffer();
+  const storage = await openServerCoreOwner(directory, {
+    entry: new URL("../../apps/headless-server/src/server-core-worker.mjs", import.meta.url),
+    data: { identityFence: fence },
+    errors: [CommitFenceDenied],
+  });
+  cleanup.own(() => storage.close());
+  // The target was valid at request time, but the authorizer refuses at commit.
+  cleanup.own(sharedMemoryCommitFence(fence).serve(() => false));
+  const operator = await startAccessOperator(directory, {
+    actors: { findHuman: () => null },
+    writes: { setMembership: (_authorize, ...args) => storage.call.setMembership(1, ...args) },
+  });
+  cleanup.own(() => operator.close());
+  const response = await new Promise((resolve, reject) => {
+    const req = request({
+      socketPath: accessOperatorSocket(directory), path: "/members", method: "POST",
+      headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(3000),
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8").on("data", (chunk) => { body += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ provider: "oidc", subject: "fixture", role: "admin", enabled: true }));
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(JSON.parse(response.body), { error: "membership_target_changed" });
+  assert.deepEqual(await storage.call.listInstanceMemberships(), { members: [], actors: [] });
+  assert.deepEqual(await storage.call.readInstanceAccessAudit(), { events: [] });
+});
+
+
 test('incompatible independent Core does not prevent HTTP startup or another Host connection', { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'oc-incompatible-core-'));
   let app, core, backend;
