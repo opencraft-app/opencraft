@@ -34,6 +34,7 @@ type BridgeQueueRow = {
   clientUserMessageId: string;
   state: string;
   targetTurnId: string | null;
+  pausedReason?: string | null;
   delivery?: unknown;
 };
 type BridgeClient = { evidence: boolean; sharedInteractions: boolean; epoch: number };
@@ -188,6 +189,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       ) => Promise<{
         delivery?: CodexExecutionEnvironmentLaunch;
         settle(outcome: "launched" | "abandoned"): Promise<void> | void;
+        /** Record the created public/native Thread project's trusted binding. */
+        bind?(publicThreadId: string, nativeThreadId: string): Promise<void> | void;
       } | undefined>;
       /** Dynamic tools every new bridge Thread declares (replacing same-named client declarations). */
       creationTools?: () => readonly Record<string, unknown>[];
@@ -1138,6 +1141,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             native,
             ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
           });
+          const createdNative = this.gateway.nativeThread(threadId);
+          if (creationEnvironment?.bind && createdNative) await creationEnvironment.bind(threadId, createdNative);
           void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
         } catch (error) {
           const rejected = ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));
@@ -1280,6 +1285,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             native,
             ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
           });
+          const forkedNative = this.gateway.nativeThread(forkedId!);
+          if (creationEnvironment?.bind && forkedNative) await creationEnvironment.bind(forkedId!, forkedNative);
           void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
         } catch (error) {
           const rejected = ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));

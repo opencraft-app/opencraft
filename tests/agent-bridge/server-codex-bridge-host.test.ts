@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
@@ -111,7 +111,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         const config = frame.params?.config && typeof frame.params.config === "object" ? frame.params.config : {};
         sessions.set(id, { id, cwd, loaded: true, archived: false, turns: structuredClone(source?.turns ?? []),
           env: { ...(config["shell_environment_policy.set"] ?? {}) } });
-        await writeFile(rollout(id, false), "");
+        await writeFile(rollout(id, false), JSON.stringify({
+          type: "session_meta", timestamp: "2026-11-30T00:00:00.000Z",
+          payload: { id, cwd, model_provider: "fixture-provider", history_mode: "paginated" },
+        }) + "\n");
         socket.send(
           JSON.stringify({
             id: frame.id,
@@ -291,6 +294,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           memoryCitation: null,
         };
         current.turns.push({ id: turnId, status: "completed", error: null, items: [userItem, agentItem] });
+        await appendFile(rollout(current.id, current.archived), [
+          { type: "turn_context", timestamp: "2026-11-30T00:00:01.000Z", payload: { turn_id: turnId, model: "gpt-test" } },
+          { type: "response_item", timestamp: "2026-11-30T00:00:02.000Z", payload: { type: "message", role: "user", content: userItem.content } },
+          { type: "response_item", timestamp: "2026-11-30T00:00:03.000Z", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "ack" }] } },
+        ].map(row => JSON.stringify(row)).join("\n") + "\n");
         socket.send(JSON.stringify({ id: frame.id, result: { turn: { id: turnId } } }));
         queueMicrotask(() => {
           for (const client of nativeWs.clients) {
@@ -483,7 +491,16 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   await host.connect();
   const replies = new Map<string | number, any>();
+  const bridgeFrames: string[] = [];
+  const consoleLines: string[] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    consoleLines.push(args.map(String).join(" "));
+    originalConsoleError(...args);
+  };
+  t.after(() => { console.error = originalConsoleError; });
   const collectReplies = (raw: string) => {
+    bridgeFrames.push(raw);
     const frame = JSON.parse(raw);
     if (frame.id !== undefined && frame.method === undefined) replies.set(frame.id, frame);
   };
@@ -537,7 +554,6 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const started = await rpc("3", "thread/start", { cwd: root, model: "gpt-test", projectId: "alpha" }, aliceContext);
   const parentId = started.thread.id as string;
   assert.match(parentId, /^bridge:codex:/);
-  projectBindings.set(parentId, "alpha");
 
   await rpc(
     "4",
@@ -583,6 +599,22 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 15);
   const finalHistory = await rpc("env-final-history", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
   history.thread.turns = finalHistory.thread.turns;
+
+  // The new Bridge hop relays only opaque references. Synthetic values and
+  // capsules must not appear in Host/Gateway durability, frames or diagnostics.
+  const rolloutFiles = (await readdir(nativeHome, { recursive: true }).catch(() => [] as string[]))
+    .filter(path => String(path).endsWith(".jsonl"))
+    .map(path => join(nativeHome, String(path)));
+  const persisted = Buffer.concat(await Promise.all([
+    join(root, "engine-host.sqlite"),
+    join(root, "gateway-inbox.sqlite"),
+    ...rolloutFiles,
+  ].map(async path => await readFile(path).catch(() => Buffer.alloc(0)))));
+  for (const marker of ["synthetic-project-value", "synthetic-personal", "env2."]) {
+    assert.equal(persisted.includes(marker), false, `persisted Bridge state contains ${marker}`);
+    assert.equal(bridgeFrames.join("\n").includes(marker), false, `Bridge frame contains ${marker}`);
+    assert.equal(consoleLines.join("\n").includes(marker), false, `diagnostics contain ${marker}`);
+  }
 
   // Orchestration prepare + idempotent create spawns a deterministic Bridge child thread directly.
   const orchContext = {
@@ -775,8 +807,13 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     const continued = { entries: (await log()).entries };
     assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
     assert.ok(!continued.entries.some(item => item.role === "user" && item.text === "continued"));
+    const failedQueue = await rpc("continued-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
+    const failedRow = failedQueue.steering?.find((row: any) => row.id === add.queuedSubmission.id);
+    assert.equal(failedRow?.pausedReason, "delivery-failed");
+    assert.equal(failedRow?.retryable, true);
     await rpc("continued-delete", "thread/queue/delete", {
       threadId: parentId, queuedSubmissionId: add.queuedSubmission.id,
+      expectedTurnId: failedRow.targetTurnId, acknowledgeUnknownDelivery: true,
     }, aliceContext);
 
     await restart();
@@ -878,8 +915,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       await new Promise((r) => setTimeout(r, 300));
       assert.deepEqual((await log()).entries, continued.entries);
       assert.ok(!(await log()).entries.some(item => item.role === "user" && item.text === text));
+      const failedQueue = await rpc("after-external-unarchive-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
+      const failedRow = failedQueue.steering?.find((row: any) => row.id === sent.queuedSubmission.id);
+      assert.equal(failedRow?.pausedReason, "delivery-failed");
       await rpc("after-external-unarchive-delete", "thread/queue/delete", {
         threadId: parentId, queuedSubmissionId: sent.queuedSubmission.id,
+        expectedTurnId: failedRow.targetTurnId, acknowledgeUnknownDelivery: true,
       }, aliceContext);
       assert.deepEqual(lifecycleRequests, ["thread/resume"]);
     });

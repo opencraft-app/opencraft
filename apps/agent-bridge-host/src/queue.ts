@@ -230,10 +230,12 @@ export class HostQueue {
           throw Object.assign(Error("Invalid native acknowledgement"), { settlement: "unknown" });
         return acknowledgement;
       },
-      // Only an explicit rejection proves nothing was sent; it pauses instead of retrying in a loop.
+      // An explicit rejection proves nothing was sent. The queue protocol has
+      // no terminal-rejected row, so expose it as a retryable failed receipt
+      // instead of pausing the head invisibly forever.
       failed: (error: unknown) =>
         object(error).settlement === "rejected"
-          ? { state: "queued" as const, reason: kind === "start" ? "delivery-rejected" : null }
+          ? { state: "unknown" as const, reason: "delivery-failed" }
           : { state: "unknown" as const, reason: "steer-delivery-unconfirmed" },
       changed: () => this.changed(route),
     };

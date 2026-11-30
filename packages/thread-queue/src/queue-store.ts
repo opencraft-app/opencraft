@@ -382,7 +382,11 @@ export class ThreadQueueStore<S = never> {
         this.deliveries.admission(
           threadId,
           row.clientUserMessageId,
-          state === "steering" || state === "delivered" ? "accepted" : state === "unknown" ? "unknown" : "rejected",
+          state === "steering" || state === "delivered"
+            ? "accepted"
+            : state === "unknown" && reason !== "delivery-failed"
+              ? "unknown"
+              : "rejected",
         );
       return changed;
     });

@@ -200,6 +200,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
 
   const environmentLaunch = options.environmentLaunch;
   if (environmentLaunch && !executionGit) throw Error("Codex environment delivery requires execution admission");
+  if (environmentLaunch && !options.environmentMetadata) throw Error("Codex environment delivery requires environment metadata");
   const stageEnvironment = async (locator: EnvironmentLaunchLocator, current: () => void) => {
     if (!environmentLaunch) throw Error("environment_launch_unavailable");
     const capability = object(await reader.request("opencraft/environment/launch", {}));
@@ -216,14 +217,14 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     if (typeof staged.key !== "string" || !staged.key) throw Error("environment_launch_unavailable");
     return { locator, key: staged.key };
   };
-  const syncEnvironmentProject = async (publicId: string, nativeId: string) => {
-    if (publicId === nativeId) return;
+  const syncEnvironmentProject = async (publicId: string, nativeId: string): Promise<string | null> => {
     const metadata = options.environmentMetadata;
     if (!metadata) throw Error("environment_launch_unavailable");
     // Both IDs come from the Host's Bridge binding. Project scope is read
     // from the metadata owner and is never taken from a Turn request.
     const project = await metadata.project("local-codex", publicId);
-    await metadata.bind("local-codex", nativeId, project);
+    if (publicId !== nativeId) await metadata.bind("local-codex", nativeId, project);
+    return project;
   };
   const assertEnvironmentCurrent = (context: TransportSubmissionContext) => {
     if (closed) throw Error("environment_launch_unavailable");
@@ -461,18 +462,28 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     senderAttribution: () => identity !== undefined,
     ...(environmentLaunch ? {
       prepareEnvironmentCreation: async (params, context, source) => {
+        let nativeSource: string | null = null;
+        let project: string | null = text(params.projectId) || null;
+        if (source) {
+          if (!source.nativeId || params.path) throw Error("environment_launch_unavailable");
+          nativeSource = source.nativeId;
+          project = await syncEnvironmentProject(source.publicId, nativeSource);
+        }
+        // Thread -> Project metadata is a creation fact for every trusted
+        // creator, including orchestration-owned Threads that have no personal
+        // environment delivery of their own.
+        const bind = async (publicThreadId: string, nativeThreadId: string) => {
+          const metadata = options.environmentMetadata!;
+          await metadata.bind("local-codex", publicThreadId, project);
+          if (nativeThreadId !== publicThreadId) await metadata.bind("local-codex", nativeThreadId, project);
+        };
         const actor = context.actorContext;
-        if (!actor || actor.credentialId !== null || !actor.actorId.startsWith("human://")) return undefined;
+        if (!actor || actor.credentialId !== null || !actor.actorId.startsWith("human://"))
+          return { settle() {}, bind };
         const current = () => assertEnvironmentCurrent(context);
         current();
         const incarnation = await gitNativeIncarnation();
         if (!incarnation) throw Error("environment_launch_unavailable");
-        let nativeSource: string | null = null;
-        if (source) {
-          if (!source.nativeId || params.path) throw Error("environment_launch_unavailable");
-          nativeSource = source.nativeId;
-          await syncEnvironmentProject(source.publicId, nativeSource);
-        }
         current();
         const operationId = randomUUID();
         const settle = (outcome: "launched" | "abandoned") => environmentLaunch.settleCreation(operationId, outcome);
@@ -483,7 +494,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         try {
           current();
           const delivery = await stageEnvironment({ kind: "creation", hostId: "local-codex", operationId }, current);
-          return { delivery, settle };
+          return { delivery, settle, bind };
         } catch (error) {
           await settle("abandoned").catch(() => {});
           throw error;

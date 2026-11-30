@@ -814,8 +814,8 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
   await storage.call("settle", { id: "create", state: "accepted" });
 
   const cases = [
-    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-rejected" },
-    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "queued", admission: "rejected", paused: null },
+    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "unknown", admission: "rejected", paused: "delivery-failed" },
+    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "unknown", admission: "rejected", paused: "delivery-failed" },
     { clientId: "start-accepted", kind: "start", target: "unknown", queueState: "delivered", admission: "accepted", paused: null,
       result: { turn: { id: "new-turn" } }, recoveredTarget: "new-turn" },
     { clientId: "steer-accepted", kind: "steer", target: "turn-id", queueState: "steering", admission: "accepted", paused: null,
@@ -826,7 +826,7 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
       result: { turnId: "different-turn" } },
     { clientId: "invalid-start-ack", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed",
       result: { turn: { id: {} } } },
-    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-rejected" },
+    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "unknown", admission: "rejected", paused: "delivery-failed" },
     { clientId: "maybe-sent", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "other-revision", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
   ];
@@ -1198,12 +1198,12 @@ for (const refusal of ["spool", "size"] as const) {
       () => queue("thread/queue/find", { clientUserMessageId: "pending" }) as Promise<any>,
       result => ["unknown", "rejected"].includes(result.queuedSubmission.delivery.nativeAdmission),
     );
-    assert.equal(retained.queuedSubmission.state, "queued");
-    assert.equal(retained.queuedSubmission.targetTurnId, null);
+    assert.equal(retained.queuedSubmission.state, "unknown");
+    assert.equal(retained.queuedSubmission.targetTurnId, "unknown");
     assert.equal(retained.queuedSubmission.delivery.nativeAdmission, "rejected");
-    const page = await queue("thread/queue/list", { receiptTurnIds: [] }) as { data: { pausedReason: string }[] };
-    assert.equal(page.data[0]?.pausedReason, "delivery-rejected");
-    assert.deepEqual(await host.maintenance(), { queued: 1, unknown: 0, inFlight: 0 });
+    const page = await queue("thread/queue/list", { receiptTurnIds: [] }) as { steering?: { pausedReason: string }[] };
+    assert.equal(page.steering?.[0]?.pausedReason, "delivery-failed");
+    assert.deepEqual(await host.maintenance(), { queued: 0, unknown: 1, inFlight: 0 });
     await assert.rejects(readFile(join(root, "executions")), { code: "ENOENT" });
   });
 }

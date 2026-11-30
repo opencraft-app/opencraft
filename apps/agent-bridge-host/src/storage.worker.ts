@@ -164,7 +164,7 @@ const queue = workerData.role === 'host' ? tx(() => {
       queue.settle(route, id, kind === 'start' ? 'delivered' : 'steering', null, acknowledgement.turnId);
     else if (outcome?.state === 'rejected' &&
       row.delivery?.nativeAdmission !== 'accepted' && row.delivery?.context !== 'recorded')
-      queue.settle(route, id, 'queued', kind === 'start' ? 'delivery-rejected' : null);
+      queue.settle(route, id, 'unknown', 'delivery-failed');
     else
       queue.settle(route, id, 'unknown', 'steer-delivery-unconfirmed');
     changedRoutes.add(route);
