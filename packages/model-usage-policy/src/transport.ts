@@ -81,7 +81,7 @@ export class ModelPolicyTransport implements DuplexTransport {
     }catch(error){
       if(message.id===undefined)throw error;
       const e=error as Error&{code?:number;data?:unknown};
-      for(const listener of this.listeners)listener(JSON.stringify({id:message.id,error:{code:e.code ?? -32043,message:e.message,data:e.data},...(message[LOGICAL_CLIENT_FIELD]?{[LOGICAL_CLIENT_FIELD]:message[LOGICAL_CLIENT_FIELD]}:{})}));
+      for(const listener of this.listeners)listener(JSON.stringify({id:message.id,error:{code:e.code ?? -32000,message:e.message,data:e.data},...(message[LOGICAL_CLIENT_FIELD]?{[LOGICAL_CLIENT_FIELD]:message[LOGICAL_CLIENT_FIELD]}:{})}));
     }
   }
 }

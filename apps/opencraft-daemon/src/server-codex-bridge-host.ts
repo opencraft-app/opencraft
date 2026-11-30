@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { acquireCodexWriter, CodexCoreControlClient } from "@opencraft/account-pool-host";
+import { CodexCoreReadIsolation } from "@opencraft/account-pool-host/codex-core-read-isolation";
 import type { BridgeGatewayOptions } from "@opencraft/agent-bridge-host/gateway";
 import type {
   DuplexTransport,
@@ -45,6 +46,7 @@ import { reportedCodexExecution, type CodexRuntimeEndpoints } from "./codex-nati
 import { CodexNativeFallback } from "./codex-native-fallback.js";
 import { CodexNativeReader } from "./codex-native-reader.js";
 import { CodexNativeStorage } from "./codex-native-storage.js";
+import { readInputCompletion } from "./input-completion.js";
 import { CodexOrchestrationControl, OrchestrationControlError } from "./codex-orchestration-control.js";
 import { CodexProviderBridge } from "./codex-provider-bridge.js";
 import { codexSchedulesService } from "./codex-schedules-service.js";
@@ -54,6 +56,7 @@ import {
   snapshotExecutionSubmission,
 } from "./execution-lease-store.js";
 import { OpenCraftHostStateDatabase } from "./opencraft-host-state-database.js";
+import { OpenCraftHostQueue } from "./opencraft-host-queue.js";
 import {
   assertSubmissionIdentity,
   readThreadMessageIds,
@@ -143,12 +146,25 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const directory = options.codexDataDirectory;
   const reader = new CodexNativeReader(options.coreEndpoint, options.coreAuthToken, 30_000, options.coreRuntime);
   const control = new CodexCoreControlClient(options.coreEndpoint, options.coreAuthToken);
+  const historyReads = new CodexCoreReadIsolation(
+    async (signal) => ({ nativeSocket: (await control.health(signal, "native")).nativeSocket }),
+    { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
+  );
+  const isolatedRead = async (method: string, params: Value): Promise<unknown> => {
+    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params })));
+    if (reply.error) {
+      const failure = object(reply.error);
+      throw Object.assign(new Error(text(failure.message) || "Codex history read failed"), failure);
+    }
+    return reply.result;
+  };
   const paused = () => codexAdmissionPaused(directory);
   const hostIncarnation = randomUUID();
 
   let releaseOverlaysLock: (() => void | Promise<void>) | undefined;
   let cachedCodexHome = "";
   let hostState: OpenCraftHostStateDatabase | undefined;
+  let hostQueue: OpenCraftHostQueue | undefined;
   let identity: ThreadIdentity | undefined;
   let executionLeases: ExecutionLeaseStore | undefined;
   let tokenUsageState: TokenUsageStateDatabase | undefined;
@@ -252,6 +268,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       releaseOverlaysLock = await acquireCodexWriter(join(directory, "host-overlays-owner"));
       try {
         hostState = new OpenCraftHostStateDatabase(directory);
+        hostQueue = new OpenCraftHostQueue(directory, hostState.sql, { recoverPending: false });
         executionLeases = new ExecutionLeaseStore(hostState.sql);
         executionLeases.suspend();
         identity = new ThreadIdentity(hostState.database, {
@@ -334,6 +351,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       } catch (error) {
         await identity?.close().catch(() => {});
         identity = undefined;
+        hostQueue = undefined;
         hostState?.close();
         hostState = undefined;
         await Promise.resolve(releaseOverlaysLock?.()).catch(() => {});
@@ -567,10 +585,37 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           derivedQueries: options.tokenUsage?.derivedQueries,
           person: options.tokenUsage?.person,
         }),
+        codexHostQueueReceiptService({
+          queue: () => hostQueue,
+          clients,
+          readTurn: async (threadId, turnId) => {
+            let cursor: string | undefined;
+            const seen = new Set<string>();
+            for (let page = 0; page < 100; page++) {
+              const result = object(await isolatedRead("thread/turns/list", {
+                threadId, limit: 100, sortDirection: "desc", itemsView: "notLoaded", ...(cursor ? { cursor } : {}),
+              }));
+              const turn = (Array.isArray(result.data) ? result.data : []).map(object).find((entry) => entry.id === turnId);
+              if (turn) return turn;
+              if (result.nextCursor == null) return undefined;
+              if (typeof result.nextCursor !== "string" || seen.has(result.nextCursor)) throw new Error("Codex turn history did not advance");
+              seen.add(result.nextCursor);
+              cursor = result.nextCursor;
+            }
+            return undefined;
+          },
+          readItems: (threadId, turnId, cursor) => isolatedRead("thread/items/list", {
+            threadId, turnId, cursor, limit: 100, sortDirection: "asc",
+          }),
+        }),
         codexBridgeOrchestrationService({
           clients,
           continuation: () => continuation,
           incarnation: () => hostIncarnation,
+          readHistory: (method, params) =>
+            typeof params.threadId === "string" && identities.toNative(params.threadId)
+              ? clients.request(method, params)
+              : isolatedRead(method, params),
         }),
         ...(options.collaboration ? [codexCollaborationService(options.collaboration)] : []),
         ...(options.desktop ? [codexDesktopService(options.desktop, reader, identities)] : []),
@@ -580,6 +625,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           close: async () => {
             closed = true;
             reader.close();
+            historyReads.close();
             await executionGit?.close().catch(() => {});
             await identity?.close().catch(() => {});
             identity = undefined;
@@ -591,6 +637,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             else usage?.close();
             tokenUsageState?.close();
             tokenUsageState = undefined;
+            hostQueue = undefined;
             hostState?.close();
             hostState = undefined;
             await Promise.resolve(releaseOverlaysLock?.()).catch(() => {});
@@ -817,8 +864,43 @@ function codexDesktopService(
  * with deterministic `bridge:codex:orch-*` identities — no Core callback lane or
  * legacy `CodexEngineAdapter` needed.
  */
+/** Legacy Host-queue receipts are Host state, not native Codex capability. A row
+ * left behind by the pre-bridge Host answers without adopting or materializing
+ * the old Thread; bridge-owned rows still forward to Thread routing. */
+function codexHostQueueReceiptService(options: {
+  readonly queue: () => OpenCraftHostQueue | undefined;
+  readonly clients: CodexHostServiceClients;
+  readonly readTurn: (threadId: string, turnId: string) => Promise<Value | undefined>;
+  readonly readItems: (threadId: string, turnId: string, cursor: string | null) => Promise<unknown>;
+}): CodexHostService {
+  return {
+    handles: (method) => method === "thread/queue/collaborationReceipt",
+    request: async (method, rawParams, context) => {
+      const params = object(rawParams);
+      const threadId = text(params.threadId);
+      const requestId = context.collaborationRequestId;
+      const queue = options.queue();
+      const row = queue && requestId ? queue.findByClientId(threadId, `actor-input:${requestId}`) : null;
+      if (!row) return options.clients.request(method, params, 30_000, context);
+      const completion = params.includeCompletion === true
+        ? await readInputCompletion(threadId, row, queue!.deliveries, options.readTurn, options.readItems)
+        : undefined;
+      return {
+        receipt: {
+          id: row.id,
+          state: row.state,
+          targetTurnId: row.targetTurnId,
+          ...(completion ? { completion } : {}),
+        },
+      };
+    },
+    close: () => {},
+  };
+}
+
 function codexBridgeOrchestrationService(options: {
   readonly clients: CodexHostServiceClients;
+  readonly readHistory?: (method: string, params: Value) => Promise<unknown>;
   readonly continuation: () => CodexContinuationService | undefined;
   readonly incarnation: () => string;
 }): CodexHostService {
@@ -913,9 +995,20 @@ function codexBridgeOrchestrationService(options: {
       return options.clients.request(method, params);
     },
     read: async (threadId, limit) => {
-      const read = object(await options.clients.request("thread/read", { threadId, includeTurns: true }));
-      const thread = object(read.thread);
-      const turns = Array.isArray(thread.turns) ? thread.turns.slice(-limit) : [];
+      if (!options.readHistory) {
+        const read = object(await options.clients.request("thread/read", { threadId, includeTurns: true }));
+        const thread = object(read.thread);
+        const turns = Array.isArray(thread.turns) ? thread.turns.slice(-limit) : [];
+        return { thread: { ...thread, turns } as unknown as AppServerThread };
+      }
+      const [metadata, page] = await Promise.all([
+        options.readHistory("thread/read", { threadId, includeTurns: false }),
+        options.readHistory("thread/turns/list", {
+          threadId, limit, sortDirection: "desc", itemsView: "summary",
+        }),
+      ]);
+      const thread = object(object(metadata).thread);
+      const turns = (Array.isArray(object(page).data) ? object(page).data as unknown[] : []).reverse();
       return { thread: { ...thread, turns } as unknown as AppServerThread };
     },
     recovery: (threadId) => options.continuation()?.snapshot(threadId) ?? null,
