@@ -124,6 +124,16 @@ function rejectUnsupportedPolicyOverrides(value: RecordValue, sandboxField: "san
   }
 }
 
+function rejectedBeforePrompt(cause: unknown): Error {
+  const message = cause instanceof Error ? cause.message : "DSH input preparation failed";
+  const domainData = cause instanceof DshClientError
+    ? { code: cause.code, retryable: cause.retryable } : object(object(cause).domainData);
+  return Object.assign(new Error(message), {
+    rpcCode: cause instanceof DshClientError ? -32001 : number(object(cause).rpcCode, -32603),
+    domainData: { ...domainData, resultUnknown: false, submissionOutcome: "rejected" },
+  });
+}
+
 function appTimestamp(value: number): number {
   if (value <= 0) return Math.floor(Date.now() / 1_000);
   return value > 10_000_000_000 ? Math.floor(value / 1_000) : Math.floor(value);
@@ -1248,15 +1258,16 @@ export class DshAppServerAdapter {
     return projectDshPermissions({ sandbox: { mode, workspaceRoot: (await this.summary(sessionId)).cwd },
       approval, preset: preset ?? "custom", networkPolicy: "not-managed-by-file-sandbox" });
   }
-  private async requirePermissionPreset(selection: string): Promise<string> {
-    if (!this.permissions) throw new Error("Runtime permission changes are unavailable");
+  private async requirePermissionPreset(selection: string, initial = false): Promise<string> {
+    const unsupported = (message: string) => Object.assign(new Error(message), initial ? { rpcCode: 400 } : {});
+    if (!this.permissions) throw unsupported("Runtime permission changes are unavailable");
     const catalog = await this.permissions.read();
     if (!Array.isArray(catalog?.presets)) throw new Error("Runtime permission catalog is unavailable");
     const mode = parsePermissionModeProfileId(selection);
     const preset = mode === null
       ? catalog.presets.find((entry: { id?: unknown }) => entry.id === selection)
       : catalog.presets.find((entry: unknown) => dshPermissionMode(entry) === mode);
-    if (typeof preset?.id !== "string") throw new Error(`Permission profile is unavailable on this Host: ${selection}`);
+    if (typeof preset?.id !== "string") throw unsupported(`Permission profile is unavailable on this Host: ${selection}`);
     return preset.id;
   }
   private async setPermissionPreset(sessionId: string, selection: string): Promise<void> {
@@ -1310,10 +1321,12 @@ export class DshAppServerAdapter {
       // The interrupted Turn is published before session.cancel acknowledges.
       // A follow-up can arrive in that window; keep its draft in flight until
       // the old execution lease has actually been released.
-      await this.interruptSettling.get(sessionId);
-      await this.ensureRuntime(sessionId);
-      const pending = this.admission.begin(sessionId, owner, requestId, string(value.clientUserMessageId) || undefined);
+      let pending: ReturnType<DshNativeAdmission["begin"]> | undefined;
+      let promptDispatched = false;
       try {
+        await this.interruptSettling.get(sessionId);
+        await this.ensureRuntime(sessionId);
+        pending = this.admission.begin(sessionId, owner, requestId, string(value.clientUserMessageId) || undefined);
         rejectUnsupportedPolicyOverrides(value, "sandboxPolicy");
         const selectedPermission = permissionSelection(value.permissions);
         if (selectedPermission !== undefined) {
@@ -1327,13 +1340,15 @@ export class DshAppServerAdapter {
         await this.selectModel(sessionId, value.model, value.effort);
         if (canAdmit && !await canAdmit()) throw new Error("Host input authorization changed before native admission");
         this.authority.assertConnected(owner);
+        promptDispatched = true;
         await this.client.call("session.prompt", {
           sessionId, mode: "queue", content, clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }, undefined, pending.rpcId);
         const turn = await pending.started;
         return { turn: this.inProgressTurn(sessionId, turn) };
       } catch (cause) {
-        pending.cancel(cause instanceof Error ? cause : new Error(String(cause)));
+        pending?.cancel(cause instanceof Error ? cause : new Error(String(cause)));
+        if (!promptDispatched && !canAdmit) throw rejectedBeforePrompt(cause);
         throw cause;
       }
     }
@@ -1534,6 +1549,7 @@ export class DshAppServerAdapter {
           capabilities: {
             extensions: {
               "opencraft/read-history": { version: 1, initialTurnsPage: true, boundedRecovery: true },
+              "opencraft/dsh-thread-start": { version: 1 },
               [OPENCRAFT_THREAD_LIFECYCLE_EXTENSION]: { version: 1, fork: this.threadEngine !== null, ephemeral: this.threadEngine !== null, injectItems: this.threadEngine !== null, rename: true, archive: true, unsubscribe: true, pin: true },
               [OPENCRAFT_THREAD_PINS_EXTENSION]: OPENCRAFT_THREAD_PINS_CAPABILITY,
               [OPENCRAFT_THREAD_GOAL_EXTENSION]: { version: 1, read: true, write: !!this.threadEngine?.goal, usageAccounting: false },
@@ -1660,6 +1676,10 @@ export class DshAppServerAdapter {
       case "thread/items/list": {
         const threadId = string(value.threadId);
         const requestedSortDirection = value.sortDirection === "asc" ? "asc" : "desc";
+        if (method === "thread/items/list" && value.itemsView === "text" && this.transcriptCache && !(await this.summary(threadId)).ephemeral) {
+          return this.transcriptCache.readTextItems(threadId, value, undefined,
+            async turnId => await this.readTurn(threadId, turnId) as unknown as AppServerTurn[]);
+        }
         if (this.transcriptCache && method === "thread/turns/list"
           && (value.cursor == null || String(value.cursor).startsWith("transcript:") || String(value.cursor).startsWith("transcript-asc:")) && !(await this.summary(threadId)).ephemeral) {
           return this.transcriptCache.page(threadId, value.cursor as string | null ?? null, number(value.limit, 20), undefined,
@@ -1855,14 +1875,14 @@ export class DshAppServerAdapter {
       case "thread/start": {
         rejectUnsupportedPolicyOverrides(value, "sandbox");
         const selectedPermission = permissionSelection(value.permissions);
-        const requestedPreset = selectedPermission === undefined ? undefined : await this.requirePermissionPreset(selectedPermission);
+        const requestedPreset = selectedPermission === undefined ? undefined : await this.requirePermissionPreset(selectedPermission, true);
         const selection: { provider: string; model: string; reasoningEffort?: string } | null =
           value.model == null || value.model === "" ? await this.defaultModel() : decodeModel(value.model);
-        if (!selection) throw new Error("请先选择模型或在设置中指定默认模型");
+        if (!selection) throw Object.assign(new Error("请先选择模型或在设置中指定默认模型"), { rpcCode: 400 });
         const selectedModel = encodeModel(selection.provider, selection.model);
         const catalog = await this.providers.models();
         if (!catalog.groups.some(group => group.id === selection.provider && group.models.some(model => model.id === selection.model)))
-          throw new Error("所选模型已停用或不可用，请重新选择");
+          throw Object.assign(new Error("所选模型已停用或不可用，请重新选择"), { rpcCode: 400 });
         const workspace = this.workspaceResolver === undefined
           ? null
           : await this.workspaceResolver.resolve({
@@ -1914,18 +1934,20 @@ export class DshAppServerAdapter {
         }
       }
       case "turn/start": {
-        await this.ensureRuntime(string(value.threadId));
-        rejectUnsupportedPolicyOverrides(value, "sandboxPolicy");
-        const selectedPermission = permissionSelection(value.permissions);
-        if (selectedPermission !== undefined) await this.setPermissionPreset(string(value.threadId), selectedPermission);
-        if (this.modelConfiguration) {
-          await this.modelConfiguration.config.synchronize();
-          if (this.modelConfiguration.config.application.state !== "applied") throw new Error("模型配置尚未应用，请检查配置后重试");
-        }
         const sessionId = string(value.threadId);
-        await this.selectModel(sessionId, value.model, value.effort);
-        await this.assertInput(sessionId, value.input);
-        const content = await this.promptContent(sessionId, value.input);
+        const content = await (async () => {
+          await this.ensureRuntime(sessionId);
+          rejectUnsupportedPolicyOverrides(value, "sandboxPolicy");
+          const selectedPermission = permissionSelection(value.permissions);
+          if (selectedPermission !== undefined) await this.setPermissionPreset(sessionId, selectedPermission);
+          if (this.modelConfiguration) {
+            await this.modelConfiguration.config.synchronize();
+            if (this.modelConfiguration.config.application.state !== "applied") throw new Error("模型配置尚未应用，请检查配置后重试");
+          }
+          await this.selectModel(sessionId, value.model, value.effort);
+          await this.assertInput(sessionId, value.input);
+          return this.promptContent(sessionId, value.input);
+        })().catch(cause => { throw rejectedBeforePrompt(cause); });
         const nextTurn = this.waitForNextTurn(sessionId);
         try {
           await this.client.call(

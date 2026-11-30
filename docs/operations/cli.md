@@ -66,12 +66,15 @@ could not confirm that observation. Policy and profile checks inform the
 permission list; it cannot grant execution authority. This command neither
 loads conversation messages nor changes a thread's settings.
 
-On the Codex Server, `thread create` starts a thread and submits its first
-message using the authenticated Actor. Pass an absolute Server-side `--cwd`,
-an existing `--project` ID, or both. A project alone uses its first root; with
-both options the Server checks that the resolved directory is inside a project
-root. The default permission mode is `read-only`. `--permission-mode` also
-accepts `accept-edits` and `full` when permitted by the Codex Host.
+On Headless Codex, DSH and Pi Servers, `thread create` starts a thread and
+submits its first message using the authenticated Actor and the installation's
+default collaboration Space. Pass an absolute Server-side `--cwd`, an existing
+`--project` ID, or both. A project alone uses its first root. With both options
+the Server checks that the resolved directory is inside a project root. The
+default permission mode is `read-only`. Codex and DSH apply the requested
+permission profile through their Host policy. Pi requires an explicit
+`--permission-mode full` and uses the resolved working directory as its single
+workspace root.
 The response includes a `reference` for subsequent commands. Submitted
 means the first Turn was accepted. It does not establish task completion.
 
@@ -140,10 +143,12 @@ requires a new read without a cursor. The CLI never resumes a conversation.
 order with the same text-only projection. It cannot be combined with
 `--cursor`. The tail has no continuation; `truncated` means older history or
 text was omitted from this bounded window.
-The CLI supports bounded logs on Codex. Other engines report
-`read:false` and `boundedRead:false` in the directory and reject CLI logs with
-`UNSUPPORTED_CAPABILITY`. Their existing conversation readers remain available
-through their original consumers; the CLI never selects those readers.
+The CLI supports bounded logs on Codex, DSH and Pi. The same Actor, Space
+membership and conversation access checks apply to new and existing threads.
+DSH and Pi serve text pages from their transcript index after reconciling it
+with the native history. Each page reads at most one indexed turn.
+Check the target Server's `boundedRead` and `tailRead` capabilities before
+reading a log.
 
 Send accepts positional text, a UTF-8 `--message-file`, or stdin (including
 `--message-file -`); choose one. Non-interactive calls require an explicit `--key`.

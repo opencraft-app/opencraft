@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { access, open, stat } from "node:fs/promises";
 import { TranscriptCacheWorker } from "./transcript-cache-worker.js";
+import type { TranscriptItemsView } from "./transcript-cache-storage.js";
 import { resolveCacheDataDirectory } from "./cache-directory.js";
 import { join } from "node:path";
 import type {DatabaseOutcome} from "@opencraft/sqlite-node";
@@ -14,6 +15,9 @@ const DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS = 30_000;
 export { TRANSCRIPT_CACHE_MIGRATIONS } from "./transcript-cache-schema.js";
 type Row = Record<string, any>;
 type NativePage = { data: AppServerTurn[]; nextCursor: string | null };
+type TranscriptTurnLookup = { id: string; readNative?: (id: string) => Promise<AppServerTurn[]> };
+type TextItemCursor = { threadId: string; turnId: string | null; direction: "asc" | "desc"; turnCursor: string | null; offset: number };
+const textItems = (turn: AppServerTurn) => (turn.items ?? []).filter(item => item.type === "userMessage" || item.type === "agentMessage");
 /** A native store that is not an append-only Codex rollout (for example a
  * SQLite database plus its WAL). Its reader remains the projection authority.
  * A changed watermark reads a consistent native snapshot and compares its
@@ -263,7 +267,36 @@ export class TranscriptReadCache {
     const initialTurnsPage = await this.page(threadId, null, limit, thread, itemsView, "desc", effectiveSignal, observer, undefined, imageResources);
     return { thread: { ...thread, historyTurnCount: initialTurnsPage.totalTurnCount }, initialTurnsPage };
   }
-  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: "full" | "notLoaded" | "presentation" = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false): Promise<ThreadTurnsListResponse> {
+  async readTextItems(threadId: string, params: Record<string, unknown>, signal?: AbortSignal, readNativeTurn?: TranscriptTurnLookup["readNative"]) {
+    const direction = params.sortDirection === "desc" ? "desc" : "asc";
+    const turnId = typeof params.turnId === "string" ? params.turnId : null;
+    const limit = Number.isSafeInteger(params.limit) && Number(params.limit) > 0 ? Math.min(100, Number(params.limit)) : 20;
+    let position: TextItemCursor = { threadId, turnId, direction, turnCursor: null, offset: 0 };
+    if (params.cursor != null) {
+      try {
+        if (typeof params.cursor !== "string" || !params.cursor.startsWith("transcript-text:") || params.cursor.length > 2048)
+          throw new InvalidTranscriptCursor();
+        const value = JSON.parse(Buffer.from(params.cursor.slice("transcript-text:".length), "base64url").toString("utf8"));
+        if (value.threadId !== threadId || value.turnId !== turnId || value.direction !== direction
+          || (value.turnCursor !== null && (turnId !== null || typeof value.turnCursor !== "string"))
+          || !Number.isSafeInteger(value.offset) || value.offset < 0)
+          throw new InvalidTranscriptCursor();
+        position = value;
+      } catch { throw new InvalidTranscriptCursor(); }
+    }
+    const turns = await this.page(threadId, position.turnCursor, 1, undefined, "text", direction, signal, undefined, undefined, false,
+      turnId === null ? undefined : { id: turnId, readNative: readNativeTurn });
+    const turn = turns.data[0], items = turn ? textItems(turn) : [];
+    if (position.offset > items.length) throw new InvalidTranscriptCursor();
+    if (direction === "desc") items.reverse();
+    const data = items.slice(position.offset, position.offset + limit).map(item => ({ turnId: turn!.id, item }));
+    const offset = position.offset + data.length;
+    const following = offset < items.length ? { ...position, offset }
+      : turns.nextCursor ? { ...position, turnCursor: turns.nextCursor, offset: 0 } : null;
+    return { data, nextCursor: following ? "transcript-text:" + Buffer.from(JSON.stringify(following)).toString("base64url") : null };
+  }
+
+  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: TranscriptItemsView = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false, lookup?: TranscriptTurnLookup): Promise<ThreadTurnsListResponse> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return Promise.reject(new Error("Invalid transcript page size"));
     if (sortDirection !== "asc" && sortDirection !== "desc") return Promise.reject(new Error("Invalid transcript sort direction"));
     if(this.closed)throw new Error("Transcript cache closed");
@@ -307,6 +340,11 @@ export class TranscriptReadCache {
         observeStart(observer, "page");
         try {
         if (cursor?.startsWith("transcript:") || cursor?.startsWith("transcript-asc:")) throw new InvalidTranscriptCursor();
+        if (lookup) {
+          if (!lookup.readNative) throw new Error("Native turn lookup is unavailable");
+          const data = await awaitWithAbort(lookup.readNative(lookup.id), effectiveSignal);
+          return { data, nextCursor: null };
+        }
         let page = await awaitWithAbort(this.port.listTurns(threadId, cursor, limit, effectiveSignal, sortDirection), effectiveSignal);
         if (itemsView !== "notLoaded" && this.port.listTurnItems) {
           const missing = page.data.filter(turn => turn.itemsView === "notLoaded");
@@ -356,7 +394,7 @@ export class TranscriptReadCache {
         try {
         let page: ThreadTurnsListResponse;
         try {
-          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources);
+          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id);
         }
         catch (error) {
           if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || attempt === 1) throw error;
@@ -398,7 +436,7 @@ export class TranscriptReadCache {
             await this.storage.hydrate(threadId, materialized, resources);
             ensureCurrent();
           }
-          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources);
+          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id);
         }
         await awaitWithAbort((snapshotSource ?? source)!.validate(), effectiveSignal); ensureCurrent();
         this.measured?.({ ...observed, ms: performance.now() - started });
