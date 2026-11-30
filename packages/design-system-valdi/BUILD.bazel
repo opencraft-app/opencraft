@@ -1,4 +1,5 @@
 load("@build_bazel_rules_apple//apple:apple.bzl", "apple_xcframework")
+load("@build_bazel_rules_apple//apple:versioning.bzl", "apple_bundle_version")
 load("//bzl/valdi:rewrite_hdrs.bzl", "rewrite_hdrs")
 load("//bzl/valdi:valdi_module.bzl", "valdi_module")
 load("//bzl/valdi:valdi_web_package.bzl", "valdi_web_package")
@@ -88,6 +89,12 @@ rewrite_hdrs(
     ],
 )
 
+apple_bundle_version(
+    name = "opencraft_valdi_version",
+    build_version = "1",
+    short_version_string = "1.0",
+)
+
 apple_xcframework(
     name = "OpenCraftValdi_ios",
     bundle_name = "OpenCraftValdi",
@@ -99,4 +106,5 @@ apple_xcframework(
     families_required = {"ios": ["iphone", "ipad"]},
     ios = {"device": ["arm64"], "simulator": ["arm64"]},
     public_hdrs = [":public_headers"],
+    version = ":opencraft_valdi_version",
 )

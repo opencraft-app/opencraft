@@ -11,11 +11,11 @@ inputs:
   run-id:
     description: Optional pinned Valdi iOS native artifacts workflow run ID
     required: false
-    default: ''
+    default: ""
   use-cache:
     description: Restore and save GitHub Actions caches when building from source
     required: false
-    default: 'true'
+    default: "true"
 runs:
   using: composite
   steps:
@@ -118,7 +118,7 @@ runs:
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
-        java-version: '17'
+        java-version: "17"
 
     - name: Build OpenCraftValdi.xcframework from pinned Snapchat/Valdi commit
       if: steps.resolve-run.outputs.id == '' && steps.xcframework-cache.outputs.cache-hit != 'true'
@@ -174,7 +174,19 @@ runs:
 
     - name: Verify staged OpenCraftValdi.xcframework slices
       shell: bash
-      run: node apps/ios/scripts/build-valdi-ios.mjs --verify-only
+      run: |
+        set -euo pipefail
+        node apps/ios/scripts/build-valdi-ios.mjs --verify-only
+        for slice in ios-arm64 ios-arm64-simulator; do
+          fw="apps/ios/Vendor/OpenCraftValdi.xcframework/$slice/OpenCraftValdi.framework"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$fw/Info.plist")"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$fw/Info.plist")"
+        done
+        if nm -u apps/ios/Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework/OpenCraftValdi \
+          | grep -E '^_(JSGetMemoryUsageStatistics|JSGlobalContextSetUnhandledRejectionCallback)$'; then
+          echo "OpenCraftValdi.framework references non-public Apple JavaScriptCore symbols" >&2
+          exit 1
+        fi
 
     - if: steps.resolve-run.outputs.id == '' && inputs.use-cache == 'true' && steps.bazel-disk-cache.outputs.cache-hit != 'true' && steps.xcframework-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
