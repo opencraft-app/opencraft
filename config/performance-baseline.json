@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "workload": {
     "version": 3,
-    "sha256": "bf47308623c2c4270048e4a320cdd78a3baa739d1076f7c7fb38ded708026231",
+    "sha256": "30e47fa42246ccc8ce42d148c1c7dee8baa7d558e3eeb5fb452c9ecd3abe195a",
     "scenarios": {
       "catalog-desktop": [
         "firstPaintMs",
