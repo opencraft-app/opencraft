@@ -120,6 +120,9 @@ export class CodexBridge {
   boundThreads(): readonly string[] {
     return [...this.sessions.keys()];
   }
+  boundNativeSession(threadId: string): string | undefined {
+    return this.sessions.get(threadId)?.nativeId;
+  }
   nativeSession(threadId: string): string {
     return this.session(threadId).nativeId;
   }

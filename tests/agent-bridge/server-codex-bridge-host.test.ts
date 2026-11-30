@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
 import { WebSocketServer } from "ws";
@@ -20,7 +20,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const nativeSock = join(root, "native.sock");
   const bridgeToken = "private-bridge-token-00000000000000000000";
 
-  const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; name?: string; turns: any[] }>();
+  const nativeHome = join(root, "native-home");
+  const rollout = (id: string, archived: boolean) =>
+    join(nativeHome, archived ? "archived_sessions" : "sessions/2026/11/30", `rollout-${id}.jsonl`);
+  await Promise.all([false, true].map(archived => mkdir(dirname(rollout("fixture", archived)), { recursive: true })));
+  const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[] }>();
+  let pauseUnarchive = async () => {};
+  const lifecycleRequests: string[] = [];
+  let unarchiveFault: "before" | "after" | undefined;
   let seq = 0;
   const archiveRequests: string[] = [];
 
@@ -54,7 +61,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const nativeHttp = createServer();
   const nativeWs = new WebSocketServer({ server: nativeHttp });
   nativeWs.on("connection", (socket) => {
-    socket.on("message", (raw) => {
+    socket.on("message", async (raw) => {
       const frame = JSON.parse(String(raw));
       if (frame.method === "initialize") {
         socket.send(
@@ -73,7 +80,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       if (frame.method === "thread/start") {
         const id = `native-${++seq}`;
         const cwd = String(frame.params?.cwd ?? root);
-        sessions.set(id, { id, cwd, loaded: true, turns: [] });
+        sessions.set(id, { id, cwd, loaded: true, archived: false, turns: [] });
+        await writeFile(rollout(id, false), "");
         socket.send(
           JSON.stringify({
             id: frame.id,
@@ -99,8 +107,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           id: frame.params.threadId,
           cwd: root,
           loaded: true,
+          archived: false,
           turns: [],
         };
+        lifecycleRequests.push(frame.method);
+        if (current.archived) {
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: `session ${current.id} is archived. Run \`codex unarchive ${current.id}\` to unarchive it first.` } }));
+          return;
+        }
         current.loaded = true;
         socket.send(
           JSON.stringify({
@@ -130,6 +144,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
                 id: current.id,
                 cwd: current.cwd,
                 name: current.name ?? null,
+                path: rollout(current.id, current.archived),
                 status: { type: current.loaded ? "idle" : "notLoaded" },
                 turns: frame.params.includeTurns ? current.turns : [],
               },
@@ -138,9 +153,47 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         );
         return;
       }
-      if (frame.method === "thread/archive") {
-        archiveRequests.push(frame.params.threadId);
-        socket.send(JSON.stringify({ id: frame.id, result: {} }));
+      if (frame.method === "thread/archive" || frame.method === "thread/unarchive") {
+        lifecycleRequests.push(frame.method);
+        const current = sessions.get(frame.params.threadId)!;
+        const archived = frame.method === "thread/archive";
+        if (archived) archiveRequests.push(current.id);
+        else await pauseUnarchive();
+        if (archived === current.archived) {
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: archived
+            ? `no rollout found for thread id ${current.id}` : `no archived rollout found for thread id ${current.id}` } }));
+          return;
+        }
+        const fault = !archived ? unarchiveFault : undefined;
+        if (!archived) unarchiveFault = undefined;
+        if (fault !== "before") {
+          await rename(rollout(current.id, current.archived), rollout(current.id, archived));
+          current.archived = archived;
+          current.loaded = false;
+        }
+        if (fault)
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32603, message: "Native result unavailable" } }));
+        else socket.send(JSON.stringify({ id: frame.id, result: archived ? {} : {
+          thread: { id: current.id, cwd: current.cwd, path: rollout(current.id, false), status: { type: "notLoaded" }, turns: [] },
+        } }));
+        return;
+      }
+      if (frame.method === "thread/turns/list") {
+        const current = sessions.get(frame.params.threadId)!;
+        const data = frame.params.sortDirection === "desc" ? current.turns.toReversed() : current.turns;
+        socket.send(JSON.stringify({ id: frame.id, result: { data: data.slice(0, frame.params.limit), nextCursor: null } }));
+        return;
+      }
+      if (frame.method === "thread/items/list") {
+        const current = sessions.get(frame.params.threadId)!;
+        const items = current.turns.flatMap(turn => frame.params.turnId === undefined || frame.params.turnId === turn.id
+          ? turn.items.map((item: unknown) => ({ turnId: turn.id, item })) : []);
+        const ordered = frame.params.sortDirection === "desc" ? items.toReversed() : items;
+        const offset = Number(frame.params.cursor ?? 0);
+        const end = offset + frame.params.limit;
+        socket.send(JSON.stringify({ id: frame.id, result: {
+          data: ordered.slice(offset, end), nextCursor: end < ordered.length ? String(end) : null,
+        } }));
         return;
       }
       if (frame.method === "thread/name/set") {
@@ -154,7 +207,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           JSON.stringify({
             id: frame.id,
             result: {
-              data: [...sessions.values()].map((s) => ({
+              data: [...sessions.values()].filter((s) => s.archived === (frame.params.archived === true)).map((s) => ({
                 id: s.id,
                 cwd: s.cwd,
                 name: s.name ?? null,
@@ -168,6 +221,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       }
       if (frame.method === "turn/start") {
         const current = sessions.get(frame.params.threadId)!;
+        if (!current.loaded || current.archived) {
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Thread is not loaded" } }));
+          return;
+        }
         const turnId = `turn-${++seq}`;
         const userItem = {
           id: `u-${seq}`,
@@ -232,7 +289,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     platform: "node",
     format: "cjs",
   });
-  const bridgeHost = await BridgeHost.open({
+  const openBridgeHost = () => BridgeHost.open({
     path: join(root, "engine-host.sqlite"),
     policy: { id: "server-single-stack-test", capacity: { cpuMillis: 16000, memoryBytes: 32 * 1024 ** 3 } },
     backend: localTestBackend(),
@@ -243,7 +300,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       },
     },
   });
-  const attachment = await attachGateway(bridgeHost, bridgeToken);
+  let bridgeHost = await openBridgeHost();
+  let attachment = await attachGateway(bridgeHost, bridgeToken);
   await bridgeHost.add({
     id: "codex-1",
     artifact,
@@ -256,7 +314,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await bridgeHost.activate("codex-1", "");
 
   let collabCalls = 0;
-  const host = createServerCodexBridgeHost({
+  const openGateway = () => createServerCodexBridgeHost({
     coreEndpoint: coreSock,
     coreAuthToken: "core-token",
     bridge: {
@@ -287,6 +345,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     },
   });
 
+  let host = openGateway();
   t.after(async () => {
     await host.close();
     await attachment.close();
@@ -301,10 +360,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   await host.connect();
   const replies = new Map<string | number, any>();
-  host.subscribeMessage((raw) => {
+  const collectReplies = (raw: string) => {
     const frame = JSON.parse(raw);
     if (frame.id !== undefined && frame.method === undefined) replies.set(frame.id, frame);
-  });
+  };
+  host.subscribeMessage(collectReplies);
 
   const rpc = async (id: string, method: string, params: Record<string, unknown>, context: any = { sender: null }) => {
     await host.sendWithContext(
@@ -394,7 +454,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const childRead = await rpc("9", "thread/read", { threadId: child1.threadId, includeTurns: false }, aliceContext);
   assert.equal(childRead.thread.parentThreadId, "bridge:codex:parent");
 
-  const appHost = new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
+  const openAppHost = () =>
+    new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
+  let appHost = openAppHost();
   t.after(() => appHost.close());
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
   let finalChecks = 0;
@@ -418,4 +480,112 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   }
   assert.equal(finalChecks, 2, "both Bridge and its native fallback checked immediately before dispatch");
   assert.deepEqual(archiveRequests, []);
+
+  await t.test("retained archived Codex threads can be read and unarchived after a BridgeHost restart", async () => {
+    const ref = { serverId: "server:test:codex", threadId: parentId };
+    const writeContext = { sender: null, resourceOwner: {
+      id: "archive-actor", assertCurrent() {}, async authorizeWrite() { return () => {}; },
+    } };
+    const archive = () => execution.setArchived!(ref, "archive", writeContext);
+    const unarchive = () => execution.setArchived!(ref, "unarchive", writeContext);
+    const show = () => execution.metadata!(ref);
+    const listed = async () => (await execution.discoverMetadata!({ serverId: ref.serverId }))
+      .conversations.some(row => row.ref.threadId === parentId);
+    const log = () => execution.readTail!(ref, 10);
+    const restart = async (whileOffline?: () => Promise<void>) => {
+      await appHost.close();
+      await host.close();
+      await attachment.close();
+      await bridgeHost.close();
+      await whileOffline?.();
+      bridgeHost = await openBridgeHost();
+      attachment = await attachGateway(bridgeHost, bridgeToken);
+      host = openGateway();
+      host.subscribeMessage(collectReplies);
+      await host.connect();
+      appHost = openAppHost();
+      await rpc("restart-init", "initialize", {}, aliceContext);
+    };
+    const nativeId = "native-1";
+    const prefix = (await log()).entries;
+    assert.ok(prefix.length > 0);
+    assert.deepEqual(await archive(), { ref, archived: true });
+    await readFile(rollout(nativeId, true));
+    await assert.rejects(readFile(rollout(nativeId, false)), { code: "ENOENT" });
+
+    await restart();
+    lifecycleRequests.length = 0;
+    assert.equal((await show()).archived, true);
+    const archived = await rpc("archived-history", "thread/read", {
+      threadId: parentId, includeTurns: true, openArchivedHistory: true,
+    }, aliceContext);
+    assert.deepEqual(archived.thread.turns, history.thread.turns);
+    assert.equal(await listed(), false);
+    await assert.rejects(rpc("archived-log", "thread/items/list", { threadId: parentId, limit: 1 }, aliceContext), {
+      code: -32071,
+    });
+    assert.deepEqual(lifecycleRequests, [], "archive reads do not resume native execution");
+    await assert.rejects(archive(), { code: "archive_state_conflict" });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    pauseUnarchive = () => { entered.resolve(); return release.promise; };
+    const unarchiving = unarchive();
+    try {
+      await Promise.race([entered.promise, unarchiving]);
+      assert.equal((await show()).archived, true);
+      await assert.rejects(archive(), { code: "archive_state_conflict" });
+      await assert.rejects(unarchive(), { code: "archive_state_conflict" });
+      assert.deepEqual(lifecycleRequests, ["thread/archive", "thread/unarchive"]);
+    } finally {
+      release.resolve();
+      await unarchiving;
+    }
+    assert.deepEqual(await unarchiving, { ref, archived: false });
+    assert.equal((await show()).archived, false);
+    assert.deepEqual(lifecycleRequests, ["thread/archive", "thread/unarchive", "thread/resume"]);
+    assert.deepEqual((await log()).entries, prefix);
+    assert.deepEqual((await execution.readBounded!(ref, null)).entries, prefix.slice(0, 1));
+    assert.equal(await listed(), true);
+    await assert.rejects(unarchive(), { code: "archive_state_conflict" });
+
+    const add = await rpc("continued-turn", "thread/queue/add", {
+      threadId: parentId, clientUserMessageId: "msg-alice-2", input: [{ type: "text", text: "continued" }],
+    }, aliceContext);
+    assert.ok(add.queuedSubmission.id);
+    const continued = await (async () => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const result = await log();
+        if (result.entries.some(item => item.role === "user" && item.text === "continued")) return result;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.fail("Queued follow-up did not reach Codex");
+    })();
+    assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
+    assert.ok(continued.entries.some(item => item.role === "user" && item.text === "continued"));
+
+    await restart();
+    assert.deepEqual(await archive(), { ref, archived: true });
+    await restart();
+    unarchiveFault = "before";
+    await assert.rejects(unarchive(), { code: "archive_outcome_unknown" });
+    assert.equal((await show()).archived, undefined);
+    assert.deepEqual(await unarchive(), { ref, archived: false });
+    assert.deepEqual(await archive(), { ref, archived: true });
+    unarchiveFault = "after";
+    await assert.rejects(unarchive(), { code: "archive_outcome_unknown" });
+    await restart();
+    await assert.rejects(unarchive(), { code: "archive_state_conflict" });
+    assert.equal((await show()).archived, false);
+    assert.deepEqual((await log()).entries, continued.entries);
+
+    await restart(async () => {
+      await rename(rollout(nativeId, false), rollout(nativeId, true));
+      Object.assign(sessions.get(nativeId)!, { archived: true, loaded: false });
+    });
+    lifecycleRequests.length = 0;
+    assert.equal((await show()).archived, true);
+    assert.deepEqual(lifecycleRequests, []);
+    assert.deepEqual(await unarchive(), { ref, archived: false });
+    assert.deepEqual((await log()).entries, continued.entries);
+  });
 });

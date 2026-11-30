@@ -14,7 +14,7 @@ import { queuedCommandId, queuedTurnAcknowledgement } from './queue.js';
 import { BridgeInboxRefusal, createBridgeInboxStore, HISTORY_IDENTITIES, HISTORY_IDENTITY_COLUMNS, historyIdentity, prepareSelectedHistory } from './inbox-store.js';
 import {
   EPHEMERAL_THREAD_NOTIFICATIONS, isArchiveCommand,
-  type BridgeHistorySelection, type Receipt, type Generation, type OutboxEvent, type OutboxFence,
+  type BridgeHistorySelection, type ConfirmedArchiveState, type Receipt, type Generation, type OutboxEvent, type OutboxFence,
 } from './types.js';
 /** Commands that bring a Thread route into existence, and that end its native session. */
 const CREATES: readonly string[] = ['session/create', 'session/fork', 'session/adopt'];
@@ -90,6 +90,10 @@ const archivePending = (route: string): boolean =>
   !!get("SELECT 1 FROM commands WHERE route=? AND method IN ('session/archive','session/unarchive') AND state IN ('registered','dispatching')", route);
 const queueActive = (route: string, archiveState?: string): boolean =>
   (archiveState ?? get('SELECT archive_state FROM routes WHERE route=?', route)?.archive_state) === 'active' && !archivePending(route);
+function publishArchiveChange(route: string, generation: string, state: ConfirmedArchiveState): void {
+  const method = state === 'archived' ? 'thread/archived' : 'thread/unarchived';
+  insertOutbox(route, generation, JSON.stringify({ method, params: { threadId: route } }));
+}
 
 const queue = workerData.role === 'host' ? tx(() => {
   run("INSERT OR IGNORE INTO meta VALUES ('outbox-id',lower(hex(randomblob(16))))");
@@ -290,9 +294,9 @@ const operations: Record<string, (args: any) => any> = {
   },
   // A route on an older generation that could move to the current one: nothing open, in custody or waiting.
   migration: ({ route }: any) => {
-    const binding = get('SELECT generation FROM routes WHERE route=?', route);
+    const binding = get('SELECT generation,archive_state FROM routes WHERE route=?', route);
     const native = get('SELECT native_id,restorable FROM native_sessions WHERE route=?', route);
-    return { generation: binding?.generation ?? null, current: meta('current'), nativeId: native?.restorable === 1 ? native.native_id : null, busy: busy(route) };
+    return { generation: binding?.generation ?? null, current: meta('current'), archiveState: binding?.archive_state, nativeId: native?.restorable === 1 ? native.native_id : null, busy: busy(route) };
   },
   rebindRoute: ({ route, from, to }: any) => tx(() => {
     require(get('SELECT generation FROM routes WHERE route=?', route)?.generation === from, 'Route moved meanwhile');
@@ -414,14 +418,27 @@ const operations: Record<string, (args: any) => any> = {
     run('INSERT INTO commands(id,digest,epoch,route,generation,method,state) VALUES (?,?,?,?,?,?,?)', commandId, digest, Number(meta('epoch')), route, binding.generation, command.method, 'registered');
     return { receipt: receipt(commandId), fresh: true };
   }),
-  observationRoute: ({ route, forQueue = false, forHistory = false }: { route: string; forQueue?: boolean; forHistory?: boolean }) => {
+  observationRoute: ({ route, forQueue = false, forHistory = false, includeNative = false }: {
+    route: string; forQueue?: boolean; forHistory?: boolean; includeNative?: boolean;
+  }) => {
     const binding = get('SELECT generation,archive_state FROM routes WHERE route=?', route);
     const state = binding?.archive_state ?? null;
-    const pending = (forQueue || forHistory) && state === 'active' && archivePending(route);
+    const pending = (includeNative || (forQueue || forHistory) && state === 'active') && archivePending(route);
     return { generation: binding?.generation ?? null, epoch: Number(meta('epoch')),
-      archiveState: pending ? 'unconfirmed' : state,
-      ...(forQueue ? { queueActive: state === 'active' && !pending } : {}) };
+      archiveState: (forQueue || forHistory) && state === 'active' && pending ? 'unconfirmed' : state,
+      ...(forQueue ? { queueActive: state === 'active' && !pending } : {}),
+      ...(includeNative ? {
+        archivePending: pending,
+        nativeId: get('SELECT native_id FROM native_sessions WHERE route=? AND restorable=1', route)?.native_id ?? null,
+      } : {}) };
   },
+  confirmRetainedArchive: ({ route, generation }: { route: string; generation: string }) => tx(() => {
+    if (archivePending(route)) return;
+    const changed = run("UPDATE routes SET archive_state='archived' WHERE route=? AND generation=? AND archive_state='active'", route, generation);
+    if (changed.changes === 0) return;
+    publishArchiveChange(route, generation, 'archived');
+    return outboxHigh();
+  }),
   restorableRoutes: ({ generation }: any) => all(
     'SELECT routes.route FROM routes JOIN native_sessions USING(route) WHERE routes.generation=? AND native_sessions.restorable=1',
     generation,
@@ -440,7 +457,7 @@ const operations: Record<string, (args: any) => any> = {
       require(queueActive(command.route), 'Thread is archived or an archive operation is unresolved');
     run("UPDATE commands SET state='dispatching' WHERE id=?", id); return receipt(id);
   }),
-  settle: ({ id, response, state, interactionId, localStop }: any) => tx(() => {
+  settle: ({ id, response, state, interactionId, localStop, confirmedArchiveState }: any) => tx(() => {
     require(['accepted', 'rejected', 'unknown'].includes(state), 'Invalid settlement');
     const prior = receipt(id);
     const localSettlement = prior?.state === 'registered' &&
@@ -449,9 +466,16 @@ const operations: Record<string, (args: any) => any> = {
     if (prior?.state !== 'dispatching' && !localSettlement) return prior;
     run('UPDATE commands SET state=?,response=? WHERE id=?', state, response ? JSON.stringify(response) : null, id);
     const row = receipt(id)!;
-    if (isArchiveCommand(row.method) && state !== 'rejected')
-      run('UPDATE routes SET archive_state=? WHERE route=?',
-        state === 'unknown' ? 'unconfirmed' : row.method === 'session/archive' ? 'archived' : 'active', row.route);
+    if (isArchiveCommand(row.method)) {
+      const archiveState = state === 'unknown' ? 'unconfirmed'
+        : state === 'accepted' ? row.method === 'session/archive' ? 'archived' : 'active'
+          : confirmedArchiveState;
+      if (archiveState !== undefined) {
+        const changed = run('UPDATE routes SET archive_state=? WHERE route=? AND archive_state<>?', archiveState, row.route, archiveState);
+        if (state === 'rejected' && changed.changes !== 0 && (archiveState === 'archived' || archiveState === 'active'))
+          publishArchiveChange(row.route, row.generation, archiveState);
+      }
+    }
     if (state === 'accepted' && ['interaction/resolve', ...ENDS, 'turn/stop'].includes(row.method)) {
       const retiring = row.method === 'interaction/resolve' ? all('SELECT * FROM interactions WHERE route=? AND id=?', row.route, interactionId) : all('SELECT * FROM interactions WHERE route=?', row.route);
       for (const interaction of retiring) {
