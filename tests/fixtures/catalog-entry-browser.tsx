@@ -1,6 +1,7 @@
 import React, { useState, useSyncExternalStore } from "react";
 import { QueryClient, QueryClientProvider, useQueries } from "@tanstack/react-query";
 import { createIntlTestRoot } from "./intl-root";
+import { VALDI_SIDEBAR, countValdiSidebarRows } from "./valdi-sidebar-probe";
 import { asHostId } from "@opencraft/chat-core";
 import { useSidebarDraftRows } from "../../apps/workbench-web/src/runtime/use-sidebar-draft-rows";
 import { Sidebar } from "../../apps/workbench-web/src/components/sidebar";
@@ -40,6 +41,18 @@ const started = performance.now();
 const observations: any[] = [];
 const actions: string[] = [];
 const metrics: { firstPaintMs?: number; completePaintMs?: number } = {};
+// The sidebar is a lazily loaded Valdi surface, so data arriving in React says
+// nothing about what the user sees. A paint is the first frame in which Valdi
+// rows occupy layout; "complete" additionally requires the whole directory.
+let directoryComplete = false;
+const observeFrames = () => {
+  if (countValdiSidebarRows(VALDI_SIDEBAR) > 0) {
+    metrics.firstPaintMs ??= performance.now() - started;
+    if (directoryComplete) metrics.completePaintMs ??= performance.now() - started;
+  }
+  if (metrics.completePaintMs === undefined) requestAnimationFrame(observeFrames);
+};
+requestAnimationFrame(observeFrames);
 function App() {
   const preferences = useUiPreferencesRuntime();
   const [revision, setRevision] = useState(1);
@@ -54,12 +67,7 @@ function App() {
   const catalog = { hostId: 'fixture', label: 'Fixture', phase: threadCatalogPhase({ admitted: enabled, status: query!.status, isFetching: query!.isFetching, partial: "hasNextPage" in query! ? query!.hasNextPage : query!.isPlaceholderData }), partial: "hasNextPage" in query! ? query!.hasNextPage : query!.isPlaceholderData };
   observations.push({ ms: performance.now() - started, rows: rows.length, status: query!.status, fetching: query!.isFetching, partial: "hasNextPage" in query! ? query!.hasNextPage : query!.isPlaceholderData, cached: client.getQueryData(key) !== undefined, revision, enabled });
   React.useLayoutEffect(() => {
-    if (!rows.length) return;
-    const complete = !query!.isFetching && !("hasNextPage" in query! ? query!.hasNextPage : query!.isPlaceholderData) && query!.status === 'success';
-    requestAnimationFrame(() => {
-      metrics.firstPaintMs ??= performance.now() - started;
-      if (complete) metrics.completePaintMs ??= performance.now() - started;
-    });
+    directoryComplete = rows.length > 0 && !query!.isFetching && !("hasNextPage" in query! ? query!.hasNextPage : query!.isPlaceholderData) && query!.status === 'success';
   }, [rows.length, query!.isFetching, query!.isPlaceholderData, query!.status]);
   (window as any).catalogEntry = { observations, calls, actions, started, metrics, snapshot: () => observations.at(-1),
     filterServer: (serverId: string) => preferences.set("sidebar.serverFilter", { serverId, label: serverId }),

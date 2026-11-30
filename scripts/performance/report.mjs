@@ -106,7 +106,7 @@ export function annotations(report) {
 
 // The files whose behavior and measurement define the workload. Changing any of
 // them changes its identity, which config/performance-baseline.json must name.
-export const workloadFiles = Object.freeze(['scripts/performance/benchmark-workbench.ts', 'scripts/smoke/conversation/smoke-session-cold-open.ts', 'scripts/performance/build-cold-open.mjs', 'scripts/performance/run.mjs', 'scripts/performance/report.mjs', 'scripts/smoke/shell/smoke-sidebar-menu-latency.ts', 'scripts/smoke/shell/smoke-sidebar-conversation-latency.ts', 'scripts/smoke/extensions/smoke-catalog-entry.ts', 'tests/fixtures/catalog-entry-browser.tsx', 'tests/fixtures/session-loading-browser.tsx']);
+export const workloadFiles = Object.freeze(['scripts/performance/benchmark-workbench.ts', 'scripts/smoke/conversation/smoke-session-cold-open.ts', 'scripts/performance/build-cold-open.mjs', 'scripts/performance/run.mjs', 'scripts/performance/report.mjs', 'scripts/smoke/shell/smoke-sidebar-menu-latency.ts', 'scripts/smoke/shell/smoke-sidebar-conversation-latency.ts', 'scripts/smoke/extensions/smoke-catalog-entry.ts', 'tests/fixtures/catalog-entry-browser.tsx', 'tests/fixtures/valdi-sidebar-probe.ts', 'tests/fixtures/session-loading-browser.tsx']);
 
 export async function workloadIdentity(root) {
   const hash = createHash('sha256');

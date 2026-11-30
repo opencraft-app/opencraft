@@ -89,7 +89,7 @@ try {
             assert.equal(value.partialCached, true, 'Successful pages are cached while the remaining directory loads');
           }
           assert.equal(requests.length - before, 5, 'complete directory must take exactly five pages');
-          await page.getByRole('searchbox', { name: 'Search conversations' }).fill('Conversation 219');
+          await page.getByRole('textbox', { name: 'Search conversations' }).fill('Conversation 219');
           await page.getByText('Conversation 219', { exact: true }).waitFor();
           if (n) measured.push({ firstPaintMs: value.firstPaintMs, completePaintMs: value.completePaintMs });
         } else {
