@@ -1,4 +1,6 @@
 import type {
+  ThreadBadgeContribution,
+  ThreadListGroup,
   ThreadListGroupingContribution,
   ThreadListGroupingSnapshot,
   ThreadListLabel,
@@ -67,6 +69,7 @@ export interface SidebarProjectedThreadItem {
   readonly threadId: string;
   readonly title: string;
   readonly subtitle: string;
+  readonly badgePlacement?: ThreadBadgeContribution["placement"];
   readonly tooltip: string;
   readonly depth: number;
   readonly status: WorkbenchThread["status"];
@@ -120,6 +123,7 @@ export interface SidebarProjectedSection {
   readonly id: string;
   readonly kind: "attention" | "pinned" | "project" | "recent" | "scheduled" | "mine" | "custom";
   readonly customGroupId?: string;
+  readonly groupAvatar?: Pick<ThreadListGroup, "avatarUrl" | "identity">;
   readonly label?: string;
   readonly flat: boolean;
   readonly collapsed: boolean;
@@ -167,6 +171,7 @@ export interface WorkbenchSidebarProjectionInput {
   readonly hasPinAction: boolean;
   readonly threadListGrouping?: ThreadListGroupingContribution | null;
   readonly groupingSnapshot: ThreadListGroupingSnapshot;
+  readonly badgePlacement?: ThreadBadgeContribution["placement"];
   readonly threadCatalogs?: readonly HostThreadCatalogState[];
   readonly threadCatalogDiscovery?: "loading" | "error" | null;
 }
@@ -438,6 +443,8 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
     orderedNavigableTargets.push(target);
   };
 
+  const badgePlacement = groupingSnapshot.mode && groupingSnapshot.hideRowBadge ? undefined : input.badgePlacement;
+
   const buildThreadItem = (
     thread: SidebarThread,
     sectionPrefix: string,
@@ -503,6 +510,7 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
       threadId: thread.id,
       title,
       subtitle,
+      badgePlacement,
       tooltip: [title, metadata, thread.connectionHostLabel].filter(Boolean).join(" · "),
       depth,
       status: thread.status,
@@ -744,6 +752,7 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
           id: group.id,
           kind: "custom",
           customGroupId: group.id,
+          groupAvatar: { avatarUrl: group.avatarUrl, identity: group.identity },
           label: formatLabel(group.label),
           flat: false,
           collapsed,

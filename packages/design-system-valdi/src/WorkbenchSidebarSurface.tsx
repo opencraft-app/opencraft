@@ -37,6 +37,10 @@ export type WorkbenchSidebarTaskRowItem = {
   readonly threadId: string;
   readonly title: string;
   readonly subtitle?: string;
+  readonly badgeSlot?: {
+    readonly name: string;
+    readonly placement: "leading" | "trailing" | "metadata" | "title";
+  };
   readonly leadingEmoji?: string;
   readonly leadingIcon?: IconName;
   readonly leadingColor?: string;
@@ -96,6 +100,7 @@ export type WorkbenchSidebarSectionItem = {
   readonly id: string;
   readonly title: string;
   readonly icon: IconName;
+  readonly avatarSlot?: string;
   readonly flat: boolean;
   readonly collapsed: boolean;
   readonly runningCount?: number;
@@ -890,7 +895,11 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       alignItems="center"
                       gap={6}
                     >
-                      <Icon name={section.icon} size={13.5} color={c.muted} />
+                      {section.avatarSlot ? (
+                        <custom-view webClass="OpenCraftNamedSlot" name={section.avatarSlot} minHeight={0} />
+                      ) : (
+                        <Icon name={section.icon} size={13.5} color={c.muted} />
+                      )}
                       <label
                         value={section.title}
                         font={systemMediumFont(m.touch ? 13.5 : 12.5)}
@@ -1053,7 +1062,10 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       // Thread Row
                       const indent = Math.min(3, item.depth) * 14;
                       const menuOpen = vm.activeMenuRowKey === item.key;
-                      const secondLine = [item.stateLabel, item.subtitle].filter(Boolean).join(" · ");
+                      const placement = item.badgeSlot?.placement;
+                      const hasMetadataBadge = placement === "metadata";
+                      const secondLine = [hasMetadataBadge ? undefined : item.stateLabel, item.subtitle]
+                        .filter(Boolean).join(" · ");
                       const hasSecondLine = secondLine.length > 0;
 
                       <view
@@ -1074,8 +1086,13 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         opacity={item.disabled ? 0.5 : 1}
                         flexDirection="row"
                         alignItems="center"
-                        gap={4}
+                        flexWrap={hasMetadataBadge ? "wrap" : undefined}
+                        columnGap={4}
+                        rowGap={0}
                       >
+                        {item.badgeSlot && placement === "leading" && (
+                          <custom-view webClass="OpenCraftNamedSlot" name={item.badgeSlot.name} minHeight={0} />
+                        )}
                         <view
                           accessibilityId={`oc-sidebar-row-${item.domId}`}
                           accessibilityLabel={item.title}
@@ -1170,6 +1187,10 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             </view>
                           ) : null}
 
+                          {item.badgeSlot && (placement === "title" || placement === "trailing") && (
+                            <custom-view webClass="OpenCraftNamedSlot" name={item.badgeSlot.name} minHeight={0} />
+                          )}
+
                           {item.hasActions && !item.disabled && (
                             <view
                               class="oc-ghost-button oc-sidebar-row-more"
@@ -1196,6 +1217,20 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             </view>
                           )}
                         </view>
+                        {item.badgeSlot && hasMetadataBadge && (
+                          <view width="100%" flexDirection="row" alignItems="center" gap={4}>
+                            <custom-view webClass="OpenCraftNamedSlot" name={item.badgeSlot.name} minHeight={0} />
+                            {item.stateLabel && (
+                              <label
+                                value={item.stateLabel}
+                                font={systemFont(m.touch ? 12 : 11.5)}
+                                color={c.muted}
+                                flexShrink={1}
+                                numberOfLines={1}
+                              />
+                            )}
+                          </view>
+                        )}
                       </view>;
                     })}
                 </view>;

@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createServer } from "vite";
-import { chromium } from "playwright";
+import { chromium, type Browser, type Locator } from "playwright";
 
 const output = resolve(process.env.OPENCRAFT_SMOKE_OUTPUT ?? ".local/valdi-workbench-sidebar");
 
 const fixtureSource = `
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { createClientRuntime } from "/apps/workbench-web/src/runtime/client-runtime.ts";
 import { bindInteractionDensity } from "/apps/workbench-web/src/runtime/interaction-density.ts";
 import { useUiPreferencesRuntime } from "/apps/workbench-web/src/runtime/ui-preferences-runtime.tsx";
@@ -21,7 +21,9 @@ import { WorkbenchToolNavigation } from "/apps/workbench-web/src/components/work
 import { AgentUsageView } from "/apps/workbench-web/src/components/agent-usage.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ExtensionContributionStore } from "@opencraft/extension-runtime";
-import { PlatformViewRendererRegistry } from "@opencraft/extension-react";
+import { IdentityAvatarContext } from "@opencraft/extension-react";
+import { createThreadParticipantsBadge } from "/plugins/thread-participants/src/participants-badge.tsx";
+import { WorkbenchPresentationRootProvider } from "/apps/workbench-web/src/components/workbench-presentation-root.tsx";
 import { frame } from "@opencraft/design-system/tokens";
 import { SidebarLayoutStore } from "@opencraft/sidebar-layout";
 import { legacyDirectServerProjectionFromHost } from "@opencraft/workbench-runtime";
@@ -112,6 +114,16 @@ const initialThreads = [
     ...legacyDirectServerProjectionFromHost({ hostId: "local", hostKind: "local", label: "Local" }),
   },
   {
+    id: "t-plain",
+    title: "Verify release candidate",
+    project: "opencraft",
+    status: "ready",
+    updatedAt: nowSec - 75,
+    connectionHostId: "local",
+    connectionHostLabel: "Local",
+    ...legacyDirectServerProjectionFromHost({ hostId: "local", hostKind: "local", label: "Local" }),
+  },
+  {
     id: "t-priv",
     title: "Private credentials note",
     project: "opencraft",
@@ -124,20 +136,66 @@ const initialThreads = [
   },
 ];
 
+const photo = (color) => "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="' +
+  color + '"/><circle cx="10" cy="7" r="4" fill="white"/><circle cx="10" cy="20" r="8" fill="white"/></svg>'
+);
+const explicitPhoto = photo("seagreen");
+const resolvedPhoto = photo("steelblue");
+const identity = {
+  id: "fixture.identity",
+  resolve: (_kind, name) => name === "Ada" ? resolvedPhoto : null,
+};
+const readyParticipants = {
+  phase: "ready",
+  data: { threadId: "t-run", revision: 1, creator: "Ada", participants: ["Ada"] },
+};
+const noParticipants = { phase: "ready", data: null };
+const participantsBadge = createThreadParticipantsBadge("fixture.badge", {
+  getSnapshot: (_host, threadId) => threadId === "t-run" ? readyParticipants : noParticipants,
+  subscribe: () => () => {},
+  watch: () => () => {},
+});
+const root = document.getElementById("root");
+
 function Fixture() {
   const preferences = useUiPreferencesRuntime();
   useEffect(() => bindInteractionDensity(document, preferences), [preferences]);
   const [selected, setSelected] = useState("t-run");
+  const [threadSelections, setThreadSelections] = useState(0);
   const [destination, setDestination] = useState("context");
   const [routeSettingsSlug, setRouteSettingsSlug] = useState(null);
   const [newTaskCount, setNewTaskCount] = useState(0);
   const [openedView, setOpenedView] = useState("");
   const [pinnedIds, setPinnedIds] = useState(["t-pinned"]);
+  const [placement, setPlacement] = useState("title");
+  const [grouping, setGrouping] = useState({ revision: 0, mode: null, hideRowBadge: true, notice: null });
+  const threadBadge = useMemo(() => ({ ...participantsBadge, placement }), [placement]);
+  const threadListGrouping = useMemo(() => {
+    const snapshot = { ...grouping, modes: [{ id: "author", label: "By author" }] };
+    return {
+      id: "fixture.groups",
+      getSnapshot: () => snapshot,
+      subscribe: () => () => {},
+      watch: () => () => {},
+      project: (threads) => [
+        { id: "explicit", label: "Direct photo", avatarUrl: explicitPhoto, identity: {kind: "fixture", name: "Ada"}, collapsed: false, threads },
+        { id: "resolved", label: "Resolved photo", avatarUrl: null, identity: {kind: "fixture", name: "Ada"}, collapsed: true, threads: [] },
+        { id: "missing", label: "Missing photo", avatarUrl: null, collapsed: true, threads: [] },
+        { id: "broken", label: "Broken photo", avatarUrl: "data:image/png,broken", collapsed: true, threads: [] },
+      ],
+      setMode: (mode) => setGrouping((current) => ({ ...current, mode, revision: current.revision + 1 })),
+      toggleGroup: () => {},
+    };
+  }, [grouping]);
 
   window.fixture = {
     density: (touch) => preferences.set("interface.touchFriendly", touch ? "on" : "off"),
     theme: setThemePreference,
-    state: () => ({ selected, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
+    setPlacement,
+    group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
+    photos: { explicitPhoto, resolvedPhoto },
+    state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
   };
 
   const threads = initialThreads.map((t) => ({ ...t, pinned: pinnedIds.includes(t.id) }));
@@ -280,6 +338,8 @@ function Fixture() {
                 activeHostId="local"
                 activeThreadId={selected}
                 sidebarLayout={layout}
+                threadBadge={threadBadge}
+                threadListGrouping={threadListGrouping}
                 showNewChat={true}
                 showStart={false}
                 showFooter={false}
@@ -344,7 +404,10 @@ function Fixture() {
                     );
                   },
                 }}
-                onSelectThread={(_, id) => setSelected(id)}
+                onSelectThread={(_, id) => {
+                  setSelected(id);
+                  setThreadSelections((count) => count + 1);
+                }}
                 onNewTask={() => setNewTaskCount((c) => c + 1)}
                 onOpenSettings={() => setDestination("settings")}
               />
@@ -362,13 +425,17 @@ function Fixture() {
         onSidebarResizeEnd={() => {}}
         onRightPanelOpenChange={() => {}}
       >
-        <div style={{ padding: 24 }}>Main Workspace</div>
+        <div style={{ padding: 24 }}><input aria-label="Draft" defaultValue="Keep this draft" /></div>
       </AppShell>
     </QueryClientProvider>
   );
 }
 
-createIntlTestRoot(document.getElementById("root"), undefined, "zh-CN").render(<Fixture />);
+createIntlTestRoot(root, undefined, "zh-CN").render(
+  <WorkbenchPresentationRootProvider target={root}>
+    <IdentityAvatarContext.Provider value={identity}><Fixture /></IdentityAvatarContext.Provider>
+  </WorkbenchPresentationRootProvider>
+);
 `;
 
 const server = await createServer({
@@ -405,21 +472,21 @@ const server = await createServer({
         vite.middlewares.use((req, res, next) => {
           if (!req.headers.accept?.includes("text/html")) return next();
           res.setHeader("content-type", "text/html");
-          res.end('<div id="root"></div><script type="module" src="/fixture.tsx"></script>');
+          res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/fixture.tsx"></script>');
         });
       },
     },
   ],
 });
 
-await mkdir(output, { recursive: true });
-await server.listen();
-const browser = await chromium.launch({
-  executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE,
-  args: ["--no-sandbox"],
-});
-
+let browser: Browser | undefined;
 try {
+  await mkdir(output, { recursive: true });
+  await server.listen();
+  browser = await chromium.launch({
+    executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE,
+    args: ["--no-sandbox"],
+  });
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
   const errors: string[] = [];
   page.on("pageerror", (e) => {
@@ -433,7 +500,7 @@ try {
     (window as any).__name = (value: unknown) => value;
   });
   await page.goto(server.resolvedUrls!.local[0]!);
-  await page.waitForFunction(() => Boolean((window as any).fixture), undefined, { timeout: 6000 });
+  await page.waitForFunction(() => Boolean((window as any).fixture), undefined, { timeout: 30_000 });
   await page.locator('[data-testid="valdi-workbench-sidebar-surface"]').waitFor();
 
   const shadowClick = async (id: string) => {
@@ -485,6 +552,123 @@ try {
     (window as any).fixture.theme("light");
   });
   await page.waitForTimeout(100);
+
+  const badge = page.locator(`.valdi-sidebar-thread-badge[slot$='"t-run"]']`);
+  const trigger = badge.locator(".thread-participants__badge");
+  const avatar = trigger.locator(".thread-participants__avatar");
+  const popup = page.locator(".thread-participants__popover");
+  const title = page.locator("#oc-sidebar-row-recent_local_t-run").getByText("Refactor Valdi Sidebar", { exact: true });
+
+  const visibleBox = async (locator: Locator) => {
+    await locator.waitFor({ state: "visible" });
+    const box = await locator.boundingBox();
+    assert.ok(box && box.width > 0 && box.height > 0, "Expected a visible bounding box");
+    return box;
+  };
+
+  // A photo must actually load and occupy its slot on the same line as the title.
+  await avatar.locator("img").waitFor({ state: "visible" });
+  const fallback = page.locator(`.valdi-sidebar-thread-badge[slot$='"t-plain"]']`);
+  await visibleBox(fallback.locator(".thread-participants__avatar svg"));
+  for (const value of ["title", "leading", "trailing", "metadata", undefined]) {
+    const placement = value ?? "trailing";
+    await page.evaluate((next) => (window as any).fixture.setPlacement(next), value);
+    await page.locator(`.valdi-sidebar-thread-badge[data-placement="${placement}"]`).first().waitFor();
+    const label = await title.elementHandle();
+    assert.ok(label, "The conversation title remains visible");
+    await page.waitForFunction(({ placement, label }) => {
+      const rowBadge = document.querySelector(`.valdi-sidebar-thread-badge[data-placement="${placement}"][slot$='"t-run"]'] img`);
+      if (!rowBadge) return false;
+      const image = rowBadge.getBoundingClientRect();
+      if (image.width <= 0 || image.height <= 0) return false;
+      const text = label.getBoundingClientRect();
+      if (placement === "metadata") return image.top >= text.bottom;
+      const aligned = image.top < text.bottom && image.bottom > text.top;
+      return aligned && (placement === "leading" ? image.right <= text.left : text.right <= image.left);
+    }, { placement, label }, { timeout: 5_000 }).catch((error) => {
+      throw new Error(`Avatar for placement "${placement}" is invisible, misaligned or overlaps the title`, { cause: error });
+    });
+    await label.dispose();
+  }
+
+  await page.evaluate(() => (window as any).fixture.setPlacement("title"));
+  const draft = page.getByRole("textbox", { name: "Draft" });
+  await draft.focus();
+  await trigger.hover();
+  assert.equal(await popup.isVisible(), false, "Passing over the badge does not open a popover immediately");
+  await popup.waitFor({ state: "visible" });
+  assert.equal(await draft.evaluate((input) => document.activeElement === input), true, "Hover preserves editor focus");
+  await page.screenshot({ path: resolve(output, "desktop-participants-hover.png") });
+  await popup.hover();
+  assert.equal(await popup.isVisible(), true);
+  await page.mouse.move(800, 400);
+  await popup.waitFor({ state: "hidden" });
+  await trigger.click();
+  await popup.waitFor({ state: "visible" });
+  await page.mouse.move(800, 400);
+  assert.equal(await popup.isVisible(), true, "Click pins the popover");
+  await fallback.locator("button").click();
+  await popup.getByText("Ada", { exact: true }).waitFor({ state: "hidden" });
+  await popup.waitFor({ state: "visible" });
+  assert.equal(await popup.count(), 1, "Only the second badge's popover remains open");
+  await page.keyboard.press("Escape");
+  await popup.waitFor({ state: "hidden" });
+  await trigger.focus();
+  await trigger.press("Enter");
+  await popup.waitFor({ state: "visible" });
+  await page.locator("#oc-sidebar-row-recent_local_t-run").click({
+    button: "right",
+    position: { x: 12, y: 12 },
+  });
+  await popup.waitFor({ state: "hidden" });
+  await page.locator("#oc-sidebar-row-context-menu").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await draft.inputValue(), "Keep this draft");
+  assert.equal((await page.evaluate(() => (window as any).fixture.state())).threadSelections, 0);
+
+  // Fallbacks for missing and failed group photos must remain visible.
+  await page.evaluate(() => (window as any).fixture.group("author", true));
+  await badge.waitFor({ state: "detached" });
+  const direct = page.locator('.valdi-sidebar-group-avatar[slot="avatar:group:explicit"] img');
+  const resolved = page.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img');
+  const photos = await page.evaluate(() => (window as any).fixture.photos);
+  for (const [id, photo, expected] of [["explicit", direct, photos.explicitPhoto], ["resolved", resolved, photos.resolvedPhoto]] as const) {
+    const image = await visibleBox(photo);
+    const label = await visibleBox(page.locator(`#oc-sidebar-section-${id}`).getByText("photo", { exact: false }));
+    assert.equal(await photo.getAttribute("src"), expected);
+    assert.ok(image.x + image.width <= label.x, "Group avatar sits before the group heading");
+    assert.ok(image.y < label.y + label.height && image.y + image.height > label.y, "Group avatar aligns with its heading");
+  }
+  for (const id of ["missing", "broken"]) {
+    await visibleBox(page.locator(`.valdi-sidebar-group-avatar[slot="avatar:group:${id}"] svg`));
+  }
+  await page.screenshot({ path: resolve(output, "desktop-group-avatars.png") });
+  await page.evaluate(() => (window as any).fixture.group("author", false));
+  await visibleBox(avatar);
+  await page.evaluate(() => (window as any).fixture.group(null, true));
+  await visibleBox(avatar);
+
+  const touch = await browser.newContext({ viewport: { width: 1100, height: 790 }, hasTouch: true });
+  const touchPage = await touch.newPage();
+  touchPage.on("pageerror", (error) => errors.push(error.message));
+  await touchPage.goto(server.resolvedUrls!.local[0]!);
+  await touchPage.waitForFunction(() => Boolean((window as any).fixture), undefined, { timeout: 30_000 });
+  await touchPage.evaluate(() => (window as any).fixture.density(true));
+  const touchTrigger = touchPage.locator(`.valdi-sidebar-thread-badge[slot$='"t-run"]'] button`);
+  const touchPopup = touchPage.locator(".thread-participants__popover");
+  await visibleBox(touchTrigger.locator(".thread-participants__avatar img"));
+  await touchTrigger.dispatchEvent("pointerover", { pointerType: "touch", bubbles: true });
+  await touchPage.waitForTimeout(650);
+  assert.equal(await touchPopup.isVisible(), false, "Touch does not schedule a hover preview");
+  await touchTrigger.tap();
+  await touchPopup.waitFor({ state: "visible" });
+  assert.equal((await touchPage.evaluate(() => (window as any).fixture.state())).threadSelections, 0);
+  await touchPage.screenshot({ path: resolve(output, "touch-participants-tap.png") });
+  await touchPage.evaluate(() => (window as any).fixture.group("author", true));
+  await touchPopup.waitFor({ state: "hidden" });
+  await touchTrigger.waitFor({ state: "detached" });
+  await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
+  await touch.close();
 
   // 3. Test New Chat & Inbox & Assets top entries
   await shadowClick("oc-sidebar-new-task");
@@ -619,6 +803,6 @@ try {
   await writeFile(resolve(output, "result.json"), JSON.stringify({ passed: true, matrices: 4 }, null, 2));
   console.log(JSON.stringify({ passed: true, visibleSurfaceCount, output }));
 } finally {
-  await browser.close();
+  await browser?.close();
   await server.close();
 }

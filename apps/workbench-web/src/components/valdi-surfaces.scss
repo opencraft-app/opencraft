@@ -113,3 +113,9 @@ button:active > .valdi-sidebar-orb-host {
   height: auto;
   flex-shrink: 0;
 }
+
+.valdi-sidebar-thread-badge,
+.valdi-sidebar-group-avatar {
+  display: flex;
+  align-items: center;
+}

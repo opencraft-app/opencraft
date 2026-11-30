@@ -22,18 +22,21 @@ import type {
   WorkbenchSidebarSectionItem,
   WorkbenchSidebarUsageModel,
 } from "@opencraft/design-system-web/valdi";
-import type {
-  ThreadBadgeContribution,
-  ThreadListGroupingContribution,
-  ThreadListGroupingSnapshot,
-  ThreadListLabel,
+import {
+  AvatarImage,
+  useIdentityAvatarUrl,
+  type ThreadBadgeContribution,
+  type ThreadListGroup,
+  type ThreadListGroupingContribution,
+  type ThreadListGroupingSnapshot,
+  type ThreadListLabel,
 } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
 import { useStableEvent } from "@opencraft/react-runtime";
 import type { SidebarEntity, SidebarEntityCreationCommand, SidebarLayoutStore } from "@opencraft/sidebar-layout";
 import { conversationAppearanceKey, type ConversationIconName } from "@opencraft/ui-preferences";
 import type { ServerRouteLocality, ThreadServerOrigin, WorkbenchThread } from "@opencraft/workbench-runtime";
-import { ComposeIcon as SquarePen } from "@opencraft/design-system-web/action-icons";
+import { ComposeIcon as SquarePen, PersonIcon } from "@opencraft/design-system-web/action-icons";
 import { useAppearanceTheme } from "../appearance-theme";
 import { requestMobileActionSheet, requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import type { HostThreadCatalogState } from "../runtime/thread-catalog-query";
@@ -59,6 +62,8 @@ import { useConversationAppearanceActions } from "./conversation-appearance";
 import { ShellNavigationButton } from "./shell-navigation/navigation-button";
 import { useDismissSidebarAfterSelection, useShellPresentation } from "./shell-presentation";
 import { SidebarEntityDndCoordinator } from "./sidebar-bots";
+import { SidebarThreadBadge } from "./sidebar-thread-menu";
+import { SidebarThreadMenuStore } from "./sidebar-thread-menu-state";
 import { useThreadAccessAction } from "./thread-access-action";
 import {
   ThreadActionModals,
@@ -70,6 +75,7 @@ import {
 import { SidebarCalendarDayProvider, useSidebarCalendarDay } from "./use-sidebar-calendar-day";
 import { mapValdiSidebarIcon, useValdiSidebarDockModel } from "./use-valdi-sidebar-dock-model";
 import { WorkbenchToolSinkContext, type WorkbenchToolActionItem } from "./workbench-tool-navigation";
+import { useWorkbenchPresentationRoot } from "./workbench-presentation-root";
 import "./valdi-surfaces.scss";
 
 export type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
@@ -77,14 +83,22 @@ import type { NavigationAction as SidebarActionItem } from "./shell-navigation/n
 
 const LazyValdiWorkbenchSidebarMount = lazy(async () => {
   const mod = await import("@opencraft/design-system-web/valdi");
-  function WorkbenchSidebarMount({ viewModel }: { readonly viewModel: WorkbenchSidebarProps }) {
+  function WorkbenchSidebarMount({
+    viewModel,
+    children,
+  }: {
+    readonly viewModel: WorkbenchSidebarProps;
+    readonly children: ReactNode;
+  }) {
     return (
       <mod.ValdiSurface
         component={mod.WorkbenchSidebarSurface}
         viewModel={viewModel}
         className="valdi-workbench-sidebar-surface"
         data-testid="valdi-workbench-sidebar-surface"
-      />
+      >
+        {children}
+      </mod.ValdiSurface>
     );
   }
   return { default: WorkbenchSidebarMount };
@@ -289,6 +303,55 @@ function MobileFloatingNewChatButton({ onNewTask }: { onNewTask(): void }) {
   );
 }
 
+function ThreadGroupAvatar({ group }: { readonly group: Pick<ThreadListGroup, "avatarUrl" | "identity"> }) {
+  const resolved = useIdentityAvatarUrl(group.identity?.kind ?? "", group.identity?.name);
+  return (
+    <span className="sidebar-thread-group-avatar" aria-hidden="true">
+      <AvatarImage src={group.avatarUrl ?? resolved} fallback={<PersonIcon size={14} />} />
+    </span>
+  );
+}
+
+function ValdiThreadBadge({
+  row,
+  contribution,
+  store,
+  onOpen,
+}: {
+  readonly row: SidebarProjectedThreadItem;
+  readonly contribution: ThreadBadgeContribution;
+  readonly store: SidebarThreadMenuStore;
+  readonly onOpen: () => void;
+}) {
+  const { hostId, threadId, key: rowId, disabled } = row;
+  const portalContainer = useWorkbenchPresentationRoot();
+  useLayoutEffect(() => () => {
+    store.update({ hostId, threadId, rowId, kind: "badge" }, false);
+  }, [store, hostId, threadId, rowId, contribution, disabled]);
+
+  return (
+    <SidebarThreadBadge
+      key={contribution.id}
+      store={store}
+      rowId={rowId}
+      contribution={contribution}
+      hostId={hostId}
+      threadId={threadId}
+      portalContainer={portalContainer}
+      onOpenChange={(open) => {
+        if (open) {
+          if (disabled) return;
+          onOpen();
+        }
+        store.update({ hostId, threadId, rowId, kind: "badge" }, open);
+      }}
+      onCloseAutoFocus={(event) => {
+        if (store.getSnapshot() !== null) event.preventDefault();
+      }}
+    />
+  );
+}
+
 function SidebarInner(props: SidebarProps) {
   const {
     threads,
@@ -312,6 +375,7 @@ function SidebarInner(props: SidebarProps) {
     showScheduled = true,
     searchInDialog = false,
     threadActions,
+    threadBadge = null,
     threadListGrouping = null,
     threadCapabilities,
     pendingTitle,
@@ -342,6 +406,8 @@ function SidebarInner(props: SidebarProps) {
     threadListGrouping ? () => threadListGrouping.getSnapshot() : getDefaultGrouping,
   );
 
+  const [badgeMenus] = useState(() => new SidebarThreadMenuStore());
+  const badgePlacement = threadBadge ? threadBadge.placement ?? "trailing" : undefined;
   const [query, setQuery] = useState("");
   const [pinnedLimit, setPinnedLimit] = useState(SIDEBAR_PINNED_PAGE_SIZE);
   const [projectLimits, setProjectLimits] = useState<Record<string, number>>({});
@@ -466,6 +532,7 @@ function SidebarInner(props: SidebarProps) {
   const selectThread = useCallback(
     (hostId: string, threadId: string) => {
       const intent = (selectionIntent.current = Symbol("sidebar-selection"));
+      badgeMenus.close();
       setActiveMenuRowKey(null);
       void Promise.resolve(onSelectThread(hostId, threadId))
         .then((accepted) => {
@@ -475,7 +542,7 @@ function SidebarInner(props: SidebarProps) {
         })
         .catch((error) => console.error("Failed to select sidebar conversation", error));
     },
-    [onSelectThread],
+    [badgeMenus, onSelectThread],
   );
 
   const actionOwner = useThreadActionOwner(threadActions ?? noThreadActions);
@@ -572,6 +639,7 @@ function SidebarInner(props: SidebarProps) {
         hasPinAction: Boolean(threadActions?.onSetPinned),
         threadListGrouping,
         groupingSnapshot: grouping,
+        badgePlacement,
         threadCatalogs,
         threadCatalogDiscovery,
       }),
@@ -603,6 +671,7 @@ function SidebarInner(props: SidebarProps) {
       threadActions,
       threadListGrouping,
       grouping,
+      badgePlacement,
       threadCatalogs,
       threadCatalogDiscovery,
     ],
@@ -669,10 +738,14 @@ function SidebarInner(props: SidebarProps) {
     }
   }, [projection.activeDraftKey, projection.effectiveOpenSectionKey, projection.initialSectionKey, accordionScope]);
 
-  // Close row menu when active thread or grouping changes
+  // An overlay belongs to the current visible row and grouping.
   useLayoutEffect(() => {
     setActiveMenuRowKey(null);
-  }, [activeHostId, activeThreadId, pendingHostId, pendingThreadId, grouping.mode]);
+    badgeMenus.close();
+  }, [
+    activeHostId, activeThreadId, pendingHostId, pendingThreadId,
+    grouping.mode, grouping.hideRowBadge, shell?.sidebarOpen, shell?.sidebarFloating, badgeMenus,
+  ]);
 
   // O(1) Keyboard Conversation Switching (Cmd+[ / Cmd+])
   const onConversationShortcut = useStableEvent((event: KeyboardEvent) => {
@@ -898,6 +971,8 @@ function SidebarInner(props: SidebarProps) {
       }
       if (!found) return;
 
+      badgeMenus.close();
+
       // Delegate to native iOS UIAlertController when hosted inside Valdi iOS container
       if (valdiTouch) {
         const actions = buildMenuActionsForRow(found, null);
@@ -923,7 +998,7 @@ function SidebarInner(props: SidebarProps) {
 
       setActiveMenuRowKey((prev) => (prev === rowKey ? null : rowKey));
     },
-    [projection.sections, valdiTouch, buildMenuActionsForRow, text, executeRowAction],
+    [projection.sections, badgeMenus, valdiTouch, buildMenuActionsForRow, text, executeRowAction],
   );
 
   const activeMenuActions = useMemo(
@@ -1142,8 +1217,10 @@ function SidebarInner(props: SidebarProps) {
                 : text("sidebar.status.unread", "New reply")
           : undefined;
 
+        const placement = item.badgePlacement;
+        const replaceMetadata = placement === "title" || placement === "metadata";
         const subtitle =
-          [item.subtitle, item.offlinePreviewable ? text("sidebar.thread.offlineReadonly", "Offline · Read-only") : ""]
+          [replaceMetadata ? "" : item.subtitle, item.offlinePreviewable ? text("sidebar.thread.offlineReadonly", "Offline · Read-only") : ""]
             .filter(Boolean)
             .join(" · ") || undefined;
 
@@ -1160,7 +1237,8 @@ function SidebarInner(props: SidebarProps) {
           leadingColor: customApp?.color.startsWith("#") ? customApp.color : undefined,
           depth: item.depth,
           indicator: item.indicator,
-          stateLabel,
+          badgeSlot: placement ? { name: `thread:${item.key}`, placement } : undefined,
+          stateLabel: placement === "title" ? undefined : stateLabel,
           selected: item.selected,
           disabled: item.disabled,
           pinned: item.pinned,
@@ -1176,6 +1254,7 @@ function SidebarInner(props: SidebarProps) {
         id: sec.id,
         title: sectionTitle,
         icon: sectionIcon,
+        avatarSlot: sec.groupAvatar ? `avatar:${sec.key}` : undefined,
         flat: sec.flat,
         collapsed: sec.collapsed,
         runningCount: sec.summary?.running ?? 0,
@@ -1272,24 +1351,30 @@ function SidebarInner(props: SidebarProps) {
   const usageOpenRef = useRef(Boolean(usageModel?.open));
   usageOpenRef.current = Boolean(usageModel?.open);
 
+  const closeValdiOverlays = useStableEvent(() => {
+    if (!anySidebarOverlayOpen) return;
+    if (usageOpenRef.current) usageToggleRef.current?.();
+    setActiveMenuRowKey(null);
+    setValdiOverlayOpen(false);
+    setDismissOverlaysToken((c) => c + 1);
+  });
+  const onValdiOverlayOpenChange = useCallback((open: boolean) => {
+    if (open) badgeMenus.close();
+    setValdiOverlayOpen(open);
+  }, [badgeMenus]);
+
   useEffect(() => {
     if (!anySidebarOverlayOpen) return;
-    const closeAllSidebarOverlays = () => {
-      if (usageOpenRef.current) usageToggleRef.current?.();
-      setActiveMenuRowKey(null);
-      setValdiOverlayOpen(false);
-      setDismissOverlaysToken((c) => c + 1);
-    };
     const onPointerDown = (event: PointerEvent) => {
       const host = sidebarHostRef.current;
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
       if (host && (host.contains(event.target as Node | null) || path.includes(host))) return;
-      closeAllSidebarOverlays();
+      closeValdiOverlays();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.stopPropagation();
-      closeAllSidebarOverlays();
+      closeValdiOverlays();
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
@@ -1297,19 +1382,24 @@ function SidebarInner(props: SidebarProps) {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [anySidebarOverlayOpen]);
+  }, [anySidebarOverlayOpen, closeValdiOverlays]);
 
   const enrichedUsage = useMemo<WorkbenchSidebarUsageModel | null>(() => {
     if (!usageModel) return null;
-    if (!applicationsBridge?.openSettings) return usageModel;
     return {
       ...usageModel,
-      viewAllLabel: text("settings.tokenUsage", "Token usage"),
-      onViewAll: () => {
-        dismissAfter(() => applicationsBridge.openSettings?.("opencraft.token-usage.page"));
+      onToggleOpen: () => {
+        if (!usageModel.open) badgeMenus.close();
+        usageModel.onToggleOpen();
       },
+      ...(applicationsBridge?.openSettings ? {
+        viewAllLabel: text("settings.tokenUsage", "Token usage"),
+        onViewAll: () => {
+          dismissAfter(() => applicationsBridge.openSettings?.("opencraft.token-usage.page"));
+        },
+      } : {}),
     };
-  }, [usageModel, applicationsBridge, text, dismissAfter]);
+  }, [usageModel, applicationsBridge, text, dismissAfter, badgeMenus]);
 
   const mobileFloatingNewChat = Boolean(shell?.mobileSidebar && touchLayout && showNewChat);
   const showInlineNewTask = Boolean((showNewChat && !mobileFloatingNewChat) || showStart);
@@ -1328,7 +1418,7 @@ function SidebarInner(props: SidebarProps) {
       applicationsReturnLabel: applicationsBridge?.applicationsReturnLabel,
       returnToChatLabel: applicationsBridge?.returnLabel,
       dismissOverlaysToken,
-      onOverlayOpenChange: setValdiOverlayOpen,
+      onOverlayOpenChange: onValdiOverlayOpenChange,
       applicationsEmptyText: applicationsBridge?.emptyText,
       applicationItems: valdiApplicationItems,
       onSelectApplication: handleSelectApplication,
@@ -1522,6 +1612,7 @@ function SidebarInner(props: SidebarProps) {
       enrichedUsage,
       valdiDock,
       dismissOverlaysToken,
+      onValdiOverlayOpenChange,
     ],
   );
 
@@ -1557,7 +1648,27 @@ function SidebarInner(props: SidebarProps) {
 
         {/* Single Unified Valdi Sidebar Root */}
         <Suspense fallback={null}>
-          <LazyValdiWorkbenchSidebarMount viewModel={viewModel} />
+          <LazyValdiWorkbenchSidebarMount viewModel={viewModel}>
+            {viewModel.destinationMode === "context" && projection.sections.flatMap((section) => [
+              section.groupAvatar ? (
+                <div key={section.key} slot={`avatar:${section.key}`} className="valdi-sidebar-group-avatar">
+                  <ThreadGroupAvatar group={section.groupAvatar} />
+                </div>
+              ) : null,
+              ...section.items.map((row) =>
+                row.kind === "thread" && row.badgePlacement && threadBadge ? (
+                  <div
+                    key={row.key}
+                    slot={`thread:${row.key}`}
+                    className="valdi-sidebar-thread-badge"
+                    data-placement={row.badgePlacement}
+                  >
+                    <ValdiThreadBadge row={row} contribution={threadBadge} store={badgeMenus} onOpen={closeValdiOverlays} />
+                  </div>
+                ) : null,
+              ),
+            ])}
+          </LazyValdiWorkbenchSidebarMount>
         </Suspense>
 
         <ThreadActionModals owner={actionOwner} />

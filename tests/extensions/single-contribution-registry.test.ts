@@ -8,7 +8,7 @@ import type { ExtensionActivationIdentity } from "@opencraft/extension-contract"
 
 const owner: ExtensionActivationIdentity = { extensionId: "test.contribution", activationId: "activation", generation: 1 };
 // A rejected badge rolls back its whole extension, so exercise activation too.
-for (const placement of [undefined, "trailing", "metadata", "title"] as const) {
+for (const placement of [undefined, "leading", "trailing", "metadata", "title"] as const) {
   test(`badge: ${placement ?? "default"} placement activates and unloads`, async t => {
     const registry = new ThreadBadgeContributionRegistry();
     const supervisor = new ExtensionSupervisor({ platform: "web", internalContributions: { threadBadge: registry.createAdapter() } });

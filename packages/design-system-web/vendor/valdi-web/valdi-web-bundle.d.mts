@@ -15,6 +15,11 @@ export declare class ValdiWebRenderer {
   destroy(): void;
 }
 
+export declare function registerWebViewClass(
+  className: string,
+  factory: (container: HTMLElement) => { changeAttribute(name: string, value: unknown): void },
+): void;
+
 export type IconName =
   | "home"
   | "inbox"
@@ -2149,6 +2154,10 @@ export type WorkbenchSidebarTaskRowItem = {
   readonly threadId: string;
   readonly title: string;
   readonly subtitle?: string;
+  readonly badgeSlot?: {
+    readonly name: string;
+    readonly placement: "leading" | "trailing" | "metadata" | "title";
+  };
   readonly leadingEmoji?: string;
   readonly leadingIcon?: IconName;
   readonly leadingColor?: string;
@@ -2208,6 +2217,7 @@ export type WorkbenchSidebarSectionItem = {
   readonly id: string;
   readonly title: string;
   readonly icon: IconName;
+  readonly avatarSlot?: string;
   readonly flat: boolean;
   readonly collapsed: boolean;
   readonly runningCount?: number;
