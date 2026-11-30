@@ -54,9 +54,12 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
   private readonly preparingCreations=new Set<string>();
   private readonly creations=new Map<string,PreparedBridgeMcp>();
   private readonly requests=new Map<string,{threadId:string;inputId:string;ownsInput:boolean}>();
+  private readonly stopObservingEvents?:()=>void;
   /** The wrapped bridge's Thread identities, for Host services. */
   threadIdentities(){return (this.inner as Partial<CodexProviderBridge>).threadIdentities?.();}
-  constructor(private readonly inner:DuplexTransport,private readonly port:BridgeExecutionAdmissionPort,private readonly ownsNewThreads=false) {
+  constructor(private readonly inner:DuplexTransport & Partial<Pick<CodexProviderBridge,'observeEvents'>>,private readonly port:BridgeExecutionAdmissionPort,private readonly ownsNewThreads=false) {
+    // Admission belongs to the execution owner even if the sender disconnects.
+    this.stopObservingEvents=inner.observeEvents?.((method,params)=>this.observeTurn(method,params));
     inner.subscribeMessage(raw=>{
       const frame=JSON.parse(raw),p=frame.params??{};
       const creationKey=JSON.stringify([frame[LOGICAL_CLIENT_FIELD]??null,frame.id]);
@@ -75,12 +78,7 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
           this.inputs.delete(request.threadId);
         }
       }
-      const input=this.inputs.get(p.threadId);
-      if(frame.method==='turn/started'&&input) {
-        input.turnId=p.turn.id;
-        this.port.started(p.threadId,input.inputId,p.turn.id);
-      }
-      if(frame.method==='turn/completed'&&input?.turnId===p.turn?.id){this.inputs.delete(p.threadId);this.port.completed?.(p.threadId);}
+      if(!this.stopObservingEvents)this.observeTurn(frame.method,p);
       if(frame[BRIDGE_ACCEPTED_REPLAY]===true) {
         delete frame[BRIDGE_ACCEPTED_REPLAY];
         raw=JSON.stringify(frame);
@@ -88,11 +86,25 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
       for(const listener of this.listeners)listener(raw);
     });
   }
+  private observeTurn(method:unknown,params:Record<string,unknown>):void {
+    if(method!=='turn/started'&&method!=='turn/completed')return;
+    const {threadId,turn}=params;
+    if(typeof threadId!=='string'||!turn||typeof turn!=='object'||!('id' in turn)||typeof turn.id!=='string')return;
+    const input=this.inputs.get(threadId);
+    if(!input)return;
+    if(method==='turn/started'){
+      input.turnId=turn.id;
+      this.port.started(threadId,input.inputId,turn.id);
+    }else if(input.turnId===turn.id){
+      this.inputs.delete(threadId);
+      this.port.completed?.(threadId);
+    }
+  }
   get status(){return this.inner.status;}
   connect(signal?:AbortSignal){return this.inner.connect(signal);}
   subscribeStatus(listener:Parameters<DuplexTransport['subscribeStatus']>[0]){return this.inner.subscribeStatus(listener);}
   subscribeMessage(listener:(frame:string)=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
-  async close(){this.closed=true;for(const creation of this.creations.values())creation.settle?.('unknown');this.creations.clear();this.inputs.clear();this.requests.clear();this.port.close?.();await this.inner.close();}
+  async close(){this.closed=true;this.stopObservingEvents?.();for(const creation of this.creations.values())creation.settle?.('unknown');this.creations.clear();this.inputs.clear();this.requests.clear();this.port.close?.();await this.inner.close();}
   send(raw:string,signal?:AbortSignal){return this.sendWithContext(raw,{sender:null},signal);}
   async sendWithContext(raw:string,context:TransportSubmissionContext,signal?:AbortSignal){
     if(this.closed)throw Error('Bridge admission owner is closed');
