@@ -31,6 +31,33 @@ import { ServerSpacesSession } from "../../packages/access-control/src/server-sp
 import { ThreadAccessSession, ThreadAccessStore } from "../../packages/access-control/src/thread-access";
 import { projectedItemsPage, projectedTurnsPage } from "@opencraft/appserver-client";
 
+test("DSH creation accepts the native DSH default and refuses an older mixed Host with a different default", async t => {
+  let defaultEngine = "dsh";
+  const nativeMethods: string[] = [];
+  const host = new AppHostServer({ logicalClientRouting: true, physicalHostLifetime: "server",
+    createTransport: () => new MemoryTransport({ server: { receive(raw, peer) {
+      const { id, method, params, __opencraftClient } = JSON.parse(raw);
+      if (id === undefined) return;
+      if (method !== "initialize") nativeMethods.push(method);
+      assert.equal(params?.opencraftExecutionEngine, undefined);
+      const result = method === "initialize" ? { capabilities: { extensions: {
+        "opencraft/dsh-thread-start": { version: 1 },
+        "opencraft/execution-engines": { version: 1, defaultEngine, providers: [{ id: "pi" }] },
+      } } } : method === "thread/start" ? { thread: { id: "native-dsh", ephemeral: false } } : { turn: { id: "first" } };
+      peer.send(JSON.stringify({ id, __opencraftClient, result }));
+    } } }),
+  });
+  t.after(() => host.close());
+  const execution = createRoutedConversationExecution(() => host, { machineId: "fixture", engines: ["dsh", "pi"] });
+  const target = { serverId: "server:fixture:dsh", cwd: tmpdir() };
+  const context = { sender: null, resourceOwner: { id: "fixture", assertCurrent() {} } };
+  assert.equal((await execution.create!(target, "hello", "native-default", context)).firstMessageState, "submitted");
+  assert.deepEqual(nativeMethods, ["thread/start", "turn/start"]);
+  defaultEngine = "pi";
+  await assert.rejects(execution.create!(target, "hello", "wrong-default", context), { code: "creation_rejected" });
+  assert.deepEqual(nativeMethods, ["thread/start", "turn/start"]);
+});
+
 test("employee CLI creates, reads and continues DSH and Pi through the existing Space and thread policy", { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "cli-managed-engine-"));
   const close: Array<() => void | Promise<void>> = [];

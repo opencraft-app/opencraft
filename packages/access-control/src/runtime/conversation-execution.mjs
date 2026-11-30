@@ -220,13 +220,15 @@ const supportsEmployeeCli = engine => !engine || engine === 'dsh' || engine === 
 function managedThreadStart(initialized, workspace, permission, engine) {
   const extensions = initialized?.capabilities?.extensions;
   const routing = extensions?.['opencraft/execution-engines'];
-  const standalone = extensions?.['opencraft/dsh-thread-start']?.version === 1;
-  if (routing?.threadStartRouting !== true && (routing || engine !== 'dsh' || !standalone))
+  const canSelectEngine = routing?.version === 1 && routing.threadStartRouting === true;
+  const nativeDsh = engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version === 1
+    && (routing === undefined || routing?.version === 1 && routing.defaultEngine === 'dsh');
+  if (!canSelectEngine && !nativeDsh)
     throw fault(400, 'creation_rejected');
   return { method: 'thread/start', params: {
     ...workspace, permissions: permission,
     ...(engine === 'pi' ? { runtimeWorkspaceRoots: [workspace.cwd] } : {}),
-    ...(routing ? { opencraftExecutionEngine: engine } : {}),
+    ...(canSelectEngine ? { opencraftExecutionEngine: engine } : {}),
   } };
 }
 
