@@ -118,6 +118,8 @@ const SHELL_CAPTURED_ENV_KEYS = [
   "CLAUDE_CODE_USE_VERTEX",
   "OPENAI_API_KEY",
   "OPENAI_BASE_URL",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
   "CODEBUDDY_API_KEY",
   "CURSOR_API_KEY",
 ] as const;
@@ -777,6 +779,9 @@ export class AgentOnboardingService {
       }
       throw new Error(installing ? "npm is not available" : "Agent is not installed");
     }
+    if (kind === "sign-in" && agent.signInArgs.length === 0) {
+      throw new Error("Sign in from the native agent client before connecting");
+    }
     const headlessLinuxCodex =
       kind === "sign-in" &&
       agent.id === "codex" &&
@@ -884,6 +889,10 @@ export class AgentOnboardingService {
       const stateFp = await this.deps.statFile(join(cbDir, "user-state.json"));
       return fingerprintKey(stateFp) ?? "none";
     }
+    if (id === "gemini") {
+      const oauthFp = await this.deps.statFile(join(this.deps.homedir, ".gemini", "oauth_creds.json"));
+      return fingerprintKey(oauthFp) ?? "none";
+    }
     return null;
   }
 
@@ -967,25 +976,37 @@ export class AgentOnboardingService {
       ? localFastCodex
       : legacyClaudeCli && isRealLocalDeps
         ? await readLocalClaudeAuth(env, this.deps.homedir, this.deps.exec)
-        : agent.id === "codebuddy"
+        : agent.id === "gemini"
           ? {
               authenticated:
                 versionResult.code !== 0
                   ? null
-                  : isRealLocalDeps
-                    ? await probeCodeBuddyAcpAuth(executable, env)
-                    : interpretAuth(agent.id, status.stdout, status.stderr, status.code).authenticated,
+                  : Boolean(env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim()) ||
+                    (await access(join(this.deps.homedir, ".gemini", "oauth_creds.json"), constants.R_OK).then(
+                      () => true,
+                      () => false,
+                    )),
               account: null,
             }
-          : await (async () => {
-              const interpreted = interpretAuth(agent.id, status.stdout, status.stderr, status.code);
-              if (interpreted.authenticated === null && localFastCursor) return localFastCursor;
-              if (interpreted.authenticated !== true && agent.id === "claude" && isRealLocalDeps) {
-                const localClaude = await readLocalClaudeAuth(env, this.deps.homedir, this.deps.exec);
-                if (localClaude.authenticated) return localClaude;
+          : agent.id === "codebuddy"
+            ? {
+                authenticated:
+                  versionResult.code !== 0
+                    ? null
+                    : isRealLocalDeps
+                      ? await probeCodeBuddyAcpAuth(executable, env)
+                      : interpretAuth(agent.id, status.stdout, status.stderr, status.code).authenticated,
+                account: null,
               }
-              return interpreted;
-            })();
+            : await (async () => {
+                const interpreted = interpretAuth(agent.id, status.stdout, status.stderr, status.code);
+                if (interpreted.authenticated === null && localFastCursor) return localFastCursor;
+                if (interpreted.authenticated !== true && agent.id === "claude" && isRealLocalDeps) {
+                  const localClaude = await readLocalClaudeAuth(env, this.deps.homedir, this.deps.exec);
+                  if (localClaude.authenticated) return localClaude;
+                }
+                return interpreted;
+              })();
     if (auth.authenticated === true) {
       this.expiredAuth.delete(agent.id);
     }
