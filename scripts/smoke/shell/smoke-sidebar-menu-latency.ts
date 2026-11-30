@@ -139,14 +139,12 @@ try {
       if (box && box.y > popoverBounds.y + popoverBounds.height + 4) { rowBounds = box; break; }
     }
     assert.ok(rowBounds, "a row below the open filters is visible");
+    // An outside right click on a row dismisses the Filters and opens that row's menu.
     await page.mouse.click(rowBounds.x + rowBounds.width / 2, rowBounds.y + rowBounds.height / 2, { button: "right" });
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    contract.expect(
-      await filterPopover.count() === 0 && await page.getByRole("menuitem", { name: "Archive", exact: true }).count() === 1,
-      "a right click on a row while Filters are open neither dismisses them nor opens the row menu (the old modal menu did both)",
-    );
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).waitFor();
+    assert.equal(await filterPopover.count(), 0, "the right click dismissed the Filters");
+    assert.equal(await menu.count(), 1);
     await page.keyboard.press("Escape");
-    await filterPopover.waitFor({ state: "hidden" });
     await menu.waitFor({ state: "hidden" });
     await firstRow.click({ button: "right" });
     await menu.waitFor();

@@ -663,6 +663,8 @@ const SIDEBAR_CONVERSATION_ROW_PREFIX = "oc-sidebar-row-";
 const SIDEBAR_DRAFT_ROW_PREFIX = "oc-sidebar-draft-";
 /** A held touch that opens a row's menu; matches the retired DOM sidebar (Radix context menu). */
 const SIDEBAR_ROW_LONG_PRESS_MS = 700;
+/** The sidebar's Filters popover (WorkbenchSidebarSurface). */
+const SIDEBAR_FILTER_POPOVER_ID = "oc-sidebar-filter-popover";
 /** Movement that turns a held touch into a scroll. */
 const TOUCH_SLOP_PX = 10;
 const SIDEBAR_ROW_CONTROL_PREFIXES = ["oc-sidebar-row-more-", "oc-sidebar-row-action-", "oc-sidebar-row-context-"];
@@ -1205,7 +1207,16 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
         }
         heldContact.opened = true;
       }
-      const moreBtn = rowMenuTrigger(event.target);
+      let moreBtn = rowMenuTrigger(event.target);
+      const filterPopover = root.getElementById(SIDEBAR_FILTER_POPOVER_ID);
+      if (!moreBtn && filterPopover && event.target instanceof Element && !filterPopover.contains(event.target)) {
+        // The open Filters lay a dismiss layer over the list. A right click on a
+        // row beneath it dismisses the Filters and opens that row's menu, as an
+        // outside press on a modal menu does.
+        const beneath = root.elementsFromPoint(event.clientX, event.clientY).find((element) => rowMenuTrigger(element));
+        moreBtn = beneath ? rowMenuTrigger(beneath) : null;
+        if (moreBtn) (event.target as HTMLElement).click();
+      }
       if (!moreBtn) return;
       event.preventDefault();
       event.stopPropagation();
