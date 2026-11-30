@@ -282,10 +282,19 @@ export class ThreadQueueStore<S = never> {
   }
 
   firstAwaitingAdmission(threadId: string): QueuedSubmission<S> | null {
+    return this.firstAdmission(threadId, false);
+  }
+
+  firstDispatchable(threadId: string): QueuedSubmission<S> | null {
+    return this.firstAdmission(threadId, true);
+  }
+
+  private firstAdmission(threadId: string, dispatchable: boolean): QueuedSubmission<S> | null {
     const row = this.db
       .prepare(
         `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND (state IN ('queued','dispatching') OR (state='unknown' AND COALESCE(paused_reason,'')!='execution-interrupted' AND (${this.owned} OR paused_reason='execution-fault-unconfirmed')))
       AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)
+      ${dispatchable ? "AND COALESCE(paused_reason,'')!='delivery-failed'" : ""}
       ORDER BY position,created_at_ms,id LIMIT 1`,
       )
       .get(threadId);
@@ -382,11 +391,7 @@ export class ThreadQueueStore<S = never> {
         this.deliveries.admission(
           threadId,
           row.clientUserMessageId,
-          state === "steering" || state === "delivered"
-            ? "accepted"
-            : state === "unknown" && reason !== "delivery-failed"
-              ? "unknown"
-              : "rejected",
+          state === "steering" || state === "delivered" ? "accepted" : state === "unknown" ? "unknown" : "rejected",
         );
       return changed;
     });

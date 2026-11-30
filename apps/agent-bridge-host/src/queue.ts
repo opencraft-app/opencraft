@@ -23,6 +23,7 @@ function remoteQueue(storage: Storage): QueueRequestStore<never> {
     "find",
     "findByClientId",
     "firstAwaitingAdmission",
+    "firstDispatchable",
     "claim",
     "settle",
     "resumeRequestedRetry",
@@ -64,7 +65,7 @@ const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const turns = (thread: Record<string, unknown>): HistoryTurn[] =>
   Array.isArray(thread.turns) ? (thread.turns as HistoryTurn[]) : [];
-const PAUSED = ["delivery-rejected"];
+const PAUSED = ["delivery-rejected", "delivery-failed"];
 /** Dispatch and recovery must address the same durable receipt for a queue attempt. */
 export function queuedCommandId(
   kind: "start" | "steer",
@@ -230,12 +231,12 @@ export class HostQueue {
           throw Object.assign(Error("Invalid native acknowledgement"), { settlement: "unknown" });
         return acknowledgement;
       },
-      // An explicit rejection proves nothing was sent. The queue protocol has
-      // no terminal-rejected row, so expose it as a retryable failed receipt
-      // instead of pausing the head invisibly forever.
+      // An explicit rejection proves nothing was sent. Keep the input in the
+      // visible queue with a failure reason; automatic dispatch skips it while
+      // a person can still edit, delete or explicitly resume the same row.
       failed: (error: unknown) =>
         object(error).settlement === "rejected"
-          ? { state: "unknown" as const, reason: "delivery-failed" }
+          ? { state: "queued" as const, reason: "delivery-failed" }
           : { state: "unknown" as const, reason: "steer-delivery-unconfirmed" },
       changed: () => this.changed(route),
     };
@@ -255,7 +256,7 @@ export class HostQueue {
         return;
       }
       await this.reconcile(route, []);
-      const head = await this.store.firstAwaitingAdmission(route);
+      const head = await this.store.firstDispatchable(route);
       if (!head || head.state !== "queued" || PAUSED.includes(head.pausedReason ?? "")) return;
       if (!(await this.port.isIdle(route))) return;
       await dispatchQueuedStart(this.store, route, head.id, this.port_(route, "start"));

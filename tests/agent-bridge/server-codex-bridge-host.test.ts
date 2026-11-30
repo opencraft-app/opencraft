@@ -808,12 +808,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
     assert.ok(!continued.entries.some(item => item.role === "user" && item.text === "continued"));
     const failedQueue = await rpc("continued-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
-    const failedRow = failedQueue.steering?.find((row: any) => row.id === add.queuedSubmission.id);
+    const failedRow = failedQueue.data?.find((row: any) => row.id === add.queuedSubmission.id);
     assert.equal(failedRow?.pausedReason, "delivery-failed");
-    assert.equal(failedRow?.retryable, true);
     await rpc("continued-delete", "thread/queue/delete", {
       threadId: parentId, queuedSubmissionId: add.queuedSubmission.id,
-      expectedTurnId: failedRow.targetTurnId, acknowledgeUnknownDelivery: true,
     }, aliceContext);
 
     await restart();
@@ -916,11 +914,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       assert.deepEqual((await log()).entries, continued.entries);
       assert.ok(!(await log()).entries.some(item => item.role === "user" && item.text === text));
       const failedQueue = await rpc("after-external-unarchive-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
-      const failedRow = failedQueue.steering?.find((row: any) => row.id === sent.queuedSubmission.id);
+      const failedRow = failedQueue.data?.find((row: any) => row.id === sent.queuedSubmission.id);
       assert.equal(failedRow?.pausedReason, "delivery-failed");
       await rpc("after-external-unarchive-delete", "thread/queue/delete", {
         threadId: parentId, queuedSubmissionId: sent.queuedSubmission.id,
-        expectedTurnId: failedRow.targetTurnId, acknowledgeUnknownDelivery: true,
       }, aliceContext);
       assert.deepEqual(lifecycleRequests, ["thread/resume"]);
     });

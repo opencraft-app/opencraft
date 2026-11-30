@@ -125,22 +125,22 @@ test("bridge queue: a failed delivery receipt is terminal for collaboration reco
   const rows = [{
     id: "q1",
     clientUserMessageId: "actor-input:r1",
-    state: "unknown",
-    targetTurnId: "unknown",
+    state: "queued",
+    targetTurnId: null,
     pausedReason: "delivery-failed",
     delivery: {
       version: 1,
       custody: "accepted",
       nativeAdmission: "rejected",
       context: "unobserved",
-      targetTurnId: "unknown",
+      targetTurnId: null,
       execution: "unbound",
       revision: 2,
     },
   }];
   const { run } = guard(rows);
   assert.deepEqual(await run("thread/queue/collaborationReceipt", {}, { collaborationRequestId: "r1" }), {
-    result: { receipt: { id: "q1", state: "rejected", targetTurnId: "unknown" } },
+    result: { receipt: { id: "q1", state: "rejected", targetTurnId: null } },
   });
 });
 

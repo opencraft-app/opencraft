@@ -290,9 +290,10 @@ in the storage worker. `POST /queue {serverId, threadId, method, params}` serves
 records its outcome and sends the queue head through its ordinary command
 custody; each attempt has a command ID derived from the input and its delivery
 revision, so a restart cannot send it twice while an explicit retry is a new
-attempt. An explicit provider rejection becomes a visible retryable failed
-receipt (`delivery-failed`) instead of retrying in a loop; an unclear outcome
-stays unknown for reconciliation from native history.
+attempt. An explicit provider rejection stays visible in the queue with
+`delivery-failed`; automatic dispatch skips it so later input is not trapped
+behind it, while a person can edit, delete or explicitly resume the same row.
+An unclear outcome stays unknown for reconciliation from native history.
 
 Queued turns carry no execution-CLI credential (signed credentials are never
 persisted), so with the execution CLI enabled the Host delivers them as ordinary
