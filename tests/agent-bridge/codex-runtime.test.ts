@@ -448,6 +448,6 @@ test("Codex keeps routing native lifecycle events after an externally initiated 
   assert.deepEqual(frames.flatMap(frame => "method" in frame && frame.method === "thread/notification"
     ? [frame.params] : []), lifecycle.map((method, index) => ({
       threadId: "public-external", method, params: { threadId: "public-external" },
-      ...(index === 1 ? { attachmentDetached: true } : {}),
+      ...(index === 0 ? { attachmentDetached: true } : {}),
     })));
 });

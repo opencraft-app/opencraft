@@ -3720,9 +3720,9 @@ test("detached migration applies the target lifecycle and discards passive callb
     await store.call("dispatch", { id: threadId });
     await store.call("settle", { id: threadId, state: "accepted" });
   }
-  const notify = (generation: string, id: string, method: string, threadId = route) =>
+  const notify = (generation: string, id: string, method: string, threadId = route, attachmentDetached?: boolean) =>
     store.call("callback", { generation, id, method: "thread/notification",
-      params: { threadId, method, params: {} } });
+      params: { threadId, method, params: {}, attachmentDetached } });
   await notify("g1", "archive", "thread/archived");
   await store.call("activate", { id: "g2", expected: "g1" });
   await store.call("beginArchiveMigration", { route, from: "g1", to: "g2" });
@@ -3732,6 +3732,11 @@ test("detached migration applies the target lifecycle and discards passive callb
   await store.call("endArchiveMigration", { route });
   assert.equal((await store.call("observationRoute", { route, forQueue: true })).queueActive, true);
 
+  const stale = await notify("g1", "old-detach", "thread/unarchived", route, true);
+  assert.equal(stale.attachmentDetached, undefined);
+  const owner = await notify("g2", "owner-detach", "thread/unarchived", route, true);
+  assert.equal(owner.structuralWritten, false);
+  assert.equal(owner.attachmentDetached, true);
   const nameUpdated = "thread/name/updated";
   await notify("g1", "stale", nameUpdated);
   await notify("g2", "new-owner", nameUpdated);

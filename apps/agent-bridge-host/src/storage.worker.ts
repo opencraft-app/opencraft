@@ -697,7 +697,8 @@ const operations: Record<string, (args: any) => any> = {
         if (!nativeArchive)
           insertOutbox(route, generation, JSON.stringify({ method: params.method, params: { ...params.params, threadId: route } }));
         run('INSERT INTO callbacks VALUES (?,?,?)', generation, id, digest);
-        return { high: outboxHigh(), structuralWritten, ephemeral: [] };
+        return { high: outboxHigh(), structuralWritten, ephemeral: [],
+          ...(nativeArchive && params.attachmentDetached === true ? { attachmentDetached: true } : {}) };
       });
     }
 

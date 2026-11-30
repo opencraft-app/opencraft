@@ -419,18 +419,19 @@ export class BridgeHost {
           const committed = await this.storage.call<{
             high: number;
             structuralWritten: boolean;
+            attachmentDetached?: boolean;
             ephemeral: readonly { route: string; generation: string; afterSeq: number; payload: unknown }[];
           }>("callback", { generation: id, id: callbackId, method, params: object(params) });
-          if (committed?.structuralWritten) this.notifyOutbox(committed.high);
-          for (const item of committed?.ephemeral ?? []) this.publishEphemeral(item);
           const p = object(params);
           const route = String(p.threadId);
+          if (committed.attachmentDetached) this.rebinding.add(route);
+          if (committed.structuralWritten) this.notifyOutbox(committed.high);
+          for (const item of committed.ephemeral) this.publishEphemeral(item);
           // A retried legacy adoption can attach a route retained at startup.
           // Recovery already in progress clears its marker after it settles.
           if (method === "thread/identity" && !this.rebinds.has(route) && !peer.diagnostic().failed)
             this.rebinding.delete(route);
           if (method === "thread/notification" && p.method === "thread/unarchived" && committed.structuralWritten) {
-            if (p.attachmentDetached === true) this.rebinding.add(route);
             this.queue.schedule(route);
           }
           const deltas = method === "thread/delta" && Array.isArray(p.deltas) ? p.deltas : [];
@@ -693,6 +694,7 @@ export class BridgeHost {
             { code: -32006, kind: "explicit-reject" },
           );
       }
+      if (retained && (await this.retainedRoute(route)).archiveState !== "active") return false;
       if (!peer.diagnostic().failed) this.rebinding.delete(route);
       return true;
     })().finally(() => {
@@ -1107,7 +1109,7 @@ export class BridgeHost {
       if (start && this.cliStarts.get(receipt.route) === start) this.cliStarts.delete(receipt.route);
       if (state === "rejected" && start?.observed) state = "unknown";
       const evidence = codexArchive && state === "rejected" ? archiveEvidence(response) : undefined;
-      if (codexArchive && command.method === "session/unarchive" && "result" in response &&
+      if (codexArchive && "result" in response &&
         (response.result as { attachmentDetached?: unknown } | null)?.attachmentDetached === true) {
         const { attachmentDetached: _, ...result } = object(response.result);
         response = { ...response, result };
@@ -1115,6 +1117,7 @@ export class BridgeHost {
       }
       if (evidence?.detached) this.rebinding.add(receipt.route);
       const sessionClosed = state === "accepted" && (command.method === "session/close" || command.method === "session/delete");
+      if (sessionClosed) this.rebinding.delete(receipt.route);
       if (sessionClosed) await this.cancelPendingCliIssue(receipt.route, "session-ended");
       await this.settleCommand({
         id: command.commandId,

@@ -688,6 +688,27 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       });
     }
 
+    await rt.test("a live host reattaches after external unarchive and keeps the binding on a late notification", async () => {
+      assert.deepEqual((await log()).entries, continued.entries);
+      assert.deepEqual(await archive(), { ref, archived: true });
+      await rename(rollout(nativeId, true), rollout(nativeId, false));
+      Object.assign(sessions.get(nativeId)!, { archived: false, loaded: false });
+      lifecycleRequests.length = 0;
+      assert.equal((await show()).archived, false);
+      assert.deepEqual((await log()).entries, continued.entries);
+      assert.deepEqual(lifecycleRequests, ["thread/resume"]);
+
+      nativeArchiveNotification(nativeId, false);
+      const text = "continued after external unarchive";
+      const sent = await rpc("after-external-unarchive", "thread/queue/add", {
+        threadId: parentId, clientUserMessageId: "msg-after-external-unarchive", input: [{ type: "text", text }],
+      }, aliceContext);
+      assert.ok(sent.queuedSubmission.id);
+      const recovered = await until(log, result => result.entries.some(item => item.role === "user" && item.text === text));
+      assert.deepEqual(recovered.entries.slice(0, continued.entries.length), continued.entries);
+      assert.deepEqual(lifecycleRequests, ["thread/resume"]);
+    });
+
     await rt.test("confirmed lifecycle changes replay with the Gateway offline", async () => {
       await appHost.close();
       await host.close();

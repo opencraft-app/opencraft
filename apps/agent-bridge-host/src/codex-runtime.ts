@@ -62,7 +62,6 @@ export class CodexBridgeRuntime {
   private initialized = false;
   private creating = new Set<string>();
   private readonly archiveRoutes = new Map<string, string>();
-  private readonly archivedBindings = new Set<string>();
   private interactions = new Map<string, { threadId: string; nativeId: string | number }>();
   private bufferedStreams: BufferedStreamEntry[] = [];
   private bufferedStreamBytes = 0;
@@ -220,8 +219,7 @@ export class CodexBridgeRuntime {
       const route = bound ?? this.archiveRoutes.get(nativeId);
       if (route !== undefined) {
         this.retainArchiveRoute(route, nativeId);
-        if (method === "thread/archived" && bound !== undefined) this.archivedBindings.add(bound);
-        const attachmentDetached = method === "thread/unarchived" && this.archivedBindings.delete(route);
+        const attachmentDetached = method === "thread/archived" && bound !== undefined;
         if (attachmentDetached) this.adapter.forgetBinding(route);
         this.callback("thread/notification", {
           threadId: route, method, params: { ...p, threadId: route },
@@ -297,7 +295,7 @@ export class CodexBridgeRuntime {
       const thread = await this.readNativeThread(nativeId).catch(() => undefined);
       const state = thread && rolloutArchiveState(thread);
       if (!state) throw error;
-      const detached = state === "active" && (thread.status as { type?: unknown } | undefined)?.type === "notLoaded";
+      const detached = state === "archived" || (thread.status as { type?: unknown } | undefined)?.type === "notLoaded";
       if (detached) this.adapter.forgetBinding(threadId);
       // Confirm the current state separately from the refused mutation receipt.
       throw new CodexArchiveConflict(error.message, state, detached);
@@ -307,9 +305,8 @@ export class CodexBridgeRuntime {
     if (archive ? !reply || typeof reply !== "object" || Array.isArray(reply) || Object.keys(reply).length !== 0
       : reply?.thread?.id !== nativeId)
       throw new CodexBridgeError("unknown-outcome", "Native archive reply could not be confirmed");
-    if (archive || params.retainedNativeSessionId === undefined) return result;
+    if (params.retainedNativeSessionId === undefined) return result;
     this.adapter.forgetBinding(threadId);
-    this.archivedBindings.delete(threadId);
     return { ...object(result), attachmentDetached: true };
   }
   private async readOpenTurnOutcomes(nativeId: string, open: readonly string[], discoverActive = false) {
@@ -504,7 +501,6 @@ export class CodexBridgeRuntime {
         if (boundId === undefined) await this.assertNativeIdle(nativeId, "delete");
         const result = await this.adapter.delete(threadId, nativeId);
         this.archiveRoutes.delete(nativeId);
-        this.archivedBindings.delete(threadId);
         return result;
       }
       case "session/settings":
@@ -537,7 +533,6 @@ export class CodexBridgeRuntime {
         if (method === "session/close") await this.adapter.close(threadId);
         else await this.adapter.release(threadId);
         this.archiveRoutes.delete(nativeId);
-        this.archivedBindings.delete(threadId);
         return {};
       }
       case "turn/start": {
