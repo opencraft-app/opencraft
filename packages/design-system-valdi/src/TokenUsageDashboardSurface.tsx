@@ -181,6 +181,13 @@ export type TokenUsageLedgerSection = {
   readonly onToggleCollection?: () => void;
 };
 
+export type TokenUsageEmptyState = {
+  readonly title: string;
+  readonly description: string;
+  readonly actionLabel?: string;
+  readonly onAction?: () => void;
+};
+
 export type TokenUsageDashboardProps = {
   dark?: boolean;
   touch?: boolean;
@@ -188,9 +195,11 @@ export type TokenUsageDashboardProps = {
   title: string;
   subtitle: string;
   refreshLabel: string;
+  hideRefresh?: boolean;
   loading?: boolean;
   loadingText?: string;
   errorMessage?: string;
+  emptyState?: TokenUsageEmptyState;
   localUsage?: TokenUsageLocalSection;
   gatewayBudget?: TokenUsageGatewaySection;
   ledger?: TokenUsageLedgerSection;
@@ -1013,20 +1022,52 @@ export class TokenUsageDashboardSurface extends StatefulComponent<TokenUsageDash
 
       <view width="100%" gap={36}>
         <SettingsPageHeader title={vm.title} description={vm.subtitle} touch={vm.touch} dark={dark}>
-          <Button
-            id="oc-token-usage-refresh"
-            title={vm.refreshLabel}
-            variant="secondary"
-            size="sm"
-            disabled={vm.loading}
-            touch={vm.touch}
-            dark={dark}
-            onPress={vm.onRefresh}
-          />
+          {!vm.hideRefresh && (
+            <Button
+              id="oc-token-usage-refresh"
+              title={vm.refreshLabel}
+              variant="secondary"
+              size="sm"
+              disabled={vm.loading}
+              touch={vm.touch}
+              dark={dark}
+              onPress={vm.onRefresh}
+            />
+          )}
         </SettingsPageHeader>
 
         {vm.errorMessage && (
           <Banner id="oc-token-usage-error" tone="danger" title={vm.errorMessage} touch={vm.touch} dark={dark} />
+        )}
+
+        {vm.emptyState && !vm.loading && !vm.localUsage && !vm.gatewayBudget && !vm.ledger && (
+          <view
+            accessibilityId="oc-token-usage-empty"
+            width="100%"
+            borderRadius={m.radii.card}
+            backgroundColor={c.surface}
+            borderWidth={0.5}
+            borderColor={c.border}
+            padding={20}
+            gap={14}
+            alignItems="flex-start"
+          >
+            <view gap={6} width="100%">
+              <label value={vm.emptyState.title} font={systemSemiboldFont(15)} color={c.ink} numberOfLines={2} />
+              <label value={vm.emptyState.description} font={m.fonts.body} color={c.muted} numberOfLines={4} />
+            </view>
+            {vm.emptyState.actionLabel && vm.emptyState.onAction && (
+              <Button
+                id="oc-token-usage-connect"
+                title={vm.emptyState.actionLabel}
+                variant="primary"
+                size="sm"
+                touch={vm.touch}
+                dark={dark}
+                onPress={vm.emptyState.onAction}
+              />
+            )}
+          </view>
         )}
 
         {vm.loading && !vm.localUsage && !vm.gatewayBudget && !vm.ledger && (

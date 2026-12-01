@@ -203,6 +203,7 @@ export {
   type WorkbenchSidebarTaskRowItem,
   type WorkbenchSidebarUsageModel,
 } from "../vendor/valdi-web/valdi-web-bundle.mjs";
+export * from "@opencraft/design-system-valdi/presenters";
 
 // A named slot keeps contributed React controls in the host DOM, where
 // their styles, focus behavior and overlay containers already live.
@@ -224,9 +225,17 @@ const VALDI_SHADOW_STYLES = `
   max-width: 100%;
   height: 100%;
   box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   font-family: var(--font-family-ui, -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 :host * {

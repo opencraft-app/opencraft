@@ -24,6 +24,7 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   assert.match(pbxproj, /PRODUCT_BUNDLE_IDENTIFIER = dev\.opencraft\.workbench;/u);
   assert.match(pbxproj, /TARGETED_DEVICE_FAMILY = "1,2";/u);
   assert.match(pbxproj, /QRScannerSheet\.swift/u);
+  assert.match(pbxproj, /MobileBridgeGenerated\.swift/u);
   assert.match(pbxproj, /ValdiOverlayView\.m/u);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-simulator.sh")), true);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-ipa.sh")), true);

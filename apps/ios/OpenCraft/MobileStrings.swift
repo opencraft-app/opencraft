@@ -22,6 +22,7 @@ public struct MobileStrings: Sendable {
     public let pasteLink: String
     public let cameraUnavailable: String
     public let invalidQR: String
+    public let connectingWorkstation: String
     public let shortcutNewChat: String
     public let shortcutSearch: String
     public let shortcutSettings: String
@@ -70,6 +71,7 @@ public struct MobileStrings: Sendable {
         pasteLink: "Paste pairing link",
         cameraUnavailable: "Camera access is unavailable on this device. You can paste a server link below.",
         invalidQR: "No valid OpenCraft server address was found.",
+        connectingWorkstation: "Connecting to remote workstation…",
         shortcutNewChat: "New chat",
         shortcutSearch: "Search conversations",
         shortcutSettings: "Settings",
@@ -100,6 +102,7 @@ public struct MobileStrings: Sendable {
         pasteLink: "粘贴配对链接",
         cameraUnavailable: "当前设备无法使用摄像头，可在下方直接粘贴服务器链接。",
         invalidQR: "未识别到有效的 OpenCraft 服务器地址。",
+        connectingWorkstation: "正在连接远程工作站…",
         shortcutNewChat: "新建对话",
         shortcutSearch: "搜索会话",
         shortcutSettings: "设置",
@@ -130,6 +133,7 @@ public struct MobileStrings: Sendable {
         pasteLink: "Tampal pautan gandingan",
         cameraUnavailable: "Akses kamera tidak tersedia pada peranti ini. Anda boleh menampal pautan pelayan di bawah.",
         invalidQR: "Tiada alamat pelayan OpenCraft yang sah ditemui.",
+        connectingWorkstation: "Menyambung ke stesen kerja jauh…",
         shortcutNewChat: "Sembang baharu",
         shortcutSearch: "Cari perbualan",
         shortcutSettings: "Tetapan",
@@ -160,6 +164,7 @@ public struct MobileStrings: Sendable {
         pasteLink: "วางลิงก์จับคู่",
         cameraUnavailable: "ไม่สามารถใช้กล้องบนอุปกรณ์นี้ได้ คุณสามารถวางลิงก์เซิร์ฟเวอร์ด้านล่าง",
         invalidQR: "ไม่พบที่อยู่เซิร์ฟเวอร์ OpenCraft ที่ถูกต้อง",
+        connectingWorkstation: "กำลังเชื่อมต่อกับเวิร์กสเตชันระยะไกล…",
         shortcutNewChat: "แชทใหม่",
         shortcutSearch: "ค้นหาการสนทนา",
         shortcutSettings: "การตั้งค่า",

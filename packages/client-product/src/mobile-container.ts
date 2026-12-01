@@ -1,10 +1,25 @@
 /** Capabilities of the trusted, packaged mobile container; never a product identity. */
-export const MOBILE_CONTAINER_VERSION = 1 as const;
-export const MOBILE_CONTAINER_ORIGIN = "https://opencraft.invalid";
+import {
+  MOBILE_BRIDGE_MAX_INBOUND_URL_BYTES,
+  MOBILE_BRIDGE_ORIGIN,
+  MOBILE_BRIDGE_VERSION,
+} from "./mobile-bridge.generated";
+import {
+  classifyMobileInboundLink,
+  resolveDirectMobileServerWebSocketUrl,
+  type ClassifiedMobileInboundLink,
+} from "./mobile-inbound-link";
+
+export { classifyMobileInboundLink, type ClassifiedMobileInboundLink };
+
+export const MOBILE_CONTAINER_VERSION = MOBILE_BRIDGE_VERSION;
+export const MOBILE_CONTAINER_ORIGIN = MOBILE_BRIDGE_ORIGIN;
 export interface MobileContainerCapabilities {
   readonly qrScanner?: boolean;
   readonly valdi?: boolean;
   readonly valdiNativeOverlay?: boolean;
+  readonly valdiNativeShell?: boolean;
+  readonly valdiPairingOverlay?: boolean;
   readonly valdiModelSheet?: boolean;
   readonly notifications?: boolean;
 }
@@ -78,6 +93,16 @@ export type MobileContainerRequest = MobileContainerIdentity &
     | { readonly type: "model-picker-update"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
     | { readonly type: "model-picker-dismiss"; readonly sessionId: string }
     | {
+        readonly type: "pairing-banner-sync";
+        readonly visible: boolean;
+        readonly tone?: "info" | "success" | "warning" | "danger";
+        readonly title?: string;
+        readonly message?: string;
+        readonly actionLabel?: string;
+        readonly actionKind?: "dismiss" | "switch-computer";
+        readonly dismissible?: boolean;
+      }
+    | {
         readonly type: "apk-update-download";
         readonly requestId: string;
         readonly url: string;
@@ -99,6 +124,7 @@ export type MobileContainerEvent = MobileContainerIdentity &
     | { readonly type: "back" }
     | { readonly type: "visibility"; readonly active: boolean }
     | { readonly type: "pair"; readonly url: string }
+    | { readonly type: "inbound-link"; readonly rawUrl: string }
     | { readonly type: "navigate-settings"; readonly section: string }
     | { readonly type: "theme-preference"; readonly preference: "light" | "dark" | "system" }
     | { readonly type: "confirm-dialog-result"; readonly requestId: string; readonly confirmed: boolean }
@@ -123,6 +149,7 @@ export type MobileContainerEvent = MobileContainerIdentity &
         readonly value?: string;
       }
     | { readonly type: "model-picker-dismissed"; readonly sessionId: string }
+    | { readonly type: "pairing-banner-action"; readonly action: "dismiss" | "switch-computer" }
     | {
         readonly type: "apk-update-progress";
         readonly requestId: string;
@@ -154,6 +181,8 @@ export function isMobileContainerCapabilities(value: unknown): value is MobileCo
     (value.qrScanner === undefined || typeof value.qrScanner === "boolean") &&
     (value.valdi === undefined || typeof value.valdi === "boolean") &&
     (value.valdiNativeOverlay === undefined || typeof value.valdiNativeOverlay === "boolean") &&
+    (value.valdiNativeShell === undefined || typeof value.valdiNativeShell === "boolean") &&
+    (value.valdiPairingOverlay === undefined || typeof value.valdiPairingOverlay === "boolean") &&
     (value.valdiModelSheet === undefined || typeof value.valdiModelSheet === "boolean") &&
     (value.notifications === undefined || typeof value.notifications === "boolean")
   );
@@ -211,102 +240,34 @@ export function resolveMobileServerWebSocketUrl(
   raw: string,
   options?: { readonly allowInsecureLoopback?: boolean },
 ): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2048) return null;
-  try {
-    let candidate = trimmed;
-    if (candidate.toLowerCase().startsWith("opencraft:")) {
-      const deepLink = new URL(candidate);
-      if (deepLink.protocol !== "opencraft:" || deepLink.username || deepLink.password || deepLink.hash) return null;
-      const hostAction = deepLink.hostname.toLowerCase();
-      const pathAction = deepLink.pathname.replace(/^\/+/u, "").toLowerCase();
-      const action = hostAction || pathAction;
-      if ((action !== "pair" && action !== "connect") || (hostAction !== "" && pathAction !== "")) return null;
-      const keys = [...deepLink.searchParams.keys()];
-      const urls = deepLink.searchParams.getAll("url");
-      if (keys.length !== 1 || keys[0] !== "url" || urls.length !== 1 || !urls[0]?.trim()) return null;
-      candidate = urls[0].trim();
-      if (candidate.toLowerCase().startsWith("opencraft:")) return null;
-    }
-    if (candidate.split("/", 3).join("/").includes("@")) return null;
-    const endpoint = new URL(candidate);
-    if (!endpoint.hostname || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return null;
-    const host = endpoint.hostname.toLowerCase();
-    if (host === "opencraft.invalid") return null;
-    const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-    const allowLoopback = Boolean(options?.allowInsecureLoopback) && isLoopback;
-    if (endpoint.protocol === "wss:") return endpoint.href;
-    if (endpoint.protocol === "ws:") return allowLoopback ? endpoint.href : null;
-    if (endpoint.protocol === "https:") {
-      endpoint.protocol = "wss:";
-      if (endpoint.pathname === "" || endpoint.pathname === "/") endpoint.pathname = "/appserver";
-      return endpoint.href;
-    }
-    if (endpoint.protocol === "http:" && allowLoopback) {
-      endpoint.protocol = "ws:";
-      if (endpoint.pathname === "" || endpoint.pathname === "/") endpoint.pathname = "/appserver";
-      return endpoint.href;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return resolveDirectMobileServerWebSocketUrl(raw, options);
 }
 export function isAcceptedMobilePairingScanUrl(
   raw: string,
   options?: { readonly allowInsecureLoopback?: boolean },
 ): boolean {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2048) return false;
-  if (resolveMobileServerWebSocketUrl(trimmed, options) !== null) return true;
+  if (!trimmed || trimmed.length > MOBILE_BRIDGE_MAX_INBOUND_URL_BYTES) return false;
+  const classified = classifyMobileInboundLink(trimmed, options);
+  if (classified && classified.kind !== "self-hosted-source") {
+    if (classified.kind === "cloud-relay-pair") {
+      return /^[A-Za-z0-9_-]{8,128}$/u.test(classified.machineId) && /^[A-Za-z0-9-]{4,32}$/u.test(classified.code);
+    }
+    return true;
+  }
   try {
-    const isAllowedHttpOrigin = (candidate: URL): boolean => {
-      if (!candidate.hostname || candidate.username || candidate.password) return false;
-      const host = candidate.hostname.toLowerCase();
-      if (host === "opencraft.invalid") return false;
-      if (candidate.protocol === "https:") return true;
-      const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-      return candidate.protocol === "http:" && Boolean(options?.allowInsecureLoopback) && isLoopback;
-    };
+    if (trimmed.split("/", 3).join("/").includes("@")) return false;
     const url = new URL(trimmed);
-    if (url.username || url.password) return false;
-    const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
-    if (url.protocol === "opencraft:") {
-      const hostAction = url.hostname.toLowerCase();
-      const pathAction = url.pathname.replace(/^\/+/u, "").toLowerCase();
-      const action = hostAction || pathAction;
-      if (action !== "pair" || (hostAction !== "" && pathAction !== "")) return false;
-      const machineId = url.searchParams.get("m") ?? "";
-      const relay = url.searchParams.get("relay") ?? "";
-      const code = hashParams.get("code") ?? "";
-      if (!/^[A-Za-z0-9_-]{8,128}$/u.test(machineId) || !/^[A-Za-z0-9-]{4,32}$/u.test(code) || !relay) return false;
-      const relayUrl = new URL(relay);
-      return isAllowedHttpOrigin(relayUrl) && !relayUrl.search && !relayUrl.hash;
+    if (!url.hostname || url.username || url.password || url.search) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === "opencraft.invalid") return false;
+    const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && Boolean(options?.allowInsecureLoopback) && isLoopback)) {
+      return false;
     }
-    if (trimmed.split("/", 3).join("/").includes("@") || !isAllowedHttpOrigin(url)) return false;
-    const pathname = url.pathname.replace(/\/+$/u, "") || "/";
-    if (pathname === "/pair") {
-      const machineId = url.searchParams.get("m") ?? "";
-      const code = hashParams.get("code") ?? "";
-      if (!/^[A-Za-z0-9_-]{8,128}$/u.test(machineId) || !/^[A-Za-z0-9-]{4,32}$/u.test(code)) return false;
-      const relay = url.searchParams.get("relay");
-      if (relay !== null) {
-        const relayUrl = new URL(relay);
-        if (!isAllowedHttpOrigin(relayUrl) || relayUrl.search || relayUrl.hash) return false;
-      }
-      return [...url.searchParams.keys()].every((key) => key === "m" || key === "relay" || key === "approval");
-    }
-    if (pathname === "/claim") {
-      const ticket = hashParams.get("ticket") ?? "";
-      return !url.search && /^[A-Za-z0-9_-]{16,1536}$/u.test(ticket);
-    }
-    if (/^\/s\/[A-Za-z0-9_-]{38,160}$/u.test(pathname)) {
-      const relay = url.searchParams.get("relay");
-      if (relay !== null) {
-        const relayUrl = new URL(relay);
-        if (!isAllowedHttpOrigin(relayUrl) || relayUrl.search || relayUrl.hash) return false;
-      }
-      return [...url.searchParams.keys()].every((key) => key === "relay");
+    if ((url.pathname.replace(/\/+$/u, "") || "/") === "/claim") {
+      const ticket = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash).get("ticket") ?? "";
+      return /^[A-Za-z0-9_-]{16,1536}$/u.test(ticket);
     }
     return false;
   } catch {
@@ -336,6 +297,12 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
           ...(value.capabilities.valdiNativeOverlay === undefined
             ? {}
             : { valdiNativeOverlay: value.capabilities.valdiNativeOverlay }),
+          ...(value.capabilities.valdiNativeShell === undefined
+            ? {}
+            : { valdiNativeShell: value.capabilities.valdiNativeShell }),
+          ...(value.capabilities.valdiPairingOverlay === undefined
+            ? {}
+            : { valdiPairingOverlay: value.capabilities.valdiPairingOverlay }),
           ...(value.capabilities.valdiModelSheet === undefined
             ? {}
             : { valdiModelSheet: value.capabilities.valdiModelSheet }),
@@ -497,6 +464,38 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
     if (value.type === "model-picker-dismiss" && validRequestId(value.sessionId)) {
       return { ...base, type: "model-picker-dismiss", sessionId: value.sessionId };
     }
+    if (value.type === "pairing-banner-sync" && typeof value.visible === "boolean") {
+      if (!value.visible) {
+        return { ...base, type: "pairing-banner-sync", visible: false };
+      }
+      if (
+        validShortText(value.title, 240) &&
+        (value.tone === undefined ||
+          value.tone === "info" ||
+          value.tone === "success" ||
+          value.tone === "warning" ||
+          value.tone === "danger") &&
+        validOptionalText(value.message, 600) &&
+        validOptionalText(value.actionLabel, 80) &&
+        (value.actionKind === undefined ||
+          value.actionKind === "dismiss" ||
+          value.actionKind === "switch-computer") &&
+        (value.dismissible === undefined || typeof value.dismissible === "boolean")
+      ) {
+        return {
+          ...base,
+          type: "pairing-banner-sync",
+          visible: true,
+          ...(value.tone === undefined ? {} : { tone: value.tone }),
+          title: value.title,
+          ...(value.message === undefined ? {} : { message: value.message }),
+          ...(value.actionLabel === undefined ? {} : { actionLabel: value.actionLabel }),
+          ...(value.actionKind === undefined ? {} : { actionKind: value.actionKind }),
+          ...(value.dismissible === undefined ? {} : { dismissible: value.dismissible }),
+        };
+      }
+      return null;
+    }
     if (
       value.type === "apk-update-download" &&
       validRequestId(value.requestId) &&
@@ -559,6 +558,13 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
       isAcceptedMobilePairingScanUrl(value.url, { allowInsecureLoopback: true })
     );
   }
+  if (value.type === "inbound-link") {
+    return (
+      typeof value.rawUrl === "string" &&
+      value.rawUrl.length <= MOBILE_BRIDGE_MAX_INBOUND_URL_BYTES &&
+      classifyMobileInboundLink(value.rawUrl, { allowInsecureLoopback: true }) !== null
+    );
+  }
   if (value.type === "navigate-settings") return validShortText(value.section, 80);
   if (value.type === "theme-preference") {
     return value.preference === "light" || value.preference === "dark" || value.preference === "system";
@@ -592,6 +598,9 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
   }
   if (value.type === "model-picker-dismissed") {
     return validRequestId(value.sessionId);
+  }
+  if (value.type === "pairing-banner-action") {
+    return value.action === "dismiss" || value.action === "switch-computer";
   }
   if (value.type === "apk-update-progress") {
     return (

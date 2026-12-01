@@ -518,9 +518,10 @@ export function SettingsContent({
     provisionHost: onProvisionHost,
     removeHost: onRemove,
     openView: onOpenView,
+    openSettings: (nextSection: string) => onSectionChange(nextSection),
     pushViewResource: onPushViewResource,
     replaceViewResource: onReplaceViewResource,
-  }), [activeHostId, configurationHostId, onOpenView, onProvisionHost, onPushViewResource, onRemove, onReplaceViewResource, platform, profiles]);
+  }), [activeHostId, configurationHostId, onOpenView, onProvisionHost, onPushViewResource, onRemove, onReplaceViewResource, onSectionChange, platform, profiles]);
 
   return (
     <MachineConnectionsAvailable.Provider value={observeMachineConnections}><div className="settings-page__viewport" data-selection="chrome" data-layout={section === "valdi-ui-kit" ? "wide" : (selectedExtensionPage?.layout ?? "document")}>

@@ -2,8 +2,8 @@ import Foundation
 import UIKit
 
 public enum MobileContainerConstants {
-    public static let version = 1
-    public static let origin = "https://opencraft.invalid"
+    public static let version = MobileBridgeGeneratedContract.version
+    public static let origin = MobileBridgeGeneratedContract.origin
 }
 
 public enum MobileNavigationDisposition: Equatable, Sendable {
@@ -79,10 +79,12 @@ public enum MobileContainerRequest: Equatable, Sendable {
     case modelPickerPresent(sessionId: String, viewModelJSON: String)
     case modelPickerUpdate(sessionId: String, viewModelJSON: String)
     case modelPickerDismiss(sessionId: String)
+    case pairingBannerSync(visible: Bool, tone: String?, title: String?, message: String?, actionLabel: String?, actionKind: String?, dismissible: Bool)
 }
 
 public enum MobileInboundLink: Equatable, Sendable {
     case pairServer(url: String)
+    case inboundLink(rawUrl: String)
     case prefillSelfHostedSource(url: String)
 }
 
@@ -90,6 +92,7 @@ public enum MobileContainerEvent: Equatable, Sendable {
     case back
     case visibility(active: Bool)
     case pair(url: String)
+    case inboundLink(rawUrl: String)
     case navigateSettings(section: String)
     case themePreference(preference: String)
     case confirmDialogResult(requestId: String, confirmed: Bool)
@@ -98,13 +101,18 @@ public enum MobileContainerEvent: Equatable, Sendable {
     case notificationClick(notificationId: String, hostId: String, threadId: String, turnId: String, status: String)
     case modelPickerAction(sessionId: String, action: String, value: String?)
     case modelPickerDismissed(sessionId: String)
+    case pairingBannerAction(action: String)
 
-    public func serializedPayload(runtimeId: String) -> String? {
+    public func serializedPayload(runtimeId: String, hasValdiNativeShell: Bool = false, hasValdiPairingOverlay: Bool = false, hasValdiModelSheet: Bool = false) -> String? {
         var dict: [String: Any] = [
             "version": MobileContainerConstants.version,
             "runtimeId": runtimeId,
             "capabilities": [
                 "valdi": true,
+                "valdiNativeOverlay": false,
+                "valdiNativeShell": hasValdiNativeShell,
+                "valdiPairingOverlay": hasValdiPairingOverlay,
+                "valdiModelSheet": hasValdiModelSheet,
                 "qrScanner": true,
                 "notifications": true,
             ],
@@ -118,6 +126,9 @@ public enum MobileContainerEvent: Equatable, Sendable {
         case .pair(let url):
             dict["type"] = "pair"
             dict["url"] = url
+        case .inboundLink(let rawUrl):
+            dict["type"] = "inbound-link"
+            dict["rawUrl"] = rawUrl
         case .navigateSettings(let section):
             dict["type"] = "navigate-settings"
             dict["section"] = section
@@ -153,6 +164,9 @@ public enum MobileContainerEvent: Equatable, Sendable {
         case .modelPickerDismissed(let sessionId):
             dict["type"] = "model-picker-dismissed"
             dict["sessionId"] = sessionId
+        case .pairingBannerAction(let action):
+            dict["type"] = "pairing-banner-action"
+            dict["action"] = action
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else {
             return nil
@@ -162,10 +176,10 @@ public enum MobileContainerEvent: Equatable, Sendable {
 }
 
 public enum MobileContainerProtocol {
-    private static let runtimeIdPattern = #"^[a-zA-Z0-9-]{1,80}$"#
-    private static let requestIdPattern = #"^[1-9][0-9]{0,8}$"#
-    private static let resourceIdPattern = #"^[a-f0-9]{64}$"#
-    private static let cssColorPattern = #"^(?:#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})|rgba?\([\d\s.,%]+\))$"#
+    private static let runtimeIdPattern = MobileBridgeGeneratedContract.runtimeIdPattern
+    private static let requestIdPattern = MobileBridgeGeneratedContract.requestIdPattern
+    private static let resourceIdPattern = MobileBridgeGeneratedContract.resourceIdPattern
+    private static let cssColorPattern = MobileBridgeGeneratedContract.cssColorPattern
 
     public static func isValidRuntimeId(_ value: String) -> Bool {
         value.range(of: runtimeIdPattern, options: .regularExpression) != nil
@@ -317,7 +331,10 @@ public enum MobileContainerProtocol {
 
     public static func parseInboundLink(_ raw: String, allowDebugLoopback: Bool = MobileContentSource.defaultAllowDebugLoopback) -> MobileInboundLink? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.utf8.count <= 2048 else {
+        guard !trimmed.isEmpty,
+              trimmed.utf8.count <= MobileBridgeGeneratedContract.maxInboundUrlBytes,
+              trimmed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f })
+        else {
             return nil
         }
         if trimmed.lowercased().hasPrefix("opencraft:") {
@@ -343,11 +360,11 @@ public enum MobileContainerProtocol {
                 guard machineId.range(of: relayMachineIdPattern, options: .regularExpression) != nil,
                       code.range(of: relayPairCodePattern, options: .regularExpression) != nil,
                       !relay.isEmpty,
-                      isAllowedRelayOrigin(relay, allowDebugLoopback: false)
+                      isAllowedRelayOrigin(relay, allowDebugLoopback: allowDebugLoopback)
                 else {
                     return nil
                 }
-                return .pairServer(url: trimmed)
+                return .inboundLink(rawUrl: trimmed)
             }
 
             guard components.fragment == nil,
@@ -360,12 +377,6 @@ public enum MobileContainerProtocol {
                 return nil
             }
             switch action {
-            case "pair", "connect":
-                // Bundled Web Workbench runs at https://opencraft.invalid, which requires wss: endpoints.
-                guard let wsURL = pairingServerURL(nestedRaw, allowDebugLoopback: false) else {
-                    return nil
-                }
-                return .pairServer(url: wsURL)
             case "source":
                 guard let selfHosted = try? MobileContentSource.selfHosted(from: nestedRaw, allowDebugLoopback: allowDebugLoopback),
                       case .selfHosted(let url) = selfHosted
@@ -373,11 +384,18 @@ public enum MobileContainerProtocol {
                     return nil
                 }
                 return .prefillSelfHostedSource(url: url.absoluteString)
+            case "pair", "connect":
+                guard let wsURL = pairingServerURL(nestedRaw, allowDebugLoopback: false) else {
+                    return nil
+                }
+                return .pairServer(url: wsURL)
             default:
                 return nil
             }
         }
 
+        // Cloud Relay HTTPS QR pairing (`/pair?m=...#code=...`), Personal Hub claim (`/claim#ticket=...`),
+        // and collaborator share (`/s/<token>`) links:
         let authorityPrefix = trimmed.components(separatedBy: "/").prefix(3).joined(separator: "/")
         if !authorityPrefix.contains("@"),
            let components = URLComponents(string: trimmed),
@@ -386,55 +404,59 @@ public enum MobileContainerProtocol {
            let scheme = components.scheme?.lowercased(),
            let host = components.host?.lowercased(),
            !host.isEmpty,
-           host != "opencraft.invalid",
-           scheme == "https" {
-            let trimmedPath = components.path.replacingOccurrences(of: #"/+$"#, with: "", options: .regularExpression)
-            let pathname = trimmedPath.isEmpty ? "/" : trimmedPath
-            let queryItems = components.queryItems ?? []
-            let hash = fragmentParams(components.fragment)
+           host != "opencraft.invalid" {
+            let isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1" || host.hasSuffix(".test")
+            let allowedScheme = scheme == "https" || (scheme == "http" && allowDebugLoopback && isLoopback)
+            if allowedScheme {
+                let trimmedPath = components.path.replacingOccurrences(of: #"/+$"#, with: "", options: .regularExpression)
+                let pathname = trimmedPath.isEmpty ? "/" : trimmedPath
+                let queryItems = components.queryItems ?? []
+                let hash = fragmentParams(components.fragment)
 
-            if pathname == "/pair" {
-                let machineId = queryItems.first(where: { $0.name == "m" })?.value ?? ""
-                let code = hash["code"] ?? ""
-                let validKeys = queryItems.allSatisfy { ["m", "relay", "approval"].contains($0.name) }
-                let validRelay: Bool = {
-                    guard let relay = queryItems.first(where: { $0.name == "relay" })?.value else { return true }
-                    return isAllowedRelayOrigin(relay, allowDebugLoopback: false)
-                }()
-                if validKeys,
-                   validRelay,
-                   machineId.range(of: relayMachineIdPattern, options: .regularExpression) != nil,
-                   code.range(of: relayPairCodePattern, options: .regularExpression) != nil {
-                    return .pairServer(url: trimmed)
+                if pathname == "/pair" {
+                    let machineId = queryItems.first(where: { $0.name == "m" })?.value ?? ""
+                    let code = hash["code"] ?? ""
+                    let validKeys = queryItems.allSatisfy { ["m", "relay", "approval"].contains($0.name) }
+                    let validRelay: Bool = {
+                        guard let relay = queryItems.first(where: { $0.name == "relay" })?.value else { return true }
+                        return isAllowedRelayOrigin(relay, allowDebugLoopback: allowDebugLoopback)
+                    }()
+                    if validKeys,
+                       validRelay,
+                       machineId.range(of: relayMachineIdPattern, options: .regularExpression) != nil,
+                       code.range(of: relayPairCodePattern, options: .regularExpression) != nil {
+                        return .inboundLink(rawUrl: trimmed)
+                    }
+                    return nil
                 }
-                return nil
-            }
 
-            if pathname == "/claim" {
-                let ticket = hash["ticket"] ?? ""
-                if components.query == nil,
-                   ticket.range(of: relayClaimTicketPattern, options: .regularExpression) != nil {
-                    return .pairServer(url: trimmed)
+                if pathname == "/claim" {
+                    let ticket = hash["ticket"] ?? ""
+                    if components.query == nil,
+                       ticket.range(of: relayClaimTicketPattern, options: .regularExpression) != nil {
+                        return .pairServer(url: trimmed)
+                    }
+                    return nil
                 }
-                return nil
-            }
 
-            if pathname.range(of: relaySharePathPattern, options: .regularExpression) != nil {
-                let validKeys = queryItems.allSatisfy { $0.name == "relay" }
-                let validRelay: Bool = {
-                    guard let relay = queryItems.first(where: { $0.name == "relay" })?.value else { return true }
-                    return isAllowedRelayOrigin(relay, allowDebugLoopback: false)
-                }()
-                if validKeys && validRelay && components.fragment == nil {
-                    return .pairServer(url: trimmed)
+                if pathname.range(of: relaySharePathPattern, options: .regularExpression) != nil {
+                    let validKeys = queryItems.allSatisfy { $0.name == "relay" }
+                    let validRelay: Bool = {
+                        guard let relay = queryItems.first(where: { $0.name == "relay" })?.value else { return true }
+                        return isAllowedRelayOrigin(relay, allowDebugLoopback: allowDebugLoopback)
+                    }()
+                    if validKeys && validRelay && components.fragment == nil {
+                        return .inboundLink(rawUrl: trimmed)
+                    }
+                    return nil
                 }
-                return nil
             }
         }
 
         if let wsURL = pairingServerURL(trimmed, allowDebugLoopback: false) {
             return .pairServer(url: wsURL)
         }
+
         return nil
     }
 
@@ -634,6 +656,51 @@ public enum MobileContainerProtocol {
                 return nil
             }
             return .modelPickerDismiss(sessionId: sessionId)
+        case "pairing-banner-sync":
+            guard let visibleRaw = object["visible"],
+                  CFGetTypeID(visibleRaw as CFTypeRef) == CFBooleanGetTypeID(),
+                  let visible = visibleRaw as? Bool
+            else {
+                return nil
+            }
+            if !visible {
+                return .pairingBannerSync(visible: false, tone: nil, title: nil, message: nil, actionLabel: nil, actionKind: nil, dismissible: false)
+            }
+            guard let title = object["title"] as? String, !title.isEmpty, title.count <= 240 else {
+                return nil
+            }
+            let tone = object["tone"] as? String
+            if let tone, !["info", "success", "warning", "danger"].contains(tone) {
+                return nil
+            }
+            let message = object["message"] as? String
+            if let message, message.count > 600 {
+                return nil
+            }
+            let actionLabel = object["actionLabel"] as? String
+            if let actionLabel, actionLabel.count > 80 {
+                return nil
+            }
+            let actionKind = object["actionKind"] as? String
+            if let actionKind, !["dismiss", "switch-computer"].contains(actionKind) {
+                return nil
+            }
+            var dismissible = false
+            if let disRaw = object["dismissible"] {
+                guard CFGetTypeID(disRaw as CFTypeRef) == CFBooleanGetTypeID(), let disFlag = disRaw as? Bool else {
+                    return nil
+                }
+                dismissible = disFlag
+            }
+            return .pairingBannerSync(
+                visible: true,
+                tone: tone,
+                title: title,
+                message: message,
+                actionLabel: actionLabel,
+                actionKind: actionKind,
+                dismissible: dismissible
+            )
         default:
             return nil
         }

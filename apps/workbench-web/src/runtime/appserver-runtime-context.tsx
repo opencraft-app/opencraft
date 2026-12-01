@@ -406,6 +406,10 @@ export function useActiveAppServerThread(): AppServerThreadRuntimeLease | null {
   return value.activeThreadLease;
 }
 
+export function useOptionalAppServerHosts(): AppServerHostCatalog | null {
+  return useContext(ApplicationRuntimeContext);
+}
+
 export function useAppServerHosts(): AppServerHostCatalog {
   const value = useContext(ApplicationRuntimeContext);
   if (value === null) throw new Error("AppServerRuntimeProvider is missing");
@@ -460,12 +464,18 @@ export function useHostConnectionPhase(hostId: string) {
 export function useHostExecutionState(hostId: string) {
   return useHostStateValue(hostId, snapshot => snapshot.transport.execution, undefined);
 }
-function useHostStateValue<T>(hostId: string, select: (snapshot: ReturnType<AppServerWorkbenchRuntime["getSnapshot"]>) => T, fallback: T) {
+function useHostStateValue<T>(
+  hostId: string,
+  select: (snapshot: ReturnType<AppServerWorkbenchRuntime["getSnapshot"]>) => T,
+  fallback: T,
+  optional = false,
+) {
   const application = useContext(ApplicationRuntimeContext);
-  if (application === null) throw new Error("AppServerRuntimeProvider is missing");
-  const registry = application.registry;
+  if (application === null && !optional) throw new Error("AppServerRuntimeProvider is missing");
+  const registry = application?.registry ?? null;
   return useSyncExternalStore(
     (listener) => {
+      if (!registry || !hostId) return () => {};
       let runtime = registry.peekRuntime(hostId);
       let unsubscribe = runtime?.subscribe(listener);
       const removeRegistry = registry.subscribe(() => {
@@ -479,7 +489,10 @@ function useHostStateValue<T>(hostId: string, select: (snapshot: ReturnType<AppS
       });
       return () => { removeRegistry(); unsubscribe?.(); };
     },
-    () => { const runtime = registry.peekRuntime(hostId); return runtime ? select(runtime.getSnapshot()) : fallback; },
+    () => {
+      const runtime = registry && hostId ? registry.peekRuntime(hostId) : null;
+      return runtime ? select(runtime.getSnapshot()) : fallback;
+    },
     () => fallback,
   );
 }
@@ -542,6 +555,7 @@ export function useHostActiveThreadId(hostId: string): string | null {
       return latest?.threadId ?? null;
     },
     null,
+    true,
   );
 }
 

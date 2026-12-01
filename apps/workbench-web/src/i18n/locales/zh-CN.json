@@ -3304,5 +3304,7 @@
   "workspacePlacement.selectionFailed": "无法选择此工作区，请刷新后重试。",
   "workspacePlacement.source": "工作区来源",
   "workspacePlacement.temporary": "临时工作区",
-  "workspacePlacement.unavailable": "工作区选项暂不可用，已保留当前选择。"
+  "workspacePlacement.unavailable": "工作区选项暂不可用，已保留当前选择。",
+  "tokenUsage.noHostTitle": "尚未连接服务器",
+  "tokenUsage.noHostDescription": "连接 OpenCraft 服务器或执行主机后，即可查看 Agent 套餐额度、模型网关预算与历史 Token 用量。"
 }

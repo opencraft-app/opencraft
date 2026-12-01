@@ -1282,7 +1282,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
               {vm.emptyText && (
                 <view paddingTop={28} paddingBottom={24} paddingLeft={16} paddingRight={16} alignItems="center" gap={6}>
-                  <Icon name={vm.accessScope === "private" ? "lock" : "chat"} size={20} color={c.disabled} />
+                  <Icon name={vm.accessScope === "private" ? "lock" : "sidebarEmpty"} size={20} color={c.disabled} />
                   <label
                     value={vm.emptyText}
                     font={m.fonts.detail}
