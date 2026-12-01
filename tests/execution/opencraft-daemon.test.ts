@@ -411,6 +411,7 @@ test("Main forwards account routes to the daemon-owned account service and opens
   const { createWorkbenchStaticServer } = await import("../../apps/headless-server/src/serve-workbench-static.mjs");
   const { createAccountRouteProxy } = await import("../../apps/desktop/src/account-route-proxy.js");
   let staticServer: Awaited<ReturnType<typeof createWorkbenchStaticServer>> | undefined;
+  let attachment: Awaited<ReturnType<OpenCraftDaemonClientManager["attachAccount"]>> | undefined;
   try {
     const token = "synthetic-" + "x".repeat(48), endpoint = join(directory, "daemon.sock"), tokenPath = join(directory, "token");
     await writeFile(tokenPath, token);
@@ -425,7 +426,7 @@ test("Main forwards account routes to the daemon-owned account service and opens
     staticServer = await createWorkbenchStaticServer({ root: renderer, accountService: createAccountRouteProxy(() => endpointForMain) });
     const origin = `http://127.0.0.1:${(await staticServer.listen({ host: "127.0.0.1", port: 0 })).port}`;
     const opened: string[] = [];
-    const attachment = await manager.attachAccount(origin, async remote => { opened.push(remote); });
+    attachment = await manager.attachAccount(origin, async remote => { opened.push(remote); });
     endpointForMain = attachment.endpoint;
     assert.equal(attachment.endpoint, join(directory, "opencraft-account.sock"));
     assert.equal((await stat(attachment.endpoint)).mode & 0o777, 0o600);
@@ -456,7 +457,7 @@ test("Main forwards account routes to the daemon-owned account service and opens
     assert.equal(closed, true, "Main learns that the daemon went away and must reattach");
     assert.equal((await fetch(origin + "/__opencraft_account/status")).status, 503);
   } finally {
-    await staticServer?.close(); await daemon?.close(); process.chdir(cwd); await rm(directory, { recursive: true, force: true });
+    attachment?.close(); await staticServer?.close(); await daemon?.close(); process.chdir(cwd); await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -494,11 +495,13 @@ test("a daemon left by another build is stopped and a compatible daemon is adopt
   const appHost = new AppHostServer({ createTransport: () => new TestTransport() });
   const { createServer } = await import("node:net");
   let shutdownRequests = 0;
-  let replacement: Awaited<ReturnType<typeof startOpenCraftDaemonServer>> | undefined;
+  let replacementStarting: Promise<Awaited<ReturnType<typeof startOpenCraftDaemonServer>>> | undefined;
+  let oldClosed: Promise<void> | undefined;
   const sockets = new Set<import("node:net").Socket>();
   // An older daemon: authenticates the same token but reports another build.
   const old = createServer(socket => {
     sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
     const channel = new DaemonJsonLineChannel(socket);
     channel.subscribeMessage(value => {
       const message = value as { type?: string };
@@ -507,7 +510,12 @@ test("a daemon left by another build is stopped and a compatible daemon is adopt
         shutdownRequests++;
         channel.send({ type: "daemon/shutting-down" });
         for (const open of sockets) open.destroy();
-        old.close(() => { void startOpenCraftDaemonServer({ endpoint, authToken: token, appHost }).then(server => { replacement = server; }); });
+        oldClosed ??= new Promise<void>(resolve => {
+          old.close(() => {
+            replacementStarting = startOpenCraftDaemonServer({ endpoint, authToken: token, appHost });
+            resolve();
+          });
+        });
       }
     });
   });
@@ -520,7 +528,15 @@ test("a daemon left by another build is stopped and a compatible daemon is adopt
     assert.equal(shutdownRequests, 1);
     const connection = await manager.connectAppHost("after-replacement"); connection.close();
   } finally {
-    await replacement?.close(); await appHost.close(); old.close(); await rm(root, { recursive: true, force: true });
+    for (const open of sockets) open.destroy();
+    if (oldClosed) await oldClosed;
+    else if (old.listening) await new Promise<void>(resolve => old.close(() => resolve()));
+    if (replacementStarting) {
+      const replacement = await replacementStarting.catch(() => undefined);
+      await replacement?.close();
+    }
+    await appHost.close();
+    await rm(root, { recursive: true, force: true });
   }
 });
 
