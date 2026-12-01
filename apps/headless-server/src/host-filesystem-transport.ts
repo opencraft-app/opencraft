@@ -1,4 +1,4 @@
-import type { DuplexTransport, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
+import type { DuplexTransport, ParsedRpcFrame, RpcFrameListener, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 import { OPENCRAFT_METHOD_ACCESS_EXTENSION } from '@opencraft/appserver-protocol';
 import { HOST_FILESYSTEM_METHODS, type HostFileSystem } from './host-filesystem.js';
@@ -42,17 +42,23 @@ export class HostFileSystemSession {
   constructor(private readonly files: HostFileService,
     private readonly authorize: (context: TransportSubmissionContext) => void,
     private readonly selectFiles?: HostFileSelector) {}
-  project(frame: string): string | null {
-    const value = JSON.parse(frame), client = String(value[LOGICAL_CLIENT_FIELD] ?? '');
+  project(frame: string, parsed?: ParsedRpcFrame): string | null {
+    const value = parsed ?? JSON.parse(frame), client = String(value[LOGICAL_CLIENT_FIELD] ?? '');
+    let projected = frame;
     if (this.initializing.delete(JSON.stringify([client, value.id])) && !value.error) {
       this.clients.add(client);
       const extensions = value.result?.capabilities?.extensions, access = extensions?.[OPENCRAFT_METHOD_ACCESS_EXTENSION];
-      if (Array.isArray(access?.methods)) access.methods = [...new Set([
-        ...access.methods.filter((method: string) => !method.startsWith('fs/')), ...HOST_FILESYSTEM_METHODS,
-      ])];
+      if (Array.isArray(access?.methods)) {
+        const methods = [...new Set([
+          ...access.methods.filter((method: string) => !method.startsWith('fs/')), ...HOST_FILESYSTEM_METHODS,
+        ])];
+        projected = JSON.stringify({ ...value, result: { ...value.result, capabilities: { ...value.result.capabilities,
+          extensions: { ...extensions, [OPENCRAFT_METHOD_ACCESS_EXTENSION]: { ...access, methods } },
+        } } });
+      }
     }
     if (typeof value.method === 'string' && value.method.startsWith('fs/')) return null;
-    return JSON.stringify(value);
+    return projected;
   }
   reset() {
     this.clients.clear(); this.initializing.clear(); for (const controller of this.active.keys()) controller.abort();
@@ -122,9 +128,10 @@ export class HostFileSystemTransport implements DuplexTransport {
   captureMessageScope() { return this.inner.captureMessageScope?.() ?? (() => this.inner.status.state === 'open'); }
   subscribeStatus(listener: Parameters<DuplexTransport['subscribeStatus']>[0]) { return this.inner.subscribeStatus(listener); }
   subscribeRecoveryHint(listener: () => void) { return this.inner.subscribeRecoveryHint?.(listener) ?? (() => {}); }
-  subscribeMessage(listener: (frame: string) => void) {
-    const own = this.session.subscribeMessage(listener), native = this.inner.subscribeMessage(frame => {
-      const projected = this.session.project(frame); if (projected !== null) listener(projected);
+  subscribeMessage(listener: RpcFrameListener) {
+    const own = this.session.subscribeMessage(listener), native = this.inner.subscribeMessage((frame, parsed) => {
+      const projected = this.session.project(frame, parsed);
+      if (projected !== null) listener(projected, projected === frame ? parsed : undefined);
     });
     return () => { own(); native(); };
   }

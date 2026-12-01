@@ -1,11 +1,11 @@
-import type { DuplexTransport, TransportStatus, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { DuplexTransport, RpcFrameListener, TransportStatus, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import type { RuntimeMachineIdentity } from "@opencraft/appserver-protocol";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 
 /** Identity-only leases never allocate an engine. Normal initialization remains native. */
 export class MachineIdentityTransport implements DuplexTransport {
   private state: TransportStatus = { state: "idle" };
-  private readonly messages = new Set<(frame: string) => void>();
+  private readonly messages = new Set<RpcFrameListener>();
   private readonly statuses = new Set<(status: TransportStatus) => void>();
   private inner: DuplexTransport | null = null;
   private opening: Promise<DuplexTransport> | null = null;
@@ -58,7 +58,7 @@ export class MachineIdentityTransport implements DuplexTransport {
     try {
       const inner = await this.create();
       this.inner = inner;
-      inner.subscribeMessage(value => { for (const listener of this.messages) listener(value); });
+      inner.subscribeMessage((value, parsed) => { for (const listener of this.messages) listener(value, parsed); });
       stopStatus = inner.subscribeStatus(status => { if (status.state === "failed" || status.state === "closed") this.publish(status); });
       await inner.connect();
       if (this.closed) throw new Error("Transport closed during startup");
@@ -74,7 +74,7 @@ export class MachineIdentityTransport implements DuplexTransport {
     }
   }
 
-  subscribeMessage(listener: (frame: string) => void) { this.messages.add(listener); return () => { this.messages.delete(listener); }; }
+  subscribeMessage(listener: RpcFrameListener) { this.messages.add(listener); return () => { this.messages.delete(listener); }; }
   subscribeStatus(listener: (status: TransportStatus) => void) { this.statuses.add(listener); return () => { this.statuses.delete(listener); }; }
   close(): Promise<void> {
     if (this.closing) return this.closing;

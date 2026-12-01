@@ -1,5 +1,7 @@
 import type {
   DuplexTransport,
+  ParsedRpcFrame,
+  RpcFrameListener,
   TransportSubmissionContext,
 } from "@opencraft/appserver-client/transport";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol/routing";
@@ -115,8 +117,8 @@ export class McpAppsRpcSession {
       .finally(() => this.pending.delete(id));
     return true;
   }
-  project(frame: string, context: TransportSubmissionContext): string {
-    const p = parseFrame(frame);
+  project(frame: string, context: TransportSubmissionContext, parsed?: ParsedRpcFrame | null): string {
+    const p = parsed ?? parseFrame(frame);
     if (!p) return frame;
     if (!this.closed && context.resourceOwner) {
       try { context.resourceOwner.assertCurrent(); this.history.observed(p); } catch { this.history.clear(); }
@@ -189,26 +191,26 @@ export class McpAppsTransport implements DuplexTransport {
     string,
     { session: McpAppsRpcSession; context: TransportSubmissionContext }
   >();
-  private messages = new Set<(frame: string) => void>();
+  private messages = new Set<RpcFrameListener>();
   private stop: () => void;
   private readonly inner: DuplexTransport;
   private readonly service: McpAppsService;
   constructor(inner: DuplexTransport, service: McpAppsService) {
     this.inner = inner;
     this.service = service;
-    this.stop = inner.subscribeMessage((frame) => {
+    this.stop = inner.subscribeMessage((frame, parsed) => {
       let projected = frame;
       try {
-        const raw = object(JSON.parse(frame)),
-          key = String(raw[LOGICAL_CLIENT_FIELD] ?? ""),
+        const raw = parsed ?? parseFrame(frame),
+          key = String(raw?.[LOGICAL_CLIENT_FIELD] ?? ""),
           client = this.clients.get(key);
         projected = client
-          ? client.session.project(frame, client.context)
+          ? client.session.project(frame, client.context, raw)
           : frame;
       } catch {
         /* Leave malformed frames to the existing protocol owner. */
       }
-      for (const listener of this.messages) listener(projected);
+      for (const listener of this.messages) listener(projected, projected === frame ? parsed : undefined);
     });
   }
   get status() {
@@ -249,7 +251,7 @@ export class McpAppsTransport implements DuplexTransport {
       await this.inner.sendWithContext(frame, context, signal);
     else await this.inner.send(frame, signal);
   }
-  subscribeMessage(l: (frame: string) => void) {
+  subscribeMessage(l: RpcFrameListener) {
     this.messages.add(l);
     return () => {
       this.messages.delete(l);

@@ -10,6 +10,7 @@ import {
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import type {
   DuplexTransport,
+  RpcFrameListener,
   TransportStatus,
   TransportSubmissionContext,
 } from "@opencraft/appserver-client/transport";
@@ -103,7 +104,7 @@ const USAGE_NOTIFICATIONS = new Set([
 
 export class CodexProviderBridgeSession implements DuplexTransport {
   private gateway: BridgeGatewaySession;
-  private listeners = new Set<(frame: string) => void>();
+  private listeners = new Set<RpcFrameListener>();
   private clients = new Map<string, BridgeClient>();
   private clientEpoch = 0;
   // Bridge admission and identities are already durable in Engine Host. Retain
@@ -694,7 +695,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   subscribeStatus(listener: (status: TransportStatus) => void) {
     return this.legacy.subscribeStatus(listener);
   }
-  subscribeMessage(listener: (frame: string) => void) {
+  subscribeMessage(listener: RpcFrameListener) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -761,7 +762,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     if (pending && ("result" in frame || "error" in frame)) {
       this.pending.delete(key);
       if (isIsolatedCoreRead({ id: frame.id, method: pending.method }) && frame.jsonrpc === "2.0") {
-        if (!this.closed) for (const listener of this.listeners) listener(raw);
+        if (!this.closed) {
+          const parsed = raw.length >= 16 * 1024 * 1024 ? frame : undefined;
+          for (const listener of this.listeners) listener(raw, parsed);
+        }
         return;
       }
       const result = object(frame.result);

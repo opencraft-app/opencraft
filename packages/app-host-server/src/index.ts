@@ -544,8 +544,8 @@ export class AppHostServer {
           this.publish(slot.hostId, generation, { type: "host/status", hostId: slot.hostId, generation, status: publicStatus });
         };
         // Keep each acquired disposer even if a later subscription throws.
-        physical.disposers.push(transport.subscribeMessage(frame => {
-          if (ownsRecord()) this.publish(slot.hostId, generation, { type: "host/frame", hostId: slot.hostId, generation, frame });
+        physical.disposers.push(transport.subscribeMessage((frame, parsed) => {
+          if (ownsRecord()) this.publish(slot.hostId, generation, { type: "host/frame", hostId: slot.hostId, generation, frame }, parsed);
         }));
         physical.disposers.push(transport.subscribeStatus(publishStatus));
         record = { physical, generation, forwarding: new AbortController() };
@@ -699,9 +699,9 @@ export class AppHostServer {
     return promise;
   }
 
-  private publish(hostId: string, generation: number, message: AppHostToRendererMessage): void {
+  private publish(hostId: string, generation: number, message: AppHostToRendererMessage, parsed?: Readonly<Record<string, unknown>>): void {
     if (this.options.logicalClientRouting && message.type === "host/frame") {
-      const payload = JSON.parse(message.frame) as Record<string, unknown>;
+      const payload = parsed ?? (JSON.parse(message.frame) as Record<string, unknown>);
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Invalid logical RPC frame");
       const target = payload[LOGICAL_CLIENT_FIELD];
       if (target !== undefined) {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DuplexTransport, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
+import type { DuplexTransport, RpcFrameListener, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 import { assertModelPolicy, projectModels, readPolicy, resolvePolicySelection } from './native.mjs';
 type V=Record<string,any>;
@@ -16,7 +16,7 @@ export function projectModelCatalog(path: string, fallback: string, models: V[])
 
 /** Gateway enforcement also protects old independent owners until handoff. */
 export class ModelPolicyTransport implements DuplexTransport {
-  private listeners=new Set<(frame:string)=>void>();
+  private listeners=new Set<RpcFrameListener>();
   private pending=new Map<string,{resolve:(value:V)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   private requests=new Map<string,{method:string;epoch:number}>();
   private projectionEpoch = 0;
@@ -25,8 +25,8 @@ export class ModelPolicyTransport implements DuplexTransport {
     inner.subscribeStatus(status => {
       if (status.state !== 'open') this.projectionEpoch++;
     });
-    inner.subscribeMessage(frame=>{
-      const message=JSON.parse(frame);const key=String(message.id),requestKey=JSON.stringify([message[LOGICAL_CLIENT_FIELD] ?? null,message.id]),flight=this.pending.get(key);
+    inner.subscribeMessage((frame, parsed)=>{
+      const message=parsed ?? JSON.parse(frame);const key=String(message.id),requestKey=JSON.stringify([message[LOGICAL_CLIENT_FIELD] ?? null,message.id]),flight=this.pending.get(key);
       if(flight){clearTimeout(flight.timer);this.pending.delete(key);message.error?flight.reject(new Error(message.error.message)):flight.resolve(message.result);return;}
       const request = this.requests.get(requestKey);
       this.requests.delete(requestKey);
@@ -38,12 +38,12 @@ export class ModelPolicyTransport implements DuplexTransport {
           this.emit({ ...message, result: { ...message.result, data } });
         }, () => {
           if (epoch !== this.projectionEpoch) return;
-          delete message.result;
-          this.emit({ ...message, error: { code: -32000, message: 'Model policy unavailable. Try again.' } });
+          const { result: _result, ...reply } = message;
+          this.emit({ ...reply, error: { code: -32000, message: 'Model policy unavailable. Try again.' } });
         });
         return;
       }
-      for (const listener of this.listeners) listener(frame);
+      for (const listener of this.listeners) listener(frame, parsed);
     });
   }
   private emit(message: V) { for (const listener of this.listeners) listener(JSON.stringify(message)); }
@@ -51,7 +51,7 @@ export class ModelPolicyTransport implements DuplexTransport {
   captureMessageScope(){return this.inner.captureMessageScope?.() ?? (()=>true);}
   connect(signal?:AbortSignal){return this.inner.connect(signal);}
   subscribeStatus(listener:Parameters<DuplexTransport['subscribeStatus']>[0]){return this.inner.subscribeStatus(listener);}
-  subscribeMessage(listener:(frame:string)=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
+  subscribeMessage(listener: RpcFrameListener){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   async close(){this.projectionEpoch++;this.requests.clear();for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Error('Transport closed'));}this.pending.clear();await this.inner.close();}
   private rpc(method:string,params:V,context:TransportSubmissionContext,logical:unknown):Promise<V>{
     const id='model-policy:'+randomUUID();

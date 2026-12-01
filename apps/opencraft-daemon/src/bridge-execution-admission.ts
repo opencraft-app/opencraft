@@ -4,7 +4,7 @@ import { CodexProviderBridge } from './codex-provider-bridge.js';
 import { BRIDGE_ACCEPTED_REPLAY } from './codex-provider-bridge-session.js';
 import type { BridgeGatewayOptions } from '@opencraft/agent-bridge-host/gateway';
 import { createHash, randomUUID } from 'node:crypto';
-import type { DuplexTransport, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
+import type { DuplexTransport, RpcFrameListener, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 import type { CapabilitySession } from '@opencraft/session-capabilities';
 
@@ -49,7 +49,7 @@ export function createServerCodexBridge(legacy:DuplexTransport,options:BridgeGat
 /** Server-side admission only for opt-in bridge Threads. Legacy frames pass intact. */
 export class BridgeExecutionAdmissionTransport implements DuplexTransport {
   private closed=false;
-  private readonly listeners=new Set<(frame:string)=>void>();
+  private readonly listeners=new Set<RpcFrameListener>();
   private readonly inputs=new Map<string,{inputId:string;turnId?:string}>();
   private readonly preparingCreations=new Set<string>();
   private readonly creations=new Map<string,PreparedBridgeMcp>();
@@ -60,8 +60,8 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
   constructor(private readonly inner:DuplexTransport & Partial<Pick<CodexProviderBridge,'observeEvents'>>,private readonly port:BridgeExecutionAdmissionPort,private readonly ownsNewThreads=false) {
     // Admission belongs to the execution owner even if the sender disconnects.
     this.stopObservingEvents=inner.observeEvents?.((method,params)=>this.observeTurn(method,params));
-    inner.subscribeMessage(raw=>{
-      const frame=JSON.parse(raw),p=frame.params??{};
+    inner.subscribeMessage((raw, parsed)=>{
+      const frame=parsed ?? JSON.parse(raw),p=frame.params??{};
       const creationKey=JSON.stringify([frame[LOGICAL_CLIENT_FIELD]??null,frame.id]);
       const created=this.creations.get(creationKey);
       if(created&&frame.id!==undefined){this.creations.delete(creationKey);created.settle?.(frame.error?frame.error.data?.submissionOutcome==='rejected'?'rejected':'unknown':'accepted');}
@@ -80,10 +80,11 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
       }
       if(!this.stopObservingEvents)this.observeTurn(frame.method,p);
       if(frame[BRIDGE_ACCEPTED_REPLAY]===true) {
-        delete frame[BRIDGE_ACCEPTED_REPLAY];
-        raw=JSON.stringify(frame);
+        const { [BRIDGE_ACCEPTED_REPLAY]: _replay, ...reply } = frame;
+        raw=JSON.stringify(reply);
+        parsed=undefined;
       }
-      for(const listener of this.listeners)listener(raw);
+      for(const listener of this.listeners)listener(raw, parsed);
     });
   }
   private observeTurn(method:unknown,params:Record<string,unknown>):void {
@@ -103,7 +104,7 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
   get status(){return this.inner.status;}
   connect(signal?:AbortSignal){return this.inner.connect(signal);}
   subscribeStatus(listener:Parameters<DuplexTransport['subscribeStatus']>[0]){return this.inner.subscribeStatus(listener);}
-  subscribeMessage(listener:(frame:string)=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
+  subscribeMessage(listener: RpcFrameListener){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   async close(){this.closed=true;this.stopObservingEvents?.();for(const creation of this.creations.values())creation.settle?.('unknown');this.creations.clear();this.inputs.clear();this.requests.clear();this.port.close?.();await this.inner.close();}
   send(raw:string,signal?:AbortSignal){return this.sendWithContext(raw,{sender:null},signal);}
   async sendWithContext(raw:string,context:TransportSubmissionContext,signal?:AbortSignal){

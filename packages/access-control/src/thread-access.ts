@@ -284,14 +284,15 @@ export class ThreadAccessSession {
     const prune = (value: unknown, inheritedServerId?: string): unknown => {
       if (Array.isArray(value)) return value.map(entry => prune(entry,inheritedServerId)).filter(v => v !== undefined);
       if (!value || typeof value !== 'object') return value;
-      const row = object(value);
+      let row = object(value);
       // Structured responses bind nested rows to their owning Server, not the active engine.
       const serverId = typeof row.serverId === 'string' ? row.serverId : inheritedServerId;
       // Catalog upserts/read responses carry the same authoritative metadata.
       if (validId(row.id) && typeof row.cwd === 'string' && typeof row.updatedAt === 'number') {
-        if (!allowed(row.id,serverId)) return undefined;
-        row.accessMode = policyFor(row.id,serverId)!.accessMode;
-        projectViewer(row,row.id,serverId);
+        const id = row.id;
+        if (!allowed(id,serverId)) return undefined;
+        row = { ...row, accessMode: policyFor(id,serverId)!.accessMode };
+        projectViewer(row,id,serverId);
       }
       const own = [row.threadId,row.thread_id,object(row.thread).id].filter(validId);
       if (own.some(id => !allowed(id,serverId))) return undefined;

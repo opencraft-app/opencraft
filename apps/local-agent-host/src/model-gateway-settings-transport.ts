@@ -1,6 +1,6 @@
 import { fileStateDocumentStore } from "@opencraft/document-storage/state-file";
 import {LOGICAL_CLIENT_FIELD} from '@opencraft/app-host-protocol';
-import {captureTransportMessageScope,type DuplexTransport,type TransportSubmissionContext} from '@opencraft/appserver-client/transport';
+import {captureTransportMessageScope,type DuplexTransport,type ParsedRpcFrame,type RpcFrameListener,type TransportSubmissionContext} from '@opencraft/appserver-client/transport';
 import {ModelGatewayStore} from '@opencraft/account-pool-host';
 import {ModelConfigurationRepository} from './model-config/repository.js';
 const reads=new Set(['model/list','runtime/providers/list','runtime/models/list','runtime/settings/describe']);
@@ -10,23 +10,23 @@ const key=(v:Record<string,any>)=>JSON.stringify([v[LOGICAL_CLIENT_FIELD]??null,
  * Revalidate the trusted caller on replies; hide other people's connections and
  * refuse unmetered probes and credential-reference reuse in gateway mode. */
 export class ModelGatewaySettingsTransport implements DuplexTransport {
-  private listeners=new Set<(frame:string)=>void>();
+  private listeners=new Set<RpcFrameListener>();
   private pending=new Map<string,{context:TransportSubmissionContext;method:string}>();
   private closed=false;
   private unsubscribe:()=>void;
   constructor(private readonly inner:DuplexTransport,private readonly path:string,private readonly directory:string,
     private readonly authority:(context:TransportSubmissionContext)=>{actor:string;administrator:boolean}|null) {
-    this.unsubscribe=inner.subscribeMessage(frame=>{const value=JSON.parse(frame),request=this.pending.get(key(value));
-      if(request&&!value.method){this.pending.delete(key(value));void this.reply(value,request,captureTransportMessageScope(inner));}else this.emit(frame);
+    this.unsubscribe=inner.subscribeMessage((frame, parsed)=>{const value=parsed ?? JSON.parse(frame),request=this.pending.get(key(value));
+      if(request&&!value.method){this.pending.delete(key(value));void this.reply({...value},request,captureTransportMessageScope(inner));}else this.emit(frame, parsed);
     });
   }
   get status(){return this.inner.status;}
   connect(signal?:AbortSignal){return this.inner.connect(signal);}
   captureMessageScope(){return captureTransportMessageScope(this.inner);}
-  subscribeMessage(listener:(frame:string)=>void){this.listeners.add(listener);return()=>this.listeners.delete(listener);}
+  subscribeMessage(listener: RpcFrameListener){this.listeners.add(listener);return()=>this.listeners.delete(listener);}
   subscribeStatus(listener:Parameters<DuplexTransport['subscribeStatus']>[0]){return this.inner.subscribeStatus(listener);}
   subscribeRecoveryHint(listener:()=>void){return this.inner.subscribeRecoveryHint?.(listener)??(()=>{});}
-  private emit(frame:string){if(!this.closed)for(const listener of this.listeners)listener(frame);}
+  private emit(frame:string, parsed?: ParsedRpcFrame){if(!this.closed)for(const listener of this.listeners)listener(frame, parsed);}
   private failure(value:Record<string,any>){this.emit(JSON.stringify({id:value.id,...(value[LOGICAL_CLIENT_FIELD]?{[LOGICAL_CLIENT_FIELD]:value[LOGICAL_CLIENT_FIELD]}:{}),error:{code:-32003,message:'模型设置不可用或没有权限；个人连接请在模型服务中管理。'}}));}
   private current(context:TransportSubmissionContext){context.resourceOwner?.assertCurrent();const identity=this.authority(context);if(!identity)throw Error('authority');return identity;}
   private async protectedConnections(actor:string,all=false){

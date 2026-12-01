@@ -1,4 +1,4 @@
-import type { DuplexTransport, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
+import type { DuplexTransport, RpcFrameListener, TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 
 type Lifecycle = {
@@ -17,7 +17,7 @@ const requestKey = (value: any) => JSON.stringify([value[LOGICAL_CLIENT_FIELD] ?
  * Failed RPCs never retire resources. Correlation includes logical client ID. */
 export class ConversationResourceTransport implements DuplexTransport {
   private readonly pending = new Map<string, { threadId: string; state: 'active' | 'archived' | 'deleted'; observed?: boolean }>();
-  private readonly listeners = new Set<(frame: string) => void>();
+  private readonly listeners = new Set<RpcFrameListener>();
   private readonly remove: () => void;
   private readonly removeStatus: () => void;
   private poisoned = false;
@@ -27,8 +27,8 @@ export class ConversationResourceTransport implements DuplexTransport {
         this.pending.clear(); lifecycle.invalidateHost?.(hostId);
       }
     });
-    this.remove = inner.subscribeMessage(frame => {
-      const value = JSON.parse(frame);
+    this.remove = inner.subscribeMessage((frame, parsed) => {
+      const value = parsed ?? JSON.parse(frame);
       const pending = value.id != null ? this.pending.get(requestKey(value)) : undefined;
       if (pending) this.pending.delete(requestKey(value));
       const state = pending && !pending.observed && Object.hasOwn(value, 'result') ? pending.state
@@ -40,13 +40,13 @@ export class ConversationResourceTransport implements DuplexTransport {
         try { void lifecycle.observe(hostId, threadId, state).catch(() => { this.poisoned = true; }); }
         catch { this.poisoned = true; }
       }
-      for (const listener of this.listeners) listener(frame);
+      for (const listener of this.listeners) listener(frame, parsed);
     });
   }
   get status() { return this.inner.status; }
   connect(signal?: AbortSignal) { return this.inner.connect(signal); }
   captureMessageScope() { return this.inner.captureMessageScope?.() ?? (() => this.inner.status.state === 'open'); }
-  subscribeMessage(listener: (frame: string) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  subscribeMessage(listener: RpcFrameListener) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   subscribeStatus: DuplexTransport['subscribeStatus'] = listener => this.inner.subscribeStatus(listener);
   subscribeRecoveryHint: NonNullable<DuplexTransport['subscribeRecoveryHint']> = listener => this.inner.subscribeRecoveryHint?.(listener) ?? (() => {});
   send(frame: string, signal?: AbortSignal) { return this.sendWithContext(frame, { sender: null }, signal); }

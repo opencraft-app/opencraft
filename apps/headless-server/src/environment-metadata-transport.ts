@@ -1,4 +1,4 @@
-import type { DuplexTransport, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { DuplexTransport, ParsedRpcFrame, RpcFrameListener, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { requiresEnvironmentAuthority } from "@opencraft/execution-environment/execution-request-policy";
 import {
@@ -29,6 +29,7 @@ interface Pending {
 }
 interface Inbound {
   encoded: string;
+  parsed?: ParsedRpcFrame;
   current: () => boolean;
   commit?: () => Promise<string>;
 }
@@ -41,7 +42,7 @@ interface Inbound {
  * the order the Host sent it; a failed write becomes an error response, never a
  * synchronous fallback. */
 export class EnvironmentMetadataTransport implements DuplexTransport {
-  private readonly listeners = new Set<(frame: string) => void>();
+  private readonly listeners = new Set<RpcFrameListener>();
   private readonly pending = new Map<string, Pending>();
   private readonly inbound: Inbound[] = [];
   private readonly unsubscribeInner: () => void;
@@ -53,7 +54,7 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
     private readonly metadata: EnvironmentMetadataPort,
     private readonly hostId: string,
   ) {
-    this.unsubscribeInner = this.inner.subscribeMessage((frame) => this.receive(frame));
+    this.unsubscribeInner = this.inner.subscribeMessage((frame, parsed) => this.receive(frame, parsed));
   }
   get status() {
     return this.inner.status;
@@ -82,29 +83,34 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
   subscribeRecoveryHint(listener: () => void) {
     return this.inner.subscribeRecoveryHint?.(listener) ?? (() => {});
   }
-  subscribeMessage(listener: (frame: string) => void) {
+  subscribeMessage(listener: RpcFrameListener) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
   }
-  private emit(frame: string) {
-    for (const listener of this.listeners) listener(frame);
+  private emit(frame: string, parsed?: ParsedRpcFrame) {
+    for (const listener of this.listeners) listener(frame, parsed);
   }
-  private receive(frame: string) {
+  private receive(frame: string, parsed?: ParsedRpcFrame) {
     let value: Frame;
     try {
-      value = object(JSON.parse(frame));
+      value = object(parsed ?? JSON.parse(frame));
     } catch {
       return this.deliver({ encoded: frame, current: () => true });
     }
     const pending = value.method ? undefined : this.pending.get(key(value));
     if (pending) this.pending.delete(key(value));
-    delete value[EXECUTION_ENVIRONMENT_FIELD];
-    const encoded = JSON.stringify(value);
+    let encoded = frame;
+    if (Object.hasOwn(value, EXECUTION_ENVIRONMENT_FIELD)) {
+      const { [EXECUTION_ENVIRONMENT_FIELD]: _private, ...publicValue } = value;
+      value = publicValue;
+      encoded = JSON.stringify(value);
+      parsed = undefined;
+    }
     const commit = pending && !value.error ? this.commit(pending, value, encoded) : undefined;
     // Delivery after an await must still belong to the native owner that sent it.
-    this.deliver({ encoded, current: this.captureMessageScope(), ...(commit ? { commit } : {}) });
+    this.deliver({ encoded, parsed, current: this.captureMessageScope(), ...(commit ? { commit } : {}) });
   }
   private commit(pending: Pending, value: Frame, encoded: string): (() => Promise<string>) | undefined {
     const result = object(value.result),
@@ -154,7 +160,7 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
   /** Frames leave in arrival order. With nothing committing, a frame is still
    * delivered inside the Host's own callback. */
   private deliver(item: Inbound) {
-    if (!this.inbound.length && !item.commit) return this.emit(item.encoded);
+    if (!this.inbound.length && !item.commit) return this.emit(item.encoded, item.parsed);
     this.inbound.push(item);
     this.draining ??= (async () => {
       while (this.inbound.length) {
@@ -162,7 +168,7 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
         const frame = next.commit ? await next.commit() : next.encoded;
         this.inbound.shift();
         try {
-          if (next.current()) this.emit(frame);
+          if (next.current()) this.emit(frame, frame === next.encoded ? next.parsed : undefined);
         } catch {
           // An observer failure must not stall the frames behind it.
         }

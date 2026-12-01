@@ -327,8 +327,13 @@ export function acceptAppHostClientSession<C extends AppHostSubmissionContext>(
           const link = session.resumable!.link,
             seq = link.next();
           frame = JSON.stringify({ ...message, seq });
-          const data = encoder.encode(frame);
-          link.retain(seq, data.byteLength > link.maxBytes ? null : data, data.byteLength);
+          // UTF-8 is at least as long as the UTF-16 code-unit count. Skip the
+          // encoding allocation when the frame already exceeds the replay budget.
+          if (frame.length > link.maxBytes) link.retain(seq, null, frame.length);
+          else {
+            const data = encoder.encode(frame);
+            link.retain(seq, data.byteLength > link.maxBytes ? null : data, data.byteLength);
+          }
         } else frame = JSON.stringify(message);
         if (message?.type === "ready" && session.resumable) session.sequencing = true;
         if (!active || active.socket.readyState !== OPEN) return;
