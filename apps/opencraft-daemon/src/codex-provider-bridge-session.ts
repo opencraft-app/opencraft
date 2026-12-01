@@ -56,10 +56,11 @@ export async function observeCodexBridgeHistory(
   method: "thread/read" | "thread/turns/list" | "thread/items/list",
   params: Record<string, unknown>,
   onMetadata?: (archived: boolean) => void,
+  localPresentation = false,
 ): Promise<unknown> {
   const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
   if (method === "thread/read") {
-    const includeTurns = params.includeTurns === true;
+    const includeTurns = params.includeTurns === true && !(localPresentation && params.initialTurnsPage);
     // Admit a live watch before its first body snapshot, even for callers
     // that request Thread metadata and the complete transcript together.
     if (onMetadata && includeTurns) {
@@ -71,21 +72,23 @@ export async function observeCodexBridgeHistory(
     if (!params.initialTurnsPage) return result;
     const { limit, sortDirection, itemsView } = object(params.initialTurnsPage);
     const initialTurnsPage = await gateway.observe(threadId, {
-      limit, sortDirection, itemsView: bridgeHistoryItemsView(itemsView), ...archive,
+      limit, sortDirection, itemsView: localPresentation ? itemsView : bridgeHistoryItemsView(itemsView), ...archive,
     });
-    return { ...object(result), initialTurnsPage };
+    return { ...object(result), ...(localPresentation ? { thread: { ...object(object(result).thread),
+      historyMode: "paginated", historyTurnCount: object(initialTurnsPage).totalTurnCount } } : {}), initialTurnsPage };
   }
   const { turnId, cursor, limit, sortDirection, itemsView } = params;
-  if (method === "thread/turns/list" && params.detailItemId !== undefined)
+  if (method === "thread/turns/list" && params.detailItemId !== undefined && !localPresentation)
     throw Object.assign(Error("Item details are unavailable for Bridge history"), { code: -32601, kind: "unsupported" });
   return gateway.observe(threadId, {
     ...archive,
     cursor: cursor ?? null,
+    ...(localPresentation && params.detailItemId !== undefined ? { detailItemId: params.detailItemId } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...(sortDirection !== undefined ? { sortDirection } : {}),
     ...(method === "thread/items/list"
       ? { view: "items", ...(turnId != null ? { turnId } : {}) }
-      : itemsView !== undefined ? { itemsView: bridgeHistoryItemsView(itemsView) } : {}),
+      : itemsView !== undefined ? { itemsView: localPresentation ? itemsView : bridgeHistoryItemsView(itemsView) } : {}),
   });
 }
 
@@ -141,6 +144,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       ) => Promise<unknown[]>;
       /** Add recorded attachments to history results. */
       projectHistory?: (method: string, params: Record<string, unknown>, result: unknown) => unknown;
+      /** Local projection; archive authority and public identities remain with the Bridge Host. */
+      readNativeHistory?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
       /**
        * Trusted Host dispatcher for dynamic tools (as the local Host's nativeTool). Null leaves a
        * tool to the clients; domain authorization and effect receipts belong to the dispatcher.
@@ -679,6 +684,49 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       }
     }
   }
+  private async observeHistory(threadId: string, params: Record<string, unknown>): Promise<unknown> {
+    const read = this.policy.readNativeHistory;
+    if (!read || params.view === "occurrences")
+      return this.gateway.observe(threadId, params);
+    // The Host gates archive intent and retained ownership through bounded
+    // header observations before acquisition and before publication.
+    const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
+    const gate = params.view === "thread" && params.includeTurns !== true
+      ? { view: "thread", includeTurns: false, ...archive }
+      : { limit: 1, itemsView: "notLoaded", ...archive };
+    const admitted = object(await this.gateway.observe(threadId, gate));
+    if (params.view === "thread" && params.includeTurns !== true)
+      return { ...admitted, thread: { ...object(admitted.thread), historyMode: "paginated" } };
+    const nativeId = this.gateway.nativeThread(threadId);
+    if (!nativeId) throw new Error("Bridge thread has no native session");
+    const { detailItemId, ...readParams } = params;
+    const projected = await this.gateway.readProjectedHistory(threadId, async (nativeTurnId, nativeItemId) => {
+      const result = params.view === "thread"
+        ? await read("thread/read", { threadId: nativeId, includeTurns: params.includeTurns === true })
+        : params.view === "items"
+        ? await read("thread/items/list", { threadId: nativeId, turnId: nativeTurnId,
+            cursor: params.cursor, limit: params.limit, sortDirection: params.sortDirection })
+        : await read("thread/turns/list", { ...readParams, threadId: nativeId,
+            ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
+      const current = object(await this.gateway.observe(threadId, gate));
+      if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
+      if (params.view === "thread") {
+        const full = object(result);
+        return { ...full, thread: { ...object(full.thread), ...object(current.thread),
+          turns: object(full.thread).turns, historyMode: "paginated" } };
+      }
+      return result;
+    }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : {}),
+      metadataOnly: params.view === "thread" && params.includeTurns !== true });
+    if (detailItemId === undefined) return projected;
+    // Detail IDs belong to the public identity projection. Filter after that
+    // projection so newly continued Bridge Items remain addressable too.
+    const result = object(projected);
+    return { ...result, data: (Array.isArray(result.data) ? result.data : []).map(value => {
+      const turn = object(value);
+      return { ...turn, items: (Array.isArray(turn.items) ? turn.items : []).filter(item => object(item).id === detailItemId) };
+    }) };
+  }
   private adoptions = new Map<string, Promise<void>>();
   /** Recently declined adoptions; retried after a while, not on every read. */
   private declined = new Map<string, number>();
@@ -904,7 +952,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         };
         const threadCapabilities = {
           [SHARED_INTERACTIONS_EXTENSION]: { version: 1 },
-          "opencraft/read-history": { version: 1, initialTurnsPage: true, cancellation: false },
+          "opencraft/read-history": { version: 1, initialTurnsPage: true, cancellation: false,
+            ...(this.policy.readNativeHistory ? { itemDetails: true } : {}) },
           "opencraft/thread-follow-up": { version: 1, queue: true, steer: evidence },
           // Host-owned queue on the shared thread-queue core.
           [OPENCRAFT_THREAD_QUEUE_EXTENSION]: {
@@ -1357,11 +1406,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           } },
         );
       else if (method === "thread/read" || method === "thread/turns/list" || method === "thread/items/list")
-        result = await observeCodexBridgeHistory(this.gateway, threadId, method, p, watchedRead ? archived => {
+        result = await observeCodexBridgeHistory({ observe: (id, params) => this.observeHistory(id, params) }, threadId, method, p, watchedRead ? archived => {
           if (!watching || subscribers.get(client) !== watching || this.clients.get(client) !== identity || this.closed) return;
           if (archived) this.archiveSubscriptions(threadId);
           else if (watching.mode === "observing") watching.mode = "live";
-        } : undefined);
+        } : undefined, !!this.policy.readNativeHistory);
       else if (method === "thread/searchOccurrences") {
         result = await this.gateway.observe(threadId, { view: "occurrences",
           searchTerm: p.searchTerm, limit: p.limit, cursor: p.cursor });

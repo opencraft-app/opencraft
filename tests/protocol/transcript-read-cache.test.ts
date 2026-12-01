@@ -181,6 +181,26 @@ test("ascending Turn pages use the same bounded transcript index", async t => {
   assert.deepEqual(next.data.map(turn => turn.id), ["turn-4", "turn-5", "turn-6", "turn-7"]);
 });
 
+test("worker byte budget returns lossless smaller pages with a continuation cursor in both directions", async t => {
+  const f = await fixture(t, 25);
+  for (const turn of f.source) turn.items[1]!.text = "x".repeat(4096);
+  await f.cache.close();
+  const cache = new TranscriptReadCache(f.root, f.port, { pageBytes: 12 * 1024 });
+  t.after(() => cache.close());
+  for (const direction of ["asc", "desc"] as const) {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await cache.page(id, cursor, 25, undefined, "full", direction);
+      assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 12 * 1024);
+      assert.ok(page.data.length > 0 && page.data.length < 25);
+      ids.push(...page.data.map(turn => turn.id));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(ids, (direction === "asc" ? f.source : f.source.toReversed()).map(turn => turn.id));
+  }
+});
+
 test("aborted cache hydration does not wait for a prior native read", async t => {
   const root = await mkdtemp(join(tmpdir(), "oc-transcript-read-cancel-"));
   const controller = new AbortController();

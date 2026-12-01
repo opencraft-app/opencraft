@@ -679,6 +679,51 @@ test("a Bridge history page transfers only the aliases for its returned Turns an
   }
 });
 
+for (const remapped of [false, true]) test(`history details resolve public Items before reading and fence remapping (${remapped})`, async () => {
+  let afterRead = false;
+  const session = new BridgeGatewaySession({
+    serverId: "server",
+    async request(path, body) {
+      if (path.split("?")[0] === "/snapshot") return Response.json({
+        historyIdentityPages: true, historyIdentitySelection: true, routes: [], nativeSessions: [], interactions: [],
+      });
+      const query = new URL(path, "http://fixture");
+      assert.equal(query.pathname, "/history-identities");
+      assert.equal(body ? (body as any).threadId : query.searchParams.get("threadId"), "thread");
+      const selection = (body as any)?.selection;
+      const changed = afterRead && remapped;
+      const seq = changed ? 3 : 2;
+      return Response.json({ outboxId: "1".repeat(32), acknowledged: 0, high: seq,
+        identities: [
+          ...(!selection || selection.nativeIds.includes("native-turn") ? [{ seq: 1, turn: { nativeId: "native-turn", id: "public-turn" } }] : []),
+          ...(!selection || selection.nativeIds.includes("native-item") ? [{ seq, item: { nativeId: "native-item", id: changed ? "replacement" : "public-item" } }] : []),
+        ] });
+    },
+    inbox: {
+      async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+      async readPendingInteractions() { return []; }, async close() {},
+      async pull() { assert.fail("detail identity recovery must not pull live bodies"); },
+    },
+  }, () => assert.fail("reading details must not publish live events"));
+  try {
+    await session.open({ live: false });
+    const read = session.readProjectedHistory("thread", async (_turn, item) => {
+      assert.equal(item, "native-item", "the native Item selector is available before the body read");
+      afterRead = true;
+      return { data: [{ id: "native-turn", items: [{ id: item, text: "selected" }] }], nextCursor: null };
+    }, { itemId: "public-item" });
+    if (remapped) await assert.rejects(read, /History Item identity changed/);
+    else {
+      assert.deepEqual(await read, { data: [{ id: "public-turn", items: [{ id: "public-item", text: "selected" }] }], nextCursor: null });
+      const legacy = await session.readProjectedHistory("thread", async (_turn, item) => {
+        assert.equal(item, "old-native-item");
+        return { data: [{ id: "native-turn", items: [{ id: item }] }] };
+      }, { itemId: "old-native-item" });
+      assert.deepEqual(legacy, { data: [{ id: "public-turn", items: [{ id: "old-native-item" }] }] });
+    }
+  } finally { await session.close(); }
+});
+
 test("selected history rejects a remapped public Turn even when the native reply is empty", async () => {
   const session = new BridgeGatewaySession({
     serverId: "server",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
@@ -9,6 +9,11 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { InterruptedTurnRecovery } from "@opencraft/host-recovery";
+import { TranscriptReadCache } from "@opencraft/native-history-node";
+import { JsonRpcAppServerClient } from "@opencraft/appserver-client";
+import { createCordisThreadSessionRuntime } from "@opencraft/appserver-session";
+import { MemoryTransport } from "@opencraft/appserver-transport-memory";
+import { encodeJsonRpcMessage, isJsonRpcRequest, parseJsonRpcMessage } from "@opencraft/appserver-protocol";
 import { ModelPolicyStore } from "@opencraft/model-usage-policy";
 import { ModelPolicyTransport, projectModelCatalog } from "@opencraft/model-usage-policy/transport";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/server-codex-bridge-host.js";
@@ -48,6 +53,7 @@ interface RegressionFixtureOptions {
   readonly separateRuntimeSocket?: boolean;
   readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
   readonly extraSessions?: (root: string) => Array<[string, Frame]>;
+  readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined | Promise<Frame | undefined>;
   readonly onItemsList?: (frame: Frame, session: Frame) => Frame | undefined;
 }
 
@@ -277,19 +283,31 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
             thread: {
               id: current.id,
               cwd: current.cwd,
-              path: join(root, `${current.id}.jsonl`),
+              path: current.path ?? join(root, `${current.id}.jsonl`),
               status: current.status ?? { type: current.loaded ? "idle" : "notLoaded" },
               model: current.model,
               reasoningEffort: current.reasoningEffort,
+              ...(typeof current.archived === "boolean" ? { archived: current.archived } : {}),
               turns: frame.params.includeTurns === true ? current.turns : [],
             },
           },
         });
         return;
       }
+      if (frame.method === "thread/archive" || frame.method === "thread/unarchive") {
+        const current = sessions.get(frame.params.threadId);
+        if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
+        current.archived = frame.method === "thread/archive";
+        send(socket, { id: frame.id, result: {} });
+        for (const client of nativeWs.clients)
+          send(client, { method: current.archived ? "thread/archived" : "thread/unarchived", params: { threadId: current.id } });
+        return;
+      }
       if (frame.method === "thread/turns/list") {
         const current = sessions.get(frame.params.threadId);
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
+        const custom = await options.onTurnsList?.(frame, current);
+        if (custom) return send(socket, { id: frame.id, ...custom });
         const ordered = frame.params.sortDirection === "desc" ? [...current.turns].reverse() : [...current.turns];
         const offset = Number(frame.params.cursor ?? 0);
         const limit = Number(frame.params.limit ?? 10);
@@ -347,6 +365,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
         };
         const answer = { id: `a-${sequence}`, type: "agentMessage", text: "ack", phase: "final_answer" };
         current.turns.push({ id: turnId, status: "completed", error: null, items: [item, answer] });
+        if (current.path) await appendFile(current.path, JSON.stringify({ type: "turn_context", payload: { turn_id: turnId } }) + "\n");
         send(socket, { id: frame.id, result: { turn: { id: turnId, status: "inProgress" } } });
         queueMicrotask(() => {
           for (const client of nativeWs.clients) {
@@ -550,7 +569,7 @@ test("historyReads obeys coreRuntime.nativeSocket and fence instead of account C
     orchestrationCanAdmit: () => true,
   };
 
-  const [status, inspect, fullRead] = await Promise.all([
+  const [status, inspect] = await Promise.all([
     f.rpc(
       "orch-status",
       "opencraft/orchestration/status",
@@ -563,13 +582,13 @@ test("historyReads obeys coreRuntime.nativeSocket and fence instead of account C
       { operationId, threadId: f.largeThread, limit: 1 },
       orchestrationContext,
     ),
-    f.rpc("legacy-full", "thread/read", { threadId: f.largeThread, includeTurns: true }),
+    assert.rejects(f.rpc("legacy-full", "thread/read", { threadId: f.largeThread, includeTurns: true }), { code: -32072 }),
   ]);
 
   assert.equal(status.state, "completed");
   assert.equal(status.summary, "orchestration finished");
   assert.equal(inspect.entries.at(-1).text, "orchestration finished");
-  assert.equal(fullRead.thread.turns.length, 81);
+  assert.equal((await f.rpc("legacy-metadata", "thread/read", { threadId: f.largeThread, includeTurns: false })).thread.historyMode, "paginated");
   assert.equal(
     f.wrongNativeConnections,
     0,
@@ -634,25 +653,22 @@ test("oversized legacy history reads stay isolated from control plane and real m
     f.rpc("models", "model/list", {}),
   ]);
 
-  const failures = operations.filter((result) => result.status === "rejected");
-  assert.deepEqual(
-    failures,
-    [],
-    operations.map((result) => (result.status === "rejected" ? result.reason : "fulfilled")).join("\n"),
-  );
-  const [status, inspect, fullRead, pagedRead] = operations.map((result) =>
+  assert.equal(operations[2].status, "rejected");
+  if (operations[2].status === "rejected") assert.equal(operations[2].reason.code, -32072);
+  assert.ok(operations.every((result, index) => index === 2 || result.status === "fulfilled"),
+    "the rejected unpaged response must not affect pages, execution or control RPCs");
+  const [status, inspect, , pagedRead] = operations.map((result) =>
     result.status === "fulfilled" ? result.value : null,
   );
   assert.equal(status.state, "completed");
   assert.equal(status.summary, "orchestration finished");
   assert.equal(inspect.entries.at(-1).text, "orchestration finished");
-  assert.equal(fullRead.thread.turns.length, 81, "client >16 MiB legacy read must succeed on isolated reader");
   assert.equal(pagedRead.initialTurnsPage.data.length, 1);
   assert.equal(pagedRead.initialTurnsPage.data[0].id, "large-latest");
   assert.equal(
     f.fullLargeReads,
-    1,
-    "only the explicit client includeTurns:true call may pull the full oversized transcript",
+    0,
+    "explicit full history must assemble bounded pages without requesting a whole native transcript",
   );
   assert.equal(
     f.requests
@@ -1104,4 +1120,158 @@ test("orchestration status reflects legacy host queue states and active/recoveri
   assert.equal(shrunkStatus.summary, "recovered after page shrink");
   assert.ok(shrunkItemCalls >= 1);
   assert.equal(f.hostServiceCloses.length, 0);
+});
+
+
+test("single-stack Host reuses the previous transcript index before and after Bridge adoption", async t => {
+  const id = "cached-legacy";
+  const turns: Frame[] = Array.from({ length: 24 }, (_, n) => ({
+    id: `cached-turn-${n}`, status: "completed", items: [
+      { id: `cached-item-${n}`, type: "agentMessage", text: `cached answer ${n}` },
+    ],
+  }));
+  const output = "x".repeat(3 * 1024 * 1024);
+  const tools = () => Array.from({ length: 3 }, (_, n) => ({ id: `large-tool-${n}`,
+    type: "commandExecution", status: "completed", command: "synthetic", aggregatedOutput: output }));
+  turns.at(-1)!.items.push(...tools());
+  let nativeBodyReads = 0;
+  const f = await createRegressionFixture(t, {
+    extraSessions: root => [[id, { id, cwd: root, model: "gpt-test", loaded: false, turns,
+      path: join(root, "native-home", "cached.jsonl") }]],
+    seed: async (directory, root) => {
+      const home = join(root, "native-home"), path = join(home, "cached.jsonl");
+      await mkdir(home, { recursive: true });
+      await writeFile(path, turns.map(turn => JSON.stringify({ type: "turn_context", payload: { turn_id: turn.id } }) + "\n").join(""));
+      const previous = new TranscriptReadCache(directory, {
+        nativeHome: home,
+        readThread: async () => ({ id, path, turns: [] }),
+        listTurns: async () => ({ data: structuredClone(turns).reverse(), nextCursor: null }),
+      });
+      await previous.read(id);
+      await previous.close();
+    },
+    onTurnsList: frame => {
+      if (frame.params.threadId === id && frame.params.itemsView !== "notLoaded") {
+        nativeBodyReads++;
+        return { error: { code: -32072, message: "Native history exceeds transport budget" } };
+      }
+    },
+  });
+  const opened = await f.rpc("cache-passive", "thread/read", { threadId: id, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
+  assert.deepEqual(opened.initialTurnsPage.data.map((turn: Frame) => turn.id), turns.slice(-3).reverse().map(turn => turn.id));
+  assert.match(opened.initialTurnsPage.nextCursor, /^transcript:/);
+  const detailParams = { threadId: id, limit: 1, itemsView: "full", detailItemId: "large-tool-1",
+    cursor: opened.initialTurnsPage.data[0].items[2].historyDetail.cursor };
+  const passiveDetail = await f.rpc("cache-passive-detail", "thread/turns/list", detailParams);
+  assert.equal(passiveDetail.data[0].items[0].aggregatedOutput, output);
+  const watched = await f.rpc("cache-watch", "thread/read", { threadId: id, includeTurns: true, watch: true, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
+  assert.equal(watched.initialTurnsPage.data[0].items[0].text, "cached answer 23");
+  assert.equal(watched.thread.historyMode, "paginated");
+  assert.equal(watched.thread.historyTurnCount, 24);
+  const boundDetail = await f.rpc("cache-bound-detail", "thread/turns/list", detailParams);
+  assert.equal(boundDetail.data[0].items.length, 1);
+  assert.equal(boundDetail.data[0].items[0].aggregatedOutput, output);
+  assert.equal(f.requests.some(call => call.method === "thread/read" && call.params.threadId === id && call.params.includeTurns === true), false);
+  const older = await f.rpc("cache-older", "thread/turns/list", { threadId: id, cursor: opened.initialTurnsPage.nextCursor, limit: 3, itemsView: "presentation" });
+  assert.deepEqual(older.data.map((turn: Frame) => turn.id), turns.slice(-6, -3).reverse().map(turn => turn.id));
+  assert.equal(nativeBodyReads, 0, "warm index must perform metadata plus indexed local reads only");
+  const submitted = await f.rpc("cache-continue", "turn/start", { threadId: id, clientUserMessageId: "cache-continue", input: [{ type: "text", text: "continue" }] });
+  const refreshed = await f.rpc("cache-new-tail", "thread/turns/list", { threadId: id, limit: 3, itemsView: "presentation" });
+  assert.equal(refreshed.data[0].id, submitted.turn.id, "new native Turn keeps the Bridge's public identity");
+  assert.equal(refreshed.data[0].items.at(-1).text, "ack");
+  // New Bridge Item IDs also resolve before the storage byte budget applies.
+  const continued = f.sessions.get(id)!.turns.at(-1);
+  continued.items.unshift(...tools());
+  await appendFile(f.sessions.get(id)!.path, JSON.stringify({ type: "turn_context", payload: { turn_id: continued.id } }) + "\n");
+  const withTools = await f.rpc("cache-continued-tools", "thread/turns/list", { threadId: id, limit: 1, itemsView: "presentation" });
+  assert.equal(withTools.data[0].items.at(-1).id, refreshed.data[0].items.at(-1).id);
+  const detail = await f.rpc("cache-continued-detail", "thread/turns/list", { threadId: id, limit: 1, itemsView: "full", detailItemId: refreshed.data[0].items.at(-1).id });
+  assert.equal(detail.data[0].items.length, 1);
+  assert.equal(detail.data[0].items[0].text, "ack");
+});
+
+for (const duringRead of [false, true]) test(`adopted explicit history respects archive intent before publication, race=${duringRead}`, async t => {
+  const id = "archive-body";
+  const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let hold = false;
+  const f = await createRegressionFixture(t, {
+    extraSessions: root => [[id, { id, cwd: root, archived: false, loaded: false, model: "gpt-test",
+      turns: [{ id: "archive-turn", status: "completed", items: [{ id: "archive-answer", type: "agentMessage", text: "retained answer" }] }] }]],
+    async onTurnsList(frame) {
+      if (hold && frame.params.threadId === id && frame.params.itemsView === "full") {
+        reading.resolve();
+        await release.promise;
+      }
+    },
+  });
+  await f.rpc("archive-adopt", "thread/read", { threadId: id, watch: true, initialTurnsPage: { limit: 1, itemsView: "presentation" } });
+  const full = { threadId: id, includeTurns: true };
+  if (duringRead) {
+    hold = true;
+    const denied = assert.rejects(f.rpc("archive-racing-full", "thread/read", full), { code: -32071 });
+    await reading.promise;
+    try { await f.rpc("archive-racing", "thread/archive", { threadId: id }); }
+    finally { hold = false; release.resolve(); }
+    await denied;
+  } else {
+    await f.rpc("archive-before", "thread/archive", { threadId: id });
+    const from = f.requests.length;
+    await assert.rejects(f.rpc("archive-denied-full", "thread/read", full), { code: -32071 });
+    assert.equal(f.requests.slice(from).some(call => call.method === "thread/read" && call.params.includeTurns === true), false);
+  }
+  const metadata = await f.rpc("archive-metadata", "thread/read", { threadId: id, includeTurns: false });
+  assert.equal(metadata.thread.archived, true);
+  assert.equal(metadata.thread.historyMode, "paginated");
+  const allowed = await f.rpc("archive-allowed-full", "thread/read", { ...full, openArchivedHistory: true });
+  assert.equal(allowed.thread.archived, true);
+  assert.equal(allowed.thread.turns[0].items[0].text, "retained answer");
+  assert.ok((await f.rpc("archive-control", "model/list", {})).data.length);
+});
+
+test("oversized first-page fallback stays paginated through the real client read coordinator", async t => {
+  const id = "oversized-first-page";
+  const turns = Array.from({ length: 5 }, (_, n) => ({ id: `oversized-${n}`, status: "completed",
+    items: [{ id: `answer-${n}`, type: "agentMessage", text: "x".repeat(9 * 1024 * 1024) }] }));
+  const f = await createRegressionFixture(t, {
+    extraSessions: root => [[id, { id, cwd: root, loaded: false, model: "gpt-test", turns,
+      path: join(root, "native-home", "oversized.jsonl") }]],
+    seed: async (directory, root) => {
+      const home = join(root, "native-home"), path = join(home, "oversized.jsonl");
+      await mkdir(home, { recursive: true });
+      await writeFile(path, turns.map(turn => JSON.stringify({ type: "turn_context", payload: { turn_id: turn.id } }) + "\n").join(""));
+      const previous = new TranscriptReadCache(directory, { nativeHome: home,
+        readThread: async () => ({ id, path, turns: [] }),
+        listTurns: async () => ({ data: structuredClone(turns).reverse(), nextCursor: null }) });
+      await previous.read(id);
+      await previous.close();
+    },
+  });
+  await assert.rejects(f.rpc("oversized-passive", "thread/read", { threadId: id, initialTurnsPage: { limit: 1, itemsView: "presentation" } }), { code: -32072 });
+  const metadata = await f.rpc("oversized-metadata", "thread/read", { threadId: id, includeTurns: false });
+  assert.equal(metadata.thread.historyMode, "paginated");
+  const calls: Frame[] = [];
+  const transport = new MemoryTransport({ async receive(raw, peer) {
+    const frame = parseJsonRpcMessage(raw);
+    if (!isJsonRpcRequest(frame)) return;
+    calls.push(frame);
+    try {
+      const result = await f.rpc(`coordinator-${frame.id}`, frame.method, frame.params ?? {});
+      peer.send(encodeJsonRpcMessage({ id: frame.id, result }));
+    } catch (error) {
+      const failure = error as Error & { code: number; data?: unknown };
+      peer.send(encodeJsonRpcMessage({ id: frame.id, error: { code: failure.code, message: failure.message, data: failure.data } }));
+    }
+  } });
+  const client = new JsonRpcAppServerClient({ hostId: "oversize-fixture", transport });
+  await client.connect({ clientInfo: { name: "oversize-regression", version: "1" } });
+  const session = await createCordisThreadSessionRuntime({ client, drainTailHistory: false });
+  try {
+    await assert.rejects(session.resume.read(id), { code: -32072 });
+    assert.ok(calls.some(call => call.method === "thread/read" && call.params.initialTurnsPage));
+    assert.ok(calls.some(call => call.method === "thread/read" && !call.params.initialTurnsPage));
+    assert.ok(calls.some(call => call.method === "thread/turns/list"));
+    assert.equal(calls.some(call => call.params?.includeTurns === true), false);
+    await assert.rejects(f.rpc("explicit-oversize", "thread/read", { threadId: id, includeTurns: true }), { code: -32072 });
+    assert.ok((await f.rpc("control-after-oversize", "model/list", {})).data.length);
+  } finally { await session.dispose(); await client.close(); }
 });

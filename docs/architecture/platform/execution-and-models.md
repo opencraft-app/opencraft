@@ -549,6 +549,39 @@ recovery; the new provider retry policy is currently wired to Codex only.
 
 ### Native history read fault boundary
 
+The single-stack Server Codex Host uses `TranscriptReadCache` for initial Turn
+pages and subsequent Turn pages, including Threads adopted by the provider
+bridge. It reuses `codex/cache/transcript-index.sqlite` and the companion
+`cache/transcripts` projections: database migration 1 and projection schema 2
+are unchanged. A warm read validates native metadata and the rollout watermark,
+then the storage Worker reads indexed byte ranges. No native Item body is read
+on a warm hit. Adoption keeps the same native cache key; Bridge history identity
+projection still maps newly created Turns and Items to their public IDs.
+
+Missing, corrupt or stale disposable projections follow the existing cache
+reconciliation path. Native Turn headers rebuild the index, and only requested
+Turns hydrate through paginated Items, with at most four cold Turns acquired
+before returning a continuation cursor. Warm pages retain their requested Turn
+count subject to the byte budget. Older natives without Item pagination use
+opaque native header cursors to materialize just the selected Turn. Natives
+without header pagination fall back to shrinking full Turn pages. Native pages and Worker-to-Host pages
+are bounded to 8 MiB; a smaller successful page retains its continuation cursor.
+A single full Turn or Item that cannot fit returns `HISTORY_RESPONSE_TOO_LARGE`
+rather than growing the limit. Presentation pages keep collapsed tool outputs
+deferred, with the existing detail cursor. Detail Item IDs are reverse-projected
+through the route's fenced identity history before storage selects and budgets
+the requested Item, including after Gateway restart; publication rechecks the
+public identity. Each cache request has a 30-second
+deadline and at most 64 requests can be admitted; cancellation of a native
+fallback RPC retires its isolated socket. Every single-stack `thread/read`
+response declares paginated history, including metadata retries after an
+oversized initial page. Client `thread/read` and `thread/items/list` native
+responses use the same 8 MiB limit. Explicit unpaged reads assemble chronological
+cache pages within that total budget and never request a full native transcript, so client
+fallbacks cannot reintroduce large history frames. Internal native observations
+retain their separate isolation boundary. The Bridge Host validates archive
+intent and retained ownership before local acquisition and before publication.
+
 Codex Core history reads (`thread/read`, `thread/turns/list`, `thread/items/list`) use a Host-owned pool of bounded read-only native sockets with capped concurrency and queue depth. A socket initializes once and serves at most one RPC at a time; subsequent reads reuse it without repeating native connection initialization. Each RPC has a unique transport ID mapped back to its caller ID, so duplicate or late replies cannot satisfy another request. Its deadline includes queueing, health lookup, initialization and response delivery. Expired queued work starts no new connection. Timeout, malformed or oversized replies retire that slot; failed requests are not replayed. Transport reset fails old reads and retires their connections before a new incarnation can initialize. Host close drains pending reads and prevents late health results from allocating sockets. They do not subscribe, resume, run tools or own the Core process. An oversized response or read socket failure resolves only its originating RPC; it cannot publish failure on the shared execution/subscription socket. Payload limits stay bounded, with a non-retryable `HISTORY_RESPONSE_TOO_LARGE` response for oversized pages. Host queue/Goal/tool-configuration resumes explicitly exclude history. Capacity retries inspect one summary turn, and schedule inspection scans bounded summary pages, retaining unknown when the target is unavailable. This is a failure-domain boundary, not tenant data separation or process-level resource isolation.
 
 ### Execution observation and bounded history delivery

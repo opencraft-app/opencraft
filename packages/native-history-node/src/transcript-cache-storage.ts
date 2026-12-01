@@ -150,7 +150,7 @@ export class TranscriptCacheStorage {
     rmSync(paths.turns, { force: true }); rmSync(paths.blobs, { recursive: true, force: true });
     mkdirSync(this.directory,{recursive:true,mode:0o700});
   }
-  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string): ThreadTurnsListResponse {
+  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string, pageBytes?: number, hydrationTurns?: number): ThreadTurnsListResponse {
     const db = this.database(), meta = db.prepare("SELECT * FROM opencraft_cache_meta WHERE thread_id=?").get(threadId)! as Row;
     let before = Number.MAX_SAFE_INTEGER;
     let after = -Number.MAX_SAFE_INTEGER;
@@ -169,7 +169,11 @@ export class TranscriptCacheStorage {
     const fd = itemsView !== "notLoaded" ? openSync(this.paths(threadId).turns, "r") : null;
     try {
       const fileSize = fd === null ? 0 : fstatSync(fd).size;
-      const data = rows.slice(0, limit).map(row => {
+      const data = [];
+      let bytes = 1024;
+      let missing = 0;
+      for (const row of rows.slice(0, limit)) {
+        const read = () => {
         if (fd === null) return { id: row.turn_id, status: row.status, items: [], itemsView: "notLoaded" as const };
         if (!Number.isSafeInteger(row.byte_offset) || !Number.isSafeInteger(row.byte_length)
           || row.byte_offset < 0 || row.byte_length < 1 || row.byte_length > fileSize - row.byte_offset)
@@ -225,8 +229,28 @@ export class TranscriptCacheStorage {
           }
           return restored;
         }) };
-      });
-      return { data, nextCursor: rows.length > limit ? `${sortDirection === "asc" ? "transcript-asc" : "transcript"}:${meta.epoch}:${rows[limit - 1]!.turn_seq}` : null,
+        };
+        const turn = read();
+        if (itemsView !== "notLoaded" && turn.itemsView === "notLoaded" && hydrationTurns !== undefined) {
+          // A warm prefix is already a useful page. Do not hydrate older Turns
+          // on every repeated open just because the caller permits more rows.
+          if (data.length && missing === 0) break;
+          if (++missing > hydrationTurns) {
+            if (data.length) break;
+            throw new Error("Transcript hydration changed during read");
+          }
+        }
+        if (pageBytes !== undefined) {
+          const size = Buffer.byteLength(JSON.stringify(turn)) + 1;
+          if (bytes + size > pageBytes) {
+            if (data.length) break;
+            throw Object.assign(new Error("History response is too large; use a smaller history page"), { code: -32072 });
+          }
+          bytes += size;
+        }
+        data.push(turn);
+      }
+      return { data, nextCursor: rows.length > data.length ? `${sortDirection === "asc" ? "transcript-asc" : "transcript"}:${meta.epoch}:${rows[data.length - 1]!.turn_seq}` : null,
         itemsPaginationByTurnId: {}, totalTurnCount: Number(meta.total_turns) };
     } finally { if (fd !== null) closeSync(fd); }
   }

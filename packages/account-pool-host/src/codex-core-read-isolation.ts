@@ -13,6 +13,8 @@ type ReadJob = {
   resolve(reply: string): void;
   timer: ReturnType<typeof setTimeout>;
   settled: boolean;
+  signal?: AbortSignal;
+  abort?: () => void;
   deadline: number;
   slot?: ReadSlot;
 };
@@ -38,9 +40,9 @@ export class CodexCoreReadIsolation {
     } });
   }
 
-  read(message: ReadMessage): Promise<string> {
+  read(message: ReadMessage, signal?: AbortSignal): Promise<string> {
     const available = [...this.slots].some(slot => slot.job === null);
-    if (this.closed || !isIsolatedCoreRead(message)
+    if (this.closed || signal?.aborted || !isIsolatedCoreRead(message)
       || (!available && this.slots.size >= this.limits.concurrency && this.queue.length >= this.limits.queue)) {
       return Promise.resolve(this.failure(message));
     }
@@ -48,6 +50,9 @@ export class CodexCoreReadIsolation {
       const job: ReadJob = { message, wireId: `opencraft-history-${++this.sequence}`, resolve,
         timer: setTimeout(() => this.finish(job, this.failure(message), true), this.limits.timeoutMs), settled: false,
         deadline: performance.now() + this.limits.timeoutMs };
+      job.signal = signal;
+      job.abort = () => this.finish(job, this.failure(message), true);
+      signal?.addEventListener("abort", job.abort, { once: true });
       this.queue.push(job);
       this.pump();
     });
@@ -142,6 +147,7 @@ export class CodexCoreReadIsolation {
   private finish(job: ReadJob, reply: string, retire = false): void {
     if (job.settled) return;
     job.settled = true; clearTimeout(job.timer);
+    if (job.abort) job.signal?.removeEventListener("abort", job.abort);
     const index = this.queue.indexOf(job);
     if (index !== -1) this.queue.splice(index, 1);
     if (job.slot) {
