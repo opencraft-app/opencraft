@@ -38,7 +38,7 @@ test('new Gateway negotiates a bounded history gate with an older Host', async (
   await gateway.close();
 });
 
-for (const scenario of ['success', 'busy', 'archived-during-read', 'owner-changed', 'owner-epoch-changed'])
+for (const scenario of ['success', 'busy', 'archived-before-read', 'archived-during-read', 'owner-changed', 'owner-epoch-changed'])
 test(`local Bridge history uses Host admission without duplicate native reads: ${scenario}`, async () => {
   const threadId = 'bridge:codex:read-admission', frames: any[] = [];
   let admissions = 0, reads = 0, nativeId = 'native';
@@ -54,8 +54,8 @@ test(`local Bridge history uses Host admission without duplicate native reads: $
         assert.deepEqual((body as any).params, { view: 'admission' });
         admissions++;
         trace.push('admit');
-        if (scenario === 'archived-during-read' && admissions === 2)
-          return Response.json({ error: { code: -32071, message: 'Thread is archived', data: { code: 'THREAD_ARCHIVED' } } }, { status: 400 });
+        if (scenario === 'archived-before-read' || scenario === 'archived-during-read' && admissions === 2)
+          return Response.json({ error: 'Thread is archived', code: -32071, kind: 'explicit-reject', data: { code: 'THREAD_ARCHIVED' } }, { status: 409 });
         return Response.json({ generation: 'g1', epoch: scenario === 'owner-epoch-changed' && admissions === 2 ? 2 : 1 });
       },
       inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
@@ -89,8 +89,8 @@ test(`local Bridge history uses Host admission without duplicate native reads: $
     await send('init', 'initialize');
     await send('read', 'thread/turns/list', { threadId, itemsView: 'notLoaded', limit: 1 });
     const reply = frames.find(frame => frame.id === 'read');
-    assert.equal(reads, 1);
-    assert.equal(admissions, scenario === 'busy' ? 1 : 2);
+    assert.equal(reads, scenario === 'archived-before-read' ? 0 : 1);
+    assert.equal(admissions, ['busy', 'archived-before-read'].includes(scenario) ? 1 : 2);
     if (scenario === 'busy') {
       assert.equal(reply.error.code, -32073);
       assert.deepEqual(reply.error.data, { code: 'HISTORY_READ_UNAVAILABLE', retryable: true, maxBytes: 8 * 1024 * 1024 });
@@ -98,6 +98,7 @@ test(`local Bridge history uses Host admission without duplicate native reads: $
       assert.equal(reply.result.data[0].id, 'turn');
       assert.deepEqual(trace, ['admit', 'read', 'project', 'admit']);
     }
+    else if (scenario === 'archived-before-read') assert.equal(reply.error.code, -32071);
     else assert.ok(reply.error, 'a late archive or owner replacement cannot publish history');
   } finally { await session.close(); }
 });
