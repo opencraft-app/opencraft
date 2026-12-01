@@ -1,5 +1,5 @@
 import { open, realpath } from "node:fs/promises";
-import { relative, isAbsolute } from "node:path";
+import { relative, isAbsolute, sep } from "node:path";
 
 export class OversizedRolloutLineError extends Error {
   constructor(message: string) {
@@ -27,9 +27,20 @@ export class RolloutSourceReplacedError extends Error {
   }
 }
 
+export function isContainedRelativePath(
+  child: string,
+  pathImpl: Pick<typeof import("node:path"), "sep" | "isAbsolute"> = { sep, isAbsolute },
+): boolean {
+  return Boolean(child)
+    && child !== ".."
+    && !child.startsWith(`..${pathImpl.sep}`)
+    && !child.startsWith("../")
+    && !pathImpl.isAbsolute(child);
+}
+
 export async function canonicalRolloutPath(path: string, nativeHome: string): Promise<string> {
   const root = await realpath(nativeHome), canonical = await realpath(path), child = relative(root, canonical);
-  if (!child || child === ".." || child.startsWith("../") || isAbsolute(child)) throw new RolloutOutsideHomeError();
+  if (!isContainedRelativePath(child)) throw new RolloutOutsideHomeError();
   return canonical;
 }
 
@@ -83,11 +94,13 @@ export async function readRolloutIncrement<T>(options: RolloutReadOptions<T>): P
   const path = await canonicalRolloutPath(options.path, options.source?.nativeHome ?? options.nativeHome);
   const file = await open(path, "r");
   try {
-    const stat = await file.stat(), identity = `${stat.dev}:${stat.ino}`;
-    if (!Number.isSafeInteger(options.cursor) || options.cursor < 0 || options.cursor > stat.size
+    const stat = await file.stat({ bigint: true });
+    if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Rollout exceeds safe file size");
+    const size = Number(stat.size), identity = `${stat.dev}:${stat.ino}`;
+    if (!Number.isSafeInteger(options.cursor) || options.cursor < 0 || options.cursor > size
       || (options.identity !== null && options.identity !== identity)) throw new RolloutSourceReplacedError();
     const capacity = 1024 * 1024;
-    const buffer = Buffer.alloc(Math.min(capacity, stat.size - options.cursor));
+    const buffer = Buffer.alloc(Math.min(capacity, size - options.cursor));
     const { bytesRead } = await file.read(buffer, 0, buffer.length, options.cursor);
     let cursor = options.cursor, start = 0, missing = false;
     const events: T[] = [];
@@ -110,6 +123,6 @@ export async function readRolloutIncrement<T>(options: RolloutReadOptions<T>): P
       }
     }
     await options.source?.validate();
-    return { cursor, identity, events, missing, more: cursor < stat.size, bytes: bytesRead };
+    return { cursor, identity, events, missing, more: cursor < size, bytes: bytesRead };
   } finally { await file.close(); }
 }

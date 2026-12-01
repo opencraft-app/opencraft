@@ -61,7 +61,7 @@ while True:
  if not base or attached:break
  id=base['thread_id'];end=base;p=locate(id)
 segments.reverse();dbpath=canonical(home/'thread_history_1.sqlite')
-db=sqlite3.connect('file:'+str(dbpath)+'?mode=ro',uri=True,timeout=1);db.row_factory=sqlite3.Row;db.execute('PRAGMA query_only=ON');db.execute('BEGIN')
+db=sqlite3.connect(dbpath.as_uri()+'?mode=ro',uri=True,timeout=1);db.row_factory=sqlite3.Row;db.execute('PRAGMA query_only=ON');db.execute('BEGIN')
 cols={row[1] for row in db.execute('PRAGMA table_info(thread_items)')}
 if not {'thread_id','turn_id','item_id','rollout_ordinal','item_json'}.issubset(cols):print('null');sys.exit(0)
 turncols={row[1] for row in db.execute('PRAGMA table_info(thread_turns)')}

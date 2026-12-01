@@ -343,15 +343,18 @@ export class RolloutDerivedTokenUsage {
         // reprojected while its pre-read size:dev:ino is unchanged. Content
         // failures also watch mtime, so an in-place same-size correction is
         // read again. A missing identity can still be read once the cursor fits.
-        const current = await stat8(String(file.path)).catch(() => null);
+        const current = await stat8(String(file.path), { bigint: true }).catch(() => null);
         if (this.closed) return false;
-        base = current ? `${current.size}:${current.dev}:${current.ino}` : "missing";
-        stamped = current ? `${base}:${current.mtimeMs}` : "missing";
+        const currentIdentity = current ? `${current.dev}:${current.ino}` : null;
+        base = current ? `${current.size}:${currentIdentity}` : "missing";
+        stamped = current ? `${base}:${current.mtimeNs}` : "missing";
         const seen = this.steadyReplacement.get(thread);
         const comparable = seen?.content ? stamped : base;
-        const readableAgain = !!current && Number(file.cursor) <= current.size && (file.identity === null || `${current.dev}:${current.ino}` === file.identity);
+        const cursor = Number(file.cursor);
+        const cursorBigInt = Number.isSafeInteger(cursor) ? BigInt(cursor) : null;
+        const readableAgain = !!current && cursorBigInt !== null && cursorBigInt <= current.size && (file.identity === null || currentIdentity === file.identity);
         if (file.complete === 1 && file.error === "source-replaced" && seen?.fingerprint === comparable && (seen.content || !readableAgain)) return true;
-        if (file.complete === 1 && file.error === null && file.identity !== null && current && current.size === Number(file.cursor) && `${current.dev}:${current.ino}` === file.identity) {
+        if (file.complete === 1 && file.error === null && file.identity !== null && current && cursorBigInt !== null && current.size === cursorBigInt && currentIdentity === file.identity) {
           this.clearGap(`file:${thread}`);
           return true;
         }

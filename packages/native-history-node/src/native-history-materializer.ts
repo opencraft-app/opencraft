@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readSync, realpathSync, rmSync, writeSync } from "node:fs";
-import { join, relative, isAbsolute } from "node:path";
+import { join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
+import { isContainedRelativePath } from "./codex-rollout-reader.js";
 import { NATIVE_HISTORY_EXPORTER } from "./native-history-exporter.js";
 import { NATIVE_HISTORY_RPC_READER } from "./native-history-rpc-reader.js";
 import {
@@ -51,7 +52,7 @@ export function materializeNativeTurn(
   const canonicalHome = realpathSync(home),
     path = realpathSync(nativePath),
     rel = relative(canonicalHome, path);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw Error("Native history escaped its HOME");
+  if (!isContainedRelativePath(rel)) throw Error("Native history escaped its HOME");
   const stage = join(directory, `.native-${randomUUID()}.tmp`),
     deadline = cancellation?.deadline ?? Date.now() + 30_000;
   const { items: _items, itemsView: _view, ...metadata } = turn;

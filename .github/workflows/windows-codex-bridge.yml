@@ -15,6 +15,7 @@ on:
       - apps/codex-core/src/**
       - apps/opencraft-daemon/src/codex-*
       - packages/account-pool-host/src/**
+      - packages/native-history-node/src/**
       - packages/sqlite-node/src/**
       - runtime/codex/**
       - scripts/packaging/stage-codex-runtime.mjs
@@ -28,6 +29,7 @@ on:
       - apps/codex-core/src/**
       - apps/opencraft-daemon/src/codex-*
       - packages/account-pool-host/src/**
+      - packages/native-history-node/src/**
       - packages/sqlite-node/src/**
       - runtime/codex/**
       - scripts/packaging/stage-codex-runtime.mjs

@@ -520,3 +520,41 @@ test("single oversized Unicode Item remains readable through bounded byte ranges
     code: -32602,
   });
 });
+
+test("materializeNativeTurn opens native SQLite read-only via file URI when HOME contains URI-reserved characters", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "history-uri-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "native #?% home");
+  const out = join(root, "out");
+  const blobs = join(root, "blobs");
+  await mkdir(home, { recursive: true });
+  await mkdir(out, { recursive: true });
+  const rollout = join(home, "rollout.jsonl");
+  await writeFile(rollout, "{}\n");
+  const db = new DatabaseSync(join(home, "thread_history_1.sqlite"));
+  db.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT);
+    CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_type TEXT,rollout_ordinal INTEGER,item_json TEXT);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT PRIMARY KEY,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);
+    INSERT INTO thread_history_projection_state VALUES('thread',3,1);
+    INSERT INTO thread_turns VALUES('thread','turn-1');
+    INSERT INTO thread_items VALUES('thread','turn-1','item-1','agentMessage',0,'{"id":"item-1","type":"agentMessage","text":"uri-ok"}');`);
+  db.close();
+
+  const projection = materializeNativeTurn(
+    home,
+    out,
+    "thread",
+    { id: "turn-1", status: "completed", items: [] },
+    (item) => ({ item, blobs: [] }),
+    rollout,
+    blobs,
+    undefined,
+    3,
+  );
+  assert.ok(projection, "exporter should materialize turn from URI-encoded native SQLite path");
+  assert.equal(projection.items.length, 1);
+  assert.equal(projection.items[0]!.id, "item-1");
+  const content = JSON.parse(await readFile(projection.path, "utf8"));
+  assert.equal(content.items[0].text, "uri-ok");
+});
