@@ -68,6 +68,7 @@ export function createOrchestrationHistoryRelay(
   const socketLifetimes = new WeakMap<WebSocket, AbortController>();
   const waiting = new Set<() => void>();
   const inFlight = new Set<Promise<void>>();
+  const sendingBytes = new WeakMap<WebSocket, number>();
   let active = 0;
   function release() {
     active--;
@@ -93,12 +94,12 @@ export function createOrchestrationHistoryRelay(
   async function serveRequest(m: Record<string, unknown>, life: AbortSignal, publish: (value: unknown, signal: AbortSignal) => Promise<void>) {
     const signal = AbortSignal.any([life, shutdown.signal, AbortSignal.timeout(30_000)]);
     const deliver = (value: unknown) => publish(value, signal);
-    if (!await admit(signal)) {
-      if (signal.aborted) return;
-      await deliver(failure(m.id));
-      return;
-    }
+    const admitted = await admit(signal);
     try {
+      if (!admitted) {
+        if (!signal.aborted) await deliver(failure(m.id));
+        return;
+      }
       const params = object(m.params),
         refs = publication.references(params);
       const unavailable = { id: m.id, error: { code: -32004, message: "Conversation not found or unavailable" } };
@@ -154,7 +155,7 @@ export function createOrchestrationHistoryRelay(
     } catch (error) {
       if (!signal.aborted) throw error;
     } finally {
-      release();
+      if (admitted) release();
     }
   }
   return {
@@ -170,6 +171,21 @@ export function createOrchestrationHistoryRelay(
         if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
         if (socket.readyState !== WebSocket.OPEN) return;
         signal.throwIfAborted();
+        const bytes = Buffer.byteLength(wire);
+        // History owns at most 8 MiB of a shared lane, and never fills more
+        // than half its 32 MiB queue. Execution receipts keep their own room.
+        while ((sendingBytes.get(socket) ?? 0) + bytes > CODEX_HISTORY_MAX_BYTES
+          || socket.bufferedAmount + bytes > 16 * 1024 * 1024) {
+          await new Promise<void>((resolve, reject) => {
+            const abort = () => { clearTimeout(timer); reject(signal.reason); };
+            const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, 10);
+            signal.addEventListener("abort", abort, { once: true });
+            if (signal.aborted) abort();
+          });
+          signal.throwIfAborted();
+          if (socket.readyState !== WebSocket.OPEN) return;
+        }
+        sendingBytes.set(socket, (sendingBytes.get(socket) ?? 0) + bytes);
         await new Promise<void>((resolve, reject) => {
           const finish = (error?: unknown) => {
             signal.removeEventListener("abort", abort);
@@ -177,7 +193,11 @@ export function createOrchestrationHistoryRelay(
           };
           const abort = () => finish(signal.reason);
           signal.addEventListener("abort", abort, { once: true });
-          try { socket.send(wire, finish); } catch (error) { finish(error); }
+          const sent = (error?: unknown) => {
+            sendingBytes.set(socket, Math.max(0, (sendingBytes.get(socket) ?? 0) - bytes));
+            finish(error);
+          };
+          try { socket.send(wire, sent); } catch (error) { sent(error); }
         });
       });
     },

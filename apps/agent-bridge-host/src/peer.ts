@@ -7,6 +7,7 @@ type PeerFailure = 'transport' | 'protocol' | 'callback' | 'lease-cleanup' | 'cl
 /** One pinned generation owns one sandbox and bridge. No gateway lifetime here. */
 export class Peer {
   supportsRetainedArchives = false;
+  supportsHistoryAdmission = false;
   private sandbox?: Sandbox;
   private child?: SandboxProcess;
   private pending = new Map<string, { resolve(value: BridgeWireMessage): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
