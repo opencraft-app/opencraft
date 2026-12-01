@@ -1342,8 +1342,8 @@ test("archived Bridge queues stay dormant across restart and resume on confirmed
   await accepted(host, "create");
 
   // A closed receipt remains visible for this history scope, and is not a pending delivery.
-  assert.deepEqual(await host.observe({ serverId: "server-1", threadId: "thread-1", method: "history/read",
-    params: { view: "admission" } }), {});
+  assert.equal((await host.observe({ serverId: "server-1", threadId: "thread-1", method: "history/read",
+    params: { view: "admission" } }) as { generation: string }).generation, "g1");
   assert.equal(await readFile(reads, "utf8"), "", "Host admission never acquires native history");
   const route = JSON.stringify(["server-1", "thread-1"]);
   const storage = (host as unknown as { storage: Storage }).storage;
@@ -1377,7 +1377,7 @@ test("archived Bridge queues stay dormant across restart and resume on confirmed
     await assert.rejects(observe(params), { code: -32071 });
   }
   assert.equal(await readFile(reads, "utf8"), "", "ordinary history does not reach the archived provider");
-  assert.deepEqual(await observe({ view: "admission", openArchivedHistory: true }), {});
+  assert.equal((await observe({ view: "admission", openArchivedHistory: true }) as { generation: string }).generation, "g1");
   assert.equal(await readFile(reads, "utf8"), "", "explicit archive admission also avoids native history");
   const metadata = () => observe({ view: "thread", includeTurns: false }) as Promise<{ thread: { archived?: boolean } }>;
   assert.equal((await metadata()).thread.archived, true);

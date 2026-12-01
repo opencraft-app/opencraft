@@ -1369,7 +1369,6 @@ export class BridgeHost {
         throw Error("Observation owner changed");
       if (!recovered) retainedNativeId = latest.nativeId;
     }
-    if (params.view === "admission") return {};
     const response = await peer.request(`host-observation:${randomUUID()}`, "history/read", {
       ...params,
       ...(retainedNativeId !== null ? { retainedNativeSessionId: retainedNativeId } : {}),
@@ -1399,6 +1398,7 @@ export class BridgeHost {
       throw Error("Observation owner changed");
     if ("error" in response) throw Object.assign(Error(response.error.message), response.error);
     if (!("result" in response)) throw Error("Invalid observation response");
+    if (params.view === "admission") return { generation: after.generation, epoch: after.epoch };
     if (params.view === "thread" && (after.archiveState === "archived" || metadataOnly && after.archiveState === "active") &&
       thread && typeof thread === "object" && !Array.isArray(thread))
       return { ...result as object, thread: { ...thread, archived: after.archiveState === "archived" } };
