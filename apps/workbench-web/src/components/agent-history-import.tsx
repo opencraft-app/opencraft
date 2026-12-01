@@ -46,7 +46,7 @@ export function AgentHistoryImport({ hostId, identityScope, agentId, enabled, re
   };
   return <section className="agent-history" aria-busy={busy}>
     <h3>{intl.formatMessage({ id: "onboard.history.title", defaultMessage: "Bring your local conversations" })}</h3>
-    <p>{intl.formatMessage({ id: "onboard.history.description", defaultMessage: "Choose conversations to import into myself. They will appear in your conversation list, ready to continue. You can also skip this step." })}</p>
+    <p>{intl.formatMessage({ id: "onboard.history.description", defaultMessage: "Choose conversations to import into OpenCraft. They will appear in your conversation list, ready to continue." })}</p>
     {query.isPending ? <p role="status">{intl.formatMessage({ id: "onboard.history.loading", defaultMessage: "Reading local conversations…" })}</p> : null}
     {query.isError ? <div role="status"><p>{intl.formatMessage({ id: "onboard.history.loadFailed", defaultMessage: "Couldn't read local conversations. Retry or continue without importing." })}</p><Button size="sm" variant="ghost" disabled={query.isFetching || busy} onClick={() => { void query.refetch(); }}>{intl.formatMessage({ id: "onboard.agent.retry", defaultMessage: "Retry" })}</Button></div> : null}
     {conversations.length ? <>

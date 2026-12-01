@@ -297,6 +297,7 @@ export function HostlessWorkbench({
         extensionRuntime={supervisor.extensions}
         extensionManager={supervisor.extensionManager}
         onProvisionHost={supervisor.provisionHost}
+        hostProfiles={supervisor.hostProfiles}
         onOpenView={openExtensionView}
         onPushViewResource={pushExtensionViewResource}
         onReplaceViewResource={replaceExtensionViewResource}

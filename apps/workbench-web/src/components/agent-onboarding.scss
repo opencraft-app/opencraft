@@ -64,6 +64,7 @@
     padding: 0;
     border: .5px solid var(--color-border-default);
     border-radius: calc(var(--radius-token-settings-card) - 2px);
+    overflow: hidden;
     > li + li { border-top: .5px solid var(--color-border-default); }
   }
   &__skeleton { height: 58px; background: color-mix(in srgb, var(--color-text) 4%, transparent); }
@@ -103,7 +104,19 @@
     align-items: center;
     gap: calc(var(--spacing) * 2);
   }
-  &__footer { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 3); }
+  &__footer { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 4); }
+  &__footer-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); }
+  &__subtitle { @include typography.role(caption, secondary); margin: calc(var(--spacing) * 1.5) 0 0; }
+  &__selected-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1.25);
+    padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-text) 7%, transparent);
+    color: var(--color-text);
+    @include typography.role(caption, primary);
+  }
 }
 
 .agent-onboard__toolbar {
@@ -114,8 +127,8 @@
 }
 .agent-onboard__selection { @include typography.role(body, secondary); }
 
-.agent-onboard__continue { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.agent-onboard__continue-hint { @include typography.role(metadata, secondary); max-width: 20rem; margin: var(--spacing) 0 0; }
+.agent-onboard__continue { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; margin-inline-start: auto; }
+.agent-onboard__continue-hint { @include typography.role(metadata, secondary); max-width: 20rem; margin: var(--spacing) 0 0; text-align: end; }
 
 .agent-history {
   margin-block: calc(var(--spacing) * 4);

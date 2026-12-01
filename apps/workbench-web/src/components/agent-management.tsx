@@ -5,7 +5,7 @@ import { useAgentAvailability } from "../runtime/use-agent-availability";
 import { resolveOnboardingHostId } from "../runtime/use-silent-onboarding-rescan";
 import { AgentOnboarding, type AgentOnboardingProps } from "./agent-onboarding";
 
-export function HostAgentOnboarding({ targetHostId, ...props }: Pick<AgentOnboardingProps, "presentation" | "onFinish" | "onClose" | "onUseModels" | "onImported"> & { targetHostId?: string }) {
+export function HostAgentOnboarding({ targetHostId, ...props }: Pick<AgentOnboardingProps, "presentation" | "onFinish" | "onClose" | "onUseModels" | "onConfigureApiKeys" | "onImported"> & { targetHostId?: string }) {
   const snapshot = useAppServerHostSnapshot();
   const hosts = useAppServerHosts();
   const hostId = resolveOnboardingHostId(targetHostId ?? snapshot.hostId, hosts.profiles);

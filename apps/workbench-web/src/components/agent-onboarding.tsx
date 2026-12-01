@@ -4,13 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AppServerMethodParams,
   AppServerMethodResult,
-  OnboardingAgentSnapshot,
   OnboardingSnapshot,
 } from "@opencraft/appserver-protocol";
 import { useIntl } from "@opencraft/i18n/react";
 import { SettingsListItem, SettingsSection, SettingsSwitch, SettingsTextInput } from "@opencraft/extension-react";
-import { CheckIcon } from "@opencraft/design-system-web/action-icons";
-import { ResetIcon } from "@opencraft/design-system-web/action-icons";
+import { CheckIcon, ResetIcon } from "@opencraft/design-system-web/action-icons";
 import { IconButton } from "@opencraft/design-system-web/button";
 import { DiscreteSlider } from "@opencraft/design-system-web/discrete-slider";
 import {
@@ -54,6 +52,7 @@ export interface AgentOnboardingProps {
   readonly presentation: "gate" | "sheet" | "settings" | "history";
   readonly onFinish?: (modelId: string) => void | Promise<void>;
   readonly onUseModels?: () => void;
+  readonly onConfigureApiKeys?: () => void;
   readonly onClose?: () => void;
   readonly onImported?: () => void | Promise<void>;
   readonly agentPreferences?: {
@@ -78,6 +77,7 @@ function AgentOnboardingContent({
   presentation,
   onFinish,
   onUseModels,
+  onConfigureApiKeys,
   onClose,
   onImported,
   agentPreferences,
@@ -145,6 +145,7 @@ function AgentOnboardingContent({
     }
   };
   const agents = projectAgentDirectory(catalogModels ?? [], status.data?.agents ?? [], nameOf);
+  const isGate = presentation === "gate";
   const historyOnly = presentation === "history";
   const management = presentation === "settings" || historyOnly;
   const historyReadyAgent = agents.find((agent) => (agent.id === "codex" || agent.id === "cursor") && agent.ready);
@@ -183,12 +184,18 @@ function AgentOnboardingContent({
   const defaultEntry = defaults?.find((model) => model.isDefault) ?? defaults?.[0];
   const defaultModel = defaultEntry?.id;
   const selectedChoice = chosenModel?.agentId === expanded ? chosenModel : null;
+  const gateFallbackDefault =
+    !agentModels.isPending && defaultModel
+      ? { id: defaultModel, name: defaultEntry?.name ?? expandedEntry?.label ?? defaultModel }
+      : null;
   const selected = !expandedReady
     ? null
-    : (models.find((model) => model.id === selectedChoice?.id) ??
-      models.find((model) => model.id === defaultModel) ??
-      models[0] ??
-      (!agentModels.isPending && selectedChoice?.id === defaultModel ? selectedChoice : null));
+    : isGate
+      ? (models.find((model) => model.id === defaultModel) ?? models[0] ?? gateFallbackDefault)
+      : (models.find((model) => model.id === selectedChoice?.id) ??
+        models.find((model) => model.id === defaultModel) ??
+        models[0] ??
+        (!agentModels.isPending && selectedChoice?.id === defaultModel ? selectedChoice : null));
   const selectedModel = selected?.id ?? null;
   const optionModels: ComposerModelOption[] = models.map((model) => ({
     id: model.id,
@@ -207,7 +214,16 @@ function AgentOnboardingContent({
     selectedFamily && selectedVariant
       ? `${selectedFamily.label} · ${modelEffortLabel(intl, selectedVariant.effort, selectedVariant.effort)}`
       : (selected?.name ?? null);
-  const step = requestedStep === "start" && selectedModel ? "start" : "agent";
+  const step = !isGate && requestedStep === "start" && selectedModel ? "start" : "agent";
+  const handleStartChatting = () => {
+    if (!selectedModel || !expandedReady) return;
+    setFinishing(true);
+    setFinishFailed(false);
+    void Promise.resolve()
+      .then(() => onFinish?.(selectedModel))
+      .catch(() => setFinishFailed(true))
+      .finally(() => setFinishing(false));
+  };
   const refreshButton = (
     <IconButton
       size="accessory"
@@ -229,7 +245,7 @@ function AgentOnboardingContent({
           {intl.formatMessage({ id: "onboard.agent.backToSettings", defaultMessage: "Back to model settings" })}
         </Button>
       ) : null}
-      {!management ? (
+      {!management && !isGate ? (
         <>
           {presentation === "sheet" ? (
             <Button variant="ghost" size="sm" disabled={finishing || historyBusy} onClick={onClose}>
@@ -255,6 +271,14 @@ function AgentOnboardingContent({
           </h2>
           {refreshButton}
         </header>
+      ) : null}
+      {isGate ? (
+        <p className="agent-onboard__subtitle">
+          {intl.formatMessage({
+            id: "onboard.agent.gateDescription",
+            defaultMessage: "Sign in to an agent on this computer to start chatting. You can switch models anytime.",
+          })}
+        </p>
       ) : null}
       {step === "start" && !management ? (
         <p className="agent-onboard__selection">
@@ -331,7 +355,7 @@ function AgentOnboardingContent({
                 <li
                   key={entry.id}
                   data-agent={agent?.id ?? entry.id}
-                  data-selected={!management && expanded === entry.id}
+                  data-selected={!management && ready && expanded === entry.id}
                 >
                   <SettingsListItem
                     label={entry.label}
@@ -358,7 +382,39 @@ function AgentOnboardingContent({
                             })}
                           </Button>
                         ) : null}
-                        {ready && !management ? (
+                        {isGate && ready ? (
+                          expanded === entry.id ? (
+                            expandedEntry?.native && agentModels.isError && !defaultModel ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={agentModels.isFetching || finishing}
+                                onClick={() => {
+                                  void agentModels.refetch();
+                                }}
+                              >
+                                {intl.formatMessage({ id: "onboard.agent.retry", defaultMessage: "Retry" })}
+                              </Button>
+                            ) : (
+                              <span className="agent-onboard__selected-badge">
+                                <CheckIcon size={14} aria-hidden="true" />
+                                <span>
+                                  {intl.formatMessage({ id: "onboard.agent.selected", defaultMessage: "Selected" })}
+                                </span>
+                              </span>
+                            )
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={finishing}
+                              onClick={() => setChosenAgent(entry.id)}
+                            >
+                              {intl.formatMessage({ id: "onboard.agent.selectAction", defaultMessage: "Select" })}
+                            </Button>
+                          )
+                        ) : null}
+                        {ready && !management && !isGate ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -418,7 +474,7 @@ function AgentOnboardingContent({
                             {intl.formatMessage({ id: "onboard.agent.signIn", defaultMessage: "Sign in" })}
                           </Button>
                         ) : null}
-                        {agent && !activity && agent.installed && agent.authenticated !== false ? (
+                        {!isGate && agent && !activity && agent.installed && agent.authenticated !== false ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -430,7 +486,7 @@ function AgentOnboardingContent({
                             {intl.formatMessage({ id: "onboard.agent.signInAgain", defaultMessage: "Sign in again" })}
                           </Button>
                         ) : null}
-                        {agentPreferences && !historyOnly && entry.ready ? (
+                        {agentPreferences && !historyOnly && !isGate && entry.ready ? (
                           <SettingsSwitch
                             label={entry.label}
                             checked={agentPreferences.enabled(entry.id)}
@@ -441,7 +497,7 @@ function AgentOnboardingContent({
                       </span>
                     }
                   />
-                  {ready && !management && expanded === entry.id ? (
+                  {ready && !management && !isGate && expanded === entry.id ? (
                     <div className="agent-onboard__models" id={`agent-models-${entry.id}`}>
                       {expandedEntry?.native && agentModels.isPending ? (
                         <p role="status">
@@ -665,7 +721,7 @@ function AgentOnboardingContent({
           onImported={onImported}
         />
       ) : null}
-      {!management && status.data?.historyImport && (expanded === "codex" || expanded === "cursor") ? (
+      {!management && !isGate && status.data?.historyImport && (expanded === "codex" || expanded === "cursor") ? (
         <div hidden={step !== "start"}>
           <AgentHistoryImport
             key={`${hostId}:${expanded}`}
@@ -681,17 +737,32 @@ function AgentOnboardingContent({
       ) : null}
       {!management ? (
         <div className="agent-onboard__footer">
-          {step === "start" ? (
-            <Button variant="ghost" disabled={finishing || historyBusy} onClick={() => setStep("agent")}>
-              {intl.formatMessage({ id: "onboard.agent.back", defaultMessage: "Back" })}
-            </Button>
-          ) : (
-            <Button variant="ghost" disabled={finishing || historyBusy} onClick={onUseModels}>
-              {intl.formatMessage({ id: "onboard.agent.useModels", defaultMessage: "Skip for now" })}
-            </Button>
-          )}
+          <div className="agent-onboard__footer-secondary">
+            {step === "start" ? (
+              <Button variant="ghost" disabled={finishing || historyBusy} onClick={() => setStep("agent")}>
+                {intl.formatMessage({ id: "onboard.agent.back", defaultMessage: "Back" })}
+              </Button>
+            ) : (
+              <Button variant="ghost" disabled={finishing || historyBusy} onClick={onUseModels}>
+                {intl.formatMessage({ id: "onboard.agent.useModels", defaultMessage: "Skip for now" })}
+              </Button>
+            )}
+            {isGate && onConfigureApiKeys ? (
+              <Button variant="outline" disabled={finishing || historyBusy} onClick={onConfigureApiKeys}>
+                {intl.formatMessage({ id: "onboard.agent.useApiKey", defaultMessage: "Use API key" })}
+              </Button>
+            ) : null}
+          </div>
           <div className="agent-onboard__continue">
-            {step === "agent" ? (
+            {isGate ? (
+              <Button
+                aria-describedby={!selectedModel ? continueHintId : undefined}
+                disabled={!selectedModel || agentPreferences?.saving || finishing}
+                onClick={handleStartChatting}
+              >
+                {intl.formatMessage({ id: "onboard.agent.enter", defaultMessage: "Start chatting" })}
+              </Button>
+            ) : step === "agent" ? (
               <Button
                 aria-describedby={!selectedModel ? continueHintId : undefined}
                 disabled={!selectedModel || agentPreferences?.saving || finishing || historyBusy}
@@ -702,20 +773,24 @@ function AgentOnboardingContent({
             ) : (
               <Button
                 disabled={!selectedModel || agentPreferences?.saving || finishing || historyBusy}
-                onClick={() => {
-                  if (!selectedModel || !expandedReady) return;
-                  setFinishing(true);
-                  setFinishFailed(false);
-                  void Promise.resolve()
-                    .then(() => onFinish?.(selectedModel))
-                    .catch(() => setFinishFailed(true))
-                    .finally(() => setFinishing(false));
-                }}
+                onClick={handleStartChatting}
               >
                 {intl.formatMessage({ id: "onboard.agent.enter", defaultMessage: "Start chatting" })}
               </Button>
             )}
-            {step === "agent" && !selectedModel ? (
+            {isGate && !selectedModel && !status.isPending ? (
+              <p id={continueHintId} className="agent-onboard__continue-hint">
+                {expandedReady && agentModels.isPending
+                  ? intl.formatMessage({
+                      id: "onboard.agent.modelsLoading",
+                      defaultMessage: "Reading this agent's models…",
+                    })
+                  : intl.formatMessage({
+                      id: "onboard.agent.readyHint",
+                      defaultMessage: "Sign in to an agent above, or use an API key.",
+                    })}
+              </p>
+            ) : !isGate && step === "agent" && !selectedModel ? (
               <p id={continueHintId} className="agent-onboard__continue-hint">
                 {intl.formatMessage({
                   id: "onboard.agent.chooseModelHint",

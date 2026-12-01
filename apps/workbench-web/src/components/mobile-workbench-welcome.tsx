@@ -2,7 +2,7 @@ import { lazy, Suspense, useId, useMemo } from "react";
 import { useIntl } from "@opencraft/i18n/react";
 import { Button } from "@opencraft/design-system-web/button";
 import { useAppearanceTheme } from "../appearance-theme";
-import { canScanMobileQr, mobileContainer, openMobileQrScanner, openMobileSourceSettings } from "../runtime/mobile-container";
+import { canScanMobileQr, openMobileQrScanner } from "../runtime/mobile-container";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import { mobileConnectionMessages } from "./mobile-connection-messages";
 import "./mobile-workbench-welcome.scss";
@@ -36,40 +36,37 @@ export function MobileWorkbenchWelcome({
   const intl = useIntl();
   const appearance = useAppearanceTheme();
   const titleId = useId();
-  const isNativeContainer = mobileContainer() !== null;
   const qrScannerAvailable = canScanMobileQr();
 
   const viewModel = useMemo(
     () => ({
       dark: appearance.resolvedTheme === "dark",
-      hasSourceSettings: isNativeContainer,
+      hasSourceSettings: false,
       brandLabel: "OpenCraft",
       title: intl.formatMessage({ id: "welcome.title", defaultMessage: "Welcome to OpenCraft" }),
       subtitle: intl.formatMessage({
         id: "mobile.welcome.connectDescription",
-        defaultMessage: "Use your OpenCraft server to chat and run agents.",
+        defaultMessage: "Scan the QR code from your computer, or connect to your team's OpenCraft Hub.",
       }),
       connectGroupTitle: intl.formatMessage({
-        id: "settings.groups.application",
-        defaultMessage: "Application",
+        id: "mobile.welcome.getStarted",
+        defaultMessage: "Get started",
       }),
       scanQrTitle: qrScannerAvailable ? intl.formatMessage(mobileConnectionMessages.scanQr) : undefined,
       connectServerTitle: intl.formatMessage(mobileConnectionMessages.title),
       exploreOfflineTitle: intl.formatMessage({
         id: "mobile.welcome.explore",
-        defaultMessage: "Explore without a server",
+        defaultMessage: "Settings & appearance",
       }),
-      exploreOfflineDetail: intl.formatMessage({ id: "settings.appearance", defaultMessage: "Appearance" }),
       sourceSettingsTitle: intl.formatMessage({ id: "mobile.source", defaultMessage: "Workspace source" }),
       onScanQr: qrScannerAvailable ? () => { openMobileQrScanner(); } : undefined,
       onConnect,
       onExplore,
-      onOpenSourceSettings: isNativeContainer ? () => openMobileSourceSettings() : undefined,
       onHaptic: (style: string) => {
         requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
       },
     }),
-    [appearance.resolvedTheme, intl, isNativeContainer, onConnect, onExplore, qrScannerAvailable],
+    [appearance.resolvedTheme, intl, onConnect, onExplore, qrScannerAvailable],
   );
 
   const fallbackChoices = (

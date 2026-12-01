@@ -17,10 +17,12 @@ const agents = (): OnboardingAgentSnapshot[] => ["codex", "cursor"].map(id => ({
   id: id as "codex" | "cursor", engineId: id, installed: true, authenticated: signedIn, account: null,
   activity: null, version: "1", installUrl: "https://example.invalid", canInstallPackage: false,
 }));
+const initialPresentation = (): "gate" | "sheet" =>
+  new URLSearchParams(location.search).get("presentation") === "sheet" ? "sheet" : "gate";
 function App() {
   const [disabledAgents, setDisabledAgents] = useState<string[]>([]);
   const [hostId, setHostId] = useState("host-a");
-  const [presentation, setPresentation] = useState<"gate" | "sheet">("gate");
+  const [presentation, setPresentation] = useState<"gate" | "sheet">(initialPresentation);
   Object.assign(window, { onboardingFixture: {
     holdFinish() { holdFinish = true; },
     releaseFinish() { releaseFinish?.(); },
@@ -32,7 +34,8 @@ function App() {
   return <QueryClientProvider client={queryClient}><AgentOnboarding hostId={hostId}
     agentPreferences={{ enabled: id => !disabledAgents.includes(id), setEnabled: (id, enabled) => setDisabledAgents(current => enabled ? current.filter(value => value !== id) : [...current, id]), saving: false, failed: false }}
     catalogModels={[{ agentId: "codex", id: "codex:current", name: "Codex", isDefault: true }]}
-    presentation={presentation} onClose={() => finished.push("close")} onUseModels={() => finished.push("api")}
+    presentation={presentation} onClose={() => finished.push("close")} onUseModels={() => finished.push("skip")}
+    onConfigureApiKeys={() => finished.push("apikey")}
     onFinish={async model => { if (holdFinish) await new Promise<void>(resolve => { releaseFinish = resolve; }); finished.push(model); }} request={async (method, params) => {
       if (method === "opencraft/agents/onboarding/models") {
         const key = `${hostId}:${(params as { id: string }).id}`;
