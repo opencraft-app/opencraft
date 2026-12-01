@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConnection } from "node:net";
 import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { createSandboxPool } from "../../packages/sandbox/src/index.js";
 import { handsUnixSandboxBackend, startHandsExecutionOwner, verifyHandsCgroup } from "../../packages/sandbox-node/src/hands-unix.js";
 
@@ -99,4 +100,58 @@ test("Hands Unix owner rejects an arbitrary command", async t => {
   const sandbox = await pool.createSandbox({ owner: "turn:generation-8" });
   await assert.rejects(sandbox.spawn({ command: [executable, "not-exec-server"], cwd: workspace, env: {} }), /transport failed|could not start/i);
   await assert.rejects(sandbox.close(), /cleanup is unconfirmed/i);
+});
+
+test("a disconnected executor sending output leaves other Hands leases usable", { timeout: 10_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "opencraft-hands-stream-"));
+  const endpoint = join(root, "owner.sock"), tokenFile = join(root, "owner.token"), executable = join(root, "codex");
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  await writeFile(executable, `#!${process.execPath}
+if (process.env.LANG === "stream") {
+  process.stdout.write(String(process.pid) + "\\n");
+  const data = Buffer.alloc(16 * 1024, 46);
+  const write = () => { while (process.stdout.write(data)) {} };
+  process.stdout.on("drain", write);
+  write();
+} else {
+  process.stdin.pipe(process.stdout);
+}
+`, { mode: 0o755 });
+  const owner = await startHandsExecutionOwner({ endpoint, tokenFile, executable, workspace: root, resources });
+  const pool = await createSandboxPool({ id: "hands-survivor", capacity: resources }, await handsUnixSandboxBackend({ endpoint, tokenFile }));
+  t.after(async () => {
+    await pool.close();
+    await owner.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const healthy = await probe(endpoint);
+  const sandbox = await pool.createSandbox({ owner: "survivor" });
+  const command = { command: [executable, "exec-server", "--listen", "stdio"], cwd: root };
+  const output: Buffer[] = [];
+  const survivor = await sandbox.spawn({ ...command, env: {} }, event => output.push(Buffer.from(event.data)));
+
+  const socket = createConnection(endpoint);
+  const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+  t.after(() => socket.destroy());
+  await once(socket, "connect");
+  const send = (value: unknown) => socket.write(JSON.stringify(value) + "\n");
+  send({ type: "open", token: (await readFile(tokenFile, "utf8")).trim(), identity: { owner: "disconnect" }, resources });
+  const ready = JSON.parse((await lines.next()).value!);
+  assert.equal(ready.type, "ready");
+  send({ type: "start", lease: ready.lease, command: { ...command, env: { LANG: "stream" } } });
+  assert.equal(JSON.parse((await lines.next()).value!).type, "started");
+  const firstOutput = JSON.parse((await lines.next()).value!);
+  assert.equal(firstOutput.type, "output");
+  const pid = Number(Buffer.from(firstOutput.data, "base64").toString().split("\n", 1)[0]);
+  assert.ok(Number.isSafeInteger(pid) && pid > 1);
+  socket.destroy();
+
+  await survivor.writeStdin(Buffer.from("still running\n"));
+  await survivor.closeStdin();
+  assert.deepEqual(await survivor.exited, { code: 0 });
+  assert.equal(Buffer.concat(output).toString(), "still running\n");
+  assert.deepEqual(await probe(endpoint), healthy);
+  await sandbox.close();
+  await owner.close();
+  assert.throws(() => process.kill(-pid, 0), { code: "ESRCH" });
 });
