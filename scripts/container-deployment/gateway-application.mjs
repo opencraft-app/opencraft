@@ -93,10 +93,22 @@ export async function startContainerGateway(composition = {}, compositionSha256,
   let closing;
   const stop = () => closing ??= (async () => {
     observation.abort();
-    const results = await Promise.allSettled([app.close(), workspace.close()]);
+    // A stuck peer can leave cleanup unconfirmed. Leave time to report that
+    // failure before Compose's 30s grace expires; still await the app's flush.
+    const deadline = new AbortController();
+    const closeWorkspace = Promise.race([
+      workspace.close(),
+      delay(25_000, undefined, { signal: deadline.signal }).then(() => {
+        throw new Error('Gateway workspace shutdown is unconfirmed');
+      }),
+    ]).finally(() => deadline.abort());
+    const results = await Promise.allSettled([app.close(), closeWorkspace]);
     const failure = results.find(result => result.status === 'rejected');
     if (failure?.status === 'rejected') throw failure.reason;
-  })().then(() => process.exit(0), () => process.exit(1));
+  })().then(() => process.exit(0), () => {
+    console.error('Gateway shutdown did not confirm cleanup');
+    process.exit(1);
+  });
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   return app;

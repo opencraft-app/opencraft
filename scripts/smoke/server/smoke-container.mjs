@@ -226,9 +226,15 @@ try {
   assert.notEqual(agent('hands').incarnation.id, agents.hands.incarnation.id);
   assert.equal(gatewayStartedAt(), liveGatewayStart, 'Hands recovery does not restart the Gateway');
   assert.notEqual(handsRecovered.body.core.executionIncarnation, replaced.body.core.executionIncarnation);
+  const handsReleases = async () => (await readFile(join(logs, 'gateway', 'service.log'), 'utf8'))
+    .split('\n').filter(line => line.includes('static-docker://hands') && line.includes('released')).length;
+  const previousReleases = await handsReleases();
   docker(['pause', handsContainer]);
   try {
-    await waitFor(health, value => value.status === 503 && !value.body.ok, 'Hands loss before Gateway shutdown');
+    await Promise.all([
+      waitFor(health, value => value.status === 503 && !value.body.ok, 'Hands loss before Gateway shutdown'),
+      waitFor(handsReleases, value => value > previousReleases, 'Gateway is releasing the frozen Hands link'),
+    ]);
     compose(['stop', '-t', '30', 'gateway']);
     assert.notEqual(docker(['inspect', '-f', '{{.State.ExitCode}}', liveGateway]), '137',
       'Gateway must not wait for the stalled health observation until Docker kills it');

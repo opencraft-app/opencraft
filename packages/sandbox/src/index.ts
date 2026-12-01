@@ -149,6 +149,7 @@ export async function createSandboxPool(input: SandboxPoolPolicy, backend: Sandb
         if (cleanup) return cleanup;
         ended = true;
         return cleanup = (async () => {
+          environment.cancelPendingSpawns?.();
           await Promise.allSettled([...executions]);
           await environment.close();
           active.delete(sandbox); release(request.resources);

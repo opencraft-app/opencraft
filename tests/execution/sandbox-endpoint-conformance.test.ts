@@ -41,47 +41,83 @@ test("a legacy link can release normally and prove that a later agent replaced i
   const socketPath = join(directory, "link.sock");
   const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
   let agent = "a".repeat(32), release = "released", probes = 0;
+  let broker: Socket | undefined;
+  let blockedOpen: (() => void) | undefined;
   const server = createServer(socket => {
     let input = "";
     socket.setEncoding("utf8");
-    socket.on("data", chunk => {
+    const requestFrame = (chunk: string) => {
       input += chunk;
       if (!input.includes("\n")) return;
-      const request = JSON.parse(input);
+      socket.off("data", requestFrame);
+      const request = JSON.parse(input.slice(0, input.indexOf("\n")));
       const incarnation = { id: agent, evidence: "test", startedAt: new Date(0).toISOString() };
       const respond = (value: Record<string, unknown>) => socket.end(JSON.stringify({ ...value, protocol: 1 }) + "\n");
       if (request.type === "release") {
         if (release === "timeout") return;
+        broker?.end('{"type":"exit","code":0}\n');
+        broker = undefined;
         respond(release === "released" ? { type: "released" } : { type: "rejected", reason: "session" });
+      } else if (request.type === "open") {
+        broker = socket;
+        if (blockedOpen) {
+          blockedOpen();
+          return;
+        }
+        socket.once("data", () => socket.write('{"type":"started"}\n'));
+        socket.write('{"type":"opened","protocol":1}\n');
       } else if (request.incarnation && request.incarnation !== agent) {
         probes++;
         respond({ type: "rejected", reason: "incarnation", incarnation });
       } else {
         respond({ type: "attached", session: "a".repeat(64), incarnation, limits: resources });
       }
-    });
+    };
+    socket.on("data", requestFrame);
   });
   await new Promise<void>(resolve => server.listen(socketPath, resolve));
   t.after(async () => {
+    broker?.destroy();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
   });
-  const connect = () => bindSandboxLink({
-    socketPath, timeoutMs: 300, label: "legacy",
+  const connect = (timeoutMs = 300) => bindSandboxLink({
+    socketPath, timeoutMs, label: "legacy",
     readTicket: async () => "t".repeat(64),
     receipt: incarnation => ({ backend: "static-docker", instanceId: incarnation.id }),
   }, resources);
   const first = await connect();
   await first.close();
   const second = await connect();
+  const child = await second.spawn({ command: ["/bin/cat"], cwd: "/", env: {} });
   release = "timeout";
   await assert.rejects(second.close(), { code: "SANDBOX_CLEANUP" });
   release = "rejected";
   await second.close();
+  assert.deepEqual(await child.exited, { code: 0 });
   const third = await connect();
   agent = "b".repeat(32);
   await third.close();
   assert.equal(probes, 2);
+
+  // A stalled open has sent no process request. Closing the pool cancels that
+  // handshake immediately instead of adding a full open timeout before release.
+  const pool = await createSandboxPool({ id: "legacy-open", defaults: resources, capacity: resources }, {
+    id: "static-docker",
+    async initialize() {},
+    async create() { return connect(5_000); },
+    async close() {},
+  });
+  release = "released";
+  const pending = await pool.createSandbox({ owner: "legacy-open" });
+  const started = Promise.withResolvers<void>();
+  blockedOpen = started.resolve;
+  const running = assert.rejects(pending.spawn({ command: ["/bin/cat"], cwd: "/", env: {} }));
+  await started.promise;
+  const began = performance.now();
+  await pool.close();
+  assert.ok(performance.now() - began < 3_000, "close should cancel the link before its five-second opening timeout");
+  await running;
 });
 
 test("a link confirms releases for multiple superseded sessions in the same agent", async () => {

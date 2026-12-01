@@ -594,10 +594,16 @@ export function createWorkspaceRuntime(options: {
     },
     async close() {
       closed = true;
-      await Promise.allSettled(slots.flatMap((slot) => [slot.sleeping, slot.opening?.promise]));
-      const results = await Promise.allSettled(
-        slots.map((slot) => (slot.current ? release(slot, slot.current, "close") : reclaim(slot))),
-      );
+      const results = await Promise.allSettled(slots.map(async (slot) => {
+        // Shutdown joins a release already in progress. A timed-out release
+        // must not be started again just because the opening that awaited it ended.
+        const retiring = slot.retiring;
+        const cleanup = retiring ? reclaim(slot) : undefined;
+        await Promise.allSettled([slot.sleeping, slot.opening?.promise, cleanup]);
+        if (retiring && slot.retiring === retiring) throw fault("SANDBOX_CLEANUP", "Workspace release is unconfirmed");
+        if (slot.current) await release(slot, slot.current, "close");
+        else await reclaim(slot);
+      }));
       if (results.some((result) => result.status === "rejected"))
         throw fault("SANDBOX_CLEANUP", "Workspace runtime cleanup is unconfirmed");
     },

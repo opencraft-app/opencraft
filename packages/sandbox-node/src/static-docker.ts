@@ -375,24 +375,32 @@ function linkRequest(
   socketPath: string,
   value: Record<string, unknown>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const socket = createConnection({ path: socketPath, allowHalfOpen: true });
     const timer = setTimeout(() => socket.destroy(Error("Link request timed out")), timeoutMs);
-    socket.once("error", (error) => {
+    const abort = () => socket.destroy(Error("Link request was cancelled"));
+    const clear = () => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    socket.once("error", (error) => {
+      clear();
       reject(error);
     });
     socket.once("connect", () => {
       socket.write(frame(value));
       firstLine(socket, 64 * 1024, timeoutMs).then(
         ({ value: answer }) => {
-          clearTimeout(timer);
+          clear();
           socket.destroy();
           resolve(answer);
         },
         (error) => {
-          clearTimeout(timer);
+          clear();
           socket.destroy();
           reject(error);
         },
@@ -413,6 +421,7 @@ export interface SandboxLinkBindOptions {
   receipt(incarnation: WorkspaceAgentIncarnation): SandboxReceipt;
   /** Bind only this agent incarnation (re-attach after a Host restart). */
   readonly expected?: string;
+  readonly attachSignal?: AbortSignal;
 }
 
 /** Host side of one link session, shared by every provider whose agent serves a link
@@ -429,6 +438,7 @@ export async function bindSandboxLink(
     socketPath,
     { type: "attach", ticket: await options.readTicket(), ...(expected ? { incarnation: expected } : {}) },
     timeoutMs,
+    options.attachSignal,
   );
   if (answer.type === "rejected")
     throw fault(
@@ -457,8 +467,8 @@ export async function bindSandboxLink(
     throw fault("SANDBOX_POLICY", `The ${label} container does not enforce the requested budget`);
   }
   const channels = new Map<Socket, Promise<void>>();
+  const opening = new Set<Socket>();
   let ended = false,
-    disconnectedChannels = false,
     closing: Promise<void> | undefined;
   const environment: SandboxEnvironment & { readonly incarnation: WorkspaceAgentIncarnation } = {
     incarnation: Object.freeze({ ...incarnation }),
@@ -466,6 +476,10 @@ export async function bindSandboxLink(
     resources: Object.freeze({ cpuMillis: resources.cpuMillis, memoryBytes: resources.memoryBytes }),
     retryClose: true,
     capabilities: { terminal: answer.terminal === true },
+    cancelPendingSpawns() {
+      // The broker has not received its start frame on these connections.
+      for (const socket of opening) socket.destroy(Error("Workspace link is closing"));
+    },
     ...(Number.isSafeInteger(limits.tasks)
       ? { processLimits: { tasks: limits.tasks as number, fileDescriptorsPerProcess: 65536 } }
       : {}),
@@ -481,9 +495,13 @@ export async function bindSandboxLink(
         launch: (onStdout) =>
           new Promise((resolve, reject) => {
             const socket = createConnection({ path: socketPath, allowHalfOpen: true });
+            opening.add(socket);
             const end = new Promise<void>((settle) => socket.once("close", () => settle()));
             channels.set(socket, end);
-            void end.then(() => channels.delete(socket));
+            void end.then(() => {
+              opening.delete(socket);
+              channels.delete(socket);
+            });
             socket.once("error", reject);
             socket.once("connect", () => {
               socket.write(frame({ type: "open", session }));
@@ -494,6 +512,7 @@ export async function bindSandboxLink(
                     reject(fault("SANDBOX_START", `${label} link refused the process`));
                     return;
                   }
+                  opening.delete(socket);
                   socket.setEncoding("utf8");
                   socket.on("data", onStdout);
                   if (rest.length) onStdout(rest.toString("utf8"));
@@ -552,8 +571,8 @@ export async function bindSandboxLink(
           }
           if (typeof replacement?.id !== "string" || !/^[a-f0-9]{32}$/u.test(replacement.id)) throw unconfirmed();
           acknowledged = replacement.id !== incarnation.id;
-          if (!acknowledged && (!legacyReply || disconnectedChannels)) throw unconfirmed();
-        } else if (result.type !== "released" || (!acknowledged && disconnectedChannels)) {
+          if (!acknowledged && !legacyReply) throw unconfirmed();
+        } else if (result.type !== "released") {
           throw unconfirmed();
         }
         if (acknowledged) for (const socket of channels.keys()) socket.destroy();
@@ -567,8 +586,8 @@ export async function bindSandboxLink(
         clearTimeout(timer);
         if (!settled) throw fault("SANDBOX_CLEANUP", `${label} processes did not end`);
       })().catch(error => {
-        disconnectedChannels ||= channels.size > 0;
-        for (const socket of channels.keys()) socket.destroy();
+        // An old agent only confirms through its release response and the
+        // broker channels ending at the peer. Keep that evidence for the retry.
         closing = undefined;
         throw error;
       })),
@@ -606,6 +625,7 @@ export function staticDockerSandboxBackend(options: StaticDockerBackendOptions):
         readTicket,
         timeoutMs,
         label: "static-docker",
+        attachSignal: signal,
         receipt: (incarnation) => ({ backend: "static-docker", instanceId: incarnation.id }),
         ...(expected ? { expected } : {}),
       },
