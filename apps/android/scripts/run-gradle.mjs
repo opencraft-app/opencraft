@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,11 +36,12 @@ if (!distributionUrl || !expectedSha256 || !/^[a-f0-9]{64}$/u.test(expectedSha25
 
 const zipFileName = path.basename(new URL(distributionUrl).pathname);
 const distName = zipFileName.replace(/\.zip$/iu, "");
+const unpackedDirName = distName.replace(/-(?:bin|all)$/iu, "");
 const gradleUserHome = process.env.GRADLE_USER_HOME
   ? path.resolve(process.env.GRADLE_USER_HOME)
   : path.join(homedir(), ".gradle");
 const distSlotDir = path.join(gradleUserHome, "wrapper/dists", distName, expectedSha256.slice(0, 24));
-const extractedGradleHome = path.join(distSlotDir, distName);
+const extractedGradleHome = path.join(distSlotDir, unpackedDirName);
 const gradleBin = path.join(extractedGradleHome, "bin", process.platform === "win32" ? "gradle.bat" : "gradle");
 
 if (!existsSync(gradleBin)) {
@@ -70,6 +71,9 @@ if (!existsSync(gradleBin)) {
   mkdirSync(path.dirname(distSlotDir), { recursive: true });
   rmSync(distSlotDir, { recursive: true, force: true });
   renameSync(stageDir, distSlotDir);
+  if (process.platform !== "win32" && existsSync(gradleBin)) {
+    chmodSync(gradleBin, 0o755);
+  }
 }
 
 const result = spawnSync(gradleBin, process.argv.slice(2), {
@@ -77,4 +81,7 @@ const result = spawnSync(gradleBin, process.argv.slice(2), {
   stdio: "inherit",
   env: process.env,
 });
+if (result.error) {
+  throw result.error;
+}
 process.exit(result.status ?? 1);
