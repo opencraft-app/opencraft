@@ -1369,6 +1369,7 @@ export class BridgeHost {
         throw Error("Observation owner changed");
       if (!recovered) retainedNativeId = latest.nativeId;
     }
+    if (params.view === "admission") return {};
     const response = await peer.request(`host-observation:${randomUUID()}`, "history/read", {
       ...params,
       ...(retainedNativeId !== null ? { retainedNativeSessionId: retainedNativeId } : {}),

@@ -12,6 +12,10 @@ import type { NativeEnvironmentLaunch, NativeRequestPolicy } from "./orchestrati
 
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+// Gateway history/page readers and the Bridge Host each admit four native
+// reads and 64 waiters. Bound both cached and native work at their shared sink.
+const HISTORY_CONCURRENCY = 3 * 4;
+const HISTORY_QUEUE = 3 * 64;
 const failure = (id: unknown, large = false) => ({
   id,
   error: {
@@ -38,8 +42,8 @@ export function createOrchestrationHistoryRelay(
 ) {
   const reads = new CodexCoreReadIsolation(async () => ({ nativeSocket: target }), {
     maxPayload: CODEX_HISTORY_MAX_BYTES,
-    concurrency: 4,
-    queue: 0,
+    concurrency: HISTORY_CONCURRENCY,
+    queue: HISTORY_QUEUE,
     timeoutMs: 30_000,
     direct: true,
   });
@@ -60,13 +64,32 @@ export function createOrchestrationHistoryRelay(
       )
     : undefined;
   const sockets = new Set<WebSocket>();
+  const shutdown = new AbortController();
+  const socketLifetimes = new WeakMap<WebSocket, AbortController>();
+  const waiting = new Set<() => void>();
   let active = 0;
-  async function serve(m: Record<string, unknown>, signal: AbortSignal, deliver: (value: unknown) => Promise<void>) {
-    if (active >= 4) {
+  function release() {
+    active--;
+    waiting.values().next().value?.();
+  }
+  function admit(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    if (active < HISTORY_CONCURRENCY) { active++; return Promise.resolve(true); }
+    if (waiting.size >= HISTORY_QUEUE) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const cleanup = () => { waiting.delete(start); signal.removeEventListener("abort", abort); };
+      const start = () => { cleanup(); if (signal.aborted) resolve(false); else { active++; resolve(true); } };
+      const abort = () => { cleanup(); resolve(false); };
+      waiting.add(start);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+  async function serve(m: Record<string, unknown>, life: AbortSignal, deliver: (value: unknown) => Promise<void>) {
+    const signal = AbortSignal.any([life, shutdown.signal, AbortSignal.timeout(30_000)]);
+    if (!await admit(signal)) {
       await deliver(failure(m.id));
       return;
     }
-    active++;
     try {
       const params = object(m.params),
         refs = publication.references(params);
@@ -120,27 +143,29 @@ export function createOrchestrationHistoryRelay(
       if (reply.error && options.environment) reply.error = options.environment.redact(reply.error);
       if (reply.result !== undefined) reply.result = publication.project(m.method as string, reply.result);
       await deliver(reply);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      await deliver(failure(m.id));
     } finally {
-      active--;
+      release();
     }
   }
   return {
     async forward(socket: WebSocket, m: Record<string, unknown>) {
-      const controller = new AbortController(),
-        abort = () => controller.abort();
-      socket.once("close", abort);
-      try {
-        await serve(m, controller.signal, async (value) => {
-          let wire = JSON.stringify(value);
-          if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
-          if (socket.readyState !== WebSocket.OPEN) return;
-          await new Promise<void>((resolve, reject) =>
-            socket.send(wire, (error) => (error ? reject(error) : resolve())),
-          );
-        });
-      } finally {
-        socket.off("close", abort);
+      let controller = socketLifetimes.get(socket);
+      if (!controller) {
+        controller = new AbortController();
+        socketLifetimes.set(socket, controller);
+        socket.once("close", () => controller!.abort());
       }
+      await serve(m, controller.signal, async (value) => {
+        let wire = JSON.stringify(value);
+        if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
+        if (socket.readyState !== WebSocket.OPEN) return;
+        await new Promise<void>((resolve, reject) =>
+          socket.send(wire, (error) => (error ? reject(error) : resolve())),
+        );
+      });
     },
     attach(socket: WebSocket) {
       if (sockets.size >= 32) {
@@ -233,6 +258,7 @@ export function createOrchestrationHistoryRelay(
       }
     },
     async close() {
+      shutdown.abort();
       reads.close();
       for (const socket of sockets) socket.terminate();
       await transcript?.close();
