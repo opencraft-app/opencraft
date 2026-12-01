@@ -194,6 +194,11 @@ android {
     }
 }
 
+configurations.configureEach {
+    // OpenCraftValdi_android.aar already bundles javax.inject.* in its runtime jar.
+    exclude(group = "javax.inject", module = "javax.inject")
+}
+
 dependencies {
     implementation(files(valdiAarFile))
 

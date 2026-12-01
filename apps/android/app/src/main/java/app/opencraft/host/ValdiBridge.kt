@@ -89,7 +89,10 @@ class PassThroughValdiRootView(context: Context) : ValdiRootView(context) {
     var floatingControlVisible: Boolean = false
     var safeRightPx: Float = 0f
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
+        if (event == null) {
+            return false
+        }
         if (!interactiveModal && !floatingControlVisible) {
             return false
         }
@@ -101,11 +104,11 @@ class PassThroughValdiRootView(context: Context) : ValdiRootView(context) {
             val top = (height - pillSizePx) * 0.5f
             val right = left + pillSizePx + marginPx
             val bottom = top + pillSizePx
-            if (ev.x < left || ev.x > right || ev.y < top || ev.y > bottom) {
+            if (event.x < left || event.x > right || event.y < top || event.y > bottom) {
                 return false
             }
         }
-        return super.dispatchTouchEvent(ev)
+        return super.dispatchTouchEvent(event)
     }
 }
 
