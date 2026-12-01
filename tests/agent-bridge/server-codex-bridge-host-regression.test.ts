@@ -1145,8 +1145,11 @@ test("single-stack Host reuses the previous transcript index before and after Br
   const opened = await f.rpc("cache-passive", "thread/read", { threadId: id, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
   assert.deepEqual(opened.initialTurnsPage.data.map((turn: Frame) => turn.id), turns.slice(-3).reverse().map(turn => turn.id));
   assert.match(opened.initialTurnsPage.nextCursor, /^transcript:/);
-  const watched = await f.rpc("cache-watch", "thread/read", { threadId: id, watch: true, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
+  const watched = await f.rpc("cache-watch", "thread/read", { threadId: id, includeTurns: true, watch: true, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
   assert.equal(watched.initialTurnsPage.data[0].items[0].text, "cached answer 23");
+  assert.equal(watched.thread.historyMode, "paginated");
+  assert.equal(watched.thread.historyTurnCount, 24);
+  assert.equal(f.requests.some(call => call.method === "thread/read" && call.params.threadId === id && call.params.includeTurns === true), false);
   const older = await f.rpc("cache-older", "thread/turns/list", { threadId: id, cursor: opened.initialTurnsPage.nextCursor, limit: 3, itemsView: "presentation" });
   assert.deepEqual(older.data.map((turn: Frame) => turn.id), turns.slice(-6, -3).reverse().map(turn => turn.id));
   assert.equal(nativeBodyReads, 0, "warm index must perform metadata plus indexed local reads only");
@@ -1154,4 +1157,7 @@ test("single-stack Host reuses the previous transcript index before and after Br
   const refreshed = await f.rpc("cache-new-tail", "thread/turns/list", { threadId: id, limit: 3, itemsView: "presentation" });
   assert.equal(refreshed.data[0].id, submitted.turn.id, "new native Turn keeps the Bridge's public identity");
   assert.equal(refreshed.data[0].items.at(-1).text, "ack");
+  const detail = await f.rpc("cache-continued-detail", "thread/turns/list", { threadId: id, limit: 1, itemsView: "full", detailItemId: refreshed.data[0].items.at(-1).id });
+  assert.equal(detail.data[0].items.length, 1);
+  assert.equal(detail.data[0].items[0].text, "ack");
 });

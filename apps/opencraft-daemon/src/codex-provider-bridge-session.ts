@@ -57,7 +57,7 @@ export async function observeCodexBridgeHistory(
 ): Promise<unknown> {
   const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
   if (method === "thread/read") {
-    const includeTurns = params.includeTurns === true;
+    const includeTurns = params.includeTurns === true && !(localPresentation && params.initialTurnsPage);
     // Admit a live watch before its first body snapshot, even for callers
     // that request Thread metadata and the complete transcript together.
     if (onMetadata && includeTurns) {
@@ -71,7 +71,8 @@ export async function observeCodexBridgeHistory(
     const initialTurnsPage = await gateway.observe(threadId, {
       limit, sortDirection, itemsView: localPresentation ? itemsView : bridgeHistoryItemsView(itemsView), ...archive,
     });
-    return { ...object(result), initialTurnsPage };
+    return { ...object(result), ...(localPresentation ? { thread: { ...object(object(result).thread),
+      historyMode: "paginated", historyTurnCount: object(initialTurnsPage).totalTurnCount } } : {}), initialTurnsPage };
   }
   const { turnId, cursor, limit, sortDirection, itemsView } = params;
   if (method === "thread/turns/list" && params.detailItemId !== undefined && !localPresentation)
@@ -573,12 +574,21 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     await this.gateway.observe(threadId, gate);
     const nativeId = this.gateway.nativeThread(threadId);
     if (!nativeId) throw new Error("Bridge thread has no native session");
-    return this.gateway.readProjectedHistory(threadId, async () => {
-      const result = await read("thread/turns/list", { ...params, threadId: nativeId });
+    const { detailItemId, ...readParams } = params;
+    const projected = await this.gateway.readProjectedHistory(threadId, async () => {
+      const result = await read("thread/turns/list", { ...readParams, threadId: nativeId });
       await this.gateway.observe(threadId, gate);
       if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
       return result;
     });
+    if (detailItemId === undefined) return projected;
+    // Detail IDs belong to the public identity projection. Filter after that
+    // projection so newly continued Bridge Items remain addressable too.
+    const result = object(projected);
+    return { ...result, data: (Array.isArray(result.data) ? result.data : []).map(value => {
+      const turn = object(value);
+      return { ...turn, items: (Array.isArray(turn.items) ? turn.items : []).filter(item => object(item).id === detailItemId) };
+    }) };
   }
   private adoptions = new Map<string, Promise<void>>();
   /** Recently declined adoptions; retried after a while, not on every read. */
