@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { externalMobileUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
+import { externalMobileUrl, isAcceptedMobilePairingScanUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
 import { bindMobileContainer, canScanMobileQr, consumePendingMobilePairingUrl, mobileContainer, mobileContainerSupportsValdi, openMobileQrScanner, openMobileSourceSettings, reloadMobileWorkbench, subscribeMobilePairing } from "../../apps/workbench-web/src/runtime/mobile-container";
 import { requestMobileActionSheet, requestMobileConfirmDialog } from "../../apps/workbench-web/src/runtime/mobile-valdi-bridge";
 import { BrowserTurnNotifications } from "../../apps/workbench-web/src/runtime/browser-turn-notifications";
@@ -131,6 +131,44 @@ test("QR scanner capability and inbound pairing events stay scoped to the active
   const qrIdentity = { version: 1 as const, runtimeId: "qr-runtime", capabilities: { qrScanner: true } };
   assert.equal(parseMobileContainerRequest(JSON.stringify({ ...qrIdentity, type: "scan-qr" }), qrIdentity.runtimeId)?.type, "scan-qr");
   assert.equal(isMobileContainerEvent({ ...qrIdentity, type: "pair", url: "wss://server.example.org/appserver" }, qrIdentity.runtimeId), true);
+  assert.equal(
+    isMobileContainerEvent(
+      { ...qrIdentity, type: "pair", url: "https://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12" },
+      qrIdentity.runtimeId,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileContainerEvent(
+      { ...qrIdentity, type: "pair", url: "opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=mac_1234567890ab#code=ABCD12" },
+      qrIdentity.runtimeId,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileContainerEvent(
+      { ...qrIdentity, type: "pair", url: `https://my.opencraft.app/claim#ticket=${"a".repeat(32)}` },
+      qrIdentity.runtimeId,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileContainerEvent(
+      { ...qrIdentity, type: "pair", url: `https://my.opencraft.app/s/${"b".repeat(42)}` },
+      qrIdentity.runtimeId,
+    ),
+    true,
+  );
+  for (const rejectedScan of [
+    "javascript:alert(1)",
+    "https://user:pass@my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12",
+    "https://opencraft.invalid/pair?m=mac_1234567890ab#code=ABCD12",
+    "https://server.example.org?token=secret",
+    "https://server.example.org#frag",
+    "http://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12",
+  ]) {
+    assert.equal(isAcceptedMobilePairingScanUrl(rejectedScan), false, rejectedScan);
+  }
   assert.equal(isMobileContainerEvent({ ...qrIdentity, type: "pair", url: "javascript:alert(1)" }, qrIdentity.runtimeId), false);
 
   const target = new EventTarget() as Window;

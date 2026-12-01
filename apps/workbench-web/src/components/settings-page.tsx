@@ -83,6 +83,7 @@ export interface SettingsContentProps {
   readonly onOpenAnnouncementLab: () => void;
   readonly onRemove: (hostId: string) => Promise<boolean>;
   readonly onProvisionHost: (input: ProvisionHostInput) => Promise<HostConnectionProfile>;
+  readonly hostProfiles?: import("@opencraft/workbench-runtime").HostConnectionProfileStore;
   readonly onOpenView: (viewId: string, resourceUri?: string | null) => void;
   readonly onPushViewResource: (viewId: string, resourceUri: string) => void;
   readonly onReplaceViewResource: (viewId: string, resourceUri: string) => void;
@@ -441,6 +442,7 @@ export function SettingsContent({
   onOpenAnnouncementLab,
   onRemove,
   onProvisionHost,
+  hostProfiles,
   onConnectDesktopServer,
   extensionContributions,
   extensionManager,
@@ -524,7 +526,7 @@ export function SettingsContent({
     <MachineConnectionsAvailable.Provider value={observeMachineConnections}><div className="settings-page__viewport" data-selection="chrome" data-layout={section === "valdi-ui-kit" ? "wide" : (selectedExtensionPage?.layout ?? "document")}>
             <div className="settings-page__content">
               {configurationMachine !== null ? <SettingsMachineIdentity machine={configurationMachine} platform={platform} onSectionChange={onSectionChange} /> : null}
-              {section === "mobile-connection" ? <MobileConnectionSettings onProvisionHost={onProvisionHost} onCancel={!mobileContainer() ? () => onSectionChange("machines") : undefined} />
+              {section === "mobile-connection" ? <MobileConnectionSettings onProvisionHost={onProvisionHost} hostProfiles={hostProfiles} onCancel={!mobileContainer() ? () => onSectionChange("machines") : undefined} />
               : section === "machines" ? <SettingsMachines machines={machines} platform={platform} onSectionChange={onSectionChange} personalMachines={resolvedPersonalMachines} reportError={notices?.error} />
               : selectedMachine !== null ? <SettingsMachine machine={selectedMachine} pages={extensionPages.filter(page => page.management === undefined)} platform={platform} onSectionChange={onSectionChange} personalMachines={resolvedPersonalMachines} renderAgentManagement={hostId => <MachineAgentManagement hostId={hostId} />} onRetryConnection={resolvedRetryMachineConnection} reportError={notices?.error} />
               : section === 'server-information' && platform === 'web' && import.meta.env.VITE_INCLUDE_HEADLESS_APPHOST === 'true' ? <ServerInformationSettings />

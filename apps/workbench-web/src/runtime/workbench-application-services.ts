@@ -122,6 +122,7 @@ export interface AppServerHostCatalog {
   readonly selectedHostId: string;
   readonly hosts: readonly HostRuntimeDescriptor[];
   readonly profiles: readonly HostConnectionProfile[];
+  readonly hostProfiles?: import("@opencraft/workbench-runtime").HostConnectionProfileStore;
   /** Provider-owned navigation metadata projected for Host-scoped chrome. */
   readonly connectionProviders: readonly HostConnectionProviderDescriptor[];
   readonly extensionContributions: ExtensionContributionStore;

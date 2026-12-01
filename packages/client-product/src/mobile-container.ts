@@ -252,6 +252,67 @@ export function resolveMobileServerWebSocketUrl(
     return null;
   }
 }
+export function isAcceptedMobilePairingScanUrl(
+  raw: string,
+  options?: { readonly allowInsecureLoopback?: boolean },
+): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (resolveMobileServerWebSocketUrl(trimmed, options) !== null) return true;
+  try {
+    const isAllowedHttpOrigin = (candidate: URL): boolean => {
+      if (!candidate.hostname || candidate.username || candidate.password) return false;
+      const host = candidate.hostname.toLowerCase();
+      if (host === "opencraft.invalid") return false;
+      if (candidate.protocol === "https:") return true;
+      const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+      return candidate.protocol === "http:" && Boolean(options?.allowInsecureLoopback) && isLoopback;
+    };
+    const url = new URL(trimmed);
+    if (url.username || url.password) return false;
+    const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
+    if (url.protocol === "opencraft:") {
+      const hostAction = url.hostname.toLowerCase();
+      const pathAction = url.pathname.replace(/^\/+/u, "").toLowerCase();
+      const action = hostAction || pathAction;
+      if (action !== "pair" || (hostAction !== "" && pathAction !== "")) return false;
+      const machineId = url.searchParams.get("m") ?? "";
+      const relay = url.searchParams.get("relay") ?? "";
+      const code = hashParams.get("code") ?? "";
+      if (!/^[A-Za-z0-9_-]{8,128}$/u.test(machineId) || !/^[A-Za-z0-9-]{4,32}$/u.test(code) || !relay) return false;
+      const relayUrl = new URL(relay);
+      return isAllowedHttpOrigin(relayUrl) && !relayUrl.search && !relayUrl.hash;
+    }
+    if (trimmed.split("/", 3).join("/").includes("@") || !isAllowedHttpOrigin(url)) return false;
+    const pathname = url.pathname.replace(/\/+$/u, "") || "/";
+    if (pathname === "/pair") {
+      const machineId = url.searchParams.get("m") ?? "";
+      const code = hashParams.get("code") ?? "";
+      if (!/^[A-Za-z0-9_-]{8,128}$/u.test(machineId) || !/^[A-Za-z0-9-]{4,32}$/u.test(code)) return false;
+      const relay = url.searchParams.get("relay");
+      if (relay !== null) {
+        const relayUrl = new URL(relay);
+        if (!isAllowedHttpOrigin(relayUrl) || relayUrl.search || relayUrl.hash) return false;
+      }
+      return [...url.searchParams.keys()].every((key) => key === "m" || key === "relay" || key === "approval");
+    }
+    if (pathname === "/claim") {
+      const ticket = hashParams.get("ticket") ?? "";
+      return !url.search && /^[A-Za-z0-9_-]{16,1536}$/u.test(ticket);
+    }
+    if (/^\/s\/[A-Za-z0-9_-]{38,160}$/u.test(pathname)) {
+      const relay = url.searchParams.get("relay");
+      if (relay !== null) {
+        const relayUrl = new URL(relay);
+        if (!isAllowedHttpOrigin(relayUrl) || relayUrl.search || relayUrl.hash) return false;
+      }
+      return [...url.searchParams.keys()].every((key) => key === "relay");
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 export function mobileNavigationDisposition(
   url: string,
   isTopFrame: boolean,
@@ -495,7 +556,7 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
   if (value.type === "pair") {
     return (
       typeof value.url === "string" &&
-      resolveMobileServerWebSocketUrl(value.url, { allowInsecureLoopback: true }) !== null
+      isAcceptedMobilePairingScanUrl(value.url, { allowInsecureLoopback: true })
     );
   }
   if (value.type === "navigate-settings") return validShortText(value.section, 80);
