@@ -176,8 +176,6 @@ export interface WorkspaceEnvironmentBinding extends WorkspaceAgentLocation {
   readonly address: SandboxEnvironmentAddress;
   /** Admission for this environment's provider (createSandboxPool over the registered backend). */
   readonly pool: SandboxPool;
-  /** Bound on admission, which may queue while the provider is at capacity. */
-  readonly admissionTimeoutMs?: number;
   /** Remote images may still be starting after a provider admits the environment. */
   readonly agentStartupTimeoutMs?: number;
   /** Require a committed filesystem checkpoint before this environment can sleep. */
@@ -324,12 +322,8 @@ export function createWorkspaceRuntime(options: {
     const promise = (async () => {
       if (closed) throw fault("SANDBOX_CLOSED", "Workspace runtime is closed");
       await reclaim(slot);
-      const timeout = slot.binding.admissionTimeoutMs;
-      const admission = () => ({
-        owner: options.owner,
-        ...(timeout === undefined ? {} : { signal: AbortSignal.timeout(timeout) }),
-      });
       const record = await options.store.read(slot.binding.address);
+      if (closed) throw fault("SANDBOX_CLOSED", "Workspace runtime is closed");
       let sandbox: Sandbox | undefined,
         attached = false;
       let snapshot = record?.snapshot;
@@ -337,7 +331,7 @@ export function createWorkspaceRuntime(options: {
       if (restoreFrom && snapshot?.id !== restoreFrom) throw fault("SANDBOX_UNAVAILABLE", "Workspace checkpoint changed");
       if (record?.receipt) {
         try {
-          sandbox = await slot.binding.pool.attachSandbox({ ...admission(), receipt: record.receipt });
+          sandbox = await slot.binding.pool.attachSandbox({ owner: options.owner, receipt: record.receipt });
           attached = true;
           restoredFrom = record.restoredFrom;
         } catch (error) {
@@ -348,11 +342,12 @@ export function createWorkspaceRuntime(options: {
           });
         }
       }
+      if (closed && !sandbox) throw fault("SANDBOX_CLOSED", "Workspace runtime is closed");
       if (!sandbox && !allowCreate && !restoreFrom) throw fault("SANDBOX_UNAVAILABLE", "Workspace environment is not running");
       if (!sandbox && snapshot && slot.binding.pool.restoreSandbox) {
         if (snapshot.expiresAt !== undefined && snapshot.expiresAt <= Date.now()) snapshot = undefined;
         else try {
-          sandbox = await slot.binding.pool.restoreSandbox({ ...admission(), snapshot });
+          sandbox = await slot.binding.pool.restoreSandbox({ owner: options.owner, snapshot });
           restoredFrom = snapshot.id;
         } catch (error) {
           if (!(error instanceof SandboxCreationFault) || error.outcome !== "not-created") throw error;
@@ -360,12 +355,14 @@ export function createWorkspaceRuntime(options: {
         }
       }
       if (!sandbox && !allowCreate) throw fault("SANDBOX_UNAVAILABLE", "Workspace checkpoint could not be restored");
-      sandbox ??= await slot.binding.pool.createSandbox(admission());
+      if (closed && !sandbox) throw fault("SANDBOX_CLOSED", "Workspace runtime is closed");
+      sandbox ??= await slot.binding.pool.createSandbox({ owner: options.owner });
       let agent: WorkspaceAgentDescription;
       let placement: WorkspacePlacementRecord;
       const agentStartedAt = Date.now();
       try {
         try {
+          if (closed) throw fault("SANDBOX_CLOSED", "Workspace runtime is closed");
           agent = await awaitAgent(slot, sandbox);
         } catch (error) {
           emit({ type: "agent-startup-failed", environment: slot.name, elapsedMs: Date.now() - agentStartedAt,

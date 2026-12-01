@@ -142,13 +142,14 @@ async function placeWorkspace({
           id: `workspace-${templateId}`.replace(/[^a-z0-9-]/gu, "-").slice(0, 32),
           capacity: resources,
           defaults: resources,
+          queueLimit: 0,
         },
         backend,
       );
       pools.push(pool);
       // Images publish endpoints at the fixed agent directory; in-process tests run agents elsewhere.
       const endpointDirectory = endpointDirectories[templateId];
-      environments.push({ address, pool, admissionTimeoutMs: 15_000, ...(endpointDirectory ? { endpointDirectory } : {}) });
+      environments.push({ address, pool, ...(endpointDirectory ? { endpointDirectory } : {}) });
     }
     const runtime = createWorkspaceRuntime({
       workspaceId,
@@ -397,12 +398,14 @@ export async function openGatewayWorkspace({
       credentialsRoot: credentials,
     });
     const tokenFiles = { terminal: join(credentials, "terminal.token"), files: join(credentials, "files.token") };
-    const refreshTokens = async () => {
+    const refreshTokens = async (signal) => {
       for (const [name, path] of Object.entries(tokenFiles)) {
         const value = await token(name);
+        signal?.throwIfAborted();
         const temporary = `${path}.${randomUUID()}`;
         try {
           await writeFile(temporary, value + "\n", { mode: 0o600, flag: "wx" });
+          signal?.throwIfAborted();
           await rename(temporary, path);
         } finally {
           await rm(temporary, { force: true });
@@ -474,9 +477,11 @@ export async function openGatewayWorkspace({
         return { ...appServer, pid: accounts.pid, appServerPid: appServer.appServerPid ?? appServer.pid };
       },
       /** Probes every environment's agent (re-binding a changed incarnation) and refreshes credentials. */
-      async observe() {
+      async observe(signal) {
+        signal?.throwIfAborted();
         const environments = await runtime.observe();
-        await refreshTokens();
+        signal?.throwIfAborted();
+        await refreshTokens(signal);
         return environments;
       },
       close,

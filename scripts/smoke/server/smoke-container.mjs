@@ -226,6 +226,15 @@ try {
   assert.notEqual(agent('hands').incarnation.id, agents.hands.incarnation.id);
   assert.equal(gatewayStartedAt(), liveGatewayStart, 'Hands recovery does not restart the Gateway');
   assert.notEqual(handsRecovered.body.core.executionIncarnation, replaced.body.core.executionIncarnation);
+  docker(['pause', handsContainer]);
+  try {
+    await waitFor(health, value => value.status === 503 && !value.body.ok, 'Hands loss before Gateway shutdown');
+    compose(['stop', '-t', '30', 'gateway']);
+    assert.notEqual(docker(['inspect', '-f', '{{.State.ExitCode}}', liveGateway]), '137',
+      'Gateway must not wait for the stalled health observation until Docker kills it');
+  } finally {
+    docker(['unpause', handsContainer]);
+  }
   passed = true;
   console.log(JSON.stringify({ ok: true, origin, services, persistence: true,
     gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true, handsRecovery: true,

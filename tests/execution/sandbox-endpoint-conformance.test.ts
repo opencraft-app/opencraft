@@ -4,7 +4,10 @@
  * them must not advertise endpoint support. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   createSandbox,
   createSandboxPool,
@@ -18,6 +21,7 @@ import {
   type WorkspacePlacementRecord,
 } from "@opencraft/sandbox";
 import { harnesses, staticDockerLinkHarness, type EndpointHarness } from "./fixtures/sandbox-endpoint-backends";
+import { bindSandboxLink, readSandboxLinkTicket, serveSandboxLink } from "@opencraft/sandbox-node/static-docker";
 
 const until = async (condition: () => boolean, ms = 10000) => {
   const deadline = Date.now() + ms;
@@ -32,6 +36,111 @@ const echo = (socket: Socket) => {
   socket.on("error", () => {});
 };
 
+test("a legacy link can release normally and prove that a later agent replaced its session", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-legacy-link-"));
+  const socketPath = join(directory, "link.sock");
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  let agent = "a".repeat(32), release = "released", probes = 0;
+  const server = createServer(socket => {
+    let input = "";
+    socket.setEncoding("utf8");
+    socket.on("data", chunk => {
+      input += chunk;
+      if (!input.includes("\n")) return;
+      const request = JSON.parse(input);
+      const incarnation = { id: agent, evidence: "test", startedAt: new Date(0).toISOString() };
+      const respond = (value: Record<string, unknown>) => socket.end(JSON.stringify({ ...value, protocol: 1 }) + "\n");
+      if (request.type === "release") {
+        if (release === "timeout") return;
+        respond(release === "released" ? { type: "released" } : { type: "rejected", reason: "session" });
+      } else if (request.incarnation && request.incarnation !== agent) {
+        probes++;
+        respond({ type: "rejected", reason: "incarnation", incarnation });
+      } else {
+        respond({ type: "attached", session: "a".repeat(64), incarnation, limits: resources });
+      }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(socketPath, resolve));
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const connect = () => bindSandboxLink({
+    socketPath, timeoutMs: 300, label: "legacy",
+    readTicket: async () => "t".repeat(64),
+    receipt: incarnation => ({ backend: "static-docker", instanceId: incarnation.id }),
+  }, resources);
+  const first = await connect();
+  await first.close();
+  const second = await connect();
+  release = "timeout";
+  await assert.rejects(second.close(), { code: "SANDBOX_CLEANUP" });
+  release = "rejected";
+  await second.close();
+  const third = await connect();
+  agent = "b".repeat(32);
+  await third.close();
+  assert.equal(probes, 2);
+});
+
+test("a link confirms releases for multiple superseded sessions in the same agent", async () => {
+  const host = await staticDockerLinkHarness();
+  const pools: SandboxPool[] = [];
+  try {
+    const leases = [];
+    for (let index = 0; index < 3; index++) {
+      const pool = await createSandboxPool({ id: `supersede-${index}`, capacity: host.resources, defaults: host.resources }, host.reconnect!());
+      pools.push(pool);
+      leases.push(await pool.createSandbox({ owner: "same-agent" }));
+    }
+    assert.equal(leases[0]!.receipt?.instanceId, leases[2]!.receipt?.instanceId);
+    await leases[0]!.close();
+    await leases[1]!.close();
+    const child = await leases[2]!.spawn({ command: host.catCommand, cwd: "/", env: {} });
+    await child.closeStdin();
+    assert.deepEqual(await child.exited, { code: 0 });
+    await leases[2]!.close();
+  } finally {
+    try {
+      await Promise.all(pools.map(pool => pool.close()));
+    } finally {
+      await host.dispose();
+    }
+  }
+});
+
+test("a force-killed broker does not acknowledge cleanup", { timeout: 12_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-killed-broker-"));
+  const interpreter = join(directory, "broker");
+  const marker = join(directory, "started");
+  await writeFile(interpreter, `#!/bin/sh\nprintf started > '${marker}'\nexec /bin/sleep 60\n`, { mode: 0o755 });
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  const link = await serveSandboxLink({
+    directory, endpointDirectory: directory, python: interpreter, policy: "any",
+    incarnation: { id: "a".repeat(32), evidence: "test", startedAt: new Date(0).toISOString() },
+    limits: async () => ({ ...resources, tasks: 4096 }),
+  });
+  t.after(async () => {
+    await link.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const environment = await bindSandboxLink({
+    socketPath: link.path, timeoutMs: 7_000, label: "test",
+    readTicket: () => readSandboxLinkTicket(directory),
+    receipt: incarnation => ({ backend: "static-docker", instanceId: incarnation.id }),
+  }, resources);
+  const launch = assert.rejects(environment.spawn({ command: ["/bin/cat"], cwd: "/", env: {} }));
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await stat(marker).then(() => true, () => false)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok((await stat(marker)).isFile());
+  await assert.rejects(environment.close(), { code: "SANDBOX_CLEANUP" });
+  await assert.rejects(environment.close(), { code: "SANDBOX_CLEANUP" });
+  await launch;
+});
+
 test("a workspace rebinds after its retained link cleanup can be confirmed", { timeout: 12_000 }, async () => {
   const host = await staticDockerLinkHarness();
   let agent = "a".repeat(32), releaseUnavailable = false, creates = 0;
@@ -43,7 +152,7 @@ test("a workspace rebinds after its retained link cleanup can be confirmed", { t
     }) + "\n"));
   }, "control");
   await host.listen(echo, "terminal");
-  const pool = await createSandboxPool({ id: "retained-link", defaults: host.resources, capacity: host.resources }, {
+  const pool = await createSandboxPool({ id: "retained-link", defaults: host.resources, capacity: host.resources, queueLimit: 0 }, {
     ...host.backend,
     async create(...args) {
       creates++;
@@ -62,7 +171,7 @@ test("a workspace rebinds after its retained link cleanup can be confirmed", { t
     workspaceId: "default", owner: "retained-link",
     environments: [{
       address: parseSandboxEnvironmentUri("static-docker://hands"), pool, python: host.python,
-      endpointDirectory: control.slice(0, control.lastIndexOf("/")), admissionTimeoutMs: 500,
+      endpointDirectory: control.slice(0, control.lastIndexOf("/")),
     }],
     store: { read: async () => record, write: async (_, value) => { record = value; } },
   });

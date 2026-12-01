@@ -47,7 +47,7 @@ export async function startContainerGateway(composition = {}, compositionSha256,
     while (!observation.signal.aborted) {
       const health = await observeExecutionHealth({
         ...healthIdentity,
-        core: async () => { await workspace.observe(); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
+        core: async () => { await workspace.observe(observation.signal); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
         dsh: () => readDshHostIdentity(workspace.dshDescriptor),
         engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
       });
@@ -86,15 +86,16 @@ export async function startContainerGateway(composition = {}, compositionSha256,
     await workspace.close().catch(() => {});
     throw error;
   }
-  const observing = observe();
+  void observe().catch(error => {
+    if (!observation.signal.aborted) console.error('Gateway execution observation stopped', error);
+  });
   console.log(`OpenCraft WebUI: ${app.url}`);
   let closing;
   const stop = () => closing ??= (async () => {
     observation.abort();
-    await app.close().finally(async () => {
-      await observing;
-      await workspace.close();
-    });
+    const results = await Promise.allSettled([app.close(), workspace.close()]);
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure?.status === 'rejected') throw failure.reason;
   })().then(() => process.exit(0), () => process.exit(1));
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
