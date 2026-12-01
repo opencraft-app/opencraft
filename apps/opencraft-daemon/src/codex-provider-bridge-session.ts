@@ -1,7 +1,6 @@
 import { ThreadCatalogPublisher } from "@opencraft/app-host-server/thread-catalog";
 import { HostInteractions, InteractionFault, InteractionResponseNotDispatched } from "@opencraft/app-host-server/interactions";
 import { createHash, randomUUID } from "node:crypto";
-import { isIsolatedCoreRead } from "@opencraft/account-pool-host/codex-core-read-isolation";
 import { OPENCRAFT_DESKTOP_ATTACH } from "@opencraft/appserver-protocol/desktop";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
@@ -87,6 +86,10 @@ export async function observeCodexBridgeHistory(
       : itemsView !== undefined ? { itemsView: bridgeHistoryItemsView(itemsView) } : {}),
   });
 }
+
+const HISTORY_READ_METHODS = new Set([
+  "thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences",
+]);
 
 /** Opt-in composition around the existing Core path. No gateway child/owner. */
 /** Turn notifications usage collection follows (see the local Host's token usage runtime). */
@@ -761,7 +764,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       pending = this.pending.get(key);
     if (pending && ("result" in frame || "error" in frame)) {
       this.pending.delete(key);
-      if (isIsolatedCoreRead({ id: frame.id, method: pending.method }) && frame.jsonrpc === "2.0") {
+      if (frame.id !== undefined && HISTORY_READ_METHODS.has(pending.method) && frame.jsonrpc === "2.0") {
         if (!this.closed) {
           const parsed = raw.length >= 16 * 1024 * 1024 ? frame : undefined;
           for (const listener of this.listeners) listener(raw, parsed);
@@ -1075,7 +1078,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       this.policy.prepareInput && Array.isArray(input)
         ? this.policy.prepareInput(threadId, clientId, input, context, purpose)
         : input;
-    const historyRead = ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"].includes(method);
+    const historyRead = HISTORY_READ_METHODS.has(method);
     const execute = async () => {
       let result: unknown;
       let acceptedReplay = false;
