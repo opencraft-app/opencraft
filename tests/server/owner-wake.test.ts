@@ -5,7 +5,8 @@ import { fakeAlarm, fakeMonotonicOwnerWake, fakeOwnerWake, fakeWakeClock, HOUR }
 
 test("periodic owner work fires at the same times as setInterval and stops on close", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 0 });
-  t.mock.method(performance, "now", () => Date.now());
+  // Advance with the mocked timers, but keep the clock distinct from wall time.
+  t.mock.method(performance, "now", () => Date.now() + 10_000);
   const interval: number[] = [];
   const periodic: number[] = [];
   const handle = setInterval(() => interval.push(Date.now()), 5_000);
@@ -275,8 +276,8 @@ test("due owners merged onto one alarm wake at their due times alongside periodi
 
 test("due owner work on the default Node wake-up fires at the due instant", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-  // Keep the owner clock on the same timeline as the mocked relative timers.
-  t.mock.method(performance, "now", () => Date.now());
+  // Advance with the mocked timers, but keep the clock distinct from wall time.
+  t.mock.method(performance, "now", () => Date.now() + 10_000);
   const wake = timeoutOwnerWake();
   const fired: number[] = [];
   let due: number | null = wake.now() + 300_000;
