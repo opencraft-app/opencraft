@@ -1,0 +1,4 @@
+tests/composer/composer-core.test.ts
+tests/composer/dictation-ledger.test.ts
+tests/composer/dictation-startup-feedback.test.tsx
+tests/composer/native-speech.test.ts

@@ -1,0 +1,5 @@
+tests/identity/crew-runtime.test.ts
+tests/identity/personal-assistant-host.test.ts
+tests/identity/personal-assistant-model.test.ts
+tests/identity/personal-assistant-runtime.test.ts
+tests/identity/personal-assistants.test.ts

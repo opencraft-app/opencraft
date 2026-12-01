@@ -1,0 +1,11 @@
+tests/execution/session-capabilities.test.ts
+tests/extensions/headless-channel-connections.test.ts
+tests/extensions/im-multi-engine.test.ts
+tests/extensions/im-programmable.test.ts
+tests/extensions/im-read-tools.test.ts
+tests/extensions/im-reply-reliability.test.ts
+tests/extensions/im-switchboard-owner.test.ts
+tests/extensions/im-switchboard.test.ts
+tests/extensions/im-tool-reply.test.ts
+tests/extensions/wecom-history.test.ts
+tests/extensions/wecom-plugin.test.ts

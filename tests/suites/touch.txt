@@ -1,0 +1,2 @@
+tests/chat/interaction-density.test.ts
+tests/shell/input-presentation.test.ts

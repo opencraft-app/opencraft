@@ -1,0 +1,3 @@
+tests/protocol/client-admission-workerd.test.ts
+tests/protocol/client-do-workerd.test.ts
+tests/protocol/thread-placement-workerd.test.ts

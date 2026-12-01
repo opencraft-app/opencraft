@@ -1,0 +1,5 @@
+tests/chat/chat-appserver-command.test.ts
+tests/chat/chat-composer-queue.test.tsx
+tests/chat/chat-runtime.test.ts
+tests/execution/codex-engine-adapter.test.ts
+tests/execution/opencraft-host-queue.test.ts

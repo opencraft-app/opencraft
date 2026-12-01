@@ -1,0 +1,2 @@
+tests/storage/workspace-host-do-workerd.test.ts
+tests/storage/workspace-host-workerd.test.ts

@@ -1,0 +1,2 @@
+tests/chat/conversation-recovery.test.tsx
+tests/execution/recovery-diagnostics.test.ts

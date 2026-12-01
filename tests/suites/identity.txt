@@ -1,0 +1,2 @@
+tests/desktop/desktop-directory-identity.test.ts
+tests/identity/product-identity.test.ts

@@ -1,0 +1,6 @@
+tests/shell/thread-history-first-paint.test.ts
+tests/shell/workbench-conversation-binding.test.ts
+tests/shell/workbench-location-restoration.test.ts
+tests/shell/workbench-location.test.ts
+tests/shell/workbench-navigation-guard.test.ts
+tests/shell/workbench-navigation-router.test.ts

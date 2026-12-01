@@ -1,0 +1,11 @@
+tests/chat/chat-*.test.ts
+tests/chat/conversation-history-order.test.ts
+tests/chat/conversation-outbox.test.ts
+tests/chat/shared-interaction-broker.test.ts
+tests/chat/thread-attention.test.ts
+tests/chat/thread-read-receipt-*.test.ts
+tests/composer/composer-core.test.ts
+tests/composer/opencraft-composer-attachment-focus.test.ts
+tests/composer/opencraft-composer-attachment-preview.test.ts
+tests/composer/opencraft-composer-codec.test.ts
+tests/shell/workbench-presentation-activity.test.tsx

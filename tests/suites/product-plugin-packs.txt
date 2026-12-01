@@ -1,0 +1,3 @@
+tests/extensions/product-plugin-extension.test.ts
+tests/server/product-plugin-build.test.ts
+tests/server/product-plugin-packs.test.mjs

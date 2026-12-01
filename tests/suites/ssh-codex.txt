@@ -1,0 +1,14 @@
+tests/chat/thread-catalog-notifications.test.ts
+tests/chat/thread-catalog-query.test.ts
+tests/chat/thread-catalog-updates.test.ts
+tests/execution/host-thread-catalog.test.ts
+tests/execution/ssh-codex-routing.test.ts
+tests/execution/ssh-codex-transport.test.ts
+tests/resources/ssh-attachment-broker.test.ts
+tests/resources/ssh-attachment-staging.test.ts
+tests/resources/ssh-file-transfer.test.ts
+tests/resources/ssh-native-surface.test.ts
+tests/server/ssh-connections-controller.test.ts
+tests/server/ssh-connections-packaging.test.mjs
+tests/server/ssh-management.test.ts
+tests/server/ssh-server-catalog.test.ts

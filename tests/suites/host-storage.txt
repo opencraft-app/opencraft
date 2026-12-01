@@ -1,0 +1,2 @@
+tests/resources/host-document-client.test.ts
+tests/resources/host-document-service.test.ts

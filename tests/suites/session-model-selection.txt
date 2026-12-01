@@ -1,0 +1,2 @@
+tests/chat/chat-composer-connection-hint.test.tsx
+tests/chat/chat-session-model-selection.test.ts

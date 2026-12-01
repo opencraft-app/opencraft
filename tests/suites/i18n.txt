@@ -1,0 +1,4 @@
+tests/shell/i18n-controller.test.ts
+tests/shell/i18n-runtime.test.ts
+tests/shell/settings-menu-messages.test.ts
+tests/shell/web-voice-settings-i18n.test.tsx

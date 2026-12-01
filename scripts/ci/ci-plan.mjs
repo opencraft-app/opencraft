@@ -3,6 +3,7 @@ import { existsSync as existsSyncEntry, realpathSync as realpathSyncEntry } from
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { posix as posixPath } from 'node:path';
+import { parseScriptTestSteps } from '../check/run-test-suite.mjs';
 
 export const portableTargets = ['web-browser', 'electron-renderer', 'electron-host'];
 const auditDirectories = ['.', 'runtime/dsh', 'apps/bridges/hermes'];
@@ -28,7 +29,7 @@ function isDocumentationPath(path) {
  * Domain test suites eligible for internal PR quick checks.
  * Each entry's `id` corresponds to `npm run test:<id>` and a step in `build-matrix.yml`'s `quick-pr` job.
  * `patterns` map production source paths; test-file ownership is derived directly from `package.json` scripts
- * so edited test files always select the exact suite(s) that execute them.
+ * and `tests/suites/*.txt` manifests so edited test files always select the exact suite(s) that execute them.
  */
 export const quickTestSuites = [
   {
@@ -325,12 +326,18 @@ function collectScriptTestTokens(scripts, name, seen = new Set()) {
     tokens.push(...collectScriptTestTokens(scripts, preHook, seen));
   }
   const command = scripts[name];
-  for (const [, subScript] of command.matchAll(/\bnpm run ([\w:.-]+)/g)) {
-    tokens.push(...collectScriptTestTokens(scripts, subScript, seen));
-  }
-  for (const token of command.split(/\s+/)) {
-    if (/^(?:tests\/|packages\/[^/]+\/test\/|scripts\/dev\/test-)/.test(token)) {
-      tokens.push(token, ...expandIndirectTestTokens(token));
+  for (const step of parseScriptTestSteps(command)) {
+    if (step.kind === 'suite-manifest' || step.kind === 'inline-test') {
+      tokens.push(...step.entries);
+      continue;
+    }
+    for (const [, subScript] of step.command.matchAll(/\bnpm run ([\w:.-]+)/g)) {
+      tokens.push(...collectScriptTestTokens(scripts, subScript, seen));
+    }
+    for (const token of step.command.split(/\s+/)) {
+      if (/^(?:tests\/|packages\/[^/]+\/test\/|scripts\/dev\/test-)/.test(token)) {
+        tokens.push(token, ...expandIndirectTestTokens(token));
+      }
     }
   }
   return tokens;
@@ -392,6 +399,7 @@ export function planChanges(paths, { event = 'pull_request', unknownDiff = false
     }
     if (/^packages\/extension-(contract|runtime)\//.test(path)
       || /^tests\/extensions\/extension-.*\.test\.ts$/.test(path)
+      || /^tests\/suites\/(?:pretest-)?extensions?(?:-storage)?\.txt$/.test(path)
       || path === 'apps/workbench-web/src/runtime/module-url-extension-loader.ts') extensions = true;
     if (isDocumentationPath(path)) continue;
     if (/^(deploy\/web-server\/|scripts\/server-deployment\/|apps\/headless-server\/src\/server-deployment\/|apps\/headless-server\/src\/headless-web-release\.mjs$)/.test(path)
@@ -450,7 +458,7 @@ function isInternalMainPullRequest(eventName, event) {
 }
 
 function affectsValidation(path) {
-  return /^(?:\.github|config|deploy|scripts\/(?:ci|check|packaging|release)|tests\/(?:support|tooling))\//.test(path)
+  return /^(?:\.github|config|deploy|scripts\/(?:ci|check|packaging|release)|tests\/(?:suites|support|tooling))\//.test(path)
     || /(?:^|\/)(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|\.npmrc|\.nvmrc|\.gitleaks\.toml)$/.test(path);
 }
 

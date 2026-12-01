@@ -1,0 +1,4 @@
+tests/chat/conversation-draft-owner-registry.test.ts
+tests/chat/conversation-draft-scope-retention.test.ts
+tests/tasks/task-draft-owner-navigation.test.ts
+tests/tasks/task-draft-switching.test.ts

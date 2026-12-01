@@ -1,0 +1,9 @@
+tests/execution/acp-engine.test.ts
+tests/execution/acp-host-handoff.test.ts
+tests/execution/agent-driver-transport.test.ts
+tests/execution/connected-codebuddy-auth.test.ts
+tests/execution/full-upgrade-generation.test.ts
+tests/execution/independent-acp-host.test.mjs
+tests/execution/model-usage-policy.test.ts
+tests/execution/owner-locks.test.mjs
+tests/execution/pi-orchestration-driver.test.ts
