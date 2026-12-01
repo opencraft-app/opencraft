@@ -1,4 +1,7 @@
 import test from 'node:test';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { CodexOwnerConnection } from '../../apps/agent-bridge-host/src/codex-owner';
 import { CodexBridgeRuntime } from '../../apps/agent-bridge-host/src/codex-runtime';
@@ -63,6 +66,35 @@ test('Native unmaterialized Turn-header diagnostic preserves the installed first
   assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);
   assert.ok(f.calls.some(c=>c.method==='thread/turns/list'));
   assert.ok(!f.calls.some(c=>['thread/resume','thread/unsubscribe','thread/settings/update'].includes(c.method)));
+});
+
+test('an unmaterialized first Turn installs fresh Git and personal environment before input without full history',async(t)=>{
+  const root=await mkdtemp(join(tmpdir(),'codex-first-turn-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const path=join(root,'rollout.jsonl');
+  const f=fixture({headerUnmaterialized:true});
+  const write=(f.owner as any).write;
+  let persisted=false;
+  (f.owner as any).write=(frame:any)=>{
+    if(frame.method==='thread/read')return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path,section:null,status:{type:persisted?'notLoaded':'idle'},ephemeral:false}}}));
+    if(frame.method==='thread/section/move'){
+      assert.equal(frame.params.sectionId,null);
+      void writeFile(path,'{"type":"session_meta"}\n').then(()=>{persisted=true;(f.owner as any).receive({id:frame.id,result:{}});});return;
+    }
+    if(frame.method==='thread/resume'){f.calls.push(frame);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native'}}}));}
+    return write(frame);
+  };
+  await f.create();
+  const delivery={key:'turn-environment',locator:{kind:'turn',hostId:'local-codex',threadId:'native',inputId:'first'}};
+  const git={...environment,GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'user.name',GIT_CONFIG_VALUE_0:'fixture'};
+  await f.owner.configureExecution('native',git,Date.now()+5000,null,delivery);
+  await f.owner.request('turn/start',{threadId:'native',input:[{type:'text',text:'hello'}]});
+  const resume=f.calls.filter(c=>c.method==='thread/resume').at(-1)!;
+  assert.deepEqual(resume.params.config['shell_environment_policy.set'],git);
+  assert.deepEqual(resume.params.__opencraftEnvironmentLaunch,delivery);
+  assert.equal(persisted,true);
+  assert.ok(!f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
+  assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);
 });
 
 test('a created thread with materialized history keeps native identity and the existing resume path',async()=>{

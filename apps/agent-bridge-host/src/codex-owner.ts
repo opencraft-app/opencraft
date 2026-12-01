@@ -151,11 +151,17 @@ export class CodexOwnerConnection implements CodexOwnerPort {
             // The admitted one-shot namespace was installed by native creation/fork.
             return;
           }
-          // A paginated history read can flush an empty rollout before
-          // reporting that listing turns is unsupported. Verify that Native
-          // persisted it before releasing the only live subscription.
+          // An empty native allocation has no rollout to resume yet. Native's
+          // section placement materializes it without reading transcript bodies.
+          // Only the attested new, unsectioned allocation may use this path;
+          // forks and existing history retain their normal bounded reads.
           const path: unknown = read.thread.path;
-          const persisted = error.nativeReason === 'turns-unavailable' && typeof path === 'string'
+          if (initial.origin === 'start' && error.nativeReason === 'unmaterialized'
+            && typeof path === 'string' && read.thread.section === null) {
+            await this.request('thread/section/move', { threadId, sectionId: null }, Math.max(1, deadline - performance.now()));
+            current();
+          }
+          const persisted = typeof path === 'string'
             && await stat(path).then(value => value.isFile() && value.size > 0, () => false);
           current();
           if (!persisted || this.initialConfigurations.get(threadId) !== initial)

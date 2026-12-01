@@ -1077,6 +1077,30 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       assert.deepEqual(await notifications(), ["thread/archived", "thread/unarchived"]);
     });
 
+    await rt.test("a cold server admits queued continuation before any execution opens its stores", async () => {
+      attachment = await attachGateway(bridgeHost, bridgeToken);
+      host = openGateway();
+      host.subscribeMessage(collectReplies);
+      await host.connect();
+      await rpc("cold-queue-init", "initialize", {}, aliceContext);
+      const added = await rpc("cold-queue-add", "thread/queue/add", {
+        threadId: parentId, clientUserMessageId: "msg-cold-queue", permissions: "bob-sandbox",
+        input: [{ type: "text", text: "cold-queue-continuation" }],
+      }, bobContext);
+      assert.ok(added.queuedSubmission.id);
+      await new Promise((r) => setTimeout(r, 700));
+      const history = await rpc("cold-queue-history", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
+      assert.ok(history.thread.turns.some((turn: any) => turn.items.some((item: any) => item.type === "userMessage" && item.content?.some((part: any) => part.text === "cold-queue-continuation"))));
+      assert.equal(nativeParent.permissions, "bob-sandbox");
+      await assert.rejects(rpc("cold-queue-denied", "thread/queue/add", {
+        threadId: parentId, clientUserMessageId: "msg-cold-denied", input: [{ type: "text", text: "denied" }],
+      }, { sender: null }), (error: any) => error.code === -32006 && error.data?.submissionOutcome === "rejected");
+      const denied = await rpc("cold-queue-denied-list", "thread/queue/list", { threadId: parentId }, aliceContext);
+      assert.ok(!denied.data?.some((row: any) => row.clientUserMessageId === "msg-cold-denied"));
+      await host.close();
+      await attachment.close();
+    });
+
     await rt.test("a held row is redispatched with the initiator's permissions after the server restarts", async () => {
       attachment = await attachGateway(bridgeHost, bridgeToken);
       host = openGateway();
