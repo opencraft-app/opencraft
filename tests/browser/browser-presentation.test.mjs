@@ -64,9 +64,14 @@ test('cancellation retires an unclaimed presentation and late client acknowledge
 
 test('claimed presentation timeout stays unknown and is never reassigned or redispatched', async t => {
   const f = await fixture(t);
+  // Storage and claim may take arbitrarily long; expire only after the durable claim.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const presenting = f.service.presentTab(f.binding, { tabId: f.tab.tabId }, { timeoutMs: 150 });
   const rejected = assert.rejects(presenting, { code: 'PRESENTATION_UNAVAILABLE', outcome: 'unknown' });
-  const request = await pending(f.service); await ack(f, request.id, 'claim'); await rejected;
+  const request = await pending(f.service);
+  assert.equal((await ack(f, request.id, 'claim')).status, 'claimed');
+  t.mock.timers.tick(150);
+  await rejected;
   assert.equal((await f.service.store.readPresentation('owner', request.id)).status, 'expired');
   await assert.rejects(f.service.presentTab(f.binding, { tabId: f.tab.tabId }), { code: 'PRESENTATION_UNAVAILABLE', outcome: 'unknown' });
   assert.equal(f.service.store.account('owner').states[0][1].presentationRequests.length, 1);

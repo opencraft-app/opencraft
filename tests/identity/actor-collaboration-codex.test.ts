@@ -174,8 +174,13 @@ test('actual Headless bundle persists authenticated messages, binds execution an
   assert.equal((await (await call('inbox', cb.token)).json() as any).messages[0].author_id, a.id);
   const health = await (await fetch(app.url + '/__opencraft_health')).json() as any; assert.equal(health.ok, true);
   const pending = await (await call('messages', ca.token, { targetActorId: b.id, content: 'after current task', idempotencyKey: 'two', execution: { mode: 'queue' } })).json() as any;
-  await new Promise(resolve => setTimeout(resolve, 80));
-  assert.equal((await (await call('requests?id=' + pending.requestId, ca.token)).json() as any).request.state, 'queued');
+  const queuedDeadline = Date.now() + 5_000;
+  do {
+    request = (await (await call('requests?id=' + pending.requestId, ca.token)).json() as any).request;
+    if (request.state === 'queued') break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  } while (Date.now() < queuedDeadline);
+  assert.equal(request.state, 'queued');
   await app.close(); app = await startHeadlessServer(options);
   assert.equal((await (await call('requests?id=' + sent.requestId, ca.token)).json() as any).request.state, 'injected');
   for (let i = 0; i < 100; i++) { request = (await (await call('requests?id=' + pending.requestId, ca.token)).json() as any).request; if (request.state === 'injected') break; await new Promise(resolve => setTimeout(resolve, 30)); }

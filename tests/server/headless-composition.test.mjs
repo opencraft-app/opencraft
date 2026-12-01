@@ -2661,12 +2661,13 @@ test(
     // Raw HTTP/1.1 bytes (Date removed): the installation route definitions and the
     // admission refusals are shared with the InstallationCore front door, so the
     // Node gateway must answer exactly as before they were shared.
+    let requestHost;
     const raw = async (url, path, headers = {}) => {
       const { hostname, port } = new URL(url);
       const socket = connect(Number(port), hostname);
       await once(socket, "connect");
       socket.end(
-        `GET ${path} HTTP/1.1\r\nHost: ${hostname}:${port}\r\n${Object.entries(headers)
+        `GET ${path} HTTP/1.1\r\nHost: ${requestHost ?? `${hostname}:${port}`}\r\n${Object.entries(headers)
           .map(([k, v]) => `${k}: ${v}\r\n`)
           .join("")}Connection: close\r\n\r\n`,
       );
@@ -2685,6 +2686,7 @@ test(
     for (const path of ["/__opencraft_auth/", "/__opencraft_auth/session", "/setup", "/__opencraft_account/status"])
       assert.equal(await raw(app.url, path), `HTTP/1.1 404 Not Found\r\n${json('{"error":"missing"}\n')}`, path);
     const origin = app.url;
+    requestHost = new URL(origin).host;
     await app.close();
     app = undefined;
     const proofPath = join(f.root, "setup-token"),
@@ -2693,7 +2695,9 @@ test(
     await writeFile(configPath, JSON.stringify({ origin, local: true, oidc: [], setupTokenFile: proofPath }), {
       mode: 0o600,
     });
-    app = await startHeadlessServer({ ...f.options, port: Number(new URL(origin).port), humanAuthConfig: configPath });
+    // The advertised auth origin need not be the listener address. Let the kernel
+    // allocate a fresh port instead of racing to reclaim the closed probe's port.
+    app = await startHeadlessServer({ ...f.options, humanAuthConfig: configPath });
     const unauthenticated = '{"error":"authentication_required"}\n';
     assert.equal(
       await raw(app.url, "/anything", { accept: "application/json" }),
