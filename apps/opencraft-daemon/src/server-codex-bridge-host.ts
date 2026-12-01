@@ -622,9 +622,15 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             holdQueuedDispatch: environmentLaunch !== undefined,
             prepare: prepareTurnExecution,
             openStores: () => ensureStoresOpen(),
-            admitQueued: (nativeThreadId, inputId, context, permissions, publicThreadId) => {
+            admitQueued: async (nativeThreadId, inputId, context, permissions, publicThreadId) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
-              const submission = snapshotExecutionSubmission(context);
+              const admitted = !context.executionPrincipal && context.collaborationRequestId
+                && inputId === `actor-input:${context.collaborationRequestId}` && publicThreadId
+                ? await options.collaboration?.restoreWorkspaceSubmission?.(publicThreadId, inputId, undefined)
+                : context;
+              if (!admitted) throw new Error("git_execution_unavailable");
+              admitted.resourceOwner?.assertCurrent();
+              const submission = snapshotExecutionSubmission(admitted);
               if (submission.ownership !== "human" || !submission.principal) throw new Error("git_execution_unavailable");
               const recorded = {
                 ...submission,

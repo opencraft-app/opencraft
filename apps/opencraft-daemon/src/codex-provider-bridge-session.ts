@@ -189,7 +189,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           delivery?: CodexExecutionEnvironmentLaunch;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
         }>;
-        admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, permissions?: unknown, publicThreadId?: string): void;
+        admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, permissions?: unknown, publicThreadId?: string): void | Promise<void>;
         openStores?(): Promise<void>;
         initiator?(nativeThreadId: string, inputId: string): { subject: string } | null;
         prepareQueued?(nativeThreadId: string, inputId: string, publicThreadId: string): Promise<{
@@ -378,7 +378,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       const nativeThreadId = this.gateway.nativeThread(threadId);
       if (!nativeThreadId) throw unavailable();
       context.resourceOwner?.assertCurrent();
-      git.admitQueued(nativeThreadId, params.clientUserMessageId, context, params.permissions, threadId);
+      await git.admitQueued(nativeThreadId, params.clientUserMessageId, context, params.permissions, threadId);
     } catch { throw unavailable(); }
     params.ownerHoldReason = "server-dispatch";
   }

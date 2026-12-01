@@ -10,12 +10,20 @@ export async function restoreWorkspaceQueuedContext(threadId: string, inputId: s
     actors: Pick<ActorStore, 'isCurrent' | 'bindings'>;
     executionContext(threadId: string, execution: {inputId: string}): Promise<{context: ActorContext; authorityId: string}>;
     authority(threadId: string, inputId: string): {authorizer: string; expiresAt: number; authorityId?: string};
-  }): Promise<TransportSubmissionContext> {
-  if (submission?.ownership !== 'human' || !submission.principal)
+  }, recoverAdmittedHuman = false): Promise<TransportSubmissionContext> {
+  if ((!submission || submission.ownership !== 'human' || !submission.principal) && !recoverAdmittedHuman)
     throw Error('Workspace queued execution identity unavailable');
-  const principal = Object.freeze({...submission.principal});
   const stored = await dependencies.executionContext(threadId, {inputId});
   const actorContext = Object.freeze({...stored.context});
+  let original = submission?.principal;
+  if (!submission && recoverAdmittedHuman && inputId.startsWith('actor-input:')
+    && actorContext.actorId.startsWith('human://') && actorContext.credentialId === null) {
+    const bindings = dependencies.actors.bindings(actorContext.actorId);
+    if (bindings.length === 1) original = { ...bindings[0]!, actorId: actorContext.actorId, actorGeneration: actorContext.generation };
+  }
+  if (!original || (submission && submission.ownership !== 'human'))
+    throw Error('Workspace queued execution identity unavailable');
+  const principal = Object.freeze({...original});
   if ((principal.actorId && principal.actorId !== actorContext.actorId)
     || (principal.actorGeneration !== undefined && principal.actorGeneration !== actorContext.generation))
     throw Error('Workspace queued execution authority changed');

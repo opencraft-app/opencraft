@@ -507,6 +507,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       prepare: async () => { throw Error("unused"); },
       close: async () => {},
     }),
+    collaborationInput: {
+      mode: id => id === 'actor-input:offline-request' ? 'queue' : null,
+      authorize: (_thread, id, mode) => id === 'actor-input:offline-request' && mode === 'queue',
+    },
     collaboration: {
       command: async (_actor, body) => {
         collabCalls++;
@@ -657,7 +661,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     input: [{ type: "text", text: "full-mode" }],
   }, aliceContext);
   assert.ok(fullMode.queuedSubmission.id);
-  await new Promise((r) => setTimeout(r, 400));
+  await until(async () => nativeParent.permissions, value => value === ':danger-full-access');
   assert.equal(nativeParent.permissions, ":danger-full-access");
   assert.equal(nativeParent.approvalPolicy, "never");
   const cleared = await rpc("clear-mcp", "thread/queue/add", {
@@ -1092,6 +1096,16 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       const history = await rpc("cold-queue-history", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
       assert.ok(history.thread.turns.some((turn: any) => turn.items.some((item: any) => item.type === "userMessage" && item.content?.some((part: any) => part.text === "cold-queue-continuation"))));
       assert.equal(nativeParent.permissions, "bob-sandbox");
+      const offline = await rpc('offline-collaboration-add', 'thread/queue/add', {
+        threadId: parentId, clientUserMessageId: 'actor-input:offline-request', permissions: 'alice-offline-sandbox',
+        input: [{ type: 'text', text: 'offline-collaboration-continuation' }],
+      }, { sender: null, collaborationRequestId: 'offline-request' });
+      assert.ok(offline.queuedSubmission.id);
+      await new Promise(r => setTimeout(r, 700));
+      const restored = await rpc('offline-collaboration-history', 'thread/read', { threadId: parentId, includeTurns: true }, aliceContext);
+      assert.ok(restored.thread.turns.some((turn: any) => turn.items.some((item: any) => item.content?.some((part: any) => part.text === 'offline-collaboration-continuation'))));
+      assert.equal(nativeParent.env?.ALICE_ONLY, 'alice-only-value');
+      assert.equal(nativeParent.permissions, 'alice-offline-sandbox');
       await assert.rejects(rpc("cold-queue-denied", "thread/queue/add", {
         threadId: parentId, clientUserMessageId: "msg-cold-denied", input: [{ type: "text", text: "denied" }],
       }, { sender: null }), (error: any) => error.code === -32006 && error.data?.submissionOutcome === "rejected");
