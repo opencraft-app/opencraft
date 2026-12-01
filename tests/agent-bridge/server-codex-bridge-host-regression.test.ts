@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
@@ -9,6 +9,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { InterruptedTurnRecovery } from "@opencraft/host-recovery";
+import { TranscriptReadCache } from "@opencraft/native-history-node";
 import { ModelPolicyStore } from "@opencraft/model-usage-policy";
 import { ModelPolicyTransport, projectModelCatalog } from "@opencraft/model-usage-policy/transport";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/server-codex-bridge-host.js";
@@ -48,6 +49,7 @@ interface RegressionFixtureOptions {
   readonly separateRuntimeSocket?: boolean;
   readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
   readonly extraSessions?: (root: string) => Array<[string, Frame]>;
+  readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined;
   readonly onItemsList?: (frame: Frame, session: Frame) => Frame | undefined;
 }
 
@@ -277,7 +279,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
             thread: {
               id: current.id,
               cwd: current.cwd,
-              path: join(root, `${current.id}.jsonl`),
+              path: current.path ?? join(root, `${current.id}.jsonl`),
               status: current.status ?? { type: current.loaded ? "idle" : "notLoaded" },
               model: current.model,
               reasoningEffort: current.reasoningEffort,
@@ -290,6 +292,8 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
       if (frame.method === "thread/turns/list") {
         const current = sessions.get(frame.params.threadId);
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
+        const custom = options.onTurnsList?.(frame, current);
+        if (custom) return send(socket, { id: frame.id, ...custom });
         const ordered = frame.params.sortDirection === "desc" ? [...current.turns].reverse() : [...current.turns];
         const offset = Number(frame.params.cursor ?? 0);
         const limit = Number(frame.params.limit ?? 10);
@@ -347,6 +351,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
         };
         const answer = { id: `a-${sequence}`, type: "agentMessage", text: "ack", phase: "final_answer" };
         current.turns.push({ id: turnId, status: "completed", error: null, items: [item, answer] });
+        if (current.path) await appendFile(current.path, JSON.stringify({ type: "turn_context", payload: { turn_id: turnId } }) + "\n");
         send(socket, { id: frame.id, result: { turn: { id: turnId, status: "inProgress" } } });
         queueMicrotask(() => {
           for (const client of nativeWs.clients) {
@@ -1104,4 +1109,49 @@ test("orchestration status reflects legacy host queue states and active/recoveri
   assert.equal(shrunkStatus.summary, "recovered after page shrink");
   assert.ok(shrunkItemCalls >= 1);
   assert.equal(f.hostServiceCloses.length, 0);
+});
+
+
+test("single-stack Host reuses the previous transcript index before and after Bridge adoption", async t => {
+  const id = "cached-legacy";
+  const turns = Array.from({ length: 24 }, (_, n) => ({
+    id: `cached-turn-${n}`, status: "completed", items: [
+      { id: `cached-item-${n}`, type: "agentMessage", text: `cached answer ${n}` },
+    ],
+  }));
+  let nativeBodyReads = 0;
+  const f = await createRegressionFixture(t, {
+    extraSessions: root => [[id, { id, cwd: root, model: "gpt-test", loaded: false, turns,
+      path: join(root, "native-home", "cached.jsonl") }]],
+    seed: async (directory, root) => {
+      const home = join(root, "native-home"), path = join(home, "cached.jsonl");
+      await mkdir(home, { recursive: true });
+      await writeFile(path, turns.map(turn => JSON.stringify({ type: "turn_context", payload: { turn_id: turn.id } }) + "\n").join(""));
+      const previous = new TranscriptReadCache(directory, {
+        nativeHome: home,
+        readThread: async () => ({ id, path, turns: [] }),
+        listTurns: async () => ({ data: structuredClone(turns).reverse(), nextCursor: null }),
+      });
+      await previous.read(id);
+      await previous.close();
+    },
+    onTurnsList: frame => {
+      if (frame.params.threadId === id && frame.params.itemsView !== "notLoaded") {
+        nativeBodyReads++;
+        return { error: { code: -32072, message: "Native history exceeds transport budget" } };
+      }
+    },
+  });
+  const opened = await f.rpc("cache-passive", "thread/read", { threadId: id, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
+  assert.deepEqual(opened.initialTurnsPage.data.map((turn: Frame) => turn.id), turns.slice(-3).reverse().map(turn => turn.id));
+  assert.match(opened.initialTurnsPage.nextCursor, /^transcript:/);
+  const watched = await f.rpc("cache-watch", "thread/read", { threadId: id, watch: true, initialTurnsPage: { limit: 3, itemsView: "presentation" } });
+  assert.equal(watched.initialTurnsPage.data[0].items[0].text, "cached answer 23");
+  const older = await f.rpc("cache-older", "thread/turns/list", { threadId: id, cursor: opened.initialTurnsPage.nextCursor, limit: 3, itemsView: "presentation" });
+  assert.deepEqual(older.data.map((turn: Frame) => turn.id), turns.slice(-6, -3).reverse().map(turn => turn.id));
+  assert.equal(nativeBodyReads, 0, "warm index must perform metadata plus indexed local reads only");
+  const submitted = await f.rpc("cache-continue", "turn/start", { threadId: id, clientUserMessageId: "cache-continue", input: [{ type: "text", text: "continue" }] });
+  const refreshed = await f.rpc("cache-new-tail", "thread/turns/list", { threadId: id, limit: 3, itemsView: "presentation" });
+  assert.equal(refreshed.data[0].id, submitted.turn.id, "new native Turn keeps the Bridge's public identity");
+  assert.equal(refreshed.data[0].items.at(-1).text, "ack");
 });

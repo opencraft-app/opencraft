@@ -74,7 +74,7 @@ export class CodexNativeFallback implements DuplexTransport {
 
   constructor(
     private readonly native: CodexNativeFallbackPort,
-    private readonly history: CodexNativeRequests = native,
+    private readonly history: CodexNativeRequests & { initialPage?(params: Value): Promise<unknown> } = native,
   ) {}
 
   get status(): TransportStatus {
@@ -156,6 +156,7 @@ export class CodexNativeFallback implements DuplexTransport {
             ...readParams
           } = params;
           const page = object(rawPage);
+          if (this.history.initialPage) return reply({ result: await this.history.initialPage({ ...readParams, initialTurnsPage: rawPage }) });
           const result = object(await this.history.request("thread/read", { ...readParams, includeTurns: false }));
           const itemsView = page.itemsView === "presentation" ? "full" : page.itemsView;
           const initialTurnsPage = await this.history.request("thread/turns/list", {
@@ -166,12 +167,12 @@ export class CodexNativeFallback implements DuplexTransport {
           });
           return reply({ result: { ...result, initialTurnsPage } });
         }
-        if (method === "thread/turns/list" && params.detailItemId !== undefined) {
+        if (method === "thread/turns/list" && params.detailItemId !== undefined && !this.history.initialPage) {
           throw Object.assign(new Error("Item details are unavailable for legacy history"), { code: -32601 });
         }
         if (isIsolatedCoreRead({ id: frame.id, method })) {
           const forwarded =
-            method === "thread/turns/list" && params.itemsView === "presentation"
+            method === "thread/turns/list" && params.itemsView === "presentation" && !this.history.initialPage
               ? { ...params, itemsView: "full" }
               : params;
           return reply({ result: (await this.history.request(method, forwarded)) ?? null });

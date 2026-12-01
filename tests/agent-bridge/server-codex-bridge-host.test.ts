@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
@@ -281,6 +281,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           memoryCitation: null,
         };
         current.turns.push({ id: turnId, status: "completed", error: null, items: [userItem, agentItem] });
+        await appendFile(rollout(current.id, false), JSON.stringify({ type: "turn_context", payload: { turn_id: turnId } }) + "\n");
         socket.send(JSON.stringify({ id: frame.id, result: { turn: { id: turnId } } }));
         queueMicrotask(() => {
           for (const client of nativeWs.clients) {

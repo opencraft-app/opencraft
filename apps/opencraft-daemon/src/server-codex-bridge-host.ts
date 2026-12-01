@@ -44,6 +44,7 @@ import { codexLegacyHandoffService } from "./codex-legacy-handoff.js";
 import { codexAdmissionPaused } from "./codex-maintenance.js";
 import { reportedCodexExecution, type CodexRuntimeEndpoints } from "./codex-native-core-transport.js";
 import { CodexNativeFallback } from "./codex-native-fallback.js";
+import { CodexTranscriptHistory, CODEX_TRANSCRIPT_PAGE_BYTES } from "./codex-transcript-history.js";
 import { CodexNativeReader } from "./codex-native-reader.js";
 import { CodexNativeStorage } from "./codex-native-storage.js";
 import { readInputCompletion } from "./input-completion.js";
@@ -150,8 +151,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     (signal) => reader.health(signal),
     { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
   );
-  const isolatedRead = async (method: string, params: Value): Promise<unknown> => {
-    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params })));
+  const pageReads = new CodexCoreReadIsolation((signal) => reader.health(signal),
+    { maxPayload: CODEX_TRANSCRIPT_PAGE_BYTES, concurrency: 4, queue: 64, timeoutMs: 30_000 });
+  const isolatedRead = async (method: string, params: Value, signal?: AbortSignal): Promise<unknown> => {
+    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params }, signal)));
     if (reply.error) {
       const failure = object(reply.error);
       throw Object.assign(new Error(text(failure.message) || "Codex history read failed"), failure);
@@ -361,7 +364,15 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       }
     })());
 
-  const fallback = new CodexNativeFallback(reader, { request: isolatedRead });
+  const transcriptHistory = new CodexTranscriptHistory(directory, () => cachedCodexHome || join(directory, "runtime"), async (method, params, signal) => {
+    const reply = object(JSON.parse(await pageReads.read({ id: randomUUID(), method, params }, signal)));
+    if (reply.error) throw Object.assign(new Error(text(object(reply.error).message)), object(reply.error));
+    return reply.result;
+  });
+  const fallback = new CodexNativeFallback(reader, {
+    request: (method, params) => method === "thread/turns/list" ? transcriptHistory.request(method, params) : isolatedRead(method, params),
+    initialPage: params => transcriptHistory.request("thread/read", params),
+  });
   const statefulFallback: DuplexTransport = {
     get status(): TransportStatus {
       return fallback.status;
@@ -371,6 +382,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     async connect() {
       await ensureStoresOpen();
       await fallback.connect();
+      cachedCodexHome = text(object(await reader.initializeResult()).codexHome) || join(directory, "runtime");
     },
     send: (raw) => fallback.send(raw),
     sendWithContext: (raw, context) => fallback.sendWithContext(raw, context),
@@ -382,6 +394,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
+    readNativeHistory: (method, params) => transcriptHistory.request(method, params),
     admissionPaused: paused,
     resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
     projectlessWorkspace: async () => {
@@ -656,6 +669,8 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             closed = true;
             reader.close();
             historyReads.close();
+            pageReads.close();
+            await transcriptHistory.close();
             await executionGit?.close().catch(() => {});
             await identity?.close().catch(() => {});
             identity = undefined;
