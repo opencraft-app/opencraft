@@ -33,6 +33,9 @@ export function DraftSetupNotice({ kind, hostName, onConfigure, onRetry, onConne
       {kind !== 'models' ? <Button variant="secondary" onClick={onRetry}>
         {intl.formatMessage({ id: 'welcome.retry', defaultMessage: 'Retry' })}
       </Button> : null}
+      {kind === 'connection' && onConnectAgents ? <Button variant="secondary" onClick={onConnectAgents}>
+        {intl.formatMessage({ id: 'onboard.agent.reopenAction', defaultMessage: 'Open agent setup' })}
+      </Button> : null}
       {kind === 'connection' ? <Button variant="ghost" onClick={onConnectionSettings}>
         {intl.formatMessage({ id: 'welcome.connection.settings', defaultMessage: 'Connection settings' })}
       </Button> : null}
