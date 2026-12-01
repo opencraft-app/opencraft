@@ -156,6 +156,8 @@ export class NativeItemReadScheduler {
 }
 
 export interface NativeTranscriptPort {
+  /** Read canonical paginated Native SQLite Items inside the storage Worker. */
+  readonly nativeSqliteItems?: boolean;
   /** Optional trusted artifact preparation; never changes native Items or full reads. */
   prepareImageResources?(threadId: string, turns: readonly AppServerTurn[], signal?: AbortSignal): Promise<Record<string, HistoryImageResource>>;
   nativeHome?: string;
@@ -300,7 +302,7 @@ export class TranscriptReadCache {
     return { data, nextCursor: following ? "transcript-text:" + Buffer.from(JSON.stringify(following)).toString("base64url") : null };
   }
 
-  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: TranscriptItemsView = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false, lookup?: TranscriptTurnLookup): Promise<ThreadTurnsListResponse> {
+  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: TranscriptItemsView = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false, lookup?: TranscriptTurnLookup, detailItemRange?: { offset: number; maxBytes: number }): Promise<ThreadTurnsListResponse> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return Promise.reject(new Error("Invalid transcript page size"));
     if (sortDirection !== "asc" && sortDirection !== "desc") return Promise.reject(new Error("Invalid transcript sort direction"));
     if(this.closed)throw new Error("Transcript cache closed");
@@ -398,7 +400,7 @@ export class TranscriptReadCache {
         try {
         let page: ThreadTurnsListResponse;
         try {
-          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns);
+          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns, detailItemRange);
         }
         catch (error) {
           if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || object(error).code === -32072 || attempt === 1) throw error;
@@ -417,6 +419,9 @@ export class TranscriptReadCache {
           for (let offset = 0; offset < hydrationTurns.length; offset += batchSize) {
             ensureCurrent();
             const hydrated = await Promise.allSettled(hydrationTurns.slice(offset, offset + batchSize).map(async turn => {
+              if (this.port.nativeSqliteItems && source && await this.storage.hydrateNative(threadId, turn, source.nativeHome)) {
+                ensureCurrent(); return { turn, items: undefined, imported: true };
+              }
             const items = await this.itemReadScheduler.run(threadId, effectiveSignal, () => awaitWithAbort(
                 this.port.listTurnItems!(threadId, turn.id, effectiveSignal, "cache-page"), effectiveSignal),
                 ms => observeContext(observer, { itemQueueMs: ms }));
@@ -434,13 +439,13 @@ export class TranscriptReadCache {
               attempt--; continue readAttempts;
             }
             ensureCurrent();
-            const materialized = hydrated.flatMap(result=>result.status==="fulfilled"?[{...result.value.turn,items:result.value.items,itemsView:"full" as const}]:[]);
+            const materialized = hydrated.flatMap(result=>result.status==="fulfilled" && !('imported' in result.value)?[{...result.value.turn,items:result.value.items,itemsView:"full" as const}]:[]);
             const resources = await this.prepareImages(threadId, materialized, effectiveSignal);
             ensureCurrent();
             await this.storage.hydrate(threadId, materialized, resources);
             ensureCurrent();
           }
-          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0);
+          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0, detailItemRange);
         }
         await awaitWithAbort((snapshotSource ?? source)!.validate(), effectiveSignal); ensureCurrent();
         this.measured?.({ ...observed, ms: performance.now() - started });
@@ -455,6 +460,13 @@ export class TranscriptReadCache {
     const resources = await this.port.prepareImageResources?.(threadId, turns, signal) ?? {};
     throwIfAborted(signal);
     return resources;
+  }
+  async itemsPage(threadId: string, turnId: string, cursor: string | null, limit: number, direction: "asc" | "desc", signal?: AbortSignal) {
+    await this.page(threadId, null, 1, undefined, "presentation", "desc", signal, undefined, undefined, false, { id: turnId });
+    throwIfAborted(signal);
+    const result = await awaitWithAbort(this.storage.readItemsPage(threadId, turnId, cursor, limit, direction, this.pageBytes ?? 8 * 1024 * 1024), signal);
+    throwIfAborted(signal);
+    return result;
   }
   private async nativePage(threadId: string, cursor: string | null, signal?: AbortSignal, initialLimit = 100): Promise<NativePage> {
     for (let limit = initialLimit; ; limit = Math.max(1, Math.floor(limit / 2))) {

@@ -27,6 +27,7 @@ interface OlderCursorRecovery {
 export interface DerivedReadContext {
   generation: number;
   hydrateItems: boolean;
+  openArchivedHistory?: true;
   olderCursorRecovery?: OlderCursorRecovery;
 }
 export type DerivedHistorySource = DerivedReadContext | ResumeHistoryContext;

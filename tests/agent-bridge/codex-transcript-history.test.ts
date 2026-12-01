@@ -117,7 +117,7 @@ test("one oversized native Item settles after finite page reduction", async (t) 
     await rm(root, { recursive: true, force: true });
   });
   await assert.rejects(history.request("thread/turns/list", { threadId: "oversized", limit: 1 }), { code: -32072 });
-  assert.equal(attempts, 7);
+  assert.equal(attempts, 1, "a minimal native page is attempted once before returning an explicit budget error");
 });
 
 for (const changed of [false, true])

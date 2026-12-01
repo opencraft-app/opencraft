@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import type { TranscriptCacheStorage } from './transcript-cache-storage.js';
 import type { DatabaseOutcome } from '@opencraft/sqlite-node';
-type Method = 'drop'|'meta'|'turn'|'maximum'|'exists'|'batch'|'hydrate'|'append'|'finish'|'snapshot'|'readPage'|'close';
+type Method = 'drop'|'meta'|'turn'|'maximum'|'exists'|'batch'|'hydrate'|'hydrateNative'|'readItemsPage'|'append'|'finish'|'snapshot'|'readPage'|'close';
 /** Owns index migration, recovery and all projection file IO off the network
  * thread. Lazy startup means exact source reads never open a cache index. */
 export class TranscriptCacheWorker {
@@ -48,6 +48,8 @@ export class TranscriptCacheWorker {
   exists(...args:Parameters<TranscriptCacheStorage['exists']>) {return this.request('exists',...args);}
   batch(...args:Parameters<TranscriptCacheStorage['batch']>) {return this.request('batch',...args);}
   hydrate(...args:Parameters<TranscriptCacheStorage['hydrate']>) {return this.request('hydrate',...args);}
+  hydrateNative(...args:Parameters<TranscriptCacheStorage['hydrateNative']>) {return this.request('hydrateNative',...args);}
+  readItemsPage(...args:Parameters<TranscriptCacheStorage['readItemsPage']>) {return this.request('readItemsPage',...args);}
   append(...args:Parameters<TranscriptCacheStorage['append']>) {return this.request('append',...args);}
   finish(...args:Parameters<TranscriptCacheStorage['finish']>) {return this.request('finish',...args);}
   snapshot(...args:Parameters<TranscriptCacheStorage['snapshot']>) {return this.request('snapshot',...args);}

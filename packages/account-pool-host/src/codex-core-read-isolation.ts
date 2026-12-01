@@ -1,5 +1,9 @@
 import type WebSocket from "ws";
 import { openCodexNativeSocket } from "./codex-native-endpoint.js";
+import { HISTORY_PAGE_BYTE_BUDGET } from "@opencraft/appserver-protocol";
+
+export const CODEX_HISTORY_MAX_BYTES = HISTORY_PAGE_BYTE_BUDGET;
+export const CODEX_HISTORY_RELAY_PATH = "/?opencraftHistory=1";
 
 const HISTORY_READS = new Set(["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"]);
 export function isIsolatedCoreRead(message: { method?: unknown; id?: unknown }): boolean {
@@ -30,7 +34,8 @@ export class CodexCoreReadIsolation {
   private readonly slots = new Set<ReadSlot>();
   private readonly queue: ReadJob[] = [];
   constructor(private readonly health: (signal: AbortSignal) => Promise<{ nativeSocket: string }>,
-    private readonly limits = { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 }) {}
+    private readonly limits: { maxPayload: number; concurrency: number; queue: number; timeoutMs: number; direct?: boolean } =
+      { maxPayload: CODEX_HISTORY_MAX_BYTES, concurrency: 4, queue: 64, timeoutMs: 30_000 }) {}
 
   private failure(message: ReadMessage, oversized = false): string {
     return JSON.stringify({ id: message.id, error: {
@@ -87,7 +92,7 @@ export class CodexCoreReadIsolation {
       if (!slot.job || performance.now() >= slot.job.deadline) { this.fail(slot); return; }
       const ws = openCodexNativeSocket(endpoint.nativeSocket, {
         handshakeTimeout: Math.min(5_000, this.limits.timeoutMs), maxPayload: this.limits.maxPayload,
-      });
+      }, this.limits.direct ? {} : { path: CODEX_HISTORY_RELAY_PATH });
       slot.socket = ws;
       ws.on("error", error => this.fail(slot, (error as NodeJS.ErrnoException).code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"));
       ws.on("close", () => this.fail(slot));

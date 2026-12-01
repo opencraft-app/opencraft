@@ -84,6 +84,7 @@ export async function observeCodexBridgeHistory(
     ...archive,
     cursor: cursor ?? null,
     ...(localPresentation && params.detailItemId !== undefined ? { detailItemId: params.detailItemId } : {}),
+    ...(localPresentation && params.detailItemRange !== undefined ? { detailItemRange: params.detailItemRange } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...(sortDirection !== undefined ? { sortDirection } : {}),
     ...(method === "thread/items/list"

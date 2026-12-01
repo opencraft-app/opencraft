@@ -279,10 +279,12 @@ function AutomationUpdateBlock({ block }: { readonly block: AutomationUpdateTime
 }
 
 function UserMessageTimelineRenderer({ block }: TimelineBlockRendererProps) {
+  useHistoryItemDetail(block, true);
   return block.type === "user-message" ? <UserMessageBlock block={block} /> : null;
 }
 
 function TextTimelineRenderer({ block, richText }: TimelineBlockRendererProps) {
+  useHistoryItemDetail(block, true);
   const documentContext = useContext(ConversationDocumentContext);
   if (block.type !== "text") return null;
   // Question titles/options can also appear in the plain-text fallback.

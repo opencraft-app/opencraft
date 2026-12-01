@@ -1246,7 +1246,8 @@ test("oversized first-page fallback stays paginated through the real client read
       await previous.close();
     },
   });
-  await assert.rejects(f.rpc("oversized-passive", "thread/read", { threadId: id, initialTurnsPage: { limit: 1, itemsView: "presentation" } }), { code: -32072 });
+  const opened = await f.rpc("oversized-passive", "thread/read", { threadId: id, initialTurnsPage: { limit: 1, itemsView: "presentation" } });
+  assert.ok(opened.initialTurnsPage.data[0].items[0].historyDetail.byteLength > 8 * 1024 * 1024);
   const metadata = await f.rpc("oversized-metadata", "thread/read", { threadId: id, includeTurns: false });
   assert.equal(metadata.thread.historyMode, "paginated");
   const calls: Frame[] = [];
@@ -1266,12 +1267,15 @@ test("oversized first-page fallback stays paginated through the real client read
   await client.connect({ clientInfo: { name: "oversize-regression", version: "1" } });
   const session = await createCordisThreadSessionRuntime({ client, drainTailHistory: false });
   try {
-    await assert.rejects(session.resume.read(id), { code: -32072 });
+    await session.resume.read(id);
     assert.ok(calls.some(call => call.method === "thread/read" && call.params.initialTurnsPage));
-    assert.ok(calls.some(call => call.method === "thread/read" && !call.params.initialTurnsPage));
-    assert.ok(calls.some(call => call.method === "thread/turns/list"));
+    await session.resume.loadItemDetails(id, ["answer-4"]);
+    assert.equal(session.views.get(id)?.turns[0]?.items[0]?.text, turns[4]!.items[0]!.text);
+    assert.ok(calls.some(call => call.method === "thread/turns/list" && call.params.detailItemRange));
     assert.equal(calls.some(call => call.params?.includeTurns === true), false);
-    await assert.rejects(f.rpc("explicit-oversize", "thread/read", { threadId: id, includeTurns: true }), { code: -32072 });
+    const explicit = await f.rpc("explicit-oversize", "thread/read", { threadId: id, includeTurns: true });
+    assert.equal(explicit.thread.turns.length, 5);
+    assert.ok(Buffer.byteLength(JSON.stringify(explicit)) < 8 * 1024 * 1024);
     assert.ok((await f.rpc("control-after-oversize", "model/list", {})).data.length);
   } finally { await session.dispose(); await client.close(); }
 });

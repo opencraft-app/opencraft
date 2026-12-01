@@ -2,7 +2,7 @@ import { elapsedClock, type ElapsedClock } from "@opencraft/appserver-client/clo
 import { executionEngineExtension } from "@opencraft/appserver-client";
 import { Context, Service } from "@deepseek-ai/cordis";
 import { AppServerClientError, AppServerRpcError, isRetryableAppServerRpcError, isHistoryResponseTooLargeError, type AppServerClient } from "@opencraft/appserver-client";
-import { OPENCRAFT_RESUME_HISTORY_EXTENSION, buildResumeHistoryRequest, type AppServerThread, type ThreadHistoryCheckpoint, type ThreadResumeParams, type ThreadResumeResponse, type ThreadForkResponse } from "@opencraft/appserver-protocol";
+import { HISTORY_ITEM_CHUNK_BYTES, OPENCRAFT_RESUME_HISTORY_EXTENSION, buildResumeHistoryRequest, type AppServerThread, type ThreadHistoryCheckpoint, type ThreadResumeParams, type ThreadResumeResponse, type ThreadForkResponse, type AppServerThreadItem } from "@opencraft/appserver-protocol";
 
 import type { DerivedHistoryPorts, DerivedReadContext } from "./derived-history";
 import type { HydratedThreadHistory, ResumeHistoryContext } from "./history-strategies";
@@ -587,9 +587,9 @@ export class ThreadResumeCoordinatorService extends Service {
       const tail = preservePrefix ? current.turns.slice(anchor) : current.turns;
       // In-flight older/detail reads belong to this same source, not a new
       // source per polling tick. Fresh baselines still retire their ownership.
-      if (!preservePrefix || !this.readContexts.has(threadId)) {
+      if (!preservePrefix || !this.readContexts.has(threadId) || this.readContexts.get(threadId)?.openArchivedHistory !== openArchivedHistory) {
         this.retireHistoryContext(threadId, true);
-        this.readContexts.set(threadId, { generation, hydrateItems: !supportsWindow });
+        this.readContexts.set(threadId, { generation, hydrateItems: !supportsWindow, openArchivedHistory });
       }
       return {
         ...current, thread: { ...metadata, historyTurnCount: page?.totalTurnCount ?? metadata.historyTurnCount }, connectionGeneration: generation,
@@ -729,18 +729,50 @@ export class ThreadResumeCoordinatorService extends Service {
       const source = this.readContexts.get(threadId) ?? this.historyContexts.get(threadId);
       const baseline = this.ctx.threadViews.get(threadId);
       if (!source || !baseline) return;
+      const archive = "openArchivedHistory" in source && source.openArchivedHistory === true ? { openArchivedHistory: true as const } : {};
       const requested = new Set(itemIds);
       for (const turn of baseline.turns) for (const item of turn.items ?? []) {
         if (!requested.has(item.id) || !item.historyDetail) continue;
         operation.assertCurrent();
         const page = await this.client.request("thread/turns/list", {
-          threadId, cursor: item.historyDetail.cursor, detailItemId: item.id,
+          threadId, cursor: item.historyDetail.cursor, detailItemId: item.id, ...archive,
           limit: 1, itemsView: "full", sortDirection: "desc",
         }, { timeoutMs: this.requestTimeoutMs, priority: "user-visible", signal: operation.signal });
         operation.assertCurrent();
         if ((this.readContexts.get(threadId) ?? this.historyContexts.get(threadId)) !== source) throw historyAborted();
-        const fullTurn = page.data[0], full = fullTurn?.items?.find(candidate => candidate.id === item.id);
-        if (fullTurn?.id !== turn.id || !full || full.historyDetail) throw new Error("History Item detail is unavailable");
+        const fullTurn = page.data[0]; let full = fullTurn?.items?.find(candidate => candidate.id === item.id);
+        if (fullTurn?.id !== turn.id || !full) throw new Error("History Item detail is unavailable");
+        const detail = full.historyDetail;
+        if (detail?.byteLength !== undefined) {
+          // User-initiated disclosure has a separate finite assembly budget;
+          // initial pages never allocate an oversized Item in the client.
+          if (!Number.isSafeInteger(detail.byteLength) || detail.byteLength < 1 || detail.byteLength > 64 * 1024 * 1024)
+            throw new Error("History Item exceeds the inline detail budget");
+          const bytes = new Uint8Array(detail.byteLength);
+          let offset = 0;
+          while (offset < bytes.length) {
+            const part = await this.client.request("thread/turns/list", { threadId, cursor: detail.cursor, detailItemId: item.id, ...archive,
+              detailItemRange: { offset, maxBytes: HISTORY_ITEM_CHUNK_BYTES }, limit: 1, itemsView: "full", sortDirection: "desc" },
+              { timeoutMs: this.requestTimeoutMs, priority: "user-visible", signal: operation.signal });
+            operation.assertCurrent();
+            if ((this.readContexts.get(threadId) ?? this.historyContexts.get(threadId)) !== source) throw historyAborted();
+            const candidate = part.data[0]?.items?.find(candidate => candidate.id === item.id);
+            const chunk = candidate?.historyContentChunk as { offset?: unknown; totalBytes?: unknown; sha256?: unknown; data?: unknown; nextOffset?: unknown } | undefined;
+            if (part.data[0]?.id !== turn.id || !chunk || chunk.offset !== offset || chunk.totalBytes !== bytes.length
+              || chunk.sha256 !== detail.sha256 || typeof chunk.data !== "string") throw new Error("History Item chunk changed");
+            const decoded = Uint8Array.from(atob(chunk.data), value => value.charCodeAt(0));
+            if (!decoded.length || decoded.length > HISTORY_ITEM_CHUNK_BYTES || offset + decoded.length > bytes.length) throw new Error("Invalid History Item chunk");
+            bytes.set(decoded, offset); offset += decoded.length;
+            if (chunk.nextOffset !== (offset < bytes.length ? offset : null)) throw new Error("Invalid History Item continuation");
+          }
+          const decoded = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as AppServerThreadItem;
+          if (!decoded || typeof decoded !== "object" || decoded.type !== full.type) throw new Error("Invalid History Item detail");
+          // The enclosing read is projected and fenced by the Host. The raw
+          // canonical body retains its native ID; public identity stays fixed.
+          const { historyDetail: _detail, outputBlobRef: _blob, ...body } = decoded;
+          full = { ...body, id: item.id } as AppServerThreadItem;
+        }
+        if (full.historyDetail) throw new Error("History Item detail is unavailable");
         this.ctx.threadViews.update(threadId, view => ({ ...view, turns: view.turns.map(current => current.id !== turn.id ? current : {
           ...current, items: current.items?.map(candidate => candidate === item ? { ...full, ...Object.fromEntries(["startedAtMs", "completedAtMs"].flatMap(key => full[key] == null && item[key] != null ? [[key, item[key]]] : [])) } : candidate),
         }) }));

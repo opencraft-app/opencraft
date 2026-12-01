@@ -9,6 +9,8 @@ import { isNamedPipe, openCodexNativeSocket } from '@opencraft/account-pool-host
 import { removeStaleSocket } from './native-process.js';
 import { ExecutionPreparationError, reportExecutionPreparationFailure } from './execution-preparation.js';
 import { projectNativeModelCatalog } from './native-model-catalog.js';
+import { createOrchestrationHistoryRelay } from './orchestration-history-relay.js';
+import { CODEX_HISTORY_MAX_BYTES } from '@opencraft/account-pool-host/codex-core-read-isolation';
 
 const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const tools = new Set(['thread_spawn','thread_set_title','thread_tell','thread_inspect','thread_wait','read_thread','send_message_to_thread','get_thread_delivery']);
@@ -111,7 +113,14 @@ class CallbackLane {
         if (pending.operation) {
           if (object(object(message.error).data).resultUnknown === true) this.mutations.uncertain(pending.operation,reply);
           else this.mutations.complete(pending.operation, reply);
-        } else send(pending.socket,{id:pending.id,...reply});
+        } else {
+          const response = {id:pending.id,...reply};
+          if (['thread/read','thread/turns/list','thread/items/list'].includes(pending.method ?? '')
+            && Buffer.byteLength(JSON.stringify(response)) > CODEX_HISTORY_MAX_BYTES)
+            send(pending.socket,{id:pending.id,error:{code:-32072,message:'History page exceeds byte budget',
+              data:{code:'HISTORY_RESPONSE_TOO_LARGE',retryable:true,maxBytes:CODEX_HISTORY_MAX_BYTES}}});
+          else send(pending.socket,response);
+        }
         return;
       }
       const params=object(message.params);
@@ -395,10 +404,12 @@ class CallbackLane {
 export async function startOrchestrationCallbackRelay(endpoint: string,target: string,options: {disconnectWindowMs?:number;requestPolicy?:NativeRequestPolicy;environment?:NativeEnvironmentLaunch} & CallbackRelayLimits={}) {
   await removeStaleSocket(endpoint);
   const publication=new ThreadPublication();
+  const history=createOrchestrationHistoryRelay(target,publication,options);
   const incarnation=randomUUID(),lanes=new Map<string,CallbackLane>(),server=createServer(),websockets=new WebSocketServer({server,maxPayload:32*1024*1024});
   const preparations = new Map<string, Set<ExecutionPreparation>>();
   const owners = new Map<string, OperationOwner>();
   websockets.on('connection',(socket,request)=>{
+    if(new URL(request.url??'/','http://local.invalid').searchParams.get('opencraftHistory')==='1'){history.attach(socket);return;}
     const laneId=new URL(request.url??'/','http://local.invalid').searchParams.get('opencraftLane');
     if (laneId!==null && !/^[a-zA-Z0-9:_-]{1,256}$/u.test(laneId)) {socket.close(1008);return;}
     const key=laneId??randomUUID();let lane=lanes.get(key);
@@ -419,5 +430,5 @@ export async function startOrchestrationCallbackRelay(endpoint: string,target: s
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(endpoint,()=>{server.off('error',reject);resolve();});});
   // A named pipe has no file mode; its default ACL admits only the owner and administrators.
   if (!isNamedPipe(endpoint)) await chmod(endpoint,0o600);
-  return {incarnation,get pendingMutations(){return [...owners.values()].reduce((count,owner)=>count+owner.receipts.size,0);},get pendingCallbacks(){return [...lanes.values()].reduce((count,lane)=>count+lane.pendingCallbacks,0);},async close(){for(const lane of lanes.values())lane.close();websockets.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await unlink(endpoint).catch(()=>{});}};
+  return {incarnation,get pendingMutations(){return [...owners.values()].reduce((count,owner)=>count+owner.receipts.size,0);},get pendingCallbacks(){return [...lanes.values()].reduce((count,lane)=>count+lane.pendingCallbacks,0);},async close(){history.close();for(const lane of lanes.values())lane.close();websockets.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await unlink(endpoint).catch(()=>{});}};
 }

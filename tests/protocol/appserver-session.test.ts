@@ -48,6 +48,7 @@ interface HarnessOptions {
   initialTurnsPage?: { data: readonly Record<string, unknown>[]; nextCursor: string | null } | null;
   initialReadPage?: boolean;
   turnsPages?: Readonly<Record<string, { data: readonly Record<string, unknown>[]; nextCursor: string | null }>>;
+  detailRangeResponse?: (params: Record<string, unknown>) => { data: readonly Record<string, unknown>[]; nextCursor: string | null };
   turnsErrors?: Readonly<Record<string, JsonRpcErrorObject>>;
   itemsByTurnId?: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   itemClocksById?: Readonly<Record<string, { startedAtMs?: unknown; completedAtMs?: unknown }>>;
@@ -215,7 +216,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<{
           return;
         }
         const key = typeof params.cursor === "string" ? params.cursor : "null";
-        const selected = options.turnsPages?.[key] ?? { data: [], nextCursor: null };
+        const selected = (params.detailItemRange ? options.detailRangeResponse?.(params) : undefined) ?? options.turnsPages?.[key] ?? { data: [], nextCursor: null };
         const page = options.repeatTurnsCursor && typeof params.cursor === "string"
           ? { ...selected, nextCursor: params.cursor }
           : selected;
@@ -2814,5 +2815,31 @@ test("a new passive baseline refreshes the detail source even with the same nati
     assert.equal(next.turns[0]!.items[0]!.historyDetail!.cursor, "same-epoch");
     assert.notEqual(next.turns[0]!.items[0]!.historyDetail!.readGeneration, generation);
     assert.equal(h.requests.some(r => r.method === "thread/resume"), false);
+  } finally { await h.close(); }
+});
+
+test('oversized Item disclosure assembles bounded Unicode JSON chunks and preserves its public identity', async () => {
+  const result = '图😀\\\"'.repeat(400_000);
+  const raw = Buffer.from(JSON.stringify({ id: 'native-item', type: 'imageGeneration', result }));
+  const preview = { id: 'public-item', type: 'imageGeneration', historyDetail: { cursor: 'detail', byteLength: raw.length, sha256: 'stable-content' } };
+  let ranges = 0;
+  const h = await createHarness({ historyMode: 'paginated', readHistory: true, itemDetails: true, turnsPages: {
+    null: { data: [{ id: 'tail', items: [preview] }], nextCursor: null },
+    detail: { data: [{ id: 'tail', items: [preview] }], nextCursor: null },
+  }, detailRangeResponse(params) {
+    const { offset, maxBytes } = params.detailItemRange as { offset: number; maxBytes: number };
+    assert.equal(offset, ranges * 1024 * 1024); assert.equal(maxBytes, 1024 * 1024); ranges++;
+    const bytes = raw.subarray(offset, offset + maxBytes), end = offset + bytes.length;
+    return { data: [{ id: 'tail', items: [{ id: 'public-item', type: 'imageGeneration', historyContentChunk: {
+      offset, totalBytes: raw.length, sha256: 'stable-content', data: bytes.toString('base64'), nextOffset: end < raw.length ? end : null,
+    } }] }], nextCursor: null };
+  } });
+  try {
+    await h.runtime.resume.read('thread-one', { openArchivedHistory: true });
+    await h.runtime.resume.loadItemDetails('thread-one', ['public-item']);
+    assert.ok(ranges > 1);
+    assert.deepEqual(h.runtime.views.get('thread-one')?.turns[0]?.items, [{ id: 'public-item', type: 'imageGeneration', result }]);
+    assert.equal(h.requests.some(request => request.method === 'thread/resume'), false);
+    assert.ok(h.requests.filter(request => request.params.detailItemId).every(request => request.params.openArchivedHistory === true));
   } finally { await h.close(); }
 });

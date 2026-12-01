@@ -559,3 +559,30 @@ test('the self-title tool is supported only when its specific callback capabilit
   await transport.connect();assert.equal(transport.supportsOrchestration,true);assert.equal(transport.supportsThreadTitle,titleVersion===1);await transport.close();
  }
 });
+
+test('oversized history receives an explicit retryable budget error; control and later history stay available', async t => {
+ const f=await fixture(t),control=await f.connect();
+ const history=new WebSocket(`ws+unix://${f.proxy}:/?opencraftHistory=1`), replies:any[]=[];
+ t.after(()=>history.terminate()); history.on('error',()=>{});
+ history.on('message',raw=>replies.push(JSON.parse(String(raw))));
+ await new Promise<void>((resolve,reject)=>{history.once('open',resolve);history.once('error',reject);});
+ history.send(JSON.stringify({id:'init',method:'initialize'})); await until(()=>replies.length>0);
+ history.send(JSON.stringify({id:'huge',method:'thread/items/list',params:{threadId:'oversized',limit:100}}));
+ await until(()=>f.requests.some(m=>m.method==='thread/items/list'));
+ const request=f.requests.find(m=>m.method==='thread/items/list'),native=f.nativeSockets.find(socket=>socket!==f.nativeSockets[0])!;
+ native.send(JSON.stringify({id:request.id,result:{data:[{result:'a'.repeat(33*1024*1024)}],nextCursor:null}}));
+ await until(()=>replies.some(m=>m.id==='huge'));
+ assert.equal(replies.find(m=>m.id==='huge').error.code,-32072);
+ assert.equal(replies.find(m=>m.id==='huge').error.data.retryable,true);
+ assert.equal(history.readyState,WebSocket.OPEN); assert.equal(control.socket.readyState,WebSocket.OPEN);
+ history.send(JSON.stringify({id:'later',method:'thread/items/list',params:{threadId:'small',limit:1}}));
+ await until(()=>f.requests.some(m=>m.params?.threadId==='small'));
+ const small=f.requests.find(m=>m.params?.threadId==='small'),peer=f.nativeSockets.at(-1)!;
+ peer.send(JSON.stringify({id:small.id,result:{data:[{item:{id:'bounded',result:'a'.repeat(3*1024*1024)}}],nextCursor:null}}));
+ await until(()=>replies.some(m=>m.id==='later'));
+ assert.equal(replies.find(m=>m.id==='later').result.data[0].item.id,'bounded');
+ control.send({id:'control',method:'model/list',params:{}});
+ await until(()=>f.requests.some(m=>m.method==='model/list'));
+ const model=f.requests.find(m=>m.method==='model/list'); f.nativeSockets[0]!.send(JSON.stringify({id:model.id,result:{data:[]}}));
+ await until(()=>control.messages.some(m=>m.id==='control'));
+});

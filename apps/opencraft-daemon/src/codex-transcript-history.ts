@@ -1,12 +1,14 @@
+import { HISTORY_PAGE_BYTE_BUDGET, HISTORY_ITEM_CHUNK_BYTES } from "@opencraft/appserver-protocol";
 import type { AppServerThread, AppServerTurn, AppServerThreadItem } from "@opencraft/appserver-protocol";
 import { NativeItemPaginationUnsupported, TranscriptReadCache } from "@opencraft/native-history-node";
 import { CodexNativeStorage } from "./codex-native-storage.js";
+import { access } from "node:fs/promises";
 
 type Value = Record<string, unknown>;
 type NativePage<T> = { data: T[]; nextCursor: string | null };
 const object = (value: unknown): Value =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Value) : {};
-export const CODEX_TRANSCRIPT_PAGE_BYTES = 8 * 1024 * 1024;
+export const CODEX_TRANSCRIPT_PAGE_BYTES = HISTORY_PAGE_BYTE_BUDGET;
 const tooLarge = () =>
   Object.assign(new Error("History response is too large; use a smaller history page"), {
     code: -32072,
@@ -92,6 +94,7 @@ export class CodexTranscriptHistory {
     this.cache = new TranscriptReadCache(
       directory,
       {
+        nativeSqliteItems: true,
         get nativeHome() {
           return home();
         },
@@ -123,12 +126,13 @@ export class CodexTranscriptHistory {
           const items: AppServerThreadItem[] = [],
             seen = new Set<string>();
           let cursor: string | null = null;
+          let byteLimit = 1;
           do {
             let result;
             try {
               result = await page<Value>(
                 "thread/items/list",
-                { threadId, turnId, cursor, limit: 100, sortDirection: "asc" },
+                { threadId, turnId, cursor, limit: byteLimit, sortDirection: "asc" },
                 signal,
               );
             } catch (error) {
@@ -150,6 +154,8 @@ export class CodexTranscriptHistory {
                 throw new Error("Invalid native Item");
               items.push(item as AppServerThreadItem);
             }
+            const measured = Buffer.byteLength(JSON.stringify(result));
+            byteLimit = Math.max(1, Math.min(100, Math.floor(result.data.length * (CODEX_TRANSCRIPT_PAGE_BYTES - 4096) / Math.max(1, measured))));
             cursor = result.nextCursor;
             if (cursor !== null && seen.has(cursor)) throw new Error("Repeated native Item cursor");
             if (cursor !== null) seen.add(cursor);
@@ -169,7 +175,9 @@ export class CodexTranscriptHistory {
       });
     }
     try {
-      return await this.read(method, params, AbortSignal.timeout(30_000));
+      const result = await this.read(method, params, AbortSignal.timeout(30_000));
+      if (Buffer.byteLength(JSON.stringify(result)) > CODEX_TRANSCRIPT_PAGE_BYTES) throw tooLarge();
+      return result;
     } catch (error) {
       if (oversized(error)) throw tooLarge();
       if (typeof object(error).code === "number") throw error;
@@ -183,6 +191,12 @@ export class CodexTranscriptHistory {
   }
   private async read(method: string, params: Value, signal: AbortSignal): Promise<unknown> {
     const threadId = String(params.threadId ?? "");
+    if (params.detailItemRange !== undefined) {
+      const range = object(params.detailItemRange);
+      if (typeof params.detailItemId !== "string" || !Number.isSafeInteger(range.offset) || Number(range.offset) < 0
+        || !Number.isSafeInteger(range.maxBytes) || Number(range.maxBytes) < 1 || Number(range.maxBytes) > HISTORY_ITEM_CHUNK_BYTES)
+        throw Object.assign(new Error("Invalid history Item byte range"), { code: -32602 });
+    }
     if (method === "thread/turns/list") {
       let limit = typeof params.limit === "number" ? params.limit : 10;
       for (;;) {
@@ -200,11 +214,21 @@ export class CodexTranscriptHistory {
           signal,
           undefined,
           typeof params.detailItemId === "string" ? params.detailItemId : undefined,
+          params.imageResources === true,
+          undefined,
+          params.detailItemRange as { offset: number; maxBytes: number } | undefined,
         );
         if (Buffer.byteLength(JSON.stringify(result)) <= CODEX_TRANSCRIPT_PAGE_BYTES) return result;
         if (limit <= 1 || params.detailItemId !== undefined) throw tooLarge();
         limit = Math.max(1, Math.floor(limit / 2));
       }
+    }
+    if (method === "thread/items/list" && typeof params.turnId === "string" && (params.cursor == null || String(params.cursor).startsWith("transcript-items:"))) {
+      const metadata = object(object(await this.native("thread/read", { threadId, includeTurns: false }, signal)).thread);
+      const local = typeof metadata.path === "string" && await access(metadata.path).then(() => true, () => false);
+      if (local) return this.cache.itemsPage(threadId, params.turnId, params.cursor == null ? null : String(params.cursor),
+        typeof params.limit === "number" ? params.limit : 100, params.sortDirection === "desc" ? "desc" : "asc", signal);
+      if (params.cursor != null) throw Object.assign(Error("Transcript cursor expired"), { code: "TRANSCRIPT_CURSOR_EXPIRED" });
     }
     if (method === "thread/read" && params.initialTurnsPage) {
       const metadata = object(await this.native(method, { threadId, includeTurns: false }, signal));
@@ -257,6 +281,19 @@ export class CodexTranscriptHistory {
         } while (cursor !== null);
       }
       return result;
+    }
+    if (method === "thread/items/list") {
+      let limit = typeof params.limit === "number" ? params.limit : 100;
+      for (;;) {
+        try {
+          const result = await this.native(method, { ...params, limit }, signal);
+          if (Buffer.byteLength(JSON.stringify(result)) <= CODEX_TRANSCRIPT_PAGE_BYTES) return result;
+          throw tooLarge();
+        } catch (error) {
+          if (!oversized(error) || limit <= 1) throw error;
+          limit = Math.max(1, Math.floor(limit / 2));
+        }
+      }
     }
     return this.native(method, params, signal);
   }
