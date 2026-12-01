@@ -218,9 +218,11 @@ export function provisionedWorkspaces({
   const credentialsOf = (workspaceId) =>
     runDirectory ? join(localOf(workspaceId), "credentials") : localOf(workspaceId);
   const closeEntry = async (entry) => {
-    const results = await Promise.allSettled(entry.listeners.map((listener) => listener.close()));
-    results.push(...(await Promise.allSettled([entry.runtime.close()])));
-    await Promise.allSettled(entry.pools.map((pool) => pool.close()));
+    const results = await Promise.allSettled([
+      ...entry.listeners.map((listener) => listener.close()),
+      entry.runtime.close(),
+      ...entry.pools.map((pool) => pool.close()),
+    ]);
     await rm(localOf(entry.workspaceId), { recursive: true, force: true });
     if (results.some((result) => result.status === "rejected"))
       throw new Error("Workspace endpoint cleanup is unconfirmed");
@@ -346,10 +348,14 @@ export async function openGatewayWorkspace({
     listeners = [];
   let runtime, credentials, others;
   const close = async () => {
-    // Local connections end first (their relays terminate), then the environment sessions.
-    const results = await Promise.allSettled([others?.close(), ...listeners.map((listener) => listener.close())]);
-    results.push(...(await Promise.allSettled([runtime?.close()])));
-    await Promise.allSettled(pools.map((pool) => pool.close()));
+    // Stop local acceptance before ending the sessions, but do not serialize
+    // relay termination, session release and pool cleanup against a stalled peer.
+    const results = await Promise.allSettled([
+      ...listeners.map((listener) => listener.close()),
+      runtime?.close(),
+      ...pools.map((pool) => pool.close()),
+      others?.close(),
+    ]);
     if (credentials) await rm(credentials, { recursive: true, force: true });
     if (results.some((result) => result.status === "rejected"))
       throw new Error("Workspace endpoint cleanup is unconfirmed");

@@ -235,6 +235,11 @@ try {
   } finally {
     docker(['unpause', handsContainer]);
   }
+  compose(['start', 'gateway']);
+  await ready();
+  compose(['stop', '-t', '30', 'gateway']);
+  assert.equal(docker(['inspect', '-f', '{{.State.ExitCode}}', liveGateway]), '0',
+    'Gateway still shuts down cleanly when the workspace links respond');
   passed = true;
   console.log(JSON.stringify({ ok: true, origin, services, persistence: true,
     gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true, handsRecovery: true,
