@@ -223,7 +223,15 @@ export class CodexTranscriptHistory {
         initialTurnsPage,
       };
     }
-    return await this.native(method, params, signal);
+    const result = await this.native(method, params, signal);
+    if (method === "thread/read") {
+      // A failed first page can make clients retry metadata without a window.
+      // Keep that retry on pagination; full native reads retain this port's
+      // small response limit rather than using the legacy large-frame pool.
+      const metadata = object(result);
+      return { ...metadata, thread: { ...object(metadata.thread), historyMode: "paginated" } };
+    }
+    return result;
   }
   close(): Promise<void> {
     return this.cache.close();

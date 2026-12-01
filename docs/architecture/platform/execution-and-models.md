@@ -568,10 +568,17 @@ without header pagination fall back to shrinking full Turn pages. Native pages a
 are bounded to 8 MiB; a smaller successful page retains its continuation cursor.
 A single full Turn or Item that cannot fit returns `HISTORY_RESPONSE_TOO_LARGE`
 rather than growing the limit. Presentation pages keep collapsed tool outputs
-deferred, with the existing detail cursor. Each cache request has a 30-second
+deferred, with the existing detail cursor. Detail Item IDs are reverse-projected
+through the route's fenced identity history before storage selects and budgets
+the requested Item, including after Gateway restart; publication rechecks the
+public identity. Each cache request has a 30-second
 deadline and at most 64 requests can be admitted; cancellation of a native
-fallback RPC retires its isolated socket. Explicit unpaged reads retain the
-separate native isolation boundary below. The Bridge Host validates archive
+fallback RPC retires its isolated socket. Every single-stack `thread/read`
+response declares paginated history, including metadata retries after an
+oversized initial page. Client `thread/read` and `thread/items/list` native
+responses use the same 8 MiB limit, including explicit unpaged reads, so client
+fallbacks cannot reintroduce large history frames. Internal native observations
+retain their separate isolation boundary. The Bridge Host validates archive
 intent and retained ownership before local acquisition and before publication.
 
 Codex Core history reads (`thread/read`, `thread/turns/list`, `thread/items/list`) use a Host-owned pool of bounded read-only native sockets with capped concurrency and queue depth. A socket initializes once and serves at most one RPC at a time; subsequent reads reuse it without repeating native connection initialization. Each RPC has a unique transport ID mapped back to its caller ID, so duplicate or late replies cannot satisfy another request. Its deadline includes queueing, health lookup, initialization and response delivery. Expired queued work starts no new connection. Timeout, malformed or oversized replies retire that slot; failed requests are not replayed. Transport reset fails old reads and retires their connections before a new incarnation can initialize. Host close drains pending reads and prevents late health results from allocating sockets. They do not subscribe, resume, run tools or own the Core process. An oversized response or read socket failure resolves only its originating RPC; it cannot publish failure on the shared execution/subscription socket. Payload limits stay bounded, with a non-retryable `HISTORY_RESPONSE_TOO_LARGE` response for oversized pages. Host queue/Goal/tool-configuration resumes explicitly exclude history. Capacity retries inspect one summary turn, and schedule inspection scans bounded summary pages, retaining unknown when the target is unavailable. This is a failure-domain boundary, not tenant data separation or process-level resource isolation.

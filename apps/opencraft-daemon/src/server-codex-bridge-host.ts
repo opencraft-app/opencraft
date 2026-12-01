@@ -428,7 +428,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     return reply.result;
   });
   const fallback = new CodexNativeFallback(reader, {
-    request: (method, params) => method === "thread/turns/list" ? transcriptHistory.request(method, params) : isolatedRead(method, params),
+    request: (method, params) => transcriptHistory.request(method, params),
     initialPage: params => transcriptHistory.request("thread/read", params),
   });
   const statefulFallback: DuplexTransport = {

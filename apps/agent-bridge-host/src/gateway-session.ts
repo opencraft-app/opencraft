@@ -868,11 +868,12 @@ export class BridgeGatewaySession {
 
   async readProjectedHistory(
     threadId: string,
-    read: (nativeTurnId?: string) => Promise<unknown>,
-    { turnId, metadataOnly = false }: { turnId?: unknown; metadataOnly?: boolean } = {},
+    read: (nativeTurnId?: string, nativeItemId?: string) => Promise<unknown>,
+    { turnId, itemId, metadataOnly = false }: { turnId?: unknown; itemId?: unknown; metadataOnly?: boolean } = {},
   ): Promise<unknown> {
     let baseline: HistoryIdentitySnapshot | undefined;
     let nativeTurnId: string | undefined;
+    let nativeItemId: string | undefined;
     if (turnId !== undefined) {
       if (typeof turnId !== "string" || !turnId || turnId.length > 512)
         throw Object.assign(Error("Invalid history Turn ID"), { code: -32602, kind: "invalid" });
@@ -893,13 +894,29 @@ export class BridgeGatewaySession {
         }
       }
     }
-    const result = await read(nativeTurnId);
+    if (itemId !== undefined) {
+      if (typeof itemId !== "string" || !itemId || itemId.length > 512)
+        throw Object.assign(Error("Invalid history Item ID"), { code: -32602, kind: "invalid" });
+      // Reverse projection uses the same route's fenced identity history.
+      // It also works after restart, before the live Item map is hydrated.
+      const identities = await this.historyIdentities(threadId);
+      baseline ??= identities;
+      nativeItemId = itemId;
+      for (const [native, canonical] of identities.items ?? []) {
+        if (canonical !== itemId) continue;
+        nativeItemId = native;
+        break;
+      }
+    }
+    const result = await read(nativeTurnId, nativeItemId);
     if (metadataOnly) return this.history(threadId, result);
     const selection = this.historyIdentitySelection ? selectHistoryIdentityIds(result, nativeTurnId) : undefined;
     const identities = await this.historyIdentities(threadId, { baseline, selection });
     if (baseline?.fence && baseline.selected && nativeTurnId !== undefined && nativeTurnId !== turnId &&
         identities.turns?.get(nativeTurnId) !== turnId)
       throw Object.assign(Error("History Turn identity changed"), { code: -32002, kind: "stale-target" });
+    if (nativeItemId !== undefined && nativeItemId !== itemId && identities.items?.get(nativeItemId) !== itemId)
+      throw Object.assign(Error("History Item identity changed"), { code: -32002, kind: "stale-target" });
     return this.history(threadId, result, identities);
   }
 

@@ -686,21 +686,38 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   }
   private async observeHistory(threadId: string, params: Record<string, unknown>): Promise<unknown> {
     const read = this.policy.readNativeHistory;
-    if (!read || params.view === "items" || params.view === "occurrences" || params.view === "thread")
+    if (!read || params.view === "occurrences")
       return this.gateway.observe(threadId, params);
     // The Host gates archive intent and retained ownership through bounded
     // header observations before acquisition and before publication.
-    const gate = { limit: 1, itemsView: "notLoaded", ...(params.openArchivedHistory === true ? { openArchivedHistory: true } : {}) };
-    await this.gateway.observe(threadId, gate);
+    const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
+    const gate = params.view === "thread"
+      ? { view: "thread", includeTurns: false, ...archive }
+      : { limit: 1, itemsView: "notLoaded", ...archive };
+    const admitted = object(await this.gateway.observe(threadId, gate));
+    if (params.view === "thread" && params.includeTurns !== true)
+      return { ...admitted, thread: { ...object(admitted.thread), historyMode: "paginated" } };
     const nativeId = this.gateway.nativeThread(threadId);
     if (!nativeId) throw new Error("Bridge thread has no native session");
     const { detailItemId, ...readParams } = params;
-    const projected = await this.gateway.readProjectedHistory(threadId, async () => {
-      const result = await read("thread/turns/list", { ...readParams, threadId: nativeId });
-      await this.gateway.observe(threadId, gate);
+    const projected = await this.gateway.readProjectedHistory(threadId, async (nativeTurnId, nativeItemId) => {
+      const result = params.view === "thread"
+        ? await read("thread/read", { threadId: nativeId, includeTurns: params.includeTurns === true })
+        : params.view === "items"
+        ? await read("thread/items/list", { threadId: nativeId, turnId: nativeTurnId,
+            cursor: params.cursor, limit: params.limit, sortDirection: params.sortDirection })
+        : await read("thread/turns/list", { ...readParams, threadId: nativeId,
+            ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
+      const current = object(await this.gateway.observe(threadId, gate));
       if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
+      if (params.view === "thread") {
+        const full = object(result);
+        return { ...full, thread: { ...object(full.thread), ...object(current.thread),
+          turns: object(full.thread).turns, historyMode: "paginated" } };
+      }
       return result;
-    });
+    }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : {}),
+      metadataOnly: params.view === "thread" && params.includeTurns !== true });
     if (detailItemId === undefined) return projected;
     // Detail IDs belong to the public identity projection. Filter after that
     // projection so newly continued Bridge Items remain addressable too.
