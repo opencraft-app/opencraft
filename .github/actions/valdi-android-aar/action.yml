@@ -119,7 +119,58 @@ runs:
         test "$(git -C "$valdi_dir" rev-parse HEAD)" = "$valdi_commit"
 
         if [[ "$(uname -s)" == "Linux" ]]; then
-          (cd "$valdi_dir" && source ./tools/ci/setup_linux_env.sh)
+          if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+            for unused_dir in \
+              /usr/share/dotnet \
+              /opt/ghc \
+              /opt/hostedtoolcache/CodeQL \
+              /usr/local/share/boost \
+              /opt/pip \
+              /usr/share/swift \
+              /usr/share/miniconda \
+              /opt/az \
+              /opt/hostedtoolcache/PyPy \
+              /opt/hostedtoolcache/Ruby \
+              /opt/hostedtoolcache/go \
+              /usr/local/.ghcup \
+              /usr/local/lib/heroku \
+              /usr/local/share/chromium \
+              /usr/lib/google-cloud-sdk \
+              /opt/microsoft; do
+              if [[ -d "$unused_dir" ]]; then
+                sudo rm -rf "$unused_dir"
+              fi
+            done
+            if command -v docker >/dev/null 2>&1; then
+              docker system prune -af || true
+            fi
+            sudo apt-get clean || true
+          fi
+
+          if ! dpkg -s libtinfo5 >/dev/null 2>&1; then
+            ubuntu_mirror="$(awk '/^URIs:/ { print $2; exit }' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true)"
+            if [[ -z "$ubuntu_mirror" ]]; then
+              ubuntu_mirror="http://azure.archive.ubuntu.com/ubuntu"
+            fi
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] ${ubuntu_mirror%/} jammy universe" \
+              | sudo tee /etc/apt/sources.list.d/opencraft-jammy-libtinfo5.list >/dev/null
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends libtinfo5 libfontconfig1-dev zlib1g-dev
+            sudo rm -f /etc/apt/sources.list.d/opencraft-jammy-libtinfo5.list
+          else
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends libfontconfig1-dev zlib1g-dev
+          fi
+
+          if ! command -v bazel >/dev/null 2>&1 && ! command -v bazelisk >/dev/null 2>&1; then
+            curl -fsSL https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64 -o "$RUNNER_TEMP/bazelisk"
+            echo "fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4  $RUNNER_TEMP/bazelisk" | sha256sum -c -
+            chmod +x "$RUNNER_TEMP/bazelisk"
+            sudo mv "$RUNNER_TEMP/bazelisk" /usr/local/bin/bazel
+          fi
+          if ! command -v bzl >/dev/null 2>&1; then
+            sudo ln -sf "$(command -v bazelisk || command -v bazel)" /usr/local/bin/bzl
+          fi
         elif ! command -v bazelisk >/dev/null 2>&1; then
           brew install bazelisk
         fi
