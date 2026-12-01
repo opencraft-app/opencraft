@@ -49,6 +49,11 @@ export async function startDesktopAccountServer(
     }
   };
   const server = createServer((request, response) => void respond(request, response));
+  const close = () =>
+    new Promise<void>((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(endpoint, () => {
@@ -56,13 +61,16 @@ export async function startDesktopAccountServer(
       resolve();
     });
   });
-  if (!isNamedPipe(endpoint)) await chmod(endpoint, 0o600);
+  if (!isNamedPipe(endpoint)) {
+    try {
+      await chmod(endpoint, 0o600);
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
   return {
     endpoint,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close,
   };
 }

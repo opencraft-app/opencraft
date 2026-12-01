@@ -285,6 +285,17 @@ export async function startOpenCraftDaemonServer(
     });
   });
 
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    for (const connection of connections) connection.close();
+    connections.clear();
+    for (const socket of sockets) socket.destroy();
+    sockets.clear();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (!isNamedPipe(options.endpoint)) await unlink(options.endpoint).catch(() => undefined);
+  };
+
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.endpoint, () => {
@@ -292,19 +303,17 @@ export async function startOpenCraftDaemonServer(
       resolve();
     });
   });
-  if (!isNamedPipe(options.endpoint)) await chmod(options.endpoint, 0o600);
+  if (!isNamedPipe(options.endpoint)) {
+    try {
+      await chmod(options.endpoint, 0o600);
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
 
   return {
     endpoint: options.endpoint,
-    async close(): Promise<void> {
-      if (closed) return;
-      closed = true;
-      for (const connection of connections) connection.close();
-      connections.clear();
-      for (const socket of sockets) socket.destroy();
-      sockets.clear();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      if (!isNamedPipe(options.endpoint)) await unlink(options.endpoint).catch(() => undefined);
-    },
+    close,
   };
 }
