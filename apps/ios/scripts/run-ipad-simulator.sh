@@ -27,12 +27,12 @@ if [[ -z "$target_udid" ]]; then
   ')"
 fi
 
-echo "Booting iPad Simulator ($target_udid)…"
+echo "Booting iPad Simulator (${target_udid})…"
 xcrun simctl boot "$target_udid" 2>/dev/null || true
 open -a Simulator --args -CurrentDeviceUDID "$target_udid" || true
 xcrun simctl bootstatus "$target_udid" -b
 
-echo "Installing $app_path…"
+echo "Installing ${app_path}…"
 xcrun simctl install "$target_udid" "$app_path"
 
 if [[ -n "${OPENCRAFT_INITIAL_SOURCE_URL:-}" ]]; then

@@ -83,6 +83,13 @@ checkFiles("public Expo tool", "apps/mobile/scripts", [{
   pattern: /mobile-bot-runtime\.html|native-cron-client\.js/m,
   message: "must not depend on downstream Bot/Cron generated artifacts; keep the probe with its product builder",
 }]);
+checkFiles("packaged workbench builder", "packages/packaged-workbench/src", [{
+  pattern: /mobile-bot-runtime\.html|native-cron-client\.js/m,
+  message: "must not depend on downstream Bot/Cron generated artifacts; keep the probe with its product builder",
+}, {
+  pattern: /(?:from\s*|import\s*)["'](?:react-native|expo(?:\/|["'])|expo-router)/m,
+  message: "must stay independent of Expo and React Native",
+}]);
 const publicScripts = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")).scripts;
 checkFiles("public browser fixture", "tests/fixtures", [{
   pattern: /(?:from\s*|import\s*)["'][^"']*\/lightvela-web-bootstrap(?:\.[cm]?[jt]s)?["']/m,
@@ -142,6 +149,7 @@ for (const directory of [
   "packages/file-preview-core/src",
   "packages/chat-core/src",
   "packages/chat-document/src",
+  "packages/client-product/src",
   "packages/composer-core/src",
   "packages/design-system/src",
   "packages/extension-contract/src",

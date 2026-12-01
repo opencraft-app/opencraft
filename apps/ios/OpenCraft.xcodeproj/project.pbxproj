@@ -137,7 +137,7 @@
 				DD0000000000000000000003 /* Sources */,
 				DD0000000000000000000002 /* Frameworks */,
 				DD0000000000000000000004 /* Resources */,
-				DD0000000000000000000005 /* Embed Optional Valdi XCFramework */,
+				DD0000000000000000000005 /* Embed Valdi XCFramework */,
 			);
 			buildRules = (
 			);
@@ -216,7 +216,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		DD0000000000000000000005 /* Embed Optional Valdi XCFramework */ = {
+		DD0000000000000000000005 /* Embed Valdi XCFramework */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -224,12 +224,12 @@
 			);
 			inputPaths = (
 			);
-			name = "Embed Optional Valdi XCFramework";
+			name = "Embed Valdi XCFramework";
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\nif [[ \"${PLATFORM_NAME:-}\" == \"iphonesimulator\" ]]; then\n  SLICE=\"ios-arm64-simulator\"\nelse\n  SLICE=\"ios-arm64\"\nfi\nFW_SRC=\"$PROJECT_DIR/Vendor/OpenCraftValdi.xcframework/$SLICE/OpenCraftValdi.framework\"\nif [[ -d \"$FW_SRC\" ]]; then\n  mkdir -p \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\n  rsync -a --delete --exclude Headers --exclude PrivateHeaders --exclude Modules \"$FW_SRC\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/\"\n  if [[ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ]]; then\n    /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/OpenCraftValdi.framework\"\n  fi\nfi\n";
+			shellScript = "set -euo pipefail\nif [[ \"${PLATFORM_NAME:-}\" == \"iphonesimulator\" ]]; then\n  SLICE=\"ios-arm64-simulator\"\nelse\n  SLICE=\"ios-arm64\"\nfi\nFW_SRC=\"$PROJECT_DIR/Vendor/OpenCraftValdi.xcframework/$SLICE/OpenCraftValdi.framework\"\nif [[ ! -s \"$FW_SRC/OpenCraftValdi\" ]] || [[ ! -s \"$FW_SRC/opencraft_design_valdi.valdimodule\" ]]; then\n  echo \"error: Required OpenCraftValdi.xcframework slice missing at $FW_SRC. Run 'npm run build:valdi:ios' first.\" >&2\n  exit 1\nfi\nmkdir -p \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\nrsync -a --delete --delete-excluded --exclude Headers --exclude PrivateHeaders --exclude Modules \"$FW_SRC\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/\"\nif [[ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ]]; then\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/OpenCraftValdi.framework\"\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -349,6 +349,15 @@
 				MARKETING_VERSION = 0.3.0;
 				OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN = "";
 				OPENCRAFT_SELF_HOSTED_SITE_ORIGIN = "";
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					OpenCraftValdi,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -387,6 +396,15 @@
 				MARKETING_VERSION = 0.3.0;
 				OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN = "";
 				OPENCRAFT_SELF_HOSTED_SITE_ORIGIN = "";
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					OpenCraftValdi,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

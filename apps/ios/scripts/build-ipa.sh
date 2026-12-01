@@ -59,6 +59,8 @@ case "$product_name" in
   *[!a-zA-Z0-9._-]*) echo "OPENCRAFT_NATIVE_ARTIFACT_NAME must be a filename prefix." >&2; exit 1 ;;
 esac
 
+node "$repo_root/apps/ios/scripts/build-valdi-ios.mjs"
+node "$repo_root/apps/ios/scripts/build-valdi-ios.mjs" --verify-only
 node scripts/stage-web-workbench.mjs
 
 mkdir -p release
@@ -68,13 +70,16 @@ export_options="$(mktemp -t opencraft-ios-export.XXXXXX.plist)"
 trap 'rm -f "$export_options"; rm -rf "$artifact_dir"' EXIT
 artifact="release/${product_name}-ios-${artifact_kind}.ipa"
 
-valdi_flags=()
-if [[ -d "$PWD/Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework" ]]; then
-  valdi_flags=(
-    "OTHER_CFLAGS=\$(inherited) -DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1"
-    "OTHER_LDFLAGS=\$(inherited) -framework OpenCraftValdi"
-  )
-fi
+valdi_flags=(
+  "OTHER_CFLAGS=\$(inherited) -DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1"
+  "OTHER_LDFLAGS=\$(inherited) -framework OpenCraftValdi"
+)
+
+verify_archived_valdi_framework() {
+  local app_bundle="$1"
+  test -s "$app_bundle/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
+  test -s "$app_bundle/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+}
 
 if [[ "$export_method" == "unsigned" ]]; then
   xcodebuild archive \
@@ -86,12 +91,13 @@ if [[ "$export_method" == "unsigned" ]]; then
     PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
     MARKETING_VERSION="$marketing_version" \
     CURRENT_PROJECT_VERSION="$build_number" \
-    OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}" \
-    OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}" \
-    ${valdi_flags[@]+"${valdi_flags[@]}"} \
+    OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${OPENCRAFT_SELF_HOSTED_SITE_ORIGIN:-${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}}" \
+    OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN:-${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}}" \
+    "${valdi_flags[@]}" \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
   application="$(find "$archive/Products/Applications" -maxdepth 1 -type d -name '*.app' -print -quit)"
   [[ -n "$application" ]] || { echo "The archive does not contain an application." >&2; exit 1; }
+  verify_archived_valdi_framework "$application"
   mkdir "$artifact_dir/Payload"
   ditto "$application" "$artifact_dir/Payload/$(basename "$application")"
   (cd "$artifact_dir" && ditto -c -k --keepParent Payload unsigned.ipa)
@@ -111,10 +117,14 @@ xcodebuild archive \
   PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
   MARKETING_VERSION="$marketing_version" \
   CURRENT_PROJECT_VERSION="$build_number" \
-  OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}" \
-  OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}" \
-  ${valdi_flags[@]+"${valdi_flags[@]}"} \
+  OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${OPENCRAFT_SELF_HOSTED_SITE_ORIGIN:-${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}}" \
+  OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN:-${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}}" \
+  "${valdi_flags[@]}" \
   ${archive_signing[@]+"${archive_signing[@]}"}
+
+archived_application="$(find "$archive/Products/Applications" -maxdepth 1 -type d -name '*.app' -print -quit)"
+[[ -n "$archived_application" ]] || { echo "The archive does not contain an application." >&2; exit 1; }
+verify_archived_valdi_framework "$archived_application"
 
 cat > "$export_options" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
