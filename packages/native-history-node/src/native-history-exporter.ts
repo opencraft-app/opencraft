@@ -2,10 +2,16 @@
  * SQLite API does not. This helper runs only inside the storage Worker; neither
  * canonical Item bodies nor a full Turn cross the Worker/Host channel. */
 export const NATIVE_HISTORY_EXPORTER = String.raw`
-import sys,os,json,sqlite3,hashlib,pathlib,re,time,uuid
+import sys,os,json,sqlite3,hashlib,pathlib,re,time,uuid,urllib.parse
 q=json.load(sys.stdin);home=pathlib.Path(q['home']).resolve();stage=pathlib.Path(q['path']);blobdir=pathlib.Path(q['blobs']);deadline=q['deadline'];cancel=q.get('cancel')
 chunk=1048576;budget=8388608
 os.umask(0o077)
+def sqlite_ro_uri(p):
+ s=str(p)
+ if s.startswith('\\\\'):return 'file:'+urllib.parse.quote(s,safe='/:\\')+'?mode=ro'
+ u=p.as_uri()
+ if u.startswith('file://') and not u.startswith('file:///'):return 'file:'+urllib.parse.quote(s,safe='/:\\')+'?mode=ro'
+ return u+'?mode=ro'
 def check():
  if time.time()*1000>=deadline or cancel and os.path.exists(cancel):raise RuntimeError('Transcript read cancelled')
 def canonical(p):
@@ -61,7 +67,7 @@ while True:
  if not base or attached:break
  id=base['thread_id'];end=base;p=locate(id)
 segments.reverse();dbpath=canonical(home/'thread_history_1.sqlite')
-db=sqlite3.connect('file:'+str(dbpath)+'?mode=ro',uri=True,timeout=1);db.row_factory=sqlite3.Row;db.execute('PRAGMA query_only=ON');db.execute('BEGIN')
+db=sqlite3.connect(sqlite_ro_uri(dbpath),uri=True,timeout=1);db.row_factory=sqlite3.Row;db.execute('PRAGMA query_only=ON');db.execute('BEGIN')
 cols={row[1] for row in db.execute('PRAGMA table_info(thread_items)')}
 if not {'thread_id','turn_id','item_id','rollout_ordinal','item_json'}.issubset(cols):print('null');sys.exit(0)
 turncols={row[1] for row in db.execute('PRAGMA table_info(thread_turns)')}

@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, isAbsolute } from "node:path";
+import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openManagedDatabase, createSchemaValidator, type DatabaseOutcome } from "@opencraft/sqlite-node";
 import type { AppServerTurn, HistoryImageResource, ThreadTurnsListResponse } from "@opencraft/appserver-protocol";
+import { isContainedRelativePath } from "./codex-rollout-reader.js";
 import { materializeNativeTurn, materializeNativeRpcTurn, indexProjection, readItemBytes, ITEM_CHUNK_BYTES, type ItemOffset, type NativeProjection } from "./native-history-materializer.js";
 import { StringDecoder } from "node:string_decoder";
 function object(value: unknown): Record<string, any> {return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};}
@@ -169,7 +170,7 @@ export class TranscriptCacheStorage {
     const path = join(home, "thread_history_1.sqlite");
     if (!existsSync(path)) return;
     const rel = relative(realpathSync(home), realpathSync(path));
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw Error("Native history escaped its HOME");
+    if (!isContainedRelativePath(rel)) throw Error("Native history escaped its HOME");
     // Foreign Native database: read-only and never migrated by this owner.
     const native = new DatabaseSync(path, { readOnly: true });
     try {

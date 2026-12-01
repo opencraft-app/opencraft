@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile, readdir, appendFile, readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
@@ -9,6 +10,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { HISTORY_PAGE_BYTE_BUDGET, HISTORY_ITEM_CHUNK_BYTES } from "@opencraft/appserver-protocol";
 import { CodexTranscriptHistory } from "../../apps/opencraft-daemon/src/codex-transcript-history.js";
+import { NATIVE_HISTORY_EXPORTER } from "../../packages/native-history-node/src/native-history-exporter.js";
 import { materializeNativeTurn } from "../../packages/native-history-node/src/native-history-materializer.js";
 
 async function fixture(
@@ -519,4 +521,75 @@ test("single oversized Unicode Item remains readable through bounded byte ranges
   await assert.rejects(f.read({ detailItemId: "image-0", detailItemRange: { offset: -1, maxBytes: 1 } }), {
     code: -32602,
   });
+});
+
+test("materializeNativeTurn opens native SQLite read-only via file URI when HOME contains URI-reserved characters", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "history-uri-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "native #?% home");
+  const out = join(root, "out");
+  const blobs = join(root, "blobs");
+  await mkdir(home, { recursive: true });
+  await mkdir(out, { recursive: true });
+  const rollout = join(home, "rollout.jsonl");
+  await writeFile(rollout, "{}\n");
+  const db = new DatabaseSync(join(home, "thread_history_1.sqlite"));
+  db.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT);
+    CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_type TEXT,rollout_ordinal INTEGER,item_json TEXT);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT PRIMARY KEY,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);
+    INSERT INTO thread_history_projection_state VALUES('thread',3,1);
+    INSERT INTO thread_turns VALUES('thread','turn-1');
+    INSERT INTO thread_items VALUES('thread','turn-1','item-1','agentMessage',0,'{"id":"item-1","type":"agentMessage","text":"uri-ok"}');`);
+  db.close();
+
+  const projection = materializeNativeTurn(
+    home,
+    out,
+    "thread",
+    { id: "turn-1", status: "completed", items: [] },
+    (item) => ({ item, blobs: [] }),
+    rollout,
+    blobs,
+    undefined,
+    3,
+  );
+  assert.ok(projection, "exporter should materialize turn from URI-encoded native SQLite path");
+  assert.equal(projection.items.length, 1);
+  assert.equal(projection.items[0]!.id, "item-1");
+  const content = JSON.parse(await readFile(projection.path, "utf8"));
+  assert.equal(content.items[0].text, "uri-ok");
+});
+
+test("NATIVE_HISTORY_EXPORTER builds SQLite-accepted read-only URIs for Windows drive, UNC, and extended paths", () => {
+  const match = /def sqlite_ro_uri\(p\):[\s\S]*?\n(?=def )/.exec(NATIVE_HISTORY_EXPORTER);
+  assert.ok(match, "exporter must define sqlite_ro_uri helper");
+  const probe = `
+import json, pathlib, sqlite3, urllib.parse
+${match[0]}
+cases = {
+  "drive": sqlite_ro_uri(pathlib.PureWindowsPath(r"D:\\a\\opencraft\\native #?%\\thread_history_1.sqlite")),
+  "unc": sqlite_ro_uri(pathlib.PureWindowsPath(r"\\\\server\\share\\codex #?%\\thread_history_1.sqlite")),
+  "extended": sqlite_ro_uri(pathlib.PureWindowsPath(r"\\\\?\\D:\\a\\b #?%\\thread_history_1.sqlite")),
+}
+errors = {}
+for name, uri in cases.items():
+  try:
+    sqlite3.connect(uri, uri=True)
+  except sqlite3.OperationalError as exc:
+    errors[name] = str(exc)
+print(json.dumps({"cases": cases, "errors": errors}))
+`;
+  const child = spawnSync(process.platform === "win32" ? "python" : "python3", ["-c", probe], { encoding: "utf8" });
+  assert.equal(child.status, 0, child.stderr);
+  const { cases, errors } = JSON.parse(child.stdout) as {
+    cases: Record<string, string>;
+    errors: Record<string, string>;
+  };
+  assert.equal(cases.drive, "file:///D:/a/opencraft/native%20%23%3F%25/thread_history_1.sqlite?mode=ro");
+  assert.equal(cases.unc, "file:\\\\server\\share\\codex%20%23%3F%25\\thread_history_1.sqlite?mode=ro");
+  assert.equal(cases.extended, "file:\\\\%3F\\D:\\a\\b%20%23%3F%25\\thread_history_1.sqlite?mode=ro");
+  for (const [name, message] of Object.entries(errors)) {
+    assert.doesNotMatch(message, /invalid uri authority/i, `${name} URI must not fail SQLite authority validation`);
+  }
 });
