@@ -15,6 +15,7 @@ import "./participants.scss";
 
 const HOVER_OPEN_MS = 600;
 const HOVER_CLOSE_MS = 150;
+const VISIBLE_PEOPLE = 2;
 
 function ParticipantAvatar({ name, overlap = false }: { name: string; overlap?: boolean }) {
   const src = useIdentityAvatarUrl(THREAD_PARTICIPANT_IDENTITY_KIND, name);
@@ -39,7 +40,7 @@ export function participantPeople(
 }
 
 /**
- * Title-row participants badge: the latest participant and a total, with a
+ * Title-row participants badge: a compact stack of recent participants and a total, with a
  * popover listing the creator and everyone who posted. The Shell owns the slot
  * and popover exclusivity; mouse hover previews, click/tap/keyboard pin it.
  */
@@ -85,7 +86,7 @@ export function createThreadParticipantsBadge(id: string, source: ThreadParticip
     };
     const { creator, people, others } = participantPeople(snapshot.data);
     const known = snapshot.data !== null;
-    const latest = people.at(-1);
+    const recent = people.slice(-VISIBLE_PEOPLE);
     const countLabel = intl.formatNumber(people.length);
     const showTotal = people.length > 1;
     const label = intl.formatMessage({
@@ -147,8 +148,8 @@ export function createThreadParticipantsBadge(id: string, source: ThreadParticip
             }}
           >
             <span className="thread-participants__stack">
-              {latest ? (
-                <ParticipantAvatar key={latest} name={latest} />
+              {recent.length ? (
+                recent.map((name, index) => <ParticipantAvatar key={name} name={name} overlap={index > 0} />)
               ) : (
                 <span className="thread-participants__avatar" aria-hidden="true">
                   <PersonIcon size={12} />
