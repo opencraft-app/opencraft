@@ -13,17 +13,20 @@ test('build, distribution and promotion cover the same architectures', () => {
   assert.deepEqual(architectures(distribute), architectures(build));
   assert.deepEqual(promote.match(/ARCHITECTURES: (.+)/)?.[1].trim().split(/\s+/).sort(), architectures(build));
 });
-test('publication is main-only, dependent on every built architecture, with isolated write permissions', () => {
+test('publication is limited to main and protected Join release pushes with isolated write permissions', () => {
   const [build, distribute, promote] = workflow.split(/\n  (?:distribute|promote):/);
   assert.doesNotMatch(build, /packages: write/);
   assert.match(build, /docker save opencraft:local/);
   assert.doesNotMatch(workflow, /paths:|pull_request_target/);
-  for (const section of [distribute, promote]) {
+  assert.match(workflow, /branches: \[main, 'release\/join-\*'\]/);
+  for (const section of [build, distribute, promote]) {
     assert.match(section, /github.repository == 'opencraft-app\/opencraft'/);
     assert.match(section, /github.ref == 'refs\/heads\/main'/);
     assert.match(section, /github.event_name != 'pull_request'/);
-    assert.match(section, /packages: write/);
+    assert.match(section, /github.event_name == 'push' && github.ref_protected && startsWith\(github.ref, 'refs\/heads\/release\/join-'\)/);
   }
+  assert.match(distribute, /packages: write/);
+  assert.match(promote, /packages: write/);
   assert.match(distribute, /needs: docker-compose/);
   assert.match(promote, /needs: distribute/);
   assert.match(distribute, /if: >-\s+!cancelled\(\) && needs\.docker-compose\.result == 'success'/);
@@ -61,7 +64,7 @@ esac
   await writeFile(join(dir, 'node'), `#!/bin/sh\nif [ "$1" = scripts/smoke/server/smoke-container.mjs ]; then echo smoke >> "$COMMAND_LOG"; exit 0; fi\nexec "${node}" "$@"\n`, { mode: 0o755 });
   const result = spawnSync('bash', [resolve(`scripts/ci/${script}-container.sh`)], {
     encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`,
-      COMMAND_LOG: log, GH_TOKEN: 'test-only', GITHUB_ACTOR: 'test', GITHUB_SHA: sha,
+      COMMAND_LOG: log, GH_TOKEN: 'test-only', GITHUB_ACTOR: 'test', GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main',
       GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: join(dir, 'summary'),
       REMOTE_SHA: sha, ARCH: 'amd64', ARCHITECTURES: 'amd64 arm64', ...env },
   });
@@ -81,6 +84,12 @@ test('an index missing a built architecture fails closed', async t => {
 });
 test('old main run cannot move edge backwards', async t => {
   const r = await simulate(t, { REMOTE_SHA: 'c'.repeat(40) }); assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.commands, /create --tag .*:edge/);
+});
+test('a Join release run publishes its SHA without moving edge even at the same source SHA as main', async t => {
+  const r = await simulate(t, { ARCHITECTURES: 'amd64', GITHUB_REF: 'refs/heads/release/join-20261202' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.commands, /create --tag .*:sha-/);
   assert.doesNotMatch(r.commands, /create --tag .*:edge/);
 });
 for (const existing of ['error', 'conflict']) test(`existing SHA ${existing} fails closed`, async t => {

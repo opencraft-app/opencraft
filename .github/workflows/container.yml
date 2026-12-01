@@ -2,7 +2,7 @@ name: Docker Compose
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'release/join-*']
   pull_request:
   merge_group:
 permissions:
@@ -69,11 +69,17 @@ jobs:
         run: bash scripts/ci/build-container.sh "${{ matrix.architecture }}"
       - run: node --test tests/tooling/container-publication.test.mjs
       - run: node scripts/smoke/server/smoke-container.mjs
-      - name: Export the tested image (main only)
-        if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Export the tested image
+        if: >-
+          github.repository == 'opencraft-app/opencraft' && github.event_name != 'pull_request'
+          && (github.ref == 'refs/heads/main'
+          || (github.event_name == 'push' && github.ref_protected && startsWith(github.ref, 'refs/heads/release/join-')))
         run: docker save opencraft:local | gzip -1 > "/tmp/image.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: >-
+          github.repository == 'opencraft-app/opencraft' && github.event_name != 'pull_request'
+          && (github.ref == 'refs/heads/main'
+          || (github.event_name == 'push' && github.ref_protected && startsWith(github.ref, 'refs/heads/release/join-')))
         with:
           name: container-${{ matrix.architecture }}
           path: /tmp/image.tar.gz
@@ -83,10 +89,12 @@ jobs:
 
   distribute:
     needs: docker-compose
-    # The PR-only plan is skipped on main. Use the direct build result.
+    # Publication uses the direct build result.
     if: >-
       !cancelled() && needs.docker-compose.result == 'success'
-      && github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && github.repository == 'opencraft-app/opencraft' && github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main'
+      || (github.event_name == 'push' && github.ref_protected && startsWith(github.ref, 'refs/heads/release/join-')))
     permissions:
       contents: read
       packages: write
@@ -121,7 +129,9 @@ jobs:
     needs: distribute
     if: >-
       !cancelled() && needs.distribute.result == 'success'
-      && github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && github.repository == 'opencraft-app/opencraft' && github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main'
+      || (github.event_name == 'push' && github.ref_protected && startsWith(github.ref, 'refs/heads/release/join-')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
