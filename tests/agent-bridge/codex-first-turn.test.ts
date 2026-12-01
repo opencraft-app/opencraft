@@ -74,13 +74,15 @@ test('an unmaterialized first Turn installs fresh Git and personal environment b
   const path=join(root,'rollout.jsonl');
   const f=fixture({headerUnmaterialized:true});
   const write=(f.owner as any).write;
-  let persisted=false;
+  let persisted=false,loaded=true;
   (f.owner as any).write=(frame:any)=>{
-    if(frame.method==='thread/read')return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path,section:null,status:{type:persisted?'notLoaded':'idle'},ephemeral:false}}}));
+    if(frame.method==='thread/read'){f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path,section:null,status:{type:loaded?'idle':'notLoaded'},ephemeral:false}}}));}
     if(frame.method==='thread/section/move'){
+      f.calls.push(frame);
       assert.equal(frame.params.sectionId,null);
       void writeFile(path,'{"type":"session_meta"}\n').then(()=>{persisted=true;(f.owner as any).receive({id:frame.id,result:{}});});return;
     }
+    if(frame.method==='thread/unsubscribe')loaded=false;
     if(frame.method==='thread/resume'){f.calls.push(frame);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native'}}}));}
     return write(frame);
   };
@@ -95,6 +97,41 @@ test('an unmaterialized first Turn installs fresh Git and personal environment b
   assert.equal(persisted,true);
   assert.ok(!f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
   assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);
+  assert.equal(f.calls.filter(c=>c.method==='thread/unsubscribe').length,1);
+  assert.equal(resume.params.sandbox,'workspace-write');
+  assert.equal(resume.params.approvalPolicy,settings.approvalPolicy);
+  assert.equal(resume.params.approvalsReviewer,settings.approvalsReviewer);
+  const restored=f.calls.find(c=>c.method==='thread/settings/update')!.params;
+  assert.deepEqual(restored.sandboxPolicy,settings.sandbox);
+  assert.equal(restored.approvalPolicy,settings.approvalPolicy);
+  assert.equal(restored.approvalsReviewer,settings.approvalsReviewer);
+});
+
+for(const scenario of [
+  {name:'sectioned allocation',section:{id:'kept'},fork:false,unmaterialized:true},
+  {name:'missing section evidence',section:undefined,fork:false,unmaterialized:true},
+  {name:'fork allocation',section:null,fork:true,unmaterialized:true},
+  {name:'unsupported turn listing without a rollout',section:null,fork:false,unmaterialized:false},
+]) test(`first-Turn materialization refuses ${scenario.name} without moving its section`,async(t)=>{
+  const root=await mkdtemp(join(tmpdir(),'codex-first-turn-refusal-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const f=fixture({headerUnmaterialized:scenario.unmaterialized});
+  const write=(f.owner as any).write;
+  (f.owner as any).write=(frame:any)=>{
+    if(frame.method==='thread/read'){
+      f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);
+      return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path:join(root,'missing.jsonl'),section:scenario.section,status:{type:'idle'},ephemeral:false}}}));
+    }
+    if(frame.method==='thread/fork'){
+      f.calls.push(frame);
+      return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native',status:{type:'idle'},turns:[]}}}));
+    }
+    return write(frame);
+  };
+  if(scenario.fork)await f.owner.request('thread/fork',{threadId:'source',excludeTurns:true,config:{'shell_environment_policy.set':environment}});
+  else await f.create();
+  await assert.rejects(f.owner.configureExecution('native',{...environment,GIT_CONFIG_COUNT:'0'}),/cliUnavailable/);
+  assert.ok(!f.calls.some(c=>['thread/section/move','thread/unsubscribe','thread/resume','turn/start'].includes(c.method)));
 });
 
 test('a created thread with materialized history keeps native identity and the existing resume path',async()=>{
