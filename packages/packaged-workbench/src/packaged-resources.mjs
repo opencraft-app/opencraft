@@ -5,7 +5,13 @@ import path from "node:path";
 export function packageResourceGraph(code, assets, options = {}) {
   const byUrl = new Map();
   for (const asset of assets) {
-    for (const name of [asset.fileName, `/${asset.fileName}`, `./${asset.fileName}`, `./${path.basename(asset.fileName)}`, path.basename(asset.fileName)]) {
+    for (const name of [
+      asset.fileName,
+      `/${asset.fileName}`,
+      `./${asset.fileName}`,
+      `./${path.basename(asset.fileName)}`,
+      path.basename(asset.fileName),
+    ]) {
       if (byUrl.has(name) && byUrl.get(name) !== asset) throw new Error(`Ambiguous packaged asset: ${name}`);
       byUrl.set(name, asset);
     }
@@ -25,7 +31,14 @@ export function packageResourceGraph(code, assets, options = {}) {
       const nested = rewrite(source);
       result = `URL.createObjectURL(new Blob([${JSON.stringify(nested)}],{type:"text/javascript"}))`;
     } else {
-      const mime = { ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm" }[extension];
+      const mime = {
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".webp": "image/webp",
+        ".woff2": "font/woff2",
+        ".wasm": "application/wasm",
+      }[extension];
       if (!mime) throw new Error(`Unsupported packaged resource: ${asset.fileName}`);
       result = JSON.stringify(`data:${mime};base64,${Buffer.from(asset.source).toString("base64")}`);
     }
@@ -46,7 +59,13 @@ export function packageResourceGraph(code, assets, options = {}) {
         edits.push({ start: node.start, end: node.end, value: replacement(byUrl.get(node.quasis[0].value.cooked)) });
         return;
       }
-      if (!allowModuleImports && (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") && node.source) {
+      if (
+        !allowModuleImports &&
+        (node.type === "ImportDeclaration" ||
+          node.type === "ExportNamedDeclaration" ||
+          node.type === "ExportAllDeclaration") &&
+        node.source
+      ) {
         throw new Error("Worker contains an unpackaged module dependency");
       }
       for (const value of Object.values(node)) {
@@ -55,11 +74,13 @@ export function packageResourceGraph(code, assets, options = {}) {
       }
     }
     visit(tree);
-    for (const edit of edits.sort((a, b) => b.start - a.start)) source = source.slice(0, edit.start) + edit.value + source.slice(edit.end);
+    for (const edit of edits.sort((a, b) => b.start - a.start))
+      source = source.slice(0, edit.start) + edit.value + source.slice(edit.end);
     return source;
   }
   const result = rewrite(code, options.allowModuleImports);
-  const unused = assets.filter(asset => !used.has(asset.fileName));
-  if (unused.length && !options.allowUnused) throw new Error(`Unpackaged mobile resources: ${unused.map(asset => asset.fileName).join(", ")}`);
+  const unused = assets.filter((asset) => !used.has(asset.fileName));
+  if (unused.length && !options.allowUnused)
+    throw new Error(`Unpackaged mobile resources: ${unused.map((asset) => asset.fileName).join(", ")}`);
   return result;
 }

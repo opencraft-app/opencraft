@@ -1,6 +1,4 @@
-export type MobileContentSource =
-  | Readonly<{ kind: "bundled" }>
-  | Readonly<{ kind: "self-hosted"; url: string }>;
+export type MobileContentSource = Readonly<{ kind: "bundled" }> | Readonly<{ kind: "self-hosted"; url: string }>;
 export type SelfHostedAuthentication = Readonly<{ siteOrigin: string; authOrigin: string }>;
 export const BUNDLED_SOURCE: MobileContentSource = Object.freeze({ kind: "bundled" });
 export const CONTENT_SOURCE_KEY = "opencraft.mobile.content-source.v1";
@@ -18,13 +16,7 @@ export function selfHostedSource(input: string): MobileContentSource {
 export function decodeContentSource(raw: string | null): MobileContentSource {
   if (raw === null) return BUNDLED_SOURCE;
   const value: unknown = JSON.parse(raw);
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("version" in value) ||
-    value.version !== 1 ||
-    !("kind" in value)
-  ) {
+  if (!value || typeof value !== "object" || !("version" in value) || value.version !== 1 || !("kind" in value)) {
     throw new Error("source.invalid");
   }
   if (value.kind === "bundled") return BUNDLED_SOURCE;
@@ -76,7 +68,6 @@ export function isSelfHostedNavigation(
   if (!origin) return false;
   const sourceOrigin = httpsNavigationOrigin(source.url);
   return (
-    origin === sourceOrigin ||
-    (authentication?.siteOrigin === sourceOrigin && origin === authentication?.authOrigin)
+    origin === sourceOrigin || (authentication?.siteOrigin === sourceOrigin && origin === authentication?.authOrigin)
   );
 }

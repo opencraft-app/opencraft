@@ -43,9 +43,11 @@ export async function buildPackagedWorkbench(options: BuildPackagedWorkbenchOpti
     }
   }
   const hostId =
-    (options.hostId ??
+    (
+      options.hostId ??
       process.env.OPENCRAFT_MOBILE_APPSERVER_HOST_ID ??
-      process.env.EXPO_PUBLIC_APPSERVER_HOST_ID)?.trim() || "local";
+      process.env.EXPO_PUBLIC_APPSERVER_HOST_ID
+    )?.trim() || "local";
   const hosts = endpoint ? [{ hostId, label: "AppServer", kind: "remote-control", url: endpoint }] : [];
 
   // Reuse the canonical Web compiler, aliases and browser compatibility checks.
