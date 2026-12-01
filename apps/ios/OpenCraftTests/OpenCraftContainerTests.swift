@@ -29,6 +29,13 @@ final class OpenCraftContainerTests: XCTestCase {
         let loopback = try MobileContentSource.selfHosted(from: "http://127.0.0.1:5187", allowDebugLoopback: true)
         XCTAssertEqual(loopback, .selfHosted(URL(string: "http://127.0.0.1:5187/")!))
         XCTAssertThrowsError(try MobileContentSource.selfHosted(from: "http://127.0.0.1:5187", allowDebugLoopback: false))
+
+        let keychainStore = SourceKeychainStore(account: "test-content-source-\(UUID().uuidString)")
+        XCTAssertEqual(try keychainStore.read(), .bundled)
+        try keychainStore.write(https)
+        XCTAssertEqual(try keychainStore.read(), https)
+        try keychainStore.write(.bundled)
+        XCTAssertEqual(try keychainStore.read(), .bundled)
     }
 
     func testSelfHostedNavigationIsolation() throws {
@@ -160,23 +167,25 @@ final class OpenCraftContainerTests: XCTestCase {
             MobileContainerProtocol.parseInboundLink("opencraft://source?url=https%3A%2F%2Fweb.example.org%2Fapp", allowDebugLoopback: false),
             .prefillSelfHostedSource(url: "https://web.example.org/app")
         )
+        let desktopRelayQR = "https://my.opencraft.app/pair?m=550e8400-e29b-41d4-a716-446655440000&approval=1#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345"
         XCTAssertEqual(
-            MobileContainerProtocol.parseInboundLink("https://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12", allowDebugLoopback: false),
-            .pairServer(url: "https://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12")
+            MobileContainerProtocol.parseInboundLink(desktopRelayQR, allowDebugLoopback: false),
+            .inboundLink(rawUrl: desktopRelayQR)
         )
+        let deepRelayQR = "opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=550e8400-e29b-41d4-a716-446655440000#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345"
         XCTAssertEqual(
-            MobileContainerProtocol.parseInboundLink("opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=mac_1234567890ab#code=ABCD12", allowDebugLoopback: false),
-            .pairServer(url: "opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=mac_1234567890ab#code=ABCD12")
+            MobileContainerProtocol.parseInboundLink(deepRelayQR, allowDebugLoopback: false),
+            .inboundLink(rawUrl: deepRelayQR)
         )
         let claimLink = "https://my.opencraft.app/claim#ticket=" + String(repeating: "a", count: 32)
         XCTAssertEqual(
             MobileContainerProtocol.parseInboundLink(claimLink, allowDebugLoopback: false),
             .pairServer(url: claimLink)
         )
-        let shareLink = "https://my.opencraft.app/s/" + String(repeating: "b", count: 42)
+        let shareQR = "https://my.opencraft.app/s/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         XCTAssertEqual(
-            MobileContainerProtocol.parseInboundLink(shareLink, allowDebugLoopback: false),
-            .pairServer(url: shareLink)
+            MobileContainerProtocol.parseInboundLink(shareQR, allowDebugLoopback: false),
+            .inboundLink(rawUrl: shareQR)
         )
         XCTAssertNil(MobileContainerProtocol.parseInboundLink("opencraft://pair?url=http%3A%2F%2Fserver.example.org", allowDebugLoopback: false))
         XCTAssertNil(MobileContainerProtocol.parseInboundLink("opencraft://pair?url=https%3A%2F%2Fuser%3Apass%40server.example.org", allowDebugLoopback: false))
@@ -294,7 +303,12 @@ final class OpenCraftContainerTests: XCTestCase {
 
     @MainActor
     func testBundledWebWorkbenchBootsInIPadWKWebView() async throws {
-        let readyExpectation = expectation(description: "Bundled Web Workbench reports ready over Swift bridge")
+        UserDefaults.standard.removeObject(forKey: "opencraft.valdiShellState.v1")
+        defer {
+            UserDefaults.standard.removeObject(forKey: "opencraft.valdiShellState.v1")
+        }
+
+        let readyExpectation = expectation(description: "Bundled Workbench reports ready")
         var observedAppearance: MobileAppearance?
         var didFulfill = false
 
@@ -305,7 +319,7 @@ final class OpenCraftContainerTests: XCTestCase {
                 observedAppearance = appearance
             },
             onStateChange: { ready, _, failed in
-                XCTAssertFalse(failed, "Bundled Web Workbench must not fail startup")
+                XCTAssertFalse(failed, "Bundled Workbench must not fail startup")
                 if ready && !didFulfill {
                     didFulfill = true
                     readyExpectation.fulfill()
@@ -323,7 +337,243 @@ final class OpenCraftContainerTests: XCTestCase {
         window.makeKeyAndVisible()
 
         await fulfillment(of: [readyExpectation], timeout: 30.0)
-        XCTAssertNotNil(observedAppearance, "Web Workbench should project initial theme appearance to Swift host")
+
+        if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+            XCTAssertTrue(ValdiOverlayView.isRuntimeLinked(), "Expected OpenCraftValdi.xcframework 120Hz runtime to be linked")
+            XCTAssertTrue(ValdiNativeShellView.isAvailable(), "Expected ValdiNativeShellView to be available")
+        }
+
+        if ValdiNativeShellView.isAvailable() {
+            for _ in 0..<25 {
+                if hostVC.nativeShellView.hasMountedSidebarView &&
+                   hostVC.nativeShellView.hasMountedStageView &&
+                   hostVC.nativeShellView.activeStageKind == "mobile-welcome" &&
+                   observedAppearance != nil {
+                    break
+                }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+
+            XCTAssertTrue(hostVC.nativeShellView.standaloneModeActive, "Expected standalone JSCore Valdi shell mode")
+            XCTAssertNil(
+                hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first,
+                "Hostless Valdi shell + Welcome + Settings must run 100% in SCValdiRuntime without instantiating WKWebView"
+            )
+            XCTAssertNotNil(observedAppearance, "Standalone Valdi JSCore shell should project theme appearance to Swift host")
+            XCTAssertTrue(hostVC.nativeShellView.hasMountedChromeView, "Expected stationary SCValdiRuntime Chrome UIView to mount")
+            XCTAssertTrue(hostVC.nativeShellView.hasMountedSidebarView, "Expected native SCValdiRuntime Sidebar UIView to mount")
+            XCTAssertTrue(hostVC.nativeShellView.hasMountedStageView, "Expected native SCValdiRuntime Welcome Stage UIView to mount")
+            XCTAssertEqual(hostVC.nativeShellView.activeStageKind, "mobile-welcome")
+
+            // Verify the top-left [|] sidebar toggle stays stationary in-place ("原地占位") across SplitView collapse/expand:
+            func findView(withAccessibilityId targetId: String, in root: UIView) -> UIView? {
+                if root.accessibilityIdentifier == targetId { return root }
+                for child in root.subviews {
+                    if let found = findView(withAccessibilityId: targetId, in: child) { return found }
+                }
+                return nil
+            }
+
+            hostVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 150_000_000)
+            let chromeExpandedFrame = hostVC.nativeShellView.currentChromeFrame
+            let toggleExpandedView = findView(withAccessibilityId: "oc-native-chrome-sidebar-toggle", in: hostVC.nativeShellView)
+            XCTAssertNotNil(toggleExpandedView, "Stationary chrome [|] button must exist")
+            let toggleExpandedWindowRect = toggleExpandedView?.convert(toggleExpandedView?.bounds ?? .zero, to: window)
+
+            hostVC.nativeShellView.toggleSidebar(animated: false)
+            hostVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 150_000_000)
+            XCTAssertFalse(hostVC.nativeShellView.isSidebarVisible, "Sidebar should be collapsed after toggle")
+            XCTAssertTrue(hostVC.nativeShellView.hasMountedChromeView, "Stationary chrome must stay mounted when sidebar collapses")
+            XCTAssertEqual(hostVC.nativeShellView.currentChromeFrame.origin, chromeExpandedFrame.origin, "Stationary chrome origin must not shift")
+            let toggleCollapsedView = findView(withAccessibilityId: "oc-native-chrome-sidebar-toggle", in: hostVC.nativeShellView)
+            XCTAssertTrue(toggleCollapsedView === toggleExpandedView, "Exact same UIView instance must remain mounted in-place")
+            let toggleCollapsedWindowRect = toggleCollapsedView?.convert(toggleCollapsedView?.bounds ?? .zero, to: window)
+            XCTAssertEqual(toggleCollapsedWindowRect, toggleExpandedWindowRect, "[|] toggle button must have 0pt displacement when collapsing/expanding sidebar")
+
+            if let collapsedWelcomePath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_COLLAPSED"] {
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: collapsedWelcomePath))
+                }
+            }
+
+            hostVC.nativeShellView.toggleSidebar(animated: false)
+            hostVC.view.layoutIfNeeded()
+            XCTAssertTrue(hostVC.nativeShellView.isSidebarVisible)
+
+            if let welcomePath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_BUNDLED"] {
+                try await Task.sleep(nanoseconds: 250_000_000)
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: welcomePath))
+                }
+            }
+
+            let baseKeyInputs = (hostVC.keyCommands ?? []).compactMap { $0.input }
+            XCTAssertTrue(baseKeyInputs.contains("k"))
+            XCTAssertTrue(baseKeyInputs.contains("o"))
+            XCTAssertTrue(baseKeyInputs.contains(","))
+            XCTAssertFalse(baseKeyInputs.contains("["), "Cmd+[ back command should stay disabled at root Welcome route")
+
+            // Verify all 8 Settings pages run purely in SCValdiRuntime JSCore with zero WKWebView:
+            let sectionsToVerify: [(slug: String, expectedKind: String)] = [
+                ("mobile-connection", "server-connection"),
+                ("chat", "chat-settings"),
+                ("plugins", "plugins-settings"),
+                ("shortcuts", "shortcuts-settings"),
+                ("opencraft.token-usage.page", "token-usage-dashboard"),
+                ("opencraft.voice-input.web-settings", "voice-input-settings"),
+                ("machines", "machines-settings"),
+                ("appearance", "appearance-settings"),
+            ]
+            for entry in sectionsToVerify {
+                hostVC.openSettingsSection(entry.slug)
+                for _ in 0..<20 {
+                    if hostVC.nativeShellView.activeStageKind == entry.expectedKind { break }
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+                XCTAssertEqual(hostVC.nativeShellView.activeStageKind, entry.expectedKind, "Expected JSCore stage \(entry.expectedKind) for \(entry.slug)")
+                XCTAssertNil(hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first, "Settings route \(entry.slug) must not spawn WKWebView")
+            }
+
+            XCTAssertTrue(hostVC.canNavigateBack, "Settings route in JSCore should project canGoBack=true")
+            let subpageKeyInputs = (hostVC.keyCommands ?? []).compactMap { $0.input }
+            XCTAssertTrue(subpageKeyInputs.contains("["))
+
+            // Verify bottom dock mutual exclusion: Settings active -> Applications active (Settings deselected) -> Settings active again
+            hostVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 150_000_000)
+            let dockTrack = try XCTUnwrap(findView(withAccessibilityId: "oc-sidebar-dock", in: hostVC.nativeShellView))
+            let dockThumb = try XCTUnwrap(dockTrack.subviews.first)
+            let settingsDockButton = try XCTUnwrap(findView(withAccessibilityId: "oc-sidebar-dock-settings", in: hostVC.nativeShellView))
+            XCTAssertGreaterThan(settingsDockButton.backgroundColor?.cgColor.alpha ?? 0, 0, "Settings gear should show active highlight while Settings sidebar is open")
+            XCTAssertEqual(dockThumb.alpha, 0, accuracy: 0.01, "Left dock sliding thumb must hide while Settings gear is active")
+
+            hostVC.nativeShellView.sendStandaloneCommand(["type": "sidebar-tab", "tab": "applications"])
+            try await Task.sleep(nanoseconds: 250_000_000)
+            let dockTrackApps = try XCTUnwrap(findView(withAccessibilityId: "oc-sidebar-dock", in: hostVC.nativeShellView))
+            let dockThumbApps = try XCTUnwrap(dockTrackApps.subviews.first)
+            let settingsDockUnselected = try XCTUnwrap(findView(withAccessibilityId: "oc-sidebar-dock-settings", in: hostVC.nativeShellView))
+            XCTAssertGreaterThan(dockThumbApps.alpha, 0.9, "Left dock sliding thumb should highlight Applications tab")
+            XCTAssertEqual(settingsDockUnselected.backgroundColor?.cgColor.alpha ?? 0, 0, accuracy: 0.01, "Settings gear must clear its highlight when Applications tab is active")
+
+            if let appsTabPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_APPS_TAB"] {
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: appsTabPath))
+                }
+            }
+
+            hostVC.nativeShellView.sendStandaloneCommand(["type": "sidebar-tab", "tab": "context"])
+            try await Task.sleep(nanoseconds: 150_000_000)
+
+            if let settingsLightPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_SETTINGS_LIGHT"] {
+                try await Task.sleep(nanoseconds: 250_000_000)
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: settingsLightPath))
+                }
+            }
+
+            // Switch to Longing Dark theme purely in JSCore and capture snapshots!
+            hostVC.nativeShellView.sendStandaloneCommand([
+                "type": "sync-host-state",
+                "persisted": [
+                    "themeId": "longing",
+                    "themePreference": "dark",
+                ],
+            ])
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertEqual(observedAppearance?.resolvedTheme, .dark)
+
+            if let settingsPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_SETTINGS"] {
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: settingsPath))
+                }
+            }
+
+            if let tokenUsagePath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_TOKEN_USAGE"] {
+                hostVC.openSettingsSection("opencraft.token-usage.page")
+                for _ in 0..<20 {
+                    if hostVC.nativeShellView.activeStageKind == "token-usage-dashboard" { break }
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+                try await Task.sleep(nanoseconds: 250_000_000)
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: tokenUsagePath))
+                }
+            }
+
+            if let compactDrawerPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_COMPACT_DRAWER"] {
+                let originalFrame = window.frame
+                window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+                hostVC.view.frame = window.bounds
+                hostVC.view.layoutIfNeeded()
+                XCTAssertFalse(hostVC.nativeShellView.isWideSplitLayout)
+                hostVC.nativeShellView.toggleSidebar(animated: false)
+                XCTAssertTrue(hostVC.nativeShellView.isSidebarVisible)
+                try await Task.sleep(nanoseconds: 250_000_000)
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let img = renderer.image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: compactDrawerPath))
+                }
+                hostVC.nativeShellView.dismissCompactDrawer(animated: false)
+                window.frame = originalFrame
+                hostVC.view.frame = window.bounds
+                hostVC.view.layoutIfNeeded()
+            }
+
+            // Verify #code= pairing overlay in pure Valdi UIView while WKWebView is still nil:
+            let rawRelayLink = "https://127.0.0.1.test/pair?m=550e8400-e29b-41d4-a716-446655440000&approval=1#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+            hostVC.deliverPairingURL(rawRelayLink, isRawInboundLink: true)
+            let nativeOverlay = try XCTUnwrap(hostVC.view.subviews.compactMap({ $0 as? ValdiOverlayView }).first)
+            for _ in 0..<25 {
+                if nativeOverlay.mountedValdiView != nil && nativeOverlay.isUserInteractionEnabled { break }
+                try await Task.sleep(nanoseconds: 80_000_000)
+            }
+            XCTAssertNotNil(nativeOverlay.mountedValdiView)
+            XCTAssertNil(hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first, "Pairing preview must still run without WKWebView")
+
+            // Finally, connect a direct server endpoint and verify lazy on-demand WKWebView mount for Conversation stage!
+            hostVC.deliverPairingURL("wss://demo.opencraft.local:8765", isRawInboundLink: false)
+            for _ in 0..<30 {
+                if hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first != nil &&
+                   hostVC.nativeShellView.activeStageKind == nil {
+                    break
+                }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            XCTAssertNotNil(
+                hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first,
+                "Connecting an active server and entering Conversation stage should lazily mount WKWebView on demand"
+            )
+            return
+        }
 
         try await Task.sleep(nanoseconds: 800_000_000)
         if let webView = hostVC.view.subviews.compactMap({ $0 as? WKWebView }).first {
@@ -366,8 +616,13 @@ final class OpenCraftContainerTests: XCTestCase {
             XCTAssertEqual(hasValdiWelcome, true, "Expected Valdi MobileWelcomeSurface shadow root to mount")
             let isWideViewport = ((try? await webView.evaluateJavaScript("window.innerWidth > 768") as? Bool) ?? false)
             if isWideViewport {
-                let hasValdiSidebar = (try? await webView.evaluateJavaScript("Boolean(document.querySelector('[data-testid=\"valdi-sidebar-threads-surface\"]')?.firstElementChild?.shadowRoot)") as? Bool) ?? false
-                XCTAssertEqual(hasValdiSidebar, true, "Expected Valdi SidebarThreadsSurface shadow root to mount on wide iPad viewport")
+                var hasValdiSidebar = false
+                for _ in 0..<25 {
+                    hasValdiSidebar = (try? await webView.evaluateJavaScript("Boolean(document.querySelector('[data-testid=\"valdi-workbench-sidebar-surface\"]')?.firstElementChild?.shadowRoot)") as? Bool) ?? false
+                    if hasValdiSidebar { break }
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                }
+                XCTAssertEqual(hasValdiSidebar, true, "Expected unified Valdi WorkbenchSidebarSurface shadow root to mount on wide iPad viewport")
             }
 
             let baseKeyInputs = (hostVC.keyCommands ?? []).compactMap { $0.input }
@@ -376,7 +631,7 @@ final class OpenCraftContainerTests: XCTestCase {
             XCTAssertTrue(baseKeyInputs.contains(","), "Expected Cmd+, settings key command")
             XCTAssertFalse(baseKeyInputs.contains("["), "Cmd+[ back command should stay disabled at root route")
 
-            // Navigate into Appearance settings and verify native back availability + performBackNavigation round-trip.
+            // Navigate into Appearance settings and verify back navigation round-trip when XCFramework is absent.
             _ = try? await webView.evaluateJavaScript("document.querySelector('[data-testid=\"valdi-mobile-welcome-surface\"]')?.firstElementChild?.shadowRoot?.getElementById('welcome-explore-row')?.click()")
             for _ in 0..<25 {
                 if hostVC.canNavigateBack { break }
@@ -386,14 +641,6 @@ final class OpenCraftContainerTests: XCTestCase {
             let subpageKeyInputs = (hostVC.keyCommands ?? []).compactMap { $0.input }
             XCTAssertTrue(subpageKeyInputs.contains("["), "Cmd+[ back command should activate when canNavigateBack is true")
 
-            if let settingsPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_SETTINGS"] {
-                try await Task.sleep(nanoseconds: 400_000_000)
-                if let settingsImg = try? await webView.takeSnapshot(configuration: nil),
-                   let png = settingsImg.pngData() {
-                    try? png.write(to: URL(fileURLWithPath: settingsPath))
-                }
-            }
-
             XCTAssertTrue(hostVC.performBackNavigation(), "performBackNavigation should dispatch .back to bundled Web Workbench")
             for _ in 0..<25 {
                 if !hostVC.canNavigateBack { break }
@@ -402,11 +649,37 @@ final class OpenCraftContainerTests: XCTestCase {
             XCTAssertFalse(hostVC.canNavigateBack, "Returning from Settings to Welcome should clear canNavigateBack")
             try await Task.sleep(nanoseconds: 350_000_000)
 
-            let image = try await webView.takeSnapshot(configuration: nil)
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let image = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
             XCTAssertGreaterThan(image.size.width, 300)
             if let png = image.pngData(),
                let artifactPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_BUNDLED"] {
                 try? png.write(to: URL(fileURLWithPath: artifactPath))
+            }
+
+            // Deliver a Desktop Remote Control `#code=` QR link and verify either the native 120Hz Valdi
+            // UIView overlay (when OpenCraftValdi.xcframework is linked) or Web Shadow DOM fallback handles it.
+            let rawRelayLink = "https://127.0.0.1.test/pair?m=550e8400-e29b-41d4-a716-446655440000&approval=1#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+            hostVC.deliverPairingURL(rawRelayLink, isRawInboundLink: true)
+            if ValdiOverlayView.isRuntimeLinked() {
+                let nativeOverlay = try XCTUnwrap(hostVC.view.subviews.compactMap({ $0 as? ValdiOverlayView }).first)
+                for _ in 0..<25 {
+                    if nativeOverlay.mountedValdiView != nil && nativeOverlay.isUserInteractionEnabled { break }
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+                XCTAssertNotNil(nativeOverlay.mountedValdiView, "Expected native ValdiOverlayView to mount pure UIView pairing banner")
+                let duplicateWebBanner = (try? await webView.evaluateJavaScript("Boolean(document.querySelector('[data-testid=\"cloud-relay-pairing-overlay\"]'))") as? Bool) ?? false
+                XCTAssertFalse(duplicateWebBanner, "Web DOM pairing overlay must stay suppressed when native Valdi overlay owns pairing UI")
+            } else {
+                var hasRelayBanner = false
+                for _ in 0..<25 {
+                    hasRelayBanner = (try? await webView.evaluateJavaScript("Boolean(document.querySelector('[data-testid=\"cloud-relay-pairing-overlay\"]'))") as? Bool) ?? false
+                    if hasRelayBanner { break }
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                }
+                XCTAssertTrue(hasRelayBanner, "Expected fallback Web CloudRelayPairingOverlay to mount when XCFramework is absent")
             }
         }
     }
@@ -522,5 +795,89 @@ final class OpenCraftContainerTests: XCTestCase {
             }
         }
         sheetVC.dismiss(animated: false)
+    }
+
+    @MainActor
+    func testNativeValdiOverlayClassifiesQRAndMountsPureUIViewBanner() async throws {
+        guard ValdiOverlayView.isRuntimeLinked() else {
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                XCTFail("Expected ValdiOverlayView runtime to be linked")
+            }
+            return
+        }
+
+        let hostVC = UIViewController()
+        hostVC.view.backgroundColor = UIColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1.0)
+        let overlay = ValdiOverlayView(frame: CGRect(x: 0, y: 0, width: 1194, height: 834))
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        hostVC.view.addSubview(overlay)
+
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 1194, height: 834))
+        if scene == nil {
+            window.frame = CGRect(x: 0, y: 0, width: 1194, height: 834)
+        }
+        window.rootViewController = hostVC
+        window.makeKeyAndVisible()
+
+        let connectExpectation = expectation(description: "Valdi JSCore MobilePairingOverlayPresenter classifies #code= QR link without WKWebView")
+        var observedKind: String?
+        var observedTarget: String?
+        overlay.onConnectInboundLink = { kind, targetUrl in
+            if observedKind == nil {
+                observedKind = kind
+                observedTarget = targetUrl
+                connectExpectation.fulfill()
+            }
+        }
+
+        let qrLink = "https://my.opencraft.app/pair?m=550e8400-e29b-41d4-a716-446655440000&approval=1#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+        overlay.presentInboundLink(
+            qrLink,
+            sequence: 1,
+            allowDebugLoopback: false,
+            connectingLabel: "正在连接远程工作站…",
+            invalidLabel: "未识别到有效链接",
+            dismissLabel: "取消",
+            dark: false
+        )
+
+        await fulfillment(of: [connectExpectation], timeout: 10.0)
+        XCTAssertEqual(observedKind, "cloud-relay-pair")
+        XCTAssertEqual(observedTarget, qrLink)
+        XCTAssertNotNil(overlay.mountedValdiView, "Expected SCValdiRootView mounted inside ValdiOverlayView")
+
+        overlay.applyPairingBannerSync(
+            [
+                "pairingSyncSequence": 1,
+                "pairingBannerVisible": true,
+                "pairingBannerTone": "warning",
+                "pairingBannerTitle": "请在电脑上确认配对码: 842910",
+                "pairingBannerMessage": "在桌面端打开「设置 → 远程访问」并确认此 6 位验证码。",
+                "pairingBannerActionLabel": "取消配对",
+                "pairingBannerDismissible": false,
+                "pairingDismissLabel": "取消",
+            ],
+            bannerVisible: true,
+            dark: false
+        )
+        try await Task.sleep(nanoseconds: 450_000_000)
+
+        func containsWebView(_ view: UIView) -> Bool {
+            if view is WKWebView { return true }
+            for sub in view.subviews where containsWebView(sub) { return true }
+            return false
+        }
+        XCTAssertFalse(containsWebView(overlay), "Native Valdi pairing overlay must render pure UIViews with zero WKWebViews")
+
+        if let pairingSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_VALDI_PAIRING"] {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: pairingSnapshotPath))
+            }
+        }
     }
 }

@@ -59,12 +59,14 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
 @implementation ValdiOverlayView {
     UIView *_valdiContent;
     NSDictionary<NSString *, id> *_lastState;
+    NSDictionary<NSString *, id> *_pairingProps;
     CGFloat _safeTop;
     CGFloat _safeBottom;
     CGFloat _safeRight;
     CGFloat _keyboardHeight;
     BOOL _interactiveModal;
     BOOL _floatingControlVisible;
+    BOOL _pairingBannerVisible;
 }
 
 + (BOOL)isRuntimeLinked {
@@ -75,6 +77,10 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     return OpenCraftValdiMainRuntime();
 }
 
+- (UIView *)mountedValdiView {
+    return _valdiContent;
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
@@ -82,6 +88,7 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         self.opaque = NO;
         self.userInteractionEnabled = NO;
         _lastState = @{@"mode": @"idle"};
+        _pairingProps = @{};
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillChangeFrameNotification
@@ -104,8 +111,12 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
 
 - (NSDictionary<NSString *, id> *)buildMergedViewModel {
     NSMutableDictionary<NSString *, id> *vm = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (_pairingProps.count > 0) {
+        [vm addEntriesFromDictionary:_pairingProps];
+    }
     vm[@"safeAreaTop"] = @(_safeTop);
     vm[@"safeAreaBottom"] = @(_safeBottom);
+    vm[@"safeAreaRight"] = @(_safeRight);
     vm[@"keyboardHeight"] = @(_keyboardHeight);
 
     __weak typeof(self) weakSelf = self;
@@ -201,6 +212,57 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         });
         return YES;
     }];
+    vm[@"onConnectInboundLink"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        NSString *kind = [SCValdiMarshallerGetString(marshaller, 0) copy] ?: @"";
+        NSString *targetUrl = [SCValdiMarshallerGetString(marshaller, 1) copy] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && strongSelf.onConnectInboundLink) {
+                strongSelf.onConnectInboundLink(kind, targetUrl);
+            }
+        });
+        return YES;
+    }];
+    vm[@"onPrefillSourceUrl"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        NSString *sourceUrl = [SCValdiMarshallerGetString(marshaller, 0) copy] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_pairingBannerVisible = NO;
+                [strongSelf refreshDisplayVisibility];
+                if (strongSelf.onPrefillSourceUrl) {
+                    strongSelf.onPrefillSourceUrl(sourceUrl);
+                }
+            }
+        });
+        return YES;
+    }];
+    vm[@"onPairingBannerAction"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_pairingBannerVisible = NO;
+                [strongSelf refreshDisplayVisibility];
+                if (strongSelf.onPairingBannerAction) {
+                    strongSelf.onPairingBannerAction();
+                }
+            }
+        });
+        return YES;
+    }];
+    vm[@"onPairingBannerDismiss"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_pairingBannerVisible = NO;
+                [strongSelf refreshDisplayVisibility];
+                if (strongSelf.onPairingBannerDismiss) {
+                    strongSelf.onPairingBannerDismiss();
+                }
+            }
+        });
+        return YES;
+    }];
     return vm;
 }
 
@@ -220,14 +282,8 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         [self addSubview:_valdiContent];
     }
 }
-
-- (void)applyState:(NSDictionary<NSString *, id> *)state
-  interactiveModal:(BOOL)interactiveModal
-floatingControlVisible:(BOOL)floatingControlVisible {
-    _lastState = [state copy] ?: @{};
-    _interactiveModal = interactiveModal;
-    _floatingControlVisible = floatingControlVisible;
-    BOOL needsDisplay = interactiveModal || floatingControlVisible;
+- (void)refreshDisplayVisibility {
+    BOOL needsDisplay = _interactiveModal || _floatingControlVisible || _pairingBannerVisible;
     if (needsDisplay) {
         [self ensureValdiMounted];
     }
@@ -236,6 +292,52 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         _valdiContent.hidden = !needsDisplay;
     }
     self.userInteractionEnabled = needsDisplay;
+}
+
+- (void)applyState:(NSDictionary<NSString *, id> *)state
+  interactiveModal:(BOOL)interactiveModal
+floatingControlVisible:(BOOL)floatingControlVisible {
+    _lastState = [state copy] ?: @{};
+    _interactiveModal = interactiveModal;
+    _floatingControlVisible = floatingControlVisible;
+    [self refreshDisplayVisibility];
+}
+
+- (void)presentInboundLink:(NSString *)rawUrl
+                  sequence:(NSInteger)sequence
+        allowDebugLoopback:(BOOL)allowDebugLoopback
+           connectingLabel:(NSString *)connectingLabel
+              invalidLabel:(NSString *)invalidLabel
+              dismissLabel:(NSString *)dismissLabel
+                      dark:(BOOL)dark {
+    NSMutableDictionary<NSString *, id> *next = [_pairingProps mutableCopy] ?: [NSMutableDictionary dictionary];
+    next[@"inboundSequence"] = @(sequence);
+    next[@"inboundRawUrl"] = rawUrl ?: @"";
+    next[@"allowDebugLoopback"] = @(allowDebugLoopback);
+    next[@"pairingConnectingLabel"] = connectingLabel ?: @"";
+    next[@"pairingInvalidLabel"] = invalidLabel ?: @"";
+    next[@"pairingDismissLabel"] = dismissLabel ?: @"";
+    _pairingProps = [next copy];
+
+    NSMutableDictionary<NSString *, id> *base = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
+    base[@"dark"] = @(dark);
+    _lastState = [base copy];
+    _pairingBannerVisible = YES;
+    [self refreshDisplayVisibility];
+}
+
+- (void)applyPairingBannerSync:(NSDictionary<NSString *, id> *)pairingProps
+                 bannerVisible:(BOOL)bannerVisible
+                          dark:(BOOL)dark {
+    NSMutableDictionary<NSString *, id> *next = [_pairingProps mutableCopy] ?: [NSMutableDictionary dictionary];
+    [next addEntriesFromDictionary:(pairingProps ?: @{})];
+    _pairingProps = [next copy];
+
+    NSMutableDictionary<NSString *, id> *base = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
+    base[@"dark"] = @(dark);
+    _lastState = [base copy];
+    _pairingBannerVisible = bannerVisible;
+    [self refreshDisplayVisibility];
 }
 
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
@@ -253,7 +355,24 @@ floatingControlVisible:(BOOL)floatingControlVisible {
             pillSize + 10.0,
             pillSize
         );
-        return CGRectContainsPoint(hitRect, point);
+        if (CGRectContainsPoint(hitRect, point)) {
+            return YES;
+        }
+    }
+    if (_pairingBannerVisible) {
+        CGFloat rightMargin = MAX(16.0, _safeRight + 16.0);
+        CGFloat bottomMargin = MAX(16.0, MAX(_safeBottom + 14.0, _keyboardHeight > 0.0 ? _keyboardHeight + 12.0 : 0.0));
+        CGFloat cardWidth = MIN(372.0, MAX(120.0, self.bounds.size.width - 32.0));
+        CGFloat cardHeight = 132.0;
+        CGRect bannerRect = CGRectMake(
+            MAX(8.0, self.bounds.size.width - rightMargin - cardWidth),
+            MAX(8.0, self.bounds.size.height - bottomMargin - cardHeight),
+            cardWidth,
+            cardHeight
+        );
+        if (CGRectContainsPoint(bannerRect, point)) {
+            return YES;
+        }
     }
     return NO;
 }

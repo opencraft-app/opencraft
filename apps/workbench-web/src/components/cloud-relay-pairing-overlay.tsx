@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from "react";
 import { defineMessages } from "@opencraft/i18n";
 import { useIntl } from "@opencraft/i18n/react";
 import {
@@ -9,6 +9,10 @@ import {
   subscribeCloudRelayPairingState,
   subscribeCloudRelayStandalonePortal,
 } from "../runtime/cloud-relay-banner-state";
+import {
+  mobileContainerSupportsValdiPairingOverlay,
+  syncMobileNativePairingBanner,
+} from "../runtime/mobile-container";
 
 const pairingOverlayMessages = defineMessages({
   redeeming: {
@@ -172,7 +176,27 @@ export function CloudRelayPairingOverlay({ isHostless = false }: { readonly isHo
     };
   }, [intl, isHostless, portalOpen, state]);
 
-  if (!viewModel) return null;
+  const useNativeValdiOverlay = mobileContainerSupportsValdiPairingOverlay();
+  useEffect(() => {
+    if (!useNativeValdiOverlay) return;
+    if (!viewModel) {
+      syncMobileNativePairingBanner({ visible: false });
+      return;
+    }
+    syncMobileNativePairingBanner({
+      visible: true,
+      tone: viewModel.tone ?? "info",
+      title: viewModel.title,
+      ...(viewModel.message ? { message: viewModel.message } : {}),
+      ...(viewModel.actionTitle ? { actionLabel: viewModel.actionTitle } : {}),
+      ...(viewModel.actionTitle
+        ? { actionKind: state.phase === "offline" ? "switch-computer" : "dismiss" }
+        : {}),
+      dismissible: Boolean(viewModel.onDismiss),
+    });
+  }, [state.phase, useNativeValdiOverlay, viewModel]);
+
+  if (!viewModel || useNativeValdiOverlay) return null;
 
   return (
     <div

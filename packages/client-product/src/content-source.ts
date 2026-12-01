@@ -3,11 +3,28 @@ export type SelfHostedAuthentication = Readonly<{ siteOrigin: string; authOrigin
 export const BUNDLED_SOURCE: MobileContentSource = Object.freeze({ kind: "bundled" });
 export const CONTENT_SOURCE_KEY = "opencraft.mobile.content-source.v1";
 
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "[::1]" || normalized === "::1";
+}
+
 /** Addresses contain no secrets. Consent is expressed by saving the selected source. */
-export function selfHostedSource(input: string): MobileContentSource {
+export function selfHostedSource(
+  input: string,
+  options?: { readonly allowInsecureLoopback?: boolean },
+): MobileContentSource {
   if (input.length > 2048) throw new Error("source.invalid");
   const url = new URL(input.trim());
-  if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.search || url.hash) {
+  const allowHttpLoopback = Boolean(options?.allowInsecureLoopback) && url.protocol === "http:" && isLoopbackHost(url.hostname);
+  if (
+    (url.protocol !== "https:" && !allowHttpLoopback) ||
+    !url.hostname ||
+    url.hostname.toLowerCase() === "opencraft.invalid" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
     throw new Error("source.invalid");
   }
   return { kind: "self-hosted", url: url.href };

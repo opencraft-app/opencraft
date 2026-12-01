@@ -80,7 +80,13 @@
 // and personal-machine source remain lazy-loaded. After merging main, the
 // integrated build measured 1,239,116 B gzip; reserve ~884 B for hash variance
 // and keep chunk budget at 126.
-export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_240_000 });
+// Native Valdi shell coordination (`toggle-sidebar` / `dismiss-drawer`),
+// Cloud Relay inbound-link classification, and mobile relay queue bootstrap
+// measure 1,240,504 B gzip (+1,388 B over the 1,239,116 B baseline) while
+// keeping `cloud-relay-banner-state` and Valdi bundles lazy-loaded. Reserve
+// ~996 B for chunk-hash variance; JS/CSS/chunk limits and demand-only
+// boundaries remain unchanged.
+export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_241_500 });
 export const startupJavaScriptChunkBudget = 126;
 export const requiredStartupModule = /\/(?:apps\/workbench-web\/src\/(?:workbench-entry|main)\.tsx?|plugins\/(?:builtin-agents|headless-model-services)\/src\/runtime-entry\.tsx?|plugins\/builtin-agents\/src\/index\.tsx?)$/;
 /** Trusted build owners may add roots and exclusions without relaxing core limits. */

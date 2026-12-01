@@ -80,7 +80,12 @@ export type IconName =
   | "spinner"
   | "keyboard"
   | "mic"
-  | "shield";
+  | "shield"
+  | "appearance"
+  | "database"
+  | "sidebar"
+  | "sidebarCollapsed"
+  | "sidebarEmpty";
 
 export type HapticStyle = "selection" | "light" | "medium" | "warning";
 
@@ -1172,6 +1177,13 @@ export type TokenUsageGatewaySection = {
   readonly onManageModels?: () => void;
 };
 
+export type TokenUsageEmptyState = {
+  readonly title: string;
+  readonly description: string;
+  readonly actionLabel?: string;
+  readonly onAction?: () => void;
+};
+
 export type TokenUsageDashboardProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
@@ -1179,9 +1191,11 @@ export type TokenUsageDashboardProps = {
   readonly title: string;
   readonly subtitle: string;
   readonly refreshLabel: string;
+  readonly hideRefresh?: boolean;
   readonly loading?: boolean;
   readonly loadingText?: string;
   readonly errorMessage?: string;
+  readonly emptyState?: TokenUsageEmptyState;
   readonly localUsage?: TokenUsageLocalSection;
   readonly gatewayBudget?: TokenUsageGatewaySection;
   readonly ledger?: TokenUsageLedgerSection;

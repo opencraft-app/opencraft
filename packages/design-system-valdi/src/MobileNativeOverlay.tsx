@@ -7,6 +7,11 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon } from "./Icon";
 import { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
+import {
+  MobilePairingOverlayPresenter,
+  type PairingBannerModel,
+  type PairingBannerTone,
+} from "./presenters/MobilePairingOverlayPresenter";
 import { SegmentedControl } from "./SegmentedControl";
 import { TextField } from "./TextField";
 import { radii, themeColors, type } from "./tokens";
@@ -25,6 +30,7 @@ export type MobileNativeOverlayProps = {
   dark?: boolean;
   safeAreaTop?: number;
   safeAreaBottom?: number;
+  safeAreaRight?: number;
   keyboardHeight?: number;
   showFloatingControl?: boolean;
   sourceKind?: string;
@@ -63,6 +69,20 @@ export type MobileNativeOverlayProps = {
   welcomeConnectDetail?: string;
   welcomeExploreTitle?: string;
   welcomeExploreDetail?: string;
+  // Native Valdi Inbound-Link & Pairing Banner props
+  inboundSequence?: number;
+  inboundRawUrl?: string;
+  allowDebugLoopback?: boolean;
+  pairingConnectingLabel?: string;
+  pairingInvalidLabel?: string;
+  pairingDismissLabel?: string;
+  pairingSyncSequence?: number;
+  pairingBannerVisible?: boolean;
+  pairingBannerTone?: PairingBannerTone;
+  pairingBannerTitle?: string;
+  pairingBannerMessage?: string;
+  pairingBannerActionLabel?: string;
+  pairingBannerDismissible?: boolean;
   // Host callbacks
   onHaptic?: (style: string) => void;
   onOpenSourceSettings?: () => void;
@@ -72,6 +92,10 @@ export type MobileNativeOverlayProps = {
   onActionSheetResult?: (actionId: string) => void;
   onWelcomeConnect?: () => void;
   onWelcomeExplore?: () => void;
+  onConnectInboundLink?: (kind: string, targetUrl: string) => void;
+  onPrefillSourceUrl?: (sourceUrl: string) => void;
+  onPairingBannerAction?: () => void;
+  onPairingBannerDismiss?: () => void;
 };
 
 type State = {
@@ -79,18 +103,26 @@ type State = {
   draftUrl: string;
   sheetEntered: boolean;
   pillPressing: boolean;
+  pairingBanner: PairingBannerModel;
+  bannerEntered: boolean;
 };
 
 /**
  * Native Valdi overlay surface hosted above WKWebView in the thin native shell.
- * Owns only transient UI choreography; source persistence and Web state remain in their owners.
+ * Owns transient UI choreography and pure-TS inbound link classification; source persistence and E2EE handshake remain in their owners.
  */
 export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayProps, State> {
+  private readonly pairingPresenter = new MobilePairingOverlayPresenter();
+  private lastInboundSequence = 0;
+  private lastPairingSyncSequence = 0;
+
   state: State = {
     remoteSelected: false,
     draftUrl: "",
     sheetEntered: false,
     pillPressing: false,
+    pairingBanner: this.pairingPresenter.getBanner(),
+    bannerEntered: false,
   };
 
   onCreate(): void {
@@ -104,12 +136,13 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
   }
 
   private syncFromViewModel(previous?: Readonly<MobileNativeOverlayProps>): void {
-    const mode = this.viewModel.mode ?? "idle";
+    const vm = this.viewModel;
+    const mode = vm.mode ?? "idle";
     const prevMode = previous?.mode ?? "idle";
     if (!previous || (mode === "source-settings" && prevMode !== "source-settings")) {
       this.setState({
-        remoteSelected: this.viewModel.sourceKind === "self-hosted",
-        draftUrl: this.viewModel.sourceUrl ?? "",
+        remoteSelected: vm.sourceKind === "self-hosted",
+        draftUrl: vm.sourceUrl ?? "",
         sheetEntered: false,
       });
       if (mode === "source-settings") {
@@ -120,6 +153,84 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
           });
         }, 16);
       }
+    }
+
+    const nextInboundSeq = vm.inboundSequence ?? 0;
+    if (nextInboundSeq > 0 && nextInboundSeq !== this.lastInboundSequence && vm.inboundRawUrl) {
+      this.lastInboundSequence = nextInboundSeq;
+      const effect = this.pairingPresenter.handleInboundUrl(
+        vm.inboundRawUrl,
+        {
+          connectingTitle: vm.pairingConnectingLabel ?? "Connecting…",
+          invalidLinkTitle: vm.pairingInvalidLabel ?? "Invalid link",
+          dismissLabel: vm.pairingDismissLabel ?? vm.cancelLabel ?? "Dismiss",
+        },
+        { allowInsecureLoopback: Boolean(vm.allowDebugLoopback) },
+      );
+      const nextBanner = this.pairingPresenter.getBanner();
+      this.setState({
+        pairingBanner: nextBanner,
+        bannerEntered: false,
+      });
+      if (nextBanner.visible) {
+        setTimeout(() => {
+          if (this.isDestroyed()) return;
+          this.animate({ stiffness: 360, damping: 32 }, () => {
+            this.setState({ bannerEntered: true });
+          });
+        }, 16);
+      }
+      if (effect.type === "prefill-source") {
+        triggerHaptic("light");
+        vm.onPrefillSourceUrl?.(effect.sourceUrl);
+      } else if (effect.type === "connect") {
+        triggerHaptic("light");
+        vm.onConnectInboundLink?.(effect.kind, effect.targetUrl);
+      } else {
+        triggerHaptic("warning");
+        vm.onPairingBannerDismiss?.();
+      }
+    }
+
+    const nextSyncSeq = vm.pairingSyncSequence ?? 0;
+    if (nextSyncSeq > 0 && nextSyncSeq !== this.lastPairingSyncSequence) {
+      this.lastPairingSyncSequence = nextSyncSeq;
+      const wasVisible = this.state.pairingBanner.visible;
+      const synced = this.pairingPresenter.applyRuntimeSync(
+        vm.pairingBannerVisible && vm.pairingBannerTitle
+          ? {
+              visible: true,
+              tone: vm.pairingBannerTone ?? "info",
+              title: vm.pairingBannerTitle,
+              message: vm.pairingBannerMessage,
+              actionTitle: vm.pairingBannerActionLabel,
+              dismissible: Boolean(vm.pairingBannerDismissible),
+            }
+          : null,
+      );
+      this.setState({
+        pairingBanner: synced,
+        bannerEntered: synced.visible ? wasVisible : false,
+      });
+      if (synced.visible && !wasVisible) {
+        setTimeout(() => {
+          if (this.isDestroyed()) return;
+          this.animate({ stiffness: 360, damping: 32 }, () => {
+            this.setState({ bannerEntered: true });
+          });
+        }, 16);
+      }
+    }
+  }
+
+  private dismissLocalPairingBanner(notifyAction: boolean): void {
+    triggerHaptic("selection");
+    const cleared = this.pairingPresenter.dismiss();
+    this.setState({ pairingBanner: cleared, bannerEntered: false });
+    if (notifyAction) {
+      this.viewModel.onPairingBannerAction?.();
+    } else {
+      this.viewModel.onPairingBannerDismiss?.();
     }
   }
 
@@ -383,6 +494,63 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
           alignItems="center"
         >
           <Icon name="link" size={20} color={c.ink} />
+        </glass>
+      </view>;
+    }
+
+    const pairing = this.state.pairingBanner;
+    if (pairing.visible) {
+      const safeRight = vm.safeAreaRight ?? 0;
+      const bottomOffset = Math.max(16, safeBottom + 14, keyboard > 0 ? keyboard + 12 : 0);
+      const entered = this.state.bannerEntered;
+      <view
+        position="absolute"
+        top={0}
+        left={0}
+        right={0}
+        bottom={0}
+        zIndex={15}
+        justifyContent="flex-end"
+        alignItems="flex-end"
+        paddingLeft={16}
+        paddingRight={Math.max(16, safeRight + 16)}
+        paddingBottom={bottomOffset}
+      >
+        <glass
+          class={dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass"}
+          accessibilityId="oc-native-pairing-overlay"
+          width="100%"
+          maxWidth={360}
+          borderRadius={radii.control + 4}
+          glassStyle="regular"
+          backgroundColor={c.alert}
+          glassTintColor={c.glassTint}
+          borderWidth={0.5}
+          borderColor={c.glassBorder}
+          boxShadow={dark ? "complex 0 12 32 rgba(0, 0, 0, 0.38)" : "complex 0 10 28 rgba(24, 24, 28, 0.14)"}
+          translationY={entered ? 0 : 28}
+          opacity={entered ? 1 : 0}
+        >
+          <Banner
+            id="oc-cloud-relay-pairing-banner"
+            tone={pairing.tone}
+            title={pairing.title}
+            message={pairing.message}
+            actionTitle={pairing.actionTitle}
+            dismissLabel={vm.pairingDismissLabel ?? vm.cancelLabel}
+            touch={true}
+            dark={dark}
+            onAction={
+              pairing.actionTitle
+                ? () => this.dismissLocalPairingBanner(true)
+                : undefined
+            }
+            onDismiss={
+              pairing.dismissible
+                ? () => this.dismissLocalPairingBanner(false)
+                : undefined
+            }
+          />
         </glass>
       </view>;
     }

@@ -67,6 +67,8 @@ struct PackagedBundleManifest: Sendable {
 final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, UIGestureRecognizerDelegate {
     private static let bridgeHandlerName = "opencraftBridge"
     private static let resourceHandlerName = "opencraftResource"
+    private static let valdiShellHandlerName = "opencraftValdiShell"
+    private static let standaloneStateDefaultsKey = "opencraft.valdiShellState.v1"
     private static let maxProcessRecoveriesPerMinute = 2
     private static let freshTouchAnchorWindowSeconds: TimeInterval = 1.5
 
@@ -80,7 +82,9 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private let onCommitSource: ((MobileContentSource) -> Result<Void, ContentSourceError>)?
 
     private let valdiOverlay = ValdiOverlayView(frame: .zero)
+    let nativeShellView = ValdiNativeShellView(frame: .zero)
     private var webView: WKWebView?
+    private var webViewLeadingConstraint: NSLayoutConstraint?
     private var runtimeId: String = ""
     private var isActiveRuntime = false
     private var isReady = false
@@ -92,8 +96,14 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private var notificationTokens: [NSObjectProtocol] = []
     private var notificationClickToken: UUID?
     private(set) var activeBackgroundTaskId: UIBackgroundTaskIdentifier = .invalid
-    private var pendingPairingURL: String?
+    private var pendingPairingEvent: MobileContainerEvent?
+    private var valdiInboundSequence: Int = 0
+    private var valdiPairingSyncSequence: Int = 0
+    private var activePairingActionKind: String = "dismiss"
     private var activeValdiConfirmId: String?
+    private var pendingConfirmRemoveHostId: String?
+    private var lastStandalonePersisted: [String: Any] = [:]
+    private var webRuntimeReady = false
     private var activeValdiSheetId: String?
     private var activeValdiSourceSettings = false
     private weak var activeModelPickerSheet: ValdiModelPickerSheetController?
@@ -152,6 +162,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = backgroundColor
+        setupNativeShell()
         setupValdiOverlay()
         view.addGestureRecognizer(passiveAnchorTapRecognizer)
         view.addGestureRecognizer(leftEdgeBackGesture)
@@ -192,6 +203,10 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         switch source {
         case .bundled:
             guard isActiveRuntime, isReady, canNavigateBack else { return false }
+            if nativeShellView.standaloneModeActive {
+                nativeShellView.sendStandaloneCommand(["type": "back"])
+                return true
+            }
             publishEvent(.back)
             return true
         case .selfHosted:
@@ -274,18 +289,37 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     }
 
     @objc private func handleNewChatShortcut() {
+        if nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand(["type": "new-chat"])
+            if webView != nil {
+                dispatchWebShortcut(key: "O", code: "KeyO", shiftKey: true)
+            }
+            return
+        }
         dispatchWebShortcut(key: "O", code: "KeyO", shiftKey: true)
     }
 
     @objc private func handleSearchShortcut() {
+        if nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand(["type": "open-search"])
+            return
+        }
         dispatchWebShortcut(key: "k", code: "KeyK", shiftKey: false)
     }
 
     @objc private func handleToggleSidebarShortcut() {
+        if case .bundled = source, ValdiNativeShellView.isAvailable() {
+            nativeShellView.toggleSidebar(animated: true)
+            return
+        }
         dispatchWebShortcut(key: "b", code: "KeyB", shiftKey: false)
     }
 
     @objc private func handleSettingsShortcut() {
+        if nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand(["type": "navigate-settings", "section": "appearance"])
+            return
+        }
         dispatchWebShortcut(key: ",", code: "Comma", shiftKey: false) { [weak self] handled in
             guard let self, !handled, case .bundled = self.source, self.isReady else { return }
             self.publishEvent(.navigateSettings(section: "appearance"))
@@ -376,6 +410,29 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         gestureRecognizer === passiveAnchorTapRecognizer || gestureRecognizer === leftEdgeBackGesture
     }
 
+    private func setupNativeShell() {
+        nativeShellView.frame = view.bounds
+        nativeShellView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        nativeShellView.sidebarAccessibilityLabel = strings.shortcutToggleSidebar
+        nativeShellView.backAccessibilityLabel = strings.shortcutBack
+        nativeShellView.isHidden = (source != .bundled || !ValdiNativeShellView.isAvailable())
+        nativeShellView.onStageFrameChanged = { [weak self] stageFrame in
+            guard let self else { return }
+            let leading = (self.source == .bundled && ValdiNativeShellView.isAvailable()) ? stageFrame.origin.x : 0.0
+            if self.webViewLeadingConstraint?.constant != leading {
+                self.webViewLeadingConstraint?.constant = leading
+                self.view.layoutIfNeeded()
+            }
+        }
+        nativeShellView.onStandaloneShellEvent = { [weak self] event in
+            self?.handleStandaloneShellEvent(event)
+        }
+        nativeShellView.onNavigateBack = { [weak self] in
+            _ = self?.performBackNavigation()
+        }
+        view.addSubview(nativeShellView)
+    }
+
     private func setupValdiOverlay() {
         valdiOverlay.frame = view.bounds
         valdiOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -421,7 +478,19 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             }
         }
         valdiOverlay.onConfirmResult = { [weak self] confirmed in
-            guard let self, let requestId = self.activeValdiConfirmId else { return }
+            guard let self else { return }
+            if let removeHostId = self.pendingConfirmRemoveHostId {
+                self.pendingConfirmRemoveHostId = nil
+                self.activeValdiConfirmId = nil
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.nativeShellView.sendStandaloneCommand([
+                    "type": "confirm-remove-host-result",
+                    "hostId": removeHostId,
+                    "confirmed": confirmed,
+                ])
+                return
+            }
+            guard let requestId = self.activeValdiConfirmId else { return }
             self.activeValdiConfirmId = nil
             self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
             self.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: confirmed))
@@ -444,6 +513,34 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         valdiOverlay.onWelcomeThemePref = { [weak self] pref in
             guard ["light", "dark", "system"].contains(pref) else { return }
             self?.publishEvent(.themePreference(preference: pref))
+        }
+        valdiOverlay.onConnectInboundLink = { [weak self] kind, targetUrl in
+            guard let self else { return }
+            if self.nativeShellView.standaloneModeActive {
+                if kind == "appserver-ws" {
+                    self.nativeShellView.sendStandaloneCommand(["type": "pair-url", "url": targetUrl])
+                    return
+                }
+                self.ensureBundledWebViewMountedIfNeeded()
+                self.enqueueOrPublishPairingEvent(.inboundLink(rawUrl: targetUrl))
+                return
+            }
+            let event: MobileContainerEvent = (kind == "appserver-ws") ? .pair(url: targetUrl) : .inboundLink(rawUrl: targetUrl)
+            self.enqueueOrPublishPairingEvent(event)
+        }
+        valdiOverlay.onPrefillSourceUrl = { [weak self] sourceUrl in
+            self?.presentWorkspaceSourceSettings(prefillURL: sourceUrl)
+        }
+        valdiOverlay.onPairingBannerAction = { [weak self] in
+            guard let self else { return }
+            let action = self.activePairingActionKind
+            self.activePairingActionKind = "dismiss"
+            self.publishEvent(.pairingBannerAction(action: action))
+        }
+        valdiOverlay.onPairingBannerDismiss = { [weak self] in
+            guard let self else { return }
+            self.activePairingActionKind = "dismiss"
+            self.publishEvent(.pairingBannerAction(action: "dismiss"))
         }
         view.addSubview(valdiOverlay)
     }
@@ -484,17 +581,67 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         UIApplication.shared.endBackgroundTask(taskId)
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle,
+           nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand([
+                "type": "sync-host-state",
+                "systemDark": traitCollection.userInterfaceStyle == .dark,
+            ])
+        }
+    }
+
     func retry() {
         processRecoveryTimestamps.removeAll()
         startFreshRuntime()
     }
 
-    func deliverPairingURL(_ url: String) {
+    func openSettingsSection(_ section: String) {
+        if nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand(["type": "navigate-settings", "section": section])
+            return
+        }
+        publishEvent(.navigateSettings(section: section))
+    }
+
+    func applyThemePreference(_ preference: String) {
+        guard ["light", "dark", "system"].contains(preference) else { return }
+        if nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand(["type": "theme-preference", "preference": preference])
+            return
+        }
+        publishEvent(.themePreference(preference: preference))
+    }
+
+    func deliverPairingURL(_ url: String, isRawInboundLink: Bool = false) {
         guard case .bundled = source else { return }
-        if isActiveRuntime && isReady {
-            publishEvent(.pair(url: url))
+        if isRawInboundLink && ValdiOverlayView.isRuntimeLinked() {
+            valdiInboundSequence &+= 1
+            valdiOverlay.presentInboundLink(
+                url,
+                sequence: valdiInboundSequence,
+                allowDebugLoopback: MobileContentSource.defaultAllowDebugLoopback,
+                connectingLabel: strings.connectingWorkstation,
+                invalidLabel: strings.invalidQR,
+                dismissLabel: strings.cancel,
+                dark: isDarkAppearance
+            )
+            return
+        }
+        if !isRawInboundLink && nativeShellView.standaloneModeActive {
+            nativeShellView.sendStandaloneCommand(["type": "pair-url", "url": url])
+            return
+        }
+        let event: MobileContainerEvent = isRawInboundLink ? .inboundLink(rawUrl: url) : .pair(url: url)
+        enqueueOrPublishPairingEvent(event)
+    }
+
+    private func enqueueOrPublishPairingEvent(_ event: MobileContainerEvent) {
+        if isActiveRuntime && webRuntimeReady && webView != nil {
+            publishEvent(event)
         } else {
-            pendingPairingURL = url
+            pendingPairingEvent = event
         }
     }
 
@@ -531,9 +678,23 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         )
     }
 
-    private func teardownWebView() {
+    private func teardownOnlyWebView() {
         startupTimer?.invalidate()
         startupTimer = nil
+        webRuntimeReady = false
+        if let existing = webView {
+            existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridgeHandlerName)
+            existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.resourceHandlerName)
+            existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.valdiShellHandlerName)
+            existing.navigationDelegate = nil
+            existing.uiDelegate = nil
+            existing.stopLoading()
+            existing.removeFromSuperview()
+            webView = nil
+        }
+    }
+
+    private func teardownWebView() {
         endBackgroundGraceTask()
         if let sheet = activeModelPickerSheet {
             activeModelPickerSheet = nil
@@ -542,14 +703,222 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         isActiveRuntime = false
         isReady = false
         canNavigateBack = false
-        if let existing = webView {
-            existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridgeHandlerName)
-            existing.configuration.userContentController.removeScriptMessageHandler(forName: Self.resourceHandlerName)
-            existing.navigationDelegate = nil
-            existing.uiDelegate = nil
-            existing.stopLoading()
-            existing.removeFromSuperview()
-            webView = nil
+        nativeShellView.canNavigateBack = false
+        nativeShellView.resetForFreshRuntime()
+        teardownOnlyWebView()
+    }
+
+    private func loadPersistedStandaloneState() -> [String: Any] {
+        guard let data = UserDefaults.standard.data(forKey: Self.standaloneStateDefaultsKey),
+              let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else {
+            return [:]
+        }
+        return dict
+    }
+
+    private func savePersistedStandaloneState(_ state: [String: Any]) {
+        lastStandalonePersisted = state
+        if let data = try? JSONSerialization.data(withJSONObject: state) {
+            UserDefaults.standard.set(data, forKey: Self.standaloneStateDefaultsKey)
+        }
+    }
+
+    private func persistedStateHasEnabledHost(_ state: [String: Any]) -> Bool {
+        guard let hosts = state["hosts"] as? [[String: Any]] else { return false }
+        return hosts.contains { ($0["enabled"] as? Bool) ?? true }
+    }
+
+    private func handleStandaloneShellEvent(_ event: [String: Any]) {
+        guard let type = event["type"] as? String else { return }
+        switch type {
+        case "shell-state":
+            let resolved = (event["resolvedTheme"] as? String) == "dark" ? MobileAppearance.Theme.dark : .light
+            isDarkAppearance = (resolved == .dark)
+            let tokens = event["themeTokens"] as? [String: Any]
+            let edgeBg = (tokens?["canvas"] as? String) ?? (isDarkAppearance ? "#181818" : "#f7f7f7")
+            onAppearance(MobileAppearance(resolvedTheme: resolved, edgeBackgroundColor: edgeBg))
+
+            canNavigateBack = (event["canGoBack"] as? Bool) ?? false
+            if let persisted = event["persisted"] as? [String: Any] {
+                savePersistedStandaloneState(persisted)
+                syncPersistedAppearanceIntoWebViewIfMounted(persisted)
+            }
+            let needsWeb = (event["needsWebRuntime"] as? Bool) ?? false
+            if needsWeb {
+                ensureBundledWebViewMountedIfNeeded()
+                if let hosts = lastStandalonePersisted["hosts"] as? [[String: Any]],
+                   let firstUrl = hosts.first(where: { ($0["enabled"] as? Bool) ?? true })?["url"] as? String,
+                   !firstUrl.isEmpty {
+                    enqueueOrPublishPairingEvent(.pair(url: firstUrl))
+                }
+            } else if webView != nil {
+                teardownOnlyWebView()
+            }
+
+        case "scan-qr":
+            onScanQR()
+
+        case "open-source-settings":
+            presentWorkspaceSourceSettings(prefillURL: nil)
+
+        case "redeem-relay-link":
+            if let rawUrl = event["rawUrl"] as? String, !rawUrl.isEmpty {
+                deliverPairingURL(rawUrl, isRawInboundLink: true)
+            }
+
+        case "toggle-notifications":
+            let enabled = (event["enabled"] as? Bool) ?? false
+            Task { @MainActor [weak self] in
+                let permission = await MobileNotificationCenter.shared.queryPermission(prompt: enabled)
+                guard let self, self.nativeShellView.standaloneModeActive else { return }
+                self.nativeShellView.sendStandaloneCommand([
+                    "type": "sync-host-state",
+                    "notificationsDenied": permission == "denied",
+                ])
+            }
+
+        case "test-notification":
+            Task { @MainActor in
+                await MobileNotificationCenter.shared.scheduleTurnNotification(
+                    notificationId: "valdi-test-\(UUID().uuidString.prefix(8))",
+                    title: "OpenCraft",
+                    body: "✓",
+                    hostId: "",
+                    threadId: "",
+                    turnId: "",
+                    status: "completed"
+                )
+            }
+
+        case "confirm-remove-host":
+            guard let hostId = event["hostId"] as? String, !hostId.isEmpty else { break }
+            let title = (event["title"] as? String) ?? strings.source
+            let message = (event["message"] as? String) ?? ""
+            let confirmLabel = (event["confirmLabel"] as? String) ?? "OK"
+            let cancelLabel = (event["cancelLabel"] as? String) ?? strings.cancel
+            pendingConfirmRemoveHostId = hostId
+            presentConfirmDialog(
+                requestId: "remove-host:\(hostId)",
+                title: title,
+                message: message,
+                confirmLabel: confirmLabel,
+                cancelLabel: cancelLabel,
+                destructive: true
+            )
+
+        default:
+            break
+        }
+    }
+
+    private func syncPersistedAppearanceIntoWebViewIfMounted(_ persisted: [String: Any]) {
+        guard let webView else { return }
+        let pref = (persisted["themePreference"] as? String) ?? "system"
+        let themeId = (persisted["themeId"] as? String) ?? "porcelain"
+        let safePref = pref.replacingOccurrences(of: "\"", with: "")
+        let safeTheme = themeId.replacingOccurrences(of: "\"", with: "")
+        let script = """
+        (() => {
+          try {
+            localStorage.setItem('opencraft.appearance-theme', "\(safePref)");
+            localStorage.setItem('opencraft.appearance-theme-id', "\(safeTheme)");
+          } catch {}
+        })();
+        """
+        webView.evaluateJavaScript(script, completionHandler: nil)
+        publishEvent(.themePreference(preference: safePref))
+    }
+
+    private func ensureBundledWebViewMountedIfNeeded() {
+        guard case .bundled = source, isActiveRuntime, webView == nil else { return }
+        let manifest: PackagedBundleManifest
+        do {
+            if let cached = packagedManifest {
+                manifest = cached
+            } else {
+                let loaded = try PackagedBundleManifest.load()
+                packagedManifest = loaded
+                manifest = loaded
+            }
+        } catch {
+            failCurrentRuntime()
+            return
+        }
+
+        let currentRuntimeId = runtimeId
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.websiteDataStore = .default()
+
+        let controller = WKUserContentController()
+        controller.add(WeakBridgeHandler(target: self), name: Self.bridgeHandlerName)
+        controller.add(WeakBridgeHandler(target: self), name: Self.valdiShellHandlerName)
+        controller.addScriptMessageHandler(WeakResourceReplyHandler(target: self), contentWorld: .page, name: Self.resourceHandlerName)
+
+        let hasValdiNativeShell = ValdiNativeShellView.isAvailable()
+        let valdiNativeShellLiteral = hasValdiNativeShell ? "true" : "false"
+        let hasValdiPairingOverlay = ValdiOverlayView.isRuntimeLinked()
+        let valdiPairingOverlayLiteral = hasValdiPairingOverlay ? "true" : "false"
+        let hasValdiModelSheet = ValdiModelPickerSheetController.isAvailable()
+        let valdiModelSheetLiteral = hasValdiModelSheet ? "true" : "false"
+        let initialPref = ((lastStandalonePersisted["themePreference"] as? String) ?? "system").replacingOccurrences(of: "\"", with: "")
+        let initialTheme = ((lastStandalonePersisted["themeId"] as? String) ?? "porcelain").replacingOccurrences(of: "\"", with: "")
+
+        let bridgeBootstrap = """
+        (() => {
+          try {
+            localStorage.setItem("opencraft.appearance-theme", "\(initialPref)");
+            localStorage.setItem("opencraft.appearance-theme-id", "\(initialTheme)");
+          } catch {}
+          const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, valdiNativeShell: \(valdiNativeShellLiteral), valdiPairingOverlay: \(valdiPairingOverlayLiteral), valdiModelSheet: \(valdiModelSheetLiteral), qrScanner: true, notifications: true });
+          const identity = Object.freeze({ version: \(MobileContainerConstants.version), runtimeId: "\(currentRuntimeId)", capabilities });
+          const bridge = Object.freeze({
+            postMessage(raw) {
+              window.webkit.messageHandlers.\(Self.bridgeHandlerName).postMessage(String(raw));
+            }
+          });
+          Object.defineProperty(window, "opencraftMobile", { value: identity, configurable: false, enumerable: true, writable: false });
+          Object.defineProperty(window, "opencraftMobileHost", { value: bridge, configurable: false, enumerable: false, writable: false });
+          Object.defineProperty(window, "ReactNativeWebView", { value: bridge, configurable: false, enumerable: false, writable: false });
+          Object.defineProperty(window, "__opencraftNativeShellPost", {
+            value: (raw) => window.webkit.messageHandlers.\(Self.valdiShellHandlerName).postMessage(String(raw)),
+            configurable: false,
+            enumerable: false,
+            writable: false
+          });
+          const readResource = (reqRuntimeId, resourceId) => window.webkit.messageHandlers.\(Self.resourceHandlerName).postMessage({ runtimeId: String(reqRuntimeId), resourceId: String(resourceId) });
+          Object.defineProperty(window, "__opencraftNativeReadResource", {
+            value: readResource,
+            configurable: false,
+            enumerable: false,
+            writable: false
+          });
+          Object.defineProperty(window, "__opencraftNativeReadAsset", {
+            value: (resourceId) => readResource(identity.runtimeId, resourceId),
+            configurable: false,
+            enumerable: false,
+            writable: false
+          });
+        })();
+        """
+        controller.addUserScript(WKUserScript(source: bridgeBootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController = controller
+
+        let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: false)
+        let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(currentRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"valdiNativeShell\":\(valdiNativeShellLiteral),\"valdiPairingOverlay\":\(valdiPairingOverlayLiteral),\"valdiModelSheet\":\(valdiModelSheetLiteral),\"qrScanner\":true,\"notifications\":true}};"
+        let hydratedHTML = manifest.html.replacingOccurrences(of: "/*OPENCRAFT_MOBILE_IDENTITY*/", with: identityScript)
+        wv.loadHTMLString(hydratedHTML, baseURL: URL(string: "\(MobileContainerConstants.origin)/"))
+
+        if !nativeShellView.standaloneModeActive {
+            startupTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.isActiveRuntime, self.runtimeId == currentRuntimeId, !self.isReady else { return }
+                    self.failCurrentRuntime()
+                }
+            }
         }
     }
 
@@ -559,80 +928,39 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         runtimeId = nextRuntimeId
         isActiveRuntime = true
         isReady = false
-        onStateChange(false, true, false)
-
-        let config = WKWebViewConfiguration()
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.defaultWebpagePreferences.allowsContentJavaScript = true
 
         switch source {
         case .bundled:
-            let manifest: PackagedBundleManifest
-            do {
-                if let cached = packagedManifest {
-                    manifest = cached
-                } else {
-                    let loaded = try PackagedBundleManifest.load()
-                    packagedManifest = loaded
-                    manifest = loaded
+            if ValdiNativeShellView.isAvailable() {
+                let persisted = loadPersistedStandaloneState()
+                lastStandalonePersisted = persisted
+                let sysLocale = Locale.preferredLanguages.first ?? Locale.current.identifier
+                let sysDark = traitCollection.userInterfaceStyle == .dark
+                nativeShellView.isHidden = false
+                nativeShellView.bootstrapStandalone(withPayload: [
+                    "systemDark": sysDark,
+                    "systemLocale": sysLocale,
+                    "qrAvailable": true,
+                    "notificationsSupported": true,
+                    "persisted": persisted,
+                ])
+                isReady = true
+                onStateChange(true, false, false)
+                if persistedStateHasEnabledHost(persisted) {
+                    ensureBundledWebViewMountedIfNeeded()
                 }
-            } catch {
-                failCurrentRuntime()
                 return
             }
 
-            config.websiteDataStore = .default()
-            let controller = WKUserContentController()
-            controller.add(WeakBridgeHandler(target: self), name: Self.bridgeHandlerName)
-            controller.addScriptMessageHandler(WeakResourceReplyHandler(target: self), contentWorld: .page, name: Self.resourceHandlerName)
-
-            let hasValdiModelSheet = ValdiModelPickerSheetController.isAvailable()
-            let valdiModelSheetLiteral = hasValdiModelSheet ? "true" : "false"
-            let bridgeBootstrap = """
-            (() => {
-              const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, valdiModelSheet: \(valdiModelSheetLiteral), qrScanner: true, notifications: true });
-              const identity = Object.freeze({ version: \(MobileContainerConstants.version), runtimeId: "\(nextRuntimeId)", capabilities });
-              const bridge = Object.freeze({
-                postMessage(raw) {
-                  window.webkit.messageHandlers.\(Self.bridgeHandlerName).postMessage(String(raw));
-                }
-              });
-              Object.defineProperty(window, "opencraftMobile", { value: identity, configurable: false, enumerable: true, writable: false });
-              Object.defineProperty(window, "opencraftMobileHost", { value: bridge, configurable: false, enumerable: false, writable: false });
-              Object.defineProperty(window, "ReactNativeWebView", { value: bridge, configurable: false, enumerable: false, writable: false });
-              const readResource = (reqRuntimeId, resourceId) => window.webkit.messageHandlers.\(Self.resourceHandlerName).postMessage({ runtimeId: String(reqRuntimeId), resourceId: String(resourceId) });
-              Object.defineProperty(window, "__opencraftNativeReadResource", {
-                value: readResource,
-                configurable: false,
-                enumerable: false,
-                writable: false
-              });
-              Object.defineProperty(window, "__opencraftNativeReadAsset", {
-                value: (resourceId) => readResource(identity.runtimeId, resourceId),
-                configurable: false,
-                enumerable: false,
-                writable: false
-              });
-            })();
-            """
-            controller.addUserScript(WKUserScript(source: bridgeBootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            config.userContentController = controller
-
-            let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: false)
-            let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(nextRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"valdiModelSheet\":\(valdiModelSheetLiteral),\"qrScanner\":true,\"notifications\":true}};"
-            let hydratedHTML = manifest.html.replacingOccurrences(of: "/*OPENCRAFT_MOBILE_IDENTITY*/", with: identityScript)
-            wv.loadHTMLString(hydratedHTML, baseURL: URL(string: "\(MobileContainerConstants.origin)/"))
-
-            startupTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.isActiveRuntime, self.runtimeId == nextRuntimeId, !self.isReady else { return }
-                    self.failCurrentRuntime()
-                }
-            }
+            onStateChange(false, true, false)
+            ensureBundledWebViewMountedIfNeeded()
 
         case .selfHosted(let url):
-            // Remote sites use ephemeral private browsing and never receive bundled identity or bridge.
+            onStateChange(false, true, false)
+            let config = WKWebViewConfiguration()
+            config.allowsInlineMediaPlayback = true
+            config.mediaTypesRequiringUserActionForPlayback = []
+            config.defaultWebpagePreferences.allowsContentJavaScript = true
             config.websiteDataStore = .nonPersistent()
             let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: true)
             wv.load(URLRequest(url: url))
@@ -655,9 +983,12 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             wv.isInspectable = true
         }
         #endif
-        view.insertSubview(wv, belowSubview: valdiOverlay)
+        view.insertSubview(wv, belowSubview: nativeShellView)
+        let initialLeading = (source == .bundled && ValdiNativeShellView.isAvailable()) ? nativeShellView.currentStageFrame.origin.x : 0.0
+        let leading = wv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: initialLeading)
+        webViewLeadingConstraint = leading
         NSLayoutConstraint.activate([
-            wv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            leading,
             wv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             wv.topAnchor.constraint(equalTo: view.topAnchor),
             wv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -677,7 +1008,12 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
 
     private func publishEvent(_ event: MobileContainerEvent) {
         guard isActiveRuntime, case .bundled = source,
-              let json = event.serializedPayload(runtimeId: runtimeId)
+              let json = event.serializedPayload(
+                  runtimeId: runtimeId,
+                  hasValdiNativeShell: ValdiNativeShellView.isAvailable(),
+                  hasValdiPairingOverlay: ValdiOverlayView.isRuntimeLinked(),
+                  hasValdiModelSheet: ValdiModelPickerSheetController.isAvailable()
+              )
         else {
             return
         }
@@ -696,7 +1032,16 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     // MARK: - WKScriptMessageHandler
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard isActiveRuntime, case .bundled = source, message.name == Self.bridgeHandlerName,
+        guard isActiveRuntime, case .bundled = source else {
+            return
+        }
+        if message.name == Self.valdiShellHandlerName {
+            if let raw = message.body as? String {
+                nativeShellView.handleShellMessageJSON(raw, expectedRuntimeId: runtimeId)
+            }
+            return
+        }
+        guard message.name == Self.bridgeHandlerName,
               let raw = message.body as? String,
               let request = MobileContainerProtocol.parseRequest(raw, expectedRuntimeId: runtimeId)
         else {
@@ -707,19 +1052,25 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         case .ready:
             startupTimer?.invalidate()
             startupTimer = nil
+            webRuntimeReady = true
             isReady = true
             onStateChange(true, false, false)
             publishVisibility(active: UIApplication.shared.applicationState == .active)
-            if let queuedPairing = pendingPairingURL {
-                pendingPairingURL = nil
-                publishEvent(.pair(url: queuedPairing))
+            if let queuedEvent = pendingPairingEvent {
+                pendingPairingEvent = nil
+                publishEvent(queuedEvent)
             }
             MobileNotificationCenter.shared.flushPendingClickIfNeeded()
         case .navigation(let canGoBack):
-            canNavigateBack = canGoBack
+            if !nativeShellView.standaloneModeActive {
+                canNavigateBack = canGoBack
+                nativeShellView.canNavigateBack = canGoBack
+            }
         case .appearance(let appearance):
-            isDarkAppearance = (appearance.resolvedTheme == .dark)
-            onAppearance(appearance)
+            if !nativeShellView.standaloneModeActive {
+                isDarkAppearance = (appearance.resolvedTheme == .dark)
+                onAppearance(appearance)
+            }
         case .haptic(let style):
             valdiOverlay.triggerHapticStyle(style)
         case .surfaceState:
@@ -769,6 +1120,24 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             updateNativeModelPickerSheet(sessionId: sessionId, viewModelJSON: viewModelJSON)
         case .modelPickerDismiss(let sessionId):
             dismissNativeModelPickerSheet(sessionId: sessionId)
+        case .pairingBannerSync(let visible, let tone, let title, let message, let actionLabel, let actionKind, let dismissible):
+            guard ValdiOverlayView.isRuntimeLinked() else { break }
+            valdiPairingSyncSequence &+= 1
+            activePairingActionKind = actionKind ?? "dismiss"
+            var props: [String: Any] = [
+                "pairingSyncSequence": valdiPairingSyncSequence,
+                "pairingBannerVisible": visible,
+                "pairingBannerTone": tone ?? "info",
+                "pairingBannerTitle": title ?? "",
+                "pairingBannerMessage": message ?? "",
+                "pairingBannerActionLabel": actionLabel ?? "",
+                "pairingBannerDismissible": dismissible,
+                "pairingDismissLabel": strings.cancel,
+            ]
+            if !visible {
+                props["pairingBannerTitle"] = ""
+            }
+            valdiOverlay.applyPairingBannerSync(props, bannerVisible: visible, dark: isDarkAppearance)
         case .sourceSettings:
             presentWorkspaceSourceSettings(prefillURL: nil)
         case .scanQR:
@@ -1361,6 +1730,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
 struct WorkbenchPairingDelivery: Equatable {
     let sequence: Int
     let url: String
+    var isRawInboundLink: Bool = false
 }
 
 struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
@@ -1406,7 +1776,7 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
         )
         vc.backgroundColor = backgroundColor
         if let pairingDelivery {
-            vc.deliverPairingURL(pairingDelivery.url)
+            vc.deliverPairingURL(pairingDelivery.url, isRawInboundLink: pairingDelivery.isRawInboundLink)
         }
         if let prefillSourceDelivery {
             vc.presentWorkspaceSourceSettings(prefillURL: prefillSourceDelivery.url)
@@ -1422,7 +1792,7 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
         }
         if let pairingDelivery, context.coordinator.lastPairingSequence != pairingDelivery.sequence {
             context.coordinator.lastPairingSequence = pairingDelivery.sequence
-            uiViewController.deliverPairingURL(pairingDelivery.url)
+            uiViewController.deliverPairingURL(pairingDelivery.url, isRawInboundLink: pairingDelivery.isRawInboundLink)
         }
         if let prefillSourceDelivery, context.coordinator.lastPrefillSequence != prefillSourceDelivery.sequence {
             context.coordinator.lastPrefillSequence = prefillSourceDelivery.sequence

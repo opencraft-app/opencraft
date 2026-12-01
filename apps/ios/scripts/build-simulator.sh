@@ -25,9 +25,8 @@ xcodebuild \
   -configuration Debug \
   -sdk iphonesimulator \
   -derivedDataPath "$derived_data" \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGN_IDENTITY="" \
+  CODE_SIGNING_ALLOWED=YES \
+  CODE_SIGN_IDENTITY="-" \
   OPENCRAFT_SELF_HOSTED_SITE_ORIGIN="${OPENCRAFT_SELF_HOSTED_SITE_ORIGIN:-${EXPO_PUBLIC_SELF_HOSTED_SITE_ORIGIN:-}}" \
   OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN="${OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN:-${EXPO_PUBLIC_SELF_HOSTED_AUTH_ORIGIN:-}}" \
   "${valdi_flags[@]}" \
@@ -36,5 +35,7 @@ xcodebuild \
 app_path="$derived_data/Build/Products/Debug-iphonesimulator/OpenCraft.app"
 test -s "$app_path/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
 test -s "$app_path/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+/usr/bin/codesign --force --sign - "$app_path/Frameworks/OpenCraftValdi.framework"
+/usr/bin/codesign --force --sign - --preserve-metadata=entitlements "$app_path"
 test -d "$app_path/WebBundle/mobile-resources"
 echo "Built Simulator app: $app_path"

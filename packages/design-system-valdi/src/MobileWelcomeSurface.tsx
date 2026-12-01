@@ -7,6 +7,7 @@ import { ColorTokens, themeColors, themeMetrics } from "./tokens";
 export type MobileWelcomeProps = {
   dark?: boolean;
   touch?: boolean;
+  standaloneOverlay?: boolean;
   safeAreaTop?: number;
   safeAreaBottom?: number;
   themePreference?: "light" | "dark" | "system";
@@ -76,7 +77,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
     const m = themeMetrics(touch);
     const emblem = "O";
 
-    const standaloneOverlay = vm.safeAreaTop !== undefined;
+    const standaloneOverlay = vm.standaloneOverlay ?? (vm.safeAreaTop !== undefined);
 
     <view width="100%" height="100%" backgroundColor={standaloneOverlay ? c.canvas : undefined}>
       <scroll flexGrow={1} flexBasis={0} minHeight={0} bounces={true}>

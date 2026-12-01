@@ -3205,5 +3205,7 @@
   "workspacePlacement.selectionFailed": "Could not select this workspace. Refresh and try again.",
   "workspacePlacement.source": "Workspace source",
   "workspacePlacement.temporary": "Temporary workspace",
-  "workspacePlacement.unavailable": "Workspace choices are unavailable. Your selection is retained."
+  "workspacePlacement.unavailable": "Workspace choices are unavailable. Your selection is retained.",
+  "tokenUsage.noHostTitle": "No server connected",
+  "tokenUsage.noHostDescription": "Connect an OpenCraft server or machine to view Agent quota windows, gateway budgets, and historical token usage."
 }

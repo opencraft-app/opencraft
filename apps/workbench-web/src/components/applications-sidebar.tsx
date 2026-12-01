@@ -66,16 +66,19 @@ function inferWorkbenchSettingIcon(wbIcon: string): IconName {
     case "message-circle":
       return "chat";
     case "appearance":
-      return "sunMax";
+      return "appearance";
     case "keyboard":
     case "shortcuts":
       return "keyboard";
     case "microphone":
     case "audio":
-    case "sliders":
       return "mic";
+    case "sliders":
+      return "slider";
     case "archive":
       return "archive";
+    case "database":
+      return "database";
     case "activity":
     case "gauge":
     case "token-usage":

@@ -3173,5 +3173,7 @@
   "workspacePlacement.selectionFailed": "Tidak dapat memilih ruang kerja ini. Muat semula dan cuba lagi.",
   "workspacePlacement.source": "Sumber ruang kerja",
   "workspacePlacement.temporary": "Ruang kerja sementara",
-  "workspacePlacement.unavailable": "Pilihan ruang kerja tidak tersedia. Pilihan anda dikekalkan."
+  "workspacePlacement.unavailable": "Pilihan ruang kerja tidak tersedia. Pilihan anda dikekalkan.",
+  "tokenUsage.noHostTitle": "Tiada pelayan disambungkan",
+  "tokenUsage.noHostDescription": "Sambungkan pelayan atau mesin OpenCraft untuk melihat tetingkap kuota Ejen, belanjawan gerbang, dan sejarah penggunaan token."
 }

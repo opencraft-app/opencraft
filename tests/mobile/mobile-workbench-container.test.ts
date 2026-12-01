@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { externalMobileUrl, isAcceptedMobilePairingScanUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
-import { bindMobileContainer, canScanMobileQr, consumePendingMobilePairingUrl, mobileContainer, mobileContainerSupportsValdi, openMobileQrScanner, openMobileSourceSettings, reloadMobileWorkbench, subscribeMobilePairing } from "../../apps/workbench-web/src/runtime/mobile-container";
+import { classifyMobileInboundLink, externalMobileUrl, isAcceptedMobilePairingScanUrl, isMobileContainerEvent, mobileNavigationDisposition, parseMobileContainerRequest, resolveMobileContainerTransport, resolveMobileServerWebSocketUrl } from "@opencraft/client-product/mobile-container";
+import { bindMobileContainer, canScanMobileQr, consumePendingMobilePairingUrl, consumePendingMobileRelayUrls, mobileContainer, mobileContainerSupportsValdi, openMobileQrScanner, openMobileSourceSettings, reloadMobileWorkbench, subscribeMobilePairing, subscribeMobileRelayUrl } from "../../apps/workbench-web/src/runtime/mobile-container";
 import { requestMobileActionSheet, requestMobileConfirmDialog } from "../../apps/workbench-web/src/runtime/mobile-valdi-bridge";
 import { BrowserTurnNotifications } from "../../apps/workbench-web/src/runtime/browser-turn-notifications";
 import { readWindowPresentation } from "../../apps/workbench-web/src/runtime/window-presentation";
@@ -395,4 +395,56 @@ test("model picker sheet requests and events preserve typed runtime boundaries",
     isMobileContainerEvent({ ...sheetIdentity, type: "model-picker-dismissed", sessionId: "1" }, sheetIdentity.runtimeId),
     true,
   );
+});
+
+test("inbound-link routes Desktop Remote Control #code= QR pairing and /s/ share links to Cloud Relay while keeping direct servers on mobile-connection", () => {
+  const linkIdentity = { version: 1 as const, runtimeId: "inbound-link-doc", capabilities: { qrScanner: true } };
+  const desktopQr =
+    "https://my.opencraft.app/pair?m=550e8400-e29b-41d4-a716-446655440000&approval=1#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+  const deepQr =
+    "opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=550e8400-e29b-41d4-a716-446655440000#code=AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+  const shareUrl = "https://my.opencraft.app/s/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+  assert.equal(classifyMobileInboundLink(desktopQr)?.kind, "cloud-relay-pair");
+  assert.equal(classifyMobileInboundLink(deepQr)?.kind, "cloud-relay-pair");
+  assert.equal(classifyMobileInboundLink(shareUrl)?.kind, "cloud-relay-share");
+  assert.equal(isMobileContainerEvent({ ...linkIdentity, type: "inbound-link", rawUrl: desktopQr }, linkIdentity.runtimeId), true);
+  assert.equal(isMobileContainerEvent({ ...linkIdentity, type: "inbound-link", rawUrl: "javascript:alert(1)" }, linkIdentity.runtimeId), false);
+
+  const target = new EventTarget() as Window;
+  const document = new EventTarget();
+  let openedSection: string | undefined;
+  Object.assign(target, {
+    document,
+    opencraftMobile: linkIdentity,
+    opencraftMobileHost: { postMessage() {} },
+  });
+  const navigation = {
+    getSnapshot: () => ({ canGoBack: false }),
+    back() {},
+    openSettings(slug?: string) { openedSection = slug; },
+    subscribe() { return () => {}; },
+  };
+  const binding = bindMobileContainer(navigation as unknown as Parameters<typeof bindMobileContainer>[0], target);
+  const dispatch = (detail: unknown) => {
+    const event = new Event("opencraft-mobile");
+    Object.assign(event, { detail });
+    target.dispatchEvent(event);
+  };
+
+  dispatch({ ...linkIdentity, type: "inbound-link", rawUrl: desktopQr });
+  assert.equal(openedSection, undefined, "Cloud Relay pairing redeems directly without detouring into raw WS form");
+  assert.deepEqual(consumePendingMobileRelayUrls(target), [desktopQr]);
+  assert.deepEqual(consumePendingMobileRelayUrls(target), []);
+
+  const liveRelay: string[] = [];
+  const stopRelay = subscribeMobileRelayUrl((url) => liveRelay.push(url), target);
+  dispatch({ ...linkIdentity, type: "inbound-link", rawUrl: shareUrl });
+  assert.deepEqual(liveRelay, [shareUrl]);
+  stopRelay();
+
+  dispatch({ ...linkIdentity, type: "inbound-link", rawUrl: "https://server.example.org" });
+  assert.equal(openedSection, "mobile-connection");
+  assert.equal(consumePendingMobilePairingUrl(target), "wss://server.example.org/appserver");
+  binding.dispose();
 });

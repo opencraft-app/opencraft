@@ -19,9 +19,10 @@ import {
 } from "@opencraft/design-system-web/valdi";
 import { useAppearanceTheme } from "../appearance-theme";
 import {
-  useAppServerHosts,
+  type AppServerHostCatalog,
   useHostActiveThreadId,
   useHostExtensionCapability,
+  useOptionalAppServerHosts,
 } from "../runtime/appserver-runtime-context";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import {
@@ -74,21 +75,35 @@ function isUnsupportedMethodError(error: unknown): boolean {
   return /unsupported method|method not found|不支持该操作/iu.test(message);
 }
 
+const NOOP_UNSUBSCRIBE = () => {};
+
 export default function TokenUsageDashboard({
   hostId,
   onManageModels,
+  onConnectHost,
 }: {
   readonly hostId: string;
   readonly onManageModels?: () => void;
+  readonly onConnectHost?: () => void;
 }) {
   const intl = useIntl();
-  const { agentRuntimes, threadAttention, hosts, profiles } = useAppServerHosts();
-  const readScope = useCallback(() => threadAttention.getScope() ?? "anonymous", [threadAttention]);
-  const accountScope = useSyncExternalStore(threadAttention.subscribe, readScope, readScope);
+  const appServerHosts = useOptionalAppServerHosts();
+  const agentRuntimes = appServerHosts?.agentRuntimes ?? null;
+  const threadAttention = appServerHosts?.threadAttention ?? null;
+  const hosts = appServerHosts?.hosts ?? [];
+  const profiles = appServerHosts?.profiles ?? [];
+
+  const subscribeScope = useCallback(
+    (listener: () => void) => (threadAttention ? threadAttention.subscribe(listener) : NOOP_UNSUBSCRIBE),
+    [threadAttention],
+  );
+  const readScope = useCallback(() => threadAttention?.getScope() ?? "anonymous", [threadAttention]);
+  const accountScope = useSyncExternalStore(subscribeScope, readScope, readScope);
 
   const hostIdsKey = hosts.map((h) => h.hostId).join("\0");
   const subscribeAllHosts = useCallback(
     (listener: () => void) => {
+      if (!agentRuntimes || hosts.length === 0) return NOOP_UNSUBSCRIBE;
       const cleanups = hosts.map((h) => agentRuntimes.subscribe(h.hostId, listener));
       return () => {
         for (const cleanup of cleanups) cleanup();
@@ -97,19 +112,22 @@ export default function TokenUsageDashboard({
     [agentRuntimes, hostIdsKey],
   );
   const readHostPhases = useCallback(
-    () => hosts.map((h) => `${h.hostId}:${agentRuntimes.getSnapshot(h.hostId).phase}`).join("\0"),
+    () =>
+      agentRuntimes ? hosts.map((h) => `${h.hostId}:${agentRuntimes.getSnapshot(h.hostId).phase}`).join("\0") : "",
     [agentRuntimes, hostIdsKey],
   );
   const hostPhases = useSyncExternalStore(subscribeAllHosts, readHostPhases, readHostPhases);
 
   const machines = useMemo<readonly UsageMachineOption[]>(
     () =>
-      buildUsageMachineOptions({
-        hosts,
-        profiles,
-        getPhase: (id) => agentRuntimes.getSnapshot(id).phase,
-        localFallbackLabel: intl.formatMessage({ id: "agentUsage.localMachine", defaultMessage: "Local" }),
-      }),
+      agentRuntimes
+        ? buildUsageMachineOptions({
+            hosts,
+            profiles,
+            getPhase: (id) => agentRuntimes.getSnapshot(id).phase,
+            localFallbackLabel: intl.formatMessage({ id: "agentUsage.localMachine", defaultMessage: "Local" }),
+          })
+        : [],
     [agentRuntimes, hostPhases, hosts, intl, profiles],
   );
 
@@ -134,6 +152,7 @@ export default function TokenUsageDashboard({
       machines={machines.length > 1 ? machines : undefined}
       onSelectMachine={machines.length > 1 ? setSelectedHostId : undefined}
       onManageModels={onManageModels}
+      onConnectHost={onConnectHost}
       agentRuntimes={agentRuntimes}
       locale={intl.locale}
     />
@@ -148,7 +167,8 @@ export function TokenUsageDashboardView({
   machines,
   onSelectMachine,
   onManageModels,
-  agentRuntimes,
+  onConnectHost,
+  agentRuntimes = null,
   locale = "zh-CN",
   fetcher = globalThis.fetch,
 }: {
@@ -159,7 +179,8 @@ export function TokenUsageDashboardView({
   readonly machines?: readonly UsageMachineOption[];
   readonly onSelectMachine?: (hostId: string) => void;
   readonly onManageModels?: () => void;
-  readonly agentRuntimes: ReturnType<typeof useAppServerHosts>["agentRuntimes"];
+  readonly onConnectHost?: () => void;
+  readonly agentRuntimes?: AppServerHostCatalog["agentRuntimes"] | null;
   readonly locale?: string;
   readonly fetcher?: typeof fetch;
 }) {
@@ -168,12 +189,16 @@ export function TokenUsageDashboardView({
   const appearance = useAppearanceTheme();
   const touch = useValdiTouchDensity();
   const active = useWorkbenchPresentationActive();
+  const hasActiveHost = Boolean(agentRuntimes && hostId);
 
   const subscribe = useCallback(
-    (listener: () => void) => agentRuntimes.subscribe(hostId, listener),
+    (listener: () => void) => (agentRuntimes && hostId ? agentRuntimes.subscribe(hostId, listener) : NOOP_UNSUBSCRIBE),
     [agentRuntimes, hostId],
   );
-  const read = useCallback(() => agentRuntimes.getSnapshot(hostId).phase, [agentRuntimes, hostId]);
+  const read = useCallback(
+    () => (agentRuntimes && hostId ? agentRuntimes.getSnapshot(hostId).phase : "idle"),
+    [agentRuntimes, hostId],
+  );
   const connection = useSyncExternalStore(subscribe, read, read);
 
   const capability = useMemo(() => resolveTokenUsageLedgerCapability(ledgerExtension), [ledgerExtension]);
@@ -278,7 +303,7 @@ export function TokenUsageDashboardView({
 
   // Stale-while-revalidate Host usage / ledger without clearing previous snapshot on filter change.
   useEffect(() => {
-    if (!active) return;
+    if (!active || !agentRuntimes || !hostId) return;
     // If capability is still unknown because handshake has not completed yet, wait for ready phase.
     if (!capability.settled && connection !== "ready" && ledgerExtension !== undefined) return;
 
@@ -420,7 +445,7 @@ export function TokenUsageDashboardView({
 
   const configure = useCallback(
     async (enabled: boolean) => {
-      if (loading) return;
+      if (loading || !agentRuntimes || !hostId) return;
       const epoch = generation.current;
       setLoading(true);
       try {
@@ -896,7 +921,7 @@ export function TokenUsageDashboardView({
   const visible = ledgerUnsupported ? null : ledgerSnapshot;
 
   const ledgerSection = useMemo((): TokenUsageLedgerSection | undefined => {
-    if (ledgerUnsupported && !visible) return undefined;
+    if ((!hasActiveHost || ledgerUnsupported) && !visible) return undefined;
     const modelOptions = [
       { id: "", title: intl.formatMessage({ id: "tokenUsage.allModels", defaultMessage: "All models" }) },
       ...(visible?.models ?? []).map((m) => ({ id: m.key, title: modelLabel(m.key) })),
@@ -1293,18 +1318,35 @@ export function TokenUsageDashboardView({
   ]);
 
   const title = intl.formatMessage({ id: "tokenUsage.title", defaultMessage: "Token usage" });
-  const subtitle = ledgerUnsupported
-    ? intl.formatMessage({
-        id: "tokenUsage.subtitleLocal",
-        defaultMessage: "Inspect Agent quota windows, gateway budgets, and session usage on the active host.",
-      })
-    : intl.formatMessage(
-        {
-          id: "tokenUsage.subtitleLedger",
-          defaultMessage: "Shared equally by turn participants · Grouped by turn start date · {timezone}",
-        },
-        { timezone: visible?.timezone ?? effectiveTimeZone },
-      );
+  const subtitle =
+    !hasActiveHost || ledgerUnsupported
+      ? intl.formatMessage({
+          id: "tokenUsage.subtitleLocal",
+          defaultMessage: "Inspect Agent quota windows, gateway budgets, and session usage on the active host.",
+        })
+      : intl.formatMessage(
+          {
+            id: "tokenUsage.subtitleLedger",
+            defaultMessage: "Shared equally by turn participants · Grouped by turn start date · {timezone}",
+          },
+          { timezone: visible?.timezone ?? effectiveTimeZone },
+        );
+
+  const emptyState = useMemo(() => {
+    if (hasActiveHost || localUsageSection || gatewayBudgetSection || ledgerSection) return undefined;
+    return {
+      title: intl.formatMessage({ id: "tokenUsage.noHostTitle", defaultMessage: "No server connected" }),
+      description: intl.formatMessage({
+        id: "tokenUsage.noHostDescription",
+        defaultMessage:
+          "Connect an OpenCraft server or machine to view Agent quota windows, gateway budgets, and historical token usage.",
+      }),
+      actionLabel: onConnectHost
+        ? intl.formatMessage({ id: "welcome.server.connect", defaultMessage: "Connect server" })
+        : undefined,
+      onAction: onConnectHost,
+    };
+  }, [gatewayBudgetSection, hasActiveHost, intl, ledgerSection, localUsageSection, onConnectHost]);
 
   const viewModel = useMemo(
     (): TokenUsageDashboardProps => ({
@@ -1314,8 +1356,10 @@ export function TokenUsageDashboardView({
       title,
       subtitle,
       refreshLabel: intl.formatMessage({ id: "tokenUsage.refresh", defaultMessage: "Refresh" }),
+      hideRefresh: !hasActiveHost && !gatewayBudgetSection,
       loading,
       errorMessage: error ?? undefined,
+      emptyState,
       localUsage: localUsageSection,
       gatewayBudget: gatewayBudgetSection,
       ledger: ledgerSection,
@@ -1324,10 +1368,12 @@ export function TokenUsageDashboardView({
     }),
     [
       appearance.resolvedTheme,
+      emptyState,
       error,
       gatewayBudgetSection,
       handleHaptic,
       handleRefresh,
+      hasActiveHost,
       intl,
       ledgerSection,
       loading,

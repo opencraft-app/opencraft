@@ -3173,5 +3173,7 @@
   "workspacePlacement.selectionFailed": "ไม่สามารถเลือกพื้นที่ทำงานนี้ได้ โปรดรีเฟรชแล้วลองอีกครั้ง",
   "workspacePlacement.source": "แหล่งที่มาของพื้นที่ทำงาน",
   "workspacePlacement.temporary": "พื้นที่ทำงานชั่วคราว",
-  "workspacePlacement.unavailable": "ตัวเลือกพื้นที่ทำงานไม่พร้อมใช้งาน ตัวเลือกของคุณยังคงอยู่"
+  "workspacePlacement.unavailable": "ตัวเลือกพื้นที่ทำงานไม่พร้อมใช้งาน ตัวเลือกของคุณยังคงอยู่",
+  "tokenUsage.noHostTitle": "ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์",
+  "tokenUsage.noHostDescription": "เชื่อมต่อเซิร์ฟเวอร์หรือเครื่อง OpenCraft เพื่อดูโควต้าของ Agent งบประมาณเกตเวย์ และประวัติการใช้งานโทเค็น"
 }

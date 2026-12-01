@@ -85,12 +85,6 @@ export {
   type PendingPersonalMachineRowItem,
   type PersonalMachinesSectionModel,
 } from "./MachinesSettingsSurface";
-export { MobileNativeOverlay, type MobileNativeOverlayProps, type MobileOverlayMode } from "./MobileNativeOverlay";
-export {
-  MobileNativePageShell,
-  type MobileNativePageKind,
-  type MobileNativePageShellProps,
-} from "./MobileNativePageShell";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
 export {
   ModelPickerSurface,
@@ -221,3 +215,4 @@ export {
   type DensityMetrics,
 } from "./tokens";
 export { registerHapticHandler, triggerHaptic, type HapticStyle } from "./haptics";
+export * from "./presenters/index";
