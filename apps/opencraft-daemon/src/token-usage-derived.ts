@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { readdir, stat as stat8 } from "node:fs/promises";
+import { existsSync, mkdirSync, promises as fsPromises, rmSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { openManagedDatabase, createSchemaValidator, SqliteLifecycleError } from "@opencraft/sqlite-node";
 import { TOKEN_USAGE_STATE_MIGRATIONS, TOKEN_USAGE_RECENCY_INDEX } from "./token-usage-state-database.js";
@@ -17,6 +17,18 @@ class UsageSessionMismatchError extends Error {
   }
 }
 const STEADY_REPLACEMENT_LIMIT = 10000;
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+/** Retained rows written before bigint stat stored float64-rounded dev:ino on Windows NTFS. */
+function isLegacyRoundedIdentity(
+  storedIdentity: string | null,
+  current: { dev: bigint; ino: bigint },
+  exactIdentity: string,
+): boolean {
+  return storedIdentity !== null
+    && storedIdentity !== exactIdentity
+    && (current.dev > MAX_SAFE_BIGINT || current.ino > MAX_SAFE_BIGINT)
+    && storedIdentity === `${Number(current.dev)}:${Number(current.ino)}`;
+}
 function contentStableFailure(error: unknown): boolean {
   if (error instanceof RolloutSourceReplacedError) return false;
   return error instanceof UsageSessionMismatchError || error instanceof InvalidUsageTimestampError || error instanceof OversizedRolloutLineError;
@@ -343,16 +355,19 @@ export class RolloutDerivedTokenUsage {
         // reprojected while its pre-read size:dev:ino is unchanged. Content
         // failures also watch mtime, so an in-place same-size correction is
         // read again. A missing identity can still be read once the cursor fits.
-        const current = await stat8(String(file.path), { bigint: true }).catch(() => null);
+        const current = await fsPromises.stat(String(file.path), { bigint: true }).catch(() => null);
         if (this.closed) return false;
         const currentIdentity = current ? `${current.dev}:${current.ino}` : null;
+        const legacyRounded = current !== null && currentIdentity !== null
+          && isLegacyRoundedIdentity(file.identity as string | null, current, currentIdentity);
         base = current ? `${current.size}:${currentIdentity}` : "missing";
         stamped = current ? `${base}:${current.mtimeNs}` : "missing";
         const seen = this.steadyReplacement.get(thread);
         const comparable = seen?.content ? stamped : base;
         const cursor = Number(file.cursor);
         const cursorBigInt = Number.isSafeInteger(cursor) ? BigInt(cursor) : null;
-        const readableAgain = !!current && cursorBigInt !== null && cursorBigInt <= current.size && (file.identity === null || currentIdentity === file.identity);
+        const identityMatches = file.identity === null || currentIdentity === file.identity || legacyRounded;
+        const readableAgain = !!current && cursorBigInt !== null && cursorBigInt <= current.size && identityMatches;
         if (file.complete === 1 && file.error === "source-replaced" && seen?.fingerprint === comparable && (seen.content || !readableAgain)) return true;
         if (file.complete === 1 && file.error === null && file.identity !== null && current && cursorBigInt !== null && current.size === cursorBigInt && currentIdentity === file.identity) {
           this.clearGap(`file:${thread}`);
@@ -360,7 +375,8 @@ export class RolloutDerivedTokenUsage {
         }
         const source = await this.options.resolveSource?.(thread, String(file.path));
         if (this.closed) return false;
-        const result = await readUsageIncrement({ path: String(file.path), nativeHome: this.options.nativeHome, source, threadId: thread, cursor: Number(file.cursor), identity: file.identity as string | null });
+        const expectedIdentity = legacyRounded ? currentIdentity : (file.identity as string | null);
+        const result = await readUsageIncrement({ path: String(file.path), nativeHome: this.options.nativeHome, source, threadId: thread, cursor: Number(file.cursor), identity: expectedIdentity });
         if (this.closed) return false;
         this.steadyReplacement.delete(thread);
         if(result.events.some(row=>row.event.kind==="session"&&row.event.data[0]!==thread))throw new UsageSessionMismatchError();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, appendFile, rm, stat, rename } from "node:fs/promises";
+import { promises as fsPromises } from "node:fs";
+import { mkdtemp, mkdir, open, writeFile, appendFile, rm, stat, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -390,3 +391,70 @@ for (const rejected of [false, true]) {
   }finally{release();try{d.close();}catch{}}
  }));
 }
+
+test("a legacy float64-rounded NTFS identity upgrades in place and continues reading appended usage",()=>fixture(async f=>{
+ await writeFile(f.path,start()+count("5","5"));
+ let d=f.open();await drain(d);d.close();
+ const realStat=await stat(f.path,{bigint:true});
+ const ntfsIno=0x0042_0000_0001_2345n;
+ const differentNtfsIno=0x0043_0000_0001_2345n;
+ assert.notEqual(BigInt(Number(ntfsIno)),ntfsIno);
+ let activeIno=ntfsIno;
+ const roundedIdentity=`${realStat.dev}:${Number(ntfsIno)}`;
+ const exactIdentity=`${realStat.dev}:${ntfsIno}`;
+ const retained=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"));
+ retained.prepare("UPDATE usage_files SET identity=? WHERE thread_id=?").run(roundedIdentity,thread);
+ retained.close();
+
+ const probe=await open(f.path,"r");
+ const proto=Object.getPrototypeOf(probe) as {stat:typeof probe.stat};
+ await probe.close();
+ const originalHandleStat=proto.stat;
+ const originalFsStat=fsPromises.stat;
+ const patchStat=<T extends {dev:number|bigint;ino:number|bigint}>(result:T,bigint?:boolean):T=>{
+  if(BigInt(result.ino)===realStat.ino&&BigInt(result.dev)===realStat.dev){
+   return Object.assign(Object.create(Object.getPrototypeOf(result)),result,{
+    ino:bigint?activeIno:Number(activeIno),
+   });
+  }
+  return result;
+ };
+ proto.stat=(async function(this:typeof probe,options?:{bigint?:boolean}){
+  return patchStat(await originalHandleStat.call(this,options as never),options?.bigint);
+ }) as typeof probe.stat;
+ fsPromises.stat=(async function(path:Parameters<typeof originalFsStat>[0],options?:{bigint?:boolean}){
+  return patchStat(await originalFsStat(path,options as never),options?.bigint);
+ }) as typeof originalFsStat;
+
+ try{
+  await appendFile(f.path,count("9","4",3)+line("event_msg",{type:"task_complete",turn_id:turn},4));
+  d=f.open();await drain(d);
+  assert.equal(snapshot(d).summary.tokens,"9");
+  assert.equal(snapshot(d).summary.categories.settled,"9");
+  assert.equal(snapshot(d).coverage.partial,false);
+  d.close();
+
+  const expectedSize=(await originalFsStat(f.path)).size;
+  const check=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"),{readOnly:true});
+  const upgraded=check.prepare("SELECT cursor,identity,error,complete FROM usage_files WHERE thread_id=?").get(thread) as Record<string,unknown>;
+  check.close();
+  assert.equal(upgraded.cursor,expectedSize);
+  assert.equal(upgraded.identity,exactIdentity);
+  assert.equal(upgraded.error,null);
+  assert.equal(upgraded.complete,1);
+
+  // A genuinely different NTFS inode must still be flagged as source-replaced.
+  activeIno=differentNtfsIno;
+  d=f.open();await drain(d);
+  assert.equal(snapshot(d).coverage.partial,true);
+  d.close();
+  const checkReplaced=new DatabaseSync(join(f.directory,"token-usage-retained.sqlite"),{readOnly:true});
+  const replaced=checkReplaced.prepare("SELECT identity,error FROM usage_files WHERE thread_id=?").get(thread) as Record<string,unknown>;
+  checkReplaced.close();
+  assert.equal(replaced.identity,exactIdentity);
+  assert.equal(replaced.error,"source-replaced");
+ }finally{
+  proto.stat=originalHandleStat;
+  fsPromises.stat=originalFsStat;
+ }
+}));
