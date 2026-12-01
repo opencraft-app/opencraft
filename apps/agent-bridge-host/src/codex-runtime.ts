@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
+import type { CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
 import { isHumanInteraction } from "@opencraft/appserver-protocol";
 import {
   BRIDGE_ERROR_CODES,
@@ -42,6 +43,15 @@ function identifier(value: unknown): string {
   if (typeof value !== "string" || !value || value.length > 512)
     throw new CodexBridgeError("invalid", "Expected identifier");
   return value;
+}
+function environmentLaunch(value: unknown): CodexExecutionEnvironmentLaunch {
+  const launch = object(value), locator = object(launch.locator);
+  if (
+    Object.keys(launch).length !== 2 || !Object.hasOwn(launch, "key") || !Object.hasOwn(launch, "locator") ||
+    typeof launch.key !== "string" || !launch.key || launch.key.length > 512 || launch.key.includes("\0") ||
+    Buffer.byteLength(JSON.stringify(locator)) > 4096 || JSON.stringify(locator).includes("\0")
+  ) throw new CodexBridgeError("invalid", "Invalid execution environment launch");
+  return { key: launch.key, locator };
 }
 class CodexArchiveConflict extends CodexBridgeError {
   constructor(
@@ -411,6 +421,8 @@ export class CodexBridgeRuntime {
           // Respect an explicitly selected history contract on new sessions; forks inherit their source's format.
           if (method === "session/create") native.historyMode ??= "legacy";
         }
+        if (p.environmentLaunch !== undefined)
+          native.__opencraftEnvironmentLaunch = environmentLaunch(p.environmentLaunch);
         // A fork inherits its source's workspace; only a new session must name one.
         const source = method === "session/fork" ? this.adapter.nativeSession(identifier(p.sourceThreadId)) : undefined;
         // Workspace deployments may delegate projectless allocation to their fixed AppServer.
@@ -539,6 +551,7 @@ export class CodexBridgeRuntime {
         const environment = p.cliEnvironment === undefined ? undefined : object(p.cliEnvironment);
         const deadline = p.cliPreparationDeadlineMs;
         const sessionMcp = p.sessionMcp === undefined ? undefined : p.sessionMcp === null ? null : object(p.sessionMcp);
+        const launch = p.environmentLaunch === undefined ? undefined : environmentLaunch(p.environmentLaunch);
         if (
           (environment &&
             Object.values(environment).some((value) => typeof value !== "string" || value.includes("\0"))) ||
@@ -551,6 +564,7 @@ export class CodexBridgeRuntime {
           environment as Record<string, string> | undefined,
           deadline,
           sessionMcp,
+          launch,
         );
       }
       case "turn/steer":

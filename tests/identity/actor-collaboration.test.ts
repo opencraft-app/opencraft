@@ -399,6 +399,18 @@ test('start correlation rejects another input, thread, Host, and a different ste
   read.close();
 });
 
+test('a terminal rejected engine receipt settles the execution request instead of polling forever', async t => {
+  const f = await fixture(t), sent = f.send({ execution: { mode: 'queue' } }), id = sent.requestId!;
+  await f.service.pump();
+  assert.equal(f.service.getRequest(f.aContext, id).state, 'queued');
+  f.receipts.set(id, { id: 'queue:' + id, state: 'rejected', targetTurnId: 'unknown' });
+  await f.service.pump();
+  const row = f.service.getRequest(f.aContext, id);
+  assert.equal(row.state, 'rejected');
+  assert.equal(row.reason, 'execution_rejected');
+  assert.equal(row.turn_id, 'unknown');
+});
+
 test('submitted without Turn proof recovers the original exact receipt after restart without resubmission', async t => {
   const f = await fixture(t), sent = f.send({execution:{mode:'queue'}}), id = sent.requestId!;
   await f.service.pump();

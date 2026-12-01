@@ -121,6 +121,29 @@ test("bridge queue: collaboration receipts come from the Host queue rows", async
   });
 });
 
+test("bridge queue: a failed delivery receipt is terminal for collaboration reconciliation", async () => {
+  const rows = [{
+    id: "q1",
+    clientUserMessageId: "actor-input:r1",
+    state: "queued",
+    targetTurnId: null,
+    pausedReason: "delivery-failed",
+    delivery: {
+      version: 1,
+      custody: "accepted",
+      nativeAdmission: "rejected",
+      context: "unobserved",
+      targetTurnId: null,
+      execution: "unbound",
+      revision: 2,
+    },
+  }];
+  const { run } = guard(rows);
+  assert.deepEqual(await run("thread/queue/collaborationReceipt", {}, { collaborationRequestId: "r1" }), {
+    result: { receipt: { id: "q1", state: "rejected", targetTurnId: null } },
+  });
+});
+
 test("bridge completion is requested only after trusted Actor admission", async () => {
   const row = { id: "q", clientUserMessageId: "actor-input:r", state: "delivered", targetTurnId: "turn" };
   const check = collaborationQueueGuard({});

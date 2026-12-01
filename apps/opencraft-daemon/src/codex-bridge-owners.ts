@@ -1,4 +1,5 @@
 import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import { parseInputDeliveryReceipt } from "@opencraft/appserver-protocol";
 import type { CodexProviderBridge } from "./codex-provider-bridge.js";
 
 type BridgePolicy = NonNullable<ConstructorParameters<typeof CodexProviderBridge>[2]>;
@@ -114,7 +115,9 @@ export function collaborationQueueGuard(owners: CollaborationQueueOwners): Codex
       if (!actorRequest) throw new CollaborationQueueRefusal(-32600, "Trusted Actor admission required");
       const row = await find({ clientUserMessageId: `${ACTOR_INPUT}${actorRequest}` });
       const completion = row && params.includeCompletion === true && readCompletion ? await readCompletion(row) : undefined;
-      return { result: { receipt: row ? { id: row.id, state: row.state, targetTurnId: row.targetTurnId,
+      const rejected = row?.pausedReason === "delivery-failed"
+        || parseInputDeliveryReceipt(row?.delivery)?.nativeAdmission === "rejected";
+      return { result: { receipt: row ? { id: row.id, state: rejected ? "rejected" : row.state, targetTurnId: row.targetTurnId,
         ...(completion ? { completion } : {}) } : null } };
     }
     if (method === "thread/queue/add") {

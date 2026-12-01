@@ -1746,6 +1746,7 @@ export class Collaboration {
           else await update(id, 'rejected', 'authorization_or_binding_changed', receipt ?? undefined);
           continue;
         }
+        if (receipt?.state === 'rejected') { await update(id, 'rejected', 'execution_rejected', receipt); continue; }
         if (receipt?.state === 'discarded') { await update(id, 'rejected', 'queue_discarded', receipt); continue; }
         if (receipt && receipt.state !== 'queued') { await update(id, 'unknown', 'engine_outcome_unknown', receipt); continue; }
         if (!receipt) {
@@ -1783,6 +1784,9 @@ export class Collaboration {
           try {
             const receipt = await this.#readReceipt(binding!, id);
             if (this.#closed) return;
+            if (receipt?.state === 'rejected') {
+              await update(id, 'rejected', 'execution_rejected', receipt); continue;
+            }
             if (receipt && !['queued', 'discarded'].includes(receipt.state)) {
               await update(id, ['delivered','steering'].includes(receipt.state) ? this.#deliveredState(snapshot, receipt) : 'unknown', 'engine_outcome_unknown', receipt); continue;
             }

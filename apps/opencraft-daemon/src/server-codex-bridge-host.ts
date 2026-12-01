@@ -21,12 +21,16 @@ import {
   OPENCRAFT_DESKTOP_RELEASE,
 } from "@opencraft/appserver-protocol/desktop";
 import type { GitExecutionHandoff, GitExecutionReservation } from "@opencraft/execution-environment/git-execution";
+import type { EnvironmentLaunchLocator } from "@opencraft/execution-environment/environment-launch-receiver";
+import type { EnvironmentMetadataPort } from "@opencraft/execution-environment/environment-metadata";
 import type { HumanGitExecutionPort } from "@opencraft/execution-environment/human-git-execution";
 import type { LocalDesktopOwner, LocalDesktopService } from "@opencraft/local-agent-host/desktop";
 import type { DatabaseOutcome } from "@opencraft/sqlite-node";
 import { BridgeExecutionAdmissionTransport, type BridgeExecutionAdmissionPort } from "./bridge-execution-admission.js";
 import { codexAttachmentsService, type CodexAttachmentsOptions } from "./codex-attachments-service.js";
 import { resolveCodexPermissions } from "./codex-bridge-host.js";
+import { codexClearedPermissionStart } from "./codex-permission-start.js";
+import type { CodexEnvironmentLaunchPort } from "./codex-engine-adapter.js";
 import { collaborationQueueGuard, type CollaborationQueueOwners } from "./codex-bridge-owners.js";
 import { codexContinuationService, type CodexContinuationService } from "./codex-continuation-service.js";
 import {
@@ -54,6 +58,7 @@ import {
   ExecutionLeaseStore,
   originalExecutionInputIds,
   snapshotExecutionSubmission,
+  type ExecutionSubmission,
 } from "./execution-lease-store.js";
 import { OpenCraftHostStateDatabase } from "./opencraft-host-state-database.js";
 import { OpenCraftHostQueue } from "./opencraft-host-queue.js";
@@ -88,6 +93,8 @@ export interface ServerCodexBridgeHostOptions {
   readonly prepareArtifact?: CodexAttachmentsOptions["prepareArtifact"];
   readonly readGeneratedFile?: CodexAttachmentsOptions["readGeneratedFile"];
   readonly createThreadMetadata?: ThreadMetadataFactory;
+  readonly environmentLaunch?: CodexEnvironmentLaunchPort;
+  readonly environmentMetadata?: Pick<EnvironmentMetadataPort, "bind" | "project">;
   readonly createExecutionGit?: (native: {
     inspect(value: GitExecutionHandoff): Promise<boolean>;
     inspectReservation(value: GitExecutionReservation): Promise<boolean>;
@@ -120,6 +127,11 @@ export interface ServerCodexBridgeHostOptions {
       input: readonly unknown[],
     ): Promise<unknown>;
     topology?(threadId: string): { parentThreadId: string | null; visibility: "visible" | "hidden" } | null;
+    restoreWorkspaceSubmission?(
+      threadId: string,
+      inputId: string,
+      submission: ExecutionSubmission | undefined,
+    ): Promise<TransportSubmissionContext>;
   };
   readonly collaborationInput?: CollaborationQueueOwners["collaborationInput"];
   readonly nativeTool?: (
@@ -142,6 +154,18 @@ export interface ServerCodexBridgeHostOptions {
  * no `CodexEngineAdapter` instance, duplicate native connection, or duplicate
  * Host queue / recovery / schedule loops underneath.
  */
+function withCapturedPermission(context: TransportSubmissionContext, submission: ExecutionSubmission): TransportSubmissionContext {
+  if (!context.executionPrincipal) return context;
+  const selection = submission.principal?.permissionSelection;
+  return {
+    ...context,
+    executionPrincipal: Object.freeze({
+      ...context.executionPrincipal,
+      permissionSelection: typeof selection === "string" ? selection : "",
+    }),
+  };
+}
+
 export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOptions): CodexHostServices {
   const directory = options.codexDataDirectory;
   const reader = new CodexNativeReader(options.coreEndpoint, options.coreAuthToken, 30_000, options.coreRuntime);
@@ -208,6 +232,40 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     inspect: inspectGitNative,
     inspectReservation: inspectGitNative,
   });
+
+  const environmentLaunch = options.environmentLaunch;
+  if (environmentLaunch && !executionGit) throw Error("Codex environment delivery requires execution admission");
+  if (environmentLaunch && !options.environmentMetadata) throw Error("Codex environment delivery requires environment metadata");
+  const stageEnvironment = async (locator: EnvironmentLaunchLocator, current: () => void) => {
+    if (!environmentLaunch) throw Error("environment_launch_unavailable");
+    const capability = object(await reader.request("opencraft/environment/launch", {}));
+    current();
+    if (capability.version !== 1 || capability.turnAdmission !== true || capability.purpose !== "codex" ||
+        capability.instance !== environmentLaunch.instance || typeof capability.key !== "string" || !capability.key)
+      throw Error("environment_launch_unavailable");
+    const reply = await environmentLaunch.launch({
+      purpose: "codex", instance: environmentLaunch.instance, key: capability.key,
+    }, locator);
+    current();
+    const staged = object(await reader.request("opencraft/environment/stage", { locator, reply }));
+    current();
+    if (typeof staged.key !== "string" || !staged.key) throw Error("environment_launch_unavailable");
+    return { locator, key: staged.key };
+  };
+  const syncEnvironmentProject = async (publicId: string, nativeId: string): Promise<string | null> => {
+    const metadata = options.environmentMetadata;
+    if (!metadata) throw Error("environment_launch_unavailable");
+    // Both IDs come from the Host's Bridge binding. Project scope is read
+    // from the metadata owner and is never taken from a Turn request.
+    const project = await metadata.project("local-codex", publicId);
+    if (publicId !== nativeId) await metadata.bind("local-codex", nativeId, project);
+    return project;
+  };
+  const assertEnvironmentCurrent = (context: TransportSubmissionContext) => {
+    if (closed) throw Error("environment_launch_unavailable");
+    assertSubmissionIdentity(context);
+    context.resourceOwner?.assertCurrent();
+  };
 
   const attachments = codexAttachmentsService({
     directory,
@@ -379,6 +437,57 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
 
   let continuation: CodexContinuationService | undefined;
   let titles: ReturnType<typeof codexTitlesService> | undefined;
+  const prepareTurnExecution = async (
+    nativeThreadId: string,
+    inputId: string,
+    context: TransportSubmissionContext,
+    publicThreadId: string,
+  ) => {
+    if (!executionLeases) throw new Error("git_execution_unavailable");
+    assertSubmissionIdentity(context);
+    executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context));
+    const incarnation = await gitNativeIncarnation();
+    if (!incarnation) {
+      executionLeases.outcome(nativeThreadId, inputId, true);
+      throw new Error("git_execution_unavailable");
+    }
+    const executionId = executionLeases.begin(nativeThreadId, inputId, incarnation);
+    try {
+      const snapshot = await executionGit!.reserve({ hostId: "local-codex", threadId: nativeThreadId, inputId });
+      await snapshot.ready();
+      const current = () => assertEnvironmentCurrent(context);
+      current();
+      let delivery;
+      if (environmentLaunch) {
+        await syncEnvironmentProject(publicThreadId, nativeThreadId);
+        current();
+        delivery = await stageEnvironment({ kind: "turn", hostId: "local-codex", threadId: nativeThreadId, inputId }, current);
+      }
+      return {
+        delivery,
+        executionId,
+        environment: snapshot.overlay(),
+        settle: (outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) => {
+          try {
+            if (outcome === "accepted" && nativeTurnId) executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
+            else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
+          } catch { /* lease reconciliation runs on next startup */ }
+        },
+      };
+    } catch {
+      executionLeases.outcome(nativeThreadId, inputId, true);
+      throw new Error("git_execution_unavailable");
+    }
+  };
+  const restoreQueuedContext = async (nativeThreadId: string, inputId: string, publicThreadId: string) => {
+    await ensureStoresOpen();
+    const submission = executionLeases?.getSubmission(nativeThreadId, inputId)
+      ?? executionLeases?.getSubmission(publicThreadId, inputId);
+    const restore = options.collaboration?.restoreWorkspaceSubmission;
+    if (!submission || submission.ownership !== "human" || !restore)
+      throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+    return restore(publicThreadId, inputId, submission);
+  };
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
@@ -439,42 +548,96 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       continuation?.beforeRoute?.(method, { threadId });
     },
     senderAttribution: () => identity !== undefined,
+    ...(environmentLaunch ? {
+      prepareEnvironmentCreation: async (params, context, source) => {
+        let nativeSource: string | null = null;
+        let project: string | null = text(params.projectId) || null;
+        if (source) {
+          if (!source.nativeId || params.path) throw Error("environment_launch_unavailable");
+          nativeSource = source.nativeId;
+          project = await syncEnvironmentProject(source.publicId, nativeSource);
+        }
+        // Thread -> Project metadata is a creation fact for every trusted
+        // creator, including orchestration-owned Threads that have no personal
+        // environment delivery of their own.
+        const bind = async (publicThreadId: string, nativeThreadId: string) => {
+          const metadata = options.environmentMetadata!;
+          await metadata.bind("local-codex", publicThreadId, project);
+          if (nativeThreadId !== publicThreadId) await metadata.bind("local-codex", nativeThreadId, project);
+        };
+        const actor = context.actorContext;
+        if (!actor || actor.credentialId !== null || !actor.actorId.startsWith("human://"))
+          return { settle() {}, bind };
+        const current = () => assertEnvironmentCurrent(context);
+        current();
+        const incarnation = await gitNativeIncarnation();
+        if (!incarnation) throw Error("environment_launch_unavailable");
+        current();
+        const operationId = randomUUID();
+        const settle = (outcome: "launched" | "abandoned") => environmentLaunch.settleCreation(operationId, outcome);
+        await environmentLaunch.reserveCreation({
+          operationId, actorId: actor.actorId, actorGeneration: actor.generation, incarnation,
+          source: nativeSource, projectId: source ? null : text(params.projectId) || null,
+        });
+        try {
+          current();
+          const delivery = await stageEnvironment({ kind: "creation", hostId: "local-codex", operationId }, current);
+          return { delivery, settle, bind };
+        } catch (error) {
+          await settle("abandoned").catch(() => {});
+          throw error;
+        }
+      },
+    } : {}),
     ...(executionGit
       ? {
           executionGit: {
-            prepare: async (nativeThreadId, inputId, context) => {
+            holdQueuedDispatch: environmentLaunch !== undefined,
+            prepare: prepareTurnExecution,
+            openStores: () => ensureStoresOpen(),
+            admitQueued: (nativeThreadId, inputId, context, permissions, publicThreadId) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
-              assertSubmissionIdentity(context);
-              executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context));
-              const incarnation = await gitNativeIncarnation();
-              if (!incarnation) {
-                executionLeases.outcome(nativeThreadId, inputId, true);
-                throw new Error("git_execution_unavailable");
-              }
-              executionLeases.begin(nativeThreadId, inputId, incarnation);
+              const submission = snapshotExecutionSubmission(context);
+              if (submission.ownership !== "human" || !submission.principal) throw new Error("git_execution_unavailable");
+              const recorded = {
+                ...submission,
+                principal: Object.freeze({
+                  ...submission.principal,
+                  permissionSelection: typeof permissions === "string" ? permissions : "",
+                }),
+              };
+              executionLeases.capture(nativeThreadId, inputId, recorded, "accepted", "queue");
+              if (publicThreadId && publicThreadId !== nativeThreadId)
+                executionLeases.capture(publicThreadId, inputId, recorded, "accepted", "queue");
+            },
+            initiator: (nativeThreadId, inputId) => {
+              const subject = executionLeases?.getSubmission(nativeThreadId, inputId)?.principal?.subject;
+              return typeof subject === "string" ? { subject } : null;
+            },
+            prepareQueued: async (nativeThreadId, inputId, publicThreadId) => {
+              const prepared = await prepareTurnExecution(
+                nativeThreadId, inputId, await restoreQueuedContext(nativeThreadId, inputId, publicThreadId), publicThreadId,
+              );
               try {
-                const snapshot = await executionGit.reserve({
-                  hostId: "local-codex",
-                  threadId: nativeThreadId,
-                  inputId,
-                });
-                await snapshot.ready();
-                assertSubmissionIdentity(context);
-                return {
-                  environment: snapshot.overlay(),
-                  settle: (outcome, nativeTurnId) => {
-                    try {
-                      if (outcome === "accepted" && nativeTurnId)
-                        executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
-                      else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
-                    } catch {
-                      /* lease reconciliation runs on next startup */
-                    }
-                  },
-                };
-              } catch {
-                executionLeases.outcome(nativeThreadId, inputId, true);
-                throw new Error("git_execution_unavailable");
+                const sessionMcp = options.admission.sessionMcp
+                  ? await options.admission.sessionMcp({
+                      serverId: options.bridge.serverId,
+                      threadId: publicThreadId,
+                      execution: { inputId, executionId: prepared.executionId },
+                    })
+                  : null;
+                const selection = (executionLeases?.getSubmission(nativeThreadId, inputId)
+                  ?? executionLeases?.getSubmission(publicThreadId, inputId))?.principal?.permissionSelection;
+                const read = selection
+                  ? object(await reader.request("thread/read", { threadId: nativeThreadId, includeTurns: false }))
+                  : undefined;
+                const permissions = selection
+                  ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
+                  : codexClearedPermissionStart();
+                return { ...prepared, sessionMcp, permissions };
+              } catch (error) {
+                prepared.settle("rejected");
+                throw error;
               }
             },
             notification: (method, params) => {
@@ -545,6 +708,29 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   });
 
   const identities = bridge.threadIdentities();
+  const executionContext = environmentLaunch
+    ? {
+        forTurn: async (publicThreadId: string, publicTurnId: string) => {
+          const nativeThread = identities.toNative(publicThreadId);
+          if (!nativeThread || !executionLeases)
+            throw Object.assign(Error("environment_launch_unavailable"), { permanent: false });
+          const nativeTurn = identities.toNativeTurn(publicThreadId, publicTurnId) ?? publicTurnId;
+          const found = executionLeases.humanSubmissionForTurn(nativeThread, nativeTurn);
+          if (!found) return null;
+          const restore = options.collaboration?.restoreWorkspaceSubmission;
+          if (!restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+          return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
+        },
+        forRun: async (publicThreadId: string, createdBy: string | null) => {
+          if (!createdBy) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+          const nativeThread = identities.toNative(publicThreadId);
+          const restore = options.collaboration?.restoreWorkspaceSubmission;
+          const found = nativeThread && executionLeases ? executionLeases.humanSubmissionForLogin(nativeThread, createdBy) : null;
+          if (!found || !restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+          return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
+        },
+      }
+    : undefined;
   const admittedRouting = new BridgeExecutionAdmissionTransport(bridge, options.admission, true);
 
   const servicesRef: CodexHostServices = new CodexHostServices(
@@ -558,6 +744,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         accounts: async () => object(await control.accountRequest("opencraft/codex/accounts/list", {})).accounts,
         native: reader,
         identities,
+        ...(executionContext ? { executionContext } : {}),
       });
 
       const services: CodexHostService[] = [
@@ -568,7 +755,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         titles,
         attachments,
         continuation,
-        codexSchedulesService({ directory, clients, native: reader, admissionOpen: () => !paused() }),
+        codexSchedulesService({
+          directory, clients, native: reader, admissionOpen: () => !paused(),
+          ...(executionContext ? { executionContext } : {}),
+        }),
         codexMaintenanceService({
           paused,
           bridge: () => bridge.maintenance(),
