@@ -852,9 +852,11 @@ try {
   await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
   await touchPage.setViewportSize({ width: 390, height: 740 });
   await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
-  const drawer = touchPage.locator('[data-mobile-sidebar]:visible');
+  const drawer = touchPage.locator(".app-shell-floating-overlay-root[data-mobile-sidebar]");
   const touchViewport = drawer.locator(".oc-sidebar-task-scroll");
   const touchBox = await visibleBox(touchViewport);
+  const footerBox = await visibleBox(drawer.locator(".shell-sidebar__footer"));
+  assert.ok(touchBox.y + touchBox.height <= footerBox.y + 1, "The mobile scrollport clears the floating footer");
   await touchPage.evaluate(() => {
     (window as any).fixture.group(null, true);
     (window as any).fixture.setLongHistory(true);
@@ -874,6 +876,21 @@ try {
   assert.equal(await touchHistory.count(), touchInitial + 10, "A held touch in the mobile drawer appends one page");
   await touchPage.screenshot({ path: resolve(output, "touch-drawer-recent-history.png") });
   await cdp.detach();
+  const readingPosition = await touchViewport.evaluate(async (element) => {
+    element.scrollTop = 240;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return element.scrollTop;
+  });
+  assert.ok(readingPosition > 0, "The reader has scrolled within the drawer");
+  await touchPage.keyboard.press("Escape");
+  await touchViewport.waitFor({ state: "detached" });
+  await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
+  await touchViewport.waitFor();
+  await touchViewport.evaluate(() =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await touchViewport.evaluate((element) => element.scrollTop), readingPosition,
+    "Reopening the drawer restores the Recent scroll position");
+  assert.equal(await touchHistory.count(), touchInitial + 10, "Reopening keeps the loaded page");
   await touch.close();
 
   // The second line remains a row target after aligning the avatar with the title.

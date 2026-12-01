@@ -61,6 +61,7 @@ import { SidebarUsageSinkContext } from "./agent-usage";
 import { useApplicationsSidebarBridge } from "./applications-sidebar";
 import { useConversationAppearanceActions } from "./conversation-appearance";
 import { ShellNavigationButton } from "./shell-navigation/navigation-button";
+import { useSidebarScrollRegistration } from "./shared-sidebar-content";
 import { useDismissSidebarAfterSelection, useShellPresentation } from "./shell-presentation";
 import { SidebarEntityDndCoordinator } from "./sidebar-bots";
 import type { SidebarPageAction } from "./sidebar-page-reveal";
@@ -90,6 +91,32 @@ function RecentHistoryReveal(action: SidebarPageAction) {
   return <div ref={marker} hidden />;
 }
 
+function ValdiTaskScrollReceipt() {
+  const marker = useRef<HTMLDivElement>(null);
+  const register = useSidebarScrollRegistration();
+  useEffect(() => {
+    const shadow = marker.current?.parentElement?.shadowRoot;
+    if (!shadow || !register) return;
+    let viewport: HTMLElement | null = null;
+    let unregister: (() => void) | undefined;
+    const syncViewport = () => {
+      const next = shadow.querySelector<HTMLElement>(".oc-sidebar-task-scroll");
+      if (next === viewport) return;
+      unregister?.();
+      viewport = next;
+      unregister = next ? register(next) : undefined;
+    };
+    syncViewport();
+    const changes = new MutationObserver(syncViewport);
+    changes.observe(shadow, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      unregister?.();
+    };
+  }, [register]);
+  return <div ref={marker} hidden />;
+}
+
 const LazyValdiWorkbenchSidebarMount = lazy(async () => {
   const mod = await import("@opencraft/design-system-web/valdi");
   function WorkbenchSidebarMount({
@@ -106,6 +133,7 @@ const LazyValdiWorkbenchSidebarMount = lazy(async () => {
         className="valdi-workbench-sidebar-surface"
         data-testid="valdi-workbench-sidebar-surface"
       >
+        {viewModel.destinationMode === "context" && <ValdiTaskScrollReceipt />}
         {children}
       </mod.ValdiSurface>
     );

@@ -64,15 +64,18 @@ geometry, scrolling and gesture ownership remain unchanged.
 
 SharedSidebarContent owns scroll receipts for its logical content throughout
 AppShell's lifetime. Shell supplies an explicit keyed external viewport when
-mobile layout scrolls outside the portal; descendant DOM receipts continue to
-cover desktop lists. Layout coordinates are independent. A new viewport restores
-its receipt in layout effect before paint. Empty, detached, hidden or exiting
+mobile layout scrolls outside the portal; descendant DOM receipts cover lists
+within it. Valdi registers its inner task scrollport with the portal because
+scroll events do not cross its shadow root. Layout coordinates are independent.
+A new viewport restores its receipt in layout effect before paint. Empty, detached, hidden or exiting
 viewports cannot overwrite receipts with clamped zeros; a deliberate scroll to
 zero in a visible viewport is valid. Hidden selection updates do not auto-scroll.
 Portal restoration spans the slot-ref layout commits before paint; transient browser clamping cannot replace its logical receipt. A new pointer, touch, wheel or keyboard intent cancels pending restoration. No new persistence, polling or drawer keep-mounted policy is implied.
 Acceptance: `OPENCRAFT_SIDEBAR_SCROLL_ONLY=1 npx tsx scripts/smoke/shell/smoke-mobile-sidebar-gesture.ts`
 uses the actual AppShell/Sidebar and verifies reopen, zero, quick reversal,
 hidden selection updates and desktop/mobile handoff in light/dark/reduced motion.
+`npm run smoke:valdi-workbench-sidebar` covers paging and scroll restoration in
+the retained Valdi task stream when the mobile drawer reopens.
 
 ## Native conversation pinning
 
