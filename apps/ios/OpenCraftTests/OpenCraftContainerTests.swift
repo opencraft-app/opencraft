@@ -160,8 +160,28 @@ final class OpenCraftContainerTests: XCTestCase {
             MobileContainerProtocol.parseInboundLink("opencraft://source?url=https%3A%2F%2Fweb.example.org%2Fapp", allowDebugLoopback: false),
             .prefillSelfHostedSource(url: "https://web.example.org/app")
         )
+        XCTAssertEqual(
+            MobileContainerProtocol.parseInboundLink("https://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12", allowDebugLoopback: false),
+            .pairServer(url: "https://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12")
+        )
+        XCTAssertEqual(
+            MobileContainerProtocol.parseInboundLink("opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=mac_1234567890ab#code=ABCD12", allowDebugLoopback: false),
+            .pairServer(url: "opencraft://pair?relay=https%3A%2F%2Frelay.opencraft.app&m=mac_1234567890ab#code=ABCD12")
+        )
+        let claimLink = "https://my.opencraft.app/claim#ticket=" + String(repeating: "a", count: 32)
+        XCTAssertEqual(
+            MobileContainerProtocol.parseInboundLink(claimLink, allowDebugLoopback: false),
+            .pairServer(url: claimLink)
+        )
+        let shareLink = "https://my.opencraft.app/s/" + String(repeating: "b", count: 42)
+        XCTAssertEqual(
+            MobileContainerProtocol.parseInboundLink(shareLink, allowDebugLoopback: false),
+            .pairServer(url: shareLink)
+        )
         XCTAssertNil(MobileContainerProtocol.parseInboundLink("opencraft://pair?url=http%3A%2F%2Fserver.example.org", allowDebugLoopback: false))
         XCTAssertNil(MobileContainerProtocol.parseInboundLink("opencraft://pair?url=https%3A%2F%2Fuser%3Apass%40server.example.org", allowDebugLoopback: false))
+        XCTAssertNil(MobileContainerProtocol.parseInboundLink("http://my.opencraft.app/pair?m=mac_1234567890ab#code=ABCD12", allowDebugLoopback: false))
+        XCTAssertNil(MobileContainerProtocol.parseInboundLink("https://opencraft.invalid/pair?m=mac_1234567890ab#code=ABCD12", allowDebugLoopback: false))
 
         // Microphone permissions are granted only to the trusted main-frame origin; camera in WebView is denied.
         XCTAssertEqual(

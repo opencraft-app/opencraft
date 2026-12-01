@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUNDLED_SOURCE, decodeContentSource, encodeContentSource, isSelfHostedNavigation, selfHostedAuthentication, selfHostedSource } from "../../apps/mobile/src/runtime/content-source";
+import { BUNDLED_SOURCE, decodeContentSource, encodeContentSource, isSelfHostedNavigation, selfHostedAuthentication, selfHostedSource } from "@opencraft/client-product/content-source";
 
 test("source defaults to packaged code and persists only an explicitly selected HTTPS website", () => {
   assert.deepEqual(decodeContentSource(null), BUNDLED_SOURCE);

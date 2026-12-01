@@ -1,7 +1,13 @@
 #import "ValdiOverlayView.h"
 
-#if defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) && OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK && __has_include(<OpenCraftValdi/SCValdiRuntime.h>)
-#define OPENCRAFT_HAS_VALDI_RUNTIME 1
+#if !defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) || !OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK
+#error "OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1 is mandatory for OpenCraft iOS builds."
+#endif
+
+#if !__has_include(<OpenCraftValdi/SCValdiRuntime.h>)
+#error "OpenCraftValdi.xcframework is missing. Run `npm run build:valdi:ios` before compiling OpenCraft iOS."
+#endif
+
 #import <OpenCraftValdi/SCValdiConfiguration.h>
 #import <OpenCraftValdi/SCValdiContextProtocol.h>
 #import <OpenCraftValdi/SCValdiFunctionWithBlock.h>
@@ -9,9 +15,6 @@
 #import <OpenCraftValdi/SCValdiRuntime.h>
 #import <OpenCraftValdi/SCValdiRuntimeManager.h>
 #import <OpenCraftValdi/UIView+ValdiObjects.h>
-#else
-#define OPENCRAFT_HAS_VALDI_RUNTIME 0
-#endif
 
 static void PerformSystemHaptic(NSString *style) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -31,7 +34,6 @@ static void PerformSystemHaptic(NSString *style) {
     });
 }
 
-#if OPENCRAFT_HAS_VALDI_RUNTIME
 static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     static SCValdiRuntimeManager *manager;
     static dispatch_once_t once;
@@ -53,7 +55,6 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     });
     return manager.mainRuntime;
 }
-#endif
 
 @implementation ValdiOverlayView {
     UIView *_valdiContent;
@@ -67,19 +68,11 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
 }
 
 + (BOOL)isRuntimeLinked {
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     return YES;
-#else
-    return NO;
-#endif
 }
 
 + (id)sharedRuntime {
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     return OpenCraftValdiMainRuntime();
-#else
-    return nil;
-#endif
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -89,7 +82,6 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         self.opaque = NO;
         self.userInteractionEnabled = NO;
         _lastState = @{@"mode": @"idle"};
-#if OPENCRAFT_HAS_VALDI_RUNTIME
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillChangeFrameNotification
@@ -98,7 +90,6 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillHideNotification
                                                    object:nil];
-#endif
     }
     return self;
 }
@@ -111,7 +102,6 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     PerformSystemHaptic(style ?: @"selection");
 }
 
-#if OPENCRAFT_HAS_VALDI_RUNTIME
 - (NSDictionary<NSString *, id> *)buildMergedViewModel {
     NSMutableDictionary<NSString *, id> *vm = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
     vm[@"safeAreaTop"] = @(_safeTop);
@@ -230,7 +220,6 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         [self addSubview:_valdiContent];
     }
 }
-#endif
 
 - (void)applyState:(NSDictionary<NSString *, id> *)state
   interactiveModal:(BOOL)interactiveModal
@@ -238,7 +227,6 @@ floatingControlVisible:(BOOL)floatingControlVisible {
     _lastState = [state copy] ?: @{};
     _interactiveModal = interactiveModal;
     _floatingControlVisible = floatingControlVisible;
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     BOOL needsDisplay = interactiveModal || floatingControlVisible;
     if (needsDisplay) {
         [self ensureValdiMounted];
@@ -248,13 +236,9 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         _valdiContent.hidden = !needsDisplay;
     }
     self.userInteractionEnabled = needsDisplay;
-#else
-    self.userInteractionEnabled = NO;
-#endif
 }
 
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     if (!self.userInteractionEnabled || self.hidden) {
         return NO;
     }
@@ -271,11 +255,9 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         );
         return CGRectContainsPoint(hitRect, point);
     }
-#endif
     return NO;
 }
 
-#if OPENCRAFT_HAS_VALDI_RUNTIME
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
     UIEdgeInsets insets = self.safeAreaInsets;
@@ -306,6 +288,5 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         _valdiContent.valdiContext.viewModel = [self buildMergedViewModel];
     }
 }
-#endif
 
 @end

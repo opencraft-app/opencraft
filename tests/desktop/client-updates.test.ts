@@ -34,7 +34,7 @@ import { createDesktopLocaleRuntime } from "../../apps/desktop/src/desktop-local
 import { evaluateDesktopQuit } from "../../apps/desktop/src/desktop-quit-guard";
 import { buildDesktopTrayTemplate } from "../../apps/desktop/src/desktop-tray-model";
 import { projectClientUpdateNotice } from "../../apps/workbench-web/src/runtime/client-update-store";
-import { StreamingSha256 } from "../../apps/mobile/src/runtime/streaming-sha256";
+import { StreamingSha256 } from "@opencraft/client-product/streaming-sha256";
 import {
   artifactContentType,
   buildPlatformsMap,
