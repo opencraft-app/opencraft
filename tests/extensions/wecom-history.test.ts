@@ -16,6 +16,7 @@ import { SessionCapabilityMcp } from "../../packages/session-capabilities/src/mc
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Switchboard } from "../../plugins/im/src/switchboard.js";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 
 const ref = { serverId: "server", threadId: "thread" },
   signal = () => new AbortController().signal;
@@ -83,8 +84,9 @@ test("API errors redact transport/provider content, cap response size, and honor
 });
 
 async function fixture(t: test.TestContext) {
+  const cleanup = ownedCleanup(t);
   const dir = await mkdtemp(join(tmpdir(), "wecom-history-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  cleanup.last(() => rm(dir, { recursive: true, force: true }));
   let valid = true,
     member = true,
     tokens = 0,
@@ -201,7 +203,7 @@ async function fixture(t: test.TestContext) {
       return json(response);
     },
   }, await Switchboard.open(join(dir, "im-switchboard.sqlite")));
-  t.after(() => service.close());
+  cleanup.own(() => service.close());
   await service.store.saveChannel(
     {
       id: "bot",
@@ -248,6 +250,7 @@ async function fixture(t: test.TestContext) {
     service,
     caps,
     args,
+    own: cleanup.own,
     requests,
     post,
     unregister,
@@ -399,7 +402,7 @@ test("production signed MCP exposes and invokes all four native read tools preau
   const f = await fixture(t),
     mcp = new SessionCapabilityMcp(f.caps, randomBytes(32));
   await mcp.listen();
-  t.after(() => mcp.close());
+  f.own(() => mcp.close());
   const session = { ...ref, execution: { inputId: "input", executionId: "execution" } };
   assert.deepEqual(f.caps.tools(session), f.caps.tools(ref));
   const config = mcp.config(session) as any;
@@ -415,7 +418,7 @@ test("production signed MCP exposes and invokes all four native read tools preau
       requestInit: { headers: config.http_headers },
     }),
   );
-  t.after(() => client.close());
+  f.own(() => client.close());
   const result = await client.callTool({
     name: "wecom_read_channel",
     arguments: f.args,

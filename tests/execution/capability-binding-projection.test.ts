@@ -6,16 +6,18 @@ import { join } from "node:path";
 import { CapabilityBindings, type CapabilityBindingWrite } from "@opencraft/session-capabilities/bindings";
 import { CapabilityBindingProjection } from "@opencraft/session-capabilities/binding-projection";
 import { openServerCoreOwner } from "@opencraft/storage-node/server-owner";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 
 const a = { serverId: "server-a", threadId: "thread-a" };
 const b = { serverId: "server-a", threadId: "thread-b" };
 const run = { ...b, execution: { executionId: "exec-1", inputId: "input-1" } };
 
 async function storeIn(t: test.TestContext) {
+  const cleanup = ownedCleanup(t);
   const directory = await mkdtemp(join(tmpdir(), "capability-projection-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  cleanup.last(() => rm(directory, { recursive: true, force: true }));
   const store = new CapabilityBindings(join(directory, "bindings.sqlite"));
-  t.after(() => store.close());
+  cleanup.own(() => store.close());
   return store;
 }
 

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { openServerDatabase, SERVER_DATA_CONTRACT } from "@opencraft/storage-node/server";
 import { openServerCoreOwner } from "@opencraft/storage-node/server-owner";
 import { ActorStore } from "@opencraft/access-control/actors";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 
 const principal = {
   provider: "fixture",
@@ -91,10 +92,11 @@ test("the Headless owner Worker serves shared notes durably through its async po
 });
 
 test("creation receipt writes await the Server Worker while the main thread services timers", async (t) => {
+  const cleanup = ownedCleanup(t);
   const directory = await mkdtemp(join(tmpdir(), "server-core-create-receipts-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  cleanup.last(() => rm(directory, { recursive: true, force: true }));
   const storage = await openServerCoreOwner(directory);
-  t.after(() => storage.close());
+  cleanup.own(() => storage.close());
   const input = { actorId: "fixture-actor", serverId: "server", operationKey: "key", fingerprint: "hash" };
   let settled = false;
   storage.database.exec("BEGIN IMMEDIATE");

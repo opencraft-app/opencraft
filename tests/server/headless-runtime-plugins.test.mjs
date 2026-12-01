@@ -278,8 +278,28 @@ test("shutdown drains accepted plugin requests and closes plugins before identit
     release();
     return app.close();
   });
-  const pending = fetch(app.url + "/__fixture_lifecycle", { headers: { "x-fixture-proof": "member" } });
-  while (!events.includes("request-start")) await new Promise((resolve) => setTimeout(resolve, 5));
+  let pendingSettled = null;
+  const pending = fetch(app.url + "/__fixture_lifecycle", { headers: { "x-fixture-proof": "member" } }).then(
+    (response) => {
+      pendingSettled = `status ${response.status}`;
+      return response;
+    },
+    (error) => {
+      pendingSettled = `fetch rejected: ${error instanceof Error ? error.message : String(error)}`;
+      throw error;
+    },
+  );
+  const startDeadline = Date.now() + 10_000;
+  while (!events.includes("request-start")) {
+    if (pendingSettled) {
+      pending.catch(() => {});
+      assert.fail(`lifecycle plugin request settled before reaching handler: ${pendingSettled}`);
+    }
+    if (Date.now() >= startDeadline) {
+      assert.fail("timed out waiting for lifecycle plugin request to reach handler");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   const closed = app.close();
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(!events.includes("plugin-close"), "an accepted request finishes before its plugin closes");

@@ -10,6 +10,7 @@ import { ImChannelService } from "../../apps/headless-server/src/im-channel-serv
 import { channelSyncContext, createChannelSyncDependencies } from "../../apps/headless-server/src/im-plugins.mjs";
 import { startHeadlessServer } from "../../apps/headless-server/src/headless-server.mjs";
 import type { ChannelSyncTransport, ChannelArrival } from "../../plugins/im/src/channel-sync";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 
 async function fixture(t: test.TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "headless-channels-"));
@@ -483,7 +484,8 @@ test("actual Headless application mounts both factory callback routes and retire
       headlessHostId: "opencraft-server",
     }),
   );
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const cleanup = ownedCleanup(t);
+  cleanup.last(() => rm(root, { recursive: true, force: true }));
   const a = adapter("alpha"),
     b = adapter("beta");
   const app = await startHeadlessServer(
@@ -501,7 +503,7 @@ test("actual Headless application mounts both factory callback routes and retire
       },
     },
   );
-  t.after(() => app.close());
+  cleanup.own(() => app.close());
   for (const id of ["alpha", "beta"]) {
     const response = await fetch(app.url + "/__opencraft_im/channel-callback/" + id, { method: "POST" });
     assert.equal(response.status, 200);
