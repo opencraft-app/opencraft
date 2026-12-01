@@ -1,6 +1,8 @@
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import type {
   DuplexTransport,
+  ParsedRpcFrame,
+  RpcFrameListener,
   TransportStatus,
   TransportSubmissionContext,
 } from "@opencraft/appserver-client/transport";
@@ -76,7 +78,7 @@ export const CODEX_HOST_CLIENT = "opencraft-host-services";
  * may be the provider bridge, the legacy Codex Host, or both.
  */
 export class CodexHostServices implements DuplexTransport, CodexHostServiceClients {
-  private readonly listeners = new Set<(frame: string) => void>();
+  private readonly listeners = new Set<RpcFrameListener>();
   private readonly clients = new Set<string>();
   private readonly initializing = new Set<string>();
   /** Routed requests some service observes, until their answer passes. */
@@ -103,7 +105,7 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
     events?: (listener: (method: string, params: Value) => void) => () => void,
   ) {
     this.services = services(this);
-    routing.subscribeMessage((frame) => this.receive(frame));
+    routing.subscribeMessage((frame, parsed) => this.receive(frame, parsed));
     this.stopEvents = events?.((method, params) => this.notifyServices(method, params));
   }
   private notifyServices(method: string, params: Value): void {
@@ -158,7 +160,7 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
   subscribeStatus(listener: (status: TransportStatus) => void) {
     return this.routing.subscribeStatus(listener);
   }
-  subscribeMessage(listener: (frame: string) => void) {
+  subscribeMessage(listener: RpcFrameListener) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -181,7 +183,7 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
     const value = JSON.stringify({ jsonrpc: "2.0", ...frame, ...(client ? { [LOGICAL_CLIENT_FIELD]: client } : {}) });
     for (const listener of this.listeners) listener(value);
   }
-  private receive(raw: string): void {
+  private receive(raw: string, parsed?: ParsedRpcFrame): void {
     let frame: Value;
     try {
       frame = JSON.parse(raw);
@@ -237,7 +239,7 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
       for (const listener of this.listeners) listener(JSON.stringify(frame));
       return;
     }
-    for (const listener of this.listeners) listener(raw);
+    for (const listener of this.listeners) listener(raw, parsed);
   }
 
   send(frame: string, signal?: AbortSignal) {

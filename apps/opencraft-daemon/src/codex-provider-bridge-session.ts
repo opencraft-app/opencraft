@@ -9,6 +9,7 @@ import {
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import type {
   DuplexTransport,
+  RpcFrameListener,
   TransportStatus,
   TransportSubmissionContext,
 } from "@opencraft/appserver-client/transport";
@@ -86,6 +87,10 @@ export async function observeCodexBridgeHistory(
   });
 }
 
+const HISTORY_READ_METHODS = new Set([
+  "thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences",
+]);
+
 /** Opt-in composition around the existing Core path. No gateway child/owner. */
 /** Turn notifications usage collection follows (see the local Host's token usage runtime). */
 const PASSIVE_THREAD_REQUESTS = new Set([
@@ -102,7 +107,7 @@ const USAGE_NOTIFICATIONS = new Set([
 
 export class CodexProviderBridgeSession implements DuplexTransport {
   private gateway: BridgeGatewaySession;
-  private listeners = new Set<(frame: string) => void>();
+  private listeners = new Set<RpcFrameListener>();
   private clients = new Map<string, BridgeClient>();
   private clientEpoch = 0;
   // Bridge admission and identities are already durable in Engine Host. Retain
@@ -693,7 +698,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   subscribeStatus(listener: (status: TransportStatus) => void) {
     return this.legacy.subscribeStatus(listener);
   }
-  subscribeMessage(listener: (frame: string) => void) {
+  subscribeMessage(listener: RpcFrameListener) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -759,6 +764,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       pending = this.pending.get(key);
     if (pending && ("result" in frame || "error" in frame)) {
       this.pending.delete(key);
+      if (frame.id !== undefined && HISTORY_READ_METHODS.has(pending.method) && frame.jsonrpc === "2.0") {
+        if (!this.closed) {
+          const parsed = raw.length >= 16 * 1024 * 1024 ? frame : undefined;
+          for (const listener of this.listeners) listener(raw, parsed);
+        }
+        return;
+      }
       const result = object(frame.result);
       if (pending.method === CODEX_MAINTENANCE_READ && frame.result && typeof frame.result === "object") {
         result.pendingAdmissions = (Number(result.pendingAdmissions) || 0) + this.admissionsInFlight;
@@ -861,10 +873,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     }
     this.emit(frame);
   }
-  send(frame: string): Promise<void> {
-    return this.sendWithContext(frame, { sender: null });
+  send(frame: string, signal?: AbortSignal): Promise<void> {
+    return this.sendWithContext(frame, { sender: null }, signal);
   }
-  async sendWithContext(raw: string, context: TransportSubmissionContext): Promise<void> {
+  async sendWithContext(raw: string, context: TransportSubmissionContext, signal?: AbortSignal): Promise<void> {
     context.resourceOwner?.assertCurrent();
     if (context.validUntil !== undefined && context.validUntil <= Date.now())
       throw Error("Execution authorization expired");
@@ -935,12 +947,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       if (!native) throw Error("Bridge thread has no native session yet");
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
       const pinned = JSON.stringify({ ...frame, params: { ...p, threadId: native } });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(pinned, context) : this.legacy.send(pinned);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(pinned, context, signal) : this.legacy.send(pinned);
     }
     // The local Host's desktop serves bridge Threads too: it reads the Thread by its native session.
     if (method === OPENCRAFT_DESKTOP_ATTACH && typeof p.threadId === "string" && this.gateway.owns(p.threadId)) {
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context) : this.legacy.send(raw);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context, signal) : this.legacy.send(raw);
     }
     // Thread orchestration control is a trusted lane of the local Host over Core's orchestration
     // channel, independent of Thread routing: a bridge parent is named by its native session.
@@ -953,7 +965,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         throw Error("Bridge thread has no native session yet");
       const routed = parent ? JSON.stringify({ ...frame, params: { ...p, threadId: parent } }) : raw;
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(routed, context) : this.legacy.send(routed);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(routed, context, signal) : this.legacy.send(routed);
     }
     const optIn = method === "thread/start" && p.agentBridge !== undefined;
     const optInRequest = object(p.agentBridge);
@@ -972,7 +984,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     // Collaboration is owned by the local Host and uses the public Thread ID.
     if (method === COLLABORATION_METHOD || method?.startsWith("opencraft/schedules/") || method === "opencraft/turn-recovery/read") {
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context) : this.legacy.send(raw);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context, signal) : this.legacy.send(raw);
     }
     if (!optIn && method !== undefined) await this.prepareRoute(method, threadId, p.watch);
     // Maintenance pauses new work on bridge threads exactly as on legacy ones;
@@ -1010,8 +1022,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         throw Error("Bridge thread has no retained owner; native fallback refused");
       if (typeof method === "string" && frame.id !== undefined)
         this.pending.set(JSON.stringify([client, frame.id]), { method, client, params: p });
-      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(raw, context);
-      return this.legacy.send(raw);
+      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(raw, context, signal);
+      return this.legacy.send(raw, signal);
     }
     if (method === undefined) throw Error("Bridge request method required");
     const identity = this.clients.get(client);
@@ -1066,7 +1078,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       this.policy.prepareInput && Array.isArray(input)
         ? this.policy.prepareInput(threadId, clientId, input, context, purpose)
         : input;
-    const historyRead = ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"].includes(method);
+    const historyRead = HISTORY_READ_METHODS.has(method);
     const execute = async () => {
       let result: unknown;
       let acceptedReplay = false;

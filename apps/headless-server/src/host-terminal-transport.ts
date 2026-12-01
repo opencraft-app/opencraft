@@ -5,7 +5,7 @@ import { TerminalCapacityError, type PreparedProcessIdentity } from '@opencraft/
 import { validateEnvironmentName } from '@opencraft/execution-environment/account-environment';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 import { HOST_TERMINAL_METHODS, isHostTerminalMethod, OPENCRAFT_METHOD_ACCESS_EXTENSION } from '@opencraft/appserver-protocol';
-import type { DuplexTransport, TransportSubmissionContext } from '@opencraft/appserver-client';
+import type { DuplexTransport, ParsedRpcFrame, RpcFrameListener, TransportSubmissionContext } from '@opencraft/appserver-client';
 import type { EnvironmentExecutionScope, ExecutionEnvironmentRuntime } from '@opencraft/execution-environment';
 import type { EnvironmentLaunchContextV2, EnvironmentLaunchTarget } from '@opencraft/execution-environment/environment-delivery';
 
@@ -149,23 +149,25 @@ export class HostTerminalSession {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
-  project(frame: string): string | null {
-    const value = object(JSON.parse(frame));
+  project(frame: string, parsed?: ParsedRpcFrame): string | null {
+    const value = object(parsed ?? JSON.parse(frame));
+    let projected = frame;
     const key = JSON.stringify([value[LOGICAL_CLIENT_FIELD] ?? '', value.id]);
     if (this.initializing.delete(key) && !value.error) {
       this.initialized.add(String(value[LOGICAL_CLIENT_FIELD] ?? ''));
       const result = object(value.result), capabilities = object(result.capabilities), extensions = object(capabilities.extensions);
       const access = object(extensions[OPENCRAFT_METHOD_ACCESS_EXTENSION]);
-      value.result = { ...result, capabilities: { ...capabilities, extensions: { ...extensions,
+      const decorated = { ...result, capabilities: { ...capabilities, extensions: { ...extensions,
         ...(Array.isArray(access.methods) ? { [OPENCRAFT_METHOD_ACCESS_EXTENSION]: { version: 1,
           methods: [...new Set([...access.methods.filter((method: string) => !method.startsWith('process/')), ...(this.available || this.selectService ? HOST_TERMINAL_METHODS : [])])] } } : {}),
         'opencraft/terminal': { version: 1, available: this.available, recovery: this.available,
           ...(this.selectService ? { selection: 'per-request' } : {}) },
       } } };
+      projected = JSON.stringify({ ...value, result: decorated });
     }
     // All process messages belong to the selected Hands owner.
     if (typeof value.method === 'string' && value.method.startsWith('process/')) return null;
-    return JSON.stringify(value);
+    return projected;
   }
   async receive(frame: string, context: TransportSubmissionContext, signal?: AbortSignal): Promise<boolean> {
     const value = object(JSON.parse(frame)), params = object(value.params), clientId = value[LOGICAL_CLIENT_FIELD];
@@ -220,9 +222,12 @@ export class HostTerminalTransport implements DuplexTransport {
   subscribeStatus(listener: Parameters<DuplexTransport['subscribeStatus']>[0]) { return this.inner.subscribeStatus(listener); }
   captureMessageScope() { return this.inner.captureMessageScope?.() ?? (() => !this.closed && this.inner.status.state === 'open'); }
   subscribeRecoveryHint(listener: () => void) { return this.inner.subscribeRecoveryHint?.(listener) ?? (() => {}); }
-  subscribeMessage(listener: (frame: string) => void) {
+  subscribeMessage(listener: RpcFrameListener) {
     const removeTerminal = this.terminal.subscribeMessage(listener);
-    const removeNative = this.inner.subscribeMessage(frame => { const projected = this.terminal.project(frame); if (projected !== null) listener(projected); });
+    const removeNative = this.inner.subscribeMessage((frame, parsed) => {
+      const projected = this.terminal.project(frame, parsed);
+      if (projected !== null) listener(projected, projected === frame ? parsed : undefined);
+    });
     return () => { removeTerminal(); removeNative(); };
   }
   send(frame: string, signal?: AbortSignal) { return this.sendWithContext(frame, { sender: null }, signal); }

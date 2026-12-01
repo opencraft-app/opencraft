@@ -309,7 +309,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       const message = { id, method, params };
       if (historyReads) {
         // The dedicated reader owns this read's deadline and frame failure.
-        void historyReads.read(message).then(reply => this.receive(JSON.parse(reply))).catch(() => {
+        void historyReads.readValue(message).then(reply => this.receive(reply)).catch(() => {
           if (this.pending.delete(id)) reject(new CodexBridgeError('unknown-outcome', 'History read connection is unavailable'));
         });
       } else {

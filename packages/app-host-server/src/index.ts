@@ -42,6 +42,7 @@ export interface AppHostServerOptions {
     receive(frame: string): boolean | Promise<boolean>;
     rewrite?(frame:string):string;
     prepare?(frame:string):Promise<void>;
+    prepareAndProject?(frame: string | Record<string, unknown>): Promise<string | null>;
     project(frame: string): string | null;
     close(): void;
   };
@@ -543,8 +544,8 @@ export class AppHostServer {
           this.publish(slot.hostId, generation, { type: "host/status", hostId: slot.hostId, generation, status: publicStatus });
         };
         // Keep each acquired disposer even if a later subscription throws.
-        physical.disposers.push(transport.subscribeMessage(frame => {
-          if (ownsRecord()) this.publish(slot.hostId, generation, { type: "host/frame", hostId: slot.hostId, generation, frame });
+        physical.disposers.push(transport.subscribeMessage((frame, parsed) => {
+          if (ownsRecord()) this.publish(slot.hostId, generation, { type: "host/frame", hostId: slot.hostId, generation, frame }, parsed);
         }));
         physical.disposers.push(transport.subscribeStatus(publishStatus));
         record = { physical, generation, forwarding: new AbortController() };
@@ -698,9 +699,9 @@ export class AppHostServer {
     return promise;
   }
 
-  private publish(hostId: string, generation: number, message: AppHostToRendererMessage): void {
+  private publish(hostId: string, generation: number, message: AppHostToRendererMessage, parsed?: Readonly<Record<string, unknown>>): void {
     if (this.options.logicalClientRouting && message.type === "host/frame") {
-      const payload = JSON.parse(message.frame) as Record<string, unknown>;
+      const payload = parsed ?? (JSON.parse(message.frame) as Record<string, unknown>);
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Invalid logical RPC frame");
       const target = payload[LOGICAL_CLIENT_FIELD];
       if (target !== undefined) {
@@ -708,7 +709,7 @@ export class AppHostServer {
         const claim = this.slots.get(hostId)?.claims.get(target);
         if (!claim || !this.connections.has(claim.connection) || claim.generation !== generation || !claim.connection.ownsHost(hostId, generation)) return;
         const { [LOGICAL_CLIENT_FIELD]: _target, ...body } = payload;
-        claim.connection.post({ ...message, frame: JSON.stringify(body), leaseId: claim.leaseId });
+        claim.connection.post({ ...message, leaseId: claim.leaseId }, body);
         return;
       }
       // Only ownerless notifications may fan out to admitted connections.
@@ -972,32 +973,39 @@ export class AppHostServerConnection {
   }
 
   private accessOutbound=Promise.resolve();
-  post(message: AppHostToRendererMessage): void {
+  post(message: AppHostToRendererMessage, routed?: Record<string, unknown>): void {
     this.deliver(() => {
       if (message.type === 'host/frame' && this.createRpcAccessSession) {
+        const raw = () => routed ? JSON.stringify(routed) : message.frame;
         const leases = [...this.leases.values()].filter(lease => lease.hostId === message.hostId && lease.generation === message.generation && (message.leaseId === undefined || lease.leaseId === message.leaseId));
         for (const lease of leases) {
           if (this.closed) return;
           const access=this.accessSession(lease.hostId,lease.leaseId,lease.generation)!;
-          if(access.prepare) {
+          if(access.prepare || access.prepareAndProject) {
             const current = () => !this.closed
               && this.leases.get(hostScopedKey(lease.hostId,lease.leaseId))?.generation === lease.generation
               && this.accessSessions.get(hostScopedKey(lease.hostId,lease.leaseId))?.session === access;
             this.accessOutbound=this.accessOutbound.then(async()=>{
               if(!current())return;
-              await access.prepare!(message.frame);
-              if(!current())return;
-              const projected=access.project(message.frame);
-              if(!this.closed && projected!==null)this.port.postMessage({...message,leaseId:lease.leaseId,frame:projected});
+              let projected: string | null;
+              if (access.prepareAndProject) {
+                projected = await access.prepareAndProject(routed ?? message.frame);
+              } else {
+                const frame = raw();
+                await access.prepare!(frame);
+                if (!current()) return;
+                projected = access.project(frame);
+              }
+              if (current() && projected !== null) this.port.postMessage({...message,leaseId:lease.leaseId,frame:projected});
             }).catch(()=>{this.retireFailedDelivery();});
             continue;
           }
-          const frame = access.project(message.frame);
+          const frame = access.project(raw());
           if (!this.closed && frame !== null) this.port.postMessage({...message,leaseId:lease.leaseId,frame});
         }
         return;
       }
-      this.port.postMessage(message);
+      this.port.postMessage(message.type === "host/frame" && routed ? { ...message, frame: JSON.stringify(routed) } : message);
     });
   }
 

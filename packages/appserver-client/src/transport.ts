@@ -92,6 +92,11 @@ export interface TransportSendProgressOptions {
   readonly signal?: AbortSignal;
 }
 
+/** The optional parsed reply is an in-process copy of the same frame. Forward
+ * it only with unchanged bytes and do not modify it. It is never a wire field. */
+export type ParsedRpcFrame = Readonly<Record<string, unknown>>;
+export type RpcFrameListener = (frame: string, parsed?: ParsedRpcFrame) => void;
+
 export interface DuplexTransport {
   readonly status: TransportStatus;
   connect(signal?: AbortSignal): Promise<void>;
@@ -104,7 +109,7 @@ export interface DuplexTransport {
    * No validity after the callback, send authority or wire field is implied.
    * Optional only for compatibility with legacy opaque providers. */
   captureMessageScope?(): () => boolean;
-  subscribeMessage(listener: (frame: string) => void): () => void;
+  subscribeMessage(listener: RpcFrameListener): () => void;
   subscribeStatus(listener: (status: TransportStatus) => void): () => void;
   /** Platform hint (foreground/network return); connection owner decides whether to retry. */
   subscribeRecoveryHint?(listener: () => void): () => void;

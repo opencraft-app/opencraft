@@ -148,10 +148,9 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const control = new CodexCoreControlClient(options.coreEndpoint, options.coreAuthToken);
   const historyReads = new CodexCoreReadIsolation(
     (signal) => reader.health(signal),
-    { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
   );
-  const isolatedRead = async (method: string, params: Value): Promise<unknown> => {
-    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params })));
+  const isolatedRead = async (method: string, params: Value, signal?: AbortSignal): Promise<unknown> => {
+    const reply = await historyReads.readValue({ id: randomUUID(), method, params }, signal);
     if (reply.error) {
       const failure = object(reply.error);
       throw Object.assign(new Error(text(failure.message) || "Codex history read failed"), failure);
@@ -372,8 +371,8 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       await ensureStoresOpen();
       await fallback.connect();
     },
-    send: (raw) => fallback.send(raw),
-    sendWithContext: (raw, context) => fallback.sendWithContext(raw, context),
+    send: (raw, signal) => fallback.send(raw, signal),
+    sendWithContext: (raw, context, signal) => fallback.sendWithContext(raw, context, signal),
     close: () => fallback.close(),
   };
 

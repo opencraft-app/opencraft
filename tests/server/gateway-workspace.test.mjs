@@ -10,6 +10,9 @@ import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import WebSocket, { WebSocketServer } from "ws";
+import { CodexCoreReadIsolation } from "@opencraft/account-pool-host/codex-core-read-isolation";
+import { startOrchestrationCallbackRelay } from "../../apps/codex-core/src/orchestration-callback-lane.ts";
 import {
   createAgentIncarnation,
   createWorkspaceAgentSupervisor,
@@ -237,6 +240,295 @@ test(
 
     // The shared run directory is never consulted for Brain/Hands owners: it does not exist.
     await assert.rejects(access(join(data, "run")), { code: "ENOENT" });
+  },
+);
+
+test(
+  "isolated Codex history crosses the Brain and Gateway relays without interrupting control",
+  {
+    timeout: 60_000,
+  },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "oc-gw-history-"));
+    const data = join(root, "data");
+    const ownerPath = join(root, "native-internal.sock");
+    const token = randomBytes(32).toString("hex");
+    const mib = 1024 * 1024;
+    let brain, hands, workspace, reader, control;
+    const native = createHttpServer();
+    const upstream = new WebSocketServer({ server: native });
+    t.after(async () => {
+      reader?.close();
+      control?.terminate();
+      await workspace?.close();
+      await Promise.all([brain?.stop(), hands?.stop()]);
+      for (const socket of upstream.clients) socket.terminate();
+      upstream.close();
+      await new Promise((resolve) => native.close(resolve));
+      await rm(root, { recursive: true, force: true });
+    });
+    await mkdir(data);
+    await listen(native, ownerPath);
+
+    let releaseRead;
+    const held = new Promise((resolve) => {
+      releaseRead = resolve;
+    });
+    const slowSockets = new Set();
+    let overflowNativeRequests = 0;
+    let atLimitTextBytes;
+    let historyReached;
+    const started = new Promise((resolve) => {
+      historyReached = resolve;
+    });
+    upstream.on("connection", (socket) => {
+      socket.on("error", () => {});
+      socket.on("message", async (raw) => {
+        const { id, method, params } = JSON.parse(String(raw));
+        if (id === undefined) return;
+        if (params?.threadId === "overflow") overflowNativeRequests++;
+        if (params?.threadId?.startsWith("slow-")) {
+          slowSockets.add(socket);
+          socket.once("close", () => slowSockets.delete(socket));
+          return;
+        }
+        if (method === "thread/start") {
+          socket.send(JSON.stringify({ id, result: { thread: { id: "private-thread" } } }));
+          return;
+        }
+        if (params?.threadId === "alias") {
+          socket.send('{"id":' + JSON.stringify(id) + ',"result":{"thread":{"\\u0069d":"private-thread"}}}');
+          return;
+        }
+        if (params?.threadId === "delivery") {
+          socket.send(JSON.stringify({ id, result: { text: "x".repeat(3 * mib) } }));
+          return;
+        }
+        if (method === "thread/turns/list" && params.threadId === "large") {
+          historyReached();
+          await held;
+          socket.send(JSON.stringify({ id, result: { data: [{ id: "old", text: "x".repeat(64 * mib) }] } }));
+        } else if (method === "thread/turns/list" && ["at-limit", "oversize"].includes(params.threadId)) {
+          const prefix = Buffer.from(JSON.stringify({ id }).slice(0, -1) + ',"result":{"number":1e+20,"text":"');
+          const suffix = 'z"}}';
+          const payloadBytes = (params.threadId === "at-limit" ? 100 : 112) * mib;
+          const textBytes = payloadBytes - prefix.length - suffix.length;
+          if (params.threadId === "at-limit") atLimitTextBytes = textBytes + 1;
+          socket.send(prefix, { fin: false, binary: false });
+          const chunk = Buffer.alloc(mib, "x");
+          for (let left = textBytes; left > 0 && socket.readyState === WebSocket.OPEN; left -= mib) {
+            await new Promise((resolve) =>
+              socket.send(chunk.subarray(0, Math.min(left, mib)), { fin: false }, resolve),
+            );
+          }
+          if (socket.readyState === WebSocket.OPEN) socket.send(suffix);
+        } else {
+          socket.send(JSON.stringify({ id, result: { method, threadId: params?.threadId } }));
+        }
+      });
+    });
+    brain = await container(root, "brain", () => [
+      [
+        "codex-native",
+        async (path) => {
+          const relay = await startOrchestrationCallbackRelay(path, ownerPath, { historyDeliveryTimeoutMs: 4000 });
+          return {
+            close: (done) => {
+              void relay.close().then(done, done);
+            },
+          };
+        },
+      ],
+      [
+        "codex-control",
+        (path) =>
+          listen(
+            createHttpServer((req, res) => {
+              if (req.headers.authorization !== `Bearer ${token}`) {
+                res.writeHead(401).end();
+                return;
+              }
+              res.end(JSON.stringify({ protocolVersion: 1, pid: 41, codexPid: 42, nativeSocket: ownerPath }));
+            }),
+            path,
+          ),
+        () => ({ token }),
+      ],
+      ["pi", echo],
+      ["dsh", echo],
+    ]);
+    hands = await container(root, "hands", () => [
+      ["terminal", echo, () => ({ token })],
+      ["files", echo, () => ({ token })],
+      ["browser", echo],
+    ]);
+    workspace = await openGatewayWorkspace({
+      dataDirectory: data,
+      env: { OPENCRAFT_WORKSPACE_LINK_ROOT: join(root, "links") },
+      endpointDirectories: { brain: brain.endpoints, hands: hands.endpoints },
+      log: () => {},
+    });
+    const health = async () => ({
+      ...(await workspace.codexHealth()),
+      nativeSocket: workspace.codexRuntime.nativeSocket,
+    });
+    reader = new CodexCoreReadIsolation(health);
+    control = new WebSocket(`ws+unix://${workspace.codexRuntime.nativeSocket}:/?opencraftLane=test-control`);
+    await once(control, "open");
+    const callControl = async (method, params) => {
+      const response = once(control, "message");
+      control.send(JSON.stringify({ id: method, method, params }));
+      return JSON.parse(String((await response)[0]));
+    };
+    assert.equal((await callControl("initialize")).result.method, "initialize");
+    const read = async (id) =>
+      JSON.parse(
+        await reader.read({
+          id,
+          method: "thread/turns/list",
+          params: { threadId: id, limit: 1 },
+        }),
+      );
+    const large = read("large");
+    await started;
+    try {
+      assert.equal((await callControl("model/list")).id, "model/list");
+      assert.equal((await workspace.codexHealth()).codexPid, 42);
+      assert.equal((await read("peer")).result.threadId, "peer");
+    } finally {
+      releaseRead();
+    }
+    const page = await large;
+    assert.equal(page.error?.code, undefined, JSON.stringify(page.error));
+    assert.equal(page.id, "large");
+    assert.equal(page.result.data[0].id, "old");
+    assert.equal(page.result.data[0].text.length, 64 * mib);
+
+    {
+      const atLimit = await read("at-limit");
+      assert.equal(atLimit.error?.code, undefined, JSON.stringify(atLimit.error));
+      assert.equal(atLimit.result.number, 1e20);
+      assert.equal(atLimit.result.text.length, atLimitTextBytes);
+      assert.equal(atLimit.result.text.at(-1), "z");
+    }
+
+    const [oversize, peer] = await Promise.all([read("oversize"), read("other")]);
+    assert.equal(oversize.id, "oversize");
+    assert.equal(oversize.error?.code, -32072);
+    assert.deepEqual(oversize.error.data, { code: "HISTORY_RESPONSE_TOO_LARGE", retryable: false });
+    assert.equal(peer.result.threadId, "other");
+    assert.equal((await callControl("model/list")).id, "model/list");
+    assert.equal((await workspace.codexHealth()).codexPid, 42);
+    assert.equal((await read("later")).result.threadId, "later");
+    assert.equal(
+      (
+        await callControl("thread/start", {
+          __opencraftOrchestrationOperation: "allocation",
+          __opencraftDeferPublication: true,
+        })
+      ).result.thread.id,
+      "private-thread",
+    );
+    assert.equal((await read("private-thread")).error.code, -32004);
+    assert.equal((await read("alias")).error.code, -32004, "a response reference is checked before raw delivery");
+    assert.equal(
+      (await callControl("opencraft/orchestration/publish", { operationId: "allocation" })).result.published,
+      true,
+    );
+    assert.equal((await read("alias")).result.thread.id, "private-thread");
+
+    await t.test(
+      "read disconnects and Host deadlines release all native sockets before the next admission",
+      async () => {
+        for (const trigger of ["disconnect", "deadline"]) {
+          const departing = new CodexCoreReadIsolation(health, {
+            maxPayload: 100 * mib,
+            concurrency: 4,
+            queue: 0,
+            timeoutMs: trigger === "deadline" ? 2000 : 30_000,
+          });
+          try {
+            const pending = Array.from({ length: 4 }, (_, i) =>
+              departing.read({
+                id: i,
+                method: "thread/turns/list",
+                params: { threadId: "slow-" + i },
+              }),
+            );
+            await until(() => slowSockets.size === 4, 1500);
+            if (trigger === "disconnect") {
+              const start = performance.now();
+              const overflow = await read("overflow");
+              assert.equal(overflow.error?.code, -32073);
+              assert.deepEqual(overflow.error.data, { code: "HISTORY_READ_UNAVAILABLE", retryable: true });
+              assert(performance.now() - start < 1000, "a saturated Brain rejects the fifth read before a slot opens");
+              assert.equal(slowSockets.size, 4);
+              assert.equal(overflowNativeRequests, 0);
+              departing.close();
+            }
+            for (const reply of await Promise.all(pending)) assert.equal(JSON.parse(reply).error.code, -32073);
+            await until(() => slowSockets.size === 0, 1000);
+            const start = performance.now();
+            assert.equal((await read("fifth")).result.threadId, "fifth");
+            assert(performance.now() - start < 1000, "a replacement read acquires released capacity promptly");
+            assert.equal(overflowNativeRequests, 0, "rejected work is never forwarded when a slot opens");
+          } finally {
+            departing.close();
+          }
+        }
+      },
+    );
+
+    await t.test(
+      "the Gateway carries history fragments with stale and duplicate pongs while control stays responsive",
+      async () => {
+        const connect = async () => {
+          const socket = new WebSocket(`ws+unix://${workspace.codexRuntime.nativeSocket}:/?opencraftHistory=1`, {
+            autoPong: false,
+            maxPayload: 100 * mib,
+          });
+          t.after(() => socket.terminate());
+          await once(socket, "open");
+          const initialized = once(socket, "message");
+          socket.send(JSON.stringify({ id: "init", method: "initialize" }));
+          assert.deepEqual(JSON.parse(String((await initialized)[0])), { id: "init", result: {} });
+          return socket;
+        };
+        const request = {
+          id: "opencraft-history-00000000000",
+          method: "thread/turns/list",
+          params: { threadId: "delivery" },
+        };
+        const socket = await connect();
+        const first = once(socket, "ping");
+        const frame = once(socket, "message");
+        socket.send(JSON.stringify(request));
+        const [marker] = await first;
+        const start = performance.now();
+        assert.equal((await callControl("model/list")).id, "model/list");
+        assert.equal((await workspace.codexHealth()).codexPid, 42);
+        assert(performance.now() - start < 1000, "control responds while a 1 MiB fragment waits for its pong");
+        const acknowledge = (next) => {
+          socket.pong(marker);
+          socket.pong(next);
+        };
+        socket.on("ping", acknowledge);
+        socket.pong(Buffer.alloc(8));
+        socket.pong(marker);
+        assert.equal(JSON.parse(String((await frame)[0])).result.text.length, 3 * mib);
+        socket.terminate();
+
+        const stalled = await connect();
+        const ping = once(stalled, "ping");
+        const closed = once(stalled, "close");
+        stalled.send(JSON.stringify(request));
+        await ping;
+        // A missing pong closes only this socket at its delivery deadline.
+        assert.equal((await closed)[0], 1006);
+        assert.equal((await read("after-stall")).result.threadId, "after-stall");
+        assert.equal((await callControl("model/list")).id, "model/list");
+      },
+    );
   },
 );
 

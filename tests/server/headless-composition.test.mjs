@@ -2779,7 +2779,7 @@ test(
           { actorContext: { actorId: "actor-fixture", generation: 1 } },
           () => {},
         );
-        assert.deepEqual(Object.keys(signedIn), ["receive", "rewrite", "prepare", "project", "close"]);
+        assert.deepEqual(Object.keys(signedIn), ["receive", "rewrite", "prepare", "prepareAndProject", "project", "close"]);
         signedIn.close();
         anonymous.close();
         assert.equal(services.createAppServerDriverSession(() => {}).constructor.name, "AgentDriverSession");

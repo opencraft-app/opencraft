@@ -549,7 +549,30 @@ recovery; the new provider retry policy is currently wired to Codex only.
 
 ### Native history read fault boundary
 
-Codex Core history reads (`thread/read`, `thread/turns/list`, `thread/items/list`) use a Host-owned pool of bounded read-only native sockets with capped concurrency and queue depth. A socket initializes once and serves at most one RPC at a time; subsequent reads reuse it without repeating native connection initialization. Each RPC has a unique transport ID mapped back to its caller ID, so duplicate or late replies cannot satisfy another request. Its deadline includes queueing, health lookup, initialization and response delivery. Expired queued work starts no new connection. Timeout, malformed or oversized replies retire that slot; failed requests are not replayed. Transport reset fails old reads and retires their connections before a new incarnation can initialize. Host close drains pending reads and prevents late health results from allocating sockets. They do not subscribe, resume, run tools or own the Core process. An oversized response or read socket failure resolves only its originating RPC; it cannot publish failure on the shared execution/subscription socket. Payload limits stay bounded, with a non-retryable `HISTORY_RESPONSE_TOO_LARGE` response for oversized pages. Host queue/Goal/tool-configuration resumes explicitly exclude history. Capacity retries inspect one summary turn, and schedule inspection scans bounded summary pages, retaining unknown when the target is unavailable. This is a failure-domain boundary, not tenant data separation or process-level resource isolation.
+Codex Core history reads (`thread/read`, `thread/turns/list`, `thread/items/list`, `thread/searchOccurrences`) use a Host-owned pool of bounded read-only native sockets with capped concurrency and queue depth. A socket initializes once and serves at most one RPC at a time; subsequent reads reuse it without repeating native connection initialization. Each RPC has a unique transport ID mapped back to its caller ID, so duplicate or late replies cannot satisfy another request. Its deadline includes queueing, health lookup, initialization and response delivery. Expired queued work starts no new connection. Timeout, malformed or oversized replies retire that slot; failed requests are not replayed. Transport reset fails old reads and retires their connections before a new incarnation can initialize. Host close drains pending reads and prevents late health results from allocating sockets. They do not subscribe, resume, run tools or own the Core process. An oversized response or read socket failure resolves only its originating RPC; it cannot publish failure on the shared execution/subscription socket. Payload limits stay bounded, with a non-retryable `HISTORY_RESPONSE_TOO_LARGE` response for oversized pages. Host queue/Goal/tool-configuration resumes explicitly exclude history. Capacity retries inspect one summary turn, and schedule inspection scans bounded summary pages, retaining unknown when the target is unavailable. This is a failure-domain boundary, not tenant data separation or process-level resource isolation.
+
+On the Node Brain/Gateway path, the private history upgrade uses a separate
+Brain-owned pool. Native and Host WebSocket receivers share a 100 MiB uncompressed JSON limit,
+including the RPC envelope. Brain checks the native frame's byte length and
+uses bounded scans for the response ID and publication references. It forwards
+the original bytes with only the correlation ID replaced. A native size error retires that upstream slot and returns
+`-32072 HISTORY_RESPONSE_TOO_LARGE` to the requesting socket. The ordinary
+callback lane retains its 32 MiB request and output-queue limits. The Gateway
+relays bytes with its existing 8 MiB slow-consumer queue. The Brain sends 1 MiB
+WebSocket fragments and waits for a pong after each non-final fragment, so
+it can keep forwarding through that queue even when the reader pauses.
+
+The Brain admits at most four history RPCs through delivery, including slow
+readers. Disconnect or a Host deadline closes the affected native read and
+releases its slot. Excess requests receive retryable `-32073`. Brain retains
+up to four 100 MiB wire payloads for admitted reads, plus temporary WebSocket
+assembly buffers and bounded routing metadata. It yields to the event loop
+while inspecting large envelopes and applies existing error redaction to
+bounded native diagnostics. Late pongs are ignored and a missing matching
+pong is cleaned up by the delivery deadline. The Gateway forwards
+bytes and sees at most one fragment plus frame headers per active history
+connection in its output queue. Public history
+pagination and Bridge framing keep their own existing limits.
 
 ### Execution observation and bounded history delivery
 
