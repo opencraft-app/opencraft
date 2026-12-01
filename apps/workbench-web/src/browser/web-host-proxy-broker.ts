@@ -88,6 +88,9 @@ export class WebHostProxyBroker {
       scope: HOST_PROXY_SERVICE_WORKER_SCOPE,
       updateViaCache: "none",
     });
+    // A browser that blocks Service Workers may resolve registration without a
+    // handle. Leave the optional proxy unavailable before installing watchers.
+    if (!registration) return false;
     // The embedding document is outside this registration's scope. Container.ready
     // waits for the document's controller and may never resolve (or be another SW).
     const worker = await waitForProxyWorker(registration, this.lifetime.signal);
