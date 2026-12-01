@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { quickTestSuites } from '../../scripts/ci/ci-plan.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/build-matrix.yml', import.meta.url), 'utf8');
 function job(name, contents = workflow) {
@@ -92,9 +93,33 @@ test('lightweight PRs have a required quick job and an explicitly skipped full m
   for (const check of ['check:format -- --base HEAD^1', 'lint:changed -- --base HEAD^1', 'check:hover']) {
     assert.ok(quick.includes(`run: npm run ${check}`), check);
   }
-  for (const suite of ['chat', 'appserver-client', 'startup', 'extensions']) {
-    assert.ok(quick.includes(`run: npm run test:${suite}`), suite);
-    assert.ok(quick.includes(`contains(fromJSON(needs.plan.outputs.quick-tests), '${suite}')`), suite);
+  const quickSuiteIds = quickTestSuites.map(suite => suite.id);
+  const workflowSuiteIds = [...quick.matchAll(/run: npm run test:([\w:-]+)\n\s+if: [^\n]*contains\(fromJSON\(needs\.plan\.outputs\.quick-tests\), '([\w:-]+)'\)/g)];
+  assert.deepEqual(workflowSuiteIds.map(([, runId]) => runId), quickSuiteIds, 'quick-pr steps must match quickTestSuites in ci-plan.mjs');
+  for (const [, runId, condId] of workflowSuiteIds) {
+    assert.equal(runId, condId, `quick-pr step script test:${runId} must match its quick-tests guard '${condId}'`);
+  }
+  const steps = quick.split(/      - /);
+  for (const suite of quickTestSuites) {
+    const step = steps.find(entry => entry.startsWith(`run: npm run test:${suite.id}\n`));
+    assert.ok(step, `missing quick-pr step for ${suite.id}`);
+    assert.match(step, /\btimeout-minutes: \d+\b/, suite.id);
+    if (suite.needsChromium) {
+      assert.match(step, /steps\.browser\.outcome == 'success'/, suite.id);
+    }
+    if (suite.needsSystemPackages) {
+      assert.match(step, /steps\.system-packages\.outcome == 'success'/, suite.id);
+    }
+  }
+  const browserStep = steps.find(entry => entry.includes('scripts/ci/install-playwright-chromium.sh'));
+  assert.ok(browserStep, 'quick-pr installs Chromium on demand for browser-backed quick suites');
+  for (const suite of quickTestSuites.filter(entry => entry.needsChromium)) {
+    assert.ok(browserStep.includes(`contains(fromJSON(needs.plan.outputs.quick-tests), '${suite.id}')`), suite.id);
+  }
+  const systemStep = steps.find(entry => entry.includes('scripts/ci/setup-toolchain.sh system'));
+  assert.ok(systemStep, 'quick-pr ensures system packages on demand for Git identity suites');
+  for (const suite of quickTestSuites.filter(entry => entry.needsSystemPackages)) {
+    assert.ok(systemStep.includes(`contains(fromJSON(needs.plan.outputs.quick-tests), '${suite.id}')`), suite.id);
   }
   const fast = {
     QUICK_SELECTED: 'true', QUICK_RESULT: 'success', HOVER_SELECTED: 'false', HOVER_RESULT: 'skipped',

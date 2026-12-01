@@ -62,7 +62,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.fast-pr == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,16 +87,128 @@ jobs:
           isolation_env="$(mktemp "$RUNNER_TEMP/opencraft-isolation.XXXXXX")"
           printf 'export NODE_OPTIONS=%q\n' "--import $GITHUB_WORKSPACE/tests/support/test-isolation.mjs --test-global-setup=$GITHUB_WORKSPACE/tests/support/test-isolation-global.mjs" > "$isolation_env"
           echo "BASH_ENV=$isolation_env" >> "$GITHUB_ENV"
+      - name: Ensure system packages for Git identity and token tests
+        id: system-packages
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'identity-storage')
+        run: bash scripts/ci/setup-toolchain.sh system
+      - name: Install Chromium for browser-backed unit tests
+        id: browser
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'workbench:unit')
+        run: bash scripts/ci/install-playwright-chromium.sh
       - run: npm run test:hover-policy
         if: always() && steps.isolation.outcome == 'success'
+        timeout-minutes: 10
       - run: npm run test:chat
         if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'chat')
+        timeout-minutes: 10
+      - run: npm run test:workbench:unit
+        if: always() && steps.isolation.outcome == 'success' && steps.browser.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'workbench:unit')
+        timeout-minutes: 10
+      - run: npm run test:agent-bridge
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'agent-bridge')
+        timeout-minutes: 10
       - run: npm run test:appserver-client
         if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'appserver-client')
+        timeout-minutes: 10
       - run: npm run test:startup
         if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'startup')
+        timeout-minutes: 10
       - run: npm run test:extensions
         if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'extensions')
+        timeout-minutes: 10
+      - run: npm run test:file-preview
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'file-preview')
+        timeout-minutes: 10
+      - run: npm run test:controls
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'controls')
+        timeout-minutes: 10
+      - run: npm run test:control-standards
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'control-standards')
+        timeout-minutes: 10
+      - run: npm run test:i18n
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'i18n')
+        timeout-minutes: 10
+      - run: npm run test:cli
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'cli')
+        timeout-minutes: 10
+      - run: npm run test:sandbox
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'sandbox')
+        timeout-minutes: 10
+      - run: npm run test:connectors
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'connectors')
+        timeout-minutes: 10
+      - run: npm run test:tasks
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'tasks')
+        timeout-minutes: 10
+      - run: npm run test:schedules
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'schedules')
+        timeout-minutes: 10
+      - run: npm run test:cloud-desktop
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'cloud-desktop')
+        timeout-minutes: 10
+      - run: npm run test:mcp-apps
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'mcp-apps')
+        timeout-minutes: 10
+      - run: npm run test:shell-space
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'shell-space')
+        timeout-minutes: 10
+      - run: npm run test:environments
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'environments')
+        timeout-minutes: 10
+      - run: npm run test:desktop-login
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'desktop-login')
+        timeout-minutes: 10
+      - run: npm run test:hunyuan-speech
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'hunyuan-speech')
+        timeout-minutes: 10
+      - run: npm run test:hub-network
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'hub-network')
+        timeout-minutes: 10
+      - run: npm run test:relay
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'relay')
+        timeout-minutes: 10
+      - run: npm run test:actors
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'actors')
+        timeout-minutes: 10
+      - run: npm run test:human-auth
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'human-auth')
+        timeout-minutes: 10
+      - run: npm run test:identity-storage
+        if: always() && steps.isolation.outcome == 'success' && steps.system-packages.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'identity-storage')
+        timeout-minutes: 10
+      - run: npm run test:codex-core
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'codex-core')
+        timeout-minutes: 10
+      - run: npm run test:storage-ports
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'storage-ports')
+        timeout-minutes: 10
+      - run: npm run test:sqlite-node
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'sqlite-node')
+        timeout-minutes: 10
+      - run: npm run test:electron-launch
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'electron-launch')
+        timeout-minutes: 10
+      - run: npm run test:thread-lifecycle
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'thread-lifecycle')
+        timeout-minutes: 10
+      - run: npm run test:pi-engine
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'pi-engine')
+        timeout-minutes: 10
+      - run: npm run test:im
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'im')
+        timeout-minutes: 10
+      - run: npm run test:agent-drivers
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'agent-drivers')
+        timeout-minutes: 10
+      - run: npm run test:react-runtime
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'react-runtime')
+        timeout-minutes: 10
+      - run: npm run test:terminal-lifecycle
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'terminal-lifecycle')
+        timeout-minutes: 10
+      - run: npm run test:web-push
+        if: always() && steps.isolation.outcome == 'success' && contains(fromJSON(needs.plan.outputs.quick-tests), 'web-push')
+        timeout-minutes: 10
 
   hover-policy:
     needs: [admission, plan]

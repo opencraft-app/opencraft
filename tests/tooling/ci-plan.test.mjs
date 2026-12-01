@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync } from 'node:fs';
+import { globSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix as posixPath, resolve } from 'node:path';
 import test from 'node:test';
-import { changedPaths, planChanges, planRun, portableTargets } from "../../scripts/ci/ci-plan.mjs";
+import { changedPaths, planChanges, planRun, portableTargets, quickTestSuites } from "../../scripts/ci/ci-plan.mjs";
 
 const webTargets = ['web-browser'];
 const emptyPlan = { targets: [], audits: [], managedWeb: false, native: false, headlessTests: false, headlessPackage: false, extensions: false, website: false, websiteOnly: false };
@@ -17,16 +17,158 @@ const planPullRequest = (paths, options = {}) => planRun(paths, { eventName: 'pu
 
 test('internal PRs defer the selected full jobs to the merge queue and run affected quick suites', () => {
   const paths = ['apps/workbench-web/src/runtime/example.ts', 'apps/local-agent-host/src/main.ts'];
-  assert.deepEqual(planPullRequest(paths), { ...emptyPlan, fastPr: true, quickTests: ['chat', 'appserver-client'] });
-  assert.deepEqual(planPullRequest(['apps/android/app/src/main/java/app/opencraft/host/MainActivity.kt']), { ...emptyPlan, fastPr: true, quickTests: ['chat', 'startup'] });
+  assert.deepEqual(planPullRequest(paths), { ...emptyPlan, fastPr: true, quickTests: ['workbench:unit', 'agent-bridge'] });
+  assert.deepEqual(planPullRequest(['apps/android/app/src/main/java/app/opencraft/host/MainActivity.kt']), { ...emptyPlan, fastPr: true, quickTests: ['startup'] });
   assert.deepEqual(planPullRequest(['examples/extensions/example.ts']), { ...emptyPlan, fastPr: true, quickTests: ['extensions'] });
   assert.deepEqual(planPullRequest(['docs/develop/example.md']), { ...emptyPlan, fastPr: true, quickTests: [] });
+  assert.deepEqual(planPullRequest(['apps/agent-bridge-host/README.md']), { ...emptyPlan, fastPr: true, quickTests: [] });
 
   const group = planRun(paths, { eventName: 'merge_group', event: internalRequest });
   assert.deepEqual(group, { ...planChanges(paths, { event: 'merge_group' }), fastPr: false, quickTests: [] });
   assert.equal(group.headlessTests, true);
   assert.deepEqual(group.targets, webTargets);
   assert.equal(planRun(['packages/chat-core/src/index.ts'], { eventName: 'merge_group', event: {} }).managedWeb, true);
+});
+
+test('quick-pr selects affected domain suites for historical merge-queue regressions (#641, #646, #619)', () => {
+  const pr641 = planPullRequest([
+    'apps/local-agent-host/src/agent-onboarding.ts',
+    'apps/local-agent-host/src/connected-agents.ts',
+    'apps/workbench-web/src/app.tsx',
+    'packages/agent-bridge-protocol/src/providers.ts',
+    'plugins/acp-engine/src/transport.ts',
+    'plugins/builtin-agents/src/codex-accounts/service.ts',
+    'tests/execution/agent-onboarding.test.ts',
+  ]);
+  assert.equal(pr641.fastPr, true);
+  assert.ok(pr641.quickTests.includes('agent-bridge'), `PR #641 must select agent-bridge: ${pr641.quickTests}`);
+
+  const pr646 = planPullRequest([
+    'apps/local-agent-host/src/agent-onboarding.ts',
+    'apps/local-agent-host/src/connected-agents.ts',
+    'apps/workbench-web/src/components/agent-directory.tsx',
+    'apps/workbench-web/src/components/agent-onboarding.tsx',
+    'apps/workbench-web/src/i18n/locales/en-US.json',
+    'apps/workbench-web/src/i18n/locales/ms-MY.json',
+    'apps/workbench-web/src/i18n/locales/th-TH.json',
+    'apps/workbench-web/src/i18n/locales/zh-CN.json',
+    'packages/agent-bridge-protocol/src/providers.ts',
+    'packages/appserver-protocol/src/agent-onboarding.ts',
+    'packages/design-system-web/src/agent-brand-artwork.ts',
+    'packages/model-usage-policy/src/transport.ts',
+    'packages/workbench-runtime/src/thread-catalog.ts',
+    'plugins/acp-engine/src/index.ts',
+    'tests/execution/agent-onboarding.test.ts',
+  ]);
+  assert.equal(pr646.fastPr, true);
+  assert.ok(pr646.quickTests.includes('agent-bridge'), `PR #646 must select agent-bridge: ${pr646.quickTests}`);
+
+  const pr619 = planPullRequest([
+    'apps/workbench-web/src/app.tsx',
+    'apps/workbench-web/src/components/conversation-recovery.tsx',
+    'apps/workbench-web/src/components/conversation.tsx',
+    'apps/workbench-web/src/components/conversation/document-context.ts',
+    'apps/workbench-web/src/components/conversation/turn-authority.tsx',
+    'apps/workbench-web/src/components/conversation/user-message-layout.ts',
+    'apps/workbench-web/src/embedded-chat/embedded-workspace-actions.ts',
+    'apps/workbench-web/src/panels/workspace-directory.tsx',
+    'apps/workbench-web/src/panels/workspace-file-tree.tsx',
+    'apps/workbench-web/src/panels/workspace-media-preview.tsx',
+    'apps/workbench-web/src/panels/workspace-resource-model.ts',
+    'apps/workbench-web/src/panels/workspace-resource-panel.tsx',
+    'apps/workbench-web/src/runtime/appserver-media-loader.ts',
+    'apps/workbench-web/src/runtime/appserver-runtime-context.tsx',
+    'apps/workbench-web/src/runtime/conversation-presentation.ts',
+    'apps/workbench-web/src/runtime/thread-catalog-query.ts',
+    'docs/architecture/extensions/product-composition.md',
+    'docs/architecture/workbench/file-preview.md',
+    'packages/chat-render-react/src/contracts.ts',
+    'packages/chat-render-react/src/resource-media.ts',
+    'packages/chat-render-react/src/resource-target.ts',
+    'packages/chat-render-react/src/services/resource-policy-service.ts',
+    'packages/chat-render-web/src/renderers/media/image-renderer.tsx',
+    'packages/chat-render-web/src/renderers/resource-link/resource-link.tsx',
+    'packages/composer-core/src/store.ts',
+    'packages/composer-editor/src/composer-editor.tsx',
+    'packages/composer-editor/src/prosemirror-codec.ts',
+    'tests/chat/chat-resource-path-encoding.test.ts',
+    'tests/chat/conversation-recovery.test.tsx',
+    'tests/chat/thread-catalog-query.test.ts',
+  ]);
+  assert.equal(pr619.fastPr, true);
+  assert.ok(pr619.quickTests.includes('workbench:unit'), `PR #619 must select workbench:unit: ${pr619.quickTests}`);
+  assert.ok(pr619.quickTests.includes('chat'));
+  assert.ok(pr619.quickTests.includes('extensions'));
+});
+
+test('quick-pr keeps unrelated single-domain changes narrow and falls back for unmapped product code', () => {
+  assert.deepEqual(planPullRequest(['packages/agent-bridge-protocol/src/providers.ts']).quickTests, ['agent-bridge']);
+  assert.deepEqual(planPullRequest(['packages/chat-render-react/src/resource-target.ts']).quickTests, ['chat', 'workbench:unit']);
+  assert.deepEqual(planPullRequest(['apps/workbench-web/src/i18n/locales/zh-CN.json']).quickTests, ['i18n']);
+  assert.deepEqual(planPullRequest(['apps/workbench-web/src/styles/sidebar.scss']).quickTests, ['controls', 'control-standards']);
+  assert.deepEqual(planPullRequest(['packages/sandbox/src/index.ts']).quickTests, ['sandbox']);
+  assert.deepEqual(planPullRequest(['apps/opencraft-cli/src/main.ts']).quickTests, ['cli']);
+  assert.deepEqual(planPullRequest(['packages/file-preview-core/src/index.ts']).quickTests, ['file-preview']);
+  assert.deepEqual(planPullRequest(['apps/relay-server/src/index.ts']).quickTests, ['relay']);
+  assert.deepEqual(planPullRequest(['apps/desktop/src/main.ts']).quickTests, ['startup', 'desktop-login', 'electron-launch']);
+  assert.deepEqual(planPullRequest(['scripts/personal-machine/daemon.ts']).quickTests, ['chat', 'appserver-client', 'startup']);
+  // Mapped siblings must not suppress smoke fallback for unmapped product files.
+  assert.deepEqual(
+    planPullRequest(['apps/workbench-web/src/i18n/locales/zh-CN.json', 'scripts/personal-machine/daemon.ts']).quickTests,
+    ['chat', 'appserver-client', 'startup', 'i18n'],
+  );
+
+  // Cross-directory test files must select the exact suite(s) that execute them in package.json.
+  assert.deepEqual(planPullRequest(['tests/chat/conversation-recovery.test.tsx']).quickTests, ['workbench:unit']);
+  assert.deepEqual(planPullRequest(['tests/chat/conversation-terminal.test.ts']).quickTests, ['terminal-lifecycle']);
+  assert.deepEqual(planPullRequest(['tests/shell/bot-directory.test.ts']).quickTests, ['extensions']);
+  assert.deepEqual(planPullRequest(['tests/shell/logical-client-frame.test.ts']).quickTests, ['thread-lifecycle']);
+  assert.deepEqual(planPullRequest(['tests/extensions/im-channel-pictures.test.ts']).quickTests, ['extensions']);
+  assert.deepEqual(planPullRequest(['tests/extensions/im-channels-appserver.test.ts']).quickTests, ['actors']);
+  assert.deepEqual(planPullRequest(['tests/execution/dsh-thread-engine.test.mjs']).quickTests, ['thread-lifecycle']);
+  // Indirect manifests (wrapper scripts and tsconfig files) must also select their owning suites.
+  assert.deepEqual(planPullRequest(['tests/resources/chunked-attachment-upload.test.ts']).quickTests, ['workbench:unit']);
+  assert.deepEqual(planPullRequest(['tests/protocol/appserver-send-progress.test.ts']).quickTests, ['workbench:unit']);
+  assert.deepEqual(planPullRequest(['tests/resources/attachment-chunk-deadline-native.test.mjs']).quickTests, ['workbench:unit']);
+  assert.deepEqual(planPullRequest(['tests/shell/shared-controls.types.tsx']).quickTests, ['controls']);
+
+  const repoRoot = resolve(new URL('../..', import.meta.url).pathname);
+  const scripts = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).scripts;
+  const collectFiles = (scriptName, seen = new Set()) => {
+    if (seen.has(scriptName) || typeof scripts[scriptName] !== 'string') return [];
+    seen.add(scriptName);
+    const out = [];
+    if (typeof scripts[`pre${scriptName}`] === 'string') out.push(...collectFiles(`pre${scriptName}`, seen));
+    const command = scripts[scriptName];
+    for (const [, sub] of command.matchAll(/\bnpm run ([\w:.-]+)/g)) out.push(...collectFiles(sub, seen));
+    for (const token of command.split(/\s+/)) {
+      if (!/^(?:tests\/|packages\/[^/]+\/test\/|scripts\/dev\/test-)/.test(token)) continue;
+      if (/^scripts\/dev\/test-[^/]+\.mjs$/.test(token)) {
+        const source = readFileSync(join(repoRoot, token), 'utf8');
+        out.push(token, ...[...source.matchAll(/['"]((?:tests\/|packages\/[^/'"]+\/test\/)[^'"]+)['"]/g)].map(m => m[1]));
+      } else if (/^tests\/tsconfig[^/]*\.json$/.test(token)) {
+        const config = JSON.parse(readFileSync(join(repoRoot, token), 'utf8'));
+        const baseDir = posixPath.dirname(token);
+        out.push(...(config.files ?? []).map(entry => posixPath.normalize(posixPath.join(baseDir, entry))));
+      } else if (token.includes('*')) {
+        out.push(...globSync(token, { cwd: repoRoot }));
+      } else {
+        out.push(token);
+      }
+    }
+    return out;
+  };
+  for (const suite of quickTestSuites) {
+    assert.ok(scripts[`test:${suite.id}`], `missing package.json script test:${suite.id}`);
+    const files = [...new Set(collectFiles(`test:${suite.id}`))];
+    assert.ok(files.length > 0, `expected test files for test:${suite.id}`);
+    for (const file of files) {
+      if (file.startsWith('tests/tooling/') || file.endsWith('.json')) continue;
+      const plan = planPullRequest([file]);
+      assert.equal(plan.fastPr, true, `${file} should remain fastPr`);
+      assert.ok(plan.quickTests.includes(suite.id), `${file} must select ${suite.id}, got ${JSON.stringify(plan.quickTests)}`);
+    }
+  }
 });
 
 test('lightweight CI is limited to known organization members on canonical same-repository main PRs', () => {
