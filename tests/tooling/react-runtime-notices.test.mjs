@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { resolveAndroidBuildConfig } from '../../apps/android/scripts/resolve-android-config.mjs';
 
 const require = createRequire(import.meta.url);
 const notice = require('../../packages/react-runtime/NOTICE.json');
@@ -20,10 +21,8 @@ test('the retained notice matches the exact installed public dependency and comp
     'sha512-wNchkFrrlz64QQOJOf5+dFjy+27bJEwtS1SgliRXVsU60wo3pSntNRlwDws2qPHwrAP/wlm5IyQHBlPCya0JIQ==');
 });
 
-test('Expo config retains the full notice without losing unrelated public metadata', () => {
-  const configure = require('../../apps/mobile/app.config.js');
-  const config = configure({ config: { name: 'Fixture', extra: { existing: true } } });
-  assert.equal(config.name, 'Fixture');
-  assert.equal(config.extra.existing, true);
-  assert.deepEqual(config.extra.openSourceNotices, [notice]);
+test('Android build config retains the full notice alongside product identity', () => {
+  const config = resolveAndroidBuildConfig({ env: {} });
+  assert.equal(config.name, 'OpenCraft');
+  assert.deepEqual(config.openSourceNotices, [notice]);
 });

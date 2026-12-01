@@ -16,8 +16,7 @@ const files = [
   "package.json",
   "package-lock.json",
   "apps/desktop/package.json",
-  "apps/mobile/package.json",
-  "apps/mobile/app.json",
+  "apps/android/package.json",
   "deploy/web-server/package.json",
   "packages/storage-node/src/server/migrations.generated.ts",
 ];
@@ -46,21 +45,21 @@ test("set rewrites every source together and check rejects any drift", (t) => {
   setProductVersion(copy, "9.8.7");
   assert.equal(productVersion(copy), "9.8.7");
   const lock = JSON.parse(readFileSync(join(copy, "package-lock.json"), "utf8"));
-  assert.equal(lock.packages["apps/mobile"].version, "9.8.7");
+  assert.equal(lock.packages["apps/android"].version, "9.8.7");
   assert.match(
     readFileSync(join(copy, "packages/storage-node/src/server/migrations.generated.ts"), "utf8"),
     /^export const OPENCRAFT_VERSION = "9\.8\.7" as const;$/mu,
   );
   // Only the version fields change; formatting stays as npm writes it.
-  const original = readFileSync(join(root, "apps/mobile/app.json"), "utf8");
+  const original = readFileSync(join(root, "apps/android/package.json"), "utf8");
   assert.equal(
-    readFileSync(join(copy, "apps/mobile/app.json"), "utf8"),
+    readFileSync(join(copy, "apps/android/package.json"), "utf8"),
     original.replace(`"version": "${productVersion(root)}"`, '"version": "9.8.7"'),
   );
 
-  const drifted = JSON.parse(readFileSync(join(copy, "apps/mobile/app.json"), "utf8"));
-  drifted.expo.version = "9.8.8";
-  writeFileSync(join(copy, "apps/mobile/app.json"), `${JSON.stringify(drifted, null, 2)}\n`);
-  assert.throws(() => productVersion(copy), /apps\/mobile\/app\.json:expo\.version = 9\.8\.8/u);
+  const drifted = JSON.parse(readFileSync(join(copy, "apps/android/package.json"), "utf8"));
+  drifted.version = "9.8.8";
+  writeFileSync(join(copy, "apps/android/package.json"), `${JSON.stringify(drifted, null, 2)}\n`);
+  assert.throws(() => productVersion(copy), /apps\/android\/package\.json:version = 9\.8\.8/u);
   assert.throws(() => setProductVersion(copy, "1.2"), /X\.Y\.Z/u);
 });

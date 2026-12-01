@@ -8,11 +8,12 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    # Includes the Android SDK/NDK download and a cold Gradle build.
+    runs-on: ubuntu-24.04
+    # Includes the Android SDK download, Valdi AAR restore/build, and a cold Gradle build.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,21 +32,24 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # Gradle distributions and resolved dependencies only; the build
-          # outputs stay in the fresh checkout. React Native and Expo pin the
-          # Gradle inputs through the lockfile.
+          # outputs stay in the fresh checkout.
           path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2
-          key: android-gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/build.gradle.kts', 'apps/android/app/build.gradle.kts') }}
           restore-keys: android-gradle-${{ runner.os }}-
-      - run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'ndk;27.0.12077973' 'cmake;3.22.1'
-      - run: npm ci
+      - run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0'
+      - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/valdi-android-aar
+        with:
+          run-id: ${{ vars.OPENCRAFT_VALDI_ANDROID_ARTIFACT_RUN_ID }}
+          use-cache: 'true'
       - run: npm run matrix:check
-      - run: npm run matrix:build -- expo-android-internal-apk
+      - run: npm run matrix:build -- android-internal-apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opencraft-android-internal-${{ github.sha }}
           path: |
-            apps/mobile/release/OpenCraft-android-internal.apk
-            apps/mobile/release/OpenCraft-android-internal.apk.sha256
+            apps/android/release/OpenCraft-android-internal.apk
+            apps/android/release/OpenCraft-android-internal.apk.sha256
           if-no-files-found: error

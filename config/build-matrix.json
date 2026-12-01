@@ -91,35 +91,21 @@
       "description": "Headless Linux amd64 DSH/Codex Hosts and browser Workbench server archive"
     },
     {
-      "id": "expo-web",
-      "platforms": ["linux", "darwin", "win32"],
-      "command": ["npm", "run", "build:expo:web"],
-      "artifacts": ["apps/mobile/dist/index.html"],
-      "description": "Expo/Metro web export for the native-shaped application"
-    },
-    {
-      "id": "expo-ios-bundle",
-      "platforms": ["darwin", "linux"],
-      "command": ["npm", "run", "build:expo:ios"],
-      "artifacts": ["apps/mobile/dist/ios/main.jsbundle"],
-      "description": "Deterministic JavaScript/assets bundle; native archive remains a macOS job"
-    },
-    {
-      "id": "expo-android-internal-apk",
+      "id": "android-internal-apk",
       "platforms": ["linux", "darwin"],
-      "command": ["npm", "run", "build:expo:android:apk"],
-      "artifacts": ["apps/mobile/release/OpenCraft-android-internal.apk"],
-      "description": "Standalone Android release APK signed with the generated development key for internal testing"
+      "command": ["npm", "run", "build:android:apk"],
+      "artifacts": ["apps/android/release/OpenCraft-android-internal.apk"],
+      "description": "Standalone Android Jetpack Compose + Valdi release APK signed with the generated development key for internal testing"
     },
     {
-      "id": "expo-android-release-apk",
+      "id": "android-release-apk",
       "platforms": ["linux"],
-      "command": ["npm", "run", "build:expo:android:release"],
+      "command": ["npm", "run", "build:android:release"],
       "artifacts": [
-        "apps/mobile/release/OpenCraft-app.opencraft-android-release.apk",
-        "apps/mobile/release/OpenCraft-app.opencraft-filing.txt"
+        "apps/android/release/OpenCraft-app.opencraft-android-release.apk",
+        "apps/android/release/OpenCraft-app.opencraft-filing.txt"
       ],
-      "description": "Published app.opencraft APK signed with an external production keystore; explicit downstream products own release identity and naming"
+      "description": "Published app.opencraft Jetpack Compose + Valdi APK signed with an external production keystore; explicit downstream products own release identity and naming"
     }
   ]
 }

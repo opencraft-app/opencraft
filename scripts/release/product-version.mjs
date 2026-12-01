@@ -14,9 +14,8 @@ const sources = [
   { file: "package-lock.json", path: ["packages", "", "version"] },
   { file: "apps/desktop/package.json", path: ["version"] },
   { file: "package-lock.json", path: ["packages", "apps/desktop", "version"] },
-  { file: "apps/mobile/package.json", path: ["version"] },
-  { file: "package-lock.json", path: ["packages", "apps/mobile", "version"] },
-  { file: "apps/mobile/app.json", path: ["expo", "version"] },
+  { file: "apps/android/package.json", path: ["version"] },
+  { file: "package-lock.json", path: ["packages", "apps/android", "version"] },
   { file: "deploy/web-server/package.json", path: ["version"] },
 ];
 

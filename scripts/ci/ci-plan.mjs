@@ -3,7 +3,7 @@ import { existsSync as existsSyncEntry, realpathSync as realpathSyncEntry } from
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 
-export const portableTargets = ['web-browser', 'electron-renderer', 'electron-host', 'expo-web', 'expo-ios-bundle'];
+export const portableTargets = ['web-browser', 'electron-renderer', 'electron-host'];
 const auditDirectories = ['.', 'runtime/dsh', 'apps/bridges/hermes'];
 const websiteLogo = 'apps/workbench-web/public/opencraft-icon.svg';
 const isWebsitePath = path => path.startsWith('website/');
@@ -77,12 +77,12 @@ export function planChanges(paths, { event = 'pull_request', unknownDiff = false
       if (!path.startsWith('apps/workbench-web/src/') || /\/web-updates[^/]*\./.test(path)) managedWeb = true;
       continue;
     }
-    if (/^apps\/(?:mobile|ios)\//.test(path)) { web(); continue; }
+    if (/^apps\/(?:android|ios)\//.test(path)) { web(); continue; }
     if (/^apps\/(desktop|opencraft-daemon|local-agent-host)\//.test(path) || path.startsWith('runtime/dsh/')) {
       headlessTests = true;
       continue;
     }
-    // Web styles cannot be consumed by Metro or the Node host.
+    // Web styles cannot be consumed by the Node host.
     if (/^(packages|plugins)\/.*\.(scss|css)$/.test(path)) {
       web(); continue;
     }
@@ -127,7 +127,7 @@ export function planRun(paths, { eventName, event, unknownDiff = false, fullMatr
   const quickTests = [];
   if (plan.targets.includes('web-browser')) quickTests.push('chat');
   if (plan.headlessTests) quickTests.push('appserver-client');
-  if (plan.managedWeb || paths.some(path => /^apps\/(?:desktop|mobile|ios)\//.test(path))) quickTests.push('startup');
+  if (plan.managedWeb || paths.some(path => /^apps\/(?:desktop|android|ios)\//.test(path))) quickTests.push('startup');
   if (plan.extensions) quickTests.push('extensions');
   return {
     ...plan,
