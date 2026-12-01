@@ -449,13 +449,14 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     }
   };
   const restoreQueuedContext = async (nativeThreadId: string, inputId: string, publicThreadId: string) => {
-    const submission = executionLeases?.getSubmission(nativeThreadId, inputId);
+    await ensureStoresOpen();
+    const submission = executionLeases?.getSubmission(nativeThreadId, inputId)
+      ?? executionLeases?.getSubmission(publicThreadId, inputId);
     const restore = options.collaboration?.restoreWorkspaceSubmission;
     if (!submission || submission.ownership !== "human" || !restore)
       throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
     return restore(publicThreadId, inputId, submission);
   };
-  const queuedPermission = new Map<string, string>();
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
@@ -562,14 +563,20 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           executionGit: {
             holdQueuedDispatch: environmentLaunch !== undefined,
             prepare: prepareTurnExecution,
-            admitQueued: (nativeThreadId, inputId, context, permissions) => {
+            admitQueued: (nativeThreadId, inputId, context, permissions, publicThreadId) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
               const submission = snapshotExecutionSubmission(context);
-              if (submission.ownership !== "human") throw new Error("git_execution_unavailable");
-              executionLeases.capture(nativeThreadId, inputId, submission, "accepted", "queue");
-              const key = `${nativeThreadId}\0${inputId}`;
-              if (typeof permissions === "string" && permissions) queuedPermission.set(key, permissions);
-              else queuedPermission.delete(key);
+              if (submission.ownership !== "human" || !submission.principal) throw new Error("git_execution_unavailable");
+              const recorded = {
+                ...submission,
+                principal: Object.freeze({
+                  ...submission.principal,
+                  permissionSelection: typeof permissions === "string" ? permissions : "",
+                }),
+              };
+              executionLeases.capture(nativeThreadId, inputId, recorded, "accepted", "queue");
+              if (publicThreadId && publicThreadId !== nativeThreadId)
+                executionLeases.capture(publicThreadId, inputId, recorded, "accepted", "queue");
             },
             initiator: (nativeThreadId, inputId) => {
               const subject = executionLeases?.getSubmission(nativeThreadId, inputId)?.principal?.subject;
@@ -587,13 +594,14 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                       execution: { inputId, executionId: prepared.executionId },
                     })
                   : null;
-                const selection = queuedPermission.get(`${nativeThreadId}\0${inputId}`);
+                const selection = (executionLeases?.getSubmission(nativeThreadId, inputId)
+                  ?? executionLeases?.getSubmission(publicThreadId, inputId))?.principal?.permissionSelection;
                 const read = selection
                   ? object(await reader.request("thread/read", { threadId: nativeThreadId, includeTurns: false }))
                   : undefined;
                 const permissions = selection
                   ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
-                  : undefined;
+                  : { permissions: null };
                 return { ...prepared, sessionMcp, permissions };
               } catch (error) {
                 prepared.settle("rejected");

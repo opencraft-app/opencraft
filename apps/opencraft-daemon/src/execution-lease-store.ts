@@ -7,6 +7,8 @@ import type { TransportSubmissionContext } from "@opencraft/appserver-client/tra
 export type ExecutionPrincipal = NonNullable<TransportSubmissionContext["executionPrincipal"]> & {
   /** Captured only from the verified Human context; legacy records stay unknown. */
   readonly actorId?:string;readonly actorGeneration?:number;
+  /** Permission mode captured with a queued input. Empty means the initiator chose none. */
+  readonly permissionSelection?: string;
 };
 export type ExecutionInputKind = "start" | "queue" | "steer" | "system";
 export interface ExecutionSubmission {

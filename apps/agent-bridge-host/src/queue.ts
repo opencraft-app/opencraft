@@ -305,8 +305,10 @@ export class HostQueue {
     if (method === "thread/queue/fail") {
       const id = typeof params.queuedSubmissionId === "string" ? params.queuedSubmissionId : "";
       const row = id ? await this.store.find(route, id) : null;
-      if (!row || !this.store.pause || !(await this.store.pause(route, row.id, "delivery-failed")))
+      if (!row || row.pausedReason !== "server-dispatch" || !this.store.pause
+        || !(await this.store.pause(route, row.id, "delivery-failed")))
         throw new QueueRequestError(-32600, "Queued message is unavailable");
+      this.prepared.delete(`${route}:${row.clientUserMessageId}`);
       this.changed(route);
       return { failed: true };
     }
