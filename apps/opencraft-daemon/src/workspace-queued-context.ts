@@ -16,6 +16,9 @@ export async function restoreWorkspaceQueuedContext(threadId: string, inputId: s
   const principal = Object.freeze({...submission.principal});
   const stored = await dependencies.executionContext(threadId, {inputId});
   const actorContext = Object.freeze({...stored.context});
+  if ((principal.actorId && principal.actorId !== actorContext.actorId)
+    || (principal.actorGeneration !== undefined && principal.actorGeneration !== actorContext.generation))
+    throw Error('Workspace queued execution authority changed');
   const authorityId = stored.authorityId;
   const assertCurrent = () => {
     const authority = dependencies.authority(threadId, inputId);

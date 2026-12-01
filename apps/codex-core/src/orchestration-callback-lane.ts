@@ -35,6 +35,8 @@ export interface NativeEnvironmentLaunch {
   capability(): unknown;
   stage(params: unknown): Promise<unknown>;
   apply: NativeRequestPolicy;
+  authorizeTurn(params: Record<string, unknown>): Promise<() => void>;
+  installing(params: Record<string, unknown>): ((reply: Record<string, unknown>) => void) | undefined;
   redact(value: unknown): unknown;
 }
 const ENVIRONMENT_LAUNCH_FIELD = '__opencraftEnvironmentLaunch';
@@ -61,7 +63,7 @@ class CallbackLane {
   private readonly connectionId = randomUUID();
   private initialized = false;
   private initializeReply: Record<string, unknown> | null = null;
-  private readonly pending = new Map<string,{socket:WebSocket;id:unknown;initialize:boolean;operation?:string;method?:string;threadId?:string;delegationId?:string|null}>();
+  private readonly pending = new Map<string,{socket:WebSocket;id:unknown;initialize:boolean;operation?:string;method?:string;threadId?:string;delegationId?:string|null;environmentInstalled?:(reply:Record<string,unknown>)=>void}>();
   private readonly callbacks = new Map<string,Callback>();
   private get mutations() { return this.owner.receipts; }
   private readonly preparingOperations = new Map<string, string>();
@@ -90,6 +92,7 @@ class CallbackLane {
         const key=String(message.id),pending=this.pending.get(key);
         if (!pending) return;
         this.pending.delete(key);this.finishRequest(key);
+        pending.environmentInstalled?.(message);
         const mutation=pending.operation?this.mutations.get(pending.operation):undefined;
         const created=object(object(message.result).thread).id;
         if (['thread/start','thread/fork'].includes(pending.method??'') && typeof created==='string' && !message.error) {
@@ -224,7 +227,10 @@ class CallbackLane {
       const {__opencraftCallbackIncarnation:_incarnation,__opencraftToolCallKey:_call,__opencraftInteractionKey:_interaction,...native}=message;
       send(this.upstream,native);return;
     }
-    if (message.id===undefined) {send(this.upstream,message);return;}
+    if (message.id===undefined) {
+      if (this.environment && (method === 'turn/start' || Object.hasOwn(params, ENVIRONMENT_LAUNCH_FIELD))) return;
+      send(this.upstream,message);return;
+    }
     const operation=typeof params.__opencraftOrchestrationOperation==='string'?params.__opencraftOrchestrationOperation:undefined;
     const {__opencraftDeferPublication:deferPublication,__opencraftOrchestrationOperation:_operation,__opencraftOrchestrationFingerprint:identity,__opencraftOrchestrationIncarnation:expectedIncarnation,__opencraftOrchestrationSourceThreadId:_source,__opencraftDelegationId:delegationId,...nativeParams}=params;
     if (operation) {
@@ -278,6 +284,7 @@ class CallbackLane {
     timer.unref();this.requests.set(id,timer);
 
     let executionParams = nativeParams;
+    let authorizeTurn: (() => void) | undefined;
     const preparationStarted = this.requestPolicy && (method === 'thread/start' || method === 'turn/start') ? performance.now() : undefined;
     const preparation = this.requestPolicy && method === 'turn/start' ? {cancelled: false} : undefined;
     if (preparation) {
@@ -292,6 +299,7 @@ class CallbackLane {
       if (!this.environment && Object.hasOwn(nativeParams, ENVIRONMENT_LAUNCH_FIELD)) throw Error('environment_launch_unavailable');
       const prepared = this.environment ? await this.environment.apply(method, nativeParams) : nativeParams;
       executionParams = await this.requestPolicy?.(method, prepared) ?? prepared;
+      if (method === 'turn/start') authorizeTurn = await this.environment?.authorizeTurn(executionParams);
     }
     catch (cause) {
       if (!this.requests.has(id)) return;
@@ -319,9 +327,16 @@ class CallbackLane {
         'connection-replaced', performance.now() - preparationStarted);
       return;
     }
+    try { authorizeTurn?.(); }
+    catch {
+      this.finishRequest(id);
+      reply({error: {code: -32084, message: 'Execution environment unavailable', data: {notSubmitted: true}}});
+      return;
+    }
+    const environmentInstalled = this.environment?.installing(nativeParams);
     forwarded = true;
     if (!transientNativeReads.has(String(method))) this.executionMayExist = true;
-    this.pending.set(id,{socket,id:message.id,initialize:method==='initialize',operation,method:typeof method==='string'?method:undefined,threadId:typeof params.threadId==='string'?params.threadId:undefined,delegationId:typeof delegationId==='string'?delegationId:null});
+    this.pending.set(id,{socket,id:message.id,initialize:method==='initialize',operation,method:typeof method==='string'?method:undefined,threadId:typeof params.threadId==='string'?params.threadId:undefined,delegationId:typeof delegationId==='string'?delegationId:null,environmentInstalled});
     send(this.upstream,{...message,id,params:executionParams});
   }
   private finishRequest(id: string): void {

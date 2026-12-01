@@ -184,6 +184,33 @@ test("a rejected direct input keeps its message identity and only one retried na
   }, undefined, options), /commandId reused with different input/);
 });
 
+test("opaque environment launch references are launch material, not durable input identity", async (t) => {
+  const { host, root } = await setup(t);
+  await host.accept(command("create"));
+  await accepted(host, "create");
+  const endpoint = await attachGateway(host, token);
+  const gateway = new BridgeGateway({ url: endpoint.url, token, serverId: "server-1", inboxPath: join(root, "inbox.db") }, () => {});
+  t.after(async () => { await gateway.close(); await endpoint.close(); });
+  const native = { clientUserMessageId: "environment-draft", input: [{ type: "text", text: "same draft" }] };
+  const id = "bridge-mutation:" + createHash("sha256").update(JSON.stringify(["thread-1", "turn/start", "environment-draft"])).digest("hex");
+  const launch = (key: string) => ({
+    key,
+    locator: { kind: "turn", hostId: "local-codex", threadId: "native-thread", inputId: "environment-draft" },
+  });
+  const first = await gateway.command("thread-1", id, "turn/start", {
+    native, environmentLaunch: launch("first-staged-digest"), environmentLaunchRequired: true,
+  });
+  const duplicate = await gateway.command("thread-1", id, "turn/start", {
+    native, environmentLaunch: launch("refreshed-staged-digest"), environmentLaunchRequired: true,
+  });
+  assert.deepEqual(duplicate, first);
+  assert.equal((await host.query(id))?.state, "accepted");
+  assert.equal((await readFile(join(root, "executions"), "utf8")).trim().split("\n").length, 1);
+  const durable = await host.query(id);
+  assert.equal(JSON.stringify(durable).includes("first-staged-digest"), false);
+  assert.equal(JSON.stringify(durable).includes("refreshed-staged-digest"), false);
+});
+
 test("a replay cannot replace a direct input whose native outcome is unknown", async (t) => {
   const { host, root } = await setup(t);
   await host.accept(command("create"));
@@ -787,8 +814,8 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
   await storage.call("settle", { id: "create", state: "accepted" });
 
   const cases = [
-    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-rejected" },
-    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "queued", admission: "rejected", paused: null },
+    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
+    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
     { clientId: "start-accepted", kind: "start", target: "unknown", queueState: "delivered", admission: "accepted", paused: null,
       result: { turn: { id: "new-turn" } }, recoveredTarget: "new-turn" },
     { clientId: "steer-accepted", kind: "steer", target: "turn-id", queueState: "steering", admission: "accepted", paused: null,
@@ -799,7 +826,7 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
       result: { turnId: "different-turn" } },
     { clientId: "invalid-start-ack", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed",
       result: { turn: { id: {} } } },
-    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-rejected" },
+    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
     { clientId: "maybe-sent", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "other-revision", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
   ];
@@ -1175,9 +1202,23 @@ for (const refusal of ["spool", "size"] as const) {
     assert.equal(retained.queuedSubmission.targetTurnId, null);
     assert.equal(retained.queuedSubmission.delivery.nativeAdmission, "rejected");
     const page = await queue("thread/queue/list", { receiptTurnIds: [] }) as { data: { pausedReason: string }[] };
-    assert.equal(page.data[0]?.pausedReason, "delivery-rejected");
+    assert.equal(page.data[0]?.pausedReason, "delivery-failed");
     assert.deepEqual(await host.maintenance(), { queued: 1, unknown: 0, inFlight: 0 });
-    await assert.rejects(readFile(join(root, "executions")), { code: "ENOENT" });
+    if (refusal === "size") {
+      // Resume is an explicit new attempt. It may fail again for the same
+      // reason, but the row stays visible instead of becoming untracked.
+      await assert.rejects(queue("thread/queue/start", {}));
+      const afterResume = await queue("thread/queue/find", { clientUserMessageId: "pending" }) as any;
+      assert.equal(afterResume.queuedSubmission.state, "queued");
+      assert.equal(afterResume.queuedSubmission.delivery.nativeAdmission, "rejected");
+      await queue("thread/queue/add", {
+        clientUserMessageId: "after-failure",
+        input: [{ type: "text", text: "small" }],
+      });
+      await until(() => readFile(join(root, "executions"), "utf8").catch(() => ""), text => text.trim().length > 0);
+      const visible = await queue("thread/queue/list", { receiptTurnIds: [] }) as { data: { clientUserMessageId: string; pausedReason: string | null }[] };
+      assert.deepEqual(visible.data.map(row => [row.clientUserMessageId, row.pausedReason]), [["pending", "delivery-failed"]]);
+    } else await assert.rejects(readFile(join(root, "executions")), { code: "ENOENT" });
   });
 }
 

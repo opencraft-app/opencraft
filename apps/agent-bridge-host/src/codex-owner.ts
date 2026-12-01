@@ -1,4 +1,4 @@
-import { refreshCodexExecutionConfiguration } from "@opencraft/codex-execution";
+import { refreshCodexExecutionConfiguration, type CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
 import WebSocket from 'ws';
 import { stat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -13,6 +13,7 @@ type InitialConfiguration = {
   origin: 'start' | 'fork';
   config: Record<string, unknown>;
   settings: Record<string, unknown>;
+  environmentKey?: string | null;
   turnIds?: readonly string[];
 };
 
@@ -91,15 +92,17 @@ export class CodexOwnerConnection implements CodexOwnerPort {
   }
   private readonly initialConfigurations = new Map<string, InitialConfiguration>();
   private readonly appliedConfigurations = new Map<string, Record<string, unknown>>();
+  private readonly appliedEnvironmentKeys = new Map<string, string | null>();
   private readonly uncertainConfigurations = new Set<string>();
   private readonly retirements = new Map<string, Record<string, any>>();
   private readonly pendingSettings = new Map<string, Record<string, any>>();
   private initialAuthFresh = false;
-  async configureExecution(threadId:string,environment:Readonly<Record<string,string>>,preparationDeadlineMs=Date.now()+25000,sessionMcp?:Record<string,unknown>|null):Promise<void> {
+  async configureExecution(threadId:string,environment:Readonly<Record<string,string>>,preparationDeadlineMs=Date.now()+25000,sessionMcp?:Record<string,unknown>|null,environmentLaunch?:CodexExecutionEnvironmentLaunch):Promise<void> {
     if(!Number.isSafeInteger(preparationDeadlineMs)||preparationDeadlineMs<=Date.now())throw new CodexBridgeError('unsupported','cliUnavailable');
     const deadline=performance.now()+Math.min(25000,preparationDeadlineMs-Date.now());
     const current=()=>{if(this.failed||performance.now()>=deadline)throw new CodexBridgeError('unsupported','cliUnavailable');};
-    if(this.uncertainConfigurations.has(threadId)){this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);}
+    const desiredEnvironmentKey = environmentLaunch?.key ?? null;
+    if(this.uncertainConfigurations.has(threadId)){this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);}
     const desiredConfig: Record<string, unknown> = {
       ...(Object.keys(environment).length ? { 'shell_environment_policy.set': environment } : {}),
       ...(sessionMcp !== undefined ? { 'mcp_servers.opencraft_session': sessionMcp ?? DISABLED_SESSION_MCP } : {}),
@@ -120,7 +123,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
             : undefined;
           if (initial.turnIds !== undefined && actualTurnIds !== undefined
             && isDeepStrictEqual(actualTurnIds, initial.turnIds) && this.initialConfigurations.get(threadId) === initial) {
-            if (matchesInstalledConfiguration(initial.config, environment, sessionMcp)) {
+            if (matchesInstalledConfiguration(initial.config, environment, sessionMcp) && (initial.environmentKey ?? null) === desiredEnvironmentKey) {
               return;
             }
             initialSettings = initial.settings;
@@ -136,7 +139,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
         // Native cannot list turns yet: no first message is recorded, as when it is unmaterialized.
         if(!(error instanceof CodexBridgeError)||!['unmaterialized','turns-unavailable'].includes(error.nativeReason??''))throw error;
         if(this.initialConfigurations.get(threadId)===initial) {
-          if (matchesInstalledConfiguration(initial.config, environment, sessionMcp)) {
+          if (matchesInstalledConfiguration(initial.config, environment, sessionMcp) && (initial.environmentKey ?? null) === desiredEnvironmentKey) {
             // The admitted one-shot namespace was installed by native creation/fork.
             return;
           }
@@ -156,7 +159,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       }
     } else {
       const applied = this.appliedConfigurations.get(threadId);
-      if (applied && isDeepStrictEqual(applied, desiredConfig)) {
+      if (applied && isDeepStrictEqual(applied, desiredConfig) && (this.appliedEnvironmentKeys.get(threadId) ?? null) === desiredEnvironmentKey) {
         current();
         const read = await this.request('thread/read', { threadId, includeTurns: false }, Math.max(1, deadline - performance.now())) as any;
         current();
@@ -164,7 +167,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
         if (read?.thread?.status?.type === 'idle' && this.appliedConfigurations.get(threadId) === applied) {
           return;
         }
-        this.appliedConfigurations.delete(threadId);
+        this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);
       }
     }
     await refreshCodexExecutionConfiguration(threadId,desiredConfig,{
@@ -175,7 +178,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
           const readOnlyResume=method==='thread/resume'&&params.config===undefined;
           if(method!=='thread/read'&&!readOnlyResume&&error instanceof CodexBridgeError&&error.kind==='unknown-outcome'){
             this.initialConfigurations.delete(threadId);
-            this.appliedConfigurations.delete(threadId);
+            this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);
             this.uncertainConfigurations.add(threadId);
           }
           throw error;
@@ -184,10 +187,11 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       initialSettings: initialSettings ?? this.pendingSettings.get(threadId),
       stage:()=>{},nativeStatus:()=>{},ephemeral:()=>{throw new CodexBridgeError('unsupported','cliUnavailable');},
       cancelRelease:()=>{},retirement:()=>this.retirements.get(threadId),waitForRetirement:true,retirementTimeoutMs:Math.max(1,deadline-performance.now()),
-      pending:()=>new CodexBridgeError('unsupported','cliUnavailable: native runtime has not retired'),invalidate:()=>{this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);},
+      pending:()=>new CodexBridgeError('unsupported','cliUnavailable: native runtime has not retired'),invalidate:()=>{this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);},
       retire:live=>{this.retirements.set(threadId,live);this.pendingSettings.set(threadId,live);},unsubscribed:()=>{},clearRetirement:()=>{this.retirements.delete(threadId);},
-    });
+    }, environmentLaunch);
     this.appliedConfigurations.set(threadId, structuredClone(desiredConfig));
+    this.appliedEnvironmentKeys.set(threadId, desiredEnvironmentKey);
     this.pendingSettings.delete(threadId);
     this.uncertainConfigurations.delete(threadId);
   }
@@ -238,6 +242,10 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       pending.reject(new CodexBridgeError('frame-too-large', 'History response is too large; use a smaller history page'));
       return;
     }
+    if (error?.code === -32084) {
+      pending.reject(new CodexBridgeError('explicit-reject', 'Execution environment unavailable'));
+      return;
+    }
     const message = typeof error?.message === 'string' ? error.message : '';
     // Fixed native stale diagnostics; no substring inference for auth/quota or
     // transport failures. A native stale reply is a definitive rejection.
@@ -279,10 +287,14 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     if((method==='thread/unsubscribe'||method==='thread/delete'||(method==='thread/resume'&&params.config!==undefined))&&typeof params.threadId==='string'){
       this.initialConfigurations.delete(params.threadId);
       this.appliedConfigurations.delete(params.threadId);
+      this.appliedEnvironmentKeys.delete(params.threadId);
     }
-    const initialConfig=(method==='thread/start'||method==='thread/fork')&&params.config&&typeof params.config==='object'&&!Array.isArray(params.config)
-      ?structuredClone(params.config) as Record<string,unknown>
+    const initialConfig=(method==='thread/start'||method==='thread/fork')&&((params.config&&typeof params.config==='object'&&!Array.isArray(params.config))||params.__opencraftEnvironmentLaunch!==undefined)
+      ?structuredClone(params.config&&typeof params.config==='object'&&!Array.isArray(params.config)?params.config:{}) as Record<string,unknown>
       :undefined;
+    const initialEnvironmentKey=initialConfig&&typeof (params.__opencraftEnvironmentLaunch as {key?:unknown}|undefined)?.key==='string'
+      ?(params.__opencraftEnvironmentLaunch as {key:string}).key
+      :null;
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       const timer = historyReads ? undefined : setTimeout(() => { this.pending.delete(id); reject(new CodexBridgeError('unknown-outcome', 'Native request outcome unknown')); }, timeoutMs);
@@ -290,6 +302,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
         if((method==='thread/unsubscribe'||method==='thread/delete')&&typeof params.threadId==='string'){
           this.initialConfigurations.delete(params.threadId);
           this.appliedConfigurations.delete(params.threadId);
+          this.appliedEnvironmentKeys.delete(params.threadId);
         }
         const nativeId=(value as any)?.thread?.id;
         if(initialConfig&&typeof nativeId==='string'){
@@ -301,6 +314,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
             origin:method==='thread/fork'?'fork':'start',
             config:initialConfig,
             settings:value as Record<string,unknown>,
+            environmentKey:initialEnvironmentKey,
             ...(turnIds!==undefined?{turnIds}:{}),
           });
         }
@@ -325,7 +339,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     this.failed = true;
     this.historyReads?.close();
     for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new CodexBridgeError('unknown-outcome', 'Native connection lost')); }
-    this.pending.clear(); this.initialConfigurations.clear(); this.appliedConfigurations.clear(); this.socket?.terminate(); this.lost(fault ?? { method: 'unknown', reason: 'connection' });
+    this.pending.clear(); this.initialConfigurations.clear(); this.appliedConfigurations.clear(); this.appliedEnvironmentKeys.clear(); this.socket?.terminate(); this.lost(fault ?? { method: 'unknown', reason: 'connection' });
   }
   close(): void { this.fail(); }
 }

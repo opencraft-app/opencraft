@@ -282,24 +282,52 @@ export class ThreadQueueStore<S = never> {
   }
 
   firstAwaitingAdmission(threadId: string): QueuedSubmission<S> | null {
+    return this.firstAdmission(threadId, false);
+  }
+
+  firstDispatchable(threadId: string): QueuedSubmission<S> | null {
+    return this.firstAdmission(threadId, true);
+  }
+
+  private firstAdmission(threadId: string, dispatchable: boolean): QueuedSubmission<S> | null {
     const row = this.db
       .prepare(
         `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND (state IN ('queued','dispatching') OR (state='unknown' AND COALESCE(paused_reason,'')!='execution-interrupted' AND (${this.owned} OR paused_reason='execution-fault-unconfirmed')))
       AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)
+      ${dispatchable ? "AND COALESCE(paused_reason,'') NOT IN ('delivery-failed','delivery-rejected')" : ""}
       ORDER BY position,created_at_ms,id LIMIT 1`,
       )
       .get(threadId);
     return row ? this.project(row) : null;
   }
 
+  pause(threadId: string, id: string, reason: string): boolean {
+    if (!/^[a-z0-9.-]+$/u.test(reason)) throw new Error("Invalid queue pause reason");
+    return this.patchQueued(threadId, id, { reason });
+  }
+
   update(threadId: string, id: string, input: readonly unknown[]): QueuedSubmission<S> | null {
     parseInput(input);
-    const result = this.db
-      .prepare(
-        "UPDATE opencraft_host_queue SET input_json=?,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
-      )
-      .run(JSON.stringify(input), Date.now(), threadId, id);
-    return result.changes === 1 ? this.row(threadId, id) : null;
+    return this.patchQueued(threadId, id, { input: JSON.stringify(input) }) ? this.row(threadId, id) : null;
+  }
+
+  /** One queued-row write: input edits and owner holds share the existing statement. */
+  private patchQueued(threadId: string, id: string, patch: { input?: string; reason?: string }): boolean {
+    return (
+      this.db
+        .prepare(
+          "UPDATE opencraft_host_queue SET input_json=CASE WHEN ? THEN ? ELSE input_json END,paused_reason=CASE WHEN ? THEN ? ELSE paused_reason END,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
+        )
+        .run(
+          patch.input === undefined ? 0 : 1,
+          patch.input ?? "",
+          patch.reason === undefined ? 0 : 1,
+          patch.reason ?? "",
+          Date.now(),
+          threadId,
+          id,
+        ).changes === 1
+    );
   }
 
   delete(threadId: string, id: string): boolean {

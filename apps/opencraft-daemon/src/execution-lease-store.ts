@@ -7,6 +7,8 @@ import type { TransportSubmissionContext } from "@opencraft/appserver-client/tra
 export type ExecutionPrincipal = NonNullable<TransportSubmissionContext["executionPrincipal"]> & {
   /** Captured only from the verified Human context; legacy records stay unknown. */
   readonly actorId?:string;readonly actorGeneration?:number;
+  /** Permission mode captured with a queued input. Empty means the initiator chose none. */
+  readonly permissionSelection?: string;
 };
 export type ExecutionInputKind = "start" | "queue" | "steer" | "system";
 export interface ExecutionSubmission {
@@ -149,6 +151,11 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
         || existing.principal?.subject !== value.principal?.subject || (this.inputKind(threadId, inputId) === "steer") !== (kind === "steer")) throw new Error("Submission execution principal is immutable");
       if(existing.principal?.actorId&&value.principal?.actorId
         &&(existing.principal.actorId!==value.principal.actorId||existing.principal.actorGeneration!==value.principal.actorGeneration))throw Error('Submission execution Actor is immutable');
+      const incomingSelection = value.principal && Object.hasOwn(value.principal, "permissionSelection")
+        ? value.principal.permissionSelection ?? ""
+        : undefined;
+      if (incomingSelection !== undefined && incomingSelection !== (existing.principal?.permissionSelection ?? ""))
+        throw new Error("Submission permission selection is immutable");
       // Legacy provenance is never backfilled by a later operator or browser.
       return; // A renamed display label cannot change or invalidate the original binding.
     }
@@ -162,6 +169,22 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
   getSubmission(threadId: string, inputId: string): ExecutionSubmission | null {
     const row = this.db.prepare("SELECT * FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
     return row ? submission(row) : null;
+  }
+  /** Human provenance of one Turn, including after that Turn has ended. */
+  humanSubmissionForTurn(threadId: string, turnId: string): { inputId: string; submission: ExecutionSubmission } | null {
+    text(threadId); text(turnId);
+    const row = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND l.turn_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 1`).get(threadId, turnId);
+    return row ? { inputId: String(row.input_id), submission: submission(row) } : null;
+  }
+  /** Latest accepted Human submission on a Thread whose captured login matches. */
+  humanSubmissionForLogin(threadId: string, loginName: string): { inputId: string; submission: ExecutionSubmission } | null {
+    text(threadId); text(loginName);
+    const rows = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 32`).all(threadId);
+    for (const row of rows) {
+      const value = submission(row);
+      if (value.principal?.loginName === loginName) return { inputId: String(row.input_id), submission: value };
+    }
+    return null;
   }
   begin(threadId: string, inputId: string, engineIncarnation?: string): string {
     text(threadId); text(inputId);

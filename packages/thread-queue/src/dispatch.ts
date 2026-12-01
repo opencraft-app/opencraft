@@ -12,6 +12,8 @@ export interface QueueStoreAccess<S> {
   listReconciliation(threadId: string, receiptTurnIds?: readonly string[]): Awaitable<QueueDelivery[]>;
   find(threadId: string, id: string): Awaitable<QueuedSubmission<S> | null>;
   firstAwaitingAdmission(threadId: string): Awaitable<QueuedSubmission<S> | null>;
+  /** First row automatic dispatch may try; proven-refused rows stay visible but do not block later input. */
+  firstDispatchable(threadId: string): Awaitable<QueuedSubmission<S> | null>;
   claim(threadId: string, id: string, targetTurnId: string | null): Awaitable<QueuedSubmission<S> | null>;
   settle(
     threadId: string,

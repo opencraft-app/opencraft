@@ -8,6 +8,7 @@ type Awaitable<T> = T | Promise<T>;
 export interface QueueRequestStore<S> extends QueueStoreAccess<S> {
   listPage(threadId: string, offset: number, limit: number, receiptTurnIds?: readonly string[]): Awaitable<QueueListPage<S>>;
   add(threadId: string, clientId: string, input: readonly unknown[]): Awaitable<QueuedSubmission<S>>;
+  pause?(threadId: string, id: string, reason: string): Awaitable<boolean>;
   update(threadId: string, id: string, input: readonly unknown[]): Awaitable<QueuedSubmission<S> | null>;
   delete(threadId: string, id: string): Awaitable<boolean>;
   reorder(threadId: string, ids: readonly string[]): Awaitable<void>;
@@ -133,6 +134,7 @@ export async function threadQueueRequest<S>(
       const clientId = text(params.clientUserMessageId);
       if (!clientId) refuse("Queued input requires clientUserMessageId", -32602);
       const row = await queue.add(threadId, clientId, params.input as readonly unknown[]);
+      if (params.ownerHoldReason === "server-dispatch") await queue.pause?.(threadId, row.id, "server-dispatch");
       port.changed();
       port.schedule();
       return { queuedSubmission: projectQueuedSubmission(row) };
