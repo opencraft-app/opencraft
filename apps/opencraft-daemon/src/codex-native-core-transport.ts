@@ -97,7 +97,7 @@ export class CodexNativeCoreTransport implements DuplexTransport {
     }
     for (const listener of this.messages) listener(frame);
   }
-  async send(frame: string): Promise<void> {
+  async send(frame: string, signal?: AbortSignal): Promise<void> {
     if (this.lifetime.signal.aborted) throw new Error("Codex core connection is closed");
     const message = JSON.parse(frame);
     const outgoing = this.rollback?.identities.nativeRequest(message) ?? message;
@@ -105,7 +105,7 @@ export class CodexNativeCoreTransport implements DuplexTransport {
       const epoch = this.readEpoch;
       // A send acknowledges admission to the bounded reader, not its RPC result.
       // Waiting here would hold AppHost's ordered frame lane behind history.
-      void this.reads.read(outgoing).then(reply => {
+      void this.reads.read(outgoing, signal).then(reply => {
         if (this.lifetime.signal.aborted || epoch !== this.readEpoch) return;
         this.publishMessage(reply);
       });

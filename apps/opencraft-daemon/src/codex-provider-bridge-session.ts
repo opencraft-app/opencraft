@@ -861,10 +861,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     }
     this.emit(frame);
   }
-  send(frame: string): Promise<void> {
-    return this.sendWithContext(frame, { sender: null });
+  send(frame: string, signal?: AbortSignal): Promise<void> {
+    return this.sendWithContext(frame, { sender: null }, signal);
   }
-  async sendWithContext(raw: string, context: TransportSubmissionContext): Promise<void> {
+  async sendWithContext(raw: string, context: TransportSubmissionContext, signal?: AbortSignal): Promise<void> {
     context.resourceOwner?.assertCurrent();
     if (context.validUntil !== undefined && context.validUntil <= Date.now())
       throw Error("Execution authorization expired");
@@ -935,12 +935,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       if (!native) throw Error("Bridge thread has no native session yet");
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
       const pinned = JSON.stringify({ ...frame, params: { ...p, threadId: native } });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(pinned, context) : this.legacy.send(pinned);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(pinned, context, signal) : this.legacy.send(pinned);
     }
     // The local Host's desktop serves bridge Threads too: it reads the Thread by its native session.
     if (method === OPENCRAFT_DESKTOP_ATTACH && typeof p.threadId === "string" && this.gateway.owns(p.threadId)) {
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context) : this.legacy.send(raw);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context, signal) : this.legacy.send(raw);
     }
     // Thread orchestration control is a trusted lane of the local Host over Core's orchestration
     // channel, independent of Thread routing: a bridge parent is named by its native session.
@@ -953,7 +953,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         throw Error("Bridge thread has no native session yet");
       const routed = parent ? JSON.stringify({ ...frame, params: { ...p, threadId: parent } }) : raw;
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(routed, context) : this.legacy.send(routed);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(routed, context, signal) : this.legacy.send(routed);
     }
     const optIn = method === "thread/start" && p.agentBridge !== undefined;
     const optInRequest = object(p.agentBridge);
@@ -972,7 +972,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     // Collaboration is owned by the local Host and uses the public Thread ID.
     if (method === COLLABORATION_METHOD || method?.startsWith("opencraft/schedules/") || method === "opencraft/turn-recovery/read") {
       if (frame.id !== undefined) this.pending.set(JSON.stringify([client, frame.id]), { method, client });
-      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context) : this.legacy.send(raw);
+      return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context, signal) : this.legacy.send(raw);
     }
     if (!optIn && method !== undefined) await this.prepareRoute(method, threadId, p.watch);
     // Maintenance pauses new work on bridge threads exactly as on legacy ones;
@@ -1010,8 +1010,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         throw Error("Bridge thread has no retained owner; native fallback refused");
       if (typeof method === "string" && frame.id !== undefined)
         this.pending.set(JSON.stringify([client, frame.id]), { method, client, params: p });
-      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(raw, context);
-      return this.legacy.send(raw);
+      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(raw, context, signal);
+      return this.legacy.send(raw, signal);
     }
     if (method === undefined) throw Error("Bridge request method required");
     const identity = this.clients.get(client);

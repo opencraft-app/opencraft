@@ -61,8 +61,8 @@ export function createCodexBridgeHost(options: CodexBridgeHostOptions): CodexHos
     (signal) => reader.health(signal),
     { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
   );
-  const isolatedRead = async (method: string, params: Value): Promise<unknown> => {
-    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params })));
+  const isolatedRead = async (method: string, params: Value, signal?: AbortSignal): Promise<unknown> => {
+    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params }, signal)));
     if (reply.error) {
       const failure = object(reply.error);
       throw Object.assign(

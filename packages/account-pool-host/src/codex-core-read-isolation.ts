@@ -1,4 +1,5 @@
 import type WebSocket from "ws";
+import { inspectNativeHistoryReply, type NativeHistoryReply } from "./codex-history-reply.js";
 import { openCodexNativeSocket } from "./codex-native-endpoint.js";
 
 export const CODEX_HISTORY_MAX_BYTES = 100 * 1024 * 1024;
@@ -20,17 +21,24 @@ export function isIsolatedCoreRead(message: { method?: unknown; id?: unknown }):
 }
 
 type ReadMessage = { id: unknown; method: string; params?: unknown };
+type Reply =
+  | { kind: "parsed"; value: Record<string, unknown> }
+  | { kind: "raw"; value: NativeHistoryReply }
+  | { kind: "failure"; oversized: boolean };
 type ReadJob = {
   message: ReadMessage;
   wireId: string;
-  resolve(reply: Record<string, unknown>): void;
+  resolve(reply: Reply): void;
+  raw: boolean;
+  signal?: AbortSignal;
+  abort?: () => void;
   timer: ReturnType<typeof setTimeout>;
   settled: boolean;
   deadline: number;
   slot?: ReadSlot;
 };
 type ReadSlot = { socket?: WebSocket; ready: boolean; retired: boolean; job: ReadJob | null; initId: string;
-  controller: AbortController };
+  controller: AbortController; pendingScan?: Promise<void> };
 
 /** History-only connections are reused, with at most one RPC per connection.
  * A bad reply retires only that slot and RPC, never a subscription or execution.
@@ -49,21 +57,30 @@ export class CodexCoreReadIsolation {
     return { id: message.id, error: codexHistoryReadError(oversized) };
   }
 
-  async read(message: ReadMessage): Promise<string> {
-    return JSON.stringify(await this.readReply(message));
+  async read(message: ReadMessage, signal?: AbortSignal): Promise<string> {
+    const reply = await this.request(message, false, signal);
+    return JSON.stringify(reply.kind === "parsed" ? reply.value
+      : this.failure(message, reply.kind === "failure" && reply.oversized));
   }
 
-  readReply(message: ReadMessage): Promise<Record<string, unknown>> {
+  async readReply(message: ReadMessage, signal: AbortSignal): Promise<NativeHistoryReply | ReturnType<typeof codexHistoryReadError>> {
+    const reply = await this.request(message, true, signal);
+    return reply.kind === "raw" ? reply.value : codexHistoryReadError(reply.kind === "failure" && reply.oversized);
+  }
+
+  private request(message: ReadMessage, raw: boolean, signal?: AbortSignal): Promise<Reply> {
     const available = [...this.slots].some(slot => slot.job === null);
-    if (this.closed || !isIsolatedCoreRead(message)
+    if (this.closed || signal?.aborted || !isIsolatedCoreRead(message)
       || (!available && this.slots.size >= this.limits.concurrency && this.queue.length >= this.limits.queue)) {
-      return Promise.resolve(this.failure(message));
+      return Promise.resolve({ kind: "failure", oversized: false });
     }
     return new Promise(resolve => {
+      const abort = () => this.finish(job, { kind: "failure", oversized: false }, true);
       // Relay hops replace a wire ID with another of the same byte length.
-      const job: ReadJob = { message, wireId: `opencraft-history-${(++this.sequence).toString(36).padStart(11, "0")}`, resolve,
-        timer: setTimeout(() => this.finish(job, this.failure(message), true), this.limits.timeoutMs), settled: false,
+      const job: ReadJob = { message, raw, wireId: `opencraft-history-${(++this.sequence).toString(36).padStart(11, "0")}`, resolve,
+        timer: setTimeout(abort, this.limits.timeoutMs), settled: false, signal, abort,
         deadline: performance.now() + this.limits.timeoutMs };
+      signal?.addEventListener("abort", abort, { once: true });
       this.queue.push(job);
       this.pump();
     });
@@ -73,7 +90,7 @@ export class CodexCoreReadIsolation {
     while (!this.closed && this.queue.length > 0) {
       const next = this.queue[0]!;
       if (performance.now() >= next.deadline) {
-        this.finish(next, this.failure(next.message));
+        this.finish(next, { kind: "failure", oversized: false });
         continue;
       }
       let slot = [...this.slots].find(candidate => candidate.job === null);
@@ -110,7 +127,24 @@ export class CodexCoreReadIsolation {
           clientInfo: { name: "opencraft-history-reader", version: "0.1.0" }, capabilities: { experimentalApi: true },
         } }), error => { if (error) this.fail(slot); });
       });
-      ws.on("message", raw => this.receive(slot, String(raw)));
+      ws.on("message", raw => {
+        const job = slot.job;
+        if (slot.ready && !job) return;
+        if (slot.ready && job?.raw && Buffer.isBuffer(raw)) {
+          ws.pause();
+          const previous = slot.pendingScan;
+          const scan = (previous ?? Promise.resolve()).then(async () => {
+            if (slot.retired || job.settled) return;
+            const reply = await inspectNativeHistoryReply(raw, job.wireId, slot.controller.signal);
+            if (reply) this.finish(job, { kind: "raw", value: reply });
+          }).catch(() => this.fail(slot)).finally(() => {
+            if (slot.pendingScan !== scan) return;
+            slot.pendingScan = undefined;
+            if (!slot.retired) ws.resume();
+          });
+          slot.pendingScan = scan;
+        } else this.receive(slot, String(raw));
+      });
     } catch { this.fail(slot); }
   }
 
@@ -126,9 +160,9 @@ export class CodexCoreReadIsolation {
         slot.ready = true;
         slot.socket!.send(JSON.stringify({ method: "initialized" }), error => { if (error) this.fail(slot); });
         this.send(slot);
-      } else if (slot.job && value.id === slot.job.wireId && !value.method) {
+      } else if (slot.job && !slot.job.raw && value.id === slot.job.wireId && !value.method) {
         if (!("result" in value) && !("error" in value)) { this.fail(slot); return; }
-        this.finish(slot.job, { ...value, id: slot.job.message.id });
+        this.finish(slot.job, { kind: "parsed", value: { ...value, id: slot.job.message.id } });
       }
       // Notifications and late/duplicate replies never satisfy another RPC.
     } catch { this.fail(slot); }
@@ -152,13 +186,14 @@ export class CodexCoreReadIsolation {
 
   private fail(slot: ReadSlot, oversized = false): void {
     if (slot.retired) return;
-    if (slot.job) this.finish(slot.job, this.failure(slot.job.message, oversized), true);
+    if (slot.job) this.finish(slot.job, { kind: "failure", oversized }, true);
     else { this.retire(slot); this.pump(); }
   }
 
-  private finish(job: ReadJob, reply: Record<string, unknown>, retire = false): void {
+  private finish(job: ReadJob, reply: Reply, retire = false): void {
     if (job.settled) return;
     job.settled = true; clearTimeout(job.timer);
+    if (job.abort) job.signal?.removeEventListener("abort", job.abort);
     const index = this.queue.indexOf(job);
     if (index !== -1) this.queue.splice(index, 1);
     if (job.slot) {
@@ -175,7 +210,7 @@ export class CodexCoreReadIsolation {
     for (const slot of this.slots) this.retire(slot);
     // Remove this incarnation's queue before settling so pump cannot start old jobs.
     this.queue.length = 0;
-    for (const job of jobs) this.finish(job, this.failure(job.message));
+    for (const job of jobs) this.finish(job, { kind: "failure", oversized: false });
   }
 
   close(): void {

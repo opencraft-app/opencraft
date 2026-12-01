@@ -29,6 +29,7 @@ export interface CallbackRelayLimits {
   requestTimeoutMs?: number;
   maxPendingRequests?: number;
   idleLaneMs?: number;
+  historyDeliveryTimeoutMs?: number;
 }
 interface ExecutionPreparation { cancelled: boolean }
 export type NativeRequestPolicy = (method: unknown, params: Record<string, unknown>) => Promise<Record<string, unknown>>;

@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { once } from "node:events";
 import WebSocket, { type RawData } from "ws";
 import {
   CODEX_HISTORY_CONCURRENCY,
@@ -16,24 +15,46 @@ import type { ThreadPublication } from "./thread-publication.js";
 // the reader has consumed the preceding fragment, even if the gateway is slow.
 const FRAGMENT_BYTES = 1024 * 1024;
 
-async function sendHistoryReply(socket: WebSocket, payload: Buffer, signal: AbortSignal) {
-  for (let offset = 0; offset < payload.length; offset += FRAGMENT_BYTES) {
+function waitForPong(socket: WebSocket, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const end = Math.min(offset + FRAGMENT_BYTES, payload.length);
-    const fin = end === payload.length;
-    await new Promise<void>((resolve, reject) =>
-      socket.send(payload.subarray(offset, end), { fin, binary: false }, (error) =>
-        error ? reject(error) : resolve(),
-      ),
-    );
-    if (fin) return;
     const marker = randomBytes(8);
-    const pongs = once(socket, "pong", { signal });
+    const cleanup = () => {
+      socket.off("pong", acknowledge);
+      signal.removeEventListener("abort", abort);
+    };
+    const acknowledge = (received: Buffer) => {
+      if (!marker.equals(received)) return;
+      cleanup();
+      resolve();
+    };
+    const abort = () => {
+      cleanup();
+      reject(signal.reason);
+    };
+    socket.on("pong", acknowledge);
+    signal.addEventListener("abort", abort, { once: true });
     socket.ping(marker);
-    const [pong] = await pongs;
-    if (!marker.equals(pong)) throw new Error("Unexpected history relay pong");
+  });
+}
+
+async function sendHistoryReply(socket: WebSocket, parts: readonly Buffer[], signal: AbortSignal) {
+  for (const [index, payload] of parts.entries()) {
+    for (let offset = 0; offset < payload.length; offset += FRAGMENT_BYTES) {
+      signal.throwIfAborted();
+      const end = Math.min(offset + FRAGMENT_BYTES, payload.length);
+      const fin = index === parts.length - 1 && end === payload.length;
+      await new Promise<void>((resolve, reject) =>
+        socket.send(payload.subarray(offset, end), { fin, binary: false }, (error) =>
+          error ? reject(error) : resolve(),
+        ),
+      );
+      if (!fin) await waitForPong(socket, signal);
+    }
   }
 }
+
+const json = (value: unknown) => Buffer.from(JSON.stringify(value));
 
 /** The private history upgrade shares publication with callback lanes and has
  * its own native pool. Hold capacity through downstream delivery so a stalled
@@ -41,7 +62,11 @@ async function sendHistoryReply(socket: WebSocket, payload: Buffer, signal: Abor
 export function createOrchestrationHistoryRelay(
   target: string,
   publication: ThreadPublication,
-  options: { environment?: NativeEnvironmentLaunch; requestPolicy?: NativeRequestPolicy },
+  options: {
+    environment?: NativeEnvironmentLaunch;
+    requestPolicy?: NativeRequestPolicy;
+    historyDeliveryTimeoutMs?: number;
+  },
 ) {
   const reads = new CodexCoreReadIsolation(async () => ({ nativeSocket: target }), {
     maxPayload: CODEX_HISTORY_MAX_BYTES,
@@ -94,14 +119,22 @@ export function createOrchestrationHistoryRelay(
           busy = true;
           try {
             if (active >= CODEX_HISTORY_CONCURRENCY) {
-              await deliver({ id, error: codexHistoryReadError() });
+              await deliver([json({ id, error: codexHistoryReadError() })]);
               return;
             }
             active++;
+            const release = () => {
+              lifetime.signal.removeEventListener("abort", release);
+              if (!held) return;
+              held = false;
+              active--;
+            };
+            let held = true;
+            lifetime.signal.addEventListener("abort", release, { once: true });
             try {
               await deliver(await read(id, method, params));
             } finally {
-              active--;
+              release();
             }
           } finally {
             busy = false;
@@ -111,11 +144,11 @@ export function createOrchestrationHistoryRelay(
         }
       }
 
-      async function read(id: string, method: string, input: unknown): Promise<Record<string, unknown>> {
+      async function read(id: string, method: string, input: unknown): Promise<readonly Buffer[]> {
         const params =
           input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
         const references = publication.references(params);
-        const unavailable = { id, error: { code: -32004, message: "Conversation not found or unavailable" } };
+        const unavailable = [json({ id, error: { code: -32004, message: "Conversation not found or unavailable" } })];
         if (references.some((threadId) => !publication.allowed(threadId))) return unavailable;
         for (const threadId of references) publication.observed(threadId);
         let prepared: Record<string, unknown>;
@@ -125,29 +158,47 @@ export function createOrchestrationHistoryRelay(
           prepared = (await options.environment?.apply(method, params)) ?? params;
           prepared = (await options.requestPolicy?.(method, prepared)) ?? prepared;
         } catch {
-          return {
-            id,
-            error: { code: -32084, message: "Execution environment unavailable", data: { notSubmitted: true } },
-          };
+          return [
+            json({
+              id,
+              error: { code: -32084, message: "Execution environment unavailable", data: { notSubmitted: true } },
+            }),
+          ];
         }
-        if (lifetime.signal.aborted) return { id, error: codexHistoryReadError() };
-        const { result, error } = await reads.readReply({ id, method, params: prepared });
-        if ([...references, ...publication.references(result)].some((threadId) => !publication.allowed(threadId)))
-          return unavailable;
-        return error === undefined
-          ? { id, result }
-          : { id, error: options.environment ? options.environment.redact(error) : error };
+        lifetime.signal.throwIfAborted();
+        const reply = await reads.readReply({ id, method, params: prepared }, lifetime.signal);
+        if (references.some((threadId) => !publication.allowed(threadId))) return unavailable;
+        if (!("bytes" in reply)) return [json({ id, error: reply })];
+        if (reply.references.some((threadId) => !publication.allowed(threadId))) return unavailable;
+        if (reply.error && options.environment) {
+          // Native error diagnostics may carry launch secrets. Redact bounded
+          // errors and replace an exceptional large diagnostic before decoding.
+          const [start, end] = reply.error;
+          const error =
+            end - start <= 64 * 1024
+              ? options.environment.redact(JSON.parse(reply.bytes.toString("utf8", start, end)))
+              : codexHistoryReadError();
+          return [json({ id, error })];
+        }
+        const [start, end] = reply.idSpan;
+        const callerId = json(id);
+        if (reply.bytes.length - (end - start) + callerId.length > CODEX_HISTORY_MAX_BYTES)
+          return [json({ id, error: codexHistoryReadError(true) })];
+        // Only the correlation ID changes. UTF-8, number lexemes and whitespace
+        // in the native reply travel as views over the receive buffer.
+        if (callerId.length === end - start) {
+          callerId.copy(reply.bytes, start);
+          return [reply.bytes];
+        }
+        return [reply.bytes.subarray(0, start), callerId, reply.bytes.subarray(end)];
       }
 
-      async function deliver(reply: Record<string, unknown>) {
+      async function deliver(payload: readonly Buffer[]) {
         if (lifetime.signal.aborted) return;
-        const frame = JSON.stringify(reply);
-        const payload = Buffer.from(
-          Buffer.byteLength(frame) <= CODEX_HISTORY_MAX_BYTES
-            ? frame
-            : JSON.stringify({ id: reply.id, error: codexHistoryReadError(true) }),
-        );
-        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(CODEX_HISTORY_TIMEOUT_MS)]);
+        const signal = AbortSignal.any([
+          lifetime.signal,
+          AbortSignal.timeout(options.historyDeliveryTimeoutMs ?? CODEX_HISTORY_TIMEOUT_MS),
+        ]);
         const stop = () => socket.terminate();
         signal.addEventListener("abort", stop, { once: true });
         try {

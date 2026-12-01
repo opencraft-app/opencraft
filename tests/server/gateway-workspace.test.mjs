@@ -274,6 +274,7 @@ test(
     const held = new Promise((resolve) => {
       releaseRead = resolve;
     });
+    const slowSockets = new Set();
     let atLimitTextBytes;
     let historyReached;
     const started = new Promise((resolve) => {
@@ -284,12 +285,29 @@ test(
       socket.on("message", async (raw) => {
         const { id, method, params } = JSON.parse(String(raw));
         if (id === undefined) return;
+        if (params?.threadId?.startsWith("slow-")) {
+          slowSockets.add(socket);
+          socket.once("close", () => slowSockets.delete(socket));
+          return;
+        }
+        if (method === "thread/start") {
+          socket.send(JSON.stringify({ id, result: { thread: { id: "private-thread" } } }));
+          return;
+        }
+        if (params?.threadId === "alias") {
+          socket.send('{"id":' + JSON.stringify(id) + ',"result":{"thread":{"\\u0069d":"private-thread"}}}');
+          return;
+        }
+        if (params?.threadId === "delivery") {
+          socket.send(JSON.stringify({ id, result: { text: "x".repeat(3 * mib) } }));
+          return;
+        }
         if (method === "thread/turns/list" && params.threadId === "large") {
           historyReached();
           await held;
           socket.send(JSON.stringify({ id, result: { data: [{ id: "old", text: "x".repeat(64 * mib) }] } }));
         } else if (method === "thread/turns/list" && ["at-limit", "oversize"].includes(params.threadId)) {
-          const prefix = Buffer.from(JSON.stringify({ id }).slice(0, -1) + ',"result":{"text":"');
+          const prefix = Buffer.from(JSON.stringify({ id }).slice(0, -1) + ',"result":{"number":1e+20,"text":"');
           const suffix = 'z"}}';
           const payloadBytes = (params.threadId === "at-limit" ? 100 : 112) * mib;
           const textBytes = payloadBytes - prefix.length - suffix.length;
@@ -311,7 +329,7 @@ test(
       [
         "codex-native",
         async (path) => {
-          const relay = await startOrchestrationCallbackRelay(path, ownerPath);
+          const relay = await startOrchestrationCallbackRelay(path, ownerPath, { historyDeliveryTimeoutMs: 4000 });
           return {
             close: (done) => {
               void relay.close().then(done, done);
@@ -348,15 +366,16 @@ test(
       endpointDirectories: { brain: brain.endpoints, hands: hands.endpoints },
       log: () => {},
     });
-    reader = new CodexCoreReadIsolation(async () => ({
+    const health = async () => ({
       ...(await workspace.codexHealth()),
       nativeSocket: workspace.codexRuntime.nativeSocket,
-    }));
+    });
+    reader = new CodexCoreReadIsolation(health);
     control = new WebSocket(`ws+unix://${workspace.codexRuntime.nativeSocket}:/?opencraftLane=test-control`);
     await once(control, "open");
-    const callControl = async (method) => {
+    const callControl = async (method, params) => {
       const response = once(control, "message");
-      control.send(JSON.stringify({ id: method, method }));
+      control.send(JSON.stringify({ id: method, method, params }));
       return JSON.parse(String((await response)[0]));
     };
     assert.equal((await callControl("initialize")).result.method, "initialize");
@@ -386,6 +405,7 @@ test(
     {
       const atLimit = await read("at-limit");
       assert.equal(atLimit.error?.code, undefined, JSON.stringify(atLimit.error));
+      assert.equal(atLimit.result.number, 1e20);
       assert.equal(atLimit.result.text.length, atLimitTextBytes);
       assert.equal(atLimit.result.text.at(-1), "z");
     }
@@ -398,6 +418,105 @@ test(
     assert.equal((await callControl("model/list")).id, "model/list");
     assert.equal((await workspace.codexHealth()).codexPid, 42);
     assert.equal((await read("later")).result.threadId, "later");
+    assert.equal(
+      (
+        await callControl("thread/start", {
+          __opencraftOrchestrationOperation: "allocation",
+          __opencraftDeferPublication: true,
+        })
+      ).result.thread.id,
+      "private-thread",
+    );
+    assert.equal((await read("private-thread")).error.code, -32004);
+    assert.equal((await read("alias")).error.code, -32004, "a response reference is checked before raw delivery");
+    assert.equal(
+      (await callControl("opencraft/orchestration/publish", { operationId: "allocation" })).result.published,
+      true,
+    );
+    assert.equal((await read("alias")).result.thread.id, "private-thread");
+
+    await t.test(
+      "read disconnects and Host deadlines release all native sockets before the next admission",
+      async () => {
+        for (const trigger of ["disconnect", "deadline"]) {
+          const departing = new CodexCoreReadIsolation(health, {
+            maxPayload: 100 * mib,
+            concurrency: 4,
+            queue: 0,
+            timeoutMs: trigger === "deadline" ? 2000 : 30_000,
+          });
+          try {
+            const pending = Array.from({ length: 4 }, (_, i) =>
+              departing.read({
+                id: i,
+                method: "thread/turns/list",
+                params: { threadId: "slow-" + i },
+              }),
+            );
+            await until(() => slowSockets.size === 4, 1500);
+            if (trigger === "disconnect") departing.close();
+            for (const reply of await Promise.all(pending)) assert.equal(JSON.parse(reply).error.code, -32073);
+            await until(() => slowSockets.size === 0, 1000);
+            const start = performance.now();
+            assert.equal((await read("fifth")).result.threadId, "fifth");
+            assert(performance.now() - start < 1000, "a replacement read acquires released capacity promptly");
+          } finally {
+            departing.close();
+          }
+        }
+      },
+    );
+
+    await t.test(
+      "the Gateway carries history fragments with stale and duplicate pongs while control stays responsive",
+      async () => {
+        const connect = async () => {
+          const socket = new WebSocket(`ws+unix://${workspace.codexRuntime.nativeSocket}:/?opencraftHistory=1`, {
+            autoPong: false,
+            maxPayload: 100 * mib,
+          });
+          t.after(() => socket.terminate());
+          await once(socket, "open");
+          const initialized = once(socket, "message");
+          socket.send(JSON.stringify({ id: "init", method: "initialize" }));
+          assert.deepEqual(JSON.parse(String((await initialized)[0])), { id: "init", result: {} });
+          return socket;
+        };
+        const request = {
+          id: "opencraft-history-00000000000",
+          method: "thread/turns/list",
+          params: { threadId: "delivery" },
+        };
+        const socket = await connect();
+        const first = once(socket, "ping");
+        const frame = once(socket, "message");
+        socket.send(JSON.stringify(request));
+        const [marker] = await first;
+        const start = performance.now();
+        assert.equal((await callControl("model/list")).id, "model/list");
+        assert.equal((await workspace.codexHealth()).codexPid, 42);
+        assert(performance.now() - start < 1000, "control responds while a 1 MiB fragment waits for its pong");
+        const acknowledge = (next) => {
+          socket.pong(marker);
+          socket.pong(next);
+        };
+        socket.on("ping", acknowledge);
+        socket.pong(Buffer.alloc(8));
+        socket.pong(marker);
+        assert.equal(JSON.parse(String((await frame)[0])).result.text.length, 3 * mib);
+        socket.terminate();
+
+        const stalled = await connect();
+        const ping = once(stalled, "ping");
+        const closed = once(stalled, "close");
+        stalled.send(JSON.stringify(request));
+        await ping;
+        // A missing pong closes only this socket at its delivery deadline.
+        assert.equal((await closed)[0], 1006);
+        assert.equal((await read("after-stall")).result.threadId, "after-stall");
+        assert.equal((await callControl("model/list")).id, "model/list");
+      },
+    );
   },
 );
 
