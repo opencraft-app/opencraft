@@ -8,18 +8,22 @@ interface SidebarPageAction {
 
 /** Fit and page the actual Valdi scrollport, inside its renderer's shadow root. */
 export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => SidebarPageAction) {
+  // The marker is a light-DOM child of the Valdi renderer host.
   const shadow = marker.parentElement?.shadowRoot;
   if (!shadow) return;
   const doc = marker.ownerDocument;
   const viewport = () => shadow.querySelector<HTMLElement>(".oc-sidebar-task-scroll");
   const stream = () => shadow.querySelector<HTMLElement>(".oc-sidebar-task-content");
   const isVisible = (root: HTMLElement) =>
-    root.isConnected && root.clientHeight > 0 && root.clientWidth > 0 &&
+    root.isConnected &&
+    root.clientHeight > 0 &&
+    root.clientWidth > 0 &&
     !shadow.host.closest('[inert], [aria-hidden="true"]');
   let touch: { x: number; y: number } | null = null;
   let touchDragged = false;
   let downward = false;
   let consumed = false;
+  let consumedScrollHeight = 0;
   let pointerScrolling = false;
   let wheelIntentUntil = 0;
   let keyIntentUntil = 0;
@@ -60,8 +64,15 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
       observedStream = content;
     }
     const { fill } = action();
-    if (!fill || !root || !content || !isVisible(root) || root.scrollTop !== 0 ||
-      root.scrollHeight > root.clientHeight + 1) return;
+    if (
+      !fill ||
+      !root ||
+      !content ||
+      !isVisible(root) ||
+      root.scrollTop !== 0 ||
+      root.scrollHeight > root.clientHeight + 1
+    )
+      return;
     const lastRow = [...content.querySelectorAll(".oc-sidebar-recent .oc-sidebar-row")].at(-1);
     if (!lastRow) return;
     const bottom = root.getBoundingClientRect().top + root.clientTop + root.clientHeight;
@@ -69,12 +80,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     const rowHeight = lastRow.getBoundingClientRect().height;
     if (rowHeight <= 0 || free <= 1) return;
     const width = root.clientWidth;
-    if (
-      rejected?.root === root &&
-      rejected.lastRow === lastRow &&
-      rejected.width === width &&
-      free <= rejected.free
-    )
+    if (rejected?.root === root && rejected.lastRow === lastRow && rejected.width === width && free <= rejected.free)
       return;
 
     // Block heights vary with dates and descendants. Probe the estimated count,
@@ -99,7 +105,9 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     if (low === 0) rejected = { root, lastRow, width, free };
   };
   // Appending rows changes both the normal-flow tail and the scroll range.
-  const schedule = () => { frame ??= requestAnimationFrame(measure); };
+  const schedule = () => {
+    frame ??= requestAnimationFrame(measure);
+  };
   const observer = new ResizeObserver(schedule);
   const mutations = new MutationObserver(schedule);
   mutations.observe(shadow, { childList: true, subtree: true });
@@ -109,10 +117,16 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
   let lastScrollTop = lastViewport?.scrollTop ?? 0;
   const atEnd = (root = viewport()) =>
     root && isVisible(root) && root.scrollHeight - root.scrollTop - root.clientHeight <= 2;
+  const rearmForExplicitIntent = () => {
+    const root = viewport();
+    if (!touch && root && (!atEnd(root) || root.scrollHeight > consumedScrollHeight)) consumed = false;
+  };
   const tryReveal = () => {
     const { enabled, reveal } = action();
-    if (!downward || consumed || !enabled || !atEnd()) return;
+    const root = viewport();
+    if (!downward || consumed || !enabled || !root || !atEnd(root)) return;
     consumed = true;
+    consumedScrollHeight = root.scrollHeight;
     downward = false;
     clearScrollIntent();
     reveal();
@@ -124,7 +138,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     lastViewport = root;
     lastScrollTop = root.scrollTop;
     if (root.scrollTop <= 0 || root.scrollTop < previous) {
-      if (consumed && !atEnd(root)) consumed = false;
+      if (consumed && !touch && !atEnd(root)) consumed = false;
       return;
     }
     if (consumed && !touch && !atEnd(root)) consumed = false;
@@ -138,17 +152,21 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     const root = viewport();
     return root && event.composedPath().includes(root);
   };
-  const interactiveTarget = (event: Event) =>
-    event.composedPath()[0] instanceof Element &&
-    Boolean(
-      (event.composedPath()[0] as Element).closest('button, a, input, textarea, select, [role="button"], [role="radio"], [contenteditable]'),
+  const interactiveTarget = (event: Event) => {
+    const target = event.composedPath()[0];
+    return (
+      target instanceof Element &&
+      Boolean(target.closest('button, a, input, textarea, select, [role="button"], [role="radio"], [contenteditable]'))
     );
+  };
   const wheel = (event: WheelEvent) => {
     if (!withinList(event)) return;
     downward = event.deltaY > 0 && Math.abs(event.deltaY) > Math.abs(event.deltaX);
-    wheelIntentUntil = downward ? now() + 250 : 0;
-    // New rows move the end away. Continued scrolling can then arm the next page.
-    if (!atEnd()) consumed = false;
+    if (downward) wheelIntentUntil = now() + 250;
+    else clearScrollIntent();
+    // A new gesture can page after the previous page changes the scroll range,
+    // even when the browser reaches the new bottom before the next event.
+    rearmForExplicitIntent();
     tryReveal();
   };
   const pointerDown = (event: PointerEvent) => {
@@ -156,7 +174,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     if (root && event.composedPath()[0] === root) {
       pointerScrolling = true;
       pointerIntentUntil = now() + 250;
-      if (!atEnd()) consumed = false;
+      rearmForExplicitIntent();
     } else {
       clearScrollIntent();
     }
@@ -181,7 +199,9 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
       (event.key === " " && !interactiveTarget(event))
     ) {
       keyIntentUntil = now() + 250;
-      if (!atEnd()) consumed = false;
+      rearmForExplicitIntent();
+      downward = true;
+      tryReveal();
     } else {
       clearScrollIntent();
     }
@@ -224,7 +244,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
   doc.addEventListener("touchmove", move, { capture: true, passive: true });
   doc.addEventListener("touchend", end, { capture: true, passive: true });
   doc.addEventListener("touchcancel", end, { capture: true, passive: true });
-  return () => {
+  const detach = () => {
     observer.disconnect();
     mutations.disconnect();
     if (frame !== null) cancelAnimationFrame(frame);
@@ -241,4 +261,5 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     doc.removeEventListener("touchend", end, true);
     doc.removeEventListener("touchcancel", end, true);
   };
+  return { detach, schedule };
 }

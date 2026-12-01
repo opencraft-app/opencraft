@@ -1139,10 +1139,10 @@ function SidebarInner(props: SidebarProps) {
     // Wheel intent and the menu can request the same committed page.
     startTransition(() =>
       setRecentPage((page) =>
-        page === recentPage ? { ...page, extra: page.extra + SIDEBAR_RECENT_PAGE_SIZE } : page,
+        page.extra === recentPage.extra ? { ...page, extra: page.extra + SIDEBAR_RECENT_PAGE_SIZE } : page,
       ),
     );
-  }, [recentPage, recentPagination]);
+  }, [recentPage.extra, recentPagination]);
   const fitRecent = recentPagination?.canShowMore && !recentPage.extra
     ? (additional: number) => {
         const initial = Math.min(recentPagination.total, recentPage.initial + additional);

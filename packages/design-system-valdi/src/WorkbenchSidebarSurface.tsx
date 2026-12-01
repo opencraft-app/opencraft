@@ -1892,6 +1892,37 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               />
             </view>
 
+            {(vm.recentHistoryMoreLabel || vm.recentHistoryLessLabel) && (
+              <view gap={2}>
+                <view height={0.5} backgroundColor={c.border} marginBottom={3} />
+                {([
+                  ["more", vm.recentHistoryMoreLabel, vm.onShowMore],
+                  ["less", vm.recentHistoryLessLabel, vm.onShowLess],
+                ] as const).forEach(([id, label, action]) => {
+                  if (!label) return;
+                  <view
+                    key={id}
+                    class="oc-settings-row"
+                    accessibilityId={`oc-sidebar-recent-${id}`}
+                    accessibilityLabel={label}
+                    accessibilityCategory="button"
+                    onTap={() => {
+                      triggerHaptic("light");
+                      this.setState({ filterOpen: false });
+                      action("recent");
+                    }}
+                    minHeight={m.touch ? 44 : 30}
+                    paddingLeft={8}
+                    paddingRight={8}
+                    borderRadius={m.radii.control - 1}
+                    justifyContent="center"
+                  >
+                    <label value={label} font={systemFont(12.5)} color={c.ink} />
+                  </view>;
+                })}
+              </view>
+            )}
+
             {/* Optional Grouping Modes & Participation Toggle */}
             {vm.groupingModes && vm.groupingModes.length > 0 && vm.onSelectGroupingMode && (
               <view gap={3}>
@@ -1994,36 +2025,6 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               </view>
             )}
 
-            {(vm.recentHistoryMoreLabel || vm.recentHistoryLessLabel) && (
-              <view gap={2}>
-                <view height={0.5} backgroundColor={c.border} marginBottom={3} />
-                {([
-                  ["more", vm.recentHistoryMoreLabel, vm.onShowMore],
-                  ["less", vm.recentHistoryLessLabel, vm.onShowLess],
-                ] as const).forEach(([id, label, action]) => {
-                  if (!label) return;
-                  <view
-                    key={id}
-                    class="oc-settings-row"
-                    accessibilityId={`oc-sidebar-recent-${id}`}
-                    accessibilityLabel={label}
-                    accessibilityCategory="button"
-                    onTap={() => {
-                      triggerHaptic("light");
-                      this.setState({ filterOpen: false });
-                      action("recent");
-                    }}
-                    minHeight={m.touch ? 44 : 30}
-                    paddingLeft={8}
-                    paddingRight={8}
-                    borderRadius={m.radii.control - 1}
-                    justifyContent="center"
-                  >
-                    <label value={label} font={systemFont(12.5)} color={c.ink} />
-                  </view>;
-                })}
-              </view>
-            )}
           </glass>
         </view>
       )}

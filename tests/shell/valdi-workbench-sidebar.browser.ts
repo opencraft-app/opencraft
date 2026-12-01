@@ -609,6 +609,7 @@ try {
   await scrollToEnd();
   await afterLayout();
   assert.deepEqual(await ids(), fittedIds, "Programmatic scrolling doesn't append a page");
+  const oldBottom = await viewport.evaluate((element) => element.scrollTop);
   const scrollBox = await viewport.boundingBox();
   assert.ok(scrollBox);
   await page.mouse.move(scrollBox.x + 50, scrollBox.y + scrollBox.height - 20);
@@ -618,14 +619,24 @@ try {
   const firstPage = await ids();
   assert.equal(firstPage.length, fittedIds.length + 10);
   assert.deepEqual(firstPage.slice(0, fittedIds.length), fittedIds);
+  assert.ok(Math.abs(await viewport.evaluate((element) => element.scrollTop) - oldBottom) <= 2,
+    "Appending keeps the reader at the old bottom");
 
   await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-recent-more").waitFor();
+  await page.screenshot({ path: resolve(output, "desktop-recent-history-menu.png") });
   await page.locator("#oc-sidebar-recent-more").click();
   await historyRows.nth(fittedIds.length + 19).waitFor();
   await afterLayout();
   const secondPage = await ids();
   assert.equal(secondPage.length, fittedIds.length + 20);
   assert.deepEqual(secondPage.slice(0, firstPage.length), firstPage);
+  await scrollToEnd();
+  await historyRows.last().focus();
+  await page.keyboard.press("End");
+  await historyRows.nth(Math.min(48, fittedIds.length + 30) - 1).waitFor();
+  await afterLayout();
+  assert.equal(await historyRows.count(), Math.min(48, fittedIds.length + 30), "End reveals one more page");
   await shadowClick("oc-sidebar-filter-trigger");
   await page.locator("#oc-sidebar-recent-less").click();
   await historyRows.nth(fittedIds.length).waitFor({ state: "detached" });
@@ -827,6 +838,26 @@ try {
   await touchPopup.waitFor({ state: "hidden" });
   await touchTrigger.waitFor({ state: "detached" });
   await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
+  await touchPage.evaluate(() => {
+    (window as any).fixture.group(null, true);
+    (window as any).fixture.setLongHistory(true);
+  });
+  const touchHistory = touchPage.locator('[id^="oc-sidebar-row-recent_local_history-"]');
+  await touchHistory.first().waitFor();
+  const touchInitial = await touchHistory.count();
+  const touchViewport = touchPage.locator(".oc-sidebar-task-scroll");
+  await touchViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  const touchBox = await visibleBox(touchViewport);
+  const cdp = await touch.newCDPSession(touchPage);
+  const x = touchBox.x + 50;
+  const y = touchBox.y + touchBox.height - 28;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 60 }] });
+  await touchHistory.nth(touchInitial + 9).waitFor();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: touchBox.y + 30 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.equal(await touchHistory.count(), touchInitial + 10, "A held touch appends at most one page");
+  await cdp.detach();
   await touch.close();
 
   // The second line remains a row target after aligning the avatar with the title.
