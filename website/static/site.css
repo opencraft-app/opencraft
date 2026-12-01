@@ -59,6 +59,35 @@
   --shadow-sm: 0 8px 24px rgba(18, 19, 18, 0.05);
 }
 
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --page: #fafafa;
+    --surface: #ffffff;
+    --surface-elevated: #f3f3f2;
+    --surface-hover: #eaeae8;
+    --code-bg: #f4f4f3;
+    --ink: #121312;
+    --muted: #5c5e5a;
+    --soft: #868984;
+    --line: rgba(18, 19, 18, 0.08);
+    --line-strong: rgba(18, 19, 18, 0.16);
+    --accent: #121312;
+    --accent-dim: rgba(18, 19, 18, 0.05);
+    --accent-border: rgba(18, 19, 18, 0.16);
+    --live: #16a34a;
+    --danger: #dc2626;
+    --solid-bg: #121312;
+    --solid-hover: #272927;
+    --solid-ink: #fafafa;
+    --hero-glow: radial-gradient(58% 38% at 50% 0%, rgba(18, 19, 18, 0.035), transparent 72%);
+    --grid-line: transparent;
+    --window-bg: rgba(255, 255, 255, 0.94);
+    --shadow-lg: 0 28px 68px rgba(18, 19, 18, 0.1);
+    --shadow-sm: 0 8px 24px rgba(18, 19, 18, 0.05);
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -128,6 +157,17 @@ img {
 }
 :root[data-theme="light"] .ico-moon {
   display: block;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .ico-sun {
+    display: none;
+  }
+  :root:not([data-theme="dark"]) .ico-moon {
+    display: block;
+  }
+  :root:not([data-theme="dark"]) .hero-art {
+    opacity: 0.18;
+  }
 }
 [data-copied="true"] .ico-copy {
   display: none;
@@ -1091,6 +1131,53 @@ img {
   opacity: 0.66;
 }
 
+.status-pill {
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-elevated);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.79rem;
+  font-weight: 570;
+  white-space: nowrap;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #eab308;
+  flex: none;
+}
+
+.quickstart-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.qs-step {
+  padding: 18px 22px 20px;
+}
+.qs-step + .qs-step {
+  border-inline-start: 1px solid var(--line);
+}
+.qs-step .cell-index {
+  margin-bottom: 8px;
+}
+.qs-step h3 {
+  font-size: 0.92rem;
+  font-weight: 630;
+  letter-spacing: -0.015em;
+  margin-bottom: 6px;
+}
+.qs-step p {
+  font-size: 0.81rem;
+  color: var(--muted);
+  line-height: 1.54;
+}
+
 .sha-chip {
   height: 28px;
   padding-inline: 9px;
@@ -1383,6 +1470,16 @@ img {
     max-width: 100%;
     width: 100%;
     justify-content: space-between;
+  }
+  .quickstart-grid {
+    grid-template-columns: 1fr;
+  }
+  .qs-step {
+    padding: 16px 18px;
+  }
+  .qs-step + .qs-step {
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
   }
   .cl-row {
     grid-template-columns: 1fr;

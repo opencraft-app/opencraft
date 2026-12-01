@@ -34,14 +34,10 @@ function resolveInitialTheme() {
 
 function applyTheme(theme) {
   const root = document.documentElement;
-  if (theme === "light") {
-    root.dataset.theme = "light";
-  } else {
-    delete root.dataset.theme;
-  }
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) {
-    metaTheme.setAttribute("content", theme === "light" ? "#fafafa" : "#0b0c0b");
+  root.dataset.theme = theme === "light" ? "light" : "dark";
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.removeAttribute("media");
+    meta.setAttribute("content", theme === "light" ? "#fafafa" : "#0b0c0b");
   }
 }
 
@@ -65,6 +61,15 @@ function setupThemeToggle() {
       }
       applyTheme(activeTheme);
     });
+  }
+}
+
+function syncLocaleSwitchSearch() {
+  const search = window.location.search || "";
+  for (const link of document.querySelectorAll("[data-locale-switch]")) {
+    const base = link.dataset.baseHref || link.getAttribute("href")?.split("?")[0] || "/";
+    link.dataset.baseHref = base;
+    link.setAttribute("href", search ? `${base}${search}` : base);
   }
 }
 
@@ -125,14 +130,19 @@ function formatDate(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const lang = document.documentElement.lang || "en";
-  return new Intl.DateTimeFormat(lang, { year: "numeric", month: "short", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(lang, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(date);
 }
 
 async function copyTextWithFeedback(button, text, copiedLabel) {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    const labelTarget = button.querySelector("[data-copy-text]") || button.querySelector("span:last-child");
+    const labelTarget = button.querySelector("[data-copy-text]");
     const previous = labelTarget ? labelTarget.textContent : null;
     if (labelTarget && !button.classList.contains("cmd-pill")) {
       labelTarget.textContent = copiedLabel;
@@ -159,64 +169,88 @@ function pickBestRelease(archive, preferredChannel) {
   return active.slice().sort((a, b) => compareVersions(b.version, a.version))[0];
 }
 
-function pickNewestOverall(archive) {
-  const active = Array.isArray(archive?.releases) ? archive.releases.filter((r) => !r.revoked) : [];
-  if (!active.length) return null;
-  return active.slice().sort((a, b) => compareVersions(b.version, a.version))[0];
+function pickRecommendedChannel(archive) {
+  const stable = pickBestRelease(archive, "stable");
+  const beta = pickBestRelease(archive, "beta");
+  if (!stable && beta) return "beta";
+  if (stable && !beta) return "stable";
+  if (stable && beta) {
+    const s = parseSemver(stable.version);
+    const b = parseSemver(beta.version);
+    if (s && b && (b.major > s.major || (b.major === s.major && b.minor > s.minor))) {
+      return "beta";
+    }
+  }
+  return "stable";
 }
 
-function hydrateHomeHero(archive) {
+function pickServerRelease(archive, currentRelease) {
+  if (currentRelease && compareVersions(currentRelease.version, "0.3.0-beta.1") >= 0) {
+    return currentRelease;
+  }
+  const active = Array.isArray(archive?.releases) ? archive.releases.filter((r) => !r.revoked) : [];
+  const serverCapable = active
+    .filter((r) => compareVersions(r.version, "0.3.0-beta.1") >= 0)
+    .sort((a, b) => compareVersions(b.version, a.version));
+  return serverCapable[0] ?? currentRelease ?? null;
+}
+
+function hydrateHomeHeroClientOnly() {
   const heroBtn = document.querySelector("[data-hero-download]");
   const client = detectClientPlatform();
   const osIconSlot = document.querySelector("[data-hero-os-icon]");
   if (osIconSlot && client.icon) {
     setSvgIcon(osIconSlot, client.icon);
   }
-
-  const newest = pickNewestOverall(archive);
-  if (!newest) return;
-
-  const pillVersion = document.querySelector("[data-latest-version]");
-  if (pillVersion) {
-    pillVersion.textContent = `OpenCraft ${newest.tag}`;
-  }
-
   if (!heroBtn || !client.osName) return;
+
   const isZh = (document.documentElement.lang || "").toLowerCase().startsWith("zh");
   const labelEl = heroBtn.querySelector("[data-hero-download-label]");
-
-  const stableRelease = pickBestRelease(archive, "stable");
-  const targetRelease = stableRelease || newest;
-  const asset = client.assetKey ? targetRelease?.platforms?.[client.assetKey] : null;
-
+  if (client.id === "ios") {
+    if (labelEl) labelEl.textContent = heroBtn.dataset.iosCta || "iOS & iPadOS options";
+    const baseHref = (heroBtn.getAttribute("href") || "/download/").split("#")[0];
+    heroBtn.href = `${baseHref}#mobile`;
+    return;
+  }
   if (labelEl) {
     labelEl.textContent = isZh
       ? `${heroBtn.dataset.prefix || "下载"} ${client.osName} 版`
       : `${heroBtn.dataset.prefix || "Download for"} ${client.osName}`;
   }
+}
+
+function hydrateHomeHeroArchive(archive) {
+  const heroBtn = document.querySelector("[data-hero-download]");
+  const client = detectClientPlatform();
+  const recommendedChannel = pickRecommendedChannel(archive);
+  const targetRelease = pickBestRelease(archive, recommendedChannel);
+  if (!targetRelease) return;
+
+  const pillVersion = document.querySelector("[data-latest-version]");
+  if (pillVersion) {
+    pillVersion.textContent = `OpenCraft ${targetRelease.tag}`;
+  }
+
+  if (!heroBtn || !client.assetKey) return;
+  const asset = targetRelease?.platforms?.[client.assetKey];
   if (asset?.url) {
     heroBtn.href = asset.url;
-  } else if (client.id === "ios") {
-    heroBtn.href = `${heroBtn.getAttribute("href")}#mobile`;
   }
 }
 
-function hydrateDownloadPage(archive) {
+function setupDownloadInteractions() {
   const root = document.querySelector("[data-download-root]");
-  if (!root || !archive) return;
+  if (!root) return null;
 
   const copiedLabel = root.dataset.copiedLabel || "Copied";
   const client = detectClientPlatform();
-
-  const stableLatest = pickBestRelease(archive, "stable");
-  const betaLatest = pickBestRelease(archive, "beta");
-
-  const params = new URLSearchParams(window.location.search);
-  const requestedChannel = params.get("channel");
-  let activeChannel =
-    requestedChannel === "beta" || requestedChannel === "stable" ? requestedChannel : stableLatest ? "stable" : "beta";
-
   const shaRegistry = new Map();
+
+  for (const shaBtn of root.querySelectorAll("[data-asset-sha]")) {
+    if (shaBtn.dataset.shaValue) {
+      shaRegistry.set(shaBtn, shaBtn.dataset.shaValue);
+    }
+  }
 
   for (const card of root.querySelectorAll("[data-platform-card]")) {
     if (card.dataset.platformCard === client.id) {
@@ -224,10 +258,39 @@ function hydrateDownloadPage(archive) {
     }
   }
 
+  root.addEventListener("click", (event) => {
+    const shaTarget = event.target.closest("[data-asset-sha]");
+    if (shaTarget && shaRegistry.has(shaTarget)) {
+      void copyTextWithFeedback(shaTarget, shaRegistry.get(shaTarget), copiedLabel);
+      return;
+    }
+    const snippetBtn = event.target.closest("[data-copy-snippet]");
+    if (snippetBtn && snippetBtn.dataset.snippet) {
+      void copyTextWithFeedback(snippetBtn, snippetBtn.dataset.snippet, copiedLabel);
+    }
+  });
+
+  return { root, shaRegistry };
+}
+
+function hydrateDownloadPage(archive, ctx) {
+  if (!ctx || !archive) return;
+  const { root, shaRegistry } = ctx;
+
+  const stableLatest = pickBestRelease(archive, "stable");
+  const betaLatest = pickBestRelease(archive, "beta");
+  const recommendedChannel = pickRecommendedChannel(archive);
+
+  const params = new URLSearchParams(window.location.search);
+  const requestedChannel = params.get("channel");
+  let activeChannel =
+    requestedChannel === "beta" || requestedChannel === "stable" ? requestedChannel : recommendedChannel;
+
   function renderChannel(channel) {
     activeChannel = channel;
-    const release = pickBestRelease(archive, channel) || stableLatest || betaLatest;
+    const release = pickBestRelease(archive, channel) || betaLatest || stableLatest;
     if (!release) return;
+    const serverRelease = pickServerRelease(archive, release);
 
     for (const btn of root.querySelectorAll("[data-channel-select]")) {
       const selected = btn.dataset.channelSelect === release.channel;
@@ -263,16 +326,18 @@ function hydrateDownloadPage(archive) {
       iosIpaLink.href = `https://github.com/opencraft-app/opencraft/releases/download/${encodeURIComponent(release.tag)}/OpenCraft-${encodeURIComponent(release.version)}-ios-unsigned.ipa`;
     }
 
-    const serverTarLink = root.querySelector("[data-server-tar-link]");
-    if (serverTarLink) {
-      serverTarLink.href = `https://github.com/opencraft-app/opencraft/releases/download/${encodeURIComponent(release.tag)}/OpenCraft-server-${encodeURIComponent(release.version)}-linux-amd64.tar.gz`;
-    }
+    if (serverRelease) {
+      const serverTarLink = root.querySelector("[data-server-tar-link]");
+      if (serverTarLink) {
+        serverTarLink.href = `https://github.com/opencraft-app/opencraft/releases/download/${encodeURIComponent(serverRelease.tag)}/OpenCraft-server-${encodeURIComponent(serverRelease.version)}-linux-amd64.tar.gz`;
+      }
 
-    const dockerCode = root.querySelector("[data-docker-cmd]");
-    const dockerCopyBtn = dockerCode?.closest("[data-copy-snippet]");
-    const dockerCmd = `docker pull ghcr.io/opencraft-app/opencraft-server:${release.version}`;
-    if (dockerCode) dockerCode.textContent = dockerCmd;
-    if (dockerCopyBtn) dockerCopyBtn.dataset.snippet = dockerCmd;
+      const dockerCode = root.querySelector("[data-docker-cmd]");
+      const dockerCopyBtn = dockerCode?.closest("[data-copy-snippet]");
+      const dockerCmd = `docker pull ghcr.io/opencraft-app/opencraft-server:${serverRelease.version}`;
+      if (dockerCode) dockerCode.textContent = dockerCmd;
+      if (dockerCopyBtn) dockerCopyBtn.dataset.snippet = dockerCmd;
+    }
 
     for (const key of [
       "darwinUniversalDmg",
@@ -291,6 +356,7 @@ function hydrateDownloadPage(archive) {
       }
       for (const shaBtn of root.querySelectorAll(`[data-asset-sha="${key}"]`)) {
         if (artifact?.sha256) {
+          shaBtn.dataset.shaValue = artifact.sha256;
           shaRegistry.set(shaBtn, artifact.sha256);
           shaBtn.hidden = false;
         } else {
@@ -300,36 +366,21 @@ function hydrateDownloadPage(archive) {
     }
   }
 
+  function selectChannelWithUrl(next) {
+    if (next !== "stable" && next !== "beta") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("channel", next);
+    window.history.replaceState(null, "", url);
+    syncLocaleSwitchSearch();
+    renderChannel(next);
+  }
+
   for (const btn of root.querySelectorAll("[data-channel-select]")) {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.channelSelect;
-      if (next !== "stable" && next !== "beta") return;
-      const url = new URL(window.location.href);
-      url.searchParams.set("channel", next);
-      window.history.replaceState(null, "", url);
-      renderChannel(next);
-    });
+    btn.addEventListener("click", () => selectChannelWithUrl(btn.dataset.channelSelect));
   }
 
   const switchToBetaBtn = root.querySelector("[data-switch-to-beta]");
-  switchToBetaBtn?.addEventListener("click", () => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("channel", "beta");
-    window.history.replaceState(null, "", url);
-    renderChannel("beta");
-  });
-
-  root.addEventListener("click", (event) => {
-    const shaTarget = event.target.closest("[data-asset-sha]");
-    if (shaTarget && shaRegistry.has(shaTarget)) {
-      void copyTextWithFeedback(shaTarget, shaRegistry.get(shaTarget), copiedLabel);
-      return;
-    }
-    const snippetBtn = event.target.closest("[data-copy-snippet]");
-    if (snippetBtn && snippetBtn.dataset.snippet) {
-      void copyTextWithFeedback(snippetBtn, snippetBtn.dataset.snippet, copiedLabel);
-    }
-  });
+  switchToBetaBtn?.addEventListener("click", () => selectChannelWithUrl("beta"));
 
   renderChannel(activeChannel);
 }
@@ -366,6 +417,16 @@ function hydrateChangelogPage(archive) {
   const dynamicReleases = archive.releases
     .filter((r) => !r.revoked && !staticVersions.has(r.version))
     .sort((a, b) => compareVersions(b.version, a.version));
+
+  const seededVersions = Array.from(root.querySelectorAll("[data-seeded-version]")).map(
+    (el) => el.dataset.seededVersion,
+  );
+  if (
+    seededVersions.length === dynamicReleases.length &&
+    seededVersions.every((v, idx) => v === dynamicReleases[idx]?.version)
+  ) {
+    return;
+  }
 
   if (!dynamicReleases.length) return;
 
@@ -462,6 +523,11 @@ function hydrateChangelogPage(archive) {
   list.hidden = false;
 }
 
+setupThemeToggle();
+syncLocaleSwitchSearch();
+hydrateHomeHeroClientOnly();
+const downloadCtx = setupDownloadInteractions();
+
 async function hydrateReleaseMetadata() {
   const needsReleases =
     document.querySelector("[data-hero-download]") ||
@@ -473,25 +539,24 @@ async function hydrateReleaseMetadata() {
     const response = await fetch(RELEASES_INDEX_URL, { credentials: "omit" });
     if (!response.ok) return;
     const archive = await response.json();
-    hydrateHomeHero(archive);
-    hydrateDownloadPage(archive);
+    hydrateHomeHeroArchive(archive);
+    hydrateDownloadPage(archive, downloadCtx);
     hydrateChangelogPage(archive);
   } catch {
-    // Static HTML links remain usable.
+    // Pre-rendered static links & SHA-256 digests remain usable offline.
   }
 }
+
+void hydrateReleaseMetadata();
 
 function enter(element, delay = 0) {
   if (!element || reducedMotion.matches) return;
   animate(
     element,
-    { opacity: [0.76, 1], transform: ["translateY(8px)", "translateY(0)"] },
-    { duration: 0.48, ease: [0.22, 1, 0.36, 1], delay },
+    { opacity: [0.84, 1], transform: ["translateY(6px)", "translateY(0)"] },
+    { duration: 0.42, ease: [0.22, 1, 0.36, 1], delay },
   );
 }
-
-setupThemeToggle();
-void hydrateReleaseMetadata();
 
 if (!reducedMotion.matches) {
   enter(
@@ -499,7 +564,7 @@ if (!reducedMotion.matches) {
       document.querySelector(".dl-header") ||
       document.querySelector(".cl-header"),
   );
-  enter(document.querySelector(".stage-shell"), 0.06);
+  enter(document.querySelector(".stage-shell"), 0.05);
 }
 
 const figure = document.querySelector(".hero-art");

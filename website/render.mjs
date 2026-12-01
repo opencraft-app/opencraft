@@ -44,6 +44,7 @@ export const messages = {
       "Run Codex, Cursor, and ACP agents on your own machine or server. Start at your desk, review diffs from your phone, and share access on your terms—zero token markup.",
     download: "Download OpenCraft",
     downloadForOsPrefix: "Download for",
+    iosHeroCta: "iOS & iPadOS options",
     allPlatformsCta: "All builds",
     selfHost: "Self-host",
     artAlt: "OpenCraft workbench across desktop and paired phone",
@@ -99,7 +100,7 @@ export const messages = {
 
     // Download page
     dlTitle: "Download",
-    dlSubtitle: "Choose Stable for proven releases, or Beta for the latest cross-device builds.",
+    dlSubtitle: "Choose Beta for the latest cross-device builds, or Stable for conservative updates.",
     channelGroupLabel: "Release channel",
     channelStable: "Stable",
     channelBeta: "Beta",
@@ -110,30 +111,31 @@ export const messages = {
     copiedLabel: "Copied",
 
     tierDesktopTitle: "Desktop",
-    tierDesktopSub: "Recommended · Bundles the local Agent Host daemon out of the box",
+    tierDesktopSub: "Recommended · Starts the local Agent Host automatically—no separate server setup required",
     macTitle: "macOS",
-    macSub: "macOS 13 or later · Apple Silicon & Intel · Signed & Notarized",
+    macSub: "macOS 13+ · Universal (Apple Silicon & Intel) · Signed & notarized",
     macPrimary: "Universal .dmg",
     macSecondary: ".zip",
     winTitle: "Windows",
-    winSub: "Windows 10 / 11 (x64) · Unsigned installer (confirm SmartScreen)",
+    winSub: "Windows 10 / 11 (x64) · First launch: click More info → Run anyway",
     winPrimary: "Setup .exe",
     winSecondary: ".zip",
     linuxTitle: "Linux",
-    linuxSub: "Linux x86_64 · Repository-owned Electron AppImage",
+    linuxSub: "Linux x86_64 · Run chmod +x OpenCraft-*.AppImage before first launch",
     linuxPrimary: "AppImage",
 
     tierMobileTitle: "Mobile",
-    tierMobileSub: "Pair with your desktop or server to review diffs, dictate, and approve turns",
+    tierMobileSub: "Pair with your desktop or server to review diffs, dictate, and approve turns anywhere",
     androidTitle: "Android",
-    androidSub: "Android arm64 · Production-signed APK with in-app updates",
+    androidSub: "Android arm64 · Production-signed APK with built-in update checks",
     androidPrimary: "APK",
     iosTitle: "iOS & iPadOS",
-    iosSub: "TestFlight build uploaded each release · Self-sign IPA for AltStore / SideStore",
-    iosPrimary: "Unsigned .ipa ↗",
+    iosSub: "iOS 16+ · Signed build submitted to Apple TestFlight review · Or sideload with AltStore / SideStore",
+    iosStatusBadge: "TestFlight · In Review",
+    iosSecondaryIpa: "AltStore .ipa ↗",
 
     tierServerTitle: "Server & Source",
-    tierServerSub: "Run an always-on OpenCraft Hub anywhere, or start from source with Node.js 26",
+    tierServerSub: "Keep an always-on OpenCraft Hub on your own Linux server, or run from source with Node.js 26",
     dockerRowTitle: "Docker",
     dockerRowSub: "linux/amd64 image on GHCR",
     headlessTarLabel: "Linux .tar.gz ↗",
@@ -141,6 +143,26 @@ export const messages = {
     sourceRowTitle: "Source",
     sourceRowSub: "Local Workbench + Host",
     webGuideLabel: "Web deploy ↗",
+
+    quickstartTitle: "First 60 seconds",
+    quickstartSub: "No cloud account or token subscription required to start locally",
+    quickstartSteps: [
+      [
+        "01",
+        "Open Desktop",
+        "Launch OpenCraft on macOS, Windows, or Linux. Your local Agent Host starts automatically in the background.",
+      ],
+      [
+        "02",
+        "Connect an Agent or Key",
+        "Reuse an active Codex or Cursor subscription on your machine, or add your own OpenAI, Anthropic, or Gemini key.",
+      ],
+      [
+        "03",
+        "Pair Your Phone",
+        "Open Devices in the sidebar and scan the QR code from Android or iOS to continue the exact same thread on the go.",
+      ],
+    ],
 
     dlFooterPrefix: "Looking for older builds or full checksum tables?",
     dlFooterArchive: "Release Archive",
@@ -190,6 +212,7 @@ export const messages = {
       "在自己的电脑或服务器上运行 Codex、Cursor 与 ACP Agent。桌前发起任务，离开工位用手机审阅 Diff 或继续对话，还能按权限把能力安全分享给协作者。",
     download: "下载 OpenCraft",
     downloadForOsPrefix: "下载",
+    iosHeroCta: "查看 iOS 安装方式",
     allPlatformsCta: "全部平台",
     selfHost: "Docker 部署",
     artAlt: "OpenCraft 桌面端与配对手机端协同界面",
@@ -244,7 +267,7 @@ export const messages = {
 
     // Download page
     dlTitle: "下载",
-    dlSubtitle: "Stable 提供稳定正式版，Beta 提供最新跨端预览构建。",
+    dlSubtitle: "推荐选择 Beta 获取最新跨端构建，或选择 Stable 保守更新。",
     channelGroupLabel: "发布通道",
     channelStable: "Stable",
     channelBeta: "Beta",
@@ -255,30 +278,31 @@ export const messages = {
     copiedLabel: "已复制",
 
     tierDesktopTitle: "Desktop 桌面端",
-    tierDesktopSub: "推荐首选 · 开箱内置本机 Agent Host 守护进程，无需额外部署服务端",
+    tierDesktopSub: "推荐首选 · 打开即自动拉起本机 Agent Host 守护进程，无需额外部署服务端",
     macTitle: "macOS",
-    macSub: "macOS 13+ · Apple 芯片与 Intel 通用包 · Apple 公证签名",
+    macSub: "macOS 13+ · Apple 芯片与 Intel 通用包 · 已公证签名",
     macPrimary: "Universal .dmg",
     macSecondary: ".zip",
     winTitle: "Windows",
-    winSub: "Windows 10 / 11 (x64) · 暂未签名，首次运行请点「仍要运行」",
+    winSub: "Windows 10 / 11 (x64) · 首次启动若遇拦截，点「更多信息」→「仍要运行」",
     winPrimary: "Setup .exe",
     winSecondary: ".zip",
     linuxTitle: "Linux",
-    linuxSub: "Linux x86_64 · 仓库自维护 Electron AppImage",
+    linuxSub: "Linux x86_64 · 下载后执行 chmod +x OpenCraft-*.AppImage 即可启动",
     linuxPrimary: "AppImage",
 
     tierMobileTitle: "Mobile 移动端",
     tierMobileSub: "扫码配对你的桌面端或自建服务器，随身审阅进度、语音输入与批准操作",
     androidTitle: "Android",
-    androidSub: "Android arm64 · 官方正式签名 APK，支持应用内更新检查",
+    androidSub: "Android arm64 · 官方正式签名 APK，内置应用内更新检查",
     androidPrimary: "APK",
     iosTitle: "iOS 与 iPadOS",
-    iosSub: "每次发版同步上传签名包至 TestFlight · 亦提供未签名 IPA 供 AltStore / SideStore 自签",
-    iosPrimary: "Unsigned .ipa ↗",
+    iosSub: "iOS 16+ · 签名版正在 Apple TestFlight 外测审核中 · 进阶用户可用 AltStore / SideStore 自签",
+    iosStatusBadge: "TestFlight · 审核中",
+    iosSecondaryIpa: "自签 .ipa ↗",
 
     tierServerTitle: "Server 与源码",
-    tierServerSub: "在云服务器或开发机常驻运行 OpenCraft Hub，或基于 Node.js 26 从源码启动",
+    tierServerSub: "在自有 Linux 服务器常驻运行 OpenCraft Hub，或基于 Node.js 26 从源码启动",
     dockerRowTitle: "Docker",
     dockerRowSub: "GHCR linux/amd64 镜像",
     headlessTarLabel: "Linux .tar.gz ↗",
@@ -286,6 +310,18 @@ export const messages = {
     sourceRowTitle: "源码启动",
     sourceRowSub: "本地启动工作台 + Host",
     webGuideLabel: "Web 部署 ↗",
+
+    quickstartTitle: "安装后三步上手",
+    quickstartSub: "单机开箱即用，无需注册云账号或购买平台 Token",
+    quickstartSteps: [
+      ["01", "启动桌面端", "在 macOS、Windows 或 Linux 打开 OpenCraft，后台即自动拉起本机 Agent Host。"],
+      [
+        "02",
+        "接入订阅或模型",
+        "直接复用本机已登录的 Codex / Cursor 订阅，或填入 OpenAI、Anthropic、Gemini 等 API Key。",
+      ],
+      ["03", "手机扫码接力", "在侧边栏打开「设备」并用手机扫码配对，离开工位也能在同一条会话里审阅 Diff 与回复。"],
+    ],
 
     dlFooterPrefix: "需要下载历史旧版本或核对完整校验台账？前往",
     dlFooterArchive: "版本归档门户",
@@ -303,6 +339,84 @@ export const messages = {
       "同步发布 macOS 通用公证签名包、Windows x64、Linux AppImage、Android 正式签名 APK、TestFlight / iOS IPA 与 GHCR 服务端镜像。",
   },
 };
+
+export function parseSemver(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(String(version || "").replace(/^v/, ""));
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    beta: match[4] !== undefined ? Number(match[4]) : null,
+  };
+}
+
+export function compareVersions(left, right) {
+  const a = parseSemver(left);
+  const b = parseSemver(right);
+  if (!a || !b) return 0;
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  if (a.patch !== b.patch) return a.patch - b.patch;
+  if (a.beta === null && b.beta === null) return 0;
+  if (a.beta === null) return 1;
+  if (b.beta === null) return -1;
+  return a.beta - b.beta;
+}
+
+export function pickBestRelease(archive, preferredChannel) {
+  const active = Array.isArray(archive?.releases) ? archive.releases.filter((r) => !r.revoked) : [];
+  if (!active.length) return null;
+  const byChannel = active.filter((r) => r.channel === preferredChannel);
+  if (byChannel.length) {
+    return byChannel.slice().sort((a, b) => compareVersions(b.version, a.version))[0];
+  }
+  return active.slice().sort((a, b) => compareVersions(b.version, a.version))[0];
+}
+
+export function pickRecommendedChannel(archive) {
+  const stable = pickBestRelease(archive, "stable");
+  const beta = pickBestRelease(archive, "beta");
+  if (!stable && beta) return "beta";
+  if (stable && !beta) return "stable";
+  if (stable && beta) {
+    const s = parseSemver(stable.version);
+    const b = parseSemver(beta.version);
+    if (s && b && (b.major > s.major || (b.major === s.major && b.minor > s.minor))) {
+      return "beta";
+    }
+  }
+  return "stable";
+}
+
+export function pickServerRelease(archive, currentRelease) {
+  if (currentRelease && compareVersions(currentRelease.version, "0.3.0-beta.1") >= 0) {
+    return currentRelease;
+  }
+  const active = Array.isArray(archive?.releases) ? archive.releases.filter((r) => !r.revoked) : [];
+  const serverCapable = active
+    .filter((r) => compareVersions(r.version, "0.3.0-beta.1") >= 0)
+    .sort((a, b) => compareVersions(b.version, a.version));
+  return serverCapable[0] ?? currentRelease ?? null;
+}
+
+function formatBytes(bytes) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "";
+  const mb = bytes / (1024 * 1024);
+  return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
+
+function formatReleaseDate(iso, lang) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(lang, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
 
 export function escapeHtml(value) {
   return String(value).replace(
@@ -376,7 +490,7 @@ function renderHeader(locale, copy, page) {
     .filter(([key]) => key !== locale)
     .map(([, targetCopy]) => {
       const targetHref = targetCopy.routes[page] ?? targetCopy.routes.home;
-      return `<a class="nav-pill" href="${targetHref}" hreflang="${targetCopy.language}" lang="${targetCopy.language}" aria-label="${escapeHtml(targetCopy.label)}">${icons.globe}<span>${escapeHtml(copy.switchLabel)}</span></a>`;
+      return `<a class="nav-pill" href="${targetHref}" data-locale-switch hreflang="${targetCopy.language}" lang="${targetCopy.language}" aria-label="${escapeHtml(targetCopy.label)}">${icons.globe}<span>${escapeHtml(copy.switchLabel)}</span></a>`;
     })
     .join("");
 
@@ -470,15 +584,19 @@ function renderWorkbenchStage(copy) {
   </div>`;
 }
 
-function renderHomeMain(copy) {
+function renderHomeMain(copy, releaseArchive) {
   const t = (key) => escapeHtml(copy[key]);
+  const recommendedChannel = pickRecommendedChannel(releaseArchive);
+  const recommended = pickBestRelease(releaseArchive, recommendedChannel);
+  const pillLabel = recommended ? `OpenCraft ${escapeHtml(recommended.tag)}` : t("category");
+
   return `<main id="main">
     <section class="hero-ambient">
       <div class="frame hero-center">
         <div class="hero-badges">
           <a class="announcement-pill" href="${copy.routes.changelog}" data-latest-pill>
             <span class="signal" aria-hidden="true"></span>
-            <span data-latest-version>${t("category")}</span>
+            <span data-latest-version>${pillLabel}</span>
             <span class="pill-sep" aria-hidden="true">·</span>
             <span class="pill-cta">${t("whatsNew")} →</span>
           </a>
@@ -486,8 +604,8 @@ function renderHomeMain(copy) {
         <h1 class="display-title">${t("titleLine1")}<br>${t("titleLine2")}</h1>
         <p class="hero-lead">${t("intro")}</p>
         <div class="hero-cta-bar">
-          <a class="btn-hero" href="${copy.routes.download}" data-hero-download data-prefix="${t("downloadForOsPrefix")}" data-default-label="${t("download")}">
-            <span class="btn-os-icon" data-hero-os-icon>${icons.apple}</span>
+          <a class="btn-hero" href="${copy.routes.download}" data-hero-download data-prefix="${t("downloadForOsPrefix")}" data-ios-cta="${t("iosHeroCta")}" data-default-label="${t("download")}">
+            <span class="btn-os-icon" data-hero-os-icon>${icons.desktop}</span>
             <span data-hero-download-label>${t("download")}</span>
           </a>
           <div class="quick-os-dock" aria-label="${t("allPlatformsCta")}">
@@ -541,11 +659,38 @@ function renderHomeMain(copy) {
   </main>`;
 }
 
-function renderDownloadMain(copy) {
+function renderDownloadMain(copy, releaseArchive) {
   const t = (key) => escapeHtml(copy[key]);
+  const initialChannel = pickRecommendedChannel(releaseArchive);
+  const initialRelease = pickBestRelease(releaseArchive, initialChannel);
+  const serverRelease = pickServerRelease(releaseArchive, initialRelease);
+
+  const activeTag = initialRelease?.tag ?? "v0.3.0-beta.4";
+  const activeDate = initialRelease?.publishedAt
+    ? formatReleaseDate(initialRelease.publishedAt, copy.language)
+    : "2026";
+  const isStableInit = (initialRelease?.channel ?? initialChannel) === "stable";
+
+  const assetUrl = (key) => initialRelease?.platforms?.[key]?.url ?? releasesArchive;
+  const assetSize = (key) => formatBytes(initialRelease?.platforms?.[key]?.size);
+  const assetSha = (key) => initialRelease?.platforms?.[key]?.sha256 ?? "";
+
+  const shaButton = (key) => {
+    const sha = assetSha(key);
+    return `<button type="button" class="sha-chip" data-asset-sha="${key}"${sha ? ` data-sha-value="${escapeHtml(sha)}"` : " hidden"}>${icons.copy}${icons.check}<span data-copy-text>${t("copyShaLabel")}</span></button>`;
+  };
+
+  const iosIpaUrl = initialRelease
+    ? `${repository}/releases/download/${encodeURIComponent(initialRelease.tag)}/OpenCraft-${encodeURIComponent(initialRelease.version)}-ios-unsigned.ipa`
+    : githubReleases;
+
+  const serverVersion = serverRelease?.version ?? "0.3.0-beta.4";
+  const serverTag = serverRelease?.tag ?? `v${serverVersion}`;
+  const serverTarUrl = `${repository}/releases/download/${encodeURIComponent(serverTag)}/OpenCraft-server-${encodeURIComponent(serverVersion)}-linux-amd64.tar.gz`;
+  const dockerSnippet = `docker pull ghcr.io/opencraft-app/opencraft-server:${serverVersion}`;
   const sourceSnippet =
     "git clone https://github.com/opencraft-app/opencraft.git && cd opencraft && npm ci && npm run dev";
-  const defaultDockerSnippet = "docker pull ghcr.io/opencraft-app/opencraft-server:latest";
+  const ghTagUrl = initialRelease ? `${githubReleases}/tag/${encodeURIComponent(initialRelease.tag)}` : githubReleases;
 
   return `<main id="main" class="ledger-page" data-download-root data-copy-label="${t("copyShaLabel")}" data-copied-label="${t("copiedLabel")}">
     <section class="ledger-container dl-header">
@@ -553,16 +698,16 @@ function renderDownloadMain(copy) {
         <div>
           <h1 class="ledger-title">${t("dlTitle")}</h1>
           <p class="ledger-meta">
-            <strong data-active-version>v0.2.0</strong>
+            <strong data-active-version>${escapeHtml(activeTag)}</strong>
             <span aria-hidden="true">·</span>
-            <span data-active-date>2026</span>
+            <span data-active-date>${escapeHtml(activeDate)}</span>
             <span aria-hidden="true">·</span>
             <a href="${copy.routes.changelog}">${t("whatsNew")} →</a>
           </p>
         </div>
         <div class="channel-pill" role="group" aria-label="${t("channelGroupLabel")}">
-          <button type="button" class="ch-btn is-active" data-channel-select="stable" aria-pressed="true">${t("channelStable")}</button>
-          <button type="button" class="ch-btn" data-channel-select="beta" aria-pressed="false">${t("channelBeta")}</button>
+          <button type="button" class="ch-btn${isStableInit ? " is-active" : ""}" data-channel-select="stable" aria-pressed="${isStableInit ? "true" : "false"}">${t("channelStable")}</button>
+          <button type="button" class="ch-btn${!isStableInit ? " is-active" : ""}" data-channel-select="beta" aria-pressed="${!isStableInit ? "true" : "false"}">${t("channelBeta")}</button>
         </div>
       </div>
 
@@ -597,11 +742,11 @@ function renderDownloadMain(copy) {
               </div>
             </div>
             <div class="row-actions">
-              <button type="button" class="sha-chip" data-asset-sha="darwinUniversalDmg" hidden>${icons.copy}${icons.check}<span data-copy-text>${t("copyShaLabel")}</span></button>
-              <a class="pill-action quiet" href="${releasesArchive}" data-asset-link="darwinUniversalZip">${t("macSecondary")}</a>
-              <a class="pill-action solid" href="${releasesArchive}" data-asset-link="darwinUniversalDmg">
+              ${shaButton("darwinUniversalDmg")}
+              <a class="pill-action quiet" href="${escapeHtml(assetUrl("darwinUniversalZip"))}" data-asset-link="darwinUniversalZip">${t("macSecondary")}</a>
+              <a class="pill-action solid" href="${escapeHtml(assetUrl("darwinUniversalDmg"))}" data-asset-link="darwinUniversalDmg">
                 <span>${t("macPrimary")}</span>
-                <span class="pill-size" data-asset-size="darwinUniversalDmg"></span>
+                <span class="pill-size" data-asset-size="darwinUniversalDmg">${escapeHtml(assetSize("darwinUniversalDmg"))}</span>
               </a>
             </div>
           </div>
@@ -618,11 +763,11 @@ function renderDownloadMain(copy) {
               </div>
             </div>
             <div class="row-actions">
-              <button type="button" class="sha-chip" data-asset-sha="win32X64Setup" hidden>${icons.copy}${icons.check}<span data-copy-text>${t("copyShaLabel")}</span></button>
-              <a class="pill-action quiet" href="${releasesArchive}" data-asset-link="win32X64Zip">${t("winSecondary")}</a>
-              <a class="pill-action solid" href="${releasesArchive}" data-asset-link="win32X64Setup">
+              ${shaButton("win32X64Setup")}
+              <a class="pill-action quiet" href="${escapeHtml(assetUrl("win32X64Zip"))}" data-asset-link="win32X64Zip">${t("winSecondary")}</a>
+              <a class="pill-action solid" href="${escapeHtml(assetUrl("win32X64Setup"))}" data-asset-link="win32X64Setup">
                 <span>${t("winPrimary")}</span>
-                <span class="pill-size" data-asset-size="win32X64Setup"></span>
+                <span class="pill-size" data-asset-size="win32X64Setup">${escapeHtml(assetSize("win32X64Setup"))}</span>
               </a>
             </div>
           </div>
@@ -639,10 +784,10 @@ function renderDownloadMain(copy) {
               </div>
             </div>
             <div class="row-actions">
-              <button type="button" class="sha-chip" data-asset-sha="linuxX64AppImage" hidden>${icons.copy}${icons.check}<span data-copy-text>${t("copyShaLabel")}</span></button>
-              <a class="pill-action solid" href="${releasesArchive}" data-asset-link="linuxX64AppImage">
+              ${shaButton("linuxX64AppImage")}
+              <a class="pill-action solid" href="${escapeHtml(assetUrl("linuxX64AppImage"))}" data-asset-link="linuxX64AppImage">
                 <span>${t("linuxPrimary")}</span>
-                <span class="pill-size" data-asset-size="linuxX64AppImage"></span>
+                <span class="pill-size" data-asset-size="linuxX64AppImage">${escapeHtml(assetSize("linuxX64AppImage"))}</span>
               </a>
             </div>
           </div>
@@ -671,10 +816,10 @@ function renderDownloadMain(copy) {
               </div>
             </div>
             <div class="row-actions">
-              <button type="button" class="sha-chip" data-asset-sha="androidArm64Apk" hidden>${icons.copy}${icons.check}<span data-copy-text>${t("copyShaLabel")}</span></button>
-              <a class="pill-action solid" href="${releasesArchive}" data-asset-link="androidArm64Apk">
+              ${shaButton("androidArm64Apk")}
+              <a class="pill-action solid" href="${escapeHtml(assetUrl("androidArm64Apk"))}" data-asset-link="androidArm64Apk">
                 <span>${t("androidPrimary")}</span>
-                <span class="pill-size" data-asset-size="androidArm64Apk"></span>
+                <span class="pill-size" data-asset-size="androidArm64Apk">${escapeHtml(assetSize("androidArm64Apk"))}</span>
               </a>
             </div>
           </div>
@@ -691,7 +836,8 @@ function renderDownloadMain(copy) {
               </div>
             </div>
             <div class="row-actions">
-              <a class="pill-action quiet" href="${githubReleases}" data-ios-ipa-link>${t("iosPrimary")}</a>
+              <a class="pill-action quiet" href="${escapeHtml(iosIpaUrl)}" data-ios-ipa-link>${t("iosSecondaryIpa")}</a>
+              <span class="status-pill"><span class="status-dot" aria-hidden="true"></span><span>${t("iosStatusBadge")}</span></span>
             </div>
           </div>
         </div>
@@ -712,12 +858,12 @@ function renderDownloadMain(copy) {
               <span class="os-glyph">${icons.terminal}</span>
               <div>
                 <h3>${t("dockerRowTitle")}</h3>
-                <p class="row-sub">${t("dockerRowSub")} · <a class="inline-link" href="${deployGuide}">${t("dockerGuideLabel")}</a> · <a class="inline-link" href="${githubReleases}" data-server-tar-link>${t("headlessTarLabel")}</a></p>
+                <p class="row-sub">${t("dockerRowSub")} · <a class="inline-link" href="${deployGuide}">${t("dockerGuideLabel")}</a> · <a class="inline-link" href="${escapeHtml(serverTarUrl)}" data-server-tar-link>${t("headlessTarLabel")}</a></p>
               </div>
             </div>
-            <button type="button" class="cmd-pill" data-copy-snippet data-snippet="${escapeHtml(defaultDockerSnippet)}">
+            <button type="button" class="cmd-pill" data-copy-snippet data-snippet="${escapeHtml(dockerSnippet)}">
               <span class="cmd-dollar" aria-hidden="true">$</span>
-              <code data-docker-cmd>${escapeHtml(defaultDockerSnippet)}</code>
+              <code data-docker-cmd>${escapeHtml(dockerSnippet)}</code>
               <span class="cmd-copy-icon">${icons.copy}${icons.check}</span>
             </button>
           </div>
@@ -739,18 +885,85 @@ function renderDownloadMain(copy) {
         </div>
       </article>
 
+      <article class="ledger-panel" id="quickstart" aria-labelledby="quickstart-heading">
+        <header class="panel-head">
+          <div>
+            <h2 id="quickstart-heading">${t("quickstartTitle")}</h2>
+            <p>${t("quickstartSub")}</p>
+          </div>
+        </header>
+        <div class="quickstart-grid">
+          ${copy.quickstartSteps
+            .map(
+              ([step, title, desc]) => `<div class="qs-step">
+            <span class="cell-index">${escapeHtml(step)}</span>
+            <h3>${escapeHtml(title)}</h3>
+            <p>${escapeHtml(desc)}</p>
+          </div>`,
+            )
+            .join("")}
+        </div>
+      </article>
+
       <p class="ledger-footnote">
         ${t("dlFooterPrefix")}
         <a href="${releasesArchive}">${t("dlFooterArchive")} ↗</a>
         ·
-        <a href="${githubReleases}" data-gh-release-link>${t("dlFooterGithub")} ↗</a>
+        <a href="${escapeHtml(ghTagUrl)}" data-gh-release-link>${t("dlFooterGithub")} ↗</a>
       </p>
     </section>
   </main>`;
 }
 
-function renderChangelogMain(copy, changelogEntries = []) {
+function renderDynamicReleaseRow(release, copy) {
   const t = (key) => escapeHtml(copy[key]);
+  const badgeClass = release.channel === "beta" ? "subtle-tag" : "subtle-tag stable";
+  const badgeLabel = release.channel === "beta" ? "Beta" : "Stable";
+  const dateStr = formatReleaseDate(release.publishedAt, copy.language);
+  const dlHref = `${copy.routes.download}?channel=${encodeURIComponent(release.channel)}`;
+  const ghHref = `${githubReleases}/tag/${encodeURIComponent(release.tag)}`;
+  const commitHref = `${repository}/commit/${encodeURIComponent(release.commit)}`;
+
+  const lines = String(release.notes || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("The release manifest identifies"));
+  const introLines = lines.filter((l) => !l.startsWith("- "));
+  const bulletLines = lines.filter((l) => l.startsWith("- "));
+
+  const bulletsHtml = bulletLines.length
+    ? bulletLines.map((item) => `<li>${renderInlineMarkdown(item.slice(2))}</li>`).join("\n            ")
+    : `<li>${t("clDefaultReleaseSummary")}</li>`;
+
+  return `<article class="cl-row" id="${escapeHtml(release.tag.toLowerCase())}" data-seeded-version="${escapeHtml(release.version)}">
+        <div class="cl-rail">
+          <div class="cl-ver-line">
+            <h2>${escapeHtml(release.tag)}</h2>
+            <span class="${badgeClass}">${badgeLabel}</span>
+          </div>
+          ${dateStr ? `<span class="cl-date">${escapeHtml(dateStr)}</span>` : ""}
+          <a class="cl-rail-link" href="${escapeHtml(dlHref)}">${t("clGetBuild")} →</a>
+          <a class="cl-rail-link" href="${escapeHtml(ghHref)}">GitHub Release ↗</a>
+          <a class="cl-rail-link" href="${escapeHtml(commitHref)}">${t("clCommit")} ${escapeHtml(release.commit.slice(0, 8))} ↗</a>
+        </div>
+        <div class="cl-body">
+          ${introLines.length ? `<p class="cl-lead">${renderInlineMarkdown(introLines[0])}</p>` : ""}
+          <ul class="cl-bullets">
+            ${bulletsHtml}
+          </ul>
+        </div>
+      </article>`;
+}
+
+function renderChangelogMain(copy, changelogEntries = [], releaseArchive = null) {
+  const t = (key) => escapeHtml(copy[key]);
+  const staticVersions = new Set(changelogEntries.map((e) => e.title.replace(/^v/i, "")));
+  const seededDynamic = Array.isArray(releaseArchive?.releases)
+    ? releaseArchive.releases
+        .filter((r) => !r.revoked && !staticVersions.has(r.version))
+        .sort((a, b) => compareVersions(b.version, a.version))
+    : [];
+
   return `<main id="main" class="ledger-page" data-changelog-root data-download-href="${copy.routes.download}" data-get-build-label="${t("clGetBuild")}" data-commit-label="${t("clCommit")}" data-default-summary="${t("clDefaultReleaseSummary")}">
     <section class="ledger-container cl-header">
       <div class="dl-top-bar">
@@ -766,7 +979,9 @@ function renderChangelogMain(copy, changelogEntries = []) {
     </section>
 
     <section class="ledger-container cl-stream">
-      <div class="cl-live-stream" data-live-releases hidden data-live-releases-list></div>
+      <div class="cl-live-stream" data-live-releases data-live-releases-list${seededDynamic.length ? "" : " hidden"}>
+        ${seededDynamic.map((r) => renderDynamicReleaseRow(r, copy)).join("\n      ")}
+      </div>
       ${changelogEntries
         .map(
           (
@@ -791,7 +1006,7 @@ function renderChangelogMain(copy, changelogEntries = []) {
   </main>`;
 }
 
-export function render(locale, { page = "home", notFound = false, changelogEntries = [] } = {}) {
+export function render(locale, { page = "home", notFound = false, changelogEntries = [], releaseArchive = null } = {}) {
   const copy = messages[locale] ?? messages.en;
   const t = (key) => escapeHtml(copy[key]);
   const currentPath = copy.routes[page] ?? copy.routes.home;
@@ -830,17 +1045,18 @@ export function render(locale, { page = "home", notFound = false, changelogEntri
     </div>
   </main>`
     : page === "download"
-      ? renderDownloadMain(copy)
+      ? renderDownloadMain(copy, releaseArchive)
       : page === "changelog"
-        ? renderChangelogMain(copy, changelogEntries)
-        : renderHomeMain(copy);
+        ? renderChangelogMain(copy, changelogEntries, releaseArchive)
+        : renderHomeMain(copy, releaseArchive);
 
   return `<!doctype html>
 <html lang="${copy.language}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0c0b">
+  <meta name="theme-color" content="#0b0c0b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <title>${pageTitle}</title>
   <meta name="description" content="${pageDesc}">
   ${
