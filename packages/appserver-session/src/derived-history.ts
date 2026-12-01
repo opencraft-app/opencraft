@@ -15,6 +15,7 @@ import { reconcileHistoryTurns, reconcileHistoryWindow, reconcileRecoveryWindow 
 import type { ThreadItemsPagination, ThreadView } from "./models";
 import type { ThreadViewStoreService } from "./view-store";
 import { isNavigationPromptItem, isRecord, navigationItemText } from "./navigation-items";
+import { deferredLocalItem } from "./local-item-detail";
 
 interface OlderCursorRecovery {
   readonly expiredCursor: string;
@@ -116,12 +117,20 @@ async function fetchAllTurnItems(
   const seenIds = new Set<string>();
   let cursor: string | null = null;
   let limit = 100;
+  let totalBytes = 0;
+  const encoder = new TextEncoder();
   while (true) {
     const page = await fetchItemsPage(context, turnId, cursor, limit, "asc");
     limit = page.limit;
     for (const item of page.items) if (!seenIds.has(item.id)) {
       seenIds.add(item.id);
-      items.push(item);
+      const bytes = encoder.encode(JSON.stringify(item)).length;
+      const visible = bytes > 64 * 1024 || totalBytes + bytes > 7 * 1024 * 1024
+        ? deferredLocalItem(item, turnId, cursor) : item;
+      totalBytes += encoder.encode(JSON.stringify(visible)).length;
+      if (totalBytes > 8 * 1024 * 1024) throw new AppServerRpcError({ code: -32072,
+        message: "History Item metadata exceeds page budget", data: { code: "HISTORY_RESPONSE_TOO_LARGE" } });
+      items.push(visible);
     }
     if (page.nextCursor === null) return items;
     if (cursors.has(page.nextCursor)) {

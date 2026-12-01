@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import type { TranscriptCacheStorage } from './transcript-cache-storage.js';
 import type { DatabaseOutcome } from '@opencraft/sqlite-node';
-type Method = 'drop'|'meta'|'turn'|'maximum'|'exists'|'batch'|'hydrate'|'hydrateNative'|'readItemsPage'|'append'|'finish'|'snapshot'|'readPage'|'close';
+type Method = 'drop'|'meta'|'turn'|'maximum'|'exists'|'batch'|'hydrate'|'hydrateNative'|'hydrateNativeRPC'|'readItemsPage'|'append'|'finish'|'snapshot'|'readPage'|'close';
 /** Owns index migration, recovery and all projection file IO off the network
  * thread. Lazy startup means exact source reads never open a cache index. */
 export class TranscriptCacheWorker {
@@ -12,7 +12,7 @@ export class TranscriptCacheWorker {
   private closing?: Promise<void>;
   private stopping=false;
   outcome: DatabaseOutcome|null=null;
-  constructor(private readonly dataDirectory:string,private readonly schema:number) {}
+  constructor(private readonly dataDirectory:string,private readonly schema:number, private readonly workerURL?: URL) {}
   private fail(error:Error) {
     this.failure??=error;
     for(const request of this.pending.values())request.reject(error);
@@ -24,7 +24,7 @@ export class TranscriptCacheWorker {
     if(this.pending.size>=128&&method!=='close')return Promise.reject(new Error('Transcript cache storage queue is full'));
     if(!this.worker) {
       try {
-        this.worker=new Worker(new URL('./transcript-cache-storage-worker.mjs',import.meta.url),{workerData:{directory:this.dataDirectory,schema:this.schema},execArgv:[]});
+        this.worker=new Worker(this.workerURL ?? new URL('./transcript-cache-storage-worker.mjs',import.meta.url),{workerData:{directory:this.dataDirectory,schema:this.schema},execArgv:[]});
         this.worker.on('error',error => this.fail(error instanceof Error ? error : new Error(String(error))));
         this.worker.on('exit',code=>{if(!this.stopping||code!==0||this.pending.size)this.fail(new Error('Transcript cache storage worker exited'));});
         this.worker.on('message',packet=>{
@@ -49,6 +49,7 @@ export class TranscriptCacheWorker {
   batch(...args:Parameters<TranscriptCacheStorage['batch']>) {return this.request('batch',...args);}
   hydrate(...args:Parameters<TranscriptCacheStorage['hydrate']>) {return this.request('hydrate',...args);}
   hydrateNative(...args:Parameters<TranscriptCacheStorage['hydrateNative']>) {return this.request('hydrateNative',...args);}
+  hydrateNativeRPC(...args:Parameters<TranscriptCacheStorage['hydrateNativeRPC']>) {return this.request('hydrateNativeRPC',...args);}
   readItemsPage(...args:Parameters<TranscriptCacheStorage['readItemsPage']>) {return this.request('readItemsPage',...args);}
   append(...args:Parameters<TranscriptCacheStorage['append']>) {return this.request('append',...args);}
   finish(...args:Parameters<TranscriptCacheStorage['finish']>) {return this.request('finish',...args);}

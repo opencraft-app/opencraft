@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openManagedDatabase, createSchemaValidator, type DatabaseOutcome } from "@opencraft/sqlite-node";
 import type { AppServerTurn, HistoryImageResource, ThreadTurnsListResponse } from "@opencraft/appserver-protocol";
-import { materializeNativeTurn, indexProjection, readItemBytes, ITEM_CHUNK_BYTES, type ItemOffset } from "./native-history-materializer.js";
+import { materializeNativeTurn, materializeNativeRpcTurn, indexProjection, readItemBytes, ITEM_CHUNK_BYTES, type ItemOffset, type NativeProjection } from "./native-history-materializer.js";
 import { StringDecoder } from "node:string_decoder";
 function object(value: unknown): Record<string, any> {return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};}
 const OUTPUT_FIELDS = ["aggregatedOutput", "output", "result", "structuredResult", "contentItems", "results"] as const;
@@ -51,8 +51,8 @@ function encodeTurn(turn: AppServerTurn, resources: ImageResources = {}) {
 
 /** Only collapsed tool details are deferred. Message content and attachment
  * identities retain their existing semantics. Unknown Item types stay lossless. */
-export function presentationItem(item: import("@opencraft/appserver-protocol").AppServerThreadItem, cursor: string) {
-  if (item.status === "inProgress" || !["commandExecution", "fileChange", "imageGeneration"].includes(item.type ?? "")) {
+export function presentationItem(item: import("@opencraft/appserver-protocol").AppServerThreadItem, cursor: string, deferImages = false) {
+  if (item.status === "inProgress" || !["commandExecution", "fileChange", ...(deferImages ? ["imageGeneration"] : [])].includes(item.type ?? "")) {
     // Non-tool blobs must still be restored by the full reader.
     return null;
   }
@@ -158,10 +158,17 @@ export class TranscriptCacheStorage {
   }
   /** Import native canonical Items in the Worker, one bounded byte range at a
    * time. The old JSONL/index format remains readable by the previous adapter. */
-  hydrateNative(threadId: string, turn: AppServerTurn, home: string): boolean {
-    const paths = this.paths(threadId), row = this.turn(threadId, turn.id);
+  hydrateNative(threadId: string, turn: AppServerTurn, home: string, cancellation?: { path: string; deadline: number }): boolean {
+    return this.storeNativeProjection(threadId, turn, encode => materializeNativeTurn(home, this.directory, threadId, turn,
+      encode, String(this.meta(threadId)?.source_path), this.paths(threadId).blobs, cancellation));
+  }
+  hydrateNativeRPC(threadId: string, turn: AppServerTurn, home: string, socket: string, params: Record<string, unknown>, cancellation?: { path: string; deadline: number }): boolean {
+    return this.storeNativeProjection(threadId, turn, encode => materializeNativeRpcTurn(home, this.directory, threadId, turn, socket, params, encode, cancellation));
+  }
+  private storeNativeProjection(threadId: string, turn: AppServerTurn, make: (encode: (item: import("@opencraft/appserver-protocol").AppServerThreadItem) => { item: import("@opencraft/appserver-protocol").AppServerThreadItem; blobs: { hash: string; size: number }[] }) => NativeProjection | null): boolean {
+    const paths = this.paths(threadId), row = this.turn(threadId, turn.id), epoch = this.meta(threadId)?.epoch;
     if (!row) throw Error("Transcript Turn disappeared during hydration");
-    const projection = materializeNativeTurn(home, this.directory, threadId, turn, item => {
+    const projection = make(item => {
       const encoded = encodeTurn({ id: turn.id, items: [item] });
       for (const blob of encoded.blobs) {
         mkdirSync(paths.blobs, { recursive: true, mode: 0o700 });
@@ -171,8 +178,17 @@ export class TranscriptCacheStorage {
       return { item: JSON.parse(encoded.buffer.toString("utf8")).items[0], blobs: encoded.blobs.map(({ hash, size }) => ({ hash, size })) };
     });
     if (!projection) return false;
+    if (projection.items.some(item => item.bytes > 8 * 1024 * 1024)) {
+      const input = openSync(projection.path, "r");
+      try {
+        const scanned = indexProjection(input, 0, projection.bytes, projection.sha256);
+        projection.items = scanned.items.map((item, index) => ({ ...projection.items[index], ...item }));
+      } finally { closeSync(input); }
+    }
     try {
       transaction(this.database(), () => {
+        if (this.meta(threadId)?.epoch !== epoch || !this.turn(threadId, turn.id) || this.turn(threadId, turn.id)?.turn_seq !== row.turn_seq)
+          throw Error("Transcript source changed during hydration");
         const offset = existsSync(paths.turns) ? statSync(paths.turns).size : 0;
         const fd = openSync(projection.path, "r");
         try {
@@ -251,27 +267,32 @@ export class TranscriptCacheStorage {
     if (!meta || !row) throw Error("Transcript Turn is unavailable");
     let offset = 0;
     if (cursor !== null) {
-      const match = /^transcript-items:([^:]+):(-?\d+):(\d+):(asc|desc)$/.exec(cursor);
-      if (!match || match[1] !== meta.epoch || Number(match[2]) !== row.turn_seq || match[4] !== direction) throw new InvalidTranscriptCursor();
-      offset = Number(match[3]);
-      if (!Number.isSafeInteger(offset)) throw new InvalidTranscriptCursor();
+      const match = /^transcript-items:([^:]+):(-?\d+):(asc|desc):([A-Za-z0-9_-]+)$/.exec(cursor);
+      if (!match || match[1] !== meta.epoch || Number(match[2]) !== row.turn_seq || match[3] !== direction) throw new InvalidTranscriptCursor();
     }
     const fd = openSync(this.paths(threadId).turns, "r");
     let ordered: ItemOffset[];
     try { ordered = this.itemIndex(threadId, row, fd).items; } finally { closeSync(fd); }
     if (direction === "desc") ordered = ordered.toReversed();
+    if (cursor !== null) {
+      const anchor = Buffer.from(cursor.split(":")[4]!, "base64url").toString("utf8");
+      const at = ordered.findIndex(item => item.id === anchor);
+      if (at < 0) throw new InvalidTranscriptCursor();
+      offset = at + 1;
+    }
     if (offset > ordered.length) throw new InvalidTranscriptCursor();
     const data = []; let bytes = 1024;
     for (const descriptor of ordered.slice(offset, offset + Math.min(100, Math.max(1, limit)))) {
       const page = this.readPage(threadId, null, 1, "full", "desc", descriptor.id, false, turnId, pageBytes);
       const item = page.data[0]?.items?.[0];
       if (!item) throw Error("Transcript Item disappeared");
-      const entry = { turnId, item }, size = Buffer.byteLength(JSON.stringify(entry)) + 1;
+      const entry = { turnId, item, ...(descriptor.startedAtMs === undefined ? {} : { startedAtMs: descriptor.startedAtMs }),
+        ...(descriptor.completedAtMs === undefined ? {} : { completedAtMs: descriptor.completedAtMs }) }, size = Buffer.byteLength(JSON.stringify(entry)) + 1;
       if (bytes + size > pageBytes) break;
       data.push(entry); bytes += size;
     }
     if (!data.length && offset < ordered.length) throw Error("Transcript Item metadata exceeds byte budget");
-    return { data, nextCursor: offset + data.length < ordered.length ? `transcript-items:${meta.epoch}:${row.turn_seq}:${offset + data.length}:${direction}` : null };
+    return { data, nextCursor: offset + data.length < ordered.length ? `transcript-items:${meta.epoch}:${row.turn_seq}:${direction}:${Buffer.from(ordered[offset + data.length - 1]!.id).toString("base64url")}` : null };
   }
   readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string, pageBytes?: number, hydrationTurns?: number, detailItemRange?: { offset: number; maxBytes: number }): ThreadTurnsListResponse {
     const db = this.database(), meta = db.prepare("SELECT * FROM opencraft_cache_meta WHERE thread_id=?").get(threadId)! as Row;
@@ -306,12 +327,15 @@ export class TranscriptCacheStorage {
         const lazyItems = new Map<string, ItemOffset>();
         let turn: AppServerTurn;
         if (indexed) {
+          if (indexed.metadata.id !== row.turn_id) throw Error("Transcript Turn identity is corrupt");
           const selected = indexed.items.filter(item => detailItemId === undefined || item.id === detailItemId);
           const items = selected.map(item => {
             const absolute = { ...item, offset: Number(row.byte_offset) + item.offset };
             if (item.bytes > pageBytes!) {
               rawResources.set(item.id, { item: absolute });
-              return { id: item.id, type: item.type, ...(item.type === "agentMessage" ? { text: "…" } : {}),
+              return { ...item.preview, id: item.id, type: item.type,
+                ...(item.startedAtMs === undefined ? {} : { startedAtMs: item.startedAtMs }),
+                ...(item.completedAtMs === undefined ? {} : { completedAtMs: item.completedAtMs }), ...(item.type === "agentMessage" ? { text: "…" } : {}),
                 ...(item.type === "userMessage" ? { content: [{ type: "text", text: "…" }] } : {}), historyDetail: {
                 cursor: `transcript:${meta.epoch}:${row.turn_seq + 1}`, byteLength: item.bytes, sha256: item.sha256 } };
             }
@@ -330,8 +354,16 @@ export class TranscriptCacheStorage {
         if (itemsView === "text") turn = { ...turn, items: (turn.items ?? []).filter(item => item.type === "userMessage" || item.type === "agentMessage") };
         // The wire's existing full-items contract is lossless. Cold bodies are
         // stored separately, then restored only for the requested ten Turns.
-        let itemBudget = pageBytes === undefined ? Number.POSITIVE_INFINITY : pageBytes - bytes - 1024;
-        return { ...turn, items: (turn.items ?? []).filter(item => detailItemId === undefined || item.id === detailItemId).map(item => {
+        const selectedItems = (turn.items ?? []).filter(item => detailItemId === undefined || item.id === detailItemId);
+        const detailCursorForTurn = `transcript:${meta.epoch}:${row.turn_seq + 1}`;
+        const stub = (item: import("@opencraft/appserver-protocol").AppServerThreadItem) => ({ id: item.id, type: item.type,
+          ...(item.type === "agentMessage" ? { text: "…" } : {}),
+          ...(item.type === "userMessage" ? { content: [{ type: "text", text: "…" }], ...(item.clientId === undefined ? {} : { clientId: item.clientId }) } : {}),
+          historyDetail: item.historyDetail ?? { cursor: detailCursorForTurn } });
+        let reserved = selectedItems.reduce((total, item) => total + Buffer.byteLength(JSON.stringify(stub(item))) + 257, 0);
+        let itemBudget = pageBytes === undefined ? Number.POSITIVE_INFINITY : pageBytes - bytes - Buffer.byteLength(JSON.stringify({ ...turn, items: [] })) - 1024;
+        return { ...turn, items: selectedItems.map(item => {
+          reserved -= Buffer.byteLength(JSON.stringify(stub(item))) + 257;
           const lazy = lazyItems.get(item.id);
           if (lazy) item = JSON.parse(readItemBytes(fd, lazy).toString("utf8"));
           const detailCursor = `transcript:${meta.epoch}:${row.turn_seq + 1}`;
@@ -365,7 +397,7 @@ export class TranscriptCacheStorage {
             }
           }
           if (itemsView === "presentation") {
-            const preview = presentationItem(item, `transcript:${meta.epoch}:${row.turn_seq + 1}`);
+            const preview = presentationItem(item, `transcript:${meta.epoch}:${row.turn_seq + 1}`, pageBytes !== undefined);
             if (preview) return preview;
           }
           const refs = object(item.outputBlobRef);
@@ -401,14 +433,10 @@ export class TranscriptCacheStorage {
           };
           let projected = project();
           let size = Buffer.byteLength(JSON.stringify(projected)) + 1;
-          if (!detailItemRange && size > itemBudget) {
-            const record = this.detailRecord(threadId, row, item), preview = { ...item };
-            delete preview.outputBlobRef;
-            for (const [key, value] of Object.entries(preview)) {
-              if (key === "id" || key === "type") continue;
-              if (Buffer.byteLength(JSON.stringify(value) ?? "null") > 1024) preview[key] = key === "text" ? String(value).slice(0, 1024) : null;
-            }
-            projected = { ...preview, historyDetail: { cursor: detailCursor, byteLength: record.item.bytes, sha256: record.item.sha256 } };
+          if (!detailItemRange && size > itemBudget - reserved) {
+            // A page budget is not an oversized Item. Its own disclosure has
+            // an independent budget; do not duplicate small bodies on disk.
+            projected = stub({ ...item, historyDetail: projected.historyDetail });
             size = Buffer.byteLength(JSON.stringify(projected)) + 1;
           }
           itemBudget -= size;

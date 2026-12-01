@@ -85,6 +85,7 @@ export async function observeCodexBridgeHistory(
     cursor: cursor ?? null,
     ...(localPresentation && params.detailItemId !== undefined ? { detailItemId: params.detailItemId } : {}),
     ...(localPresentation && params.detailItemRange !== undefined ? { detailItemRange: params.detailItemRange } : {}),
+    ...(localPresentation && params.detailTurnId !== undefined ? { detailTurnId: params.detailTurnId } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...(sortDirection !== undefined ? { sortDirection } : {}),
     ...(method === "thread/items/list"
@@ -708,6 +709,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         ? await read("thread/items/list", { threadId: nativeId, turnId: nativeTurnId,
             cursor: params.cursor, limit: params.limit, sortDirection: params.sortDirection })
         : await read("thread/turns/list", { ...readParams, threadId: nativeId,
+            ...(nativeTurnId === undefined ? {} : { detailTurnId: nativeTurnId }),
             ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
       const current = object(await this.gateway.observe(threadId, gate));
       if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
@@ -717,7 +719,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           turns: object(full.thread).turns, historyMode: "paginated" } };
       }
       return result;
-    }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : {}),
+    }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : params.detailTurnId !== undefined ? { turnId: params.detailTurnId } : {}),
       metadataOnly: params.view === "thread" && params.includeTurns !== true });
     if (detailItemId === undefined) return projected;
     // Detail IDs belong to the public identity projection. Filter after that

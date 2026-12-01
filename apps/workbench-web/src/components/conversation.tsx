@@ -233,9 +233,13 @@ function FileChangeActivity({
   );
 }
 
-function PatchBlock({ block }: { block: Extract<TimelineBlock, { type: "patch" }> }) {
+export function PatchBlock({ block }: { block: Extract<TimelineBlock, { type: "patch" }> }) {
   const presentation = useToolActivityPresentation(block);
+  const [open, setOpen] = useActivityOpen(false, false, `patch-detail:${block.id}`);
+  useHistoryItemDetail(block, open);
   if (block.changes.length === 0) {
+    if (block.historyDetail) return <ActivityDisclosure icon={<FileCode2 />} summary={presentation.summary}
+      running={false} open={open} onOpenChange={setOpen}><span /></ActivityDisclosure>;
     return (
       <>
         <div className="thread-activity-item thread-activity-item--static" data-status={presentation.state}>

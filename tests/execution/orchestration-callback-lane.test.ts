@@ -31,6 +31,20 @@ async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,param
  return {relay,nativeSockets,requests,connect,proxy};
 }
 const callback={id:'native-call',method:'item/tool/call',params:{threadId:'child',turnId:'turn',callId:'call',tool:'thread_tell',arguments:{threadId:'parent',message:'Done'}}};
+test('Resume and Fork keep mutation receipts body-free even when callers request full history', async t => {
+ const f=await fixture(t),g=await f.connect();
+ for (const method of ['thread/resume','thread/fork']) {
+  g.send({id:method,method,params:{threadId:'child',excludeTurns:false,initialTurnsPage:{limit:4,itemsView:'full'}}});
+  await until(()=>f.requests.some(m=>m.method===method));
+  const native=f.requests.find(m=>m.method===method);
+  assert.equal(native.params.excludeTurns,true);assert.equal(native.params.initialTurnsPage,undefined);
+  f.nativeSockets[0]!.send(JSON.stringify({id:native.id,result:{thread:{id:method==='thread/fork'?'fork':'child',turns:[]}}}));
+  await until(()=>g.messages.some(m=>m.id===method));
+  assert.equal(g.messages.find(m=>m.id===method).result.thread.historyMode,'paginated');
+ }
+ f.nativeSockets[0]!.send(JSON.stringify(callback));await until(()=>g.messages.some(m=>m.id===callback.id));
+ assert.equal(g.socket.readyState,WebSocket.OPEN);
+});
 test('model catalog restores absent configured defaults without inventing or hiding reasoning choices', async t => {
  const f=await fixture(t),gateway=await f.connect();
  const model={id:'configured/tokenhub/model',model:'configured/tokenhub/model',defaultReasoningEffort:'none',supportedReasoningEfforts:[{reasoningEffort:'high'}]};

@@ -50,10 +50,10 @@ sockets.on("connection", socket => {
     if (method === "environment/info") { send({ id, result: { shell: { name: "bash", path: "/bin/bash" }, cwd: process.cwd() } }); return; }
     if (method === "thread/start") {
       const thread = { id: `${process.env.FAKE_CODEX_THREAD_PREFIX ?? "thread"}-${++sequence}`, createdAt: 1, updatedAt: 1, cwd: params.cwd ?? "/synthetic", historyMode: "legacy", status: { type: "idle" }, turns: [] };
-      if (process.env.FAKE_EMPTY_HISTORY_UNSUPPORTED) thread.path = join(process.cwd(), "native-fixture-rollouts", `${thread.id}.jsonl`);
+      if (process.env.FAKE_EMPTY_HISTORY_UNSUPPORTED) thread.path = join(process.env.CODEX_HOME ?? process.cwd(), "native-fixture-rollouts", `${thread.id}.jsonl`);
       if (paginatedEmptyIndex) {
         Object.assign(thread, { historyMode: "paginated", ephemeral: params.ephemeral ?? false, projectId: params.projectId || null,
-          path: join(process.cwd(), "native-fixture-rollouts", `${thread.id}.jsonl`) });
+          path: join(process.env.CODEX_HOME ?? process.cwd(), "native-fixture-rollouts", `${thread.id}.jsonl`) });
         const settings = { model: "fixture-model", modelProvider: "fixture", serviceTier: null, cwd: thread.cwd,
           runtimeWorkspaceRoots: [thread.cwd], approvalPolicy: "never", approvalsReviewer: "user",
           sandbox: { type: "readOnly", networkAccess: false }, activePermissionProfile: null,
@@ -85,7 +85,10 @@ sockets.on("connection", socket => {
       state.indexConfirmed = true; state.events.push({ method, projectId: thread.projectId });
       send({ id, result: { thread } }); return;
     }
-    if (paginatedEmptyIndex && method === "thread/turns/list") {
+    if (method === "thread/turns/list") {
+      if (!paginatedEmptyIndex && process.env.FAKE_EMPTY_HISTORY_UNSUPPORTED && !threads.get(params.threadId)?.turns.length) {
+        send({ id, error: { code: -32601, message: "list_turns is not supported yet" } }); return;
+      }
       const rows = [...threads.get(params.threadId).turns];
       if (params.sortDirection !== "asc") rows.reverse();
       const offset = Number(params.cursor ?? 0), limit = params.limit ?? 100;

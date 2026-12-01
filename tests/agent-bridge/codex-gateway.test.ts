@@ -669,6 +669,17 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         reply({ data: [{ turnId: 'historical-turn', item: { type: 'agentMessage', id: 'old-answer', text: 'old excerpt' } }], nextCursor: null });
       }
       if (f.method === 'thread/turns/list') {
+        if (f.params.itemsView === 'notLoaded' && f.params.sortDirection === 'asc') {
+          assert.equal(f.params.limit, 100);
+          if (git && !hasRollout) {
+            void writeFile(rollout, JSON.stringify({ type: 'session_meta' }) + '\n').then(() => {
+              hasRollout = true;
+              socket.send(JSON.stringify({ id:f.id,error:{code:-32601,message:'list_turns is not supported yet'} }));
+            });
+          } else if (!hasRollout || (git && starts === 0)) socket.send(JSON.stringify({ id:f.id,error:{code:-32601,message:'list_turns is not supported yet'} }));
+          else reply({ data: [{ id:'native-turn', items:[], itemsView:'notLoaded' }], nextCursor:null });
+          return;
+        }
         if (f.params.itemsView === 'presentation') {
           socket.send(JSON.stringify({ id: f.id, error: { code: -32602, message: 'Unsupported native itemsView' } }));
           return;

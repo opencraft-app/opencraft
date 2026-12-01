@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, open, stat } from "node:fs/promises";
+import { access, open, stat, writeFile, rm } from "node:fs/promises";
 import { TranscriptCacheWorker } from "./transcript-cache-worker.js";
 import type { TranscriptItemsView } from "./transcript-cache-storage.js";
 import { resolveCacheDataDirectory } from "./cache-directory.js";
@@ -158,6 +158,8 @@ export class NativeItemReadScheduler {
 export interface NativeTranscriptPort {
   /** Read canonical paginated Native SQLite Items inside the storage Worker. */
   readonly nativeSqliteItems?: boolean;
+  readonly nativeRawSocket?: string;
+  turnReadParams?(threadId: string, turnId: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
   /** Optional trusted artifact preparation; never changes native Items or full reads. */
   prepareImageResources?(threadId: string, turns: readonly AppServerTurn[], signal?: AbortSignal): Promise<Record<string, HistoryImageResource>>;
   nativeHome?: string;
@@ -216,11 +218,11 @@ export class TranscriptReadCache {
   private readonly schema: number;
   get outcome(): DatabaseOutcome | null {return this.storage.outcome;}
   constructor(readonly dataDirectory: string, private readonly port: NativeTranscriptPort,
-    options: { projectionSchema?: number; pageBytes?: number; hydrationTurns?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
+    options: { storageWorkerURL?: URL; projectionSchema?: number; pageBytes?: number; hydrationTurns?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
     const cacheData = resolveCacheDataDirectory(dataDirectory);
     this.directory = join(cacheData, "cache", "transcripts");
     this.schema = options.projectionSchema ?? (port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
-    this.storage = new TranscriptCacheWorker(cacheData, this.schema);
+    this.storage = new TranscriptCacheWorker(cacheData, this.schema, options.storageWorkerURL);
     this.itemReadScheduler = options.itemReadScheduler ?? new NativeItemReadScheduler();
     this.measured = options.measured;
     this.pageBytes = options.pageBytes;
@@ -302,11 +304,12 @@ export class TranscriptReadCache {
     return { data, nextCursor: following ? "transcript-text:" + Buffer.from(JSON.stringify(following)).toString("base64url") : null };
   }
 
-  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: TranscriptItemsView = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false, lookup?: TranscriptTurnLookup, detailItemRange?: { offset: number; maxBytes: number }): Promise<ThreadTurnsListResponse> {
+  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: TranscriptItemsView = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false, lookup?: TranscriptTurnLookup, detailItemRange?: { offset: number; maxBytes: number }, inside?: () => Promise<void>): Promise<ThreadTurnsListResponse> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return Promise.reject(new Error("Invalid transcript page size"));
     if (sortDirection !== "asc" && sortDirection !== "desc") return Promise.reject(new Error("Invalid transcript sort direction"));
     if(this.closed)throw new Error("Transcript cache closed");
     const effectiveSignal = signal ?? AbortSignal.timeout(DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS);
+    const nativeDeadline = Date.now() + DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS;
     const revision = this.revisions.get(threadId) ?? 0;
     const ensureCurrent = () => { throwIfAborted(effectiveSignal); if (this.closed || revision !== (this.revisions.get(threadId) ?? 0)) throw new Error("Transcript read invalidated"); };
     const metadataStarted = performance.now();
@@ -400,7 +403,7 @@ export class TranscriptReadCache {
         try {
         let page: ThreadTurnsListResponse;
         try {
-          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns, detailItemRange);
+          page = await this.storage.readPage(threadId, cursor, limit, inside ? "notLoaded" : itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns, detailItemRange);
         }
         catch (error) {
           if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || object(error).code === -32072 || attempt === 1) throw error;
@@ -419,8 +422,27 @@ export class TranscriptReadCache {
           for (let offset = 0; offset < hydrationTurns.length; offset += batchSize) {
             ensureCurrent();
             const hydrated = await Promise.allSettled(hydrationTurns.slice(offset, offset + batchSize).map(async turn => {
-              if (this.port.nativeSqliteItems && source && await this.storage.hydrateNative(threadId, turn, source.nativeHome)) {
-                ensureCurrent(); return { turn, items: undefined, imported: true };
+              if (this.port.nativeSqliteItems && source) {
+                const path = join(this.directory, `.cancel-${randomUUID()}`);
+                let written = Promise.resolve();
+                const abort = () => { written = writeFile(path, "cancelled", { mode: 0o600 }); void written.catch(() => {}); };
+                effectiveSignal.addEventListener("abort", abort, { once: true });
+                try {
+                  ensureCurrent();
+                  if (await this.storage.hydrateNative(threadId, turn, source.nativeHome, { path, deadline: nativeDeadline })) {
+                    ensureCurrent(); return { turn, items: undefined, imported: true };
+                  }
+                  if (this.port.nativeRawSocket && this.port.turnReadParams) {
+                    const params = await this.port.turnReadParams(threadId, turn.id, effectiveSignal);
+                    ensureCurrent();
+                    if (await this.storage.hydrateNativeRPC(threadId, turn, source.nativeHome, this.port.nativeRawSocket, params, { path, deadline: nativeDeadline })) {
+                      ensureCurrent(); return { turn, items: undefined, imported: true };
+                    }
+                  }
+                } finally {
+                  effectiveSignal.removeEventListener("abort", abort);
+                  await written.catch(() => {}); await rm(path, { force: true });
+                }
               }
             const items = await this.itemReadScheduler.run(threadId, effectiveSignal, () => awaitWithAbort(
                 this.port.listTurnItems!(threadId, turn.id, effectiveSignal, "cache-page"), effectiveSignal),
@@ -445,11 +467,17 @@ export class TranscriptReadCache {
             await this.storage.hydrate(threadId, materialized, resources);
             ensureCurrent();
           }
-          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0, detailItemRange);
+          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, inside ? "notLoaded" : itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0, detailItemRange);
         }
+        if (inside) await inside();
         await awaitWithAbort((snapshotSource ?? source)!.validate(), effectiveSignal); ensureCurrent();
         this.measured?.({ ...observed, ms: performance.now() - started });
         return page;
+        } catch (error) {
+          ensureCurrent();
+          const code = object(error).code;
+          if (code === "TRANSCRIPT_CURSOR_EXPIRED" || typeof code === "number" || attempt === 1) throw error;
+          await this.storage.drop(threadId);
         } finally { observe(observer, "page", pageStarted); }
       }
       throw new Error("Transcript rebuild failed");
@@ -462,10 +490,12 @@ export class TranscriptReadCache {
     return resources;
   }
   async itemsPage(threadId: string, turnId: string, cursor: string | null, limit: number, direction: "asc" | "desc", signal?: AbortSignal) {
-    await this.page(threadId, null, 1, undefined, "presentation", "desc", signal, undefined, undefined, false, { id: turnId });
+    let result: Awaited<ReturnType<TranscriptCacheWorker["readItemsPage"]>> | undefined;
+    await this.page(threadId, null, 1, undefined, "presentation", "desc", signal, undefined, undefined, false, { id: turnId }, undefined, async () => {
+      result = await this.storage.readItemsPage(threadId, turnId, cursor, limit, direction, this.pageBytes ?? 8 * 1024 * 1024);
+    });
     throwIfAborted(signal);
-    const result = await awaitWithAbort(this.storage.readItemsPage(threadId, turnId, cursor, limit, direction, this.pageBytes ?? 8 * 1024 * 1024), signal);
-    throwIfAborted(signal);
+    if (!result) throw new Error("Native Item page is unavailable");
     return result;
   }
   private async nativePage(threadId: string, cursor: string | null, signal?: AbortSignal, initialLimit = 100): Promise<NativePage> {
@@ -544,12 +574,13 @@ export class TranscriptReadCache {
       observeStart(observer, "scan");
       let read: Awaited<ReturnType<typeof readRolloutIncrement<string>>>;
       try { read = await readRolloutIncrement<string>({ path, nativeHome: source!.nativeHome, source, cursor, identity,
+        lineScanBytes: native.position - cursor, signal,
         select: head => /"type"\s*:\s*"(?:event_msg|turn_context|compacted)"/.test(head),
         retain: (row: any) => {
           const p = object(row.payload);
           if (row.type === "compacted" || p.type === "thread_rolled_back") rebuild = true;
           return typeof p.turn_id === "string" ? p.turn_id : null;
-        }, oversized: () => false,
+        }, oversized: () => true,
       }); } finally { observe(observer, "scan", scanStarted); }
       bytes += read.bytes; identity = read.identity;
       for (const id of read.events) dirty.add(id);

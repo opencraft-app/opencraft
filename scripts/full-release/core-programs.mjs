@@ -1,10 +1,12 @@
 import { build } from 'esbuild';
 import { readFile, mkdir } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
+import { buildTranscriptCacheRuntime } from '../packaging/package-transcript-cache-runtime.mjs';
 
 /** Programs sharing the independent Codex Core installation directory. */
 export async function bundleCodexCore({ repositoryRoot, directory }) {
   await mkdir(directory, { recursive: true });
+  await buildTranscriptCacheRuntime(directory);
   const bundledPackages = new Map();
   for (const [source, name, format] of [
     ['bin', 'main.cjs', 'cjs'], ['app-server-bin', 'app-server.cjs', 'cjs'],

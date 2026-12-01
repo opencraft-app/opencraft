@@ -2038,6 +2038,24 @@ test("oversized durable full page retains adaptive Item pagination and all messa
   } finally { await h.close(); }
 });
 
+test("legacy Item hydration defers large bodies and discloses only the requested bounded page", async () => {
+  const result = "x".repeat(3 * 1024 * 1024);
+  const h = await createHarness({ hostKind: "durable", historyMode: "paginated", oversizedFullPage: true, maxItemsLimit: 1,
+    historyRecovery: { mode: "replace", checkpoint: { epoch: "engine", nextSeq: 4 } },
+    turnsPages: { null: { data: [{ id: "tail", itemsView: "notLoaded" }], nextCursor: null } },
+    itemsByTurnId: { tail: [0, 1, 2].map(n => ({ id: `image-${n}`, type: "imageGeneration", result })) } });
+  try {
+    const view = await h.runtime.resume.resume({ threadId: "thread-one" });
+    assert.equal(view.turns[0]?.items.length, 3);
+    assert.ok(Buffer.byteLength(JSON.stringify(view.turns)) < 64 * 1024);
+    assert.ok(view.turns[0]?.items.every(item => item.historyDetail));
+    await h.runtime.resume.loadItemDetails("thread-one", ["image-1"]);
+    const restored = h.runtime.views.get("thread-one")!.turns[0]!.items;
+    assert.equal(restored[1]?.result, result);
+    assert.ok(restored[0]?.historyDetail); assert.ok(restored[2]?.historyDetail);
+  } finally { await h.close(); }
+});
+
 
 test("oversized advertised Resume page falls back without dropping history", async () => {
   const h = await createHarness({ hostKind: "durable", historyMode: "paginated", oversizedResumePage: true,
@@ -2820,8 +2838,9 @@ test("a new passive baseline refreshes the detail source even with the same nati
 
 test('oversized Item disclosure assembles bounded Unicode JSON chunks and preserves its public identity', async () => {
   const result = '图😀\\\"'.repeat(400_000);
-  const raw = Buffer.from(JSON.stringify({ id: 'native-item', type: 'imageGeneration', result }));
-  const preview = { id: 'public-item', type: 'imageGeneration', historyDetail: { cursor: 'detail', byteLength: raw.length, sha256: 'stable-content' } };
+  const raw = Buffer.from(JSON.stringify({ id: 'native-item', type: 'imageGeneration', result, sender: { actorId: 'unverified' }, attachments: [] }));
+  const publicMetadata = { sender: { actorId: 'verified' }, attachments: [{ name: 'verified.png', path: '/verified.png' }], clientId: 'verified-message' };
+  const preview = { id: 'public-item', type: 'imageGeneration', ...publicMetadata, historyDetail: { cursor: 'detail', byteLength: raw.length, sha256: 'stable-content' } };
   let ranges = 0;
   const h = await createHarness({ historyMode: 'paginated', readHistory: true, itemDetails: true, turnsPages: {
     null: { data: [{ id: 'tail', items: [preview] }], nextCursor: null },
@@ -2838,8 +2857,37 @@ test('oversized Item disclosure assembles bounded Unicode JSON chunks and preser
     await h.runtime.resume.read('thread-one', { openArchivedHistory: true });
     await h.runtime.resume.loadItemDetails('thread-one', ['public-item']);
     assert.ok(ranges > 1);
-    assert.deepEqual(h.runtime.views.get('thread-one')?.turns[0]?.items, [{ id: 'public-item', type: 'imageGeneration', result }]);
+    assert.deepEqual(h.runtime.views.get('thread-one')?.turns[0]?.items, [{ id: 'public-item', type: 'imageGeneration', result, ...publicMetadata }]);
     assert.equal(h.requests.some(request => request.method === 'thread/resume'), false);
     assert.ok(h.requests.filter(request => request.params.detailItemId).every(request => request.params.openArchivedHistory === true));
+  } finally { await h.close(); }
+});
+
+test('Items beyond the inline budget expose a bounded streaming API and retain projected metadata', async () => {
+  const length = 70 * 1024 * 1024, preview = { id: 'large', type: 'agentMessage', sender: { actorId: 'verified' },
+    historyDetail: { cursor: 'large-detail', byteLength: length, sha256: 'same-body' } };
+  let chunks = 0;
+  const h = await createHarness({ historyMode: 'paginated', readHistory: true, itemDetails: true, turnsPages: {
+    null: { data: [{ id: 'tail', items: [preview] }], nextCursor: null },
+    'large-detail': { data: [{ id: 'tail', items: [preview] }], nextCursor: null },
+  }, detailRangeResponse(params) {
+    const { offset, maxBytes } = params.detailItemRange as { offset: number; maxBytes: number };
+    const size = Math.min(maxBytes, length - offset), end = offset + size; chunks++;
+    return { data: [{ id: 'tail', items: [{ id: 'large', type: 'agentMessage', historyContentChunk: {
+      offset, totalBytes: length, sha256: 'same-body', data: Buffer.alloc(size, 97).toString('base64'), nextOffset: end < length ? end : null,
+    } }] }], nextCursor: null };
+  } });
+  try {
+    await h.runtime.resume.read('thread-one');
+    await assert.rejects(h.runtime.resume.loadItemDetails('thread-one', ['large']),
+      (error: any) => error.data?.code === 'HISTORY_ITEM_STREAM_REQUIRED');
+    assert.equal(chunks, 0);
+    let total = 0;
+    await h.runtime.resume.streamItemDetail('thread-one', 'large', (bytes, metadata) => {
+      assert.ok(bytes.length <= 1024 * 1024); assert.equal(bytes[0], 97); total += bytes.length;
+      assert.deepEqual(metadata.sender, { actorId: 'verified' });
+    });
+    assert.equal(total, length); assert.equal(chunks, 70);
+    assert.ok(h.runtime.views.get('thread-one')?.turns[0]?.items[0]?.historyDetail);
   } finally { await h.close(); }
 });

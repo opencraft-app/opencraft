@@ -72,6 +72,8 @@ export interface AppServerThread {
 }
 
 export interface ThreadTurnsListRequest {
+  /** Stable public Turn identity for rebasing a deferred Item after cache recovery. */
+  detailTurnId?: string;
   /** With detailItemId only. Offsets address UTF-8 JSON bytes, returned as base64. */
   detailItemRange?: { offset: number; maxBytes: number };
   /** From a retained history view, with thread-lifecycle.openArchivedHistory. */

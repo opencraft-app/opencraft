@@ -33,6 +33,7 @@ export interface CodexAppServerLaunch {
 }
 
 export interface CodexAppServerHealth extends CodexCoreHealth {
+  readonly boundedHistoryVersion?: 1;
   readonly dataDirectory: string;
   readonly proxyBaseUrl: string;
   readonly runtimeDataDirectory?: string;
