@@ -2400,6 +2400,8 @@ export type WorkbenchSidebarProps = {
   readonly onToggleSubtree: (parentIdentity: string) => void;
   readonly onShowMore: (sectionId: string, projectKey?: string) => void;
   readonly onShowLess: (sectionId: string, projectKey?: string) => void;
+  readonly recentHistoryMoreLabel?: string;
+  readonly recentHistoryLessLabel?: string;
   readonly onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => void;
 
   readonly usage?: WorkbenchSidebarUsageModel | null;

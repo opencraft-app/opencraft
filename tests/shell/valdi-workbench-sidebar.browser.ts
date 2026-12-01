@@ -209,11 +209,11 @@ function Fixture() {
     state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
   };
 
-  const history = longHistory ? Array.from({ length: 12 }, (_, index) => ({
+  const history = longHistory ? Array.from({ length: 48 }, (_, index) => ({
     ...initialThreads[3],
     id: "history-" + index,
     title: "History " + index,
-    updatedAt: nowSec - (Math.floor(index / 4) + 1) * 86400 - index,
+    updatedAt: nowSec - (Math.floor(index / 6) + 1) * 86400 - index,
   })) : [];
   const threads = [...initialThreads, ...history].map((t) => ({
     ...t,
@@ -576,6 +576,88 @@ try {
   });
   await page.waitForTimeout(100);
 
+  // The Recent stream fits whole rows, then appends one page per deliberate request.
+  await page.setViewportSize({ width: 1280, height: 1060 });
+  await page.evaluate(() => (window as any).fixture.setLongHistory(true));
+  const historyRows = page.locator('[id^="oc-sidebar-row-recent_local_history-"]');
+  await historyRows.first().waitFor();
+  await page.waitForFunction(() => {
+    const root = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div')?.shadowRoot;
+    const viewport = root?.querySelector<HTMLElement>(".oc-sidebar-task-scroll");
+    const content = root?.querySelector<HTMLElement>(".oc-sidebar-task-content");
+    return viewport && content && viewport.scrollHeight <= viewport.clientHeight + 1 &&
+      viewport.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom < 48 &&
+      (root?.querySelectorAll('[id^="oc-sidebar-row-recent_local_history-"]').length ?? 0) > 8;
+  }, undefined, { timeout: 5000 });
+  await page.screenshot({ path: resolve(output, "desktop-recent-capacity.png") });
+  const viewport = page.locator(".oc-sidebar-task-scroll");
+  const afterLayout = () => page.evaluate(() =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const ids = () => historyRows.evaluateAll((rows) => rows.map((row) => row.id));
+  const initialIds = await ids();
+  assert.equal(await page.getByText("查看更多", { exact: true }).count(), 0, "Recent has no footer");
+  await page.setViewportSize({ width: 1280, height: 1180 });
+  await historyRows.nth(initialIds.length).waitFor();
+  await afterLayout();
+  const fittedIds = await ids();
+  assert.deepEqual(fittedIds.slice(0, initialIds.length), initialIds, "Growing the viewport appends whole rows");
+
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await afterLayout();
+  assert.deepEqual(await ids(), fittedIds, "Shrinking keeps the fitted history");
+  const scrollToEnd = () => viewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await scrollToEnd();
+  await afterLayout();
+  assert.deepEqual(await ids(), fittedIds, "Programmatic scrolling doesn't append a page");
+  const oldBottom = await viewport.evaluate((element) => element.scrollTop);
+  const scrollBox = await viewport.boundingBox();
+  assert.ok(scrollBox);
+  await page.mouse.move(scrollBox.x + 50, scrollBox.y + scrollBox.height - 20);
+  await page.mouse.wheel(0, 120);
+  await historyRows.nth(fittedIds.length + 9).waitFor();
+  await afterLayout();
+  const firstPage = await ids();
+  assert.equal(firstPage.length, fittedIds.length + 10);
+  assert.deepEqual(firstPage.slice(0, fittedIds.length), fittedIds);
+  assert.ok(Math.abs(await viewport.evaluate((element) => element.scrollTop) - oldBottom) <= 2,
+    "Appending keeps the reader at the old bottom");
+
+  await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-recent-more").waitFor();
+  await page.screenshot({ path: resolve(output, "desktop-recent-history-menu.png") });
+  await page.locator("#oc-sidebar-recent-more").click();
+  await historyRows.nth(fittedIds.length + 19).waitFor();
+  await afterLayout();
+  const secondPage = await ids();
+  assert.equal(secondPage.length, fittedIds.length + 20);
+  assert.deepEqual(secondPage.slice(0, firstPage.length), firstPage);
+  await scrollToEnd();
+  await historyRows.last().focus();
+  await page.keyboard.press("End");
+  await historyRows.nth(Math.min(48, fittedIds.length + 30) - 1).waitFor();
+  await afterLayout();
+  assert.equal(await historyRows.count(), Math.min(48, fittedIds.length + 30), "End reveals one more page");
+  const collapseHistory = async () => {
+    await shadowClick("oc-sidebar-filter-trigger");
+    await page.locator("#oc-sidebar-recent-less").click();
+    await historyRows.nth(fittedIds.length).waitFor({ state: "detached" });
+    assert.deepEqual(await ids(), fittedIds, "Collapse restores the height-fitted page");
+  };
+  await collapseHistory();
+  for (let i = 0; i < 2; i++) {
+    await scrollToEnd();
+    await afterLayout();
+    await page.mouse.move(scrollBox.x + 50, scrollBox.y + scrollBox.height - 20);
+    await page.mouse.wheel(0, 120);
+    await historyRows.nth(fittedIds.length + 9).waitFor({ timeout: 5000 });
+    assert.equal(await historyRows.count(), fittedIds.length + 10, "The next scroll can page again after collapse");
+    await collapseHistory();
+  }
+
+  await page.evaluate(() => (window as any).fixture.setLongHistory(false));
+  await historyRows.first().waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1280, height: 820 });
+
   const badge = page.locator(`.valdi-sidebar-thread-badge[slot$='"t-run"]']`);
   const trigger = badge.locator(".thread-participants__badge");
   const avatar = trigger.locator(".thread-participants__avatar");
@@ -590,8 +672,6 @@ try {
   };
 
   await page.evaluate(() => (window as any).fixture.setLongHistory(true));
-  const showMore = page.getByText("查看更多", { exact: true });
-  await showMore.waitFor();
   await page.screenshot({ path: resolve(output, "desktop-history-alignment.png") });
   const sidebar = page.getByTestId("valdi-workbench-sidebar-surface");
   const origin = (await visibleBox(sidebar)).x;
@@ -599,7 +679,7 @@ try {
   const dateHeading = sidebar.getByText("昨天", { exact: true });
   const usageLabel = sidebar.getByText("Agent 额度", { exact: true }).first();
   const historyTitle = sidebar.getByText("History 0", { exact: true });
-  for (const label of [taskHeading, dateHeading, historyTitle, showMore, usageLabel]) {
+  for (const label of [taskHeading, dateHeading, historyTitle, usageLabel]) {
     const caption = await label.textContent();
     const { x } = await visibleBox(label);
     assert.ok(Math.abs(x - origin - 16) < 1, `"${caption}" starts 16 px into the sidebar (got ${x - origin})`);
@@ -612,7 +692,7 @@ try {
     await page.evaluate(() => (window as any).fixture.photos.resolvedPhoto),
   ]);
   await page.evaluate(() => (window as any).fixture.setLongHistory(false));
-  await showMore.waitFor({ state: "detached" });
+  await historyTitle.waitFor({ state: "detached" });
 
   // A photo must actually load and occupy its slot on the same line as the title.
   await avatar.locator("img").waitFor({ state: "visible" });
@@ -770,6 +850,47 @@ try {
   await touchPopup.waitFor({ state: "hidden" });
   await touchTrigger.waitFor({ state: "detached" });
   await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
+  await touchPage.setViewportSize({ width: 390, height: 740 });
+  await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
+  const drawer = touchPage.locator(".app-shell-floating-overlay-root[data-mobile-sidebar]");
+  const touchViewport = drawer.locator(".oc-sidebar-task-scroll");
+  const touchBox = await visibleBox(touchViewport);
+  const footerBox = await visibleBox(drawer.locator(".shell-sidebar__footer"));
+  assert.ok(touchBox.y + touchBox.height <= footerBox.y + 1, "The mobile scrollport clears the floating footer");
+  await touchPage.evaluate(() => {
+    (window as any).fixture.group(null, true);
+    (window as any).fixture.setLongHistory(true);
+  });
+  const touchHistory = drawer.locator('[id^="oc-sidebar-row-recent_local_history-"]');
+  await touchHistory.first().waitFor();
+  const touchInitial = await touchHistory.count();
+  await touchViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  const cdp = await touch.newCDPSession(touchPage);
+  const x = touchBox.x + 50;
+  const y = touchBox.y + touchBox.height - 28;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 60 }] });
+  await touchHistory.nth(touchInitial + 9).waitFor();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: touchBox.y + 30 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.equal(await touchHistory.count(), touchInitial + 10, "A held touch in the mobile drawer appends one page");
+  await touchPage.screenshot({ path: resolve(output, "touch-drawer-recent-history.png") });
+  await cdp.detach();
+  const readingPosition = await touchViewport.evaluate(async (element) => {
+    element.scrollTop = 240;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return element.scrollTop;
+  });
+  assert.ok(readingPosition > 0, "The reader has scrolled within the drawer");
+  await touchPage.keyboard.press("Escape");
+  await touchViewport.waitFor({ state: "detached" });
+  await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
+  await touchViewport.waitFor();
+  await touchViewport.evaluate(() =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await touchViewport.evaluate((element) => element.scrollTop), readingPosition,
+    "Reopening the drawer restores the Recent scroll position");
+  assert.equal(await touchHistory.count(), touchInitial + 10, "Reopening keeps the loaded page");
   await touch.close();
 
   // The second line remains a row target after aligning the avatar with the title.

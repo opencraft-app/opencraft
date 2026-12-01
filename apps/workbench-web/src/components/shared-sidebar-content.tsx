@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /** Shell may own the physical viewport outside the shared content (mobile drawer).
@@ -7,6 +7,13 @@ import { createPortal } from "react-dom";
 export interface SidebarScrollViewport {
   key: string;
   element: HTMLElement | null;
+}
+
+const ScrollRegistration = createContext<((viewport: HTMLElement) => () => void) | null>(null);
+
+/** Shadow DOM scroll events do not reach the portal's light DOM listener. */
+export function useSidebarScrollRegistration() {
+  return useContext(ScrollRegistration);
 }
 
 /** A single React/DOM owner; dock and overlay provide slots, not duplicate views. */
@@ -20,6 +27,22 @@ export function SidebarContentPortal({ target, children, name, scrollViewport }:
     return node;
   });
   const scrollPositions = useRef(new Map<HTMLElement, { top: number; left: number }>());
+  const registeredViewports = useRef(new Set<HTMLElement>());
+  const registerViewport = useCallback((viewport: HTMLElement) => {
+    registeredViewports.current.add(viewport);
+    const remember = () => {
+      if (viewport.isConnected && viewport.clientWidth && viewport.clientHeight &&
+        !container.closest('[inert], [aria-hidden="true"]')) {
+        scrollPositions.current.set(viewport, { top: viewport.scrollTop, left: viewport.scrollLeft });
+      }
+    };
+    viewport.addEventListener("scroll", remember, { passive: true });
+    return () => {
+      viewport.removeEventListener("scroll", remember);
+      registeredViewports.current.delete(viewport);
+      scrollPositions.current.delete(viewport);
+    };
+  }, [container]);
   const viewportPositions = useRef(new Map<string, { top: number; left: number }>());
   const previousViewport = useRef<SidebarScrollViewport | undefined>(undefined);
   const restoringViewport = useRef<HTMLElement | null>(null);
@@ -60,7 +83,7 @@ export function SidebarContentPortal({ target, children, name, scrollViewport }:
     if (target) target.appendChild(container);
     else container.remove();
     for (const [node, { top, left }] of scrollPositions.current) {
-      if (!container.contains(node)) scrollPositions.current.delete(node);
+      if (!container.contains(node) && !registeredViewports.current.has(node)) scrollPositions.current.delete(node);
       else if (target) { node.scrollTop = top; node.scrollLeft = left; }
     }
     const viewport = viewportKey !== undefined ? { key: viewportKey, element: viewportElement ?? null } : undefined;
@@ -102,7 +125,7 @@ export function SidebarContentPortal({ target, children, name, scrollViewport }:
     };
   }, [container, target, viewportElement, viewportKey]);
   useLayoutEffect(() => () => { container.remove(); }, [container]);
-  return createPortal(children, container);
+  return createPortal(<ScrollRegistration.Provider value={registerViewport}>{children}</ScrollRegistration.Provider>, container);
 }
 
 export function SharedSidebarContent({ navigation, context, footer }: {

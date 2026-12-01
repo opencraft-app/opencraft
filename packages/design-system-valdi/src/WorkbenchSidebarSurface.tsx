@@ -288,6 +288,8 @@ export type WorkbenchSidebarProps = {
   readonly onToggleSubtree: (parentIdentity: string) => void;
   readonly onShowMore: (sectionId: string, projectKey?: string) => void;
   readonly onShowLess: (sectionId: string, projectKey?: string) => void;
+  readonly recentHistoryMoreLabel?: string;
+  readonly recentHistoryLessLabel?: string;
   readonly onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => void;
 
   readonly usage?: WorkbenchSidebarUsageModel | null;
@@ -864,8 +866,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
           )}
 
           {/* 3. Single <scroll> Flat Task Stream */}
-          <scroll flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
+          <scroll class="oc-sidebar-task-scroll" flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
             <view
+              class="oc-sidebar-task-content"
               paddingLeft={TASK_STREAM_GUTTER}
               paddingRight={TASK_STREAM_GUTTER}
               paddingTop={2}
@@ -886,7 +889,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               )}
 
               {vm.sections.forEach((section) => {
-                <view key={section.key} gap={2}>
+                <view key={section.key} class={section.id === "recent" ? "oc-sidebar-recent" : undefined} gap={2}>
                   {!section.flat && (
                     <view
                       class="oc-ghost-button"
@@ -1889,6 +1892,37 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               />
             </view>
 
+            {(vm.recentHistoryMoreLabel || vm.recentHistoryLessLabel) && (
+              <view gap={2}>
+                <view height={0.5} backgroundColor={c.border} marginBottom={3} />
+                {([
+                  ["more", vm.recentHistoryMoreLabel, vm.onShowMore],
+                  ["less", vm.recentHistoryLessLabel, vm.onShowLess],
+                ] as const).forEach(([id, label, action]) => {
+                  if (!label) return;
+                  <view
+                    key={id}
+                    class="oc-settings-row"
+                    accessibilityId={`oc-sidebar-recent-${id}`}
+                    accessibilityLabel={label}
+                    accessibilityCategory="button"
+                    onTap={() => {
+                      triggerHaptic("light");
+                      this.setState({ filterOpen: false });
+                      action("recent");
+                    }}
+                    minHeight={m.touch ? 44 : 30}
+                    paddingLeft={8}
+                    paddingRight={8}
+                    borderRadius={m.radii.control - 1}
+                    justifyContent="center"
+                  >
+                    <label value={label} font={systemFont(12.5)} color={c.ink} />
+                  </view>;
+                })}
+              </view>
+            )}
+
             {/* Optional Grouping Modes & Participation Toggle */}
             {vm.groupingModes && vm.groupingModes.length > 0 && vm.onSelectGroupingMode && (
               <view gap={3}>
@@ -1990,6 +2024,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 })}
               </view>
             )}
+
           </glass>
         </view>
       )}

@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import {
   lazy,
+  startTransition,
   Suspense,
   useCallback,
   useEffect,
@@ -60,8 +61,10 @@ import { SidebarUsageSinkContext } from "./agent-usage";
 import { useApplicationsSidebarBridge } from "./applications-sidebar";
 import { useConversationAppearanceActions } from "./conversation-appearance";
 import { ShellNavigationButton } from "./shell-navigation/navigation-button";
+import { useSidebarScrollRegistration } from "./shared-sidebar-content";
 import { useDismissSidebarAfterSelection, useShellPresentation } from "./shell-presentation";
 import { SidebarEntityDndCoordinator } from "./sidebar-bots";
+import type { SidebarPageAction } from "./sidebar-page-reveal";
 import { SidebarThreadBadge } from "./sidebar-thread-menu";
 import { SidebarThreadMenuStore } from "./sidebar-thread-menu-state";
 import { useThreadAccessAction } from "./thread-access-action";
@@ -73,6 +76,7 @@ import {
   type ThreadActionTarget,
 } from "./thread-management";
 import { SidebarCalendarDayProvider, useSidebarCalendarDay } from "./use-sidebar-calendar-day";
+import { useSidebarEndPull } from "./use-sidebar-end-pull";
 import { mapValdiSidebarIcon, useValdiSidebarDockModel } from "./use-valdi-sidebar-dock-model";
 import { WorkbenchToolSinkContext, type WorkbenchToolActionItem } from "./workbench-tool-navigation";
 import { useWorkbenchPresentationRoot } from "./workbench-presentation-root";
@@ -80,6 +84,38 @@ import "./valdi-surfaces.scss";
 
 export type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
 import type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
+
+function RecentHistoryReveal(action: SidebarPageAction) {
+  const marker = useRef<HTMLDivElement>(null);
+  useSidebarEndPull(marker, action);
+  return <div ref={marker} hidden />;
+}
+
+function ValdiTaskScrollReceipt() {
+  const marker = useRef<HTMLDivElement>(null);
+  const register = useSidebarScrollRegistration();
+  useEffect(() => {
+    const shadow = marker.current?.parentElement?.shadowRoot;
+    if (!shadow || !register) return;
+    let viewport: HTMLElement | null = null;
+    let unregister: (() => void) | undefined;
+    const syncViewport = () => {
+      const next = shadow.querySelector<HTMLElement>(".oc-sidebar-task-scroll");
+      if (next === viewport) return;
+      unregister?.();
+      viewport = next;
+      unregister = next ? register(next) : undefined;
+    };
+    syncViewport();
+    const changes = new MutationObserver(syncViewport);
+    changes.observe(shadow, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      unregister?.();
+    };
+  }, [register]);
+  return <div ref={marker} hidden />;
+}
 
 const LazyValdiWorkbenchSidebarMount = lazy(async () => {
   const mod = await import("@opencraft/design-system-web/valdi");
@@ -97,6 +133,7 @@ const LazyValdiWorkbenchSidebarMount = lazy(async () => {
         className="valdi-workbench-sidebar-surface"
         data-testid="valdi-workbench-sidebar-surface"
       >
+        {viewModel.destinationMode === "context" && <ValdiTaskScrollReceipt />}
         {children}
       </mod.ValdiSurface>
     );
@@ -411,7 +448,7 @@ function SidebarInner(props: SidebarProps) {
   const [query, setQuery] = useState("");
   const [pinnedLimit, setPinnedLimit] = useState(SIDEBAR_PINNED_PAGE_SIZE);
   const [projectLimits, setProjectLimits] = useState<Record<string, number>>({});
-  const [recentExtra, setRecentExtra] = useState(0);
+  const [recentPage, setRecentPage] = useState({ initial: SIDEBAR_RECENT_PAGE_SIZE, extra: 0 });
   const [scheduledLimit, setScheduledLimit] = useState(SIDEBAR_PINNED_PAGE_SIZE);
   const [mineLimit, setMineLimit] = useState(SIDEBAR_RECENT_PAGE_SIZE);
   const [expandedSubtrees, setExpandedSubtrees] = useState<ReadonlySet<string>>(() => new Set());
@@ -623,8 +660,8 @@ function SidebarInner(props: SidebarProps) {
         expandedSubtreeParents: expandedSubtrees,
         limits: {
           pinned: pinnedLimit,
-          recentInitial: SIDEBAR_RECENT_PAGE_SIZE,
-          recentExtra,
+          recentInitial: recentPage.initial,
+          recentExtra: recentPage.extra,
           scheduled: scheduledLimit,
           mine: mineLimit,
           projects: projectLimits,
@@ -658,7 +695,7 @@ function SidebarInner(props: SidebarProps) {
       openSectionOverride,
       expandedSubtrees,
       pinnedLimit,
-      recentExtra,
+      recentPage,
       scheduledLimit,
       mineLimit,
       projectLimits,
@@ -1116,6 +1153,23 @@ function SidebarInner(props: SidebarProps) {
   );
 
   // Map projected sections into Valdi view-model items
+  const recentSection = projection.sections.find((section) => section.kind === "recent" && !section.collapsed);
+  const recentPagination = recentSection?.items.find((item) => item.kind === "pagination");
+  const revealRecent = useCallback(() => {
+    if (!recentPagination?.canShowMore) return;
+    // Wheel intent and the menu can request the same committed page.
+    startTransition(() =>
+      setRecentPage((page) =>
+        page.extra === recentPage.extra ? { ...page, extra: page.extra + SIDEBAR_RECENT_PAGE_SIZE } : page,
+      ),
+    );
+  }, [recentPage.extra, recentPagination]);
+  const fitRecent = recentPagination?.canShowMore && !recentPage.extra
+    ? (additional: number) => {
+        const initial = Math.min(recentPagination.total, recentPage.initial + additional);
+        setRecentPage((page) => page.extra || page.initial === initial ? page : { ...page, initial });
+      }
+    : undefined;
   const appearanceScope = appearanceActions?.scope ?? "";
   const valdiSections = useMemo<readonly WorkbenchSidebarSectionItem[]>(() => {
     const showMoreText = text("sidebar.catalog.showMore", "Show more");
@@ -1148,7 +1202,8 @@ function SidebarInner(props: SidebarProps) {
                   ? "lock"
                   : "list";
 
-      const items = sec.items.map((item): WorkbenchSidebarListItem => {
+      const sectionItems = sec.kind === "recent" ? sec.items.filter((item) => item.kind !== "pagination") : sec.items;
+      const items = sectionItems.map((item): WorkbenchSidebarListItem => {
         if (item.kind === "subheading") {
           return {
             kind: "subheading",
@@ -1482,6 +1537,8 @@ function SidebarInner(props: SidebarProps) {
       },
       onClearActiveFilter: activeFilterChip ? clearActiveFilter : undefined,
 
+      recentHistoryMoreLabel: recentPagination?.canShowMore ? text("sidebar.catalog.showMore", "Show more") : undefined,
+      recentHistoryLessLabel: recentPagination?.canShowLess ? text("sidebar.catalog.less", "Show less") : undefined,
       groupingNotice: projection.groupingNotice ?? undefined,
       sections: valdiSections,
       emptyText:
@@ -1539,9 +1596,7 @@ function SidebarInner(props: SidebarProps) {
             ...cur,
             [projectKey]: (cur[projectKey] ?? SIDEBAR_PROJECT_PAGE_SIZE) + SIDEBAR_PROJECT_PAGE_SIZE,
           }));
-        } else {
-          setRecentExtra((v) => v + SIDEBAR_RECENT_PAGE_SIZE);
-        }
+        } else if (sectionId === "recent") revealRecent();
       },
       onShowLess: (sectionId: string, projectKey?: string) => {
         if (sectionId === "pinned") setPinnedLimit(SIDEBAR_PINNED_PAGE_SIZE);
@@ -1549,9 +1604,7 @@ function SidebarInner(props: SidebarProps) {
         else if (sectionId === "mine") setMineLimit(SIDEBAR_RECENT_PAGE_SIZE);
         else if (sectionId === "project" && projectKey) {
           setProjectLimits((cur) => ({ ...cur, [projectKey]: SIDEBAR_PROJECT_PAGE_SIZE }));
-        } else {
-          setRecentExtra(0);
-        }
+        } else if (sectionId === "recent") setRecentPage((page) => page.extra ? { ...page, extra: 0 } : page);
       },
       onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => {
         if (isDiscovery) onRetryThreadCatalogDiscovery?.();
@@ -1598,6 +1651,8 @@ function SidebarInner(props: SidebarProps) {
       preferences,
       clearActiveFilter,
       valdiSections,
+      recentPagination,
+      revealRecent,
       valdiFeedbacks,
       activeMenuRowKey,
       activeMenuRow,
@@ -1649,6 +1704,10 @@ function SidebarInner(props: SidebarProps) {
         {/* Single Unified Valdi Sidebar Root */}
         <Suspense fallback={null}>
           <LazyValdiWorkbenchSidebarMount viewModel={viewModel}>
+            {viewModel.destinationMode === "context" && recentSection &&
+              (recentPagination || recentPage.initial > SIDEBAR_RECENT_PAGE_SIZE) && (
+                <RecentHistoryReveal page={recentPage} enabled={Boolean(recentPagination?.canShowMore)} reveal={revealRecent} fill={fitRecent} />
+              )}
             {viewModel.destinationMode === "context" && projection.sections.flatMap((section) => [
               section.groupAvatar ? (
                 <div key={section.key} slot={`avatar:${section.key}`} className="valdi-sidebar-group-avatar">
