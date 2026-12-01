@@ -83,14 +83,15 @@ test('creation commits its captured space before a Native response can be publis
   const f=await fixture(t);const runtime=new ServerSpacesRuntime({path:join(f.path,'opencraft-server.sqlite'),ownerActorId:f.alice.actorId});await runtime.ready;t.after(()=>runtime.close());
   const p=await runtime.command(f.alice,{action:'create',name:'New space'});
   const frames:string[]=[];
-  const session=new ServerSpacesSession(runtime,f.alice,()=> 'codex',frame=>frames.push(frame),{receive:()=>false,project:frame=>frame,close(){}},(serverId,threadId)=>runtime.allows(f.alice.actorId,serverId,threadId));t.after(()=>session.close());
+  const session=new ServerSpacesSession(runtime,f.alice,()=> 'codex',frame=>frames.push(frame),{receive:()=>false,projectPacket:value=>value as Record<string,unknown>,close(){}},(serverId,threadId)=>runtime.allows(f.alice.actorId,serverId,threadId));t.after(()=>session.close());
   await session.receive(JSON.stringify({id:1,method:'opencraft/server-spaces',params:{action:'select',spaceId:p.spaceId}}));
   await session.receive(JSON.stringify({id:0,method:'opencraft/server-spaces',params:{action:'select',spaceId:'myself'}}));
   const creation=JSON.stringify({id:2,method:'thread/start',params:{collaborationSpaceId:p.spaceId}});
   await session.receive(creation);
   assert.equal(JSON.parse(session.rewrite(creation)).params.collaborationSpaceId,undefined);
   await session.receive(JSON.stringify({id:3,method:'opencraft/server-spaces',params:{action:'select',spaceId:'myself'}}));
-  await session.prepare(JSON.stringify({id:2,result:{thread:{id:'new'}}}));
+  const projected = await session.prepareAndProject(JSON.stringify({id:2,result:{thread:{id:'new'}}}));
+  assert.equal(JSON.parse(projected!).result.thread.id,'new');
   assert.equal(runtime.spaceFor('codex','new'),p.spaceId);
   assert(frames.some(f=>JSON.parse(f).id===1));
 });
@@ -106,7 +107,7 @@ test('CLI creation reports a known denial when the Actor cannot create in the de
     physicalHostLifetime: 'server',
     createRpcAccessSession: (_host, context, emit) => new ServerSpacesSession(
       runtime, context.actorContext, () => serverId, emit,
-      { receive: () => false, project: frame => frame, close() {} }, () => false,
+      { receive: () => false, projectPacket: value => value as Record<string,unknown>, close() {} }, () => false,
     ),
     createTransport: () => new MemoryTransport({ server: {
       receive(raw, peer) {

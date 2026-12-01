@@ -150,7 +150,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     (signal) => reader.health(signal),
   );
   const isolatedRead = async (method: string, params: Value, signal?: AbortSignal): Promise<unknown> => {
-    const reply = object(JSON.parse(await historyReads.read({ id: randomUUID(), method, params }, signal)));
+    const reply = await historyReads.readValue({ id: randomUUID(), method, params }, signal);
     if (reply.error) {
       const failure = object(reply.error);
       throw Object.assign(new Error(text(failure.message) || "Codex history read failed"), failure);

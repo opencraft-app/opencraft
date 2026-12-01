@@ -1,6 +1,7 @@
 import { ThreadCatalogPublisher } from "@opencraft/app-host-server/thread-catalog";
 import { HostInteractions, InteractionFault, InteractionResponseNotDispatched } from "@opencraft/app-host-server/interactions";
 import { createHash, randomUUID } from "node:crypto";
+import { isIsolatedCoreRead } from "@opencraft/account-pool-host/codex-core-read-isolation";
 import { OPENCRAFT_DESKTOP_ATTACH } from "@opencraft/appserver-protocol/desktop";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
@@ -759,6 +760,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       pending = this.pending.get(key);
     if (pending && ("result" in frame || "error" in frame)) {
       this.pending.delete(key);
+      if (isIsolatedCoreRead({ id: frame.id, method: pending.method }) && frame.jsonrpc === "2.0") {
+        if (!this.closed) for (const listener of this.listeners) listener(raw);
+        return;
+      }
       const result = object(frame.result);
       if (pending.method === CODEX_MAINTENANCE_READ && frame.result && typeof frame.result === "object") {
         result.pendingAdmissions = (Number(result.pendingAdmissions) || 0) + this.admissionsInFlight;

@@ -1,7 +1,7 @@
 import { SERVER_SPACES_METHOD, SERVER_SPACES_CHANGED, type ServerSpaceCommand, type ServerSpaceDirectory } from '@opencraft/appserver-protocol/server-spaces';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { ServerSpacesRuntime } from './server-spaces-runtime.js';
-interface RpcSession {receive(frame:string):boolean|Promise<boolean>;project(frame:string):string|null;close():void}
+interface RpcSession {receive(frame:string):boolean|Promise<boolean>;projectPacket(value:unknown):Record<string,unknown>|null;close():void}
 /** Adapt the shared authority to one authenticated RPC lane, including Native creation receipts. */
 export class ServerSpacesSession {
   private readonly pending=new Map<string,{spaceId?:string;method:string}>();
@@ -61,8 +61,11 @@ export class ServerSpacesSession {
     return JSON.stringify(packet);
   }
   async prepare(frame:string):Promise<void> {
+    await this.preparePacket(JSON.parse(frame));
+  }
+  private async preparePacket(packet: ReturnType<typeof JSON.parse>): Promise<void> {
     this.current();if(this.closed)throw new Error('Server connection closed');
-    const packet=JSON.parse(frame),pending=this.pending.get(this.key(packet));
+    const pending=this.pending.get(this.key(packet));
     if(!pending||packet.method!==undefined)return;
     this.pending.delete(this.key(packet));
     const id=packet.result?.thread?.id;
@@ -76,10 +79,24 @@ export class ServerSpacesSession {
     this.current();
   }
   project(frame:string):string|null {
+    return this.projectPacket(JSON.parse(frame));
+  }
+  async prepareAndProject(frame: string | Record<string, unknown>): Promise<string | null> {
+    const packet = typeof frame === 'string' ? JSON.parse(frame) : frame;
+    await this.preparePacket(packet);
+    return this.projectPacket(packet);
+  }
+  private projectPacket(value: unknown): string | null {
     this.current();if(this.closed)return null;
-    const result=this.base.project(frame);if(result===null)return null;
-    const packet=JSON.parse(result);
-    if(packet.result?.capabilities?.extensions){const extensions=packet.result.capabilities.extensions;extensions['opencraft/server-spaces']={version:1};if(Array.isArray(extensions['opencraft/method-access']?.methods))extensions['opencraft/method-access'].methods.push(SERVER_SPACES_METHOD);}
+    const packet = this.base.projectPacket(value);
+    if (packet === null) return null;
+    const result = packet.result as { capabilities?: { extensions?: Record<string, unknown> } } | undefined;
+    const extensions = result?.capabilities?.extensions;
+    if (extensions) {
+      extensions['opencraft/server-spaces'] = { version: 1 };
+      const access = extensions['opencraft/method-access'] as { methods?: unknown } | undefined;
+      if (Array.isArray(access?.methods)) access.methods.push(SERVER_SPACES_METHOD);
+    }
     return JSON.stringify(packet);
   }
   close(){this.closed=true;this.unsubscribe();this.pending.clear();this.selected.clear();this.base.close();}

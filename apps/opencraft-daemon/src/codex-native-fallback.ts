@@ -1,4 +1,9 @@
-import { isIsolatedCoreRead } from "@opencraft/account-pool-host/codex-core-read-isolation";
+import { setImmediate as yieldToIo } from "node:timers/promises";
+import {
+  CODEX_HISTORY_CONCURRENCY,
+  codexHistoryReadError,
+  isIsolatedCoreRead,
+} from "@opencraft/account-pool-host/codex-core-read-isolation";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import type {
   DuplexTransport,
@@ -11,6 +16,8 @@ import {
   OPENCRAFT_THREAD_START_DURABILITY_EXTENSION,
 } from "@opencraft/appserver-protocol";
 import type { CodexNativeRequests } from "./codex-host-services.js";
+
+const LARGE_HISTORY_DELIVERY_CHARS = 16 * 1024 * 1024;
 
 type Value = Record<string, unknown>;
 const object = (value: unknown): Value =>
@@ -71,6 +78,8 @@ export class CodexNativeFallback implements DuplexTransport {
   private readonly clients = new Map<string, AbortController>();
   private current: TransportStatus = { state: "idle" };
   private unsubscribe?: () => void;
+  private largeHistoryDelivery = Promise.resolve();
+  private pendingLargeDeliveries = 0;
 
   constructor(
     private readonly native: CodexNativeFallbackPort,
@@ -114,7 +123,31 @@ export class CodexNativeFallback implements DuplexTransport {
   }
   private emit(frame: Value, client?: string): void {
     const value = JSON.stringify({ jsonrpc: "2.0", ...frame, ...(client ? { [LOGICAL_CLIENT_FIELD]: client } : {}) });
-    for (const listener of this.listeners) listener(value);
+    this.publishFrame(value);
+  }
+  private publishFrame(frame: string): void {
+    for (const listener of this.listeners) listener(frame);
+  }
+  private async emitHistory(id: unknown, result: unknown, client: string, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    const frame = JSON.stringify({ jsonrpc: "2.0", id, result, [LOGICAL_CLIENT_FIELD]: client });
+    if (frame.length < LARGE_HISTORY_DELIVERY_CHARS) {
+      this.publishFrame(frame);
+      return;
+    }
+    // Downstream Host projections are synchronous. Deliver one large history
+    // response per I/O turn so concurrent completions do not starve control traffic.
+    if (this.pendingLargeDeliveries >= CODEX_HISTORY_CONCURRENCY) {
+      this.emit({ id, error: codexHistoryReadError() }, client);
+      return;
+    }
+    this.pendingLargeDeliveries++;
+    const delivery = this.largeHistoryDelivery.then(async () => {
+      await yieldToIo();
+      if (!signal.aborted) this.publishFrame(frame);
+    }).finally(() => { this.pendingLargeDeliveries--; });
+    this.largeHistoryDelivery = delivery.catch(() => {});
+    await delivery;
   }
   send(frame: string, signal?: AbortSignal): Promise<void> {
     return this.sendWithContext(frame, { sender: null }, signal);
@@ -139,7 +172,7 @@ export class CodexNativeFallback implements DuplexTransport {
         return reply({ result: projectNativeInitialize(await this.native.initializeResult()) });
       }
       const clientLifetime = client ? this.clients.get(client) : undefined;
-      if (!clientLifetime)
+      if (!client || !clientLifetime)
         return reply({ error: { code: -32600, message: "Client is not initialized" } });
       const params = object(frame.params);
       const readSignal = signal ? AbortSignal.any([clientLifetime.signal, signal]) : clientLifetime.signal;
@@ -169,7 +202,7 @@ export class CodexNativeFallback implements DuplexTransport {
             ...(page.sortDirection !== undefined ? { sortDirection: page.sortDirection } : {}),
             ...(itemsView !== undefined ? { itemsView } : {}),
           }, readSignal);
-          return reply({ result: { ...result, initialTurnsPage } });
+          return await this.emitHistory(frame.id, { ...result, initialTurnsPage }, client, readSignal);
         }
         if (method === "thread/turns/list" && params.detailItemId !== undefined) {
           throw Object.assign(new Error("Item details are unavailable for legacy history"), { code: -32601 });
@@ -179,7 +212,8 @@ export class CodexNativeFallback implements DuplexTransport {
             method === "thread/turns/list" && params.itemsView === "presentation"
               ? { ...params, itemsView: "full" }
               : params;
-          return reply({ result: (await this.history.request(method, forwarded, readSignal)) ?? null });
+          const result = await this.history.request(method, forwarded, readSignal);
+          return await this.emitHistory(frame.id, result ?? null, client, readSignal);
         }
         return reply({ result: (await this.native.request(method, params)) ?? null });
       }

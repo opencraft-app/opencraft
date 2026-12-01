@@ -43,7 +43,7 @@ export class ModelPolicyTransport implements DuplexTransport {
         });
         return;
       }
-      this.emit(message);
+      for (const listener of this.listeners) listener(frame);
     });
   }
   private emit(message: V) { for (const listener of this.listeners) listener(JSON.stringify(message)); }

@@ -275,6 +275,7 @@ test(
       releaseRead = resolve;
     });
     const slowSockets = new Set();
+    let overflowNativeRequests = 0;
     let atLimitTextBytes;
     let historyReached;
     const started = new Promise((resolve) => {
@@ -285,6 +286,7 @@ test(
       socket.on("message", async (raw) => {
         const { id, method, params } = JSON.parse(String(raw));
         if (id === undefined) return;
+        if (params?.threadId === "overflow") overflowNativeRequests++;
         if (params?.threadId?.startsWith("slow-")) {
           slowSockets.add(socket);
           socket.once("close", () => slowSockets.delete(socket));
@@ -454,12 +456,22 @@ test(
               }),
             );
             await until(() => slowSockets.size === 4, 1500);
-            if (trigger === "disconnect") departing.close();
+            if (trigger === "disconnect") {
+              const start = performance.now();
+              const overflow = await read("overflow");
+              assert.equal(overflow.error?.code, -32073);
+              assert.deepEqual(overflow.error.data, { code: "HISTORY_READ_UNAVAILABLE", retryable: true });
+              assert(performance.now() - start < 1000, "a saturated Brain rejects the fifth read before a slot opens");
+              assert.equal(slowSockets.size, 4);
+              assert.equal(overflowNativeRequests, 0);
+              departing.close();
+            }
             for (const reply of await Promise.all(pending)) assert.equal(JSON.parse(reply).error.code, -32073);
             await until(() => slowSockets.size === 0, 1000);
             const start = performance.now();
             assert.equal((await read("fifth")).result.threadId, "fifth");
             assert(performance.now() - start < 1000, "a replacement read acquires released capacity promptly");
+            assert.equal(overflowNativeRequests, 0, "rejected work is never forwarded when a slot opens");
           } finally {
             departing.close();
           }

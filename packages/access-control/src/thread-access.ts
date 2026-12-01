@@ -125,7 +125,7 @@ export class ThreadAccessSession {
   }
   private key(packet: Value) { return JSON.stringify([packet.__opencraftClient ?? '',packet.id]); }
   private allowed(id: string, serverId?: string) { return this.store.allows(this.server(id,serverId),id,this.context); }
-  private denial(packet: Value) { return JSON.stringify({id:packet.id, ...(packet.__opencraftClient === undefined ? {} : {__opencraftClient:packet.__opencraftClient}),error:{code:-32004,message:'Conversation not found or unavailable',data:{code:'THREAD_NOT_FOUND'}}}); }
+  private denial(packet: Value) { return {id:packet.id, ...(packet.__opencraftClient === undefined ? {} : {__opencraftClient:packet.__opencraftClient}),error:{code:-32004,message:'Conversation not found or unavailable',data:{code:'THREAD_NOT_FOUND'}}}; }
   private refs(value: unknown, allowServer = true, inheritedServerId?: string): {id:string;serverId?:string}[] {
     if (Array.isArray(value)) return value.flatMap(v => this.refs(v,allowServer,inheritedServerId));
     const row = object(value), refs: {id:string;serverId?:string}[] = [];
@@ -157,10 +157,10 @@ export class ThreadAccessSession {
       const source = object(params.handoffSource);
       if (!validId(source.threadId) || Object.keys(source).some(key => key !== "threadId") || !(this.context ? this.store.actors.isCurrent(this.context) : this.anonymousHandoff())
         || !this.allowed(source.threadId)) {
-        if (packet.id !== undefined) this.emit(this.denial(packet)); return true;
+        if (packet.id !== undefined) this.emit(JSON.stringify(this.denial(packet))); return true;
       }
     }
-    if ([...this.requestRefs(String(packet.method),params),...['parentThreadId','ancestorThreadId'].map(key => params[key]).filter(validId).map(id=>({id}))].some(ref => !this.permits(ref))) { if (packet.id !== undefined) this.emit(this.denial(packet)); return true; }
+    if ([...this.requestRefs(String(packet.method),params),...['parentThreadId','ancestorThreadId'].map(key => params[key]).filter(validId).map(id=>({id}))].some(ref => !this.permits(ref))) { if (packet.id !== undefined) this.emit(JSON.stringify(this.denial(packet))); return true; }
     if (packet.method === THREAD_NOTE_EXCHANGE) {
       const envelope = {id:packet.id,...(packet.__opencraftClient === undefined ? {} : {__opencraftClient:packet.__opencraftClient})};
       try {
@@ -199,6 +199,10 @@ export class ThreadAccessSession {
     return false;
   }
   project(frame: string): string | null {
+    const packet = this.projectPacket(JSON.parse(frame));
+    return packet === null ? null : JSON.stringify(packet);
+  }
+  projectPacket(value: unknown): Value | null {
     this.assertCurrent();
     // Permission rows come from the storage owner's current committed memory projection.
     const servers = new Map<string,string>();
@@ -215,7 +219,7 @@ export class ThreadAccessSession {
     };
     const allowed = (id: string, override?: string) => policyFor(id,override) !== null;
     const track = (id: string, override?: string) => this.seen.add(JSON.stringify([serverFor(id,override),id]));
-    const packet = object(JSON.parse(frame));
+    const packet = object(value);
     const pending = packet.method === undefined ? this.pending.get(this.key(packet)) : undefined;
     // An uncorrelated response has no method-specific projection authority.
     if (packet.id !== undefined && packet.method === undefined && !pending) return null;
@@ -301,7 +305,7 @@ export class ThreadAccessSession {
       if (this.serverRequests.size >= 4096) throw new Error('Thread access server request limit');
       this.serverRequests.set(this.key(packet),this.refs(packet.params));
     }
-    return JSON.stringify(projected);
+    return projected;
   }
   close() { this.unsubscribe(); this.pending.clear(); this.serverRequests.clear(); this.seen.clear(); }
 }

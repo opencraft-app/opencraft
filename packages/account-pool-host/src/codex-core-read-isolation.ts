@@ -58,9 +58,13 @@ export class CodexCoreReadIsolation {
   }
 
   async read(message: ReadMessage, signal?: AbortSignal): Promise<string> {
+    return JSON.stringify(await this.readValue(message, signal));
+  }
+
+  async readValue(message: ReadMessage, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const reply = await this.request(message, false, signal);
-    return JSON.stringify(reply.kind === "parsed" ? reply.value
-      : this.failure(message, reply.kind === "failure" && reply.oversized));
+    return reply.kind === "parsed" ? reply.value
+      : this.failure(message, reply.kind === "failure" && reply.oversized);
   }
 
   async readReply(message: ReadMessage, signal: AbortSignal): Promise<NativeHistoryReply | ReturnType<typeof codexHistoryReadError>> {

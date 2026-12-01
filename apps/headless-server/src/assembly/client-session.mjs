@@ -124,6 +124,7 @@ export function assembleClientSession() {
           },
           rewrite: (frame) => session.rewrite(frame),
           prepare: (frame) => session.prepare(frame),
+          prepareAndProject: (frame) => session.prepareAndProject(frame),
           project: (frame) => session.project(frame),
           close: () => session.close(),
         };
