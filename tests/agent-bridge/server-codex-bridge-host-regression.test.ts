@@ -55,6 +55,7 @@ interface RegressionFixtureOptions {
   readonly extraSessions?: (root: string) => Array<[string, Frame]>;
   readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined;
   readonly onItemsList?: (frame: Frame, session: Frame) => Frame | undefined;
+  readonly onThreadRead?: (frame: Frame, session: Frame) => void | Promise<void>;
 }
 
 async function createRegressionFixture(t: test.TestContext, options: RegressionFixtureOptions = {}) {
@@ -273,6 +274,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
       if (frame.method === "thread/read") {
         const current = sessions.get(frame.params.threadId);
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
+        await options.onThreadRead?.(frame, current);
         if (frame.params.includeTurns === true && frame.params.threadId === largeThread) {
           fullLargeReads++;
           await new Promise((resolve) => setTimeout(resolve, 150));
@@ -287,10 +289,20 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
               status: current.status ?? { type: current.loaded ? "idle" : "notLoaded" },
               model: current.model,
               reasoningEffort: current.reasoningEffort,
+              ...(typeof current.archived === "boolean" ? { archived: current.archived } : {}),
               turns: frame.params.includeTurns === true ? current.turns : [],
             },
           },
         });
+        return;
+      }
+      if (frame.method === "thread/archive" || frame.method === "thread/unarchive") {
+        const current = sessions.get(frame.params.threadId);
+        if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
+        current.archived = frame.method === "thread/archive";
+        send(socket, { id: frame.id, result: {} });
+        for (const client of nativeWs.clients)
+          send(client, { method: current.archived ? "thread/archived" : "thread/unarchived", params: { threadId: current.id } });
         return;
       }
       if (frame.method === "thread/turns/list") {
@@ -1178,6 +1190,44 @@ test("single-stack Host reuses the previous transcript index before and after Br
   const detail = await f.rpc("cache-continued-detail", "thread/turns/list", { threadId: id, limit: 1, itemsView: "full", detailItemId: refreshed.data[0].items.at(-1).id });
   assert.equal(detail.data[0].items.length, 1);
   assert.equal(detail.data[0].items[0].text, "ack");
+});
+
+for (const duringRead of [false, true]) test(`adopted explicit history respects archive intent before publication, race=${duringRead}`, async t => {
+  const id = "archive-body";
+  const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let hold = false;
+  const f = await createRegressionFixture(t, {
+    extraSessions: root => [[id, { id, cwd: root, archived: false, loaded: false, model: "gpt-test",
+      turns: [{ id: "archive-turn", status: "completed", items: [{ id: "archive-answer", type: "agentMessage", text: "retained answer" }] }] }]],
+    async onThreadRead(frame) {
+      if (hold && frame.params.threadId === id && frame.params.includeTurns === true) {
+        reading.resolve();
+        await release.promise;
+      }
+    },
+  });
+  await f.rpc("archive-adopt", "thread/read", { threadId: id, watch: true, initialTurnsPage: { limit: 1, itemsView: "presentation" } });
+  const full = { threadId: id, includeTurns: true };
+  if (duringRead) {
+    hold = true;
+    const denied = assert.rejects(f.rpc("archive-racing-full", "thread/read", full), { code: -32071 });
+    await reading.promise;
+    try { await f.rpc("archive-racing", "thread/archive", { threadId: id }); }
+    finally { hold = false; release.resolve(); }
+    await denied;
+  } else {
+    await f.rpc("archive-before", "thread/archive", { threadId: id });
+    const from = f.requests.length;
+    await assert.rejects(f.rpc("archive-denied-full", "thread/read", full), { code: -32071 });
+    assert.equal(f.requests.slice(from).some(call => call.method === "thread/read" && call.params.includeTurns === true), false);
+  }
+  const metadata = await f.rpc("archive-metadata", "thread/read", { threadId: id, includeTurns: false });
+  assert.equal(metadata.thread.archived, true);
+  assert.equal(metadata.thread.historyMode, "paginated");
+  const allowed = await f.rpc("archive-allowed-full", "thread/read", { ...full, openArchivedHistory: true });
+  assert.equal(allowed.thread.archived, true);
+  assert.equal(allowed.thread.turns[0].items[0].text, "retained answer");
+  assert.ok((await f.rpc("archive-control", "model/list", {})).data.length);
 });
 
 test("oversized first-page fallback stays paginated through the real client read coordinator", async t => {

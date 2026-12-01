@@ -691,7 +691,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     // The Host gates archive intent and retained ownership through bounded
     // header observations before acquisition and before publication.
     const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
-    const gate = params.view === "thread"
+    const gate = params.view === "thread" && params.includeTurns !== true
       ? { view: "thread", includeTurns: false, ...archive }
       : { limit: 1, itemsView: "notLoaded", ...archive };
     const admitted = object(await this.gateway.observe(threadId, gate));
