@@ -88,9 +88,17 @@ export function collectLocalValdiInputBlobs(repoRoot = DEFAULT_REPO_ROOT, platfo
   return Object.fromEntries([...blobs.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
 
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 export function collectTreeValdiInputBlobs(treeEntries, inputs) {
   const exactFiles = new Set(inputs);
-  const dirPrefixes = inputs.map((input) => `${input.replace(/\/+$/u, "")}/`);
+  const dirPrefixes = inputs.map((input) => `${stripTrailingSlashes(input)}/`);
   const blobs = new Map();
   for (const item of treeEntries) {
     if (item?.type !== "blob" || typeof item.path !== "string" || typeof item.sha !== "string") continue;
