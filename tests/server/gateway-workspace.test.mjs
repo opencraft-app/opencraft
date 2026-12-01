@@ -10,6 +10,9 @@ import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import WebSocket, { WebSocketServer } from "ws";
+import { CodexCoreReadIsolation } from "@opencraft/account-pool-host/codex-core-read-isolation";
+import { startOrchestrationCallbackRelay } from "../../apps/codex-core/src/orchestration-callback-lane.ts";
 import {
   createAgentIncarnation,
   createWorkspaceAgentSupervisor,
@@ -237,6 +240,164 @@ test(
 
     // The shared run directory is never consulted for Brain/Hands owners: it does not exist.
     await assert.rejects(access(join(data, "run")), { code: "ENOENT" });
+  },
+);
+
+test(
+  "isolated Codex history crosses the Brain and Gateway relays without interrupting control",
+  {
+    timeout: 60_000,
+  },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "oc-gw-history-"));
+    const data = join(root, "data");
+    const ownerPath = join(root, "native-internal.sock");
+    const token = randomBytes(32).toString("hex");
+    const mib = 1024 * 1024;
+    let brain, hands, workspace, reader, control;
+    const native = createHttpServer();
+    const upstream = new WebSocketServer({ server: native });
+    t.after(async () => {
+      reader?.close();
+      control?.terminate();
+      await workspace?.close();
+      await Promise.all([brain?.stop(), hands?.stop()]);
+      for (const socket of upstream.clients) socket.terminate();
+      upstream.close();
+      await new Promise((resolve) => native.close(resolve));
+      await rm(root, { recursive: true, force: true });
+    });
+    await mkdir(data);
+    await listen(native, ownerPath);
+
+    let releaseRead;
+    const held = new Promise((resolve) => {
+      releaseRead = resolve;
+    });
+    let atLimitTextBytes;
+    let historyReached;
+    const started = new Promise((resolve) => {
+      historyReached = resolve;
+    });
+    upstream.on("connection", (socket) => {
+      socket.on("error", () => {});
+      socket.on("message", async (raw) => {
+        const { id, method, params } = JSON.parse(String(raw));
+        if (id === undefined) return;
+        if (method === "thread/turns/list" && params.threadId === "large") {
+          historyReached();
+          await held;
+          socket.send(JSON.stringify({ id, result: { data: [{ id: "old", text: "x".repeat(64 * mib) }] } }));
+        } else if (method === "thread/turns/list" && ["at-limit", "oversize"].includes(params.threadId)) {
+          const prefix = Buffer.from(JSON.stringify({ id }).slice(0, -1) + ',"result":{"text":"');
+          const suffix = 'z"}}';
+          const payloadBytes = (params.threadId === "at-limit" ? 100 : 112) * mib;
+          const textBytes = payloadBytes - prefix.length - suffix.length;
+          if (params.threadId === "at-limit") atLimitTextBytes = textBytes + 1;
+          socket.send(prefix, { fin: false, binary: false });
+          const chunk = Buffer.alloc(mib, "x");
+          for (let left = textBytes; left > 0 && socket.readyState === WebSocket.OPEN; left -= mib) {
+            await new Promise((resolve) =>
+              socket.send(chunk.subarray(0, Math.min(left, mib)), { fin: false }, resolve),
+            );
+          }
+          if (socket.readyState === WebSocket.OPEN) socket.send(suffix);
+        } else {
+          socket.send(JSON.stringify({ id, result: { method, threadId: params?.threadId } }));
+        }
+      });
+    });
+    brain = await container(root, "brain", () => [
+      [
+        "codex-native",
+        async (path) => {
+          const relay = await startOrchestrationCallbackRelay(path, ownerPath);
+          return {
+            close: (done) => {
+              void relay.close().then(done, done);
+            },
+          };
+        },
+      ],
+      [
+        "codex-control",
+        (path) =>
+          listen(
+            createHttpServer((req, res) => {
+              if (req.headers.authorization !== `Bearer ${token}`) {
+                res.writeHead(401).end();
+                return;
+              }
+              res.end(JSON.stringify({ protocolVersion: 1, pid: 41, codexPid: 42, nativeSocket: ownerPath }));
+            }),
+            path,
+          ),
+        () => ({ token }),
+      ],
+      ["pi", echo],
+      ["dsh", echo],
+    ]);
+    hands = await container(root, "hands", () => [
+      ["terminal", echo, () => ({ token })],
+      ["files", echo, () => ({ token })],
+      ["browser", echo],
+    ]);
+    workspace = await openGatewayWorkspace({
+      dataDirectory: data,
+      env: { OPENCRAFT_WORKSPACE_LINK_ROOT: join(root, "links") },
+      endpointDirectories: { brain: brain.endpoints, hands: hands.endpoints },
+      log: () => {},
+    });
+    reader = new CodexCoreReadIsolation(async () => ({
+      ...(await workspace.codexHealth()),
+      nativeSocket: workspace.codexRuntime.nativeSocket,
+    }));
+    control = new WebSocket(`ws+unix://${workspace.codexRuntime.nativeSocket}:/?opencraftLane=test-control`);
+    await once(control, "open");
+    const callControl = async (method) => {
+      const response = once(control, "message");
+      control.send(JSON.stringify({ id: method, method }));
+      return JSON.parse(String((await response)[0]));
+    };
+    assert.equal((await callControl("initialize")).result.method, "initialize");
+    const read = async (id) =>
+      JSON.parse(
+        await reader.read({
+          id,
+          method: "thread/turns/list",
+          params: { threadId: id, limit: 1 },
+        }),
+      );
+    const large = read("large");
+    await started;
+    try {
+      assert.equal((await callControl("model/list")).id, "model/list");
+      assert.equal((await workspace.codexHealth()).codexPid, 42);
+      assert.equal((await read("peer")).result.threadId, "peer");
+    } finally {
+      releaseRead();
+    }
+    const page = await large;
+    assert.equal(page.error?.code, undefined, JSON.stringify(page.error));
+    assert.equal(page.id, "large");
+    assert.equal(page.result.data[0].id, "old");
+    assert.equal(page.result.data[0].text.length, 64 * mib);
+
+    {
+      const atLimit = await read("at-limit");
+      assert.equal(atLimit.error?.code, undefined, JSON.stringify(atLimit.error));
+      assert.equal(atLimit.result.text.length, atLimitTextBytes);
+      assert.equal(atLimit.result.text.at(-1), "z");
+    }
+
+    const [oversize, peer] = await Promise.all([read("oversize"), read("other")]);
+    assert.equal(oversize.id, "oversize");
+    assert.equal(oversize.error?.code, -32072);
+    assert.deepEqual(oversize.error.data, { code: "HISTORY_RESPONSE_TOO_LARGE", retryable: false });
+    assert.equal(peer.result.threadId, "other");
+    assert.equal((await callControl("model/list")).id, "model/list");
+    assert.equal((await workspace.codexHealth()).codexPid, 42);
+    assert.equal((await read("later")).result.threadId, "later");
   },
 );
 

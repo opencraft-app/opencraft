@@ -1,8 +1,21 @@
 import type WebSocket from "ws";
 import { openCodexNativeSocket } from "./codex-native-endpoint.js";
 
+export const CODEX_HISTORY_MAX_BYTES = 100 * 1024 * 1024;
+export const CODEX_HISTORY_CONCURRENCY = 4;
+export const CODEX_HISTORY_TIMEOUT_MS = 30_000;
+export const CODEX_HISTORY_RELAY_PATH = "/?opencraftHistory=1";
+
+export function codexHistoryReadError(oversized = false) {
+  return {
+    code: oversized ? -32072 : -32073,
+    message: oversized ? "History response is too large; use a smaller history page" : "History read connection is unavailable",
+    data: { code: oversized ? "HISTORY_RESPONSE_TOO_LARGE" : "HISTORY_READ_UNAVAILABLE", retryable: !oversized },
+  };
+}
+
 const HISTORY_READS = new Set(["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"]);
-export function isIsolatedCoreRead(message: { method?: unknown; id?: unknown }): boolean {
+export function isIsolatedCoreRead(message: { method?: unknown; id?: unknown }): message is ReadMessage {
   return message.id !== undefined && typeof message.method === "string" && HISTORY_READS.has(message.method);
 }
 
@@ -10,7 +23,7 @@ type ReadMessage = { id: unknown; method: string; params?: unknown };
 type ReadJob = {
   message: ReadMessage;
   wireId: string;
-  resolve(reply: string): void;
+  resolve(reply: Record<string, unknown>): void;
   timer: ReturnType<typeof setTimeout>;
   settled: boolean;
   deadline: number;
@@ -28,24 +41,27 @@ export class CodexCoreReadIsolation {
   private readonly slots = new Set<ReadSlot>();
   private readonly queue: ReadJob[] = [];
   constructor(private readonly health: (signal: AbortSignal) => Promise<{ nativeSocket: string }>,
-    private readonly limits = { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 }) {}
+    private readonly limits: { maxPayload: number; concurrency: number; queue: number; timeoutMs: number; direct?: boolean } = {
+      maxPayload: CODEX_HISTORY_MAX_BYTES, concurrency: CODEX_HISTORY_CONCURRENCY, queue: 64, timeoutMs: CODEX_HISTORY_TIMEOUT_MS,
+    }) {}
 
-  private failure(message: ReadMessage, oversized = false): string {
-    return JSON.stringify({ id: message.id, error: {
-      code: oversized ? -32072 : -32073,
-      message: oversized ? "History response is too large; use a smaller history page" : "History read connection is unavailable",
-      data: { code: oversized ? "HISTORY_RESPONSE_TOO_LARGE" : "HISTORY_READ_UNAVAILABLE", retryable: !oversized },
-    } });
+  private failure(message: ReadMessage, oversized = false) {
+    return { id: message.id, error: codexHistoryReadError(oversized) };
   }
 
-  read(message: ReadMessage): Promise<string> {
+  async read(message: ReadMessage): Promise<string> {
+    return JSON.stringify(await this.readReply(message));
+  }
+
+  readReply(message: ReadMessage): Promise<Record<string, unknown>> {
     const available = [...this.slots].some(slot => slot.job === null);
     if (this.closed || !isIsolatedCoreRead(message)
       || (!available && this.slots.size >= this.limits.concurrency && this.queue.length >= this.limits.queue)) {
       return Promise.resolve(this.failure(message));
     }
     return new Promise(resolve => {
-      const job: ReadJob = { message, wireId: `opencraft-history-${++this.sequence}`, resolve,
+      // Relay hops replace a wire ID with another of the same byte length.
+      const job: ReadJob = { message, wireId: `opencraft-history-${(++this.sequence).toString(36).padStart(11, "0")}`, resolve,
         timer: setTimeout(() => this.finish(job, this.failure(message), true), this.limits.timeoutMs), settled: false,
         deadline: performance.now() + this.limits.timeoutMs };
       this.queue.push(job);
@@ -82,7 +98,8 @@ export class CodexCoreReadIsolation {
       if (!slot.job || performance.now() >= slot.job.deadline) { this.fail(slot); return; }
       const ws = openCodexNativeSocket(endpoint.nativeSocket, {
         handshakeTimeout: Math.min(5_000, this.limits.timeoutMs), maxPayload: this.limits.maxPayload,
-      });
+        perMessageDeflate: false,
+      }, { path: this.limits.direct ? "/" : CODEX_HISTORY_RELAY_PATH });
       slot.socket = ws;
       ws.on("error", error => this.fail(slot, (error as NodeJS.ErrnoException).code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"));
       ws.on("close", () => this.fail(slot));
@@ -111,7 +128,7 @@ export class CodexCoreReadIsolation {
         this.send(slot);
       } else if (slot.job && value.id === slot.job.wireId && !value.method) {
         if (!("result" in value) && !("error" in value)) { this.fail(slot); return; }
-        this.finish(slot.job, JSON.stringify({ ...value, id: slot.job.message.id }));
+        this.finish(slot.job, { ...value, id: slot.job.message.id });
       }
       // Notifications and late/duplicate replies never satisfy another RPC.
     } catch { this.fail(slot); }
@@ -139,7 +156,7 @@ export class CodexCoreReadIsolation {
     else { this.retire(slot); this.pump(); }
   }
 
-  private finish(job: ReadJob, reply: string, retire = false): void {
+  private finish(job: ReadJob, reply: Record<string, unknown>, retire = false): void {
     if (job.settled) return;
     job.settled = true; clearTimeout(job.timer);
     const index = this.queue.indexOf(job);

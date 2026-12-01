@@ -6,6 +6,8 @@ import { createServer } from 'node:http';
 import { chmod, unlink } from 'node:fs/promises';
 import WebSocket, { WebSocketServer } from 'ws';
 import { isNamedPipe, openCodexNativeSocket } from '@opencraft/account-pool-host';
+import { CODEX_HISTORY_RELAY_PATH } from '@opencraft/account-pool-host/codex-core-read-isolation';
+import { createOrchestrationHistoryRelay } from './orchestration-history-relay.js';
 import { removeStaleSocket } from './native-process.js';
 import { ExecutionPreparationError, reportExecutionPreparationFailure } from './execution-preparation.js';
 import { projectNativeModelCatalog } from './native-model-catalog.js';
@@ -380,10 +382,12 @@ class CallbackLane {
 export async function startOrchestrationCallbackRelay(endpoint: string,target: string,options: {disconnectWindowMs?:number;requestPolicy?:NativeRequestPolicy;environment?:NativeEnvironmentLaunch} & CallbackRelayLimits={}) {
   await removeStaleSocket(endpoint);
   const publication=new ThreadPublication();
+  const history = createOrchestrationHistoryRelay(target, publication, options);
   const incarnation=randomUUID(),lanes=new Map<string,CallbackLane>(),server=createServer(),websockets=new WebSocketServer({server,maxPayload:32*1024*1024});
   const preparations = new Map<string, Set<ExecutionPreparation>>();
   const owners = new Map<string, OperationOwner>();
   websockets.on('connection',(socket,request)=>{
+    if (request.url === CODEX_HISTORY_RELAY_PATH) { history.attach(socket); return; }
     const laneId=new URL(request.url??'/','http://local.invalid').searchParams.get('opencraftLane');
     if (laneId!==null && !/^[a-zA-Z0-9:_-]{1,256}$/u.test(laneId)) {socket.close(1008);return;}
     const key=laneId??randomUUID();let lane=lanes.get(key);
@@ -404,5 +408,5 @@ export async function startOrchestrationCallbackRelay(endpoint: string,target: s
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(endpoint,()=>{server.off('error',reject);resolve();});});
   // A named pipe has no file mode; its default ACL admits only the owner and administrators.
   if (!isNamedPipe(endpoint)) await chmod(endpoint,0o600);
-  return {incarnation,get pendingMutations(){return [...owners.values()].reduce((count,owner)=>count+owner.receipts.size,0);},get pendingCallbacks(){return [...lanes.values()].reduce((count,lane)=>count+lane.pendingCallbacks,0);},async close(){for(const lane of lanes.values())lane.close();websockets.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await unlink(endpoint).catch(()=>{});}};
+  return {incarnation,get pendingMutations(){return [...owners.values()].reduce((count,owner)=>count+owner.receipts.size,0);},get pendingCallbacks(){return [...lanes.values()].reduce((count,lane)=>count+lane.pendingCallbacks,0);},async close(){history.close();for(const lane of lanes.values())lane.close();websockets.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await unlink(endpoint).catch(()=>{});}};
 }
