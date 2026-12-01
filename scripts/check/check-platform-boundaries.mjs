@@ -79,7 +79,7 @@ for (const directory of ["apps/workbench-web/src/components/workbench-tool-navig
     message: "must consume declared management entry points, not private page IDs",
   }]);
 }
-checkFiles("public Expo tool", "apps/mobile/scripts", [{
+checkFiles("public Android tool", "apps/android/scripts", [{
   pattern: /mobile-bot-runtime\.html|native-cron-client\.js/m,
   message: "must not depend on downstream Bot/Cron generated artifacts; keep the probe with its product builder",
 }]);
@@ -318,17 +318,6 @@ checkFiles("Vite host", "apps/workbench-web/src", [
   },
 ]);
 
-checkFiles("Expo host", "apps/mobile/src", [
-  {
-    pattern: /(?:from\s*|import\s*)["'](?:@opencraft\/opencraft-composer|prosemirror-|lucide-react["'])/m,
-    message: "must not import DOM-only composer or icon packages",
-  },
-  {
-    pattern: /(?:from\s*|import\s*)["'][^"']+\.scss["']/m,
-    message: "must not import the Vite SCSS surface",
-  },
-]);
-
 checkFiles("Electron Main", "apps/desktop/src/main.ts", [
   {
     pattern: /@opencraft\/(?:app-host-server|appserver-transport-websocket|local-agent-host)|\bAppHostServer\b|\bWebSocketTransport\b|\bstartLocalAgentHost\b/m,
@@ -389,7 +378,7 @@ for (const dependency of Object.keys(desktopPackage.dependencies ?? {})) {
   }
 }
 
-for (const directory of ["apps/workbench-web/src/components", "apps/mobile/src/components"]) {
+for (const directory of ["apps/workbench-web/src/components"]) {
   checkFiles("ChatUI host", directory, forbiddenUiAuthorityImports.map((specifier) => ({
     pattern: new RegExp(`(?:from\\s*|import\\s*)["']${specifier.replaceAll("/", "\\/")}(?:["'/])`),
     message: `must consume ${specifier} through a runtime composition root, not from a UI component`,

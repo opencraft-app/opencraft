@@ -19,10 +19,8 @@ so each surface is an explicit matrix target with its own artifact contract.
 | `electron-linux-x64-rpm` | Electron host + renderer | TencentOS/RHEL/Fedora RPM | Linux |
 | `electron-linux-x64-deb` | Electron host + renderer | Debian/Ubuntu amd64 package | Linux |
 | `headless-linux-amd64-tar` | Node Local Agent Host + Vite WebUI + bundled headless Electron browser | Self-contained private server `.tar.gz` | Native Linux amd64 |
-| `expo-web` | Packaged Web Workbench + Metro Web | Expo static export | Linux/macOS/Windows |
-| `expo-ios-bundle` | React Native + Metro | JS bundle and assets | Linux/macOS; native archive on macOS |
-| `expo-android-internal-apk` | Expo prebuild + Gradle release | Installable internal APK | Linux/macOS with JDK and Android SDK |
-| `expo-android-release-apk` | Expo prebuild + Gradle, external PKCS12 signing | Configured public application ID, signed APK and filing text | Linux with JDK, Android SDK and release key |
+| `android-internal-apk` | Jetpack Compose + Valdi AAR + packaged WebBundle + Gradle release | Installable internal APK (`dev.opencraft.workbench`) | Linux/macOS with JDK and Android SDK |
+| `android-release-apk` | Jetpack Compose + Valdi AAR + packaged WebBundle + Gradle, external PKCS12 signing | Configured public application ID (`app.opencraft`), signed APK and filing text | Linux with JDK, Android SDK and release key |
 
 ## Local source development
 
@@ -240,7 +238,7 @@ platforms, including for lockfiles, CI changes or an unreadable diff.
 | Root Markdown, README/AGENTS, `docs/`, `design/`, `.agents/`, Markdown under `taste/` | No product build or server archive; secrets scan and upstream contract remain |
 | Public site under `website/` | Build the static website; website-only PRs and merge groups skip product checks and Docker Compose validation while security and upstream checks still run |
 | Web renderer source or shared CSS/SCSS | Web browser build, typecheck and React runtime tests |
-| Expo application | Web compatibility build; native/Expo validation is opt-in |
+| Android or iOS native application (`apps/android`, `apps/ios`) | Web compatibility build; native packaging validation is opt-in |
 | Electron Main/Preload/native code, Daemon, local agent host, DSH runtime | Linux server regressions; desktop/native validation is opt-in |
 | Shared package/plugin code or unknown inputs | Web browser build, managed Web regression and Linux server regressions |
 | Web update UI, Vite/static inputs, update/deployment scripts and tests | Managed Web regression and applicable Web/server checks |
@@ -356,23 +354,23 @@ npm run matrix:build -- electron-linux-x64-appimage
 npm run matrix:build -- electron-linux-x64-rpm
 npm run matrix:build -- electron-linux-x64-deb
 npm run matrix:build -- headless-linux-amd64-tar
-npm run matrix:build -- expo-android-internal-apk
+npm run matrix:build -- android-internal-apk
 OPENCRAFT_ANDROID_RELEASE_KEYSTORE=/secure/path/release.p12 \
 OPENCRAFT_ANDROID_RELEASE_PASSWORD_FILE=/secure/path/password.txt \
 OPENCRAFT_ANDROID_RELEASE_KEY_ALIAS=your-release-key \
-  npm run matrix:build -- expo-android-release-apk
+  npm run matrix:build -- android-release-apk
 npm run package:electron:mac:arm64:preview
 ```
 
-The Android internal target syncs an ignored native project, runs Gradle's
-`assembleRelease`, verifies its signature, and copies the standalone APK plus a
-SHA-256 file to `apps/mobile/release/`. Expo's generated release
-configuration currently signs with its development keystore. This is suitable
+The Android internal target stages `@opencraft/packaged-workbench` (`WebBundle`),
+verifies `apps/android/Vendor/OpenCraftValdi_android.aar`, runs Gradle's
+`assembleDirectRelease`, verifies its signature, and copies the standalone APK plus a
+SHA-256 file to `apps/android/release/`. Internal builds sign with an isolated
+development PKCS12 keystore (`dev.opencraft.workbench`). This is suitable
 only for internal installation; it is not a Play Store signing or publication
 contract. `.github/workflows/android-internal-apk.yml` exposes a manual build
-and downloadable Actions artifact after this subtree reaches the standalone
-GitHub mirror; the nested workflow does not run downstream. The local
-requirements and install command are in `apps/mobile/README.md`.
+and downloadable Actions artifact. The local requirements and install command
+are in `apps/android/README.md`.
 
 The public Android release target builds the published application ID
 `app.opencraft`, the same identifier as the iOS TestFlight app; development-key
@@ -380,7 +378,7 @@ builds keep `dev.opencraft.workbench` as a separate installation. It requires a
 repository-external production keystore, verifies the package ID and APK
 signature against that keystore, and writes both the APK and filing values.
 It never falls back to the internal development key. `OPENCRAFT_ANDROID_VERSION_CODE`
-overrides the `app.json` versionCode and the APK's version is verified after the
+sets the release `versionCode` and the APK's version is verified after the
 build. `.github/workflows/app-release.yml` calls
 `.github/workflows/android-release-apk.yml`, which signs with the `android-release`
 Environment's key and derives the versionCode from the release tag, so every GitHub
@@ -390,18 +388,19 @@ The same release uploads its commit to TestFlight through
 attaches `OpenCraft-<version>-ios-unsigned.ipa` from
 `.github/workflows/ios-unsigned-ipa.yml` for people who sign it themselves. Both Android
 workflows restore Gradle distributions and resolved dependencies keyed by the
-lockfile, so a dependency download outage does not fail a warm build. The
+Gradle wrapper and Kotlin DSL scripts, plus the verified `OpenCraftValdi_android.aar`
+artifact, so a dependency download outage does not fail a warm build. The
 release job runs only on main, and GitHub scopes pull request caches to their
 own merge ref, so it restores only what main runs saved; build outputs are
-never cached. Private the downstream product release IDs,
+never cached. Private downstream product release IDs,
 edition selection and original artifact names belong to the explicit downstream
 `products/<product>` build commands; public APK/IPA commands do not select that product.
 `OPENCRAFT_NATIVE_ARTIFACT_NAME` is an optional trusted filename prefix, defaulting
 to `OpenCraft`, for generic release APK and IPA output. The certificate MD5 and
-APK file MD5 are different values. The [Expo mobile route](../../apps/mobile/README.md#手机端路线)
-also covers the temporary Expo Go preview, iOS test IPA and single-file
-intranet download flow. An iOS IPA needs macOS, Xcode, CocoaPods and Apple
-signing; `expo-ios-bundle` does not produce an IPA.
+APK file MD5 are different values. See [`apps/android/README.md`](../../apps/android/README.md)
+and [`apps/ios/README.md`](../../apps/ios/README.md) for local device installation
+and single-file intranet APK download flows. An iOS IPA needs macOS, Xcode and
+`OpenCraftValdi.xcframework`.
 
 `electron-macos-universal-release` is an orchestrated delivery target rather
 than a single-host matrix command. `.github/workflows/macos-universal-release.yml`
@@ -414,7 +413,7 @@ Manual runs from `main` produce Actions artifacts.
 ### App release
 
 OpenCraft has one product version, held identically by the root, desktop,
-mobile (`package.json` and `app.json`) and web-server manifests and the lockfile.
+android and web-server manifests and the lockfile.
 `node scripts/release/product-version.mjs check` verifies it and
 `set X.Y.Z` changes every source together. The
 [`App release`](../../.github/workflows/app-release.yml) workflow is the only
@@ -444,8 +443,8 @@ its staged artifacts.
 
 Self-testing uses three layers, from fastest to closest to a release:
 
-1. From source: `npm run dev:web`, `npm run dev:electron` and `npm run dev:expo`
-   (Expo Go) run the current checkout.
+1. From source: `npm run dev:web`, `npm run dev:electron` and `npm run dev:ios:ipad`
+   run the current checkout locally.
 2. Any branch: dispatch the [`Dev build`](../../.github/workflows/dev-build.yml)
    workflow on the branch (`desktop` and `mobile` select the platforms). It
    builds every app from one commit as Actions artifacts named

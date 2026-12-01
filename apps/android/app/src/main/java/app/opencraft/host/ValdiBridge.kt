@@ -33,8 +33,14 @@ import com.snap.valdi.ValdiRuntime
 import com.snap.valdi.ValdiRuntimeManager
 import com.snap.valdi.callable.ValdiFunction
 import com.snap.valdi.support.SupportValdiRuntimeManager
+import com.snap.valdi.utils.ValdiMarshaller
 import com.snap.valdi.views.ValdiRootView
 import kotlin.math.max
+
+private inline fun valdiFunction(crossinline block: (ValdiMarshaller) -> Boolean): ValdiFunction =
+    object : ValdiFunction {
+        override fun perform(marshaller: ValdiMarshaller): Boolean = block(marshaller)
+    }
 
 object OpenCraftValdiRuntime {
     private const val NATIVE_LIB_NAME = "OpenCraftValdi"
@@ -137,49 +143,49 @@ fun ValdiOverlayComposable(
         vm["safeAreaTop"] = safeTopDp
         vm["safeAreaBottom"] = safeBottomDp
         vm["keyboardHeight"] = keyboardHeightDp
-        vm["onHaptic"] = ValdiFunction { marshaller ->
+        vm["onHaptic"] = valdiFunction { marshaller ->
             val style = if (marshaller.size >= 1) marshaller.getOptionalString(0) ?: "selection" else "selection"
             performSystemHaptic(hostView, style)
             true
         }
-        vm["onOpenSourceSettings"] = ValdiFunction {
+        vm["onOpenSourceSettings"] = valdiFunction { _ ->
             mainHandler.post { currentCallbacks.value.onOpenSourceSettings() }
             true
         }
-        vm["onCloseOverlay"] = ValdiFunction {
+        vm["onCloseOverlay"] = valdiFunction { _ ->
             mainHandler.post { currentCallbacks.value.onCloseOverlay() }
             true
         }
-        vm["onSaveSource"] = ValdiFunction { marshaller ->
+        vm["onSaveSource"] = valdiFunction { marshaller ->
             val kind = if (marshaller.size >= 1) marshaller.getOptionalString(0) ?: "bundled" else "bundled"
             val url = if (marshaller.size >= 2) marshaller.getOptionalString(1) ?: "" else ""
             mainHandler.post { currentCallbacks.value.onSaveSource(kind, url) }
             true
         }
-        vm["onConfirmResult"] = ValdiFunction { marshaller ->
+        vm["onConfirmResult"] = valdiFunction { marshaller ->
             val confirmed = if (marshaller.size >= 1) marshaller.getOptionalBoolean(0) ?: false else false
             mainHandler.post { currentCallbacks.value.onConfirmResult(confirmed) }
             true
         }
-        vm["onActionSheetResult"] = ValdiFunction { marshaller ->
+        vm["onActionSheetResult"] = valdiFunction { marshaller ->
             val raw = if (marshaller.size >= 1) marshaller.getOptionalString(0) else null
             val resolved = raw?.takeIf { it.isNotEmpty() }
             mainHandler.post { currentCallbacks.value.onActionSheetResult(resolved) }
             true
         }
-        vm["onWelcomeConnect"] = ValdiFunction {
+        vm["onWelcomeConnect"] = valdiFunction { _ ->
             mainHandler.post { currentCallbacks.value.onWelcomeConnect() }
             true
         }
-        vm["onWelcomeExplore"] = ValdiFunction {
+        vm["onWelcomeExplore"] = valdiFunction { _ ->
             mainHandler.post { currentCallbacks.value.onWelcomeExplore() }
             true
         }
-        vm["onWelcomeStyleLab"] = ValdiFunction {
+        vm["onWelcomeStyleLab"] = valdiFunction { _ ->
             mainHandler.post { currentCallbacks.value.onWelcomeStyleLab() }
             true
         }
-        vm["onWelcomeThemePref"] = ValdiFunction { marshaller ->
+        vm["onWelcomeThemePref"] = valdiFunction { marshaller ->
             val pref = if (marshaller.size >= 1) marshaller.getOptionalString(0) ?: "system" else "system"
             mainHandler.post { currentCallbacks.value.onWelcomeThemePref(pref) }
             true
@@ -203,6 +209,7 @@ fun ValdiOverlayComposable(
                     this,
                     "MobileNativeOverlay@opencraft_design_valdi/src/MobileNativeOverlay",
                     mergedVm,
+                    null,
                     null,
                     null,
                     null,
@@ -250,7 +257,7 @@ fun ValdiModelPickerBottomSheet(
     }
 
     val hapticFn = remember(hostView) {
-        ValdiFunction { marshaller ->
+        valdiFunction { marshaller ->
             val style = if (marshaller.size >= 1) marshaller.getOptionalString(0) ?: "selection" else "selection"
             performSystemHaptic(hostView, style)
             true
@@ -263,34 +270,34 @@ fun ValdiModelPickerBottomSheet(
 
     val pickerProps = LinkedHashMap<String, Any?>(rawProps).apply {
         put("onHaptic", hapticFn)
-        put("onSwitchToModels", ValdiFunction { emit("switch-to-models", null); true })
-        put("onSelectEffort", ValdiFunction { m ->
+        put("onSwitchToModels", valdiFunction { _ -> emit("switch-to-models", null); true })
+        put("onSelectEffort", valdiFunction { m ->
             emit("select-effort", if (m.size >= 1) m.getOptionalString(0) ?: "" else "")
             true
         })
-        put("onToggleFastMode", ValdiFunction { emit("toggle-fast-mode", null); true })
-        put("onResetEffort", ValdiFunction { emit("reset-effort", null); true })
-        put("onSelectMachine", ValdiFunction { m ->
+        put("onToggleFastMode", valdiFunction { _ -> emit("toggle-fast-mode", null); true })
+        put("onResetEffort", valdiFunction { _ -> emit("reset-effort", null); true })
+        put("onSelectMachine", valdiFunction { m ->
             emit("select-machine", if (m.size >= 1) m.getOptionalString(0) ?: "" else "")
             true
         })
-        put("onSelectAgent", ValdiFunction { m ->
+        put("onSelectAgent", valdiFunction { m ->
             emit("select-agent", if (m.size >= 1) m.getOptionalString(0) ?: "" else "")
             true
         })
-        put("onQueryChange", ValdiFunction { m ->
+        put("onQueryChange", valdiFunction { m ->
             emit("query-change", if (m.size >= 1) m.getOptionalString(0) ?: "" else "")
             true
         })
-        put("onSelectFamily", ValdiFunction { m ->
+        put("onSelectFamily", valdiFunction { m ->
             emit("select-family", if (m.size >= 1) m.getOptionalString(0) ?: "" else "")
             true
         })
         if (rawProps["retryLabel"] != null) {
-            put("onRetry", ValdiFunction { emit("retry", null); true })
+            put("onRetry", valdiFunction { _ -> emit("retry", null); true })
         }
         if (rawProps["configureLabel"] != null) {
-            put("onConfigure", ValdiFunction { emit("configure", null); true })
+            put("onConfigure", valdiFunction { _ -> emit("configure", null); true })
         }
     }
 
@@ -328,6 +335,7 @@ fun ValdiModelPickerBottomSheet(
                             this,
                             "MobileNativePageShell@opencraft_design_valdi/src/MobileNativePageShell",
                             shellVm,
+                            null,
                             null,
                             null,
                             null,

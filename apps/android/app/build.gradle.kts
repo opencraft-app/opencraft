@@ -205,6 +205,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-common:2.8.7")
     implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     // Jetpack Compose shell
     implementation(platform("androidx.compose:compose-bom:2025.01.01"))

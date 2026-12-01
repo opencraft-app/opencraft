@@ -18,7 +18,7 @@ const planPullRequest = (paths, options = {}) => planRun(paths, { eventName: 'pu
 test('internal PRs defer the selected full jobs to the merge queue and run affected quick suites', () => {
   const paths = ['apps/workbench-web/src/runtime/example.ts', 'apps/local-agent-host/src/main.ts'];
   assert.deepEqual(planPullRequest(paths), { ...emptyPlan, fastPr: true, quickTests: ['chat', 'appserver-client'] });
-  assert.deepEqual(planPullRequest(['apps/mobile/src/container.ts']), { ...emptyPlan, fastPr: true, quickTests: ['chat', 'startup'] });
+  assert.deepEqual(planPullRequest(['apps/android/app/src/main/java/app/opencraft/host/MainActivity.kt']), { ...emptyPlan, fastPr: true, quickTests: ['chat', 'startup'] });
   assert.deepEqual(planPullRequest(['examples/extensions/example.ts']), { ...emptyPlan, fastPr: true, quickTests: ['extensions'] });
   assert.deepEqual(planPullRequest(['docs/develop/example.md']), { ...emptyPlan, fastPr: true, quickTests: [] });
 
@@ -108,8 +108,8 @@ test('taste Markdown skips product jobs for PRs and merge groups', () => {
     }
   }
 });
-test('platform source never starts Electron, Expo or macOS builds automatically', () => {
-  assert.deepEqual(planChanges(['apps/mobile/src/app.tsx']), { ...emptyPlan, targets: webTargets });
+test('platform source never starts Electron, Android or macOS builds automatically', () => {
+  assert.deepEqual(planChanges(['apps/android/app/src/main/java/app/opencraft/host/MainActivity.kt']), { ...emptyPlan, targets: webTargets });
   for (const path of ['apps/local-agent-host/src/main.ts', 'apps/opencraft-daemon/src/index.ts',
     'runtime/dsh/src/index.ts', 'apps/desktop/native/speech.swift']) {
     assert.deepEqual(planChanges([path]), { ...emptyPlan, headlessTests: true }, path);
@@ -135,7 +135,7 @@ test('release scripts, their tooling tests and other workflows need no product b
     assert.deepEqual(planChanges([path]).targets, webTargets, path);
   }
   // A release-tooling change beside product source still builds that source.
-  assert.deepEqual(planChanges(['scripts/release/testflight-ios.mjs', 'apps/mobile/app.json']).targets, webTargets);
+  assert.deepEqual(planChanges(['scripts/release/testflight-ios.mjs', 'apps/android/app/build.gradle.kts']).targets, webTargets);
 });
 test('root toolchain, lockfile, workflow and selector changes stay on Web/Linux', () => {
   for (const path of ['package.json', 'package-lock.json', '.nvmrc', '.npmrc', 'tsconfig.base.json',
@@ -211,8 +211,8 @@ test('real Git diff covers merge-base semantics, deletions, renames, and more th
     put('apps/workbench-web/old.ts', 'old'); git('add', '.'); git('commit', '-m', 'base');
     const base = git('rev-parse', 'HEAD');
     git('checkout', '-b', 'feature');
-    put('apps/mobile/new.ts', 'new');
-    renameSync(join(cwd, 'apps/workbench-web/old.ts'), join(cwd, 'apps/mobile/moved.ts'));
+    put('apps/android/new.kt', 'new');
+    renameSync(join(cwd, 'apps/workbench-web/old.ts'), join(cwd, 'apps/android/moved.ts'));
     for (let i = 0; i < 350; i++) put(`docs/file-${i}.md`, 'docs');
     git('add', '.'); git('commit', '-m', 'changes'); const head = git('rev-parse', 'HEAD');
     git('checkout', 'main'); put('unrelated.config.js', 'base advanced'); git('add', '.'); git('commit', '-m', 'advance main');
@@ -220,7 +220,7 @@ test('real Git diff covers merge-base semantics, deletions, renames, and more th
     const paths = changedPaths('pull_request', { pull_request: { base: { sha: advanced }, head: { sha: head } } }, cwd);
     assert.equal(paths.length, 353);
     assert(paths.includes('apps/workbench-web/old.ts'));
-    assert(paths.includes('apps/mobile/moved.ts'));
+    assert(paths.includes('apps/android/moved.ts'));
     assert(!paths.includes('unrelated.config.js'));
     assert.deepEqual(planChanges(paths).targets, webTargets);
     assert.deepEqual(new Set(changedPaths('push', { before: base, after: head }, cwd)), new Set(paths));

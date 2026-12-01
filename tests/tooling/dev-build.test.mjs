@@ -28,7 +28,7 @@ test("a dev build runs on any branch and never touches release or signing channe
 test("the development APK workflow is callable and still unrelated to the production key", () => {
   const internal = read(".github/workflows/android-internal-apk.yml");
   assert.match(internal, /^ {2}workflow_dispatch:\n {2}workflow_call:\n/mu);
-  assert.match(internal, /matrix:build -- expo-android-internal-apk/u);
+  assert.match(internal, /matrix:build -- android-internal-apk/u);
   assert.doesNotMatch(internal, /secrets\.|environment:|ANDROID_RELEASE/u);
   assert.match(internal, /name: opencraft-android-internal-\$\{\{ github\.sha \}\}/u);
 });

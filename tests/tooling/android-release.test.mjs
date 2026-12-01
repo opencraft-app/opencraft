@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { resolveAndroidBuildConfig } from "../../apps/android/scripts/resolve-android-config.mjs";
 import { androidVersionCode } from "../../scripts/release/android-version-code.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -42,21 +42,21 @@ test("release tags map to versionCodes in release order", () => {
   }
 });
 
-test("the Expo config applies only a valid release versionCode", (t) => {
-  const require = createRequire(join(root, "apps/mobile/app.config.js"));
-  const load = () => require("./app.config.js")({ config: structuredClone(require("./app.json").expo) });
-  const previous = process.env.OPENCRAFT_ANDROID_VERSION_CODE;
-  t.after(() => {
-    if (previous === undefined) delete process.env.OPENCRAFT_ANDROID_VERSION_CODE;
-    else process.env.OPENCRAFT_ANDROID_VERSION_CODE = previous;
-  });
-  delete process.env.OPENCRAFT_ANDROID_VERSION_CODE;
-  assert.equal(load().android.versionCode, require("./app.json").expo.android.versionCode);
-  process.env.OPENCRAFT_ANDROID_VERSION_CODE = String(androidVersionCode("v0.1.0-beta.7"));
-  assert.equal(load().android.versionCode, 10_007);
+test("the Android build config applies only a valid release versionCode", () => {
+  assert.equal(resolveAndroidBuildConfig({ root, env: {} }).versionCode, 1);
+  assert.equal(
+    resolveAndroidBuildConfig({
+      root,
+      env: { OPENCRAFT_ANDROID_VERSION_CODE: String(androidVersionCode("v0.1.0-beta.7")) },
+    }).versionCode,
+    10_007,
+  );
   for (const invalid of ["0", "-1", "1.5", "2100000001", ""]) {
-    process.env.OPENCRAFT_ANDROID_VERSION_CODE = invalid;
-    assert.throws(load, /OPENCRAFT_ANDROID_VERSION_CODE/u, invalid);
+    assert.throws(
+      () => resolveAndroidBuildConfig({ root, env: { OPENCRAFT_ANDROID_VERSION_CODE: invalid } }),
+      /OPENCRAFT_ANDROID_VERSION_CODE/u,
+      invalid,
+    );
   }
 });
 
@@ -65,8 +65,8 @@ test("the release builds only the production-signed APK", () => {
   assert.match(android, /environment: android-release/u);
   assert.match(android, /^  workflow_dispatch:\n    inputs:\n      tag:/mu);
   assert.match(android, /github\.ref == 'refs\/heads\/main'/u);
-  assert.match(android, /matrix:build -- expo-android-release-apk/u);
-  assert.doesNotMatch(android, /expo-android-internal-apk/u);
+  assert.match(android, /matrix:build -- android-release-apk/u);
+  assert.doesNotMatch(android, /android-internal-apk/u);
   assert.match(android, /package-manager-cache: false/u);
   // The Gradle download cache is safe only because its single job runs on main,
   // whose cache scope pull requests cannot write; it never holds build outputs.

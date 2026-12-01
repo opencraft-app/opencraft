@@ -182,8 +182,7 @@ test('gate-tests shares core-tests selection and build-checks requires it', () =
 // Scripts npm run gate requires that CI does not run, each with the reason.
 const GATE_ONLY_EXCEPTIONS = new Map([
   ['build:web', 'covered by the portable web-browser build'],
-  ['build:expo:web', 'Expo builds are opt-in platform validation'],
-  ['build:expo:ios', 'requires macOS with Xcode'],
+  ['build:packaged-workbench', 'covered by mobile native packaging and startup tests'],
 ]);
 
 test('every npm run gate script runs in CI unless it is a recorded exception', () => {
