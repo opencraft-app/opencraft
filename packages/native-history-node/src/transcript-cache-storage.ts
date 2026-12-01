@@ -150,7 +150,7 @@ export class TranscriptCacheStorage {
     rmSync(paths.turns, { force: true }); rmSync(paths.blobs, { recursive: true, force: true });
     mkdirSync(this.directory,{recursive:true,mode:0o700});
   }
-  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string, pageBytes?: number): ThreadTurnsListResponse {
+  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string, pageBytes?: number, hydrationTurns?: number): ThreadTurnsListResponse {
     const db = this.database(), meta = db.prepare("SELECT * FROM opencraft_cache_meta WHERE thread_id=?").get(threadId)! as Row;
     let before = Number.MAX_SAFE_INTEGER;
     let after = -Number.MAX_SAFE_INTEGER;
@@ -171,6 +171,7 @@ export class TranscriptCacheStorage {
       const fileSize = fd === null ? 0 : fstatSync(fd).size;
       const data = [];
       let bytes = 1024;
+      let missing = 0;
       for (const row of rows.slice(0, limit)) {
         const read = () => {
         if (fd === null) return { id: row.turn_id, status: row.status, items: [], itemsView: "notLoaded" as const };
@@ -230,6 +231,15 @@ export class TranscriptCacheStorage {
         }) };
         };
         const turn = read();
+        if (itemsView !== "notLoaded" && turn.itemsView === "notLoaded" && hydrationTurns !== undefined) {
+          // A warm prefix is already a useful page. Do not hydrate older Turns
+          // on every repeated open just because the caller permits more rows.
+          if (data.length && missing === 0) break;
+          if (++missing > hydrationTurns) {
+            if (data.length) break;
+            throw new Error("Transcript hydration changed during read");
+          }
+        }
         if (pageBytes !== undefined) {
           const size = Buffer.byteLength(JSON.stringify(turn)) + 1;
           if (bytes + size > pageBytes) {

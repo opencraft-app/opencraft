@@ -560,8 +560,11 @@ projection still maps newly created Turns and Items to their public IDs.
 
 Missing, corrupt or stale disposable projections follow the existing cache
 reconciliation path. Native Turn headers rebuild the index, and only requested
-Turns hydrate through paginated Items. Older natives without Item pagination
-fall back to shrinking full Turn pages. Native pages and Worker-to-Host pages
+Turns hydrate through paginated Items, with at most four cold Turns acquired
+before returning a continuation cursor. Warm pages retain their requested Turn
+count subject to the byte budget. Older natives without Item pagination use
+opaque native header cursors to materialize just the selected Turn. Natives
+without header pagination fall back to shrinking full Turn pages. Native pages and Worker-to-Host pages
 are bounded to 8 MiB; a smaller successful page retains its continuation cursor.
 A single full Turn or Item that cannot fit returns `HISTORY_RESPONSE_TOO_LARGE`
 rather than growing the limit. Presentation pages keep collapsed tool outputs

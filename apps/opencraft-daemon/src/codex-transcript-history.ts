@@ -47,6 +47,42 @@ export class CodexTranscriptHistory {
       signal?: AbortSignal,
       sortDirection = "desc",
     ) => page("thread/turns/list", { threadId, cursor, limit, sortDirection, itemsView: "full" }, signal);
+    const legacyItems = async (threadId: string, turnId: string, signal?: AbortSignal) => {
+      let cursor: string | null = null;
+      const seen = new Set<string | null>();
+      for (;;) {
+        if (seen.has(cursor)) throw new Error("Repeated native Turn cursor");
+        seen.add(cursor);
+        const headers = await page(
+          "thread/turns/list",
+          { threadId, cursor, limit: 100, sortDirection: "desc", itemsView: "notLoaded" },
+          signal,
+        );
+        const index = headers.data.findIndex((turn) => turn.id === turnId);
+        if (index >= 0) {
+          // Obtain opaque cursor boundaries from native, then materialize only
+          // the selected Turn on older protocols without Item pagination.
+          if (index > 0) {
+            const prefix = await page(
+              "thread/turns/list",
+              { threadId, cursor, limit: index, sortDirection: "desc", itemsView: "notLoaded" },
+              signal,
+            );
+            if (prefix.nextCursor === null) throw new Error("Native Turn boundary changed");
+            cursor = prefix.nextCursor;
+          }
+          const body = await page(
+            "thread/turns/list",
+            { threadId, cursor, limit: 1, sortDirection: "desc", itemsView: "full" },
+            signal,
+          );
+          if (body.data.length !== 1 || body.data[0]!.id !== turnId) throw new Error("Native Turn identity changed");
+          return body.data[0]!.items;
+        }
+        if (headers.nextCursor === null) throw new Error("Native Turn is unavailable");
+        cursor = headers.nextCursor;
+      }
+    };
     this.cache = new TranscriptReadCache(
       directory,
       {
@@ -91,7 +127,14 @@ export class CodexTranscriptHistory {
               );
             } catch (error) {
               if (![-32601, -32602].includes(Number(object(error).code))) throw error;
-              throw new NativeItemPaginationUnsupported("Native Item pagination is unavailable", { cause: error });
+              try {
+                return await legacyItems(threadId, turnId, signal);
+              } catch (fallbackError) {
+                if (![-32601, -32602].includes(Number(object(fallbackError).code))) throw fallbackError;
+                throw new NativeItemPaginationUnsupported("Native Item pagination is unavailable", {
+                  cause: fallbackError,
+                });
+              }
             }
             if (!Array.isArray(result.data) || !(result.nextCursor === null || typeof result.nextCursor === "string"))
               throw new Error("Invalid native Item page");
@@ -108,7 +151,7 @@ export class CodexTranscriptHistory {
           return items;
         },
       },
-      { pageBytes: CODEX_TRANSCRIPT_PAGE_BYTES },
+      { pageBytes: CODEX_TRANSCRIPT_PAGE_BYTES, hydrationTurns: 4 },
     );
   }
   async request(method: string, params: Value): Promise<unknown> {

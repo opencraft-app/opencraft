@@ -64,19 +64,20 @@ test("cold/missing/invalidated projections rebuild through headers and bounded I
       itemsView: "presentation",
       ...params,
     }) as Promise<any>;
-  const first = await read();
+  const first = await read({ limit: 24 });
+  assert.equal(first.data.length, 4, "cold acquisition hydrates only one batch before returning a cursor");
   assert.equal(first.totalTurnCount, 24);
   assert.ok(first.data[0].items[0].historyDetail);
   assert.equal(first.data[0].items[1].text, "answer 23");
-  assert.equal(calls.filter((call) => call.method === "thread/items/list" && call.params.limit === 1).length, 6);
+  assert.equal(calls.filter((call) => call.method === "thread/items/list" && call.params.limit === 1).length, 8);
   calls.length = 0;
-  assert.deepEqual(await read(), first);
+  assert.deepEqual(await read({ limit: 24 }), first);
   assert.deepEqual(
     calls.map((call) => call.method),
     ["thread/read"],
   );
   const older = await read({ cursor: first.nextCursor });
-  assert.equal(older.data[0].id, "turn-20");
+  assert.equal(older.data[0].id, "turn-19");
   turns.push({ id: "turn-24", status: "completed", items: [{ id: "new", type: "agentMessage", text: "continued" }] });
   await appendFile(path, line(turns.at(-1)!));
   assert.equal((await read()).data[0].items[0].text, "continued");
@@ -118,3 +119,53 @@ test("one oversized native Item settles after finite page reduction", async (t) 
   await assert.rejects(history.request("thread/turns/list", { threadId: "oversized", limit: 1 }), { code: -32072 });
   assert.equal(attempts, 7);
 });
+
+for (const changed of [false, true])
+  test(`legacy native without Item pagination reads selected Turns through opaque cursors (changed=${changed})`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "codex-transcript-legacy-")),
+      home = join(root, "native");
+    await mkdir(home);
+    const path = join(home, "rollout.jsonl");
+    await writeFile(path, "{}\n");
+    const turns: AppServerTurn[] = Array.from({ length: 24 }, (_, n) => ({
+      id: `turn-${n}`,
+      items: [{ id: `item-${n}`, type: "agentMessage", text: `answer ${n}` }],
+    })).reverse();
+    const fullReads: number[] = [];
+    const history = new CodexTranscriptHistory(
+      root,
+      () => home,
+      async (method, params) => {
+        if (method === "thread/read") return { thread: { id: "legacy", path } };
+        if (method === "thread/items/list") throw Object.assign(new Error("method unavailable"), { code: -32601 });
+        const offset = params.cursor === null ? 0 : Number(String(params.cursor).slice("opaque-".length));
+        const end = offset + Number(params.limit);
+        const data = structuredClone(turns.slice(offset, end));
+        if (params.itemsView === "notLoaded")
+          for (const turn of data) {
+            turn.items = [];
+            turn.itemsView = "notLoaded";
+          }
+        else {
+          fullReads.push(Number(params.limit));
+          if (changed) data[0]!.id = "another-turn";
+        }
+        return { data, nextCursor: end < turns.length ? `opaque-${end}` : null };
+      },
+    );
+    t.after(async () => {
+      await history.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const pending = history.request("thread/turns/list", { threadId: "legacy", limit: 24 });
+    if (changed) await assert.rejects(pending, /identity changed/);
+    else {
+      const first = (await pending) as { data: AppServerTurn[]; nextCursor: string };
+      assert.deepEqual(
+        first.data.map((turn) => turn.items[0]!.text),
+        ["answer 23", "answer 22", "answer 21", "answer 20"],
+      );
+      assert.match(first.nextCursor, /^transcript:/);
+      assert.deepEqual(fullReads, [1, 1, 1, 1]);
+    }
+  });

@@ -214,7 +214,7 @@ export class TranscriptReadCache {
   private readonly schema: number;
   get outcome(): DatabaseOutcome | null {return this.storage.outcome;}
   constructor(readonly dataDirectory: string, private readonly port: NativeTranscriptPort,
-    options: { projectionSchema?: number; pageBytes?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
+    options: { projectionSchema?: number; pageBytes?: number; hydrationTurns?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
     const cacheData = resolveCacheDataDirectory(dataDirectory);
     this.directory = join(cacheData, "cache", "transcripts");
     this.schema = options.projectionSchema ?? (port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
@@ -222,9 +222,11 @@ export class TranscriptReadCache {
     this.itemReadScheduler = options.itemReadScheduler ?? new NativeItemReadScheduler();
     this.measured = options.measured;
     this.pageBytes = options.pageBytes;
+    this.hydrationTurns = options.hydrationTurns;
   }
   private readonly itemReadScheduler: NativeItemReadScheduler;
   private readonly pageBytes?: number;
+  private readonly hydrationTurns?: number;
   private readonly measured?: (event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }) => void;
   private async serialize<T>(id: string, run: () => Promise<T>, signal?: AbortSignal, onQueued?: (ms: number) => void): Promise<T> {
     if(this.closed)throw new Error("Transcript cache closed");
@@ -396,7 +398,7 @@ export class TranscriptReadCache {
         try {
         let page: ThreadTurnsListResponse;
         try {
-          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes);
+          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns);
         }
         catch (error) {
           if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || object(error).code === -32072 || attempt === 1) throw error;
@@ -438,7 +440,7 @@ export class TranscriptReadCache {
             await this.storage.hydrate(threadId, materialized, resources);
             ensureCurrent();
           }
-          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes);
+          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0);
         }
         await awaitWithAbort((snapshotSource ?? source)!.validate(), effectiveSignal); ensureCurrent();
         this.measured?.({ ...observed, ms: performance.now() - started });
