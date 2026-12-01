@@ -24,6 +24,6 @@
     "@opencraft/storage-node": "0.1.0"
   },
   "devDependencies": {
-    "@types/react": "~19.3.0"
+    "@types/react": "~19.3.3"
   }
 }

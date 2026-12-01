@@ -21,7 +21,7 @@
     "@opencraft/document-storage": "*",
     "@opencraft/identity-core": "*",
     "@opencraft/relay-protocol": "*",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "@opencraft/worker-owner": "*"
   },
   "scripts": {
