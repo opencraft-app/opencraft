@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 
-interface SidebarPageAction {
+export interface SidebarPageAction {
+  page: object;
   enabled: boolean;
   reveal: () => void;
   fill?: (additional: number) => void;
@@ -22,8 +23,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
   let touch: { x: number; y: number } | null = null;
   let touchDragged = false;
   let downward = false;
-  let consumed = false;
-  let consumedScrollHeight = 0;
+  let consumedPage: object | undefined;
   let pointerScrolling = false;
   let wheelIntentUntil = 0;
   let keyIntentUntil = 0;
@@ -118,15 +118,14 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
   const atEnd = (root = viewport()) =>
     root && isVisible(root) && root.scrollHeight - root.scrollTop - root.clientHeight <= 2;
   const rearmForExplicitIntent = () => {
-    const root = viewport();
-    if (!touch && root && (!atEnd(root) || root.scrollHeight > consumedScrollHeight)) consumed = false;
+    // Collapsing may restore the exact previous scroll height. Compare the
+    // committed page so that a fresh gesture still works at that same bottom.
+    if (!touch && (!atEnd() || action().page !== consumedPage)) consumedPage = undefined;
   };
   const tryReveal = () => {
-    const { enabled, reveal } = action();
-    const root = viewport();
-    if (!downward || consumed || !enabled || !root || !atEnd(root)) return;
-    consumed = true;
-    consumedScrollHeight = root.scrollHeight;
+    const { page, enabled, reveal } = action();
+    if (!downward || consumedPage || !enabled || !atEnd()) return;
+    consumedPage = page;
     downward = false;
     clearScrollIntent();
     reveal();
@@ -138,10 +137,10 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     lastViewport = root;
     lastScrollTop = root.scrollTop;
     if (root.scrollTop <= 0 || root.scrollTop < previous) {
-      if (consumed && !touch && !atEnd(root)) consumed = false;
+      if (consumedPage && !touch && !atEnd(root)) consumedPage = undefined;
       return;
     }
-    if (consumed && !touch && !atEnd(root)) consumed = false;
+    if (consumedPage && !touch && !atEnd(root)) consumedPage = undefined;
     if (!hasScrollIntent()) return;
     // Scrollbar drags, keyboard navigation, wheel and touch momentum arrive here.
     // A held touch still consumes at most one page, including its final scroll.
@@ -212,7 +211,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     touch = point ? { x: point.clientX, y: point.clientY } : null;
     touchDragged = false;
     downward = false;
-    consumed = false;
+    consumedPage = undefined;
   };
   const move = (event: TouchEvent) => {
     if (!touch || event.touches.length !== 1) {
@@ -226,7 +225,7 @@ export function attachSidebarPageReveal(marker: HTMLDivElement, action: () => Si
     tryReveal();
   };
   const end = (event: TouchEvent) => {
-    const momentum = event.type === "touchend" && touchDragged && !consumed;
+    const momentum = event.type === "touchend" && touchDragged && !consumedPage;
     touch = null;
     touchDragged = false;
     downward = false;

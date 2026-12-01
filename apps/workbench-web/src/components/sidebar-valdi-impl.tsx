@@ -63,6 +63,7 @@ import { useConversationAppearanceActions } from "./conversation-appearance";
 import { ShellNavigationButton } from "./shell-navigation/navigation-button";
 import { useDismissSidebarAfterSelection, useShellPresentation } from "./shell-presentation";
 import { SidebarEntityDndCoordinator } from "./sidebar-bots";
+import type { SidebarPageAction } from "./sidebar-page-reveal";
 import { SidebarThreadBadge } from "./sidebar-thread-menu";
 import { SidebarThreadMenuStore } from "./sidebar-thread-menu-state";
 import { useThreadAccessAction } from "./thread-access-action";
@@ -83,17 +84,9 @@ import "./valdi-surfaces.scss";
 export type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
 import type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
 
-function RecentHistoryReveal({
-  enabled,
-  reveal,
-  fill,
-}: {
-  enabled: boolean;
-  reveal: () => void;
-  fill?: (additional: number) => void;
-}) {
+function RecentHistoryReveal(action: SidebarPageAction) {
   const marker = useRef<HTMLDivElement>(null);
-  useSidebarEndPull(marker, enabled, reveal, fill);
+  useSidebarEndPull(marker, action);
   return <div ref={marker} hidden />;
 }
 
@@ -1685,7 +1678,7 @@ function SidebarInner(props: SidebarProps) {
           <LazyValdiWorkbenchSidebarMount viewModel={viewModel}>
             {viewModel.destinationMode === "context" && recentSection &&
               (recentPagination || recentPage.initial > SIDEBAR_RECENT_PAGE_SIZE) && (
-                <RecentHistoryReveal enabled={Boolean(recentPagination?.canShowMore)} reveal={revealRecent} fill={fitRecent} />
+                <RecentHistoryReveal page={recentPage} enabled={Boolean(recentPagination?.canShowMore)} reveal={revealRecent} fill={fitRecent} />
               )}
             {viewModel.destinationMode === "context" && projection.sections.flatMap((section) => [
               section.groupAvatar ? (

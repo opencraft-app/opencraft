@@ -637,10 +637,22 @@ try {
   await historyRows.nth(Math.min(48, fittedIds.length + 30) - 1).waitFor();
   await afterLayout();
   assert.equal(await historyRows.count(), Math.min(48, fittedIds.length + 30), "End reveals one more page");
-  await shadowClick("oc-sidebar-filter-trigger");
-  await page.locator("#oc-sidebar-recent-less").click();
-  await historyRows.nth(fittedIds.length).waitFor({ state: "detached" });
-  assert.deepEqual(await ids(), fittedIds, "Collapse restores the height-fitted page");
+  const collapseHistory = async () => {
+    await shadowClick("oc-sidebar-filter-trigger");
+    await page.locator("#oc-sidebar-recent-less").click();
+    await historyRows.nth(fittedIds.length).waitFor({ state: "detached" });
+    assert.deepEqual(await ids(), fittedIds, "Collapse restores the height-fitted page");
+  };
+  await collapseHistory();
+  for (let i = 0; i < 2; i++) {
+    await scrollToEnd();
+    await afterLayout();
+    await page.mouse.move(scrollBox.x + 50, scrollBox.y + scrollBox.height - 20);
+    await page.mouse.wheel(0, 120);
+    await historyRows.nth(fittedIds.length + 9).waitFor({ timeout: 5000 });
+    assert.equal(await historyRows.count(), fittedIds.length + 10, "The next scroll can page again after collapse");
+    await collapseHistory();
+  }
 
   await page.evaluate(() => (window as any).fixture.setLongHistory(false));
   await historyRows.first().waitFor({ state: "detached" });

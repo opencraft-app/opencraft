@@ -1,17 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import type { SidebarPageAction } from "./sidebar-page-reveal";
 
-export function useSidebarEndPull(
-  markerRef: RefObject<HTMLDivElement | null>,
-  enabled: boolean,
-  reveal: () => void,
-  fill?: (additional: number) => void,
-) {
-  const action = useRef({ enabled, reveal, fill });
+export function useSidebarEndPull(markerRef: RefObject<HTMLDivElement | null>, requested: SidebarPageAction) {
+  const action = useRef(requested);
   const active = useRef<{ detach: () => void; schedule: () => void } | undefined>(undefined);
   useLayoutEffect(() => {
-    action.current = { enabled, reveal, fill };
+    action.current = requested;
   });
-  const canFit = Boolean(fill);
+  const canFit = Boolean(requested.fill);
   useLayoutEffect(() => {
     if (canFit) active.current?.schedule();
   }, [canFit]);
