@@ -123,7 +123,8 @@ test('a failed execution grant rolls back separately and leaves ordinary message
  assert.equal(f.service.getRequest(f.human,sent.requestId!).state,'accepted');
  await assert.rejects(f.service.executionContext(ref.threadId,{inputId:'actor-input:'+sent.requestId}),/revoked/);
  await f.service.pump();
- assert.deepEqual(f.inputs,['still deliver']);
+ assert.equal(f.inputs.length,1);
+ assert.match(f.inputs[0]!,/\nstill deliver$/);
 });
 test('a delegated send never records the Human sender execution identity',async t=>{
  const f=await fixture(t);ownConversation(f,f.human.actorId,ref.threadId);
