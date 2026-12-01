@@ -74,6 +74,7 @@
     "build:ios:simulator": "bash apps/ios/scripts/build-simulator.sh",
     "build:ios:ipa": "bash apps/ios/scripts/build-ipa.sh",
     "build:valdi:ios": "node apps/ios/scripts/build-valdi-ios.mjs",
+    "build:valdi:android": "node packages/valdi-artifacts/src/build-valdi-android.mjs",
     "install:mac:preview": "node scripts/dev/install-macos-preview.mjs",
     "install:ios:device": "node apps/ios/scripts/install-ios-device.mjs",
     "lab": "tsx apps/appserver-lab/src/main.ts",

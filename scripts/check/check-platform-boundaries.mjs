@@ -155,6 +155,7 @@ for (const directory of [
   "packages/extension-contract/src",
   "packages/extension-runtime/src",
   "packages/timeline-virtualizer/src",
+  "packages/valdi-artifacts/src",
   "packages/workbench-runtime/src",
   "plugins/cloud-desktop/src/contract.ts",
 ]) {

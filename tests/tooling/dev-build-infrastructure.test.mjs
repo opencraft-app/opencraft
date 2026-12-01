@@ -11,9 +11,18 @@ import {
   computeValdiFingerprintFromBlobs,
   computeValdiInputFingerprint,
   gitBlobSha1,
+  listZipEntryNames,
+  REQUIRED_ANDROID_AAR_ENTRIES,
+  VALDI_ANDROID_AAR_FILE,
+  VALDI_ARTIFACT_METADATA_FILE,
+  verifyAndroidValdiVendorDirectory,
 } from "../../apps/ios/scripts/valdi-artifact-fingerprint.mjs";
 import { parseInstallIosDeviceArgs } from "../../apps/ios/scripts/install-ios-device.mjs";
-import { resolveValdiArtifactRun, VALDI_ARTIFACT_NAME } from "../../scripts/ci/resolve-valdi-artifact-run.mjs";
+import {
+  resolveValdiArtifactRun,
+  VALDI_ANDROID_ARTIFACT_NAME,
+  VALDI_ARTIFACT_NAME,
+} from "../../scripts/ci/resolve-valdi-artifact-run.mjs";
 import { parseDevDesktopArgs } from "../../scripts/dev/dev-desktop.mjs";
 import { parseInstallMacPreviewArgs } from "../../scripts/dev/install-macos-preview.mjs";
 import { allocateFreePort, resolveWorktreeDevEnvironment } from "../../scripts/dev/worktree-dev-env.mjs";
@@ -175,6 +184,105 @@ test("resolveValdiArtifactRun skips expired or mismatched runs and returns newes
     api: fakeApi,
   });
   assert.equal(resolvedId, 1001);
+});
+
+test("Android Valdi fingerprinting, ZIP Central Directory inspection, and run resolution work end-to-end", async () => {
+  const { createHash } = await import("node:crypto");
+  const { manifest, blobs, inputFingerprint } = computeValdiInputFingerprint(repoRoot, "android");
+  assert.ok(inputFingerprint.length === 64);
+
+  function buildStoredZip(entryNames) {
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+    for (const name of entryNames) {
+      const nameBytes = Buffer.from(name, "utf8");
+      const contentBytes = Buffer.from(`payload:${name}`, "utf8");
+      const localHeader = Buffer.alloc(30);
+      localHeader.writeUInt32LE(0x04034b50, 0);
+      localHeader.writeUInt16LE(20, 4);
+      localHeader.writeUInt32LE(contentBytes.length, 18);
+      localHeader.writeUInt32LE(contentBytes.length, 22);
+      localHeader.writeUInt16LE(nameBytes.length, 26);
+      localParts.push(localHeader, nameBytes, contentBytes);
+
+      const cdHeader = Buffer.alloc(46);
+      cdHeader.writeUInt32LE(0x02014b50, 0);
+      cdHeader.writeUInt16LE(20, 4);
+      cdHeader.writeUInt16LE(20, 6);
+      cdHeader.writeUInt32LE(contentBytes.length, 20);
+      cdHeader.writeUInt32LE(contentBytes.length, 24);
+      cdHeader.writeUInt16LE(nameBytes.length, 28);
+      cdHeader.writeUInt32LE(offset, 42);
+      centralParts.push(cdHeader, nameBytes);
+
+      offset += localHeader.length + nameBytes.length + contentBytes.length;
+    }
+    const cdBuffer = Buffer.concat(centralParts);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entryNames.length, 8);
+    eocd.writeUInt16LE(entryNames.length, 10);
+    eocd.writeUInt32LE(cdBuffer.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...localParts, cdBuffer, eocd]);
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "opencraft-valdi-aar-test-"));
+  try {
+    const validZip = buildStoredZip(REQUIRED_ANDROID_AAR_ENTRIES);
+    assert.deepEqual(listZipEntryNames(validZip), [...REQUIRED_ANDROID_AAR_ENTRIES]);
+
+    const aarPath = join(dir, VALDI_ANDROID_AAR_FILE);
+    writeFileSync(aarPath, validZip);
+    const aarSha = createHash("sha256").update(validZip).digest("hex");
+    writeFileSync(
+      join(dir, VALDI_ARTIFACT_METADATA_FILE),
+      JSON.stringify({ schemaVersion: 1, inputFingerprint, archiveSha256: aarSha }),
+      "utf8",
+    );
+    assert.equal(verifyAndroidValdiVendorDirectory(dir, inputFingerprint).valid, true);
+    assert.equal(verifyAndroidValdiVendorDirectory(dir, "0".repeat(64)).reason, "fingerprint_mismatch");
+
+    const incompleteZip = buildStoredZip(["AndroidManifest.xml", "classes.jar"]);
+    writeFileSync(aarPath, incompleteZip);
+    assert.equal(verifyAndroidValdiVendorDirectory(dir, inputFingerprint).reason, "missing_or_incomplete_aar");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const matchingTree = Object.entries(blobs).map(([entryPath, sha]) => ({ path: entryPath, type: "blob", sha }));
+  const resolvedAndroidRunId = await resolveValdiArtifactRun({
+    repository: "opencraft-app/opencraft",
+    defaultBranch: "main",
+    currentBranch: "feat/android-compose",
+    localFingerprint: inputFingerprint,
+    inputs: manifest.inputs,
+    platform: "android",
+    api: async (url) => {
+      if (url.includes("/actions/workflows/valdi-android-native-artifacts.yml/runs")) {
+        return {
+          workflow_runs: [
+            {
+              id: 2042,
+              conclusion: "success",
+              head_branch: "main",
+              head_sha: "sha_android_ok",
+              head_repository: { full_name: "opencraft-app/opencraft" },
+            },
+          ],
+        };
+      }
+      if (url.includes("/runs/2042/artifacts")) {
+        return { artifacts: [{ name: VALDI_ANDROID_ARTIFACT_NAME, expired: false }] };
+      }
+      if (url.includes("/git/trees/sha_android_ok")) {
+        return { truncated: false, tree: matchingTree };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    },
+  });
+  assert.equal(resolvedAndroidRunId, 2042);
 });
 
 test("CLI option parsers accept documented flags", () => {
