@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -12,6 +12,7 @@ import {
   VALDI_SHA256_FILE,
   verifyValdiVendorDirectory,
 } from "./valdi-artifact-fingerprint.mjs";
+import { resolveValdiArtifactRun, VALDI_ARTIFACT_NAME } from "../../../scripts/ci/resolve-valdi-artifact-run.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const iosRoot = resolve(scriptDir, "..");
@@ -160,6 +161,82 @@ if (!forceRebuild && !prebuiltZip) {
   }
 }
 
+async function tryDownloadPrebuiltViaGhCli() {
+  if (process.env.GITHUB_ACTIONS === "true" || process.env.OPENCRAFT_VALDI_AUTO_DOWNLOAD === "0") {
+    return null;
+  }
+  const ghCheck = spawnSync("gh", ["auth", "status"], { stdio: "ignore" });
+  if (ghCheck.status !== 0) return null;
+
+  let repository = process.env.OPENCRAFT_GITHUB_REPO?.trim() || "";
+  if (!repository) {
+    const remoteOut = spawnSync("git", ["remote", "get-url", "origin"], { cwd: repoRoot, encoding: "utf8" });
+    const match = (remoteOut.stdout || "").trim().match(/github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/u);
+    repository = match ? match[1] : "opencraft-app/opencraft";
+  }
+  const branchOut = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, encoding: "utf8" });
+  const currentBranch = (branchOut.stdout || "").trim();
+
+  const ghApi = async (apiPath, { optional = false } = {}) => {
+    const res = spawnSync("gh", ["api", apiPath], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    if (res.status !== 0) {
+      if (optional) return null;
+      throw new Error((res.stderr || res.stdout || `gh api ${apiPath} failed`).trim());
+    }
+    return JSON.parse(res.stdout);
+  };
+
+  let runId;
+  try {
+    runId = await resolveValdiArtifactRun({
+      repository,
+      defaultBranch: "main",
+      currentBranch: currentBranch && currentBranch !== "HEAD" ? currentBranch : undefined,
+      localFingerprint: inputFingerprint,
+      inputs: manifest.inputs,
+      api: ghApi,
+    });
+  } catch {
+    return null;
+  }
+
+  const dlRoot = mkdtempSync(join(tmpdir(), "opencraft-valdi-gh-"));
+  console.log(
+    `[valdi-ios] Downloading prebuilt ${VALDI_ARTIFACT_NAME} from ${repository} Actions run ${runId} (fingerprint: ${inputFingerprint.slice(0, 16)}...)...`,
+  );
+  const dl = spawnSync("gh", ["run", "download", String(runId), "-R", repository, "-n", VALDI_ARTIFACT_NAME, "--dir", dlRoot], {
+    cwd: repoRoot,
+    stdio: "inherit",
+  });
+  if (dl.status !== 0) {
+    rmSync(dlRoot, { recursive: true, force: true });
+    return null;
+  }
+  const zipCandidate = join(dlRoot, VALDI_ARCHIVE_FILE);
+  const metaCandidate = join(dlRoot, VALDI_ARTIFACT_METADATA_FILE);
+  if (!existsSync(zipCandidate) || !existsSync(metaCandidate)) {
+    rmSync(dlRoot, { recursive: true, force: true });
+    return null;
+  }
+  try {
+    const meta = JSON.parse(readFileSync(metaCandidate, "utf8"));
+    const actualSha = sha256File(zipCandidate);
+    if (meta.inputFingerprint !== inputFingerprint || meta.archiveSha256 !== actualSha) {
+      rmSync(dlRoot, { recursive: true, force: true });
+      return null;
+    }
+    return { dlRoot, zipPath: zipCandidate };
+  } catch {
+    rmSync(dlRoot, { recursive: true, force: true });
+    return null;
+  }
+}
+
+let tempDownloadDir = null;
 let archive = prebuiltZip;
 if (archive) {
   if (!existsSync(archive)) {
@@ -184,55 +261,67 @@ if (archive) {
     (existsSync("/private/tmp/valdi-toolchain/bin/bazel") ? "/private/tmp/valdi-toolchain/bin/bazel" : "bazel");
 
   if (!workspace || !existsSync(join(workspace, "bzl/valdi/valdi_module.bzl"))) {
-    console.error(
-      [
-        `[valdi-ios] Cache miss for fingerprint ${inputFingerprint} (checked ${cacheEntryDir}).`,
-        `Set VALDI_WORKSPACE to a Snapchat/Valdi checkout (pinned commit ${manifest.valdiCommit}) or OPENCRAFT_VALDI_XCFRAMEWORK_ZIP to a prebuilt archive.`,
-      ].join("\n"),
+    const ghFetched = !forceRebuild ? await tryDownloadPrebuiltViaGhCli() : null;
+    if (ghFetched) {
+      tempDownloadDir = ghFetched.dlRoot;
+      archive = ghFetched.zipPath;
+    } else {
+      console.error(
+        [
+          `[valdi-ios] Mandatory OpenCraftValdi.xcframework missing for fingerprint ${inputFingerprint} (checked ${cacheEntryDir}).`,
+          `Set VALDI_WORKSPACE to a Snapchat/Valdi checkout (pinned commit ${manifest.valdiCommit}), set OPENCRAFT_VALDI_XCFRAMEWORK_ZIP, or authenticate 'gh' CLI for branch artifact download.`,
+        ].join("\n"),
+      );
+      process.exit(1);
+    }
+  } else {
+    const stageDir = join(workspace, "apps/opencraft_design_valdi");
+    rmSync(stageDir, { recursive: true, force: true });
+    mkdirSync(stageDir, { recursive: true });
+    for (const entry of ["BUILD.bazel", "tsconfig.json", "src"]) {
+      cpSync(join(valdiPackage, entry), join(stageDir, entry), { recursive: true });
+    }
+
+    const hasExplicitDiskCache = extraBazelFlags.some((flag) => flag.startsWith("--disk_cache"));
+    const defaultDiskCacheDir = join(homedir(), ".cache/opencraft/valdi-bazel-disk");
+    if (!hasExplicitDiskCache) {
+      mkdirSync(defaultDiskCacheDir, { recursive: true });
+    }
+
+    const args = [
+      "build",
+      manifest.bazelTarget,
+      ...manifest.bazelFlags,
+      "--jobs=6",
+      ...(!hasExplicitDiskCache ? [`--disk_cache=${defaultDiskCacheDir}`] : []),
+      ...extraBazelFlags,
+    ];
+
+    console.log(
+      `[valdi-ios] Building OpenCraftValdi_ios in ${workspace} (fingerprint: ${inputFingerprint.slice(0, 16)}...)...`,
     );
-    process.exit(1);
-  }
+    const buildResult = spawnSync(bazel, args, { cwd: workspace, stdio: "inherit" });
+    if (buildResult.status !== 0) {
+      process.exit(buildResult.status ?? 1);
+    }
 
-  const stageDir = join(workspace, "apps/opencraft_design_valdi");
-  rmSync(stageDir, { recursive: true, force: true });
-  mkdirSync(stageDir, { recursive: true });
-  for (const entry of ["BUILD.bazel", "tsconfig.json", "src"]) {
-    cpSync(join(valdiPackage, entry), join(stageDir, entry), { recursive: true });
-  }
-
-  const hasExplicitDiskCache = extraBazelFlags.some((flag) => flag.startsWith("--disk_cache"));
-  const defaultDiskCacheDir = join(homedir(), ".cache/opencraft/valdi-bazel-disk");
-  if (!hasExplicitDiskCache) {
-    mkdirSync(defaultDiskCacheDir, { recursive: true });
-  }
-
-  const args = [
-    "build",
-    manifest.bazelTarget,
-    ...manifest.bazelFlags,
-    "--jobs=6",
-    ...(!hasExplicitDiskCache ? [`--disk_cache=${defaultDiskCacheDir}`] : []),
-    ...extraBazelFlags,
-  ];
-
-  console.log(
-    `[valdi-ios] Building OpenCraftValdi_ios in ${workspace} (fingerprint: ${inputFingerprint.slice(0, 16)}...)...`,
-  );
-  const buildResult = spawnSync(bazel, args, { cwd: workspace, stdio: "inherit" });
-  if (buildResult.status !== 0) {
-    process.exit(buildResult.status ?? 1);
-  }
-
-  archive = join(workspace, "bazel-bin/apps/opencraft_design_valdi/OpenCraftValdi_ios.xcframework.zip");
-  if (!existsSync(archive)) {
-    console.error(`Expected xcframework zip at ${archive}`);
-    process.exit(1);
+    archive = join(workspace, "bazel-bin/apps/opencraft_design_valdi/OpenCraftValdi_ios.xcframework.zip");
+    if (!existsSync(archive)) {
+      console.error(`Expected xcframework zip at ${archive}`);
+      process.exit(1);
+    }
   }
 }
 
-const digest = sha256File(archive);
-const metadata = createArtifactMetadata(digest);
-unpackArchiveToVendor(archive, metadata);
-populateMachineCacheFromArchive(archive, metadata);
-void cachedShaPath;
-console.log(`[valdi-ios] Unpacked OpenCraftValdi.xcframework into ${vendorDir} (sha256: ${digest})`);
+try {
+  const digest = sha256File(archive);
+  const metadata = createArtifactMetadata(digest);
+  unpackArchiveToVendor(archive, metadata);
+  populateMachineCacheFromArchive(archive, metadata);
+  void cachedShaPath;
+  console.log(`[valdi-ios] Unpacked OpenCraftValdi.xcframework into ${vendorDir} (sha256: ${digest})`);
+} finally {
+  if (tempDownloadDir) {
+    rmSync(tempDownloadDir, { recursive: true, force: true });
+  }
+}

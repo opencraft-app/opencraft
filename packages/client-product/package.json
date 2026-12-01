@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./mobile-container": "./src/mobile-container.ts"
+    "./mobile-container": "./src/mobile-container.ts",
+    "./content-source": "./src/content-source.ts",
+    "./streaming-sha256": "./src/streaming-sha256.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

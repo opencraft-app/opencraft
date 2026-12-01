@@ -126,6 +126,13 @@ export function installIosDevice(options = parseInstallIosDeviceArgs()) {
   if (valdiStep.status !== 0) {
     throw new Error("Failed to prepare OpenCraftValdi.xcframework");
   }
+  const verifyValdiStep = spawnSync("node", [join(iosRoot, "scripts/build-valdi-ios.mjs"), "--verify-only"], {
+    cwd: repoRoot,
+    stdio: "inherit",
+  });
+  if (verifyValdiStep.status !== 0) {
+    throw new Error("OpenCraftValdi.xcframework verification failed");
+  }
 
   const webStep = spawnSync("node", [join(iosRoot, "scripts/stage-web-workbench.mjs")], {
     cwd: iosRoot,
@@ -138,15 +145,10 @@ export function installIosDevice(options = parseInstallIosDeviceArgs()) {
   const derivedData = process.env.OPENCRAFT_IOS_DEVICE_DERIVED_DATA
     ? resolve(process.env.OPENCRAFT_IOS_DEVICE_DERIVED_DATA)
     : join(iosRoot, "Build/Device");
-  const hasValdiDeviceSlice = existsSync(
-    join(iosRoot, "Vendor/OpenCraftValdi.xcframework/ios-arm64/OpenCraftValdi.framework"),
-  );
-  const valdiFlags = hasValdiDeviceSlice
-    ? [
-        "OTHER_CFLAGS=$(inherited) -DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1",
-        "OTHER_LDFLAGS=$(inherited) -framework OpenCraftValdi",
-      ]
-    : [];
+  const valdiFlags = [
+    "OTHER_CFLAGS=$(inherited) -DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1",
+    "OTHER_LDFLAGS=$(inherited) -framework OpenCraftValdi",
+  ];
 
   const xcodeArgs = [
     "-project",
@@ -176,6 +178,13 @@ export function installIosDevice(options = parseInstallIosDeviceArgs()) {
   const appPath = join(derivedData, `Build/Products/${options.configuration}-iphoneos/OpenCraft.app`);
   if (!existsSync(appPath)) {
     throw new Error(`Built device app bundle not found at ${appPath}`);
+  }
+  const embeddedBinary = join(appPath, "Frameworks/OpenCraftValdi.framework/OpenCraftValdi");
+  const embeddedModule = join(appPath, "Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule");
+  if (!existsSync(embeddedBinary) || !existsSync(embeddedModule)) {
+    throw new Error(
+      `Mandatory OpenCraftValdi.framework is missing from ${appPath}/Frameworks; refusing degraded install.`,
+    );
   }
 
   console.log(`[install:ios:device] Installing ${appPath} onto ${selectedDevice.name}...`);

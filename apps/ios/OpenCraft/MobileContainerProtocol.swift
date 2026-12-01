@@ -277,6 +277,44 @@ public enum MobileContainerProtocol {
         }
     }
 
+    private static let relayMachineIdPattern = #"^[A-Za-z0-9_-]{8,128}$"#
+    private static let relayPairCodePattern = #"^[A-Za-z0-9-]{4,32}$"#
+    private static let relayClaimTicketPattern = #"^[A-Za-z0-9_-]{16,1536}$"#
+    private static let relaySharePathPattern = #"^/s/[A-Za-z0-9_-]{38,160}$"#
+
+    private static func isAllowedRelayOrigin(_ raw: String, allowDebugLoopback: Bool) -> Bool {
+        let authorityPrefix = raw.components(separatedBy: "/").prefix(3).joined(separator: "/")
+        guard !authorityPrefix.contains("@"),
+              let components = URLComponents(string: raw),
+              components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil,
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              host != "opencraft.invalid"
+        else {
+            return false
+        }
+        if scheme == "https" {
+            return true
+        }
+        let isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+        return scheme == "http" && allowDebugLoopback && isLoopback
+    }
+
+    private static func fragmentParams(_ fragment: String?) -> [String: String] {
+        guard let fragment, !fragment.isEmpty else { return [:] }
+        var parser = URLComponents()
+        parser.query = fragment
+        var map: [String: String] = [:]
+        for item in parser.queryItems ?? [] {
+            map[item.name] = item.value ?? ""
+        }
+        return map
+    }
+
     public static func parseInboundLink(_ raw: String, allowDebugLoopback: Bool = MobileContentSource.defaultAllowDebugLoopback) -> MobileInboundLink? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.utf8.count <= 2048 else {
@@ -286,14 +324,7 @@ public enum MobileContainerProtocol {
             guard let components = URLComponents(string: trimmed),
                   components.scheme?.lowercased() == "opencraft",
                   components.user == nil,
-                  components.password == nil,
-                  components.fragment == nil,
-                  let items = components.queryItems,
-                  items.count == 1,
-                  items[0].name == "url",
-                  let nestedRaw = items[0].value?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !nestedRaw.isEmpty,
-                  !nestedRaw.lowercased().hasPrefix("opencraft:")
+                  components.password == nil
             else {
                 return nil
             }
@@ -303,6 +334,31 @@ public enum MobileContainerProtocol {
                 return nil
             }
             let action = hostAction.isEmpty ? pathAction : hostAction
+            let items = components.queryItems ?? []
+
+            if action == "pair", items.contains(where: { $0.name == "m" }) {
+                let machineId = items.first(where: { $0.name == "m" })?.value ?? ""
+                let relay = items.first(where: { $0.name == "relay" })?.value ?? ""
+                let code = fragmentParams(components.fragment)["code"] ?? ""
+                guard machineId.range(of: relayMachineIdPattern, options: .regularExpression) != nil,
+                      code.range(of: relayPairCodePattern, options: .regularExpression) != nil,
+                      !relay.isEmpty,
+                      isAllowedRelayOrigin(relay, allowDebugLoopback: false)
+                else {
+                    return nil
+                }
+                return .pairServer(url: trimmed)
+            }
+
+            guard components.fragment == nil,
+                  items.count == 1,
+                  items[0].name == "url",
+                  let nestedRaw = items[0].value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !nestedRaw.isEmpty,
+                  !nestedRaw.lowercased().hasPrefix("opencraft:")
+            else {
+                return nil
+            }
             switch action {
             case "pair", "connect":
                 // Bundled Web Workbench runs at https://opencraft.invalid, which requires wss: endpoints.
@@ -318,6 +374,60 @@ public enum MobileContainerProtocol {
                 }
                 return .prefillSelfHostedSource(url: url.absoluteString)
             default:
+                return nil
+            }
+        }
+
+        let authorityPrefix = trimmed.components(separatedBy: "/").prefix(3).joined(separator: "/")
+        if !authorityPrefix.contains("@"),
+           let components = URLComponents(string: trimmed),
+           components.user == nil,
+           components.password == nil,
+           let scheme = components.scheme?.lowercased(),
+           let host = components.host?.lowercased(),
+           !host.isEmpty,
+           host != "opencraft.invalid",
+           scheme == "https" {
+            let trimmedPath = components.path.replacingOccurrences(of: #"/+$"#, with: "", options: .regularExpression)
+            let pathname = trimmedPath.isEmpty ? "/" : trimmedPath
+            let queryItems = components.queryItems ?? []
+            let hash = fragmentParams(components.fragment)
+
+            if pathname == "/pair" {
+                let machineId = queryItems.first(where: { $0.name == "m" })?.value ?? ""
+                let code = hash["code"] ?? ""
+                let validKeys = queryItems.allSatisfy { ["m", "relay", "approval"].contains($0.name) }
+                let validRelay: Bool = {
+                    guard let relay = queryItems.first(where: { $0.name == "relay" })?.value else { return true }
+                    return isAllowedRelayOrigin(relay, allowDebugLoopback: false)
+                }()
+                if validKeys,
+                   validRelay,
+                   machineId.range(of: relayMachineIdPattern, options: .regularExpression) != nil,
+                   code.range(of: relayPairCodePattern, options: .regularExpression) != nil {
+                    return .pairServer(url: trimmed)
+                }
+                return nil
+            }
+
+            if pathname == "/claim" {
+                let ticket = hash["ticket"] ?? ""
+                if components.query == nil,
+                   ticket.range(of: relayClaimTicketPattern, options: .regularExpression) != nil {
+                    return .pairServer(url: trimmed)
+                }
+                return nil
+            }
+
+            if pathname.range(of: relaySharePathPattern, options: .regularExpression) != nil {
+                let validKeys = queryItems.allSatisfy { $0.name == "relay" }
+                let validRelay: Bool = {
+                    guard let relay = queryItems.first(where: { $0.name == "relay" })?.value else { return true }
+                    return isAllowedRelayOrigin(relay, allowDebugLoopback: false)
+                }()
+                if validKeys && validRelay && components.fragment == nil {
+                    return .pairServer(url: trimmed)
+                }
                 return nil
             }
         }

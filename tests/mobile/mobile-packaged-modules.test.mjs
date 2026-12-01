@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { packageModules } from "../../apps/mobile/scripts/packaged-modules.mjs";
-import { startPackagedModules } from "../../apps/mobile/scripts/packaged-module-runtime.mjs";
+import { packageModules } from "@opencraft/packaged-workbench/package-modules";
+import { startPackagedModules } from "@opencraft/packaged-workbench/runtime";
 
 const chunk = (fileName, code, isEntry = false) => ({ fileName, code, isEntry });
 test("packaged modules link shared imports and load optional code only on demand", () => {
@@ -22,7 +22,7 @@ test("packaged modules link shared imports and load optional code only on demand
     URL.createObjectURL=blob => { throw new Error('synchronous test Blob required'); };
     globalThis.Blob=class { constructor(parts) { this.text=parts.join(''); } };
     URL.createObjectURL=blob=>'data:text/javascript;base64,'+Buffer.from(blob.text).toString('base64');
-    globalThis.ReactNativeWebView={postMessage(raw) {
+    globalThis.opencraftMobileHost={postMessage(raw) {
       const request=JSON.parse(raw); reads.push(request.resourceId);
       queueMicrotask(()=> {
         window.__opencraftPackagedReceive({...request,runtimeId:'retired',text:'throw new Error("stale");'});
