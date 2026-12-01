@@ -17,7 +17,7 @@ import {
   type SandboxPool,
   type WorkspacePlacementRecord,
 } from "@opencraft/sandbox";
-import { harnesses, type EndpointHarness } from "./fixtures/sandbox-endpoint-backends";
+import { harnesses, staticDockerLinkHarness, type EndpointHarness } from "./fixtures/sandbox-endpoint-backends";
 
 const until = async (condition: () => boolean, ms = 10000) => {
   const deadline = Date.now() + ms;
@@ -31,6 +31,64 @@ const echo = (socket: Socket) => {
   socket.on("end", () => socket.end());
   socket.on("error", () => {});
 };
+
+test("a workspace rebinds after its retained link cleanup can be confirmed", { timeout: 12_000 }, async () => {
+  const host = await staticDockerLinkHarness();
+  let agent = "a".repeat(32), releaseUnavailable = false, creates = 0;
+  const control = await host.listen(socket => {
+    socket.on("data", () => socket.end(JSON.stringify({
+      protocol: 1, type: "healthy", state: "ready", roles: ["hands"],
+      incarnation: { id: agent, evidence: "test", startedAt: new Date(0).toISOString() },
+      endpoints: ["terminal"],
+    }) + "\n"));
+  }, "control");
+  await host.listen(echo, "terminal");
+  const pool = await createSandboxPool({ id: "retained-link", defaults: host.resources, capacity: host.resources }, {
+    ...host.backend,
+    async create(...args) {
+      creates++;
+      const environment = await host.backend.create(...args);
+      return {
+        ...environment,
+        async close() {
+          if (releaseUnavailable) throw new SandboxFault("SANDBOX_CLEANUP", "Old owner did not answer");
+          await environment.close();
+        },
+      };
+    },
+  });
+  let record: WorkspacePlacementRecord | undefined;
+  const runtime = createWorkspaceRuntime({
+    workspaceId: "default", owner: "retained-link",
+    environments: [{
+      address: parseSandboxEnvironmentUri("static-docker://hands"), pool, python: host.python,
+      endpointDirectory: control.slice(0, control.lastIndexOf("/")), admissionTimeoutMs: 500,
+    }],
+    store: { read: async () => record, write: async (_, value) => { record = value; } },
+  });
+  try {
+    await runtime.observe();
+    assert.equal(record?.agentIncarnation, agent);
+    releaseUnavailable = true;
+    agent = "b".repeat(32);
+    await assert.rejects(runtime.observe(), { code: "SANDBOX_CLEANUP" });
+    await assert.rejects(runtime.observe(), { code: "SANDBOX_CLEANUP" });
+    assert.equal(creates, 1);
+    await host.replaceInstance!();
+    releaseUnavailable = false;
+    assert.deepEqual((await runtime.observe()).map(value => value.incarnation), [agent]);
+    assert.equal(creates, 2);
+    assert.equal(record?.agentIncarnation, agent);
+  } finally {
+    releaseUnavailable = false;
+    try {
+      await runtime.close();
+      await pool.close();
+    } finally {
+      await host.dispose();
+    }
+  }
+});
 
 for (const make of await harnesses()) {
   const probe = await make();

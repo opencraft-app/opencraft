@@ -151,6 +151,7 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
   await rm(ticketPath, { force: true });
   let ticket = "",
     session: { key: string; epoch: number; brokers: Set<ChildProcess> } | undefined,
+    retired: { key: string; closed: Promise<void> } | undefined,
     epoch = 0;
   const log = options.log ?? (() => {});
   const rotate = async () => {
@@ -171,16 +172,20 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
     // EOF on its control input makes the broker kill its process's own session (the
     // process runs in a new session, so killing only the broker would orphan it);
     // SIGKILL is the fallback for a broker that does not exit.
-    for (const broker of session.brokers) {
+    const stopped = [...session.brokers].map(broker => {
+      const closed = new Promise<void>(resolve => broker.once("close", () => resolve()));
       broker.stdin?.end();
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         try {
           broker.kill("SIGKILL");
         } catch {}
       }, 5_000).unref();
-    }
+      return closed.finally(() => clearTimeout(timer));
+    });
+    retired = { key: session.key, closed: Promise.all(stopped).then(() => {}) };
     log({ type: "sandbox-link-session-ended", epoch: session.epoch, reason });
     session = undefined;
+    return retired.closed;
   };
   const allowed = (start: Record<string, unknown>) => {
     if (start.type !== "start" || !start.command || typeof start.command !== "object") return false;
@@ -232,13 +237,18 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
       return;
     }
     const current = session;
-    if (typeof value.session !== "string" || !current || !sameSecret(value.session, current.key)) {
-      socket.end(frame({ type: "rejected", reason: "session" }));
-      return;
+    if (value.type === "release" && typeof value.session === "string") {
+      const closed = current && sameSecret(value.session, current.key)
+        ? revoke("released")
+        : retired && sameSecret(value.session, retired.key) ? retired.closed : undefined;
+      if (closed) {
+        await closed;
+        socket.end(frame({ type: "released", settled: true }));
+        return;
+      }
     }
-    if (value.type === "release") {
-      revoke("released");
-      socket.end(frame({ type: "released" }));
+    if (typeof value.session !== "string" || !current || !sameSecret(value.session, current.key)) {
+      socket.end(frame({ type: "rejected", reason: "session", incarnation: options.incarnation }));
       return;
     }
     if (value.type !== "open") {
@@ -439,13 +449,15 @@ export async function bindSandboxLink(
     await linkRequest(socketPath, { type: "release", session }, timeoutMs).catch(() => {});
     throw fault("SANDBOX_POLICY", `The ${label} container does not enforce the requested budget`);
   }
-  const channels = new Set<Promise<unknown>>();
+  const channels = new Map<Socket, Promise<void>>();
   let ended = false,
+    disconnectedChannels = false,
     closing: Promise<void> | undefined;
   const environment: SandboxEnvironment & { readonly incarnation: WorkspaceAgentIncarnation } = {
     incarnation: Object.freeze({ ...incarnation }),
     receipt,
     resources: Object.freeze({ cpuMillis: resources.cpuMillis, memoryBytes: resources.memoryBytes }),
+    retryClose: true,
     capabilities: { terminal: answer.terminal === true },
     ...(Number.isSafeInteger(limits.tasks)
       ? { processLimits: { tasks: limits.tasks as number, fileDescriptorsPerProcess: 65536 } }
@@ -463,6 +475,8 @@ export async function bindSandboxLink(
           new Promise((resolve, reject) => {
             const socket = createConnection({ path: socketPath, allowHalfOpen: true });
             const end = new Promise<void>((settle) => socket.once("close", () => settle()));
+            channels.set(socket, end);
+            void end.then(() => channels.delete(socket));
             socket.once("error", reject);
             socket.once("connect", () => {
               socket.write(frame({ type: "open", session }));
@@ -480,8 +494,6 @@ export async function bindSandboxLink(
                   // The broker ended (the agent half-closed): finish our side so `ended` settles.
                   socket.once("end", () => socket.end());
                   socket.resume();
-                  channels.add(end);
-                  void end.finally(() => channels.delete(end));
                   resolve({
                     ended: end,
                     write: (data) =>
@@ -506,22 +518,39 @@ export async function bindSandboxLink(
     close: () =>
       (closing ??= (async () => {
         ended = true;
+        let acknowledged = false;
         try {
-          await linkRequest(socketPath, { type: "release", session }, timeoutMs);
+          const result = await linkRequest(socketPath, { type: "release", session }, timeoutMs);
+          const replacement = result.incarnation as WorkspaceAgentIncarnation | undefined;
+          if (result.type === "rejected" && result.reason === "session" &&
+            typeof replacement?.id === "string" && /^[a-f0-9]{32}$/u.test(replacement.id) &&
+            replacement.id !== incarnation.id) {
+            acknowledged = true;
+          } else if (result.type === "released") {
+            if (result.settled === true) acknowledged = true;
+            else if (disconnectedChannels) throw Error("The peer did not confirm broker cleanup");
+          } else throw Error("The peer did not confirm link cleanup");
         } catch (error) {
           // The agent is the container's main process: no listener means no processes.
           if (!gone(error)) throw fault("SANDBOX_CLEANUP", `${label} session release is unconfirmed`);
+          acknowledged = true;
         }
+        if (acknowledged) for (const socket of channels.keys()) socket.destroy();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const settled = await Promise.race([
-          Promise.allSettled([...channels]).then(() => true),
+          Promise.allSettled([...channels.values()]).then(() => true),
           new Promise<boolean>((resolve) => {
             timer = setTimeout(() => resolve(false), timeoutMs);
           }),
         ]);
         clearTimeout(timer);
         if (!settled) throw fault("SANDBOX_CLEANUP", `${label} processes did not end`);
-      })()),
+      })().catch(error => {
+        disconnectedChannels ||= channels.size > 0;
+        for (const socket of channels.keys()) socket.destroy();
+        closing = undefined;
+        throw error;
+      })),
   };
   return environment;
 }

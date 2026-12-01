@@ -1,4 +1,5 @@
-import { chmod, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -147,7 +148,7 @@ async function placeWorkspace({
       pools.push(pool);
       // Images publish endpoints at the fixed agent directory; in-process tests run agents elsewhere.
       const endpointDirectory = endpointDirectories[templateId];
-      environments.push({ address, pool, ...(endpointDirectory ? { endpointDirectory } : {}) });
+      environments.push({ address, pool, admissionTimeoutMs: 15_000, ...(endpointDirectory ? { endpointDirectory } : {}) });
     }
     const runtime = createWorkspaceRuntime({
       workspaceId,
@@ -381,7 +382,7 @@ export async function openGatewayWorkspace({
       return value;
     };
     // Clients that read a token file get a Gateway-private copy (Hands tokens persist
-    // across Hands restarts; they are refreshed whenever health observes the workspace).
+    // across Hands restarts; they are refreshed when the Gateway observes the workspace).
     credentials = runDirectory
       ? join(runDirectory, "credentials")
       : await mkdtemp(join(tmpdir(), "opencraft-workspace-credentials-"));
@@ -397,8 +398,16 @@ export async function openGatewayWorkspace({
     });
     const tokenFiles = { terminal: join(credentials, "terminal.token"), files: join(credentials, "files.token") };
     const refreshTokens = async () => {
-      for (const [name, path] of Object.entries(tokenFiles))
-        await writeFile(path, (await token(name)) + "\n", { mode: 0o600 });
+      for (const [name, path] of Object.entries(tokenFiles)) {
+        const value = await token(name);
+        const temporary = `${path}.${randomUUID()}`;
+        try {
+          await writeFile(temporary, value + "\n", { mode: 0o600, flag: "wx" });
+          await rename(temporary, path);
+        } finally {
+          await rm(temporary, { force: true });
+        }
+      }
     };
     await refreshTokens();
     // Engine descriptors: the in-environment socket is replaced by this Gateway's listener.

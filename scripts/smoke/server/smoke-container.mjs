@@ -197,9 +197,38 @@ try {
   assert.notEqual(reincarnated.incarnation.id, restarted.incarnation.id);
   assert.match(await readFile(join(logs, 'brain', 'service.log'), 'utf8'), /workspace-agent-child-failed[^\n]*engine-host/);
   assert.equal(agent('hands').incarnation.id, agents.hands.incarnation.id, 'Hands is a separate agent');
+
+  // Freeze rather than going straight to a clean stop: the old link can accept
+  // connections but cannot confirm release. The same Gateway must recover.
+  const liveGateway = compose(['ps', '-q', 'gateway']);
+  const gatewayStartedAt = () => docker(['inspect', '-f', '{{.State.StartedAt}}', liveGateway]);
+  const liveGatewayStart = gatewayStartedAt();
+  const entry = () => fetch(origin, { redirect: 'manual', signal: AbortSignal.timeout(3_000) });
+  const entryStatus = (await entry()).status;
+  docker(['pause', handsContainer]);
+  try {
+    const unavailable = await waitFor(health, value => value.status === 503 && !value.body.ok, 'Hands loss reported');
+    assert.equal(unavailable.body.buildId, replaced.body.buildId);
+    assert.equal((await entry()).status, entryStatus, 'the workbench entry remains reachable during Hands loss');
+    await waitFor(
+      () => readFile(join(logs, 'gateway', 'service.log'), 'utf8'),
+      text => text.split('\n').some(line => line.includes('static-docker://hands') && line.includes('released')),
+      'Gateway releases a stalled Hands link',
+    );
+    await new Promise(resolve => setTimeout(resolve, 16_000));
+  } finally {
+    docker(['unpause', handsContainer]);
+  }
+  compose(['restart', '-t', '2', 'hands']);
+  const handsRecovered = await ready();
+  const reattachedTerminal = JSON.parse(docker(['exec', '-i', liveGateway, '/opt/opencraft/bin/node', '--input-type=module', '-', 'start', workspace], { input: terminalProbe }));
+  assert.equal(reattachedTerminal.cgroupNamespace, cgroupNamespace('hands'));
+  assert.notEqual(agent('hands').incarnation.id, agents.hands.incarnation.id);
+  assert.equal(gatewayStartedAt(), liveGatewayStart, 'Hands recovery does not restart the Gateway');
+  assert.notEqual(handsRecovered.body.core.executionIncarnation, replaced.body.core.executionIncarnation);
   passed = true;
   console.log(JSON.stringify({ ok: true, origin, services, persistence: true,
-    gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true,
+    gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true, handsRecovery: true,
     agentIncarnations: [agents.brain.incarnation.id, restarted.incarnation.id, reincarnated.incarnation.id], criticalChildExit: true }));
 } catch (error) {
   const logs = spawnSync('docker', ['compose', '--env-file', '/dev/null', ...composeFiles, '-p', name, 'logs', '--tail=100'],

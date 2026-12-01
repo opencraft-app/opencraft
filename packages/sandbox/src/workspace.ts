@@ -176,6 +176,8 @@ export interface WorkspaceEnvironmentBinding extends WorkspaceAgentLocation {
   readonly address: SandboxEnvironmentAddress;
   /** Admission for this environment's provider (createSandboxPool over the registered backend). */
   readonly pool: SandboxPool;
+  /** Bound on admission, which may queue while the provider is at capacity. */
+  readonly admissionTimeoutMs?: number;
   /** Remote images may still be starting after a provider admits the environment. */
   readonly agentStartupTimeoutMs?: number;
   /** Require a committed filesystem checkpoint before this environment can sleep. */
@@ -266,6 +268,7 @@ export function createWorkspaceRuntime(options: {
     binding,
     name: formatSandboxEnvironmentUri(binding.address),
     current: undefined as Bound | undefined,
+    retiring: undefined as Sandbox | undefined,
     opening: undefined as { promise: Promise<Bound>; allowCreate: boolean; restoreFrom?: string } | undefined,
     sleeping: undefined as Promise<boolean> | undefined,
   }));
@@ -281,9 +284,16 @@ export function createWorkspaceRuntime(options: {
   });
   const release = async (slot: (typeof slots)[number], bound: Bound, reason: string) => {
     if (slot.current !== bound) return;
+    slot.retiring = bound.sandbox;
     slot.current = undefined;
     emit({ type: "released", environment: slot.name, reason });
-    await bound.sandbox.close().catch(() => {});
+    await reclaim(slot);
+  };
+  const reclaim = async (slot: (typeof slots)[number]) => {
+    const retiring = slot.retiring;
+    if (!retiring) return;
+    await retiring.close();
+    if (slot.retiring === retiring) slot.retiring = undefined;
   };
   const awaitAgent = async (slot: (typeof slots)[number], sandbox: Sandbox) => {
     const timeout = slot.binding.agentStartupTimeoutMs;
@@ -313,6 +323,12 @@ export function createWorkspaceRuntime(options: {
     }
     const promise = (async () => {
       if (closed) throw fault("SANDBOX_CLOSED", "Workspace runtime is closed");
+      await reclaim(slot);
+      const timeout = slot.binding.admissionTimeoutMs;
+      const admission = () => ({
+        owner: options.owner,
+        ...(timeout === undefined ? {} : { signal: AbortSignal.timeout(timeout) }),
+      });
       const record = await options.store.read(slot.binding.address);
       let sandbox: Sandbox | undefined,
         attached = false;
@@ -321,7 +337,7 @@ export function createWorkspaceRuntime(options: {
       if (restoreFrom && snapshot?.id !== restoreFrom) throw fault("SANDBOX_UNAVAILABLE", "Workspace checkpoint changed");
       if (record?.receipt) {
         try {
-          sandbox = await slot.binding.pool.attachSandbox({ owner: options.owner, receipt: record.receipt });
+          sandbox = await slot.binding.pool.attachSandbox({ ...admission(), receipt: record.receipt });
           attached = true;
           restoredFrom = record.restoredFrom;
         } catch (error) {
@@ -336,7 +352,7 @@ export function createWorkspaceRuntime(options: {
       if (!sandbox && snapshot && slot.binding.pool.restoreSandbox) {
         if (snapshot.expiresAt !== undefined && snapshot.expiresAt <= Date.now()) snapshot = undefined;
         else try {
-          sandbox = await slot.binding.pool.restoreSandbox({ owner: options.owner, snapshot });
+          sandbox = await slot.binding.pool.restoreSandbox({ ...admission(), snapshot });
           restoredFrom = snapshot.id;
         } catch (error) {
           if (!(error instanceof SandboxCreationFault) || error.outcome !== "not-created") throw error;
@@ -344,7 +360,7 @@ export function createWorkspaceRuntime(options: {
         }
       }
       if (!sandbox && !allowCreate) throw fault("SANDBOX_UNAVAILABLE", "Workspace checkpoint could not be restored");
-      sandbox ??= await slot.binding.pool.createSandbox({ owner: options.owner });
+      sandbox ??= await slot.binding.pool.createSandbox(admission());
       let agent: WorkspaceAgentDescription;
       let placement: WorkspacePlacementRecord;
       const agentStartedAt = Date.now();
@@ -364,7 +380,8 @@ export function createWorkspaceRuntime(options: {
         });
         await options.store.write(slot.binding.address, placement);
       } catch (error) {
-        await sandbox.close().catch(() => {});
+        slot.retiring = sandbox;
+        await reclaim(slot);
         throw error;
       }
       if (closed) {
@@ -386,7 +403,7 @@ export function createWorkspaceRuntime(options: {
       slot.current = bound;
       // A provider-reported loss drops the binding at once; the next use attaches or
       // creates again (recovery, never replay) instead of failing one relay first.
-      void sandbox.lost?.then((loss) => release(slot, bound, `lost:${loss.reason}`));
+      void sandbox.lost?.then((loss) => release(slot, bound, `lost:${loss.reason}`)).catch(() => {});
       return bound;
     })().finally(() => {
       slot.opening = undefined;
@@ -565,6 +582,7 @@ export function createWorkspaceRuntime(options: {
       for (const slot of slots) {
         await slot.sleeping?.catch(() => {});
         await slot.opening?.promise.catch(() => {});
+        await reclaim(slot);
         const record = await options.store.read(slot.binding.address);
         if (record?.receipt && !slot.binding.pool.discardSandbox)
           throw fault("SANDBOX_UNAVAILABLE", `${slot.name} cannot discard its instance`);
@@ -581,7 +599,7 @@ export function createWorkspaceRuntime(options: {
       closed = true;
       await Promise.allSettled(slots.flatMap((slot) => [slot.sleeping, slot.opening?.promise]));
       const results = await Promise.allSettled(
-        slots.map((slot) => (slot.current ? release(slot, slot.current, "close") : undefined)),
+        slots.map((slot) => (slot.current ? release(slot, slot.current, "close") : reclaim(slot))),
       );
       if (results.some((result) => result.status === "rejected"))
         throw fault("SANDBOX_CLEANUP", "Workspace runtime cleanup is unconfirmed");
