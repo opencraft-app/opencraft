@@ -1273,9 +1273,7 @@ test("oversized first-page fallback stays paginated through the real client read
     assert.equal(session.views.get(id)?.turns[0]?.items[0]?.text, turns[4]!.items[0]!.text);
     assert.ok(calls.some(call => call.method === "thread/turns/list" && call.params.detailItemRange));
     assert.equal(calls.some(call => call.params?.includeTurns === true), false);
-    const explicit = await f.rpc("explicit-oversize", "thread/read", { threadId: id, includeTurns: true });
-    assert.equal(explicit.thread.turns.length, 5);
-    assert.ok(Buffer.byteLength(JSON.stringify(explicit)) < 8 * 1024 * 1024);
+    await assert.rejects(f.rpc("explicit-oversize", "thread/read", { threadId: id, includeTurns: true }), { code: -32072 });
     assert.ok((await f.rpc("control-after-oversize", "model/list", {})).data.length);
   } finally { await session.dispose(); await client.close(); }
 });

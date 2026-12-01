@@ -259,7 +259,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     // transport failures. A native stale reply is a definitive rejection.
     const stale = pending.method === 'turn/steer' && (/^no active turn to steer[.!]?$/i.test(message) || /^expected active turn id\b/i.test(message));
     const unmaterialized=['thread/read','thread/turns/list'].includes(pending.method)&&(pending.includeTurns===true||pending.method==='thread/turns/list')&&typeof pending.threadId==='string'&&error?.code===-32600
-      &&message===`thread ${pending.threadId} is not materialized yet; includeTurns is unavailable before first user message`;
+      &&message===`thread ${pending.threadId} is not materialized yet; ${pending.method==='thread/turns/list'?'thread/turns/list':'includeTurns'} is unavailable before first user message`;
     // Early in a new session native can also report its turn listing as not supported yet
     // (-32601); the history is not readable yet, but this is no evidence the session is new.
     // On Windows the new session's rollout file can exist before its first line is written.

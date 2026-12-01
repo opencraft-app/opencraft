@@ -32,11 +32,12 @@ def locate(id):
 def physical(path,meta,fallback):
  match=re.search(r'([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})[.]jsonl$',str(path))
  return match.group(1) if match else meta.get('rollout_id',fallback)
-segments=[];seen=set();p=canonical(q['source']);end=None;id=q['threadId']
+segments=[];seen=set();p=canonical(q['source']);end=None;id=q['threadId'];required=[]
 while True:
  check();meta=header(p);id=physical(p,meta,id)
  if id in seen:raise RuntimeError('Native lineage cycle')
  seen.add(id);base=meta.get('history_base');start=base['end_ordinal_exclusive']+1 if base else (1 if meta else 0)
+ required.append((id,end['end_byte_offset'] if end else q.get('sourceBytes',p.stat().st_size)))
  if end is not None:
   bound=end['end_byte_offset']
   if not isinstance(bound,int) or bound<0 or bound>p.stat().st_size:raise RuntimeError('Native lineage cutoff escaped source')
@@ -66,6 +67,11 @@ if not {'thread_id','turn_id','item_id','rollout_ordinal','item_json'}.issubset(
 turncols={row[1] for row in db.execute('PRAGMA table_info(thread_turns)')}
 if not {'thread_id','turn_id'}.issubset(turncols):print('null');sys.exit(0)
 if not any(db.execute('SELECT 1 FROM thread_turns WHERE thread_id=? AND turn_id=? LIMIT 1',(sid,q['turnId'])).fetchone() for sid,_,_ in segments):print('null');sys.exit(0)
+progresscols={row[1] for row in db.execute('PRAGMA table_info(thread_history_projection_state)')}
+if not {'thread_id','next_rollout_byte_offset'}.issubset(progresscols):print('null');sys.exit(0)
+for sid,boundary in required:
+ progress=db.execute('SELECT next_rollout_byte_offset FROM thread_history_projection_state WHERE thread_id=?',(sid,)).fetchone()
+ if progress is None or progress[0]<boundary:print('{"pending":true}');sys.exit(0)
 clockcols=[name for name in ['started_at_ms','completed_at_ms'] if name in cols]
 fields=['rowid','item_id','rollout_ordinal']+(['item_type'] if 'item_type' in cols else [])+clockcols
 metadata=q['metadata'];items=[];blobs=[];digest=hashlib.sha256();size=0

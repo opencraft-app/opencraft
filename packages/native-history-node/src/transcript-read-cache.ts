@@ -395,7 +395,7 @@ export class TranscriptReadCache {
         const started = performance.now();
         observeStart(observer, "reconcile");
         let observed: { kind: "hit" | "rebuild" | "increment"; nativeBytes: number };
-        try { observed = await this.reconcile(threadId, path, source, snapshotSource ?? undefined, effectiveSignal, observer); }
+        try { observed = await this.reconcile(threadId, path, source, snapshotSource ?? undefined, effectiveSignal, observer, thread.historyMode === "paginated"); }
         finally { observe(observer, "reconcile", started); }
         ensureCurrent();
         const pageStarted = performance.now();
@@ -403,7 +403,7 @@ export class TranscriptReadCache {
         try {
         let page: ThreadTurnsListResponse;
         try {
-          page = await this.storage.readPage(threadId, cursor, limit, inside ? "notLoaded" : itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns, detailItemRange);
+          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns, detailItemRange, Boolean(inside));
         }
         catch (error) {
           if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || object(error).code === -32072 || attempt === 1) throw error;
@@ -467,7 +467,7 @@ export class TranscriptReadCache {
             await this.storage.hydrate(threadId, materialized, resources);
             ensureCurrent();
           }
-          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, inside ? "notLoaded" : itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0, detailItemRange);
+          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0, detailItemRange, Boolean(inside));
         }
         if (inside) await inside();
         await awaitWithAbort((snapshotSource ?? source)!.validate(), effectiveSignal); ensureCurrent();
@@ -537,7 +537,7 @@ export class TranscriptReadCache {
     const resources = await this.prepareImages(threadId, turns, signal);
     return this.storage.snapshot(threadId,turns,{position:source.position,identity:source.identity,path:source.path},watermark,meta,rebuild,resources);
   }
-  private async reconcile(threadId: string, path: string, source: NativeRolloutSource | undefined, snapshotSource?: NativeTranscriptSnapshotSource, signal?: AbortSignal, observer?: HistoryReadObserver): Promise<{ kind: "hit" | "rebuild" | "increment"; nativeBytes: number }> {
+  private async reconcile(threadId: string, path: string, source: NativeRolloutSource | undefined, snapshotSource?: NativeTranscriptSnapshotSource, signal?: AbortSignal, observer?: HistoryReadObserver, requireNativeProjection = false): Promise<{ kind: "hit" | "rebuild" | "increment"; nativeBytes: number }> {
     throwIfAborted(signal);
     const native = snapshotSource ? { ...snapshotSource } : await stamp(path);
     native.watermark = JSON.stringify([(snapshotSource ?? source)!.key, native.watermark]);
@@ -580,7 +580,14 @@ export class TranscriptReadCache {
           const p = object(row.payload);
           if (row.type === "compacted" || p.type === "thread_rolled_back") rebuild = true;
           return typeof p.turn_id === "string" ? p.turn_id : null;
-        }, oversized: () => true,
+        }, oversized: head => {
+          const kind = /"type"\s*:\s*"([^"]+)"/.exec(head)?.[1];
+          if (kind !== "response_item" && kind !== "event_msg" && kind !== "turn_context") return true;
+          if (/"type"\s*:\s*"thread_rolled_back"/.test(head)) return true;
+          const id = /"turn_id"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(head)?.[1];
+          if (id) { try { dirty.add(JSON.parse(id)); } catch { return true; } }
+          return false;
+        },
       }); } finally { observe(observer, "scan", scanStarted); }
       bytes += read.bytes; identity = read.identity;
       for (const id of read.events) dirty.add(id);
@@ -620,10 +627,11 @@ export class TranscriptReadCache {
     if (!rebuild) {
       // A missing boundary implies a native rewrite. Start fresh next read and
       // never publish this suffix against stale older rows.
-      if (max.seq !== null && !reachedBoundary) { await this.storage.drop(threadId); return this.reconcile(threadId, path, source, snapshotSource, signal, observer); }
+      if (max.seq !== null && !reachedBoundary) { await this.storage.drop(threadId); return this.reconcile(threadId, path, source, snapshotSource, signal, observer, requireNativeProjection); }
       const resources = await this.prepareImages(threadId, fresh, signal);
       await this.storage.append(threadId,fresh.reverse(),Number(max.seq??-1)+1,resources);
     }
+    if (this.port.nativeSqliteItems && source) await this.storage.assertNativeProgress(threadId, source.nativeHome, path, cursor, requireNativeProjection);
     await this.storage.finish(threadId,native.watermark,cursor,native.identity,path,meta?.epoch??randomUUID());
     return { kind: rebuild ? "rebuild" : "increment", nativeBytes: bytes };
   }

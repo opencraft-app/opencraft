@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile, readdir, appendFile, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, readdir, appendFile, readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { join } from "node:path";
@@ -26,6 +26,8 @@ async function fixture(
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT);
     CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_type TEXT,rollout_ordinal INTEGER,item_json TEXT);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT PRIMARY KEY,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);
+    INSERT INTO thread_history_projection_state VALUES('thread',3,1);
     INSERT INTO thread_turns VALUES('thread','turn'); BEGIN`);
   const put = db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)");
   const payload = large ? '图😀\\\"'.repeat(1024 * 1024) : "a".repeat(Math.floor(2.7 * 1024 * 1024));
@@ -81,6 +83,13 @@ async function fixture(
     home,
     payload,
     total,
+    async advanceProjection() {
+      const db = new DatabaseSync(join(home, "thread_history_1.sqlite"));
+      db.prepare("UPDATE thread_history_projection_state SET next_rollout_byte_offset=? WHERE thread_id='thread'").run(
+        (await stat(path)).size,
+      );
+      db.close();
+    },
     read,
     get history() {
       return history;
@@ -108,6 +117,7 @@ test("125MiB completed Turn with 252 Items opens, pages Items by bytes and resto
   });
   assert.equal(detail.data[0].items[0].result, f.payload);
   assert.equal(detail.data[0].items.length, 1);
+  const warmBytes = (await stat(join(f.history.cache.directory, "thread.turns.jsonl"))).size;
   let cursor = null,
     found = 0,
     pages = 0;
@@ -126,9 +136,12 @@ test("125MiB completed Turn with 252 Items opens, pages Items by bytes and resto
   } while (cursor !== null);
   assert.equal(found, 252);
   assert.ok(pages > 20, "byte budget splits pages before the requested count");
-  const full = (await f.history.request("thread/read", { threadId: "thread", includeTurns: true })) as any;
-  assert.equal(full.thread.turns[0].items.length, 252);
-  assert.ok(Buffer.byteLength(JSON.stringify(full)) < HISTORY_PAGE_BYTE_BUDGET);
+  assert.equal(
+    (await stat(join(f.history.cache.directory, "thread.turns.jsonl"))).size,
+    warmBytes,
+    "warm Item pages never reimport the Turn",
+  );
+  await assert.rejects(f.history.request("thread/read", { threadId: "thread", includeTurns: true }), { code: -32072 });
   for (const name of await readdir(f.history.cache.directory))
     if (name.endsWith(".items"))
       assert.equal(
@@ -172,6 +185,63 @@ test("page reserves sibling metadata before retaining a nearly full-budget body"
   assert.equal(page.data[0].items[252].text, "short");
 });
 
+test("single-item disclosure near the frame limit provides readable byte ranges", async (t) => {
+  const text = "x".repeat(HISTORY_PAGE_BYTE_BUDGET - 1500);
+  const f = await fixture(t, 1, false, { item: () => ({ id: "near-limit", type: "agentMessage", text }) });
+  const preview = await f.read();
+  const detail = await f.read({ detailTurnId: "turn", detailItemId: "near-limit", itemsView: "full" });
+  assert.ok(detail.data[0].items[0].historyDetail.byteLength > 0);
+  let offset = 0;
+  const parts: Buffer[] = [];
+  do {
+    const page = await f.read({
+      detailTurnId: "turn",
+      detailItemId: "near-limit",
+      cursor: preview.data[0].items[0].historyDetail.cursor,
+      detailItemRange: { offset, maxBytes: HISTORY_ITEM_CHUNK_BYTES },
+      itemsView: "full",
+    });
+    const chunk = page.data[0].items[0].historyContentChunk;
+    parts.push(Buffer.from(chunk.data, "base64"));
+    offset = chunk.nextOffset;
+  } while (offset !== null);
+  assert.equal(JSON.parse(Buffer.concat(parts).toString()).text, text);
+});
+
+test("JSONL ahead of the Native WAL cannot permanently seal a stale cached Turn", async (t) => {
+  const f = await fixture(t, 1, false);
+  await f.read();
+  const index = () => {
+    const db = new DatabaseSync(join(f.root, "cache/transcript-index.sqlite"), { readOnly: true });
+    try {
+      return db.prepare("SELECT epoch,source_cursor FROM opencraft_cache_meta WHERE thread_id='thread'").get()!;
+    } finally {
+      db.close();
+    }
+  };
+  const before = index();
+  await appendFile(
+    join(f.home, "rollout.jsonl"),
+    '{"type":"event_msg","payload":{"type":"agent_message","turn_id":"turn","message":"fresh"}}\n',
+  );
+  await assert.rejects(f.read(), { code: -32073 });
+  assert.equal(index().source_cursor, before.source_cursor, "lagging SQLite cannot advance the accepted log boundary");
+  const db = new DatabaseSync(join(f.home, "thread_history_1.sqlite"));
+  db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run(
+    "thread",
+    "turn",
+    "fresh",
+    "agentMessage",
+    1,
+    JSON.stringify({ id: "fresh", type: "agentMessage", text: "fresh" }),
+  );
+  db.close();
+  await f.advanceProjection();
+  const recovered = await f.read();
+  assert.equal(recovered.data[0].items.at(-1).text, "fresh");
+  assert.equal(index().epoch, before.epoch, "catching up retains existing reader cursors");
+});
+
 test("Item reads repair a missing blob, stale details recover by Turn ID, and descending cursors survive append", async (t) => {
   const f = await fixture(t, 3, false);
   const page = await f.read();
@@ -199,6 +269,7 @@ test("Item reads repair a missing blob, stale details recover by Turn ID, and de
     join(f.home, "rollout.jsonl"),
     JSON.stringify({ type: "turn_context", payload: { turn_id: "turn" } }) + "\n",
   );
+  await f.advanceProjection();
   const older = (await f.history.request("thread/items/list", {
     threadId: "thread",
     turnId: "turn",
@@ -229,14 +300,24 @@ test("Item reads repair a missing blob, stale details recover by Turn ID, and de
 
 test("warm cache crosses a complete 65MiB appended record and retains a partial trailing line", async (t) => {
   const f = await fixture(t, 2, false);
-  await f.read();
+  const first = await f.read(),
+    oldCursor = first.data[0].items[0].historyDetail.cursor;
   const path = join(f.home, "rollout.jsonl");
   await appendFile(path, '{"type":"response_item","payload":{"padding":"');
   for (let n = 0; n < 65; n++) await appendFile(path, "x".repeat(1024 * 1024));
   await appendFile(path, '"}}\n{"type":"turn_context","payload":');
+  await f.advanceProjection();
   assert.equal((await f.read()).data[0].items.length, 2);
+  assert.equal(
+    (await f.read()).data[0].items[0].historyDetail.cursor,
+    oldCursor,
+    "large ordinary append keeps the epoch",
+  );
   await appendFile(path, '{"turn_id":"turn"}}\n');
+  await f.advanceProjection();
   assert.equal((await f.read()).data[0].items.length, 2);
+  const detail = await f.read({ cursor: oldCursor, detailItemId: "image-0", itemsView: "full" });
+  assert.equal(detail.data[0].items[0].result, f.payload);
 });
 
 test("a missing Native SQLite uses an isolated disk spool for one oversized Item", async (t) => {
@@ -343,9 +424,11 @@ test("Fork lineage applies the parent cutoff, includes local continuation, and p
   );
   const db = new DatabaseSync(join(home, "thread_history_1.sqlite"));
   db.exec(
-    "CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT); CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_type TEXT,rollout_ordinal INTEGER,item_json TEXT,started_at_ms INTEGER,completed_at_ms INTEGER)",
+    "CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT); CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_type TEXT,rollout_ordinal INTEGER,item_json TEXT,started_at_ms INTEGER,completed_at_ms INTEGER); CREATE TABLE thread_history_projection_state(thread_id TEXT PRIMARY KEY,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER)",
   );
   db.prepare("INSERT INTO thread_turns VALUES(?,?)").run(child, "shared-turn");
+  db.prepare("INSERT INTO thread_history_projection_state VALUES(?,?,1)").run(parent, Buffer.byteLength(parentMeta));
+  db.prepare("INSERT INTO thread_history_projection_state VALUES(?,?,1)").run(child, (await stat(childPath)).size);
   const put = db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?,?,?)");
   for (const [sid, id, ordinal] of [
     [parent, "inherited", 1],

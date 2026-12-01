@@ -348,6 +348,7 @@ export class CodexTranscriptHistory {
             return { ...fallback, thread: { ...object(fallback.thread), historyMode: "paginated" } };
           }
           for (const turn of page.data) {
+            if (turn.items?.some((item) => item.historyDetail)) throw tooLarge();
             bytes += Buffer.byteLength(JSON.stringify(turn)) + (turns.length ? 1 : 0);
             if (bytes > CODEX_TRANSCRIPT_PAGE_BYTES) throw tooLarge();
             turns.push(turn);

@@ -44,6 +44,7 @@ export function materializeNativeTurn(
   source: string,
   blobDirectory: string,
   cancellation?: { path: string; deadline: number },
+  sourceBytes?: number,
 ): NativeProjection | null {
   const nativePath = join(home, "thread_history_1.sqlite");
   if (!existsSync(nativePath)) return null;
@@ -65,6 +66,7 @@ export function materializeNativeTurn(
       metadata,
       deadline,
       cancel: cancellation?.path,
+      ...(sourceBytes === undefined ? {} : { sourceBytes }),
     }),
     encoding: "utf8",
     timeout: Math.max(1, deadline - Date.now()),
@@ -79,7 +81,13 @@ export function materializeNativeTurn(
         (child.stderr?.slice(-1024) ?? child.error?.message ?? "reader failed"),
     );
   }
-  return JSON.parse(child.stdout) as NativeProjection | null;
+  const result = JSON.parse(child.stdout);
+  if (result?.pending)
+    throw Object.assign(Error("Native history projection is catching up"), {
+      code: -32073,
+      data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true },
+    });
+  return result as NativeProjection | null;
 }
 
 export function materializeNativeRpcTurn(

@@ -2863,6 +2863,26 @@ test('oversized Item disclosure assembles bounded Unicode JSON chunks and preser
   } finally { await h.close(); }
 });
 
+test('detail disclosures reserve two readers and cancel queued work without sending it', async () => {
+  const previews = ['a','b','c'].map(id => ({ id, type:'commandExecution', aggregatedOutput:null, historyDetail:{cursor:'detail'} }));
+  let armed=false; const releases:Array<()=>void>=[], admitted=Promise.withResolvers<void>();
+  const h=await createHarness({historyMode:'paginated',readHistory:true,itemDetails:true,
+    holdTurnsResponse:reply=>{if(!armed)reply();else{releases.push(reply);if(releases.length===2)admitted.resolve();}},
+    turnsPages:{null:{data:[{id:'tail',items:previews}],nextCursor:null},detail:{data:[{id:'tail',items:previews.map(({historyDetail,...item})=>({...item,aggregatedOutput:'full'}))}],nextCursor:null}}});
+  try {
+    await h.runtime.resume.read('thread-one');armed=true;
+    const first=h.runtime.resume.loadItemDetails('thread-one',['a']),second=h.runtime.resume.loadItemDetails('thread-one',['b']);
+    const controller=new AbortController();
+    const queued=h.runtime.resume.loadItemDetails('thread-one',['c'],controller.signal).then(()=>assert.fail('Queued disclosure was cancelled'),error=>error);
+    await admitted.promise;
+    assert.equal(h.requests.filter(r=>r.params.detailItemId).length,2);
+    controller.abort();assert.equal((await queued).code,'ABORTED');
+    releases.forEach(release=>release());await Promise.all([first,second]);
+    assert.equal(h.requests.filter(r=>r.params.detailItemId).length,2);
+    assert.ok(h.runtime.views.get('thread-one')?.turns[0]?.items.find(item=>item.id==='c')?.historyDetail);
+  } finally { await h.close(); }
+});
+
 test('Items beyond the inline budget expose a bounded streaming API and retain projected metadata', async () => {
   const length = 70 * 1024 * 1024, preview = { id: 'large', type: 'agentMessage', sender: { actorId: 'verified' },
     historyDetail: { cursor: 'large-detail', byteLength: length, sha256: 'same-body' } };

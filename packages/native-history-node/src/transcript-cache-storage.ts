@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, isAbsolute } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { openManagedDatabase, createSchemaValidator, type DatabaseOutcome } from "@opencraft/sqlite-node";
 import type { AppServerTurn, HistoryImageResource, ThreadTurnsListResponse } from "@opencraft/appserver-protocol";
 import { materializeNativeTurn, materializeNativeRpcTurn, indexProjection, readItemBytes, ITEM_CHUNK_BYTES, type ItemOffset, type NativeProjection } from "./native-history-materializer.js";
@@ -160,10 +160,25 @@ export class TranscriptCacheStorage {
    * time. The old JSONL/index format remains readable by the previous adapter. */
   hydrateNative(threadId: string, turn: AppServerTurn, home: string, cancellation?: { path: string; deadline: number }): boolean {
     return this.storeNativeProjection(threadId, turn, encode => materializeNativeTurn(home, this.directory, threadId, turn,
-      encode, String(this.meta(threadId)?.source_path), this.paths(threadId).blobs, cancellation));
+      encode, String(this.meta(threadId)?.source_path), this.paths(threadId).blobs, cancellation, Number(this.meta(threadId)?.source_cursor ?? 0)));
   }
   hydrateNativeRPC(threadId: string, turn: AppServerTurn, home: string, socket: string, params: Record<string, unknown>, cancellation?: { path: string; deadline: number }): boolean {
     return this.storeNativeProjection(threadId, turn, encode => materializeNativeRpcTurn(home, this.directory, threadId, turn, socket, params, encode, cancellation));
+  }
+  assertNativeProgress(threadId: string, home: string, source: string, minimumBytes: number, required: boolean): void {
+    const path = join(home, "thread_history_1.sqlite");
+    if (!existsSync(path)) return;
+    const rel = relative(realpathSync(home), realpathSync(path));
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw Error("Native history escaped its HOME");
+    // Foreign Native database: read-only and never migrated by this owner.
+    const native = new DatabaseSync(path, { readOnly: true });
+    try {
+      if (!native.prepare("SELECT 1 FROM sqlite_schema WHERE name='thread_history_projection_state'").get()) return;
+      const physical = /([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl$/i.exec(source)?.[1] ?? threadId;
+      const row = native.prepare("SELECT next_rollout_byte_offset AS progress FROM thread_history_projection_state WHERE thread_id=?").get(physical);
+      if ((!row && required) || row && Number(row.progress) < minimumBytes) throw Object.assign(Error("Native history projection is catching up"),
+        { code: -32073, data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true } });
+    } finally { native.close(); }
   }
   private storeNativeProjection(threadId: string, turn: AppServerTurn, make: (encode: (item: import("@opencraft/appserver-protocol").AppServerThreadItem) => { item: import("@opencraft/appserver-protocol").AppServerThreadItem; blobs: { hash: string; size: number }[] }) => NativeProjection | null): boolean {
     const paths = this.paths(threadId), row = this.turn(threadId, turn.id), epoch = this.meta(threadId)?.epoch;
@@ -294,7 +309,7 @@ export class TranscriptCacheStorage {
     if (!data.length && offset < ordered.length) throw Error("Transcript Item metadata exceeds byte budget");
     return { data, nextCursor: offset + data.length < ordered.length ? `transcript-items:${meta.epoch}:${row.turn_seq}:${direction}:${Buffer.from(ordered[offset + data.length - 1]!.id).toString("base64url")}` : null };
   }
-  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string, pageBytes?: number, hydrationTurns?: number, detailItemRange?: { offset: number; maxBytes: number }): ThreadTurnsListResponse {
+  readPage(threadId: string, cursor: string | null, limit: number, itemsView: TranscriptItemsView, sortDirection: "asc" | "desc", detailItemId?: string, imageResources = false, turnId?: string, pageBytes?: number, hydrationTurns?: number, detailItemRange?: { offset: number; maxBytes: number }, hydrationOnly = false): ThreadTurnsListResponse {
     const db = this.database(), meta = db.prepare("SELECT * FROM opencraft_cache_meta WHERE thread_id=?").get(threadId)! as Row;
     let before = Number.MAX_SAFE_INTEGER;
     let after = -Number.MAX_SAFE_INTEGER;
@@ -351,6 +366,7 @@ export class TranscriptCacheStorage {
           turn = JSON.parse(buffer.toString("utf8")) as AppServerTurn;
         }
         if (turn.id !== row.turn_id || !Array.isArray(turn.items)) throw new Error("Corrupt transcript projection");
+        if (hydrationOnly) return { ...turn, items: [] };
         if (itemsView === "text") turn = { ...turn, items: (turn.items ?? []).filter(item => item.type === "userMessage" || item.type === "agentMessage") };
         // The wire's existing full-items contract is lossless. Cold bodies are
         // stored separately, then restored only for the requested ten Turns.
@@ -436,7 +452,10 @@ export class TranscriptCacheStorage {
           if (!detailItemRange && size > itemBudget - reserved) {
             // A page budget is not an oversized Item. Its own disclosure has
             // an independent budget; do not duplicate small bodies on disk.
-            projected = stub({ ...item, historyDetail: projected.historyDetail });
+            if (detailItemId) {
+              const record = rawResources.get(item.id) ?? this.detailRecord(threadId, row, item);
+              projected = { ...stub(item), historyDetail: { cursor: detailCursor, byteLength: record.item.bytes, sha256: record.item.sha256 } };
+            } else projected = stub({ ...item, historyDetail: projected.historyDetail });
             size = Buffer.byteLength(JSON.stringify(projected)) + 1;
           }
           itemBudget -= size;
