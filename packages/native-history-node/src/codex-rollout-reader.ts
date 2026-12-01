@@ -37,11 +37,14 @@ export async function findNextNewline(
   file: import("node:fs/promises").FileHandle,
   from: number,
   limit = 64 * 1024 * 1024,
+  signal?: AbortSignal,
+  fileBoundary = false,
 ): Promise<number | null> {
   const chunkSize = 64 * 1024;
   const chunk = Buffer.alloc(chunkSize);
   let offset = 0;
   while (offset < limit) {
+    signal?.throwIfAborted();
     const toRead = Math.min(chunkSize, limit - offset);
     const { bytesRead } = await file.read(chunk, 0, toRead, from + offset);
     if (bytesRead === 0) return null;
@@ -51,6 +54,7 @@ export async function findNextNewline(
     }
     offset += bytesRead;
   }
+  if (fileBoundary) return null;
   throw new OversizedRolloutLineError("Usage rollout line exceeds 64 MiB limit without newline");
 }
 
@@ -63,6 +67,8 @@ export interface RolloutReadOptions<T> {
   select(head: string): boolean;
   retain(value: any, end: number): T | null;
   maxRecords?: number;
+  lineScanBytes?: number;
+  signal?: AbortSignal;
   /** A body too large for this bounded batch is left to its native reader. */
   oversized?(head: string): boolean;
 }
@@ -97,7 +103,7 @@ export async function readRolloutIncrement<T>(options: RolloutReadOptions<T>): P
       if (events.length >= (options.maxRecords ?? 128)) break;
     }
     if (start === 0 && bytesRead === capacity) {
-      const end = await findNextNewline(file, options.cursor);
+      const end = await findNextNewline(file, options.cursor, options.lineScanBytes, options.signal, options.lineScanBytes !== undefined);
       if (end !== null) {
         missing = options.oversized?.(buffer.subarray(0, 65536).toString("utf8")) ?? true;
         cursor = end;

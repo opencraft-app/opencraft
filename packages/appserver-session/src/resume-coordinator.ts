@@ -2,7 +2,7 @@ import { elapsedClock, type ElapsedClock } from "@opencraft/appserver-client/clo
 import { executionEngineExtension } from "@opencraft/appserver-client";
 import { Context, Service } from "@deepseek-ai/cordis";
 import { AppServerClientError, AppServerRpcError, isRetryableAppServerRpcError, isHistoryResponseTooLargeError, type AppServerClient } from "@opencraft/appserver-client";
-import { OPENCRAFT_RESUME_HISTORY_EXTENSION, buildResumeHistoryRequest, type AppServerThread, type ThreadHistoryCheckpoint, type ThreadResumeParams, type ThreadResumeResponse, type ThreadForkResponse } from "@opencraft/appserver-protocol";
+import { OPENCRAFT_RESUME_HISTORY_EXTENSION, buildResumeHistoryRequest, type AppServerThread, type ThreadHistoryCheckpoint, type ThreadResumeParams, type ThreadResumeResponse, type ThreadForkResponse, type AppServerThreadItem } from "@opencraft/appserver-protocol";
 
 import type { DerivedHistoryPorts, DerivedReadContext } from "./derived-history";
 import type { HydratedThreadHistory, ResumeHistoryContext } from "./history-strategies";
@@ -587,9 +587,9 @@ export class ThreadResumeCoordinatorService extends Service {
       const tail = preservePrefix ? current.turns.slice(anchor) : current.turns;
       // In-flight older/detail reads belong to this same source, not a new
       // source per polling tick. Fresh baselines still retire their ownership.
-      if (!preservePrefix || !this.readContexts.has(threadId)) {
+      if (!preservePrefix || !this.readContexts.has(threadId) || this.readContexts.get(threadId)?.openArchivedHistory !== openArchivedHistory) {
         this.retireHistoryContext(threadId, true);
-        this.readContexts.set(threadId, { generation, hydrateItems: !supportsWindow });
+        this.readContexts.set(threadId, { generation, hydrateItems: !supportsWindow, openArchivedHistory });
       }
       return {
         ...current, thread: { ...metadata, historyTurnCount: page?.totalTurnCount ?? metadata.historyTurnCount }, connectionGeneration: generation,
@@ -721,31 +721,38 @@ export class ThreadResumeCoordinatorService extends Service {
 
   /** Hydrate just the requested Items, retaining every live replacement and
    * the history source/epoch that admitted the preview. No execution Resume. */
+  private readonly detailReaders = new Set<Promise<void>>();
+  private async withDetailReader<T>(operation: HistoryOperation<unknown>, read: () => Promise<T>): Promise<T> {
+    while (this.detailReaders.size >= 2) { await waitForHistory(Promise.race(this.detailReaders), operation.signal); operation.assertCurrent(); }
+    operation.assertCurrent();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; }); this.detailReaders.add(held);
+    try { return await read(); } finally { this.detailReaders.delete(held); release(); }
+  }
   async loadItemDetails(threadId: string, itemIds: readonly string[], signal?: AbortSignal): Promise<void> {
     // Each disclosure owns its own cancellation. Identical native work may
     // still coalesce at the Host, which already tracks independent waiters.
     const slots = new Map<string, HistoryOperation<void>>();
-    const pending = this.startHistoryOperation(slots, threadId, signal, async operation => {
+    const pending = this.startHistoryOperation(slots, threadId, signal, operation => this.withDetailReader(operation, async () => {
       const source = this.readContexts.get(threadId) ?? this.historyContexts.get(threadId);
       const baseline = this.ctx.threadViews.get(threadId);
       if (!source || !baseline) return;
+      const archive = "openArchivedHistory" in source && source.openArchivedHistory === true ? { openArchivedHistory: true as const } : {};
       const requested = new Set(itemIds);
       for (const turn of baseline.turns) for (const item of turn.items ?? []) {
         if (!requested.has(item.id) || !item.historyDetail) continue;
         operation.assertCurrent();
-        const page = await this.client.request("thread/turns/list", {
-          threadId, cursor: item.historyDetail.cursor, detailItemId: item.id,
-          limit: 1, itemsView: "full", sortDirection: "desc",
-        }, { timeoutMs: this.requestTimeoutMs, priority: "user-visible", signal: operation.signal });
-        operation.assertCurrent();
-        if ((this.readContexts.get(threadId) ?? this.historyContexts.get(threadId)) !== source) throw historyAborted();
-        const fullTurn = page.data[0], full = fullTurn?.items?.find(candidate => candidate.id === item.id);
-        if (fullTurn?.id !== turn.id || !full || full.historyDetail) throw new Error("History Item detail is unavailable");
+        const { restoreHistoryItem } = await import("./item-detail-stream");
+        const full = await restoreHistoryItem(this.client, { threadId, detailTurnId: turn.id, detailItemId: item.id, cursor: item.historyDetail.cursor, ...archive },
+          item, this.requestTimeoutMs, operation.signal, () => {
+            operation.assertCurrent();
+            if ((this.readContexts.get(threadId) ?? this.historyContexts.get(threadId)) !== source) throw historyAborted();
+          });
         this.ctx.threadViews.update(threadId, view => ({ ...view, turns: view.turns.map(current => current.id !== turn.id ? current : {
           ...current, items: current.items?.map(candidate => candidate === item ? { ...full, ...Object.fromEntries(["startedAtMs", "completedAtMs"].flatMap(key => full[key] == null && item[key] != null ? [[key, item[key]]] : [])) } : candidate),
         }) }));
       }
-    });
+    }));
     const operation = slots.get(threadId);
     if (operation) {
       const requests = this.itemDetailRequests.get(threadId) ?? new Set<HistoryOperation<void>>();
@@ -756,6 +763,27 @@ export class ThreadResumeCoordinatorService extends Service {
       }).catch(() => {});
     }
     return pending;
+  }
+
+  /** Stream canonical JSON without assembling an unbounded Item. The consumer
+   * receives the Host's verified public metadata separately from native bytes. */
+  async streamItemDetail(threadId: string, itemId: string,
+    write: (chunk: Uint8Array, projected: AppServerThreadItem) => void | Promise<void>, signal?: AbortSignal): Promise<void> {
+    const slots = new Map<string, HistoryOperation<void>>();
+    return this.startHistoryOperation(slots, threadId, signal, async operation => {
+      const source = this.readContexts.get(threadId) ?? this.historyContexts.get(threadId);
+      const turn = this.ctx.threadViews.get(threadId)?.turns.find(turn => turn.items?.some(item => item.id === itemId));
+      const item = turn?.items?.find(item => item.id === itemId);
+      if (!source || !turn || !item?.historyDetail) throw new Error("History Item detail is unavailable");
+      const archive = "openArchivedHistory" in source && source.openArchivedHistory === true ? { openArchivedHistory: true as const } : {};
+      const assertSource = () => {
+        operation.assertCurrent();
+        if ((this.readContexts.get(threadId) ?? this.historyContexts.get(threadId)) !== source) throw historyAborted();
+      };
+      const { streamHistoryItem } = await import("./item-detail-stream"); assertSource();
+      await streamHistoryItem(this.client, { threadId, detailTurnId: turn.id, detailItemId: itemId, cursor: item.historyDetail.cursor, ...archive },
+        this.requestTimeoutMs, operation.signal, assertSource, write);
+    });
   }
 
   loadOlder(threadId: string, signal?: AbortSignal, options: Pick<HistoryReadOptions, "openArchivedHistory"> = {}): Promise<ThreadView> {

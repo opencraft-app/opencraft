@@ -15,6 +15,7 @@ type InitialConfiguration = {
   settings: Record<string, unknown>;
   environmentKey?: string | null;
   turnIds?: readonly string[];
+  historyProof?: Promise<void>;
 };
 
 const DISABLED_SESSION_MCP = { enabled: false, url: 'http://127.0.0.1:1/mcp' } as const;
@@ -41,6 +42,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
   private socket?: WebSocket;
   private historyReads?: CodexCoreReadIsolation;
   private sequence = 0;
+  private activityRevision = 0;
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout>; method: string; threadId?:unknown; includeTurns?:unknown; initial?:InitialConfiguration; observedTurn?:boolean }>();
   private failed = false;
   serverInfo: unknown;
@@ -115,7 +117,10 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       current();
       if(read?.thread?.status?.type!=='idle'||read.thread.ephemeral===true)throw new CodexBridgeError('unsupported','cliUnavailable');
       try {
-        const full = await this.request('thread/read',{threadId,includeTurns:true},Math.max(1,deadline-performance.now())) as any;
+        await initial.historyProof;
+        current();
+        const headerIds = await this.turnHeaderIds(threadId, Math.max(1, deadline - performance.now()));
+        const full = { thread: { turns: headerIds.map(id => ({ id })) } };
         if (initial.origin === 'fork') {
           const rawTurns = full?.thread?.turns;
           const actualTurnIds = Array.isArray(rawTurns) && rawTurns.every((t: any) => typeof t?.id === 'string')
@@ -130,6 +135,9 @@ export class CodexOwnerConnection implements CodexOwnerPort {
           } else {
             this.initialConfigurations.delete(threadId);
           }
+        } else if (headerIds.length === 0 && this.initialConfigurations.get(threadId) === initial) {
+          if (matchesInstalledConfiguration(initial.config, environment, sessionMcp) && (initial.environmentKey ?? null) === desiredEnvironmentKey) return;
+          initialSettings = initial.settings;
         } else {
           // A materialized history defeats creation evidence, even if no event was observed.
           this.initialConfigurations.delete(threadId);
@@ -227,7 +235,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
           initial.settings = { ...initial.settings, ...settings, sandbox: settings.sandboxPolicy, reasoningEffort: settings.effort };
         }
       }
-      if(p.method==='turn/started'){const threadId=(p.params as any)?.threadId;if(typeof threadId==='string'){this.initialConfigurations.delete(threadId);for(const request of this.pending.values())if(request.method==='turn/start'&&request.threadId===threadId)request.observedTurn=true;}}
+      if(p.method==='turn/started'){this.activityRevision++;const threadId=(p.params as any)?.threadId;if(typeof threadId==='string'){this.initialConfigurations.delete(threadId);for(const request of this.pending.values())if(request.method==='turn/start'&&request.threadId===threadId)request.observedTurn=true;}}
       if (typeof p.id === 'number' || typeof p.id === 'string') this.interaction(p.id, p.method, p.params);
       else this.notify(p.method, p.params);
       return;
@@ -250,14 +258,14 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     // Fixed native stale diagnostics; no substring inference for auth/quota or
     // transport failures. A native stale reply is a definitive rejection.
     const stale = pending.method === 'turn/steer' && (/^no active turn to steer[.!]?$/i.test(message) || /^expected active turn id\b/i.test(message));
-    const unmaterialized=pending.method==='thread/read'&&pending.includeTurns===true&&typeof pending.threadId==='string'&&error?.code===-32600
-      &&message===`thread ${pending.threadId} is not materialized yet; includeTurns is unavailable before first user message`;
+    const unmaterialized=['thread/read','thread/turns/list'].includes(pending.method)&&(pending.includeTurns===true||pending.method==='thread/turns/list')&&typeof pending.threadId==='string'&&error?.code===-32600
+      &&message===`thread ${pending.threadId} is not materialized yet; ${pending.method==='thread/turns/list'?'thread/turns/list':'includeTurns'} is unavailable before first user message`;
     // Early in a new session native can also report its turn listing as not supported yet
     // (-32601); the history is not readable yet, but this is no evidence the session is new.
     // On Windows the new session's rollout file can exist before its first line is written.
     // Its metadata is unreadable then too, whether or not turns were asked for.
-    const turnsUnavailable=!unmaterialized&&pending.method==='thread/read'&&(
-      pending.includeTurns===true&&error?.code===-32601&&message==='list_turns is not supported yet'
+    const turnsUnavailable=!unmaterialized&&['thread/read','thread/turns/list'].includes(pending.method)&&(
+      (pending.includeTurns===true||pending.method==='thread/turns/list')&&error?.code===-32601&&message==='list_turns is not supported yet'
       ||error?.code===-32603&&/^failed to read thread: thread-store internal error: failed to read session metadata [^\n]+: rollout at [^\n]+ is empty$/.test(message));
     const kind=stale?'stale-target':[-32600,-32601,-32602].includes(error?.code??0)?'explicit-reject':'unknown-outcome';
     if(kind==='explicit-reject'&&pending.initial&&!pending.observedTurn&&typeof pending.threadId==='string')this.initialConfigurations.set(pending.threadId,pending.initial);
@@ -272,15 +280,31 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     if (this.failed || this.socket?.readyState !== WebSocket.OPEN) throw new CodexBridgeError('unknown-outcome', 'Core connection unavailable');
     this.socket.send(JSON.stringify(value));
   }
-  readHistory(method: string, params: Record<string, unknown>): Promise<unknown> {
+  private async turnHeaderIds(threadId: string, timeoutMs: number): Promise<string[]> {
+    const ids: string[] = [], seen = new Set<string>(); let cursor: string | null = null;
+    const deadline = performance.now() + timeoutMs;
+    do {
+      if (this.failed || performance.now() >= deadline) throw new CodexBridgeError('unsupported', 'History header deadline expired');
+      const params = { threadId, cursor, limit: 100, itemsView: 'notLoaded', sortDirection: 'asc' };
+      const page = await (this.historyReads ? this.readHistory('thread/turns/list', params, Math.max(1, deadline - performance.now()))
+        : this.request('thread/turns/list', params, Math.max(1, deadline - performance.now()))) as any;
+      if (!Array.isArray(page?.data) || page.data.some((turn: any) => typeof turn?.id !== 'string')) throw new CodexBridgeError('unsupported', 'Invalid native Turn headers');
+      ids.push(...page.data.map((turn: any) => turn.id));cursor = page.nextCursor;
+      if (cursor !== null && (typeof cursor !== 'string' || seen.has(cursor))) throw new CodexBridgeError('unsupported', 'Invalid native Turn cursor');
+      if (cursor !== null) seen.add(cursor);
+    } while (cursor !== null);
+    return ids;
+  }
+  readHistory(method: string, params: Record<string, unknown>, timeoutMs = 30_000): Promise<unknown> {
     if (!this.historyReads || this.failed)
       return Promise.reject(new CodexBridgeError('unknown-outcome', 'History read connection is unavailable'));
-    return this.requestNative(method, params, 30_000, this.historyReads);
+    return this.requestNative(method, params, timeoutMs, this.historyReads, AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))));
   }
   request(method: string, params: Record<string, unknown>, timeoutMs = 30_000): Promise<unknown> {
     return this.requestNative(method, params, timeoutMs);
   }
-  private requestNative(method: string, params: Record<string, unknown>, timeoutMs: number, historyReads?: CodexCoreReadIsolation): Promise<unknown> {
+  private requestNative(method: string, params: Record<string, unknown>, timeoutMs: number, historyReads?: CodexCoreReadIsolation, signal?: AbortSignal): Promise<unknown> {
+    if (method === 'thread/resume' || method === 'thread/fork') params = { ...params, excludeTurns: true };
     if (this.pending.size >= 256) return Promise.reject(new CodexBridgeError('explicit-reject', 'Native request capacity reached'));
     const initial=method==='turn/start'&&typeof params.threadId==='string'?this.initialConfigurations.get(params.threadId):undefined;
     if(method==='turn/start'&&typeof params.threadId==='string')this.initialConfigurations.delete(params.threadId);
@@ -289,6 +313,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       this.appliedConfigurations.delete(params.threadId);
       this.appliedEnvironmentKeys.delete(params.threadId);
     }
+    const activityRevision = this.activityRevision;
     const initialConfig=(method==='thread/start'||method==='thread/fork')&&((params.config&&typeof params.config==='object'&&!Array.isArray(params.config))||params.__opencraftEnvironmentLaunch!==undefined)
       ?structuredClone(params.config&&typeof params.config==='object'&&!Array.isArray(params.config)?params.config:{}) as Record<string,unknown>
       :undefined;
@@ -310,20 +335,24 @@ export class CodexOwnerConnection implements CodexOwnerPort {
           const turnIds=method==='thread/fork'&&params.excludeTurns!==true&&Array.isArray(rawTurns)&&rawTurns.every((t:any)=>typeof t?.id==='string')
             ?rawTurns.map((t:any)=>t.id as string)
             :undefined;
-          this.initialConfigurations.set(nativeId,{
+          const created: InitialConfiguration = {
             origin:method==='thread/fork'?'fork':'start',
             config:initialConfig,
             settings:value as Record<string,unknown>,
             environmentKey:initialEnvironmentKey,
             ...(turnIds!==undefined?{turnIds}:{}),
-          });
+          };
+          this.initialConfigurations.set(nativeId, created);
+          if (method === 'thread/fork') created.historyProof = this.turnHeaderIds(nativeId, 5000).then(ids => {
+            if (this.initialConfigurations.get(nativeId) === created && activityRevision === this.activityRevision) created.turnIds = ids;
+          }).catch(() => { /* Missing history proof cannot revoke a known creation result. */ });
         }
         resolve(value);
       }, reject, timer, method,threadId:params.threadId,includeTurns:params.includeTurns,initial });
       const message = { id, method, params };
       if (historyReads) {
         // The dedicated reader owns this read's deadline and frame failure.
-        void historyReads.read(message).then(reply => this.receive(JSON.parse(reply))).catch(() => {
+        void historyReads.read(message, signal).then(reply => this.receive(JSON.parse(reply))).catch(() => {
           if (this.pending.delete(id)) reject(new CodexBridgeError('unknown-outcome', 'History read connection is unavailable'));
         });
       } else {

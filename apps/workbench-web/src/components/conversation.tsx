@@ -94,6 +94,7 @@ import { ActivitySummaryRow } from "./conversation-renderers/activity/activity-s
 import { PlanBlock, TodoBlock, CompactionBlock } from "./conversation-renderers/plan-and-compaction";
 
 import { TurnRenderErrorBoundary } from "./turn-render-error-boundary";
+import { HistoryItemDisclosure } from "./conversation-renderers/history-item-disclosure";
 import { ConversationTurnAuthority } from "./conversation/turn-authority";
 import { ScrollToBottomButton } from "./scroll-to-bottom-button";
 import {
@@ -233,9 +234,13 @@ function FileChangeActivity({
   );
 }
 
-function PatchBlock({ block }: { block: Extract<TimelineBlock, { type: "patch" }> }) {
+export function PatchBlock({ block }: { block: Extract<TimelineBlock, { type: "patch" }> }) {
   const presentation = useToolActivityPresentation(block);
+  const [open, setOpen] = useActivityOpen(false, false, `patch-detail:${block.id}`);
+  useHistoryItemDetail(block, open);
   if (block.changes.length === 0) {
+    if (block.historyDetail) return <ActivityDisclosure icon={<FileCode2 />} summary={presentation.summary}
+      running={false} open={open} onOpenChange={setOpen}><span /></ActivityDisclosure>;
     return (
       <>
         <div className="thread-activity-item thread-activity-item--static" data-status={presentation.state}>
@@ -282,13 +287,13 @@ function UserMessageTimelineRenderer({ block }: TimelineBlockRendererProps) {
   return block.type === "user-message" ? <UserMessageBlock block={block} /> : null;
 }
 
-function TextTimelineRenderer({ block, richText }: TimelineBlockRendererProps) {
+export function TextTimelineRenderer({ block, richText }: TimelineBlockRendererProps) {
   const documentContext = useContext(ConversationDocumentContext);
   if (block.type !== "text") return null;
   // Question titles/options can also appear in the plain-text fallback.
   // The cards below own that same content on Web.
   const showText = (block.asyncQuestions?.length ?? 0) === 0;
-  return <>
+  return <HistoryItemDisclosure block={block}>
     {showText && (richText
       ? <WebChatDocument
         conversationId={documentContext.conversationId}
@@ -321,7 +326,7 @@ function TextTimelineRenderer({ block, richText }: TimelineBlockRendererProps) {
         />}
       />
     ))}
-  </>;
+  </HistoryItemDisclosure>;
 }
 
 function RealtimeTranscriptTimelineRenderer({ block }: TimelineBlockRendererProps) {

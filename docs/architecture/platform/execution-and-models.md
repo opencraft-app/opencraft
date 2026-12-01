@@ -566,9 +566,21 @@ count subject to the byte budget. Older natives without Item pagination use
 opaque native header cursors to materialize just the selected Turn. Natives
 without header pagination fall back to shrinking full Turn pages. Native pages and Worker-to-Host pages
 are bounded to 8 MiB; a smaller successful page retains its continuation cursor.
-A single full Turn or Item that cannot fit returns `HISTORY_RESPONSE_TOO_LARGE`
-rather than growing the limit. Presentation pages keep collapsed tool outputs
-deferred, with the existing detail cursor. Detail Item IDs are reverse-projected
+A large Turn is acquired inside the storage Worker from the native read-only
+`thread_history_1.sqlite` projection, one Item at a time. Completed Turns keep
+the existing schema-2 JSONL and content-addressed output blobs. Disposable
+per-Item offsets live in companion `.items` directories; deleting these rebuilds
+them by scanning the original JSONL with bounded buffers. Running Turns and
+older native schemas retain the native paginator, whose page count adapts to
+measured bytes and explicit budget errors. No native database is migrated.
+Presentation pages keep collapsed outputs, including generated images,
+deferred with the existing detail cursor. Individually oversized Items carry
+`historyDetail.byteLength` and `sha256`; `detailItemRange` reads at most 1 MiB of
+canonical UTF-8 Item JSON as base64 per response. Offsets and content hashes are
+verified before publication. The session SDK restores disclosed Items through
+these ranges, preserving public Item IDs and cancellation/source fencing, with
+a separate 64 MiB inline assembly limit. Larger bodies remain range-readable
+without allocating them in an initial page. Detail Item IDs are reverse-projected
 through the route's fenced identity history before storage selects and budgets
 the requested Item, including after Gateway restart; publication rechecks the
 public identity. Each cache request has a 30-second
@@ -579,10 +591,10 @@ oversized initial page. Client `thread/read` and `thread/items/list` native
 responses use the same 8 MiB limit. Explicit unpaged reads assemble chronological
 cache pages within that total budget and never request a full native transcript, so client
 fallbacks cannot reintroduce large history frames. Internal native observations
-retain their separate isolation boundary. The Bridge Host validates archive
+use the same 8 MiB native response budget. The Bridge Host validates archive
 intent and retained ownership before local acquisition and before publication.
 
-Codex Core history reads (`thread/read`, `thread/turns/list`, `thread/items/list`) use a Host-owned pool of bounded read-only native sockets with capped concurrency and queue depth. A socket initializes once and serves at most one RPC at a time; subsequent reads reuse it without repeating native connection initialization. Each RPC has a unique transport ID mapped back to its caller ID, so duplicate or late replies cannot satisfy another request. Its deadline includes queueing, health lookup, initialization and response delivery. Expired queued work starts no new connection. Timeout, malformed or oversized replies retire that slot; failed requests are not replayed. Transport reset fails old reads and retires their connections before a new incarnation can initialize. Host close drains pending reads and prevents late health results from allocating sockets. They do not subscribe, resume, run tools or own the Core process. An oversized response or read socket failure resolves only its originating RPC; it cannot publish failure on the shared execution/subscription socket. Payload limits stay bounded, with a non-retryable `HISTORY_RESPONSE_TOO_LARGE` response for oversized pages. Host queue/Goal/tool-configuration resumes explicitly exclude history. Capacity retries inspect one summary turn, and schedule inspection scans bounded summary pages, retaining unknown when the target is unavailable. This is a failure-domain boundary, not tenant data separation or process-level resource isolation.
+Codex Core history reads (`thread/read`, `thread/turns/list`, `thread/items/list`) use a Host-owned pool of bounded read-only native sockets with capped concurrency and queue depth. The private Brain history lane has an independent four-read pool and the same 8 MiB response limit; an oversized native frame returns explicit, retryable `-32072` instead of terminating the Gateway connection. Responses use 1 MiB fragments with pong credit under one delivery deadline. Execution/callback lanes retain their existing queue budget. A socket initializes once and serves at most one RPC at a time; subsequent reads reuse it without repeating native connection initialization. Each RPC has a unique transport ID mapped back to its caller ID, so duplicate or late replies cannot satisfy another request. Its deadline includes queueing, health lookup, initialization and response delivery. Expired queued work starts no new connection. Timeout, malformed or oversized replies retire that slot; failed requests are not replayed. Transport reset fails old reads and retires their connections before a new incarnation can initialize. Host close drains pending reads and prevents late health results from allocating sockets. They do not subscribe, resume, run tools or own the Core process. An oversized response or read socket failure resolves only its originating RPC; it cannot publish failure on the shared execution/subscription socket. Host queue/Goal/tool-configuration resumes explicitly exclude history. Capacity retries inspect one summary turn, and schedule inspection scans bounded summary pages, retaining unknown when the target is unavailable. This is a failure-domain boundary, not tenant data separation or process-level resource isolation.
 
 ### Execution observation and bounded history delivery
 

@@ -5,7 +5,7 @@ import { CodexBridgeRuntime } from '../../apps/agent-bridge-host/src/codex-runti
 
 const environment={OPENCRAFT_THREAD_CLI:'reserved-execution-launcher',PATH:'reserved-path'};
 const settings={sandbox:{type:'workspaceWrite',writableRoots:['/allowed'],networkAccess:false,excludeTmpdirEnvVar:true,excludeSlashTmp:true},approvalPolicy:'on-request',approvalsReviewer:'user',model:'fixture',reasoningEffort:'low'};
-function fixture(options:{history?:boolean;duringRead?:(owner:CodexOwnerConnection,includeTurns:boolean)=>boolean|void}={}) {
+function fixture(options:{history?:boolean;headerUnmaterialized?:boolean;duringRead?:(owner:CodexOwnerConnection,includeTurns:boolean)=>boolean|void}={}) {
   const calls:{method:string;params:any}[]=[];
   let loaded=true,history=options.history??false;
   const owner=new CodexOwnerConnection('/unused','unused',()=>{},()=>{},()=>{});
@@ -13,6 +13,13 @@ function fixture(options:{history?:boolean;duringRead?:(owner:CodexOwnerConnecti
     calls.push(frame);queueMicrotask(()=>{
       const reply=(result:any)=>(owner as any).receive({id:frame.id,result});
       if(frame.method==='thread/start')return reply({...settings,thread:{id:'native',status:{type:'idle'},turns:[]}});
+      if(frame.method==='thread/turns/list'){
+        assert.equal(frame.params.itemsView,'notLoaded');
+        if(options.headerUnmaterialized)return (owner as any).receive({id:frame.id,error:{code:-32600,message:'thread native is not materialized yet; thread/turns/list is unavailable before first user message'}});
+        if(options.duringRead?.(owner,true))history=true;
+        if(!history)return (owner as any).receive({id:frame.id,error:{code:-32601,message:'list_turns is not supported yet'}});
+        return reply({data:[{id:'existing',items:[],itemsView:'notLoaded'}],nextCursor:null});
+      }
       if(frame.method==='thread/read'){
         if(options.duringRead?.(owner,frame.params.includeTurns===true))history=true;
         if(frame.params.includeTurns&&!history)return (owner as any).receive({id:frame.id,error:{code:-32600,message:'thread native is not materialized yet; includeTurns is unavailable before first user message'}});
@@ -50,10 +57,19 @@ test('first admitted Turn uses creation-installed namespace, preserving identity
   assert.equal(identities.length,1);assert.equal(identities[0].params.providerThreadId,'native');
 });
 
+test('Native unmaterialized Turn-header diagnostic preserves the installed first-Turn configuration', async () => {
+  const f=fixture({headerUnmaterialized:true});await f.create();
+  await f.owner.configureExecution('native',environment);
+  assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);
+  assert.ok(f.calls.some(c=>c.method==='thread/turns/list'));
+  assert.ok(!f.calls.some(c=>['thread/resume','thread/unsubscribe','thread/settings/update'].includes(c.method)));
+});
+
 test('a created thread with materialized history keeps native identity and the existing resume path',async()=>{
   const f=fixture({history:true});await f.create();
   await f.owner.configureExecution('native',environment);
-  assert.ok(f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
+  assert.ok(f.calls.some(c=>c.method==='thread/turns/list'&&c.params.itemsView==='notLoaded'));
+  assert.ok(!f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
   assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);
   assert.equal(f.calls.filter(c=>c.method==='thread/resume').length,2);
   const apply=f.calls.filter(c=>c.method==='thread/resume').at(-1)!.params;
@@ -268,6 +284,7 @@ test('forked session with existing parent turns uses fork-installed CLI and MCP 
           thread: { id: 'native-fork', parentThreadId: 'native-parent', status: { type: 'idle' }, turns: forkTurns },
         });
       }
+      if (frame.method === 'thread/turns/list') return reply({ data: forkTurns.map(turn => ({ ...turn, items: [], itemsView: 'notLoaded' })), nextCursor: null });
       if (frame.method === 'thread/read') {
         return reply({
           thread: {
@@ -366,6 +383,8 @@ test('forked session whose history advanced externally after fork invalidates fo
       if (frame.method === 'thread/fork') {
         return reply({ ...settings, thread: { id: 'native-fork', status: { type: 'idle' }, turns: [{ id: 't1' }] } });
       }
+      if (frame.method === 'thread/turns/list') return reply({ data: calls.filter(c => c.method === 'thread/turns/list').length === 1
+        ? [{ id: 't1' }] : [{ id: 't1' }, { id: 'external-turn' }], nextCursor: null });
       if (frame.method === 'thread/read') {
         return reply({
           thread: {

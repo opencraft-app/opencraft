@@ -33,5 +33,31 @@ try{
   await page.evaluate(()=>(window as any).completeDetail());await page.getByText('EXACT_COMPLETE_SUFFIX',{exact:false}).waitFor();
   assert.deepEqual(errors,[]);await page.close();
  }
- console.log('history detail disclosure: closed/no reads, full restore, stable open/reopen and cancellation passed at 390/1200 in light/dark');
+ for(const width of [390,1200])for(const theme of ['light','dark']){
+  const page=await browser.newPage({viewport:{width,height:800},hasTouch:width===390,isMobile:width===390});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript('window.__name=value=>value');
+  await page.goto(`http://127.0.0.1:${address.port}/?theme=${theme}&mode=patch`);
+  const trigger=page.locator('.thread-activity-item__hit-target');await trigger.waitFor();
+  assert.equal(await page.evaluate(()=>(window as any).detailReads),0);
+  await trigger.click();await page.waitForFunction(()=>(window as any).detailReads===1);
+  await page.evaluate(()=>(window as any).completeDetail());
+  await page.getByText('example.txt',{exact:false}).first().waitFor();
+  await trigger.first().click({position:{x:12,y:12}});await page.getByText('EXACT_COMPLETE_SUFFIX',{exact:false}).waitFor();
+  if(output)await page.screenshot({path:`${output}/patch-${width}-${theme}.png`});
+  assert.deepEqual(errors,[]);await page.close();
+ }
+ for(const mode of ['images','user','text'])for(const width of [390,1200])for(const theme of ['light','dark']){
+  const page=await browser.newPage({viewport:{width,height:800},hasTouch:width===390,isMobile:width===390});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript('window.__name=value=>value');
+  await page.goto(`http://127.0.0.1:${address.port}/?theme=${theme}&mode=${mode}`);
+  const trigger=page.locator('.thread-activity-item__hit-target');await trigger.first().waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await trigger.count(),mode==='images'?47:1);assert.equal(await page.evaluate(()=>(window as any).detailReads),0,'mount must not restore deferred bodies');
+  await trigger.first().click();await page.waitForFunction(()=>(window as any).detailReads===1);await page.evaluate(()=>(window as any).completeDetail());
+  if(mode==='images')await page.locator('[data-testid=generated-image-preview] img').waitFor();else await page.getByText('EXACT_DEFERRED_BODY',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>(window as any).detailReads),1,'one explicit disclosure reads one Item');
+  if(output)await page.screenshot({path:`${output}/${mode}-${width}-${theme}.png`});
+  assert.deepEqual(errors,[]);await page.close();
+ }
+ console.log('history details: command/patch, 47 deferred images, user and assistant messages; zero automatic body reads and explicit restore passed at touch/desktop in light/dark');
 }finally{await browser?.close();await vite.close();}

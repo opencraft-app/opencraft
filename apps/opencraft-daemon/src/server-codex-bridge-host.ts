@@ -173,7 +173,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const control = new CodexCoreControlClient(options.coreEndpoint, options.coreAuthToken);
   const historyReads = new CodexCoreReadIsolation(
     (signal) => reader.health(signal),
-    { maxPayload: 100 * 1024 * 1024, concurrency: 4, queue: 64, timeoutMs: 30_000 },
+    { maxPayload: CODEX_TRANSCRIPT_PAGE_BYTES, concurrency: 4, queue: 64, timeoutMs: 30_000 },
   );
   const pageReads = new CodexCoreReadIsolation((signal) => reader.health(signal),
     { maxPayload: CODEX_TRANSCRIPT_PAGE_BYTES, concurrency: 4, queue: 64, timeoutMs: 30_000 });
@@ -427,9 +427,23 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     if (reply.error) throw Object.assign(new Error(text(object(reply.error).message)), object(reply.error));
     return reply.result;
   });
+  const readTranscript = async (method: string, params: Value) => {
+    try {
+    const health = await reader.health();
+    if (object(health).boundedHistoryVersion === 1) {
+      const reply = object(JSON.parse(await pageReads.read({ id: randomUUID(), method, params })));
+      if (reply.error) throw Object.assign(new Error(text(object(reply.error).message)), object(reply.error));
+      return method === "thread/read" ? { ...object(reply.result), thread: { ...object(object(reply.result).thread), historyMode: "paginated" } } : reply.result;
+    }
+    return transcriptHistory.request(method, params);
+    } catch (error) {
+      if (typeof object(error).code === "number") throw error;
+      throw Object.assign(new Error("History read unavailable"), { code: -32073, data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true } });
+    }
+  };
   const fallback = new CodexNativeFallback(reader, {
-    request: (method, params) => transcriptHistory.request(method, params),
-    initialPage: params => transcriptHistory.request("thread/read", params),
+    request: (method, params) => readTranscript(method, params),
+    initialPage: params => readTranscript("thread/read", params),
   });
   const statefulFallback: DuplexTransport = {
     get status(): TransportStatus {
@@ -503,7 +517,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
-    readNativeHistory: (method, params) => transcriptHistory.request(method, params),
+    readNativeHistory: (method, params) => readTranscript(method, params),
     admissionPaused: paused,
     resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
     projectlessWorkspace: async () => {
@@ -821,12 +835,8 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             let limit = 100;
             while (true) {
               try {
-                return await isolatedRead("thread/items/list", {
-                  threadId,
-                  turnId,
-                  cursor,
-                  limit,
-                  sortDirection: "asc",
+                return await readTranscript("thread/items/list", {
+                  threadId, turnId, cursor, limit, sortDirection: "asc",
                 });
               } catch (error) {
                 if (isHistoryResponseTooLarge(error) && limit > 1) {

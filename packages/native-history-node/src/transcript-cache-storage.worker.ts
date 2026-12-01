@@ -3,7 +3,7 @@ import {TranscriptCacheStorage} from './transcript-cache-storage.js';
 if(!parentPort)throw new Error('Transcript cache requires a Worker');
 const port=parentPort;
 const storage=new TranscriptCacheStorage(workerData.directory,workerData.schema);
-const methods=new Set(['drop','meta','turn','maximum','exists','batch','hydrate','append','finish','snapshot','readPage','close']);
+const methods=new Set(['drop','meta','turn','maximum','exists','batch','hydrate','hydrateNative','hydrateNativeRPC','assertNativeProgress','readItemsPage','append','finish','snapshot','readPage','close']);
 // No transaction spans a native RPC or another request.
 port.on('message',({id,method,args})=>{
   try {

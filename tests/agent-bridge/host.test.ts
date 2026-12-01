@@ -1005,6 +1005,32 @@ test("Bridge queue shares history within reconciliation and reads again after id
   }
 });
 
+test("Bridge queue reconciles bounded legacy Native pages without asking for full history", async t => {
+  const root = await mkdtemp(join(tmpdir(), "queue-bounded-native-")), storage = new Storage(join(root, "host.db"), "host");
+  const route = JSON.stringify(["server-1", "thread-1"]);
+  t.after(async () => { await storage.close(); await rm(root, { recursive: true, force: true }); });
+  await storage.ready; await storage.call("add", await config(root)); await storage.call("activate", { id: "g1", expected: "" });
+  await storage.call("admit", { command: command("create"), route, digest: "create", maxSpoolBytes: 1 << 20 });
+  await storage.call("dispatch", { id: "create" }); await storage.call("settle", { id: "create", state: "accepted" });
+  const store = (method: string, ...args: unknown[]) => storage.call<any>("queue", { method, args: [route, ...args] });
+  const row = await store("add", "large-native-input", [{ type: "text", text: "message" }]);
+  await store("claim", row.id, "turn"); await store("settle", row.id, "unknown");
+  const reads: unknown[] = [];
+  const queue = new HostQueue(storage, { command: async () => assert.fail("No execution"), recover: async () => {},
+    dispatchable: async () => false, canReconcile: async () => true, isIdle: async () => false,
+    history: async (_server, _thread, params) => {
+      reads.push(params); assert.notEqual(params.includeTurns, true);
+      if (params.view === "thread") return { boundedHistoryVersion: 1, thread: { historyMode: "legacy", turns: [] } };
+      assert.equal(params.itemsView, "presentation");
+      return { data: [{ id: "turn", status: "completed", items: [{ id: "user", type: "userMessage", clientId: "large-native-input",
+        content: [{ type: "text", text: "…" }], historyDetail: { cursor: "bounded" } }] }], nextCursor: null };
+    } });
+  t.after(() => queue.close());
+  await queue.request(route, "thread/queue/list", { receiptTurnIds: ["turn"] });
+  await until(() => store("find", row.id), row => row.state === "delivered");
+  assert.equal(reads.length, 2); assert.equal((await store("find", row.id)).delivery.context, "recorded");
+});
+
 test("Bridge queue reads durable rows while provider history and the live outbox are held", { timeout: 6000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "bridge-queue-passive-list-"));
   const storage = new Storage(join(root, "host.db"), "host");

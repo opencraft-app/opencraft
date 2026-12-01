@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/bin.ts --bundle --external:node-pty --platform=node --format=cjs --outfile=dist/main.cjs && esbuild src/app-server-bin.ts --bundle --external:node-pty --platform=node --format=cjs --outfile=dist/app-server.cjs",
+    "build": "esbuild src/bin.ts --bundle --external:node-pty --platform=node --format=cjs --outfile=dist/main.cjs && esbuild src/app-server-bin.ts --bundle --external:node-pty --platform=node --format=cjs --outfile=dist/app-server.cjs && node --input-type=module -e \"import {buildTranscriptCacheRuntime} from '../../scripts/packaging/package-transcript-cache-runtime.mjs'; await buildTranscriptCacheRuntime('dist');\"",
     "start": "tsx src/bin.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -15,7 +15,8 @@
     "@opencraft/sqlite-node": "0.1.0",
     "@opencraft/appserver-protocol": "0.1.0",
     "@opencraft/sandbox-node": "0.1.0",
-    "@opencraft/execution-environment": "0.1.0"
+    "@opencraft/execution-environment": "0.1.0",
+    "@opencraft/native-history-node": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

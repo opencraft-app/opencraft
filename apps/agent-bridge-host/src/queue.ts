@@ -139,10 +139,10 @@ export class HostQueue {
   }
   private async readHistoryEvidence(route: string) {
     const [serverId, threadId] = this.parts(route);
-    const reply = object(await this.port.history(serverId, threadId, { view: "thread", includeTurns: true }));
+    const metadata = object(await this.port.history(serverId, threadId, { view: "thread", includeTurns: false }));
     const turnOutcomes = new Map<string, { status?: unknown }>();
     const inputTurns = new Map<string, Set<string | undefined>>();
-    for (const turn of turns(object(reply.thread))) {
+    const consume = (batch: ReturnType<typeof turns>) => { for (const turn of batch) {
       if (typeof turn?.id === "string" && !turnOutcomes.has(turn.id))
         turnOutcomes.set(turn.id, { status: turn.status });
       if (!Array.isArray(turn?.items)) continue;
@@ -155,6 +155,24 @@ export class HostQueue {
         }
         targets.add(turn.id);
       }
+    }
+    };
+    if (metadata.boundedHistoryVersion === 1 || object(metadata.thread).historyMode === "paginated") {
+      const seen = new Set<string>(); let cursor: string | null = null; const deadline = Date.now() + 30_000;
+      do {
+        if (Date.now() >= deadline) throw Error("Queue history evidence deadline expired");
+        const page = object(await this.port.history(serverId, threadId, { cursor, limit: 100, itemsView: "presentation", sortDirection: "desc" }));
+        if (!Array.isArray(page.data)) throw Error("Invalid queue history page");
+        consume(page.data as ReturnType<typeof turns>);
+        cursor = page.nextCursor as string | null;
+        if (cursor !== null && (typeof cursor !== "string" || seen.has(cursor))) throw Error("Queue history cursor did not advance");
+        if (cursor !== null) seen.add(cursor);
+      } while (cursor !== null);
+    } else if (turns(object(metadata.thread)).length) {
+      consume(turns(object(metadata.thread)));
+    } else {
+      const reply = object(await this.port.history(serverId, threadId, { view: "thread", includeTurns: true }));
+      consume(turns(object(reply.thread)));
     }
     return {
       hasInput: (clientId: string, target: string | null) => {
