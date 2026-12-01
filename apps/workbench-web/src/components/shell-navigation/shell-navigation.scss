@@ -392,6 +392,17 @@
   .shell-sidebar__fixed-navigation {
     display: none;
   }
+  // Valdi scrolls its task stream internally. Give its retained surface the
+  // drawer's remaining height, after the Shell's floating controls reserve.
+  .shell-sidebar__scroll {
+    overflow: hidden;
+  }
+  .shell-sidebar__context.sidecar-content-slot {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    > .sidecar-shared-content { height: 100%; }
+  }
 }
 
 // A capacity adapter on the existing Shell plane; no additional material layer.

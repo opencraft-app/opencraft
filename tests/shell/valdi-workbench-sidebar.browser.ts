@@ -838,16 +838,19 @@ try {
   await touchPopup.waitFor({ state: "hidden" });
   await touchTrigger.waitFor({ state: "detached" });
   await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
+  await touchPage.setViewportSize({ width: 390, height: 740 });
+  await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
+  const drawer = touchPage.locator('[data-mobile-sidebar]:visible');
+  const touchViewport = drawer.locator(".oc-sidebar-task-scroll");
+  const touchBox = await visibleBox(touchViewport);
   await touchPage.evaluate(() => {
     (window as any).fixture.group(null, true);
     (window as any).fixture.setLongHistory(true);
   });
-  const touchHistory = touchPage.locator('[id^="oc-sidebar-row-recent_local_history-"]');
+  const touchHistory = drawer.locator('[id^="oc-sidebar-row-recent_local_history-"]');
   await touchHistory.first().waitFor();
   const touchInitial = await touchHistory.count();
-  const touchViewport = touchPage.locator(".oc-sidebar-task-scroll");
   await touchViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-  const touchBox = await visibleBox(touchViewport);
   const cdp = await touch.newCDPSession(touchPage);
   const x = touchBox.x + 50;
   const y = touchBox.y + touchBox.height - 28;
@@ -856,7 +859,8 @@ try {
   await touchHistory.nth(touchInitial + 9).waitFor();
   await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: touchBox.y + 30 }] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  assert.equal(await touchHistory.count(), touchInitial + 10, "A held touch appends at most one page");
+  assert.equal(await touchHistory.count(), touchInitial + 10, "A held touch in the mobile drawer appends one page");
+  await touchPage.screenshot({ path: resolve(output, "touch-drawer-recent-history.png") });
   await cdp.detach();
   await touch.close();
 
