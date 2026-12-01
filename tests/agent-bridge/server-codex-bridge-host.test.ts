@@ -10,7 +10,9 @@ import { WebSocketServer } from "ws";
 import { AppHostServer } from "@opencraft/app-host-server";
 import { createRoutedConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
-import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
+import { COLLABORATION_METHOD, conversationRef } from "@opencraft/appserver-protocol/collaboration";
+import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
+import { MemoryTransport } from "@opencraft/appserver-transport-memory";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
@@ -65,6 +67,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let seq = 0;
   let holdCompletion: { id: string; gate: Promise<void> } | undefined;
   const archiveRequests: string[] = [];
+  let busyHistory = 0;
+  let collaborationRead: ((body: Record<string, unknown>) => Promise<unknown>) | undefined;
 
   const coreHttp = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -102,6 +106,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   nativeWs.on("connection", (socket) => {
     socket.on("message", async (raw) => {
       const frame = JSON.parse(String(raw));
+      if (busyHistory > 0 && ['thread/read', 'thread/turns/list', 'thread/items/list', 'thread/searchOccurrences'].includes(frame.method)) {
+        busyHistory--;
+        socket.send(JSON.stringify({ id: frame.id, error: { code: -32073, message: 'busy',
+          data: { code: 'HISTORY_READ_UNAVAILABLE', retryable: true } } }));
+        return;
+      }
       if (frame.method === "initialize") {
         socket.send(
           JSON.stringify({
@@ -514,6 +524,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     collaboration: {
       command: async (_actor, body) => {
         collabCalls++;
+        if (body.action === 'read' && collaborationRead) return collaborationRead(body);
         return { echoedAction: body.action };
       },
       authorize: () => {},
@@ -797,6 +808,35 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let appHost = openAppHost();
   t.after(() => appHost.close());
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
+  collaborationRead = async body => {
+    const ref = conversationRef(body.reference);
+    const history = typeof body.tail === 'number' ? await execution.readTail!(ref, body.tail)
+      : await execution.readBounded!(ref, typeof body.cursor === 'string' ? body.cursor : null);
+    return { ref, externalContext: true, history };
+  };
+  for (const tail of [false, true]) await t.test(`employee history retries native busy through routed collaboration (tail=${tail})`, async () => {
+    let requests = 0;
+    const cli = new CollaborationClient(new MemoryTransport({ server: { async receive(raw, peer) {
+      const frame = JSON.parse(raw);
+      if (frame.id === undefined) return;
+      try {
+        const result = await rpc(`cli-${tail}-${++requests}`, frame.method, frame.params, aliceContext);
+        peer.send(JSON.stringify({ id: frame.id, result }));
+      } catch (error) {
+        const e = error as Error & { code: number; data?: unknown };
+        peer.send(JSON.stringify({ id: frame.id, error: { code: e.code, message: e.message, data: e.data } }));
+      }
+    } } }));
+    try {
+      await cli.connect();
+      busyHistory = 1;
+      const ref = { serverId: 'server:test:codex', threadId: parentId };
+      const result = tail ? await cli.tail(ref, 2) : await cli.read(ref);
+      assert.ok(result.history.entries.length > 0);
+      assert.equal(busyHistory, 0);
+      assert.equal(requests, 3, 'initialize, busy read, recovered read');
+    } finally { busyHistory = 0; await cli.close(); }
+  });
   let finalChecks = 0;
   for (const threadId of [parentId, "historical-thread-without-bridge-owner"]) {
     for (const revokeDuringRefresh of [true, false]) {

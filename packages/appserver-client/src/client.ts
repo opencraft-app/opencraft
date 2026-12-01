@@ -117,6 +117,7 @@ interface PendingRequest {
   startedElapsedAtMs: number;
   params: unknown;
   timeoutMs: number;
+  deadline?: number;
   preparationTurnId?: string;
   resolve(value: unknown): void;
   reject(error: Error): void;
@@ -391,6 +392,12 @@ export class JsonRpcAppServerClient implements AppServerClient {
     params: unknown,
     options: AppServerClientRequestOptions = {},
   ): Promise<TResult> {
+    if (["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences", COLLABORATION_METHOD].includes(method)) {
+      // Classify and retry the actual first wire payload, never a caller-owned
+      // object whose action/getters/toJSON can change during backoff.
+      try { params = JSON.parse(JSON.stringify({ params })).params; }
+      catch (error) { return Promise.reject(error); }
+    }
     const history = ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"].includes(method)
       || method === COLLABORATION_METHOD && typeof params === "object" && params !== null
         && "action" in params && params.action === "read";
@@ -404,7 +411,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
       const remaining = budget > 0 && attempt > 0 ? budget - (this.elapsedTime() - started) : budget;
       if (budget > 0 && remaining <= 0) throw new AppServerClientError("TIMEOUT", `AppServer request ${method} timed out`);
       try {
-        return await this.requestOnce<TResult>(method, params, { ...options, timeoutMs: remaining });
+        return await this.requestOnce<TResult>(method, params, { ...options, timeoutMs: remaining }, budget > 0 ? started + budget : undefined);
       } catch (error) {
         const delay = 100 * 2 ** attempt;
         if (attempt >= 3 || !isRetryableAppServerRpcError(error) || isHistoryResponseTooLargeError(error)
@@ -444,6 +451,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
     method: string,
     params: unknown,
     options: AppServerClientRequestOptions,
+    deadline?: number,
   ): Promise<TResult> {
     if (this.closed) return Promise.reject(new AppServerClientError("CLOSED", "AppServer client is closed"));
     if (this.transport.status.state !== "open") {
@@ -501,6 +509,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
         startedElapsedAtMs: queuedElapsedAtMs,
         params,
         timeoutMs,
+        deadline,
         resolve: (value) => resolve(value as TResult),
         reject,
         timerId: null,
@@ -684,6 +693,10 @@ export class JsonRpcAppServerClient implements AppServerClient {
         "PROTOCOL_ERROR",
         `Received AppServer response for unknown request id ${String(message.id)}`,
       ));
+      return;
+    }
+    if (pending.deadline !== undefined && this.elapsedTime() >= pending.deadline) {
+      this.rejectPending(message.id as JsonRpcId, new AppServerClientError("TIMEOUT", `AppServer request ${pending.method} timed out`), "failed");
       return;
     }
     this.cleanupPending(message.id as JsonRpcId, pending);

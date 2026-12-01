@@ -25,7 +25,7 @@ import { readTurnsPage } from '../../packages/appserver-session/src/history-stra
 const token = 'private-test-token-00000000000000000000';
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-for (const scenario of ['success', 'busy', 'archived-during-read', 'owner-changed'])
+for (const scenario of ['success', 'busy', 'archived-during-read', 'owner-changed', 'owner-epoch-changed'])
 test(`local Bridge history uses Host admission without duplicate native reads: ${scenario}`, async () => {
   const threadId = 'bridge:codex:read-admission', frames: any[] = [];
   let admissions = 0, reads = 0, nativeId = 'native';
@@ -40,7 +40,7 @@ test(`local Bridge history uses Host admission without duplicate native reads: $
         admissions++;
         if (scenario === 'archived-during-read' && admissions === 2)
           return Response.json({ error: { code: -32071, message: 'Thread is archived', data: { code: 'THREAD_ARCHIVED' } } }, { status: 400 });
-        return Response.json({});
+        return Response.json({ generation: 'g1', epoch: scenario === 'owner-epoch-changed' && admissions === 2 ? 2 : 1 });
       },
       inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
         async readPendingInteractions() { return []; }, async pull() {}, async close() {} },

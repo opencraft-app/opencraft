@@ -41,6 +41,12 @@ export class CodexBridgeError extends Error {
     super(message);
   }
 }
+/** A failed read has no mutation outcome; preserve its retry contract. */
+export class CodexHistoryReadError extends CodexBridgeError {
+  readonly code = -32073;
+  readonly data = { code: "HISTORY_READ_UNAVAILABLE", retryable: true };
+  constructor() { super("explicit-reject", "History reader is busy or unavailable"); }
+}
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new CodexBridgeError("invalid", "Expected object");

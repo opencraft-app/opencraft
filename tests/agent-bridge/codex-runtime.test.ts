@@ -164,7 +164,7 @@ test('real Unix WebSocket Upgrade attaches existing owner, stale error is typed,
     res.end(JSON.stringify(req.url === '/launch' ? { dataDirectory: root, launch: { args: [], env: { OPENCRAFT_CODEX_POOL_AUTH_TOKEN: 'synthetic-test' }, auth: { type: 'chatgptAuthTokens', accessToken: 'synthetic-test', chatgptAccountId: 'opencraft-account-pool' } } } : { protocolVersion: 1, pid: process.pid, codexPid: process.pid, nativeSocket: join(root, 'native.sock') }));
   });
   const ws = new WebSocketServer({ server: native });
-  let mutations = 0, refreshed!: (value: unknown) => void;
+  let mutations = 0, historyReads = 0, refreshed!: (value: unknown) => void;
   let nativeFault = { code: -32600, message: 'failed to load configuration: private-fixture-value' };
   const refreshResponse = new Promise(resolve => { refreshed = resolve; });
   ws.on('connection', socket => socket.on('message', raw => {
@@ -174,6 +174,12 @@ test('real Unix WebSocket Upgrade attaches existing owner, stale error is typed,
     if (frame.method === 'initialize') socket.send(JSON.stringify({ id: frame.id, result: { userAgent: 'codex/0.167.2' } }));
     if (frame.method === 'turn/steer') { mutations++; socket.send(JSON.stringify({ id: frame.id, error: { code: -32602, message: 'no active turn to steer' } })); }
     if (frame.method === 'thread/start') { mutations++; socket.send(JSON.stringify({ id: frame.id, error: nativeFault })); }
+    if (frame.method === 'thread/unsubscribe') socket.send(JSON.stringify({ id: frame.id, result: {} }));
+    if (['thread/read', 'thread/turns/list', 'thread/items/list', 'thread/searchOccurrences'].includes(frame.method)) {
+      historyReads++;
+      socket.send(JSON.stringify({ id: frame.id, error: { code: -32073, message: 'private-fixture-history-busy',
+        data: { code: 'HISTORY_READ_UNAVAILABLE', retryable: true } } }));
+    }
   }));
   await new Promise<void>(resolve => native.listen(join(root, 'native.sock'), resolve));
   await new Promise<void>(resolve => control.listen(join(root, 'control.sock'), resolve));
@@ -187,6 +193,20 @@ test('real Unix WebSocket Upgrade attaches existing owner, stale error is typed,
   const frames: BridgeWireMessage[] = [];
   const runtime = new CodexBridgeRuntime(owner, frame => frames.push(frame));
   await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  runtime.adapter.bind('public', 'native');
+  await runtime.handle({ jsonrpc: '2.0', id: 'admit', method: 'history/read', params: { threadId: 'public', view: 'admission' } });
+  assert.ok('result' in frames.at(-1)!);
+  assert.equal(historyReads, 0, 'binding admission does not read Native history');
+  for (const view of ['thread', 'occurrences']) {
+    await runtime.handle({ jsonrpc: '2.0', id: 'busy', method: 'history/read', params: { threadId: 'public', view } });
+    const busy = frames.at(-1) as any;
+    assert.equal(busy.error.code, -32073);
+    assert.deepEqual(busy.error.data, { code: 'HISTORY_READ_UNAVAILABLE', retryable: true });
+    assert.ok(!JSON.stringify(busy).includes('private-fixture'));
+  }
+  await runtime.handle({ jsonrpc: '2.0', id: 'release', method: 'session/release', params: { threadId: 'public' } });
+  await runtime.handle({ jsonrpc: '2.0', id: 'gap', method: 'history/read', params: { threadId: 'public', view: 'admission' } });
+  assert.ok('error' in frames.at(-1)!, 'released bindings fail admission during a migration gap');
   const create = () => runtime.handle({ jsonrpc: '2.0', id: 'create', method: 'session/create', params: { threadId: 'public', native: { cwd: root } } });
   await create();
   const rejected = frames.at(-1);

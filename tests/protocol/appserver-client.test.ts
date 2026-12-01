@@ -11,7 +11,7 @@ import {
 } from "@opencraft/appserver-client";
 import { MemoryTransport, type InMemoryAppServer } from "@opencraft/appserver-transport-memory";
 import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
-import { COLLABORATION_METHOD, encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
+import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
   RecordingTransport,
   ReplayMismatchError,
@@ -97,8 +97,62 @@ test("employee CLI bounded history reads recover from retryable RPC errors", asy
   } } }));
   try {
     await client.connect();
-    assert.deepEqual(await client.read(encodeConversationRef({ serverId: "server", threadId: "thread" })), { data: [], nextCursor: null });
+    assert.deepEqual(await client.read({ serverId: "server", threadId: "thread" }), { data: [], nextCursor: null });
     assert.equal(reads, 2);
+  } finally { await client.close(); }
+});
+
+for (const useToJSON of [false, true]) test(`history retries freeze the actual read payload (toJSON=${useToJSON})`, async () => {
+  const actions: unknown[] = [];
+  const params = { action: "read", ...(useToJSON ? { toJSON() { return { action: "read" }; } } : {}) };
+  const client = new JsonRpcAppServerClient({ hostId: "stable-read", transport: new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = JSON.parse(raw);
+    if (frame.id === undefined) return;
+    if (frame.method === "initialize") { peer.send(JSON.stringify({ id: frame.id, result: initializeResponse })); return; }
+    actions.push(frame.params.action);
+    params.action = "archive";
+    if (useToJSON) params.toJSON = () => ({ action: "archive" });
+    peer.send(JSON.stringify(actions.length < 3
+      ? { id: frame.id, error: { code: -32073, message: "busy", data: { retryable: true } } }
+      : { id: frame.id, result: {} }));
+  } } }) });
+  try {
+    await client.connect(initializeParams);
+    await client.requestRaw(COLLABORATION_METHOD, params);
+    assert.deepEqual(actions, ["read", "read", "read"]);
+  } finally { await client.close(); }
+});
+
+test("history total deadline rejects a late success before its timeout callback runs", async () => {
+  let now = 0, sequence = 0, attempts = 0;
+  const timers = new Map<number, { callback: () => void; delay: number }>();
+  let late!: () => void;
+  const client = new JsonRpcAppServerClient({ hostId: "history-deadline", requestTimeoutMs: 150,
+    clock: { now: () => now, elapsedNow: () => now,
+      setTimeout(callback, delay) { const id = ++sequence; timers.set(id, { callback, delay }); return id as unknown as ReturnType<typeof setTimeout>; },
+      clearTimeout(id) { timers.delete(id as unknown as number); } },
+    transport: new MemoryTransport({ server: { receive(raw, peer) {
+      const frame = JSON.parse(raw);
+      if (frame.id === undefined) return;
+      if (frame.method === "initialize") { peer.send(JSON.stringify({ id: frame.id, result: initializeResponse })); return; }
+      if (++attempts === 1) peer.send(JSON.stringify({ id: frame.id, error: { code: -32073, message: "busy", data: { retryable: true } } }));
+      else late = () => peer.send(JSON.stringify({ id: frame.id, result: {} }));
+    } } }) });
+  try {
+    await client.connect(initializeParams);
+    const pending = client.requestRaw("thread/turns/list", {});
+    const rejected = assert.rejects(pending, (error: any) => error.code === "TIMEOUT");
+    await new Promise(resolve => setImmediate(resolve));
+    now = 100;
+    const retry = [...timers.values()].find(timer => timer.delay === 100)!;
+    assert.ok(retry);
+    retry.callback();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 2);
+    now = 151;
+    late();
+    await rejected;
+    assert.equal(client.getPendingRequestCount(), 0);
   } finally { await client.close(); }
 });
 

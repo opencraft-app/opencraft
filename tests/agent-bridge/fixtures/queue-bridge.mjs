@@ -106,6 +106,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (request.method === "history/read") {
+    if (p.view === "admission") { reply({}); return; }
     if (process.env.HISTORY_READS) appendFileSync(process.env.HISTORY_READS, p.threadId + "\n");
     const nativeHistory = process.env.NATIVE_HISTORY
       ? JSON.parse(readFileSync(process.env.NATIVE_HISTORY, "utf8"))[`native-${p.threadId}`]

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket, { WebSocketServer } from "ws";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { createOrchestrationHistoryRelay } from "../../apps/codex-core/src/orchestration-history-relay";
 import { ThreadPublication } from "../../apps/codex-core/src/thread-publication";
 import { JsonRpcAppServerClient } from "@opencraft/appserver-client";
@@ -35,10 +35,10 @@ async function relayFixture(t: import("node:test").TestContext) {
   const port = (gateway.address() as { port: number }).port;
   const client = new WebSocket(`ws://127.0.0.1:${port}`);
   await once(client, "open");
-  const pending = new Map<string, (reply: any) => void>();
+  const pending = new Map<string, { resolve(reply: any): void }>();
   client.on("message", raw => {
     const frame = JSON.parse(String(raw));
-    pending.get(frame.id)?.(frame);
+    pending.get(frame.id)?.resolve(frame);
     pending.delete(frame.id);
   });
   t.after(async () => {
@@ -52,9 +52,10 @@ async function relayFixture(t: import("node:test").TestContext) {
     await rm(root, { recursive: true, force: true });
   });
   return {
+    relay,
     request(id: string) {
       return new Promise<any>(resolve => {
-        pending.set(id, resolve);
+        pending.set(id, { resolve });
         client.send(JSON.stringify({ id, method: "thread/turns/list", params: { threadId: id, itemsView: "notLoaded" } }));
       });
     },
@@ -77,6 +78,25 @@ test("Brain queues a 140-read first-screen burst instead of rejecting the fifth 
   const replies = await burst;
   assert.equal(replies.filter(reply => reply.error).length, 0);
   assert.equal(new Set(replies.map(reply => reply.result.threadId)).size, 140);
+});
+
+test("closing Brain settles sends held by a slow multiplexed history consumer", async t => {
+  const f = await relayFixture(t);
+  let sending = 0;
+  const slow = Object.assign(new EventEmitter(), { readyState: WebSocket.OPEN,
+    send() { sending++; } }) as unknown as WebSocket;
+  const reads = Array.from({ length: 12 }, (_, id) => f.relay.forward(slow,
+    { id: String(id), method: "thread/turns/list", params: { threadId: "slow", itemsView: "notLoaded" } }));
+  await f.ready();
+  f.release();
+  const deadline = Date.now() + 2000;
+  while (sending < 12) {
+    assert.ok(Date.now() < deadline);
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  await f.relay.close();
+  await Promise.all(reads);
+  assert.equal(sending, 12, "shutdown does not append an error to unfinished sends");
 });
 
 test("Brain bounds waiting history reads and overflow can succeed on a later read", async t => {

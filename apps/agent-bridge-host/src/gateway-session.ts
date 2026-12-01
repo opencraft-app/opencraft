@@ -1079,9 +1079,11 @@ export class BridgeGatewaySession {
     }, { turnId: params.turnId, metadataOnly });
   }
   /** Archive/retained-owner admission without acquiring Native history. */
-  async checkHistoryAdmission(threadId: string, params: Record<string, unknown>): Promise<void> {
-    await this.rpc("/observe", { serverId: this.ports.serverId, threadId, method: "history/read",
+  async checkHistoryAdmission(threadId: string, params: Record<string, unknown>): Promise<{ generation: string; epoch: number }> {
+    const fence = await this.rpc<{ generation: string; epoch: number }>("/observe", { serverId: this.ports.serverId, threadId, method: "history/read",
       params: { view: "admission", ...(params.openArchivedHistory === true ? { openArchivedHistory: true } : {}) } });
+    if (typeof fence?.generation !== "string" || !Number.isSafeInteger(fence.epoch)) throw Error("Invalid history owner fence");
+    return fence;
   }
   async command(
     threadId: string,

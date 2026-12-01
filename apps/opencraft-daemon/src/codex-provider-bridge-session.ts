@@ -701,7 +701,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       const admitted = object(await this.gateway.observe(threadId, params));
       return { ...admitted, thread: { ...object(admitted.thread), historyMode: "paginated" } };
     }
-    await this.gateway.checkHistoryAdmission(threadId, params);
+    const admitted = await this.gateway.checkHistoryAdmission(threadId, params);
     const nativeId = this.gateway.nativeThread(threadId);
     if (!nativeId) throw new Error("Bridge thread has no native session");
     const { detailItemId, ...readParams } = params;
@@ -714,8 +714,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         : await read("thread/turns/list", { ...readParams, threadId: nativeId,
             ...(nativeTurnId === undefined ? {} : { detailTurnId: nativeTurnId }),
             ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
-      await this.gateway.checkHistoryAdmission(threadId, params);
-      if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
+      const current = await this.gateway.checkHistoryAdmission(threadId, params);
+      if (this.gateway.nativeThread(threadId) !== nativeId || current.generation !== admitted.generation || current.epoch !== admitted.epoch)
+        throw new Error("History owner changed");
       if (params.view === "thread") {
         const full = object(result);
         return { ...full, thread: { ...object(full.thread),
