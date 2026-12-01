@@ -151,6 +151,11 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
         || existing.principal?.subject !== value.principal?.subject || (this.inputKind(threadId, inputId) === "steer") !== (kind === "steer")) throw new Error("Submission execution principal is immutable");
       if(existing.principal?.actorId&&value.principal?.actorId
         &&(existing.principal.actorId!==value.principal.actorId||existing.principal.actorGeneration!==value.principal.actorGeneration))throw Error('Submission execution Actor is immutable');
+      const incomingSelection = value.principal && Object.hasOwn(value.principal, "permissionSelection")
+        ? value.principal.permissionSelection ?? ""
+        : undefined;
+      if (incomingSelection !== undefined && incomingSelection !== (existing.principal?.permissionSelection ?? ""))
+        throw new Error("Submission permission selection is immutable");
       // Legacy provenance is never backfilled by a later operator or browser.
       return; // A renamed display label cannot change or invalidate the original binding.
     }

@@ -7,6 +7,7 @@ import {
 } from "@opencraft/appserver-protocol";
 import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionEvent, type ScheduleExecutionPort } from "@opencraft/host-schedules";
+import { codexClearedPermissionStart, codexInitiatorPermissionSelection } from "./codex-permission-start.js";
 import type { CodexHostService, CodexHostServiceClients, CodexNativeRequests } from "./codex-host-services.js";
 
 type Value = Record<string, unknown>;
@@ -96,11 +97,16 @@ export function routedCodexScheduleExecution(
       if (!canAdmit() || !admissionOpen()) return { state: "waiting" };
       try {
         // Scheduled provenance is explicit text, never a forged person.
+        const captured = context ? codexInitiatorPermissionSelection(context) : "";
+        const selection = (typeof run.permissions === "string" && run.permissions) ? run.permissions : captured;
+        const permissions = context
+          ? (selection ? { permissions: selection, cwd: current.cwd } : { ...codexClearedPermissionStart(), cwd: current.cwd })
+          : (run.permissions ? { permissions: run.permissions, cwd: current.cwd } : {});
         const result = object(
           await request("turn/start", {
             threadId: run.threadId,
             clientUserMessageId: run.id,
-            ...(run.permissions ? { permissions: run.permissions, cwd: current.cwd } : {}),
+            ...permissions,
             input: [{ type: "text", text: `[Scheduled task]\n${prompt}`, text_elements: [] }],
           }, undefined, context),
         );

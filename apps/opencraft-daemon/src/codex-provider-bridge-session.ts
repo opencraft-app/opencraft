@@ -183,6 +183,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
         }>;
         admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, permissions?: unknown, publicThreadId?: string): void;
+        openStores?(): Promise<void>;
         initiator?(nativeThreadId: string, inputId: string): { subject: string } | null;
         prepareQueued?(nativeThreadId: string, inputId: string, publicThreadId: string): Promise<{
           environment: Readonly<Record<string, string>>;
@@ -373,6 +374,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   private async dispatchHeldQueue(threadId: string, params: Record<string, unknown>, onlyHeld = false, caller?: TransportSubmissionContext): Promise<unknown> {
     const git = this.policy.executionGit;
     if (!git?.prepareQueued) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    await git.openStores?.();
     const nativeThreadId = this.gateway.nativeThread(threadId);
     if (!nativeThreadId) {
       if (onlyHeld) return {};
@@ -1198,7 +1200,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       else context.resourceOwner?.assertCurrent();
       if (!context.commitExecution && ["turn/start", "turn/steer", "turn/interrupt"].includes(method))
         this.policy.beforeUserInput?.(method, threadId);
-      if (typeof p.permissions === "string" && this.policy.resolvePermissions) {
+      if (typeof p.permissions === "string" && this.policy.resolvePermissions && !method.startsWith("thread/queue/")) {
         try {
           p = { ...p, ...(await this.policy.resolvePermissions(p.permissions, p.cwd)) };
         } catch (error) {

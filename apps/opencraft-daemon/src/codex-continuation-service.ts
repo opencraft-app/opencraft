@@ -9,6 +9,7 @@ import {
 } from "@opencraft/host-recovery";
 import { TURN_RECOVERY_EXTENSION } from "@opencraft/appserver-protocol";
 import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import { codexClearedPermissionStart, codexInitiatorPermissionSelection } from "./codex-permission-start.js";
 import type { CodexHostService, CodexHostServiceClients } from "./codex-host-services.js";
 
 type Value = Record<string, unknown>;
@@ -117,7 +118,11 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
     }
     if (!admit()) return null;
     try {
-      const result = object(await request("turn/start", { threadId, input: [], clientUserMessageId: inputId }, context));
+      const selection = codexInitiatorPermissionSelection(context);
+      const result = object(await request("turn/start", {
+        threadId, input: [], clientUserMessageId: inputId,
+        ...(selection ? { permissions: selection } : codexClearedPermissionStart()),
+      }, context));
       return text(object(result.turn).id) || null;
     } catch (error) {
       if (object(object(error).data).submissionOutcome === "rejected") throw new RecoveryNotSubmitted();
@@ -234,8 +239,10 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
               activeGoals.delete(threadId);
               return;
             }
+            const selection = codexInitiatorPermissionSelection(context);
             await request("turn/start", {
               threadId, input: [], clientUserMessageId: `goal-continuation:${randomUUID()}`,
+              ...(selection ? { permissions: selection } : codexClearedPermissionStart()),
             }, context);
             return;
           } catch (error) {

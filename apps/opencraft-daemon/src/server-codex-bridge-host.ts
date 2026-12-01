@@ -28,6 +28,7 @@ import type { DatabaseOutcome } from "@opencraft/sqlite-node";
 import { BridgeExecutionAdmissionTransport, type BridgeExecutionAdmissionPort } from "./bridge-execution-admission.js";
 import { codexAttachmentsService, type CodexAttachmentsOptions } from "./codex-attachments-service.js";
 import { resolveCodexPermissions } from "./codex-bridge-host.js";
+import { codexClearedPermissionStart } from "./codex-permission-start.js";
 import type { CodexEnvironmentLaunchPort } from "./codex-engine-adapter.js";
 import { collaborationQueueGuard, type CollaborationQueueOwners } from "./codex-bridge-owners.js";
 import { codexContinuationService, type CodexContinuationService } from "./codex-continuation-service.js";
@@ -150,6 +151,18 @@ export interface ServerCodexBridgeHostOptions {
  * no `CodexEngineAdapter` instance, duplicate native connection, or duplicate
  * Host queue / recovery / schedule loops underneath.
  */
+function withCapturedPermission(context: TransportSubmissionContext, submission: ExecutionSubmission): TransportSubmissionContext {
+  if (!context.executionPrincipal) return context;
+  const selection = submission.principal?.permissionSelection;
+  return {
+    ...context,
+    executionPrincipal: Object.freeze({
+      ...context.executionPrincipal,
+      permissionSelection: typeof selection === "string" ? selection : "",
+    }),
+  };
+}
+
 export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOptions): CodexHostServices {
   const directory = options.codexDataDirectory;
   const reader = new CodexNativeReader(options.coreEndpoint, options.coreAuthToken, 30_000, options.coreRuntime);
@@ -563,6 +576,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           executionGit: {
             holdQueuedDispatch: environmentLaunch !== undefined,
             prepare: prepareTurnExecution,
+            openStores: () => ensureStoresOpen(),
             admitQueued: (nativeThreadId, inputId, context, permissions, publicThreadId) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
               const submission = snapshotExecutionSubmission(context);
@@ -601,7 +615,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                   : undefined;
                 const permissions = selection
                   ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
-                  : { permissions: null };
+                  : codexClearedPermissionStart();
                 return { ...prepared, sessionMcp, permissions };
               } catch (error) {
                 prepared.settle("rejected");
@@ -687,7 +701,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           if (!found) return null;
           const restore = options.collaboration?.restoreWorkspaceSubmission;
           if (!restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-          return restore(publicThreadId, found.inputId, found.submission);
+          return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
         },
         forRun: async (publicThreadId: string, createdBy: string | null) => {
           if (!createdBy) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
@@ -695,7 +709,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           const restore = options.collaboration?.restoreWorkspaceSubmission;
           const found = nativeThread && executionLeases ? executionLeases.humanSubmissionForLogin(nativeThread, createdBy) : null;
           if (!found || !restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-          return restore(publicThreadId, found.inputId, found.submission);
+          return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
         },
       }
     : undefined;

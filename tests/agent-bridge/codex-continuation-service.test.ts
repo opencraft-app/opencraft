@@ -113,6 +113,36 @@ test("a provider-capacity failure is scheduled for retry and an active goal resu
   }
 });
 
+test("continuation and goal turns carry the initiator's permission selection", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-continuation-permission-"));
+  const route = routing(() => ({ id: "t1", status: "interrupted" }));
+  const initiator = {
+    sender: null,
+    executionPrincipal: { provider: "local", subject: "alice", permissionSelection: "alice-sandbox" },
+    validUntil: Date.now() + 60_000,
+  } satisfies TransportSubmissionContext;
+  const service = codexContinuationService({
+    directory, clients: route.clients, admissionOpen: () => true,
+    executionContext: { forTurn: async () => initiator },
+  });
+  try {
+    service.notification!("turn/started", { threadId: "th", turn: { id: "t1" } });
+    service.notification!("turn/completed", { threadId: "th", turn: { id: "t1", status: "interrupted" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "selected continuation");
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![1].permissions, "alice-sandbox");
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![1].approvalPolicy, undefined);
+    route.setGoal({ status: "active" });
+    route.sent.length = 0;
+    service.notification!("thread/goal/updated", { threadId: "goal", goal: { status: "active" } });
+    service.notification!("turn/completed", { threadId: "goal", turn: { id: "g1", status: "completed" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "selected goal");
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![1].permissions, "alice-sandbox");
+  } finally {
+    await service.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("environment delivery carries the interrupted turn's initiator or refuses", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oc-continuation-"));
   const route = routing(() => ({ id: "t1", status: "interrupted" }));
@@ -133,13 +163,18 @@ test("environment delivery carries the interrupted turn's initiator or refuses",
     await until(() => route.sent.some(([method]) => method === "turn/start"), "carried continuation");
     const start = route.sent.find(([method]) => method === "turn/start")!;
     assert.equal(start[2], initiator);
+    assert.equal(start[1].permissions, null);
+    assert.equal(start[1].approvalPolicy, "on-request");
     route.setGoal({ status: "active" });
     route.sent.length = 0;
     carried.notification!("thread/goal/updated", { threadId: "goal", goal: { status: "active" } });
     carried.notification!("turn/completed", { threadId: "goal", turn: { id: "g1", status: "completed" } });
     await until(() => route.sent.some(([method]) => method === "turn/start"), "carried goal");
     assert.equal(route.sent.some(([method]) => method === "thread/goal/set"), false);
-    assert.equal(route.sent.find(([method]) => method === "turn/start")![2], initiator);
+    const goalStart = route.sent.find(([method]) => method === "turn/start")!;
+    assert.equal(goalStart[2], initiator);
+    assert.equal(goalStart[1].permissions, null);
+    assert.equal(goalStart[1].approvalPolicy, "on-request");
   } finally {
     await carried.close();
   }
