@@ -25,19 +25,35 @@ import { readTurnsPage } from '../../packages/appserver-session/src/history-stra
 const token = 'private-test-token-00000000000000000000';
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+test('new Gateway negotiates a bounded history gate with an older Host', async () => {
+  const calls: Record<string, unknown>[] = [];
+  const gateway = new BridgeGatewaySession({ serverId: 'fixture', async request(path) {
+    assert.equal(path, '/snapshot'); return Response.json({});
+  }, inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+    async readPendingInteractions() { return []; }, async pull() {}, async close() {} } }, () => {});
+  gateway.observe = async (_thread, params) => { calls.push(params); return { data: [] }; };
+  assert.equal(await gateway.checkHistoryAdmission('thread', {}), null);
+  assert.equal(await gateway.checkHistoryAdmission('thread', { openArchivedHistory: true }), null);
+  assert.deepEqual(calls, [{ limit: 1, itemsView: 'notLoaded' }, { limit: 1, itemsView: 'notLoaded', openArchivedHistory: true }]);
+  await gateway.close();
+});
+
 for (const scenario of ['success', 'busy', 'archived-during-read', 'owner-changed', 'owner-epoch-changed'])
 test(`local Bridge history uses Host admission without duplicate native reads: ${scenario}`, async () => {
   const threadId = 'bridge:codex:read-admission', frames: any[] = [];
   let admissions = 0, reads = 0, nativeId = 'native';
+  const trace: string[] = [];
   const session = new CodexProviderBridgeSession({
     status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
     subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
   }, publish => {
     const gateway = new BridgeGatewaySession({
       serverId: 'fixture', async request(path, body) {
+        if (path === '/snapshot') return Response.json({ historyAdmissionFence: true });
         assert.equal(path, '/observe');
         assert.deepEqual((body as any).params, { view: 'admission' });
         admissions++;
+        trace.push('admit');
         if (scenario === 'archived-during-read' && admissions === 2)
           return Response.json({ error: { code: -32071, message: 'Thread is archived', data: { code: 'THREAD_ARCHIVED' } } }, { status: 400 });
         return Response.json({ generation: 'g1', epoch: scenario === 'owner-epoch-changed' && admissions === 2 ? 2 : 1 });
@@ -47,10 +63,16 @@ test(`local Bridge history uses Host admission without duplicate native reads: $
     }, publish);
     gateway.reserve(threadId);
     gateway.nativeThread = () => nativeId;
-    gateway.readProjectedHistory = async (_id, read) => read();
+    gateway.readProjectedHistory = async (_id, read) => {
+      const value = await read();
+      await new Promise(resolve => setImmediate(resolve));
+      trace.push('project');
+      return value;
+    };
     return gateway;
   }, { async readNativeHistory(method, params) {
     reads++;
+    trace.push('read');
     assert.equal(method, 'thread/turns/list');
     assert.equal(params.threadId, 'native');
     if (scenario === 'busy') throw Object.assign(Error('busy'), {
@@ -72,7 +94,10 @@ test(`local Bridge history uses Host admission without duplicate native reads: $
     if (scenario === 'busy') {
       assert.equal(reply.error.code, -32073);
       assert.deepEqual(reply.error.data, { code: 'HISTORY_READ_UNAVAILABLE', retryable: true, maxBytes: 8 * 1024 * 1024 });
-    } else if (scenario === 'success') assert.equal(reply.result.data[0].id, 'turn');
+    } else if (scenario === 'success') {
+      assert.equal(reply.result.data[0].id, 'turn');
+      assert.deepEqual(trace, ['admit', 'read', 'project', 'admit']);
+    }
     else assert.ok(reply.error, 'a late archive or owner replacement cannot publish history');
   } finally { await session.close(); }
 });

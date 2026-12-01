@@ -1313,6 +1313,31 @@ for (const refusal of ["spool", "size"] as const) {
   });
 }
 
+test("a new Host uses bounded headers for a provider without history admission capability", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-legacy-history-gate-"));
+  const paramsPath = join(root, "history-params");
+  await writeFile(paramsPath, "");
+  const fixture = await config(root);
+  const artifact = resolve("tests/agent-bridge/fixtures/queue-bridge.mjs");
+  const provider = { ...fixture.provider, capabilities: { ...fixture.provider.capabilities, history: true } };
+  const handshake = negotiateHandshake({ protocolVersion: 1, grammarRange: { min: 1, max: 1 } }, provider);
+  assert.ok(handshake.ok);
+  const host = await BridgeHost.open({ path: join(root, "host.db"), policy, backend: localTestBackend() });
+  t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
+  await host.add({ ...fixture, artifact, provider, digest: createHash("sha256").update(await readFile(artifact)).digest("hex"),
+    launch: { command: [process.execPath, artifact], cwd: root,
+      env: { HANDSHAKE: JSON.stringify(handshake.result), HISTORY_PARAMS: paramsPath, LEGACY_HISTORY_ADMISSION: "1" } } });
+  await host.activate("g1", "");
+  await host.accept(command("create"));
+  await accepted(host, "create");
+  const fence = await host.observe({ serverId: "server-1", threadId: "thread-1", method: "history/read", params: { view: "admission" } }) as any;
+  assert.equal(fence.generation, "g1");
+  const [params] = (await readFile(paramsPath, "utf8")).trim().split("\n").map(row => JSON.parse(row));
+  assert.equal(params.limit, 1);
+  assert.equal(params.itemsView, "notLoaded");
+  assert.equal(params.view, undefined, "an old provider never receives the new admission view");
+});
+
 test("archived Bridge queues stay dormant across restart and resume on confirmed unarchive", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "bridge-archived-queue-"));
   const path = join(root, "host.db"), executions = join(root, "executions"), reads = join(root, "history-reads");

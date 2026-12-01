@@ -15,7 +15,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const p = request.params ?? {},
     reply = (result) => output({ id: request.id, result });
   if (request.method === "initialize") {
-    reply(JSON.parse(process.env.HANDSHAKE));
+    reply({ ...JSON.parse(process.env.HANDSHAKE), ...(process.env.LEGACY_HISTORY_ADMISSION ? {} : { historyAdmission: true }) });
     return;
   }
   if (request.method === "session/create") {
@@ -106,6 +106,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (request.method === "history/read") {
+    if (process.env.HISTORY_PARAMS) appendFileSync(process.env.HISTORY_PARAMS, JSON.stringify(p) + "\n");
     if (p.view === "admission") { reply({}); return; }
     if (process.env.HISTORY_READS) appendFileSync(process.env.HISTORY_READS, p.threadId + "\n");
     const nativeHistory = process.env.NATIVE_HISTORY

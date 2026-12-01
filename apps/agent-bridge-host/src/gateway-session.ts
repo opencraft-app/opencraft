@@ -12,6 +12,7 @@ export type BridgeHostRequest = (path: string, body?: unknown) => Promise<Respon
 export type { BridgeHistorySelection } from "./types.js";
 
 type BridgeSnapshot = {
+  historyAdmissionFence?: true;
   historyIdentityPages?: true;
   historyIdentitySelection?: true;
   historyPublicTurnBatch?: true;
@@ -250,6 +251,8 @@ export class BridgeGatewaySession {
   private readonly hydrated = new Map<string, Promise<void>>();
   private initialCursor = 0;
   private historyIdentityPages = false;
+  private historyAdmissionFence?: boolean;
+  private historyAdmissionNegotiation?: Promise<boolean>;
   private historyIdentitySelection = false;
   private historyPublicTurnBatch = false;
   private ephemeralStreamSupported = false;
@@ -365,6 +368,7 @@ export class BridgeGatewaySession {
   /** Resolve public Thread identities for a passive metadata-only reader. */
   async loadRouteSnapshot(): Promise<boolean> {
     const snapshot = await this.rpc<BridgeSnapshot>("/snapshot?adoptionOwnership=1");
+    this.historyAdmissionFence = snapshot.historyAdmissionFence === true;
     this.historyIdentityPages = snapshot.historyIdentityPages === true;
     this.historyIdentitySelection = this.historyIdentityPages && snapshot.historyIdentitySelection === true;
     this.historyPublicTurnBatch = this.historyIdentitySelection && snapshot.historyPublicTurnBatch === true;
@@ -1079,7 +1083,17 @@ export class BridgeGatewaySession {
     }, { turnId: params.turnId, metadataOnly });
   }
   /** Archive/retained-owner admission without acquiring Native history. */
-  async checkHistoryAdmission(threadId: string, params: Record<string, unknown>): Promise<{ generation: string; epoch: number }> {
+  async checkHistoryAdmission(threadId: string, params: Record<string, unknown>): Promise<{ generation: string; epoch: number } | null> {
+    if (this.historyAdmissionFence === undefined) {
+      this.historyAdmissionNegotiation ??= this.rpc<BridgeSnapshot>("/snapshot").then(snapshot => snapshot.historyAdmissionFence === true)
+        .catch(error => { this.historyAdmissionNegotiation = undefined; throw error; });
+      this.historyAdmissionFence = await this.historyAdmissionNegotiation;
+    }
+    if (!this.historyAdmissionFence) {
+      await this.observe(threadId, { limit: 1, itemsView: "notLoaded",
+        ...(params.openArchivedHistory === true ? { openArchivedHistory: true } : {}) });
+      return null;
+    }
     const fence = await this.rpc<{ generation: string; epoch: number }>("/observe", { serverId: this.ports.serverId, threadId, method: "history/read",
       params: { view: "admission", ...(params.openArchivedHistory === true ? { openArchivedHistory: true } : {}) } });
     if (typeof fence?.generation !== "string" || !Number.isSafeInteger(fence.epoch)) throw Error("Invalid history owner fence");

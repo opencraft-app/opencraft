@@ -11,7 +11,7 @@ import { ThreadPublication } from "../../apps/codex-core/src/thread-publication"
 import { JsonRpcAppServerClient } from "@opencraft/appserver-client";
 import { MemoryTransport } from "@opencraft/appserver-transport-memory";
 
-async function relayFixture(t: import("node:test").TestContext) {
+async function relayFixture(t: import("node:test").TestContext, payloadBytes = 0) {
   const root = await mkdtemp(join(tmpdir(), "oc-history-relay-burst-"));
   const nativePath = join(root, "native.sock"), native = createServer();
   const sockets = new WebSocketServer({ server: native });
@@ -21,7 +21,8 @@ async function relayFixture(t: import("node:test").TestContext) {
     const frame = JSON.parse(String(raw));
     if (frame.id === undefined) return;
     const reply = () => socket.send(JSON.stringify({ id: frame.id,
-      result: frame.method === "initialize" ? {} : { data: [], nextCursor: null, threadId: frame.params.threadId } }));
+      result: frame.method === "initialize" ? {} : { data: [], nextCursor: null, threadId: frame.params.threadId,
+        ...(payloadBytes ? { payload: "x".repeat(payloadBytes) } : {}) } }));
     if (frame.method === "initialize" || !holding) reply();
     else held.push(reply);
   }));
@@ -111,6 +112,42 @@ test("Brain bounds waiting history reads and overflow can succeed on a later rea
   const replies = await Promise.all(admitted);
   assert.equal(replies.filter(reply => reply.error).length, 0);
   assert.equal((await f.request("retry")).result.threadId, "retry");
+});
+
+test("a cancelled overflow response never escapes to the shared execution lane", async t => {
+  const f = await relayFixture(t);
+  const admitted = Array.from({ length: 204 }, (_, id) => f.request(String(id)));
+  await f.ready();
+  const cancelled = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => cancelled.signal);
+  let sending = false;
+  const slow = Object.assign(new EventEmitter(), { readyState: WebSocket.OPEN,
+    send() { sending = true; } }) as unknown as WebSocket;
+  const overflow = f.relay.forward(slow, { id: "overflow", method: "thread/read" });
+  while (!sending) await new Promise(resolve => setImmediate(resolve));
+  cancelled.abort();
+  await assert.doesNotReject(overflow);
+  assert.equal(slow.readyState, WebSocket.OPEN);
+  t.mock.restoreAll();
+  f.release();
+  assert.equal((await Promise.all(admitted)).filter(reply => reply.error).length, 0);
+});
+
+test("large history replies reserve a bounded share of a multiplexed execution socket", async t => {
+  const f = await relayFixture(t, 7 * 1024 * 1024);
+  let queuedBytes = 0, sends = 0;
+  const slow = Object.assign(new EventEmitter(), { readyState: WebSocket.OPEN, bufferedAmount: 0,
+    send(wire: string) { queuedBytes += Buffer.byteLength(wire); sends++; } }) as unknown as WebSocket;
+  const reads = Array.from({ length: 10 }, (_, id) => f.relay.forward(slow,
+    { id: String(id), method: "thread/turns/list", params: { threadId: "slow", itemsView: "notLoaded" } }));
+  await f.ready(); f.release();
+  const deadline = Date.now() + 4000;
+  while (!sends) { assert.ok(Date.now() < deadline); await new Promise(resolve => setTimeout(resolve, 5)); }
+  assert.equal((await f.request("healthy")).result.threadId, "healthy");
+  assert.ok(queuedBytes <= 8 * 1024 * 1024, "history leaves room for execution receipts and callbacks");
+  await f.relay.close();
+  await Promise.all(reads);
+  assert.equal(sends, 1, "aborted queued sends never append more bytes");
 });
 
 test("a client automatically retries Brain queue overflow after capacity becomes available", async t => {

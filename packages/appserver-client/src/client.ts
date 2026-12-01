@@ -387,62 +387,54 @@ export class JsonRpcAppServerClient implements AppServerClient {
     return this.requestRaw<AppServerMethodResult<TMethod>>(method, params, options);
   }
 
-  requestRaw<TResult = unknown>(
+  async requestRaw<TResult = unknown>(
     method: string,
     params: unknown,
     options: AppServerClientRequestOptions = {},
   ): Promise<TResult> {
-    if (["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences", COLLABORATION_METHOD].includes(method)) {
+    const historyMethod = ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"].includes(method);
+    if (historyMethod || method === COLLABORATION_METHOD) {
       // Classify and retry the actual first wire payload, never a caller-owned
       // object whose action/getters/toJSON can change during backoff.
-      try { params = JSON.parse(JSON.stringify({ params })).params; }
-      catch (error) { return Promise.reject(error); }
+      params = JSON.parse(JSON.stringify({ params })).params;
     }
-    const history = ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"].includes(method)
-      || method === COLLABORATION_METHOD && typeof params === "object" && params !== null
-        && "action" in params && params.action === "read";
+    const history = historyMethod || method === COLLABORATION_METHOD && (params as { action?: unknown } | null)?.action === "read";
     return history ? this.retryHistory<TResult>(method, params, options) : this.requestOnce<TResult>(method, params, options);
   }
 
   private async retryHistory<TResult>(method: string, params: unknown, options: AppServerClientRequestOptions): Promise<TResult> {
-    const started = this.elapsedTime(), budget = options.timeoutMs ?? this.requestTimeoutMs;
+    const budget = options.timeoutMs ?? this.requestTimeoutMs;
+    const deadline = budget > 0 ? this.elapsedTime() + budget : Infinity;
     const revision = this.transportRevision, generation = this.generation;
     for (let attempt = 0; ; attempt++) {
-      const remaining = budget > 0 && attempt > 0 ? budget - (this.elapsedTime() - started) : budget;
-      if (budget > 0 && remaining <= 0) throw new AppServerClientError("TIMEOUT", `AppServer request ${method} timed out`);
+      const remaining = deadline - this.elapsedTime();
+      if (remaining <= 0) throw new AppServerClientError("TIMEOUT", "History read timed out");
       try {
-        return await this.requestOnce<TResult>(method, params, { ...options, timeoutMs: remaining }, budget > 0 ? started + budget : undefined);
+        return await this.requestOnce<TResult>(method, params, { ...options, timeoutMs: budget > 0 ? remaining : budget }, deadline);
       } catch (error) {
         const delay = 100 * 2 ** attempt;
         if (attempt >= 3 || !isRetryableAppServerRpcError(error) || isHistoryResponseTooLargeError(error)
-          || budget > 0 && budget - (this.elapsedTime() - started) <= delay) throw error;
+          || deadline - this.elapsedTime() <= delay) throw error;
         if (this.closed || this.transport.status.state !== "open" || revision !== this.transportRevision || generation !== this.generation) throw error;
-        await new Promise<void>((resolve, reject) => {
-          let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
-          let stop = () => {};
-          let settled = false;
-          const cleanup = () => {
-            if (timer !== undefined) this.clock.clearTimeout(timer);
-            options.signal?.removeEventListener("abort", abort);
-            stop();
-          };
-          const finish = (error?: Error) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            if (error) reject(error); else resolve();
-          };
-          const abort = () => finish(new AppServerClientError("ABORTED", `AppServer request ${method} was aborted`));
-          stop = this.subscribeStatus(status => {
-            if (status.state !== "open") finish(new AppServerClientError("TRANSPORT_ERROR", "History connection retired"));
+        let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+        let stop = () => {}, abort = () => {};
+        try {
+          await new Promise<void>((resolve, reject) => {
+            abort = () => reject(new AppServerClientError("ABORTED", "Request aborted"));
+            stop = this.subscribeStatus(status => {
+              if (status.state !== "open") reject(new AppServerClientError("TRANSPORT_ERROR", "AppServer client closed"));
+            });
+            timer = this.clock.setTimeout(resolve, delay);
+            options.signal?.addEventListener("abort", abort, { once: true });
+            if (options.signal?.aborted) abort();
           });
-          if (settled) { stop(); return; }
-          timer = this.clock.setTimeout(() => finish(), delay);
-          options.signal?.addEventListener("abort", abort, { once: true });
-          if (options.signal?.aborted) abort();
-        });
+        } finally {
+          if (timer !== undefined) this.clock.clearTimeout(timer);
+          options.signal?.removeEventListener("abort", abort);
+          stop();
+        }
         if (this.closed || this.transport.status.state !== "open" || revision !== this.transportRevision || generation !== this.generation)
-          throw new AppServerClientError("CLOSED", "History connection retired");
+          throw new AppServerClientError("CLOSED", "AppServer client closed");
       }
     }
   }
@@ -538,7 +530,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
         priority: options.priority,
         startedAtMs: pending.startedAtMs,
         queueWaitMs: Math.max(0, pending.startedElapsedAtMs - pending.queuedElapsedAtMs),
-        params,
+        params: deadline === undefined ? params : structuredClone(params),
         historySource: options.historySource,
         timeoutMs,
       });
@@ -696,7 +688,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
       return;
     }
     if (pending.deadline !== undefined && this.elapsedTime() >= pending.deadline) {
-      this.rejectPending(message.id as JsonRpcId, new AppServerClientError("TIMEOUT", `AppServer request ${pending.method} timed out`), "failed");
+      this.rejectPending(message.id as JsonRpcId, new AppServerClientError("TIMEOUT", "History read timed out"), "failed");
       return;
     }
     this.cleanupPending(message.id as JsonRpcId, pending);

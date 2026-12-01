@@ -391,7 +391,7 @@ export class CodexBridgeRuntime {
       const outcome = negotiateHandshake(p as unknown as BridgeInitializeParams, codexDeclaration);
       if (!outcome.ok) throw new CodexBridgeError("unsupported", outcome.error.message);
       this.initialized = true;
-      return { ...outcome.result, retainedArchiveRoutes: true };
+      return { ...outcome.result, retainedArchiveRoutes: true, historyAdmission: true };
     }
     if (!this.initialized) throw new CodexBridgeError("explicit-reject", "Initialize first");
     if (method === "model/list") return this.owner.request("model/list", {});

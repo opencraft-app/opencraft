@@ -714,9 +714,6 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         : await read("thread/turns/list", { ...readParams, threadId: nativeId,
             ...(nativeTurnId === undefined ? {} : { detailTurnId: nativeTurnId }),
             ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
-      const current = await this.gateway.checkHistoryAdmission(threadId, params);
-      if (this.gateway.nativeThread(threadId) !== nativeId || current.generation !== admitted.generation || current.epoch !== admitted.epoch)
-        throw new Error("History owner changed");
       if (params.view === "thread") {
         const full = object(result);
         return { ...full, thread: { ...object(full.thread),
@@ -725,6 +722,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       return result;
     }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : params.detailTurnId !== undefined ? { turnId: params.detailTurnId } : {}),
       metadataOnly: params.view === "thread" && params.includeTurns !== true });
+    // Identity projection can await more Host pages. Recheck after the complete
+    // projection, immediately before making any of its result visible.
+    const current = await this.gateway.checkHistoryAdmission(threadId, params);
+    if (this.gateway.nativeThread(threadId) !== nativeId || current?.generation !== admitted?.generation || current?.epoch !== admitted?.epoch)
+      throw new Error("History owner changed");
     if (detailItemId === undefined) return projected;
     // Detail IDs belong to the public identity projection. Filter after that
     // projection so newly continued Bridge Items remain addressable too.

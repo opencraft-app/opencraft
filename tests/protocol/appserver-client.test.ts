@@ -156,6 +156,29 @@ test("history total deadline rejects a late success before its timeout callback 
   } finally { await client.close(); }
 });
 
+test("history lifecycle observers cannot change a read or its subsequent retry", async () => {
+  const actions: string[] = [];
+  let observed: any;
+  const client = new JsonRpcAppServerClient({ hostId: "observed-history", transport: new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = JSON.parse(raw);
+    if (frame.id === undefined) return;
+    if (frame.method === "initialize") { peer.send(JSON.stringify({ id: frame.id, result: initializeResponse })); return; }
+    actions.push(frame.params.action);
+    peer.send(JSON.stringify(actions.length === 1
+      ? { id: frame.id, error: { code: -32073, message: "busy", data: { retryable: true } } }
+      : { id: frame.id, result: {} }));
+  } } }) });
+  client.subscribeRequestLifecycle(event => {
+    if (event.type === "started" && event.method === COLLABORATION_METHOD) { observed = event.params; observed.action = "archive"; }
+    if (event.type === "failed" && observed) observed.action = "archive";
+  });
+  try {
+    await client.connect(initializeParams);
+    await client.requestRaw(COLLABORATION_METHOD, { action: "read" }, { timeoutMs: 0 });
+    assert.deepEqual(actions, ["read", "read"]);
+  } finally { await client.close(); }
+});
+
 test("encoding failures and synchronous send throws settle and release the exact receipt", async () => {
   const transport = new MemoryTransport({ server: createTestServer() });
   const client = new JsonRpcAppServerClient({ hostId: "encode-receipt", transport, requestTimeoutMs: 0 });
