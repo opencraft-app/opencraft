@@ -658,6 +658,12 @@ export class Collaboration {
       this.recordInputOrigin(ref.threadId,inputId,{kind:automationRunKey?'system':automated?'agent':'user',clientMessageId:inputId,authorActorId:automated?null:context.actorId,
         delegatorActorId:delegationId?context.actorId:null,delegationId,senderConversation:source,senderTurnId:null,operationId:automationRunKey??null,replyExpectation:'none',
         delegationRevision:context.generation,usageSourceKind:automated||automationRunKey?'system':'human',createdAtMs:now});
+      // A direct human input records its already-authorized execution identity
+      // with the durable request, before a background Host receives it.
+      // Incoming Bot/automation work never inherits its sender's identity.
+      if (!automated && !automationRunKey && context.credentialId === null
+        && this.conversationAllowed(context, ref, 'execution.delegate'))
+        this.authorizeExecution({...context,expiresAt:Math.min(context.expiresAt,now+86_400_000)}, ref.threadId, inputId, [{type:'text',text:content}], ref.serverId);
       this.#audit('conversation.send',context.actorId,target,JSON.stringify({messageId,requestId,source,delegationId}));
       return {messageId,requestId};
     });
