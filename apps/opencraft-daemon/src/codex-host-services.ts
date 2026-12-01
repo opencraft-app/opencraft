@@ -63,7 +63,7 @@ export interface CodexHostServiceClients {
    * A request through Thread routing as the Host's own client, e.g. to continue
    * a Thread. It is routed exactly like a client's (bridge, admission, queue).
    */
-  request(method: string, params: Value, timeoutMs?: number): Promise<unknown>;
+  request(method: string, params: Value, timeoutMs?: number, context?: TransportSubmissionContext): Promise<unknown>;
 }
 
 /** The Host's own client identity on Thread routing. */

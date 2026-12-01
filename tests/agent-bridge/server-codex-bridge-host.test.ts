@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -16,6 +17,8 @@ import { localTestBackend } from "./fixtures/local-backend.js";
 import { EnvironmentLaunchIssuer } from "@opencraft/execution-environment/environment-delivery";
 import { createCodexEnvironmentLaunch } from "../../apps/codex-core/src/environment-launch.js";
 import { startOrchestrationCallbackRelay } from "../../apps/codex-core/src/orchestration-callback-lane.js";
+import { GitExecutionAuthority } from "../../apps/headless-server/src/git-execution-authority.js";
+import { codexTurnAdmission } from "../../apps/headless-server/src/environment-launch-admission.js";
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -28,6 +31,21 @@ async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): P
 
 test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attribution, collaboration, and child orchestration without CodexEngineAdapter", async (t) => {
   const root = await mkdtemp("/tmp/ocsb-");
+  const actors = new DatabaseSync(join(root, "opencraft-server.sqlite"));
+  actors.exec(`CREATE TABLE actors (id TEXT PRIMARY KEY, kind TEXT NOT NULL, enabled INTEGER NOT NULL, generation INTEGER NOT NULL);
+    CREATE TABLE actor_bindings (binding TEXT PRIMARY KEY, actor_id TEXT NOT NULL);
+    CREATE TABLE actor_members (actor_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
+    CREATE TABLE members (binding TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
+    CREATE TABLE access_audit (id INTEGER, binding TEXT, action TEXT);`);
+  for (const [id, subject] of [["human://fixture/alice", "alice"], ["human://fixture/bob", "bob"]] as const) {
+    const binding = JSON.stringify(["local", subject]);
+    actors.prepare("INSERT INTO actors VALUES (?,?,?,?)").run(id, "human", 1, 1);
+    actors.prepare("INSERT INTO actor_bindings VALUES (?,?)").run(binding, id);
+    actors.prepare("INSERT INTO actor_members VALUES (?,?)").run(id, 1);
+    actors.prepare("INSERT INTO members VALUES (?,?)").run(binding, 1);
+  }
+  actors.close();
+  const turnAuthority = new GitExecutionAuthority(root, "actor");
   const coreSock = join(root, "core.sock");
   const nativeSock = join(root, "native.sock");
   const relaySock = join(root, "relay.sock");
@@ -364,10 +382,17 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     const reservation = creationReservations.get(locator.operationId);
     return reservation?.source ? projectBindings.get(reservation.source) ?? null : reservation?.projectId ?? null;
   };
+  let failRecoverLaunch = false;
+  const turnAdmission = (locator: { hostId: "local-codex"; threadId: string; inputId: string }) => {
+    const admitted = codexTurnAdmission(turnAuthority, locator);
+    if (!admitted) throw Error("environment_launch_unavailable");
+    return admitted;
+  };
   const environmentValues = (account: string, projectId: string | null) => ({
     SHARED_KEY: projectId === "alpha" ? "synthetic-project-value-with-more-length" : "synthetic-personal",
     OWNER_KEY: (account.endsWith("/bob") ? "b" : "a").repeat(account.endsWith("/bob") ? 15 : aliceValueLength),
     PERSONAL_ONLY: "synthetic-personal-present",
+    ...(account.endsWith("/bob") ? { BOB_ONLY: "bob-only-value" } : { ALICE_ONLY: "alice-only-value" }),
   });
   const environmentPort = {
     instance: environmentInstance,
@@ -379,7 +404,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       if (reservation) Object.assign(reservation, { pending: false, outcome });
     },
     async launch(target: any, locator: any) {
-      const admission = admissionFor(locator);
+      if (locator.kind === "turn" && locator.inputId === "msg-recover" && failRecoverLaunch) {
+        failRecoverLaunch = false;
+        throw Error("environment_launch_unavailable");
+      }
+      const admission = locator.kind === "turn" ? turnAdmission(locator) : admissionFor(locator);
       const context = { version: 2 as const, admission };
       return {
         context,
@@ -391,7 +420,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const environmentReceiver = createCodexEnvironmentLaunch({
     issuer: environmentIssuer.key,
     instance: environmentInstance,
-    admission: async (locator) => admissionFor(locator),
+    admission: async (locator) => locator.kind === "turn" ? turnAdmission(locator) : admissionFor(locator),
     incarnation: async () => "inc-1",
   });
   const environmentRelay = await startOrchestrationCallbackRelay(relaySock, nativeSock, { environment: environmentReceiver });
@@ -470,6 +499,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       authorize: () => {},
       topology: (id) =>
         id.startsWith("bridge:codex:orch-") ? { parentThreadId: "bridge:codex:parent", visibility: "visible" } : null,
+      restoreWorkspaceSubmission: async (_thread: string, _inputId: string, submission: { principal?: { subject?: string } } | undefined) => {
+        const context = submission?.principal?.subject === "bob" ? bobContext : aliceContext;
+        return {
+          ...context,
+          validUntil: Date.now() + 60_000,
+          actorContext: { ...context.actorContext, expiresAt: Date.now() + 60_000 },
+        };
+      },
     },
   });
 
@@ -479,6 +516,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     if (attachment.server.listening) await attachment.close();
     await bridgeHost.close();
     environmentReceiver.close();
+    turnAuthority.close();
     await environmentRelay.close();
     for (const client of nativeWs.clients) client.terminate();
     nativeWs.close();
@@ -597,6 +635,28 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   );
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 15);
+  assert.equal(nativeParent.env?.BOB_ONLY, "bob-only-value");
+  assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
+  // A failed staging attempt leaves the row held. Explicit resume stages again
+  // under the real pending lease and installs the queuer's current values.
+  failRecoverLaunch = true;
+  const recoverAdd = await rpc("recover-add", "thread/queue/add", {
+    threadId: parentId, clientUserMessageId: "msg-recover", input: [{ type: "text", text: "recover-me" }],
+  }, aliceContext);
+  await new Promise((r) => setTimeout(r, 400));
+  const recoverList = await rpc("recover-list", "thread/queue/list", { threadId: parentId }, aliceContext);
+  const recoverRow = recoverList.data?.find((row: { id: string }) => row.id === recoverAdd.queuedSubmission.id);
+  assert.equal(recoverRow?.pausedReason, "server-dispatch");
+  const beforeResume = await rpc("recover-before", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
+  assert.ok(!beforeResume.thread.turns.some((turn: { items: { type: string; content?: { text?: string }[] }[] }) =>
+    turn.items.some((item) => item.type === "userMessage" && item.content?.some((part) => part.text === "recover-me"))));
+  await rpc("recover-start", "thread/queue/start", {
+    threadId: parentId, queuedSubmissionId: recoverAdd.queuedSubmission.id,
+  }, aliceContext);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(nativeParent.env?.OWNER_KEY?.length, aliceValueLength);
+  assert.equal(nativeParent.env?.ALICE_ONLY, "alice-only-value");
+  assert.equal(nativeParent.env?.BOB_ONLY, undefined);
   const finalHistory = await rpc("env-final-history", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
   history.thread.turns = finalHistory.thread.turns;
 
@@ -800,19 +860,15 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       threadId: parentId, clientUserMessageId: "msg-alice-2", input: [{ type: "text", text: "continued" }],
     }, aliceContext);
     assert.ok(add.queuedSubmission.id);
-    // The internal Host queue has no authenticated delivery at dispatch time.
-    // On a Thread with installed Human values it must fail closed rather than
-    // inherit the previous participant's environment.
-    await new Promise((r) => setTimeout(r, 300));
+    // Queued input is dispatched by the Server with the queuer's current values.
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(nativeParent.env?.ALICE_ONLY, "alice-only-value");
+    assert.equal(nativeParent.env?.BOB_ONLY, undefined);
     const continued = { entries: (await log()).entries };
     assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
-    assert.ok(!continued.entries.some(item => item.role === "user" && item.text === "continued"));
-    const failedQueue = await rpc("continued-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
-    const failedRow = failedQueue.data?.find((row: any) => row.id === add.queuedSubmission.id);
-    assert.equal(failedRow?.pausedReason, "delivery-failed");
-    await rpc("continued-delete", "thread/queue/delete", {
-      threadId: parentId, queuedSubmissionId: add.queuedSubmission.id,
-    }, aliceContext);
+    assert.ok(continued.entries.some(item => item.role === "user" && item.text === "continued"));
+    const deliveredQueue = await rpc("continued-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
+    assert.equal(deliveredQueue.data?.find((row: any) => row.id === add.queuedSubmission.id), undefined);
 
     await restart();
     assert.deepEqual(await archive(), { ref, archived: true });
@@ -910,16 +966,13 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         threadId: parentId, clientUserMessageId: "msg-after-external-unarchive", input: [{ type: "text", text }],
       }, aliceContext);
       assert.ok(sent.queuedSubmission.id);
-      await new Promise((r) => setTimeout(r, 300));
-      assert.deepEqual((await log()).entries, continued.entries);
-      assert.ok(!(await log()).entries.some(item => item.role === "user" && item.text === text));
+      await new Promise((r) => setTimeout(r, 400));
+      assert.ok((await log()).entries.some(item => item.role === "user" && item.text === text));
+      assert.equal(nativeParent.env?.ALICE_ONLY, "alice-only-value");
       const failedQueue = await rpc("after-external-unarchive-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
-      const failedRow = failedQueue.data?.find((row: any) => row.id === sent.queuedSubmission.id);
-      assert.equal(failedRow?.pausedReason, "delivery-failed");
-      await rpc("after-external-unarchive-delete", "thread/queue/delete", {
-        threadId: parentId, queuedSubmissionId: sent.queuedSubmission.id,
-      }, aliceContext);
-      assert.deepEqual(lifecycleRequests, ["thread/resume"]);
+      assert.equal(failedQueue.data?.find((row: any) => row.id === sent.queuedSubmission.id), undefined);
+      assert.equal(lifecycleRequests[0], "thread/resume");
+      assert.ok(lifecycleRequests.every((method) => method === "thread/resume"));
     });
 
     await rt.test("confirmed lifecycle changes replay with the Gateway offline", async () => {

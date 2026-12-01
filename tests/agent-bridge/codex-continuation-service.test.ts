@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { codexContinuationService } from "../../apps/opencraft-daemon/src/codex-continuation-service.js";
 
 /** A routing stand-in: one idle Thread whose latest turn is whatever the test says. */
 function routing(latest: () => Record<string, unknown>) {
-  const sent: [string, Record<string, unknown>][] = [];
+  const sent: [string, Record<string, unknown>, TransportSubmissionContext?][] = [];
   const broadcasts: [string, Record<string, unknown>][] = [];
   let goal: Record<string, unknown> | null = null;
   return {
@@ -17,8 +18,8 @@ function routing(latest: () => Record<string, unknown>) {
     setGoal: (value: Record<string, unknown> | null) => (goal = value),
     clients: {
       broadcast: (method: string, params: Record<string, unknown>) => void broadcasts.push([method, params]),
-      request: async (method: string, params: Record<string, unknown>) => {
-        sent.push([method, params]);
+      request: async (method: string, params: Record<string, unknown>, _timeout?: number, context?: TransportSubmissionContext) => {
+        sent.push([method, params, context]);
         switch (method) {
           case "thread/read":
             return { thread: { id: params.threadId, status: { type: "idle" } } };
@@ -108,6 +109,63 @@ test("a provider-capacity failure is scheduled for retry and an active goal resu
     assert.equal(service.counts().activeGoals, 1);
   } finally {
     await service.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("environment delivery carries the interrupted turn's initiator or refuses", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-continuation-"));
+  const route = routing(() => ({ id: "t1", status: "interrupted" }));
+  const initiator = {
+    sender: null,
+    executionPrincipal: { provider: "local", subject: "alice", loginName: "alice" },
+    validUntil: Date.now() + 60_000,
+  } satisfies TransportSubmissionContext;
+  const carried = codexContinuationService({
+    directory,
+    clients: route.clients,
+    admissionOpen: () => true,
+    executionContext: { forTurn: async () => initiator },
+  });
+  try {
+    carried.notification!("turn/started", { threadId: "th", turn: { id: "t1" } });
+    carried.notification!("turn/completed", { threadId: "th", turn: { id: "t1", status: "interrupted" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "carried continuation");
+    const start = route.sent.find(([method]) => method === "turn/start")!;
+    assert.equal(start[2], initiator);
+    route.setGoal({ status: "active" });
+    route.sent.length = 0;
+    carried.notification!("thread/goal/updated", { threadId: "goal", goal: { status: "active" } });
+    carried.notification!("turn/completed", { threadId: "goal", turn: { id: "g1", status: "completed" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "carried goal");
+    assert.equal(route.sent.some(([method]) => method === "thread/goal/set"), false);
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![2], initiator);
+  } finally {
+    await carried.close();
+  }
+
+  route.sent.length = 0;
+  const refused = codexContinuationService({
+    directory,
+    clients: route.clients,
+    admissionOpen: () => true,
+    executionContext: {
+      forTurn: async () => {
+        throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+      },
+    },
+  });
+  try {
+    refused.notification!("turn/started", { threadId: "lost", turn: { id: "t9" } });
+    refused.notification!("turn/completed", { threadId: "lost", turn: { id: "t9", status: "interrupted" } });
+    await delay(600);
+    assert.equal(route.sent.filter(([method, params]) => method === "turn/start" && params.threadId === "lost").length, 0);
+    assert.equal(
+      (refused.request("opencraft/turn-recovery/read", { threadId: "lost" }, {} as never) as { recovery: unknown }).recovery,
+      null,
+    );
+  } finally {
+    await refused.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

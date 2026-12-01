@@ -294,11 +294,20 @@ export class ThreadQueueStore<S = never> {
       .prepare(
         `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND (state IN ('queued','dispatching') OR (state='unknown' AND COALESCE(paused_reason,'')!='execution-interrupted' AND (${this.owned} OR paused_reason='execution-fault-unconfirmed')))
       AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)
-      ${dispatchable ? "AND COALESCE(paused_reason,'')!='delivery-failed'" : ""}
+      ${dispatchable ? "AND COALESCE(paused_reason,'') NOT IN ('delivery-failed','delivery-rejected')" : ""}
       ORDER BY position,created_at_ms,id LIMIT 1`,
       )
       .get(threadId);
     return row ? this.project(row) : null;
+  }
+
+  pause(threadId: string, id: string, reason: string): boolean {
+    if (!/^[a-z0-9.-]+$/u.test(reason)) throw new Error("Invalid queue pause reason");
+    return (
+      this.db
+        .prepare("UPDATE opencraft_host_queue SET paused_reason=?,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'")
+        .run(reason, Date.now(), threadId, id).changes === 1
+    );
   }
 
   update(threadId: string, id: string, input: readonly unknown[]): QueuedSubmission<S> | null {

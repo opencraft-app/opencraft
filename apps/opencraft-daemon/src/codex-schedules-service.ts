@@ -5,6 +5,7 @@ import {
   projectPermissionProfileCatalog,
   type OpenCraftPermissionProfile,
 } from "@opencraft/appserver-protocol";
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionEvent, type ScheduleExecutionPort } from "@opencraft/host-schedules";
 import type { CodexHostService, CodexHostServiceClients, CodexNativeRequests } from "./codex-host-services.js";
 
@@ -20,6 +21,10 @@ export interface CodexSchedulesOptions {
   /** The Host's own native connection, for the permission catalog of a Thread's workspace. */
   readonly native: CodexNativeRequests;
   readonly admissionOpen: () => boolean;
+  /** Present only when account environment delivery must follow the schedule's creator. */
+  readonly executionContext?: {
+    forRun(threadId: string, createdBy: string | null): Promise<TransportSubmissionContext>;
+  };
 }
 
 /** The execution side of the schedule store, for Threads whose owner is reached by RPC. */
@@ -28,6 +33,9 @@ export function routedCodexScheduleExecution(
   native: CodexNativeRequests,
   admissionOpen: () => boolean,
   subscribe: ScheduleExecutionPort["subscribe"],
+  executionContext?: {
+    forRun(threadId: string, createdBy: string | null): Promise<TransportSubmissionContext>;
+  },
 ): ScheduleExecutionPort {
   const thread = async (threadId: string) =>
     object(object(await request("thread/read", { threadId, includeTurns: false })).thread);
@@ -71,7 +79,15 @@ export function routedCodexScheduleExecution(
       }
       throw new Error("Codex permission catalog is too long");
     },
-    submit: async (run, prompt, canAdmit) => {
+    submit: async (run, prompt, canAdmit, createdBy) => {
+      let context: TransportSubmissionContext | undefined;
+      if (executionContext) {
+        try {
+          context = await executionContext.forRun(run.threadId, createdBy ?? null);
+        } catch {
+          return { state: "failed" };
+        }
+      }
       const current = await thread(run.threadId);
       if (!["idle", "notLoaded", undefined].includes(object(current.status).type as string))
         return { state: "waiting" };
@@ -86,7 +102,7 @@ export function routedCodexScheduleExecution(
             clientUserMessageId: run.id,
             ...(run.permissions ? { permissions: run.permissions, cwd: current.cwd } : {}),
             input: [{ type: "text", text: `[Scheduled task]\n${prompt}`, text_elements: [] }],
-          }),
+          }, undefined, context),
         );
         return { state: "running", turnId: text(object(result.turn).id) || undefined };
       } catch (error) {
@@ -111,8 +127,10 @@ export function codexSchedulesService(options: CodexSchedulesOptions): CodexHost
   const schedules = new ConversationSchedules(
     options.directory,
     routedCodexScheduleExecution(
-      (method, params) => clients.request(method, params), options.native, options.admissionOpen,
+      (method, params, timeout, context) => clients.request(method, params, timeout, context),
+      options.native, options.admissionOpen,
       listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      options.executionContext,
     ),
     Date.now,
     (event) => console.warn("[codex-host-services]", JSON.stringify(event)),

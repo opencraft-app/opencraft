@@ -307,9 +307,9 @@ test("a creation reserved by core is opened by Codex Core and installed into nat
   await assert.rejects(port.launch(target, locator));
 
   // Codex Core redacts what native reports; Main never held the values.
-  relay.failNative({ code: -32000, message: `failed with ${SECRET} and ${PROJECT_VALUE}` });
+  relay.failNative({ code: -32000, message: `failed with ${SECRET}, ${PROJECT_VALUE}, and git-only` });
   const failed = await relay.call("fixture/fail", {});
-  assert.equal(failed.error.message, "failed with [REDACTED] and [REDACTED]");
+  assert.equal(failed.error.message, "failed with [REDACTED], [REDACTED], and [REDACTED]");
   noPlaintext(relay.received);
 });
 

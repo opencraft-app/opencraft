@@ -174,7 +174,7 @@ const queue = workerData.role === 'host' ? tx(() => {
 }) : null;
 const inbox = readOnly ? undefined : createBridgeInboxStore(sql);
 const selectedOutboxHistory = readOnly ? undefined : prepareSelectedHistory(sql, 'outbox');
-const QUEUE_METHODS = new Set(['add', 'list', 'listPage', 'listReconciliation', 'find', 'findByClientId', 'firstAwaitingAdmission', 'firstDispatchable', 'update', 'delete', 'reorder', 'claim', 'settle',
+const QUEUE_METHODS = new Set(['add', 'list', 'listPage', 'listReconciliation', 'find', 'findByClientId', 'firstAwaitingAdmission', 'firstDispatchable', 'pause', 'update', 'delete', 'reorder', 'claim', 'settle',
   'requestRetry', 'resumeRequestedRetry', 'discardUnknown', 'discardThread', 'recordInput', 'finishTurn', 'receipt', 'pendingThreads', 'maintenanceCounts', 'interruptExecution']);
 const receipt = (id: string): Receipt | null => {
   const row = get('SELECT * FROM commands WHERE id=?', id);

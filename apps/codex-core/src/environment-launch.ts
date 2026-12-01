@@ -173,15 +173,21 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
         // shadows it, and the adapter never sends a delivered value.
         for (const name of Object.keys(entry.values))
           if (record(current) && Object.hasOwn(current, name)) unavailable();
-        config[POLICY] = { ...(record(current) ? current : {}), ...entry.values };
-        if (Object.keys(entry.values).length) {
+        const merged: Record<string, string> = {};
+        if (record(current))
+          for (const [name, value] of Object.entries(current))
+            if (typeof value === "string") merged[name] = value;
+        Object.assign(merged, entry.values);
+        const installedPolicy = Object.freeze(merged);
+        config[POLICY] = installedPolicy;
+        if (Object.keys(installedPolicy).length) {
           if (applied.length >= MAX_APPLIED) applied.shift();
-          applied.push(entry.values);
+          applied.push(installedPolicy);
         }
         if (closed) return unavailable();
         installing.set(params, {
           threadId: locator.kind === "turn" ? threadId : null,
-          entry: { key: entry.key, hasValues: Object.keys(entry.values).length > 0, confirmed: false },
+          entry: { key: entry.key, hasValues: Object.keys(installedPolicy).length > 0, confirmed: false },
         });
         return { ...rest, config };
       } catch {

@@ -163,6 +163,22 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
     const row = this.db.prepare("SELECT * FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
     return row ? submission(row) : null;
   }
+  /** Human provenance of one Turn, including after that Turn has ended. */
+  humanSubmissionForTurn(threadId: string, turnId: string): { inputId: string; submission: ExecutionSubmission } | null {
+    text(threadId); text(turnId);
+    const row = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND l.turn_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 1`).get(threadId, turnId);
+    return row ? { inputId: String(row.input_id), submission: submission(row) } : null;
+  }
+  /** Latest accepted Human submission on a Thread whose captured login matches. */
+  humanSubmissionForLogin(threadId: string, loginName: string): { inputId: string; submission: ExecutionSubmission } | null {
+    text(threadId); text(loginName);
+    const rows = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 32`).all(threadId);
+    for (const row of rows) {
+      const value = submission(row);
+      if (value.principal?.loginName === loginName) return { inputId: String(row.input_id), submission: value };
+    }
+    return null;
+  }
   begin(threadId: string, inputId: string, engineIncarnation?: string): string {
     text(threadId); text(inputId);
     // Explicit internal starts have no employee authority. No last-sender lookup.

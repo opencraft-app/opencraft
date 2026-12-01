@@ -14,7 +14,7 @@ export interface ScheduleExecutionPort {
   subscribe?(listener: (event: ScheduleExecutionEvent) => void): () => void;
   validate(threadId: string): Promise<void>;
   permissionProfiles?(threadId: string): Promise<OpenCraftPermissionProfile[]>;
-  submit(run: ConversationScheduleRun, prompt: string, canAdmit: () => boolean): Promise<{ state: "waiting" | "running" | "completed" | "failed" | "unknown"; turnId?: string }>;
+  submit(run: ConversationScheduleRun, prompt: string, canAdmit: () => boolean, createdBy?: string | null): Promise<{ state: "waiting" | "running" | "completed" | "failed" | "unknown"; turnId?: string }>;
   inspect(run: ConversationScheduleRun): Promise<{ state: "running" | "completed" | "failed" | "unknown"; turnId?: string }>;
 }
 const schema = `
@@ -311,7 +311,7 @@ export class SqlConversationSchedules {
       const result = await this.port.submit(run, prompt, () => {
         const current = this.schedule(occurrence.threadId);
         return !this.stopped && current?.id === occurrence.scheduleId && current.status === "active";
-      });
+      }, plan.createdBy);
       if (result.turnId && run.turnId && result.turnId !== run.turnId) throw new Error("Scheduled execution Turn binding changed");
       run = { ...run, state: result.state, turnId: result.turnId ?? run.turnId, updatedAt: this.now() };
       const observed = this.observed(run);

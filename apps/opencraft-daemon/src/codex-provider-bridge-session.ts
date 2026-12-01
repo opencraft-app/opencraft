@@ -43,6 +43,7 @@ type BridgeSubscription = { mode: "observing" | "live" | "archive" };
 export const BRIDGE_ACCEPTED_REPLAY = "__opencraftBridgeAcceptedReplay";
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 // Renderers that negotiated item details with an earlier Bridge may still
 // ask for presentation pages. Codex's native page modes include full only
@@ -174,7 +175,15 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       };
       /** Personal Git authority and launch state belong to the local execution owner. */
       executionGit?: {
+        /** Queued turns stay Host-held until this Server stages the initiator's current environment. */
+        readonly holdQueuedDispatch?: boolean;
         prepare(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, publicThreadId: string): Promise<{
+          environment: Readonly<Record<string, string>>;
+          delivery?: CodexExecutionEnvironmentLaunch;
+          settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
+        }>;
+        admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext): void;
+        prepareQueued?(nativeThreadId: string, inputId: string, publicThreadId: string): Promise<{
           environment: Readonly<Record<string, string>>;
           delivery?: CodexExecutionEnvironmentLaunch;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
@@ -284,6 +293,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         if (nativeThreadId && nativeTurnId) this.policy.executionGit.notification(frame.method, {
           ...params, threadId: nativeThreadId, turnId: nativeTurnId,
         });
+        if (frame.method === "turn/completed") this.scheduleEnvironmentQueue(threadId);
       }
       // Forwarded native notifications name native turns; clients know public ones.
       const params = object(frame.params);
@@ -320,6 +330,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     string,
     { attemptId: string; inputId: string; nativeThreadId: string }
   >();
+  /** One environment dispatch at a time per public Thread. */
+  private readonly environmentQueues = new Map<string, Promise<void>>();
   /** The native turn behind a canonical turn ID; a command result may already name the native turn. */
   private nativeTurnOf(threadId: string, turnId: unknown): string | undefined {
     if (typeof turnId !== "string" || !turnId) return undefined;
@@ -328,6 +340,78 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       return this.gateway.nativeTurn(threadId, turnId);
     } catch {
       return undefined;
+    }
+  }
+  private scheduleEnvironmentQueue(threadId: string): void {
+    if (!this.policy.executionGit?.holdQueuedDispatch || this.closed) return;
+    void this.withEnvironmentQueue(threadId, () => this.dispatchHeldQueue(threadId, {}, true)).catch(() => undefined);
+  }
+  private withEnvironmentQueue<T>(threadId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.environmentQueues.get(threadId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(work);
+    const settled = run.then(() => undefined, () => undefined);
+    this.environmentQueues.set(threadId, settled);
+    void settled.finally(() => {
+      if (this.environmentQueues.get(threadId) === settled) this.environmentQueues.delete(threadId);
+    });
+    return run;
+  }
+  private admitHeldQueue(threadId: string, params: Record<string, unknown>, context: TransportSubmissionContext): void {
+    const nativeThreadId = this.gateway.nativeThread(threadId);
+    const clientId = params.clientUserMessageId;
+    if (!nativeThreadId || typeof clientId !== "string" || !this.policy.executionGit?.admitQueued)
+      throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    try { this.policy.executionGit.admitQueued(nativeThreadId, clientId, context); }
+    catch { throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" }); }
+    params.ownerHoldReason = "server-dispatch";
+  }
+  /** Stage the queued input's current environment, then ask the Host to send that exact row. */
+  private async dispatchHeldQueue(threadId: string, params: Record<string, unknown>, onlyHeld = false): Promise<unknown> {
+    const git = this.policy.executionGit;
+    if (!git?.prepareQueued) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    const nativeThreadId = this.gateway.nativeThread(threadId);
+    if (!nativeThreadId) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    const listed = object(await this.gateway.queue(threadId, "thread/queue/list", {}));
+    const rows = (Array.isArray(listed.data) ? listed.data : []).map(object);
+    const requested = typeof params.queuedSubmissionId === "string" ? params.queuedSubmissionId : "";
+    let target: Record<string, unknown> | undefined;
+    if (requested) target = rows.find((row) => row.id === requested);
+    else {
+      for (const row of rows) {
+        const reason = typeof row.pausedReason === "string" ? row.pausedReason : "";
+        if (reason === "delivery-failed" || reason === "delivery-rejected") continue;
+        target = row;
+        break;
+      }
+    }
+    if (!target || (onlyHeld && target.pausedReason !== "server-dispatch")) return {};
+    const inputId = text(target.clientUserMessageId);
+    const id = text(target.id);
+    if (!inputId || !id) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    let preparation: Awaited<ReturnType<NonNullable<typeof git.prepareQueued>>>;
+    try { preparation = await git.prepareQueued(nativeThreadId, inputId, threadId); }
+    catch { throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" }); }
+    if (!preparation.delivery) {
+      preparation.settle("rejected");
+      throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    }
+    try {
+      const started = object(await this.gateway.queue(threadId, "thread/queue/start", {
+        queuedSubmissionId: id,
+        gitEnvironment: preparation.environment,
+        environmentLaunch: preparation.delivery,
+      }));
+      const turnId = text(started.turnId) || text(object(object(started.response).turn).id);
+      preparation.settle(turnId ? "accepted" : "unknown", turnId || undefined);
+      return started;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "Thread is not idle" || message.includes("already being dispatched")) throw error;
+      const kind = String(object(error).kind ?? "");
+      const rejected = ["explicit-reject", "invalid", "unsupported", "stale-target"].includes(kind)
+        || message === "git_execution_unavailable" || message === "environment_launch_unavailable";
+      preparation.settle(rejected ? "rejected" : "unknown");
+      throw error;
     }
   }
   /** Turn notifications for usage collection, named by native session and turn. */
@@ -625,10 +709,14 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   threadIdentities(): {
     toNative(threadId: string): string | undefined;
     toPublic(nativeId: string): string | undefined;
+    toNativeTurn(threadId: string, turnId: string): string | undefined;
   } {
     return {
       toNative: (threadId) => (this.gateway.owns(threadId) ? this.gateway.nativeThread(threadId) : undefined),
       toPublic: (nativeId) => this.gateway.publicThread(nativeId),
+      toNativeTurn: (threadId, turnId) => {
+        try { return this.gateway.nativeTurn(threadId, turnId); } catch { return undefined; }
+      },
     };
   }
   /** Rewrite native turn IDs in queue results to the public ones clients know. */
@@ -1356,9 +1444,17 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           );
         }
         if (guarded) result = guarded.result;
-        else {
+        else if (method === "thread/queue/start" && this.policy.executionGit?.holdQueuedDispatch) {
+          result = this.publicTurns(threadId, await this.withEnvironmentQueue(threadId, () => this.dispatchHeldQueue(threadId, params)));
+        } else {
+          if (method === "thread/queue/add" && this.policy.executionGit?.holdQueuedDispatch) this.admitHeldQueue(threadId, params, context);
+          else delete params.ownerHoldReason;
+          delete params.gitEnvironment;
+          delete params.environmentLaunch;
+          delete params.environmentLaunchRequired;
           const queued = await this.gateway.queue(threadId, method, params);
           result = method === "thread/queue/list" ? queued : this.publicTurns(threadId, queued);
+          if (method === "thread/queue/add" && this.policy.executionGit?.holdQueuedDispatch) this.scheduleEnvironmentQueue(threadId);
         }
       } else if (method === "thread/unsubscribe") {
         this.revokeClient(client, threadId);

@@ -24,6 +24,7 @@ function remoteQueue(storage: Storage): QueueRequestStore<never> {
     "findByClientId",
     "firstAwaitingAdmission",
     "firstDispatchable",
+    "pause",
     "claim",
     "settle",
     "resumeRequestedRetry",
@@ -65,7 +66,11 @@ const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const turns = (thread: Record<string, unknown>): HistoryTurn[] =>
   Array.isArray(thread.turns) ? (thread.turns as HistoryTurn[]) : [];
-const PAUSED = ["delivery-rejected", "delivery-failed"];
+const PAUSED = ["delivery-rejected", "delivery-failed", "server-dispatch"];
+type PreparedLaunch = {
+  gitEnvironment?: Record<string, string>;
+  environmentLaunch?: Record<string, unknown>;
+};
 /** Dispatch and recovery must address the same durable receipt for a queue attempt. */
 export function queuedCommandId(
   kind: "start" | "steer",
@@ -97,6 +102,7 @@ export class HostQueue {
   private readonly chains = new Map<string, Promise<unknown>>();
   private readonly listScopes = new Map<string, Set<string | null>>();
   private closed = false;
+  private readonly prepared = new Map<string, PreparedLaunch>();
   constructor(
     private readonly storage: Storage,
     private readonly port: HostQueuePort,
@@ -203,11 +209,22 @@ export class HostQueue {
       refuse: (message: string): never => {
         throw new QueueRequestError(-32600, message);
       },
-      prepare: async () => undefined,
-      send: async (row: QueuedSubmission<never>) => {
+      prepare: async (row: QueuedSubmission<never>) => {
+        const key = `${route}:${row.clientUserMessageId}`;
+        const prepared = this.prepared.get(key);
+        this.prepared.delete(key);
+        return prepared;
+      },
+      send: async (row: QueuedSubmission<never>, prepared?: PreparedLaunch) => {
         const params =
           kind === "start"
-            ? { native: { input: row.input, clientUserMessageId: row.clientUserMessageId } }
+            ? {
+                native: { input: row.input, clientUserMessageId: row.clientUserMessageId },
+                ...(prepared?.gitEnvironment ? { gitEnvironment: prepared.gitEnvironment } : {}),
+                ...(prepared?.environmentLaunch
+                  ? { environmentLaunch: prepared.environmentLaunch, environmentLaunchRequired: true }
+                  : {}),
+              }
             : {
                 inputId: row.clientUserMessageId,
                 clientRequestId: row.clientUserMessageId,
@@ -273,8 +290,21 @@ export class HostQueue {
     for (const route of await this.storage.call<string[]>("queue", { method: "pendingThreads", args: [] }))
       this.schedule(route);
   }
-  request(route: string, method: string, params: Record<string, unknown>): Promise<unknown> {
-    return threadQueueRequest(this.store, route, method, params, {
+  async request(route: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    const { gitEnvironment, environmentLaunch, ...forwarded } = params;
+    if ((gitEnvironment !== undefined || environmentLaunch !== undefined) && method === "thread/queue/start") {
+      const id = typeof forwarded.queuedSubmissionId === "string" ? forwarded.queuedSubmissionId : "";
+      const row = id ? await this.store.find(route, id) : await this.store.firstAwaitingAdmission(route);
+      if (row) {
+        const prepared: PreparedLaunch = {};
+        if (gitEnvironment && typeof gitEnvironment === "object" && !Array.isArray(gitEnvironment))
+          prepared.gitEnvironment = gitEnvironment as Record<string, string>;
+        if (environmentLaunch && typeof environmentLaunch === "object" && !Array.isArray(environmentLaunch))
+          prepared.environmentLaunch = environmentLaunch as Record<string, unknown>;
+        this.prepared.set(`${route}:${row.clientUserMessageId}`, prepared);
+      }
+    }
+    return threadQueueRequest(this.store, route, method, forwarded, {
       isIdle: () => this.port.isIdle(route),
       historyHasInput: async (clientId, target) => (await this.readHistoryEvidence(route)).hasInput(clientId, target),
       reconcile: (receiptTurnIds) => this.reconcile(route, receiptTurnIds),

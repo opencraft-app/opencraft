@@ -55,6 +55,7 @@ import {
   ExecutionLeaseStore,
   originalExecutionInputIds,
   snapshotExecutionSubmission,
+  type ExecutionSubmission,
 } from "./execution-lease-store.js";
 import { OpenCraftHostStateDatabase } from "./opencraft-host-state-database.js";
 import {
@@ -122,6 +123,11 @@ export interface ServerCodexBridgeHostOptions {
       input: readonly unknown[],
     ): Promise<unknown>;
     topology?(threadId: string): { parentThreadId: string | null; visibility: "visible" | "hidden" } | null;
+    restoreWorkspaceSubmission?(
+      threadId: string,
+      inputId: string,
+      submission: ExecutionSubmission | undefined,
+    ): Promise<TransportSubmissionContext>;
   };
   readonly collaborationInput?: CollaborationQueueOwners["collaborationInput"];
   readonly nativeTool?: (
@@ -400,6 +406,54 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
 
   let continuation: CodexContinuationService | undefined;
   let titles: ReturnType<typeof codexTitlesService> | undefined;
+  const prepareTurnExecution = async (
+    nativeThreadId: string,
+    inputId: string,
+    context: TransportSubmissionContext,
+    publicThreadId: string,
+  ) => {
+    if (!executionLeases) throw new Error("git_execution_unavailable");
+    assertSubmissionIdentity(context);
+    executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context));
+    const incarnation = await gitNativeIncarnation();
+    if (!incarnation) {
+      executionLeases.outcome(nativeThreadId, inputId, true);
+      throw new Error("git_execution_unavailable");
+    }
+    executionLeases.begin(nativeThreadId, inputId, incarnation);
+    try {
+      const snapshot = await executionGit!.reserve({ hostId: "local-codex", threadId: nativeThreadId, inputId });
+      await snapshot.ready();
+      const current = () => assertEnvironmentCurrent(context);
+      current();
+      let delivery;
+      if (environmentLaunch) {
+        await syncEnvironmentProject(publicThreadId, nativeThreadId);
+        current();
+        delivery = await stageEnvironment({ kind: "turn", hostId: "local-codex", threadId: nativeThreadId, inputId }, current);
+      }
+      return {
+        delivery,
+        environment: snapshot.overlay(),
+        settle: (outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) => {
+          try {
+            if (outcome === "accepted" && nativeTurnId) executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
+            else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
+          } catch { /* lease reconciliation runs on next startup */ }
+        },
+      };
+    } catch {
+      executionLeases.outcome(nativeThreadId, inputId, true);
+      throw new Error("git_execution_unavailable");
+    }
+  };
+  const restoreQueuedContext = async (nativeThreadId: string, inputId: string, publicThreadId: string) => {
+    const submission = executionLeases?.getSubmission(nativeThreadId, inputId);
+    const restore = options.collaboration?.restoreWorkspaceSubmission;
+    if (!submission || submission.ownership !== "human" || !restore)
+      throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+    return restore(publicThreadId, inputId, submission);
+  };
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
@@ -504,49 +558,14 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     ...(executionGit
       ? {
           executionGit: {
-            prepare: async (nativeThreadId, inputId, context, publicThreadId) => {
+            holdQueuedDispatch: environmentLaunch !== undefined,
+            prepare: prepareTurnExecution,
+            admitQueued: (nativeThreadId, inputId, context) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
-              assertSubmissionIdentity(context);
-              executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context));
-              const incarnation = await gitNativeIncarnation();
-              if (!incarnation) {
-                executionLeases.outcome(nativeThreadId, inputId, true);
-                throw new Error("git_execution_unavailable");
-              }
-              executionLeases.begin(nativeThreadId, inputId, incarnation);
-              try {
-                const snapshot = await executionGit.reserve({
-                  hostId: "local-codex",
-                  threadId: nativeThreadId,
-                  inputId,
-                });
-                await snapshot.ready();
-                const current = () => assertEnvironmentCurrent(context);
-                current();
-                let delivery;
-                if (environmentLaunch) {
-                  await syncEnvironmentProject(publicThreadId, nativeThreadId);
-                  current();
-                  delivery = await stageEnvironment({ kind: "turn", hostId: "local-codex", threadId: nativeThreadId, inputId }, current);
-                }
-                return {
-                  delivery,
-                  environment: snapshot.overlay(),
-                  settle: (outcome, nativeTurnId) => {
-                    try {
-                      if (outcome === "accepted" && nativeTurnId)
-                        executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
-                      else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
-                    } catch {
-                      /* lease reconciliation runs on next startup */
-                    }
-                  },
-                };
-              } catch {
-                executionLeases.outcome(nativeThreadId, inputId, true);
-                throw new Error("git_execution_unavailable");
-              }
+              executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context), "accepted", "queue");
             },
+            prepareQueued: async (nativeThreadId, inputId, publicThreadId) =>
+              prepareTurnExecution(nativeThreadId, inputId, await restoreQueuedContext(nativeThreadId, inputId, publicThreadId), publicThreadId),
             notification: (method, params) => {
               const threadId = text(params.threadId),
                 turnId = text(params.turnId);
@@ -615,6 +634,29 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   });
 
   const identities = bridge.threadIdentities();
+  const executionContext = environmentLaunch
+    ? {
+        forTurn: async (publicThreadId: string, publicTurnId: string) => {
+          const nativeThread = identities.toNative(publicThreadId);
+          if (!nativeThread || !executionLeases)
+            throw Object.assign(Error("environment_launch_unavailable"), { permanent: false });
+          const nativeTurn = identities.toNativeTurn(publicThreadId, publicTurnId) ?? publicTurnId;
+          const found = executionLeases.humanSubmissionForTurn(nativeThread, nativeTurn);
+          if (!found) return null;
+          const restore = options.collaboration?.restoreWorkspaceSubmission;
+          if (!restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+          return restore(publicThreadId, found.inputId, found.submission);
+        },
+        forRun: async (publicThreadId: string, createdBy: string | null) => {
+          if (!createdBy) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+          const nativeThread = identities.toNative(publicThreadId);
+          const restore = options.collaboration?.restoreWorkspaceSubmission;
+          const found = nativeThread && executionLeases ? executionLeases.humanSubmissionForLogin(nativeThread, createdBy) : null;
+          if (!found || !restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+          return restore(publicThreadId, found.inputId, found.submission);
+        },
+      }
+    : undefined;
   const admittedRouting = new BridgeExecutionAdmissionTransport(bridge, options.admission, true);
 
   const servicesRef: CodexHostServices = new CodexHostServices(
@@ -628,6 +670,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         accounts: async () => object(await control.accountRequest("opencraft/codex/accounts/list", {})).accounts,
         native: reader,
         identities,
+        ...(executionContext ? { executionContext } : {}),
       });
 
       const services: CodexHostService[] = [
@@ -638,7 +681,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         titles,
         attachments,
         continuation,
-        codexSchedulesService({ directory, clients, native: reader, admissionOpen: () => !paused() }),
+        codexSchedulesService({
+          directory, clients, native: reader, admissionOpen: () => !paused(),
+          ...(executionContext ? { executionContext } : {}),
+        }),
         codexMaintenanceService({
           paused,
           bridge: () => bridge.maintenance(),

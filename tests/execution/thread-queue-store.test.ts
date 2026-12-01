@@ -13,6 +13,17 @@ function database() {
   return nodeSqlDatabase(db);
 }
 
+test("an old delivery-rejected row does not block a later queued input", () => {
+  const queue = new ThreadQueueStore(database());
+  const rejected = queue.add("t", "old", text("old"));
+  const later = queue.add("t", "later", text("later"));
+  assert.equal(queue.pause("t", rejected.id, "delivery-rejected"), true);
+  assert.equal(queue.firstAwaitingAdmission("t")!.id, rejected.id);
+  assert.equal(queue.firstDispatchable("t")!.id, later.id);
+  assert.equal(queue.pause("t", later.id, "server-dispatch"), true);
+  assert.equal(queue.firstDispatchable("t")!.id, later.id, "a server-held row stays in order for the owner");
+});
+
 test("the shared queue works without any engine hooks: order, dedup, claim, settle and turn receipts", () => {
   const queue = new ThreadQueueStore(database());
   const first = queue.add("t", "c1", text("one")),

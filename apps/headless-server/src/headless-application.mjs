@@ -792,6 +792,11 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               authorize: (context, threadId, inputId, input) => actorCollaboration.authorizeExecution(context, threadId, inputId, input),
               prepare: (context, input) => actorCollaboration.referenceContext(context, input),
               topology: threadId => actorCollaboration.threadTopology(threadId),
+              restoreWorkspaceSubmission: (thread, inputId, submission) => restoreWorkspaceQueuedContext(thread, inputId, submission, {
+                actors: actorStore,
+                executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
+                authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+              }),
             },
             collaborationInput: {
               mode: id => actorCollaboration.inputMode(id),
