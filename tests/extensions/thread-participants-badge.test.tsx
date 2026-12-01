@@ -130,23 +130,26 @@ test("people order puts a silent creator first and lists other participants once
   assert.deepEqual(participantPeople(null), { creator: null, people: [], others: [] });
 });
 
-test("the badge shows the latest participant photo from the installed resolver and a total", async () => {
+test("the badge shows another participant alongside the latest author and keeps the full count", async () => {
   const view = await render(
     createThreadParticipantsBadge(
       "test",
       source({
         phase: "ready",
-        data: { threadId: "thread", revision: 2, creator: "alice", participants: ["alice", "bob"] },
+        data: { threadId: "thread", revision: 3, creator: "alice", participants: ["carol", "bob", "alice"] },
       }),
     ),
     false,
   );
   try {
     const button = view.dom.window.document.querySelector("button")!;
-    assert.equal(button.getAttribute("aria-label"), "View conversation participants (2)");
+    assert.equal(button.getAttribute("aria-label"), "View conversation participants (3)");
     assert.ok(button.classList.contains("ui-disclosure-button"), "the trigger is the shared disclosure control");
-    assert.equal(button.querySelector("img")?.getAttribute("src"), "https://photos.invalid/employee/bob.png");
-    assert.equal(button.querySelector(".thread-participants__total")?.textContent, "2");
+    assert.deepEqual(
+      [...button.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+      ["https://photos.invalid/employee/bob.png", "https://photos.invalid/employee/alice.png"],
+    );
+    assert.equal(button.querySelector(".thread-participants__total")?.textContent, "3");
     assert.equal(view.dom.window.document.querySelector(".thread-participants__popover"), null);
   } finally {
     await view.close();

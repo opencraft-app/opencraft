@@ -144,15 +144,20 @@ const explicitPhoto = photo("seagreen");
 const resolvedPhoto = photo("steelblue");
 const identity = {
   id: "fixture.identity",
-  resolve: (_kind, name) => name === "Ada" ? resolvedPhoto : null,
+  resolve: (_kind, name) => name === "Ada" ? resolvedPhoto : name === "Ben" ? explicitPhoto : null,
 };
 const readyParticipants = {
   phase: "ready",
   data: { threadId: "t-run", revision: 1, creator: "Ada", participants: ["Ada"] },
 };
 const noParticipants = { phase: "ready", data: null };
+const sharedParticipants = {
+  phase: "ready",
+  data: { threadId: "history-0", revision: 2, creator: "Ada", participants: ["Ben", "Ada"] },
+};
 const participantsBadge = createThreadParticipantsBadge("fixture.badge", {
-  getSnapshot: (_host, threadId) => threadId === "t-run" ? readyParticipants : noParticipants,
+  getSnapshot: (_host, threadId) => threadId === "t-run" ? readyParticipants :
+    threadId === "history-0" ? sharedParticipants : noParticipants,
   subscribe: () => () => {},
   watch: () => () => {},
 });
@@ -161,6 +166,7 @@ let finishFork = () => {};
 
 function Fixture() {
   const preferences = useUiPreferencesRuntime();
+  const [longHistory, setLongHistory] = useState(false);
   useEffect(() => bindInteractionDensity(document, preferences), [preferences]);
   const [selected, setSelected] = useState("t-run");
   const [activity, setActivity] = useState("running");
@@ -195,6 +201,7 @@ function Fixture() {
     density: (touch) => preferences.set("interface.touchFriendly", touch ? "on" : "off"),
     theme: setThemePreference,
     setPlacement,
+    setLongHistory,
     setActivity,
     finishFork: () => finishFork(),
     group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
@@ -202,7 +209,13 @@ function Fixture() {
     state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
   };
 
-  const threads = initialThreads.map((t) => ({
+  const history = longHistory ? Array.from({ length: 12 }, (_, index) => ({
+    ...initialThreads[3],
+    id: "history-" + index,
+    title: "History " + index,
+    updatedAt: nowSec - (Math.floor(index / 4) + 1) * 86400 - index,
+  })) : [];
+  const threads = [...initialThreads, ...history].map((t) => ({
     ...t,
     pinned: pinnedIds.includes(t.id),
     status: t.id === "t-run" && activity !== "running" ? "ready" : t.status,
@@ -496,7 +509,8 @@ try {
     executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE,
     args: ["--no-sandbox"],
   });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, timezoneId: "Asia/Shanghai" });
+  await page.clock.setFixedTime(new Date("2026-11-29T13:00:00+08:00"));
   const errors: string[] = [];
   page.on("pageerror", (e) => {
     errors.push(e.message);
@@ -574,6 +588,31 @@ try {
     assert.ok(box && box.width > 0 && box.height > 0, "Expected a visible bounding box");
     return box;
   };
+
+  await page.evaluate(() => (window as any).fixture.setLongHistory(true));
+  const showMore = page.getByText("查看更多", { exact: true });
+  await showMore.waitFor();
+  await page.screenshot({ path: resolve(output, "desktop-history-alignment.png") });
+  const sidebar = page.getByTestId("valdi-workbench-sidebar-surface");
+  const origin = (await visibleBox(sidebar)).x;
+  const taskHeading = sidebar.getByText("任务", { exact: true });
+  const dateHeading = sidebar.getByText("昨天", { exact: true });
+  const usageLabel = sidebar.getByText("Agent 额度", { exact: true }).first();
+  const historyTitle = sidebar.getByText("History 0", { exact: true });
+  for (const label of [taskHeading, dateHeading, historyTitle, showMore, usageLabel]) {
+    const caption = await label.textContent();
+    const { x } = await visibleBox(label);
+    assert.ok(Math.abs(x - origin - 16) < 1, `"${caption}" starts 16 px into the sidebar (got ${x - origin})`);
+  }
+  const sharedBadge = page.locator(`.valdi-sidebar-thread-badge[slot$='"history-0"]']`);
+  const sharedPhotos = sharedBadge.locator("img");
+  await sharedPhotos.nth(1).waitFor({ state: "visible" });
+  assert.deepEqual(await sharedPhotos.evaluateAll((photos) => photos.map((photo) => photo.getAttribute("src"))), [
+    await page.evaluate(() => (window as any).fixture.photos.explicitPhoto),
+    await page.evaluate(() => (window as any).fixture.photos.resolvedPhoto),
+  ]);
+  await page.evaluate(() => (window as any).fixture.setLongHistory(false));
+  await showMore.waitFor({ state: "detached" });
 
   // A photo must actually load and occupy its slot on the same line as the title.
   await avatar.locator("img").waitFor({ state: "visible" });
@@ -693,6 +732,9 @@ try {
   await visibleBox(avatar);
 
   const touch = await browser.newContext({ viewport: { width: 1100, height: 790 }, hasTouch: true });
+  await touch.addInitScript(() => {
+    (window as any).__name = (value: unknown) => value;
+  });
   const touchPage = await touch.newPage();
   touchPage.on("pageerror", (error) => errors.push(error.message));
   await touchPage.goto(server.resolvedUrls!.local[0]!);

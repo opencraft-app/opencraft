@@ -12,6 +12,11 @@ import { TextField } from "./TextField";
 import { Toggle } from "./Toggle";
 import { themeColors, themeMetrics } from "./tokens";
 
+// The task stream and its surrounding labels share one leading axis.
+const TASK_STREAM_GUTTER = 8;
+const TASK_ROW_INSET = 8;
+const TASK_LABEL_INSET = TASK_STREAM_GUTTER + TASK_ROW_INSET;
+
 export type WorkbenchSidebarEntryItem = {
   readonly id: string;
   readonly title: string;
@@ -769,7 +774,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
           {/* 2. Quiet Task Header + Progressive Filter Trigger */}
           <view
-            paddingLeft={12}
+            paddingLeft={TASK_LABEL_INSET}
             paddingRight={8}
             paddingTop={6}
             paddingBottom={4}
@@ -860,7 +865,13 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
           {/* 3. Single <scroll> Flat Task Stream */}
           <scroll flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
-            <view paddingLeft={8} paddingRight={8} paddingTop={2} paddingBottom={12} gap={8}>
+            <view
+              paddingLeft={TASK_STREAM_GUTTER}
+              paddingRight={TASK_STREAM_GUTTER}
+              paddingTop={2}
+              paddingBottom={12}
+              gap={8}
+            >
               {vm.groupingNotice && (
                 <view
                   paddingLeft={10}
@@ -935,7 +946,13 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   {!section.collapsed &&
                     section.items.forEach((item) => {
                       if (item.kind === "subheading") {
-                        <view key={item.key} paddingLeft={10} paddingRight={8} paddingTop={6} paddingBottom={2}>
+                        <view
+                          key={item.key}
+                          paddingLeft={TASK_ROW_INSET}
+                          paddingRight={8}
+                          paddingTop={6}
+                          paddingBottom={2}
+                        >
                           <label
                             value={item.label}
                             font={systemMediumFont(m.touch ? 12 : 11.5)}
@@ -960,7 +977,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             vm.onSelectDraft(item.draftKey);
                           }}
                           minHeight={m.touch ? 42 : 33}
-                          paddingLeft={10}
+                          paddingLeft={TASK_ROW_INSET}
                           paddingRight={10}
                           borderRadius={m.radii.control}
                           backgroundColor={item.active ? c.navCurrent : undefined}
@@ -1010,7 +1027,6 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       if (item.kind === "pagination") {
                         <view
                           key={item.key}
-                          paddingLeft={4}
                           paddingRight={4}
                           paddingTop={2}
                           flexDirection="row"
@@ -1028,7 +1044,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                                 vm.onShowMore(item.sectionId, item.projectKey);
                               }}
                               minHeight={m.touch ? 36 : 28}
-                              paddingLeft={8}
+                              paddingLeft={TASK_ROW_INSET}
                               paddingRight={8}
                               borderRadius={m.radii.control - 1}
                               justifyContent="center"
@@ -1086,7 +1102,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         }
                         marginLeft={indent}
                         minHeight={hasSecondLine ? (m.touch ? 50 : 40) : m.touch ? 42 : 33}
-                        paddingLeft={10}
+                        paddingLeft={TASK_ROW_INSET}
                         paddingRight={titleAccessory || item.hasActions ? 4 : 10}
                         paddingTop={hasSecondLine ? 4 : 2}
                         paddingBottom={hasSecondLine ? 4 : 2}
@@ -1334,7 +1350,12 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
           <view height={0.5} backgroundColor={c.border} />
 
           {showUsageRow && vm.usage && (
-            <view paddingLeft={8} paddingRight={8} paddingTop={4} paddingBottom={showDesktopDock ? 2 : 6}>
+            <view
+              paddingLeft={TASK_STREAM_GUTTER}
+              paddingRight={8}
+              paddingTop={4}
+              paddingBottom={showDesktopDock ? 2 : 6}
+            >
               <view
                 class="oc-settings-row"
                 accessibilityId="oc-token-usage-disclosure"
@@ -1347,7 +1368,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 }}
                 width="100%"
                 minHeight={m.touch ? 38 : 30}
-                paddingLeft={8}
+                paddingLeft={TASK_ROW_INSET}
                 paddingRight={8}
                 borderRadius={m.radii.control}
                 backgroundColor={vm.usage.open ? c.navCurrent : undefined}
@@ -1355,7 +1376,6 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 alignItems="center"
                 gap={7}
               >
-                <Icon name="gauge" size={14} color={vm.usage.open ? c.ink : c.muted} />
                 <label
                   value={vm.usage.title}
                   font={systemFont(m.touch ? 13.5 : 12.5)}
@@ -1364,6 +1384,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   flexShrink={1}
                   numberOfLines={1}
                 />
+                <Icon name="gauge" size={14} color={vm.usage.open ? c.ink : c.muted} />
                 <label
                   value={vm.usage.summary}
                   font={systemMediumFont(11.5)}
