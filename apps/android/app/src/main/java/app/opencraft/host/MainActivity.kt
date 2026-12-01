@@ -317,6 +317,7 @@ private fun OpenCraftHostScreen(
                 opening = true
                 failed = false
                 canGoBack = false
+                webControllerRef?.canNavigateBackInBundled = false
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -335,7 +336,10 @@ private fun OpenCraftHostScreen(
                     is MobileContainerRequest.StartupError -> webControllerRef?.failCurrentRuntime()
                     is MobileContainerRequest.Reload -> reloadToken += 1
                     is MobileContainerRequest.Resource -> Unit
-                    is MobileContainerRequest.Navigation -> canGoBack = req.canGoBack
+                    is MobileContainerRequest.Navigation -> {
+                        canGoBack = req.canGoBack
+                        webControllerRef?.canNavigateBackInBundled = req.canGoBack
+                    }
                     is MobileContainerRequest.External -> {
                         runCatching {
                             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(req.url)))

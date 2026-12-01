@@ -14,9 +14,11 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 const androidRoot = path.join(repoRoot, "apps/android");
 
 test("Android Jetpack Compose project enforces mandatory OpenCraftValdi AAR, zero-copy WebBundle, and foldable continuity", () => {
+  const settingsGradle = readFileSync(path.join(androidRoot, "settings.gradle.kts"), "utf8");
   const appGradle = readFileSync(path.join(androidRoot, "app/build.gradle.kts"), "utf8");
   const mainManifest = readFileSync(path.join(androidRoot, "app/src/main/AndroidManifest.xml"), "utf8");
   const directManifest = readFileSync(path.join(androidRoot, "app/src/directRelease/AndroidManifest.xml"), "utf8");
+  assert.match(settingsGradle, /maven-central\.storage-download\.googleapis\.com\/maven2/u);
   const valdiBridge = readFileSync(
     path.join(androidRoot, "app/src/main/java/app/opencraft/host/ValdiBridge.kt"),
     "utf8",
