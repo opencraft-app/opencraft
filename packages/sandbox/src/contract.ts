@@ -97,6 +97,10 @@ export interface SandboxEnvironment {
   /** A provider that guarantees less than FULL_SANDBOX_ENFORCEMENT must say so here. */
   readonly enforcement?: Readonly<SandboxEnforcement>;
   spawn(command: SandboxCommand, onOutput?: (output: SandboxOutput) => void): Promise<SandboxProcess>;
+  /** A failed close may be retried to confirm the same cleanup, without starting new work. */
+  readonly retryClose?: true;
+  /** Cancel handshakes that have not yet dispatched a process when closing. */
+  cancelPendingSpawns?(): void;
   /** Idempotent; resolves only after the environment and its executions are gone. */
   close(): Promise<void>;
 }

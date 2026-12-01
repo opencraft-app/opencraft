@@ -4,7 +4,10 @@
  * them must not advertise endpoint support. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   createSandbox,
   createSandboxPool,
@@ -17,7 +20,8 @@ import {
   type SandboxPool,
   type WorkspacePlacementRecord,
 } from "@opencraft/sandbox";
-import { harnesses, type EndpointHarness } from "./fixtures/sandbox-endpoint-backends";
+import { harnesses, staticDockerLinkHarness, type EndpointHarness } from "./fixtures/sandbox-endpoint-backends";
+import { bindSandboxLink, readSandboxLinkTicket, serveSandboxLink } from "@opencraft/sandbox-node/static-docker";
 
 const until = async (condition: () => boolean, ms = 10000) => {
   const deadline = Date.now() + ms;
@@ -31,6 +35,205 @@ const echo = (socket: Socket) => {
   socket.on("end", () => socket.end());
   socket.on("error", () => {});
 };
+
+test("a legacy link can release normally and prove that a later agent replaced its session", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-legacy-link-"));
+  const socketPath = join(directory, "link.sock");
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  let agent = "a".repeat(32), release = "released", probes = 0;
+  let broker: Socket | undefined;
+  let blockedOpen: (() => void) | undefined;
+  const server = createServer(socket => {
+    let input = "";
+    socket.setEncoding("utf8");
+    const requestFrame = (chunk: string) => {
+      input += chunk;
+      if (!input.includes("\n")) return;
+      socket.off("data", requestFrame);
+      const request = JSON.parse(input.slice(0, input.indexOf("\n")));
+      const incarnation = { id: agent, evidence: "test", startedAt: new Date(0).toISOString() };
+      const respond = (value: Record<string, unknown>) => socket.end(JSON.stringify({ ...value, protocol: 1 }) + "\n");
+      if (request.type === "release") {
+        if (release === "timeout") return;
+        broker?.end('{"type":"exit","code":0}\n');
+        broker = undefined;
+        respond(release === "released" ? { type: "released" } : { type: "rejected", reason: "session" });
+      } else if (request.type === "open") {
+        broker = socket;
+        if (blockedOpen) {
+          blockedOpen();
+          return;
+        }
+        socket.once("data", () => socket.write('{"type":"started"}\n'));
+        socket.write('{"type":"opened","protocol":1}\n');
+      } else if (request.incarnation && request.incarnation !== agent) {
+        probes++;
+        respond({ type: "rejected", reason: "incarnation", incarnation });
+      } else {
+        respond({ type: "attached", session: "a".repeat(64), incarnation, limits: resources });
+      }
+    };
+    socket.on("data", requestFrame);
+  });
+  await new Promise<void>(resolve => server.listen(socketPath, resolve));
+  t.after(async () => {
+    broker?.destroy();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const connect = (timeoutMs = 300) => bindSandboxLink({
+    socketPath, timeoutMs, label: "legacy",
+    readTicket: async () => "t".repeat(64),
+    receipt: incarnation => ({ backend: "static-docker", instanceId: incarnation.id }),
+  }, resources);
+  const first = await connect();
+  await first.close();
+  const second = await connect();
+  const child = await second.spawn({ command: ["/bin/cat"], cwd: "/", env: {} });
+  release = "timeout";
+  await assert.rejects(second.close(), { code: "SANDBOX_CLEANUP" });
+  release = "rejected";
+  await second.close();
+  assert.deepEqual(await child.exited, { code: 0 });
+  const third = await connect();
+  agent = "b".repeat(32);
+  await third.close();
+  assert.equal(probes, 2);
+
+  // A stalled open has sent no process request. Closing the pool cancels that
+  // handshake immediately instead of adding a full open timeout before release.
+  const pool = await createSandboxPool({ id: "legacy-open", defaults: resources, capacity: resources }, {
+    id: "static-docker",
+    async initialize() {},
+    async create() { return connect(5_000); },
+    async close() {},
+  });
+  release = "released";
+  const pending = await pool.createSandbox({ owner: "legacy-open" });
+  const started = Promise.withResolvers<void>();
+  blockedOpen = started.resolve;
+  const running = assert.rejects(pending.spawn({ command: ["/bin/cat"], cwd: "/", env: {} }));
+  await started.promise;
+  const began = performance.now();
+  await pool.close();
+  assert.ok(performance.now() - began < 3_000, "close should cancel the link before its five-second opening timeout");
+  await running;
+});
+
+test("a link confirms releases for multiple superseded sessions in the same agent", async () => {
+  const host = await staticDockerLinkHarness();
+  const pools: SandboxPool[] = [];
+  try {
+    const leases = [];
+    for (let index = 0; index < 3; index++) {
+      const pool = await createSandboxPool({ id: `supersede-${index}`, capacity: host.resources, defaults: host.resources }, host.reconnect!());
+      pools.push(pool);
+      leases.push(await pool.createSandbox({ owner: "same-agent" }));
+    }
+    assert.equal(leases[0]!.receipt?.instanceId, leases[2]!.receipt?.instanceId);
+    await leases[0]!.close();
+    await leases[1]!.close();
+    const child = await leases[2]!.spawn({ command: host.catCommand, cwd: "/", env: {} });
+    await child.closeStdin();
+    assert.deepEqual(await child.exited, { code: 0 });
+    await leases[2]!.close();
+  } finally {
+    try {
+      await Promise.all(pools.map(pool => pool.close()));
+    } finally {
+      await host.dispose();
+    }
+  }
+});
+
+test("a force-killed broker does not acknowledge cleanup", { timeout: 12_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-killed-broker-"));
+  const interpreter = join(directory, "broker");
+  const marker = join(directory, "started");
+  await writeFile(interpreter, `#!/bin/sh\nprintf started > '${marker}'\nexec /bin/sleep 60\n`, { mode: 0o755 });
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  const link = await serveSandboxLink({
+    directory, endpointDirectory: directory, python: interpreter, policy: "any",
+    incarnation: { id: "a".repeat(32), evidence: "test", startedAt: new Date(0).toISOString() },
+    limits: async () => ({ ...resources, tasks: 4096 }),
+  });
+  t.after(async () => {
+    await link.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const environment = await bindSandboxLink({
+    socketPath: link.path, timeoutMs: 7_000, label: "test",
+    readTicket: () => readSandboxLinkTicket(directory),
+    receipt: incarnation => ({ backend: "static-docker", instanceId: incarnation.id }),
+  }, resources);
+  const launch = assert.rejects(environment.spawn({ command: ["/bin/cat"], cwd: "/", env: {} }));
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await stat(marker).then(() => true, () => false)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok((await stat(marker)).isFile());
+  await assert.rejects(environment.close(), { code: "SANDBOX_CLEANUP" });
+  await assert.rejects(environment.close(), { code: "SANDBOX_CLEANUP" });
+  await launch;
+});
+
+test("a workspace rebinds after its retained link cleanup can be confirmed", { timeout: 12_000 }, async () => {
+  const host = await staticDockerLinkHarness();
+  let agent = "a".repeat(32), releaseUnavailable = false, creates = 0;
+  const control = await host.listen(socket => {
+    socket.on("data", () => socket.end(JSON.stringify({
+      protocol: 1, type: "healthy", state: "ready", roles: ["hands"],
+      incarnation: { id: agent, evidence: "test", startedAt: new Date(0).toISOString() },
+      endpoints: ["terminal"],
+    }) + "\n"));
+  }, "control");
+  await host.listen(echo, "terminal");
+  const pool = await createSandboxPool({ id: "retained-link", defaults: host.resources, capacity: host.resources, queueLimit: 0 }, {
+    ...host.backend,
+    async create(...args) {
+      creates++;
+      const environment = await host.backend.create(...args);
+      return {
+        ...environment,
+        async close() {
+          if (releaseUnavailable) throw new SandboxFault("SANDBOX_CLEANUP", "Old owner did not answer");
+          await environment.close();
+        },
+      };
+    },
+  });
+  let record: WorkspacePlacementRecord | undefined;
+  const runtime = createWorkspaceRuntime({
+    workspaceId: "default", owner: "retained-link",
+    environments: [{
+      address: parseSandboxEnvironmentUri("static-docker://hands"), pool, python: host.python,
+      endpointDirectory: control.slice(0, control.lastIndexOf("/")),
+    }],
+    store: { read: async () => record, write: async (_, value) => { record = value; } },
+  });
+  try {
+    await runtime.observe();
+    assert.equal(record?.agentIncarnation, agent);
+    releaseUnavailable = true;
+    agent = "b".repeat(32);
+    await assert.rejects(runtime.observe(), { code: "SANDBOX_CLEANUP" });
+    await assert.rejects(runtime.observe(), { code: "SANDBOX_CLEANUP" });
+    assert.equal(creates, 1);
+    await host.replaceInstance!();
+    releaseUnavailable = false;
+    assert.deepEqual((await runtime.observe()).map(value => value.incarnation), [agent]);
+    assert.equal(creates, 2);
+    assert.equal(record?.agentIncarnation, agent);
+  } finally {
+    releaseUnavailable = false;
+    try {
+      await runtime.close();
+      await pool.close();
+    } finally {
+      await host.dispose();
+    }
+  }
+});
 
 for (const make of await harnesses()) {
   const probe = await make();
