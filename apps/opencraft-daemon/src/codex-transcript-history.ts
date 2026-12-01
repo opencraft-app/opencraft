@@ -47,7 +47,11 @@ export class CodexTranscriptHistory {
       signal?: AbortSignal,
       sortDirection = "desc",
     ) => page("thread/turns/list", { threadId, cursor, limit, sortDirection, itemsView: "full" }, signal);
-    const legacyItems = async (threadId: string, turnId: string, signal?: AbortSignal): Promise<AppServerThreadItem[]> => {
+    const legacyItems = async (
+      threadId: string,
+      turnId: string,
+      signal?: AbortSignal,
+    ): Promise<AppServerThreadItem[]> => {
       let cursor: string | null = null;
       const seen = new Set<string | null>();
       for (;;) {
