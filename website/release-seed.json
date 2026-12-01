@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-30T17:35:24.626Z",
+  "latestStableVersion": "0.2.0",
+  "latestBetaVersion": "0.3.0-beta.4",
+  "releases": [
+    {
+      "tag": "v0.3.0-beta.4",
+      "version": "0.3.0-beta.4",
+      "channel": "beta",
+      "commit": "c376b303bcea11b51142ab67231a219e9b350b3f",
+      "publishedAt": "2026-11-30T17:35:23.907Z",
+      "androidVersionCode": 30004,
+      "revoked": false,
+      "notes": "OpenCraft v0.3.0-beta.4 (c376b303bcea)",
+      "manifestUrl": "https://releases.opencraft.app/releases/v0.3.0-beta.4/release-manifest.json",
+      "platforms": {
+        "darwinUniversalDmg": {
+          "name": "OpenCraft-0.3.0-beta.4-universal.dmg",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.4/OpenCraft-0.3.0-beta.4-universal.dmg",
+          "sha256": "38bc231d43afe81eb4cff7ba8c1e9d1f80b8cdbcf390f6f290c01c16def41c3c",
+          "size": 544953736
+        },
+        "darwinUniversalZip": {
+          "name": "OpenCraft-0.3.0-beta.4-mac-universal.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.4/OpenCraft-0.3.0-beta.4-mac-universal.zip",
+          "sha256": "db91414f64aa0a9e6b83ec3aff79ea3fc1f5830e9cc0b14e786e3a85e7685a0c",
+          "size": 547176988
+        },
+        "win32X64Setup": {
+          "name": "OpenCraft-Setup-0.3.0-beta.4-x64.exe",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.4/OpenCraft-Setup-0.3.0-beta.4-x64.exe",
+          "sha256": "76f688d57aa00c0a9d1b8b1ea6404b325210acacf79c54c6354d7d6270367bd0",
+          "size": 274042787
+        },
+        "win32X64Zip": {
+          "name": "OpenCraft-0.3.0-beta.4-win-x64.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.4/OpenCraft-0.3.0-beta.4-win-x64.zip",
+          "sha256": "b75c65f89a887190ab14b2be46f47ced4b372756d6c54d5c958d5343ea056617",
+          "size": 356364751
+        },
+        "linuxX64AppImage": {
+          "name": "OpenCraft-0.3.0-beta.4-linux-x86_64.AppImage",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.4/OpenCraft-0.3.0-beta.4-linux-x86_64.AppImage",
+          "sha256": "77dddc0e01cdde9b238941a8d9d04977198a540839ea0b492a30525d553878d3",
+          "size": 309657407
+        },
+        "androidArm64Apk": {
+          "name": "OpenCraft-0.3.0-beta.4-android-arm64.apk",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.4/OpenCraft-0.3.0-beta.4-android-arm64.apk",
+          "sha256": "4f97cd139a8a580c6f60a6971bc1ce6d6ef3a4e1a5151a480ce14dd0d12e2ef4",
+          "size": 54089088
+        }
+      }
+    },
+    {
+      "tag": "v0.3.0-beta.3",
+      "version": "0.3.0-beta.3",
+      "channel": "beta",
+      "commit": "a8490b8446f0578c8bc70e370e2254b9c4dfd5ec",
+      "publishedAt": "2026-11-24T11:20:04.000Z",
+      "androidVersionCode": 30003,
+      "revoked": false,
+      "notes": "OpenCraft v0.3.0-beta.3 from commit a8490b8446f0578c8bc70e370e2254b9c4dfd5ec ([build and verification](https://github.com/opencraft-app/opencraft/actions/runs/45376699456)).\n\n- macOS Universal DMG and ZIP support Apple Silicon and Intel. Both contain the Developer ID-signed, notarized app.\n- Linux x64 AppImage uses the repository-owned Electron build.\n- Windows x64 installer and ZIP are unsigned.\n- Android arm64 APK is signed with the OpenCraft production key.\n- iOS: TestFlight build 0.3.0 (3); it appears once Apple finishes processing and beta review.\n- iOS unsigned IPA is for signing with your own Apple ID (AltStore, SideStore).\n- Server: the headless Linux x64 archive, and the container image `ghcr.io/opencraft-app/opencraft-server:0.3.0-beta.3` (linux/amd64), pinned as `ghcr.io/opencraft-app/opencraft-server@sha256:10cb476deb7c4dcab5e2c931985d8cba1636b2ec9d424dddac15bfd805371c1d`.\n\nThe release manifest identifies the source and every published asset.",
+      "manifestUrl": "https://releases.opencraft.app/releases/v0.3.0-beta.3/release-manifest.json",
+      "platforms": {
+        "darwinUniversalZip": {
+          "name": "OpenCraft-0.3.0-beta.3-mac-universal.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.3/OpenCraft-0.3.0-beta.3-mac-universal.zip",
+          "sha256": "c38399a8afe60424b7e35d84eeebd0d0839b1cd555343b8b638c71978130a6b3",
+          "size": 502947721
+        },
+        "darwinUniversalDmg": {
+          "name": "OpenCraft-0.3.0-beta.3-universal.dmg",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.3/OpenCraft-0.3.0-beta.3-universal.dmg",
+          "sha256": "6ea5c6021dec8cbc73a66ff0190d78f529a8ae848bb10ebbd8db3319d19d9a80",
+          "size": 520243538
+        },
+        "win32X64Setup": {
+          "name": "OpenCraft-Setup-0.3.0-beta.3-x64.exe",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.3/OpenCraft-Setup-0.3.0-beta.3-x64.exe",
+          "sha256": "9c14a6d751dccdcd526056fe1c1e80b60e41168d23ef8253ce0609a3a2dfdd65",
+          "size": 261976726
+        },
+        "win32X64Zip": {
+          "name": "OpenCraft-0.3.0-beta.3-win-x64.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.3/OpenCraft-0.3.0-beta.3-win-x64.zip",
+          "sha256": "5ffa360503e85f5e4bc901cfdd118dfa48209cf0aa9559b22ed8d58a1d02e2b5",
+          "size": 340731683
+        },
+        "linuxX64AppImage": {
+          "name": "OpenCraft-0.3.0-beta.3-linux-x86_64.AppImage",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.3/OpenCraft-0.3.0-beta.3-linux-x86_64.AppImage",
+          "sha256": "30f8fb90935872597e939e6638e202ede64f753579ae058a52c5419db61ccece",
+          "size": 295880891
+        },
+        "androidArm64Apk": {
+          "name": "OpenCraft-0.3.0-beta.3-android-arm64.apk",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.3/OpenCraft-0.3.0-beta.3-android-arm64.apk",
+          "sha256": "e21177bbc87f324dac815b0e0fc289aff3e1dc3ed9a865931b4e624b5cb7b354",
+          "size": 53461078
+        }
+      }
+    },
+    {
+      "tag": "v0.3.0-beta.2",
+      "version": "0.3.0-beta.2",
+      "channel": "beta",
+      "commit": "0be3cf047586bbea75b85589858b6eb4ade4ba77",
+      "publishedAt": "2026-11-23T23:52:30.000Z",
+      "androidVersionCode": 30002,
+      "revoked": false,
+      "notes": "OpenCraft v0.3.0-beta.2 from commit 0be3cf047586bbea75b85589858b6eb4ade4ba77 ([build and verification](https://github.com/opencraft-app/opencraft/actions/runs/45286697245)).\n\n- macOS Universal DMG and ZIP support Apple Silicon and Intel. Both contain the Developer ID-signed, notarized app.\n- Linux x64 AppImage uses the repository-owned Electron build.\n- Windows x64 installer and ZIP are unsigned.\n- Android arm64 APK is signed with the OpenCraft production key.\n- iOS: TestFlight build 0.3.0 (2); it appears once Apple finishes processing and beta review.\n- iOS unsigned IPA is for signing with your own Apple ID (AltStore, SideStore).\n- Server: the headless Linux x64 archive, and the container image `ghcr.io/opencraft-app/opencraft-server:0.3.0-beta.2` (linux/amd64), pinned as `ghcr.io/opencraft-app/opencraft-server@sha256:2901b111bfe4ee8d445b060085095a115689ecbde5272f307b3197dbc859add0`.\n\nThe release manifest identifies the source and every published asset.",
+      "manifestUrl": "https://releases.opencraft.app/releases/v0.3.0-beta.2/release-manifest.json",
+      "platforms": {
+        "darwinUniversalZip": {
+          "name": "OpenCraft-0.3.0-beta.2-mac-universal.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.2/OpenCraft-0.3.0-beta.2-mac-universal.zip",
+          "sha256": "945679a353adadcc7464c265137448d5f8729c475d0511351d872c497407c4d9",
+          "size": 502892990
+        },
+        "darwinUniversalDmg": {
+          "name": "OpenCraft-0.3.0-beta.2-universal.dmg",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.2/OpenCraft-0.3.0-beta.2-universal.dmg",
+          "sha256": "6f86a8918967c17b4ff9045d662a3b3ea194e27b7ebaf61c8ec8069c1b0aeb10",
+          "size": 520170271
+        },
+        "win32X64Setup": {
+          "name": "OpenCraft-Setup-0.3.0-beta.2-x64.exe",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.2/OpenCraft-Setup-0.3.0-beta.2-x64.exe",
+          "sha256": "3dee7cd125d857ccd24b67d332f041bc688aaf2034a4d3b5edb2cecf16233709",
+          "size": 261932445
+        },
+        "win32X64Zip": {
+          "name": "OpenCraft-0.3.0-beta.2-win-x64.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.2/OpenCraft-0.3.0-beta.2-win-x64.zip",
+          "sha256": "94bc43cc16f2c2777b735651f1c10283eeafe24b2286f2cb39877e21aca5413b",
+          "size": 340677156
+        },
+        "linuxX64AppImage": {
+          "name": "OpenCraft-0.3.0-beta.2-linux-x86_64.AppImage",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.2/OpenCraft-0.3.0-beta.2-linux-x86_64.AppImage",
+          "sha256": "e8988f86436cd2fd92adfd0038d7e17863f8179ca7d834afe8dba816740e71e6",
+          "size": 295823910
+        },
+        "androidArm64Apk": {
+          "name": "OpenCraft-0.3.0-beta.2-android-arm64.apk",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.2/OpenCraft-0.3.0-beta.2-android-arm64.apk",
+          "sha256": "6346543a53c728cb6b9375793d8570ad64f1607f62aab659db2c829379f0d10e",
+          "size": 53458724
+        }
+      }
+    },
+    {
+      "tag": "v0.3.0-beta.1",
+      "version": "0.3.0-beta.1",
+      "channel": "beta",
+      "commit": "20bd22bcc7157b276cd3cbd437dd4ac257ff6706",
+      "publishedAt": "2026-11-23T14:45:25.000Z",
+      "androidVersionCode": 30001,
+      "revoked": false,
+      "notes": "OpenCraft v0.3.0-beta.1 from commit 20bd22bcc7157b276cd3cbd437dd4ac257ff6706 ([build and verification](https://github.com/opencraft-app/opencraft/actions/runs/45191114136)).\n\n- macOS Universal DMG and ZIP support Apple Silicon and Intel. Both contain the Developer ID-signed, notarized app.\n- Linux x64 AppImage uses the repository-owned Electron build.\n- Windows x64 installer and ZIP are unsigned.\n- Android arm64 APK is signed with the OpenCraft production key.\n- iOS: TestFlight build 0.3.0 (1); it appears once Apple finishes processing and beta review.\n- iOS unsigned IPA is for signing with your own Apple ID (AltStore, SideStore).\n- Server: the headless Linux x64 archive, and the container image `ghcr.io/opencraft-app/opencraft-server:0.3.0-beta.1` (linux/amd64), pinned as `ghcr.io/opencraft-app/opencraft-server@sha256:47c025cb5ace7dfc495bdba6f60df863a0a72f46bbaec737e47b5cb3178bd61f`.\n\nThe release manifest identifies the source and every published asset.",
+      "manifestUrl": "https://releases.opencraft.app/releases/v0.3.0-beta.1/release-manifest.json",
+      "platforms": {
+        "darwinUniversalZip": {
+          "name": "OpenCraft-0.3.0-beta.1-mac-universal.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.1/OpenCraft-0.3.0-beta.1-mac-universal.zip",
+          "sha256": "3fbbcfb5e6d9664b35851af94fdd5bafdd9ef2bd7044b1a601dba85498f8c09f",
+          "size": 502790184
+        },
+        "darwinUniversalDmg": {
+          "name": "OpenCraft-0.3.0-beta.1-universal.dmg",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.1/OpenCraft-0.3.0-beta.1-universal.dmg",
+          "sha256": "3c2ff094d1158857ca41e8d54754f8689860eea2b5e6edb3c54e7d88d8dcf20a",
+          "size": 520102054
+        },
+        "win32X64Setup": {
+          "name": "OpenCraft-Setup-0.3.0-beta.1-x64.exe",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.1/OpenCraft-Setup-0.3.0-beta.1-x64.exe",
+          "sha256": "606925933571af46bc6ab97c480af025f656335ce30b75d85f87c6cae1247d21",
+          "size": 261857272
+        },
+        "win32X64Zip": {
+          "name": "OpenCraft-0.3.0-beta.1-win-x64.zip",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.1/OpenCraft-0.3.0-beta.1-win-x64.zip",
+          "sha256": "725a7d370fe81c5350e90d29bc0141d44ec903ec0b3b4c0b778c9a07e55d6e70",
+          "size": 340574738
+        },
+        "linuxX64AppImage": {
+          "name": "OpenCraft-0.3.0-beta.1-linux-x86_64.AppImage",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.1/OpenCraft-0.3.0-beta.1-linux-x86_64.AppImage",
+          "sha256": "bf8174f75cb70f20a69731f9fee7be0b817b6428a8c71b0dc9ec4fc8609cee04",
+          "size": 295712658
+        },
+        "androidArm64Apk": {
+          "name": "OpenCraft-0.3.0-beta.1-android-arm64.apk",
+          "url": "https://releases.opencraft.app/releases/v0.3.0-beta.1/OpenCraft-0.3.0-beta.1-android-arm64.apk",
+          "sha256": "a9ab09af36eccf38e476c826335aaa28fcf48054055e24ba1cace3eb990159ca",
+          "size": 53424287
+        }
+      }
+    },
+    {
+      "tag": "v0.2.0",
+      "version": "0.2.0",
+      "channel": "stable",
+      "commit": "3238fb046bbf778fce260339b7a8f44a8db6c076",
+      "publishedAt": "2026-11-23T04:44:41.000Z",
+      "androidVersionCode": 20099,
+      "revoked": false,
+      "notes": "## v0.2.0\n\n- Desktop packages ship the pinned native Codex (0.162.1) and no longer ship the DeepSeek Harness (DSH) runtime; the app starts without DSH and keeps connected agents, model settings and the Codex host.\n- Server packages (headless Linux archive, container image and full-release payloads) no longer ship the DSH runtime either. OpenCraft still bridges DSH: install it separately and set `OPENCRAFT_DSH_EXECUTABLE` to its `lib/bin.js`.\n- **Upgrade note:** on a server or desktop that used DSH, existing DSH conversations are hidden until DSH is installed and `OPENCRAFT_DSH_EXECUTABLE` points to it; their data stays on disk. Without DSH, the local Host still starts, hands off during upgrades and serves its other engines.\n- OpenCraft now has one product version (0.2.0) across the desktop app, the mobile app and the server package. Every release, beta (`vX.Y.Z-beta.N`) or stable (`vX.Y.Z`), ships macOS, Linux, Windows, the production-signed Android APK and an unsigned iOS IPA, and uploads the same build to TestFlight.\n- The repository no longer publishes `@opencraft-app/opencraft` to public npm; 0.1.17 remains the last public npm version. Deployments updating from public npm see no newer version; use Docker, a local source replacement, or an enterprise npm/controlled registry.\n- A manual Dev build workflow builds every app from any branch for self-testing (development Android package, ad-hoc macOS Preview, unsigned Linux, Windows and iOS) without secrets, tags or releases.\n\nOpenCraft v0.2.0 from commit 3238fb046bbf778fce260339b7a8f44a8db6c076 ([build and verification](https://github.com/opencraft-app/opencraft/actions/runs/45110885195)).\n\n- macOS Universal DMG and ZIP support Apple Silicon and Intel. Both contain the Developer ID-signed, notarized app.\n- Linux x64 AppImage uses the repository-owned Electron build.\n- Windows x64 installer and ZIP are unsigned.\n- Android arm64 APK is signed with the OpenCraft production key.\n- iOS: TestFlight build 0.2.0 (5); it appears once Apple finishes processing and beta review.\n- iOS unsigned IPA is for signing with your own Apple ID (AltStore, SideStore).\n\nThe release manifest identifies the source and every published asset.",
+      "manifestUrl": "https://releases.opencraft.app/releases/v0.2.0/release-manifest.json",
+      "platforms": {
+        "darwinUniversalZip": {
+          "name": "OpenCraft-0.2.0-mac-universal.zip",
+          "url": "https://releases.opencraft.app/releases/v0.2.0/OpenCraft-0.2.0-mac-universal.zip",
+          "sha256": "ea29c7be3c2fbd0f359b5fb754081330a4c62c352e89d187e56ed23e807f0fab",
+          "size": 502383110
+        },
+        "darwinUniversalDmg": {
+          "name": "OpenCraft-0.2.0-universal.dmg",
+          "url": "https://releases.opencraft.app/releases/v0.2.0/OpenCraft-0.2.0-universal.dmg",
+          "sha256": "f1e8ff796e09405e9ac7ef84883e6f399c4e985d994965e50de09b8c52b8fe38",
+          "size": 519631944
+        },
+        "win32X64Setup": {
+          "name": "OpenCraft-Setup-0.2.0-x64.exe",
+          "url": "https://releases.opencraft.app/releases/v0.2.0/OpenCraft-Setup-0.2.0-x64.exe",
+          "sha256": "4cd9a65984dbf73d54cdd23439c0e1d9186990c331cdf5066eb96614225d721f",
+          "size": 261540094
+        },
+        "win32X64Zip": {
+          "name": "OpenCraft-0.2.0-win-x64.zip",
+          "url": "https://releases.opencraft.app/releases/v0.2.0/OpenCraft-0.2.0-win-x64.zip",
+          "sha256": "98c83b4ed91e35a56885320fc0e9be2f7735e15dec15305ac68d34f6221de784",
+          "size": 340167693
+        },
+        "linuxX64AppImage": {
+          "name": "OpenCraft-0.2.0-linux-x86_64.AppImage",
+          "url": "https://releases.opencraft.app/releases/v0.2.0/OpenCraft-0.2.0-linux-x86_64.AppImage",
+          "sha256": "b316dd73f6cf2c19343dabe8f50c05df20bca5e2f26bc64d09d49195c18d1ced",
+          "size": 295274037
+        },
+        "androidArm64Apk": {
+          "name": "OpenCraft-0.2.0-android-arm64.apk",
+          "url": "https://releases.opencraft.app/releases/v0.2.0/OpenCraft-0.2.0-android-arm64.apk",
+          "sha256": "db26566d33e134071008faa7d4d6f48252b59bd3e2428723829792a557dfe830",
+          "size": 53412927
+        }
+      }
+    }
+  ]
+}

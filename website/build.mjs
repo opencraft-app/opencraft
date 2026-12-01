@@ -11,8 +11,12 @@ await cp(new URL("./static/", directory), output, { recursive: true });
 await access(new URL("agents.webp", output));
 await copyFile(new URL("../apps/workbench-web/public/opencraft-icon.svg", directory), new URL("opencraft.svg", output));
 
-const changelogMarkdown = await readFile(new URL("../CHANGELOG.md", directory), "utf8");
+const [changelogMarkdown, releaseSeedRaw] = await Promise.all([
+  readFile(new URL("../CHANGELOG.md", directory), "utf8"),
+  readFile(new URL("./release-seed.json", directory), "utf8"),
+]);
 const changelogEntries = parseChangelogMarkdown(changelogMarkdown);
+const releaseArchive = JSON.parse(releaseSeedRaw);
 
 const notices = await Promise.all(
   [
@@ -31,12 +35,12 @@ for (const [locale, copy] of locales) {
     sitemapPaths.push(routePath);
     const targetDir = new URL("." + routePath, output);
     await mkdir(targetDir, { recursive: true });
-    await writeFile(new URL("index.html", targetDir), render(locale, { page, changelogEntries }));
+    await writeFile(new URL("index.html", targetDir), render(locale, { page, changelogEntries, releaseArchive }));
   }
 }
 
 await Promise.all([
-  writeFile(new URL("404.html", output), render("en", { notFound: true })),
+  writeFile(new URL("404.html", output), render("en", { notFound: true, releaseArchive })),
   writeFile(new URL("third-party-notices.txt", output), notices.join("\n\n")),
   writeFile(
     new URL("sitemap.xml", output),
