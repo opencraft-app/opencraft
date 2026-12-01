@@ -654,6 +654,55 @@ try {
     await collapseHistory();
   }
 
+  // Deliver both requests in the same browser task so neither sees a committed page.
+  for (const wheelFirst of [true, false]) {
+    await viewport.evaluate((element) => { element.scrollTop = 0; });
+    await afterLayout();
+    await shadowClick("oc-sidebar-filter-trigger");
+    await page.locator("#oc-sidebar-recent-more").evaluate((button: HTMLElement, first) => {
+      const root = button.getRootNode() as ShadowRoot;
+      const scroll = root.querySelector<HTMLElement>(".oc-sidebar-task-scroll")!;
+      const wheel = () => {
+        const end = scroll.scrollHeight - scroll.clientHeight;
+        if (end <= 0) throw new Error("The Recent fixture must overflow");
+        scroll.scrollTop = end;
+        scroll.dispatchEvent(new WheelEvent("wheel", { bubbles: true, composed: true, deltaY: 120 }));
+      };
+      if (first) {
+        wheel();
+        button.click();
+      } else {
+        button.click();
+        wheel();
+      }
+    }, wheelFirst);
+    await historyRows.nth(fittedIds.length + 9).waitFor();
+    await afterLayout();
+    assert.deepEqual(await ids(), firstPage, `Competing ${wheelFirst ? "wheel-first" : "menu-first"} requests append one page`);
+    if (wheelFirst) await collapseHistory();
+  }
+
+  await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-group-mode-author").click();
+  await page.locator("#oc-sidebar-section-explicit").waitFor();
+  await historyRows.first().waitFor({ state: "detached" });
+  await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-group-mode-__default__").click();
+  await historyRows.nth(firstPage.length - 1).waitFor();
+  assert.deepEqual(await ids(), firstPage, "Switching the sidebar filter retains the Recent page");
+
+  await shadowClick("oc-sidebar-filter-trigger");
+  const scopes = page.locator("#oc-sidebar-scope-segment");
+  await scopes.getByRole("radio", { name: /^私密/ }).click();
+  await page.locator("#oc-sidebar-row-mine_local_t-priv").waitFor();
+  await historyRows.first().waitFor({ state: "detached" });
+  await scopes.getByRole("radio", { name: "最近", exact: true }).click();
+  await historyRows.nth(firstPage.length - 1).waitFor();
+  assert.deepEqual(await ids(), firstPage, "Returning from Private retains the Recent page");
+  await page.keyboard.press("Escape");
+  await page.locator("#oc-sidebar-filter-popover").waitFor({ state: "hidden" });
+  await collapseHistory();
+
   await page.evaluate(() => (window as any).fixture.setLongHistory(false));
   await historyRows.first().waitFor({ state: "detached" });
   await page.setViewportSize({ width: 1280, height: 820 });
