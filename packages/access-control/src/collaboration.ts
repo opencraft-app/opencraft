@@ -661,9 +661,12 @@ export class Collaboration {
       // A direct human input records its already-authorized execution identity
       // with the durable request, before a background Host receives it.
       // Incoming Bot/automation work never inherits its sender's identity.
-      if (!automated && !automationRunKey && context.credentialId === null
-        && this.conversationAllowed(context, ref, 'execution.delegate'))
-        this.authorizeExecution({...context,expiresAt:Math.min(context.expiresAt,now+86_400_000)}, ref.threadId, inputId, [{type:'text',text:content}], ref.serverId);
+      if (!automated && !automationRunKey && delegationId === null && context.credentialId === null
+        && this.conversationAllowed(context, ref, 'execution.delegate')) {
+        try {
+          this.#transaction(() => this.authorizeExecution({...context,expiresAt:Math.min(context.expiresAt,now+86_400_000)}, ref.threadId, inputId, [{type:'text',text:content}], ref.serverId));
+        } catch { /* Keep message custody, without a partially recorded execution grant. */ }
+      }
       this.#audit('conversation.send',context.actorId,target,JSON.stringify({messageId,requestId,source,delegationId}));
       return {messageId,requestId};
     });
