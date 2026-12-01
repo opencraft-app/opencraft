@@ -11,8 +11,8 @@ import { CodexBridgeError } from "../../apps/agent-bridge-host/src/codex.js";
 
 // Opt in with the deployment's pinned native executable; no login or model service is needed.
 const executable = process.env.OPENCRAFT_CODEX_NATIVE_TEST_BIN;
-test(
-  "native empty allocation diagnostics and first-Turn environment refresh",
+for (const concurrentPin of [false, true]) test(
+  `native empty allocation diagnostics and first-Turn environment refresh (concurrent pin=${concurrentPin})`,
   { skip: !executable, timeout: 30_000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "codex-native-first-turn-"));
@@ -39,8 +39,15 @@ test(
       if (frame.error) t.diagnostic(JSON.stringify(frame.error));
       (owner as any).receive(frame);
     });
+    let pin: string | undefined;
     (owner as any).write = (frame: any) => {
       calls.push(frame);
+      if (pin && frame.method === 'thread/section/move' && frame.params.sectionId === 'opencraft:materialize-only') {
+        const sectionId = pin; pin = undefined;
+        void owner.request('thread/section/move', { threadId: frame.params.threadId, sectionId }).then(() =>
+          native.stdin.write(JSON.stringify(frame) + '\n'));
+        return;
+      }
       native.stdin.write(JSON.stringify(frame) + "\n");
     };
     t.after(async () => {
@@ -48,7 +55,7 @@ test(
       native.kill();
       await exited;
       lines.close();
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     });
     await owner.request("initialize", {
       clientInfo: { name: "opencraft-native-regression", version: "1" },
@@ -74,6 +81,8 @@ test(
     });
     const { id, path } = created.thread;
     await assert.rejects(stat(path), { code: "ENOENT" });
+    const section: any = concurrentPin ? await owner.request('threadSection/create', { name: 'Concurrent pin' }) : null;
+    pin = section?.section.id;
     await assert.rejects(
       owner.request("thread/turns/list", { threadId: id, limit: 1, itemsView: "notLoaded" }),
       (error: unknown) => error instanceof CodexBridgeError && error.nativeReason === "unmaterialized",
@@ -83,6 +92,9 @@ test(
     await owner.configureExecution(id, environment, Date.now() + 20_000);
     assert.ok((await stat(path)).size > 0);
     assert.ok(calls.some((call) => call.method === "thread/section/move"));
+    assert.ok(!calls.some((call) => call.method === 'thread/section/move' && call.params.sectionId === null));
+    const metadata: any = await owner.request('thread/read', { threadId: id, includeTurns: false });
+    assert.equal(metadata.thread.section?.id ?? null, section?.section.id ?? null);
     assert.ok(!calls.some((call) => call.method === "thread/read" && call.params.includeTurns));
     const applied = calls.find((call) => call.method === "thread/resume" && call.params.config);
     assert.deepEqual(applied?.params.config["shell_environment_policy.set"], environment);

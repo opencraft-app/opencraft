@@ -79,8 +79,8 @@ test('an unmaterialized first Turn installs fresh Git and personal environment b
     if(frame.method==='thread/read'){f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path,section:null,status:{type:loaded?'idle':'notLoaded'},ephemeral:false}}}));}
     if(frame.method==='thread/section/move'){
       f.calls.push(frame);
-      assert.equal(frame.params.sectionId,null);
-      void writeFile(path,'{"type":"session_meta"}\n').then(()=>{persisted=true;(f.owner as any).receive({id:frame.id,result:{}});});return;
+      assert.equal(frame.params.sectionId,'opencraft:materialize-only');
+      void writeFile(path,'{"type":"session_meta"}\n').then(()=>{persisted=true;(f.owner as any).receive({id:frame.id,error:{code:-32600,message:'section opencraft:materialize-only does not exist'}});});return;
     }
     if(frame.method==='thread/unsubscribe')loaded=false;
     if(frame.method==='thread/resume'){f.calls.push(frame);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native'}}}));}

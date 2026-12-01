@@ -152,13 +152,21 @@ export class CodexOwnerConnection implements CodexOwnerPort {
             return;
           }
           // An empty native allocation has no rollout to resume yet. Native's
-          // section placement materializes it without reading transcript bodies.
+          // section placement flushes it before validating the destination.
           // Only the attested new, unsectioned allocation may use this path;
           // forks and existing history retain their normal bounded reads.
           const path: unknown = read.thread.path;
           if (initial.origin === 'start' && error.nativeReason === 'unmaterialized'
             && typeof path === 'string' && read.thread.section === null) {
-            await this.request('thread/section/move', { threadId, sectionId: null }, Math.max(1, deadline - performance.now()));
+            // Native section IDs are UUIDs. This impossible destination is
+            // rejected after the flush, without changing a concurrently pinned
+            // section. Native has no separate materialization RPC.
+            try {
+              await this.request('thread/section/move', { threadId, sectionId: 'opencraft:materialize-only' }, Math.max(1, deadline - performance.now()));
+              throw new CodexBridgeError('unsupported', 'cliUnavailable');
+            } catch (error) {
+              if (!(error instanceof CodexBridgeError) || error.kind !== 'explicit-reject') throw error;
+            }
             current();
           }
           const persisted = typeof path === 'string'

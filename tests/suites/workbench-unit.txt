@@ -86,3 +86,4 @@ tests/shell/workbench-workspace-directory.test.ts
 tests/shell/workbench-workspace-resource.test.ts
 tests/shell/workspace-pane-geometry.test.ts
 tests/storage/host-profile-storage-lifecycle.test.ts
+tests/execution/host-proxy-readiness.test.ts
