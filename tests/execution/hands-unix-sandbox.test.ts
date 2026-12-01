@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { createConnection } from "node:net";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
 import { createSandboxPool } from "../../packages/sandbox/src/index.js";
 import { handsUnixSandboxBackend, startHandsExecutionOwner, verifyHandsCgroup } from "../../packages/sandbox-node/src/hands-unix.js";
 
@@ -13,6 +15,17 @@ async function probe(path: string) {
   const socket = createConnection(path); await once(socket, "connect");
   const received = once(socket, "data"); socket.write(JSON.stringify({ type: "probe", protocol: 1 }) + "\n");
   const response = JSON.parse(String((await received)[0]).trim()); socket.destroy(); return response;
+}
+
+async function openLease(endpoint: string, tokenFile: string, resources: { cpuMillis: number; memoryBytes: number }) {
+  const socket = createConnection(endpoint);
+  const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+  await once(socket, "connect");
+  const open = { type: "open", token: (await readFile(tokenFile, "utf8")).trim(), identity: { owner: "test" }, resources };
+  socket.write(JSON.stringify(open) + "\n");
+  const ready = JSON.parse((await lines.next()).value!);
+  assert.equal(ready.type, "ready");
+  return { socket, lines, lease: ready.lease as string };
 }
 
 test("Hands validates equivalent cgroup v2 and v1 resource controllers", async t => {
@@ -130,15 +143,9 @@ if (process.env.LANG === "stream") {
   const output: Buffer[] = [];
   const survivor = await sandbox.spawn({ ...command, env: {} }, event => output.push(Buffer.from(event.data)));
 
-  const socket = createConnection(endpoint);
-  const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+  const { socket, lines, lease } = await openLease(endpoint, tokenFile, resources);
   t.after(() => socket.destroy());
-  await once(socket, "connect");
-  const send = (value: unknown) => socket.write(JSON.stringify(value) + "\n");
-  send({ type: "open", token: (await readFile(tokenFile, "utf8")).trim(), identity: { owner: "disconnect" }, resources });
-  const ready = JSON.parse((await lines.next()).value!);
-  assert.equal(ready.type, "ready");
-  send({ type: "start", lease: ready.lease, command: { ...command, env: { LANG: "stream" } } });
+  socket.write(JSON.stringify({ type: "start", lease, command: { ...command, env: { LANG: "stream" } } }) + "\n");
   assert.equal(JSON.parse((await lines.next()).value!).type, "started");
   const firstOutput = JSON.parse((await lines.next()).value!);
   assert.equal(firstOutput.type, "output");
@@ -154,4 +161,65 @@ if (process.env.LANG === "stream") {
   await sandbox.close();
   await owner.close();
   assert.throws(() => process.kill(-pid, 0), { code: "ESRCH" });
+});
+
+test("Hands cannot start two executors on the same lease", { timeout: 10_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "oc-hands-double-start-"));
+  const endpoint = join(root, "owner.sock"), tokenFile = join(root, "owner.token"), executable = join(root, "codex");
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  await writeFile(executable, "#!/bin/sh\nprintf 'started\\n' >> launches\n", { mode: 0o755 });
+  const owner = await startHandsExecutionOwner({ endpoint, tokenFile, executable, workspace: root, resources });
+  const { socket, lines, lease } = await openLease(endpoint, tokenFile, resources);
+  t.after(async () => {
+    socket.destroy();
+    await owner.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const start = JSON.stringify({
+    type: "start", lease, command: { command: [executable, "exec-server", "--listen", "stdio"], cwd: root, env: {} },
+  }) + "\n";
+  socket.write(start.repeat(2));
+  assert.equal(JSON.parse((await lines.next()).value!).type, "started");
+  const next = await lines.next();
+  assert.ok(next.done || JSON.parse(next.value).type !== "started", "the second start must not be acknowledged");
+});
+
+test("closing Hands during workspace validation cannot launch an executor", { timeout: 10_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "oc-hands-start-close-"));
+  const endpoint = join(root, "owner.sock"), tokenFile = join(root, "owner.token"), executable = join(root, "codex");
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  await writeFile(executable, "#!/bin/sh\nprintf 'started\\n' > launched\n", { mode: 0o755 });
+  const owner = await startHandsExecutionOwner({ endpoint, tokenFile, executable, workspace: root, resources });
+  const fs = createRequire(import.meta.url)("node:fs/promises") as typeof import("node:fs/promises");
+  const realpath = fs.realpath;
+  const validating = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const validated = Promise.withResolvers<void>();
+  const validate = t.mock.method(fs, "realpath", async (path: string) => {
+    if (path === root) {
+      validating.resolve();
+      await resume.promise;
+      validated.resolve();
+    }
+    return realpath(path);
+  });
+  syncBuiltinESMExports();
+  t.after(async () => {
+    resume.resolve();
+    validate.mock.restore();
+    syncBuiltinESMExports();
+    await owner.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const { socket, lease } = await openLease(endpoint, tokenFile, resources);
+  socket.write(JSON.stringify({
+    type: "start", lease, command: { command: [executable, "exec-server", "--listen", "stdio"], cwd: root, env: {} },
+  }) + "\n");
+  await validating.promise;
+  await owner.close();
+  resume.resolve();
+  await validated.promise;
+  // Give a wrongly launched child time to leave its observable marker.
+  await delay(100);
+  await assert.rejects(readFile(join(root, "launched")), { code: "ENOENT" });
 });
