@@ -34,6 +34,7 @@ tests/desktop/desktop-client-storage.test.ts
 tests/desktop/desktop-connector-configuration.test.ts
 tests/desktop/desktop-ui-preferences.test.ts
 tests/execution/host-profile-bootstrap.test.ts
+tests/execution/host-proxy-readiness.test.ts
 tests/execution/recovery-diagnostics.test.ts
 tests/resources/inline-markdown-file-preview.test.mjs
 tests/shell/agent-availability-catalog.test.ts

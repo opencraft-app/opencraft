@@ -1185,6 +1185,26 @@ test("Bridge queue scopes closed receipts by public Turn before the live inbox c
   ]);
   assert.deepEqual(selected, [{ nativeIds: [], publicTurnIds: ["t1.2", "legacy-native-only", "t1.1"] }]);
   assert.deepEqual((await list([])).steering, []);
+
+  // A cold receipt lookup must agree with bounded history even when its live
+  // inbox has never seen this Turn. Legacy native-only history stays readable.
+  for (const [nativeId, publicId] of [["native-first", "t1.1"], ["native-second", "t1.2"], ["legacy-native-only", "legacy-native-only"]]) {
+    const found = await gateway.queue("thread-1", "thread/queue/find", { clientUserMessageId: nativeId }) as {
+      queuedSubmission: { id: string; targetTurnId: string; delivery: { targetTurnId: string; execution: string } };
+    };
+    const history = await gateway.readProjectedHistory("thread-1", async () => ({ data: [{ id: nativeId }] })) as { data: { id: string }[] };
+    assert.equal(found.queuedSubmission.targetTurnId, publicId);
+    assert.equal(found.queuedSubmission.targetTurnId, history.data[0].id);
+    assert.equal(found.queuedSubmission.delivery.targetTurnId, publicId);
+    assert.equal(found.queuedSubmission.delivery.execution, "completed");
+    const byId = await gateway.queue("thread-1", "thread/queue/find", { queuedSubmissionId: found.queuedSubmission.id });
+    assert.deepEqual(byId, found);
+  }
+  assert.deepEqual(await gateway.queue("thread-1", "thread/queue/find", { clientUserMessageId: "absent" }), { queuedSubmission: null });
+  assert.ok(selected.slice(1).every(value => {
+    const selection = value as { nativeIds: string[] };
+    return selection.nativeIds.length === 1 && ["native-first", "native-second", "legacy-native-only"].includes(selection.nativeIds[0]);
+  }));
 });
 
 test("Bridge queue transfers only the requested page and evidence rows from its storage worker", async (t) => {

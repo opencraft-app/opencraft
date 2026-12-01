@@ -94,6 +94,45 @@ function ownConversation(f: Awaited<ReturnType<typeof fixture>>, ownerActorId: s
   parentThreadId:null,lifecycleOwnerThreadId:null,forkedFromId:null,visibility:'visible',engineHostGeneration:null,nativeSessionId:null,
   runtimeStatus:'idle',rootTurnId:null,turnId:null,delegationRevision:0,autoExchangeDepth:0,hasDirectUserInput:false,userInputExcerpt:null});
 }
+test('a direct Human queue request retains its admitted authority and original expiry across restart',async t=>{
+ const f=await fixture(t);ownConversation(f,f.human.actorId,ref.threadId);
+ const sent=f.service.sendConversation(f.human,{reference:ref,content:'continue',idempotencyKey:'offline-human'});
+ await f.restart();
+ const inputId='actor-input:'+sent.requestId;
+ const restored=await f.service.executionContext(ref.threadId,{inputId});
+ assert.equal(restored.context.actorId,f.human.actorId);
+ assert.equal(restored.context.generation,f.human.generation);
+ assert.equal(restored.context.expiresAt,f.human.expiresAt);
+ await f.service.admittedExecution(ref.threadId,inputId);
+ f.actors.setEnabled(f.human.actorId,false,'operator');
+ await assert.rejects(f.service.admittedExecution(ref.threadId,inputId),/revoked/);
+});
+test('a queued incoming message without execution delegation gains no sender execution identity',async t=>{
+ const f=await fixture(t);
+ const receiver=f.actors.resolveHuman({provider:'local',subject:'receiver-context',displayName:'Receiver',expiresAt:Date.now()+60000})!;
+ ownConversation(f,receiver.actorId,ref.threadId);
+ for(const action of ['message.send','execution.queue'])f.actors.setGrant(f.human.actorId,encodeConversationRef(ref),action,true,'operator');
+ const sent=f.service.sendConversation(f.human,{reference:ref,content:'incoming',idempotencyKey:'incoming-no-delegation'});
+ await assert.rejects(f.service.executionContext(ref.threadId,{inputId:'actor-input:'+sent.requestId}),/revoked/);
+});
+test('a failed execution grant rolls back separately and leaves ordinary message delivery intact',async t=>{
+ const f=await fixture(t);ownConversation(f,f.human.actorId,ref.threadId);
+ const original=f.service.authorizeExecution.bind(f.service);
+ f.service.authorizeExecution=(...args)=>{original(...args);throw Error('authority owner failed after writing');};
+ const sent=f.service.sendConversation(f.human,{reference:ref,content:'still deliver',idempotencyKey:'grant-failed'});
+ assert.equal(f.service.getRequest(f.human,sent.requestId!).state,'accepted');
+ await assert.rejects(f.service.executionContext(ref.threadId,{inputId:'actor-input:'+sent.requestId}),/revoked/);
+ await f.service.pump();
+ assert.equal(f.inputs.length,1);
+ assert.match(f.inputs[0]!,/\nstill deliver$/);
+});
+test('a delegated send never records the Human sender execution identity',async t=>{
+ const f=await fixture(t);ownConversation(f,f.human.actorId,ref.threadId);
+ f.service.authorizeExecution(f.human,source.threadId,'original-delegation');
+ const delegation=f.service.inputDelegation(source.threadId,'original-delegation')!;
+ const sent=f.service.sendConversation(f.human,{reference:ref,content:'delegated',idempotencyKey:'delegated-no-human'},null,delegation,false);
+ await assert.rejects(f.service.executionContext(ref.threadId,{inputId:'actor-input:'+sent.requestId}),/revoked/);
+});
 test('two Humans discover only their owned or explicitly shared conversations on one Server',async t=>{
  const f=await fixture(t);
  const other=f.actors.resolveHuman({provider:'local',subject:'two',displayName:'Two',expiresAt:Date.now()+60000})!;

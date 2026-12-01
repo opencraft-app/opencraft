@@ -638,7 +638,7 @@ export class Collaboration {
     return { conversations: result.conversations.filter(row => this.conversationAllowed(context, row.ref, 'conversation.discover')),
       nextCursor: result.nextCursor };
   }
-  sendConversation(context: ActorContext, body: Record<string, unknown>, source: ConversationRef | null = null, delegationId: string | null = null, countBudget = true, automationRunKey?: string) {
+  sendConversation(context: ActorContext, body: Record<string, unknown>, source: ConversationRef | null = null, delegationId: string | null = null, countBudget = true, automationRunKey?: string, captureDirectHumanExecution = true) {
     fields(body, ['reference', 'content', 'idempotencyKey', 'execution']);
     const ref = this.#conversation(context, body.reference, 'message.send'), content = text(body.content, 16384);
     const intent = body.execution === undefined ? {mode: 'queue' as const} : executionIntent(body.execution);
@@ -658,6 +658,15 @@ export class Collaboration {
       this.recordInputOrigin(ref.threadId,inputId,{kind:automationRunKey?'system':automated?'agent':'user',clientMessageId:inputId,authorActorId:automated?null:context.actorId,
         delegatorActorId:delegationId?context.actorId:null,delegationId,senderConversation:source,senderTurnId:null,operationId:automationRunKey??null,replyExpectation:'none',
         delegationRevision:context.generation,usageSourceKind:automated||automationRunKey?'system':'human',createdAtMs:now});
+      // A direct human input records its already-authorized execution identity
+      // with the durable request, before a background Host receives it.
+      // Incoming Bot/automation work never inherits its sender's identity.
+      if (captureDirectHumanExecution && !automated && !automationRunKey && delegationId === null && context.credentialId === null
+        && this.conversationAllowed(context, ref, 'execution.delegate')) {
+        try {
+          this.#transaction(() => this.authorizeExecution({...context,expiresAt:Math.min(context.expiresAt,now+86_400_000)}, ref.threadId, inputId, [{type:'text',text:content}], ref.serverId));
+        } catch { /* Keep message custody, without a partially recorded execution grant. */ }
+      }
       this.#audit('conversation.send',context.actorId,target,JSON.stringify({messageId,requestId,source,delegationId}));
       return {messageId,requestId};
     });
@@ -670,7 +679,9 @@ export class Collaboration {
       if(!source||!this.conversationAllowed(g.context,source,'execution.delegate'))throw new CollaborationError(403,'assistant_thread_grant_revoked');
       if(this.orchestration.relation(p.reference.threadId)?.hasDirectUserInput)throw new CollaborationError(409,'assistant_thread_user_control');
       const owner={...g.context,expiresAt:Math.min(c.expiresAt,this.now()+86_400_000)};
-      const sent=this.sendConversation(owner,{reference:p.reference,content:p.content,idempotencyKey:'assistant:'+p.id,execution:p.execution});
+      // Assistant input keeps its Bot origin and separate Human grant; it is
+      // not a direct Human takeover of the destination Thread.
+      const sent=this.sendConversation(owner,{reference:p.reference,content:p.content,idempotencyKey:'assistant:'+p.id,execution:p.execution},null,null,true,undefined,false);
       const inputId=ACTOR_INPUT_PREFIX+sent.requestId;
       this.recordInputOrigin(p.reference.threadId,inputId,{kind:'agent',clientMessageId:inputId,authorActorId:c.actorId,delegatorActorId:owner.actorId,delegationId:null,senderConversation:null,senderTurnId:null,operationId:p.id,replyExpectation:'none',delegationRevision:owner.generation,usageSourceKind:'system',createdAtMs:this.now(),assistantGrant:{actor:c,profile:p.profile,revision:p.revision,epoch:p.epoch}});
       this.authorizeExecution(owner,p.reference.threadId,inputId,[],p.reference.serverId);

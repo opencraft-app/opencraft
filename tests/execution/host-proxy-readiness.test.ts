@@ -152,3 +152,16 @@ test("proxy failure settles only the preview with a retryable error", async () =
     assert.deepEqual(urls, [null]);
   } finally { runtime.dispose(); }
 });
+
+test("blocked Service Worker registration leaves public browsing available without activation callbacks", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const restore = installGlobals({ navigator: { serviceWorker: { register: async () => undefined } }, isSecureContext: true });
+  const broker = new WebHostProxyBroker(async () => new Response("ok"));
+  try {
+    assert.equal(await broker.start(), false);
+    t.mock.timers.tick(4001);
+    const publicUrl = parseBrowserUrl("https://example.com");
+    assert.equal(broker.prepareNavigation(publicUrl), null);
+    await assert.rejects(broker.prepareNavigation(parseBrowserUrl("http://localhost:3000"))!, /unavailable/);
+  } finally { broker.dispose(); restore(); }
+});

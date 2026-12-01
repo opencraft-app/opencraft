@@ -1,4 +1,7 @@
 import test from 'node:test';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { CodexOwnerConnection } from '../../apps/agent-bridge-host/src/codex-owner';
 import { CodexBridgeRuntime } from '../../apps/agent-bridge-host/src/codex-runtime';
@@ -63,6 +66,72 @@ test('Native unmaterialized Turn-header diagnostic preserves the installed first
   assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);
   assert.ok(f.calls.some(c=>c.method==='thread/turns/list'));
   assert.ok(!f.calls.some(c=>['thread/resume','thread/unsubscribe','thread/settings/update'].includes(c.method)));
+});
+
+test('an unmaterialized first Turn installs fresh Git and personal environment before input without full history',async(t)=>{
+  const root=await mkdtemp(join(tmpdir(),'codex-first-turn-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const path=join(root,'rollout.jsonl');
+  const f=fixture({headerUnmaterialized:true});
+  const write=(f.owner as any).write;
+  let persisted=false,loaded=true;
+  (f.owner as any).write=(frame:any)=>{
+    if(frame.method==='thread/read'){f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path,section:null,status:{type:loaded?'idle':'notLoaded'},ephemeral:false}}}));}
+    if(frame.method==='thread/section/move'){
+      f.calls.push(frame);
+      assert.equal(frame.params.sectionId,'opencraft:materialize-only');
+      void writeFile(path,'{"type":"session_meta"}\n').then(()=>{persisted=true;(f.owner as any).receive({id:frame.id,error:{code:-32600,message:'section opencraft:materialize-only does not exist'}});});return;
+    }
+    if(frame.method==='thread/unsubscribe')loaded=false;
+    if(frame.method==='thread/resume'){f.calls.push(frame);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native'}}}));}
+    return write(frame);
+  };
+  await f.create();
+  const delivery={key:'turn-environment',locator:{kind:'turn',hostId:'local-codex',threadId:'native',inputId:'first'}};
+  const git={...environment,GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'user.name',GIT_CONFIG_VALUE_0:'fixture'};
+  await f.owner.configureExecution('native',git,Date.now()+5000,null,delivery);
+  await f.owner.request('turn/start',{threadId:'native',input:[{type:'text',text:'hello'}]});
+  const resume=f.calls.filter(c=>c.method==='thread/resume').at(-1)!;
+  assert.deepEqual(resume.params.config['shell_environment_policy.set'],git);
+  assert.deepEqual(resume.params.__opencraftEnvironmentLaunch,delivery);
+  assert.equal(persisted,true);
+  assert.ok(!f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
+  assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);
+  assert.equal(f.calls.filter(c=>c.method==='thread/unsubscribe').length,1);
+  assert.equal(resume.params.sandbox,'workspace-write');
+  assert.equal(resume.params.approvalPolicy,settings.approvalPolicy);
+  assert.equal(resume.params.approvalsReviewer,settings.approvalsReviewer);
+  const restored=f.calls.find(c=>c.method==='thread/settings/update')!.params;
+  assert.deepEqual(restored.sandboxPolicy,settings.sandbox);
+  assert.equal(restored.approvalPolicy,settings.approvalPolicy);
+  assert.equal(restored.approvalsReviewer,settings.approvalsReviewer);
+});
+
+for(const scenario of [
+  {name:'sectioned allocation',section:{id:'kept'},fork:false,unmaterialized:true},
+  {name:'missing section evidence',section:undefined,fork:false,unmaterialized:true},
+  {name:'fork allocation',section:null,fork:true,unmaterialized:true},
+  {name:'unsupported turn listing without a rollout',section:null,fork:false,unmaterialized:false},
+]) test(`first-Turn materialization refuses ${scenario.name} without moving its section`,async(t)=>{
+  const root=await mkdtemp(join(tmpdir(),'codex-first-turn-refusal-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const f=fixture({headerUnmaterialized:scenario.unmaterialized});
+  const write=(f.owner as any).write;
+  (f.owner as any).write=(frame:any)=>{
+    if(frame.method==='thread/read'){
+      f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);
+      return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path:join(root,'missing.jsonl'),section:scenario.section,status:{type:'idle'},ephemeral:false}}}));
+    }
+    if(frame.method==='thread/fork'){
+      f.calls.push(frame);
+      return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native',status:{type:'idle'},turns:[]}}}));
+    }
+    return write(frame);
+  };
+  if(scenario.fork)await f.owner.request('thread/fork',{threadId:'source',excludeTurns:true,config:{'shell_environment_policy.set':environment}});
+  else await f.create();
+  await assert.rejects(f.owner.configureExecution('native',{...environment,GIT_CONFIG_COUNT:'0'}),/cliUnavailable/);
+  assert.ok(!f.calls.some(c=>['thread/section/move','thread/unsubscribe','thread/resume','turn/start'].includes(c.method)));
 });
 
 test('a created thread with materialized history keeps native identity and the existing resume path',async()=>{

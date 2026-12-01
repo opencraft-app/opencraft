@@ -792,11 +792,16 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               authorize: (context, threadId, inputId, input) => actorCollaboration.authorizeExecution(context, threadId, inputId, input),
               prepare: (context, input) => actorCollaboration.referenceContext(context, input),
               topology: threadId => actorCollaboration.threadTopology(threadId),
-              restoreWorkspaceSubmission: (thread, inputId, submission) => restoreWorkspaceQueuedContext(thread, inputId, submission, {
-                actors: actorStore,
-                executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
-                authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
-              }),
+              restoreWorkspaceSubmission: async (thread, inputId, submission) => {
+                const admitted = submission === undefined && inputId.startsWith('actor-input:')
+                  && actorCollaboration.authorizeInput(thread, inputId, 'queue');
+                if (admitted) await actorCollaboration.admittedExecution(thread, inputId);
+                return restoreWorkspaceQueuedContext(thread, inputId, submission, {
+                  actors: actorStore,
+                  executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
+                  authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+                }, admitted);
+              },
             },
             collaborationInput: {
               mode: id => actorCollaboration.inputMode(id),
@@ -872,11 +877,16 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           },
           collaboration: {
             workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId,selectIdentity:composition.workspaceOutputIdentity}),
-            restoreWorkspaceSubmission: (thread, inputId, submission) => restoreWorkspaceQueuedContext(thread, inputId, submission, {
-              actors: actorStore,
-              executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
-              authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
-            }),
+            restoreWorkspaceSubmission: async (thread, inputId, submission) => {
+              const admitted = submission === undefined && inputId.startsWith('actor-input:')
+                && actorCollaboration.authorizeInput(thread, inputId, 'queue');
+              if (admitted) await actorCollaboration.admittedExecution(thread, inputId);
+              return restoreWorkspaceQueuedContext(thread, inputId, submission, {
+                actors: actorStore,
+                executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
+                authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+              }, admitted);
+            },
             modelExecutionAuthority: (thread,inputId) => actorCollaboration.modelExecutionAuthority(thread,inputId),
     topology: threadId => actorCollaboration.threadTopology(threadId),
             queuedContext: (thread,inputId,input) => actorCollaboration.queuedReferenceContext(thread,inputId,input),

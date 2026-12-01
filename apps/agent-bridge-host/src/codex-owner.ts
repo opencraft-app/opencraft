@@ -151,11 +151,25 @@ export class CodexOwnerConnection implements CodexOwnerPort {
             // The admitted one-shot namespace was installed by native creation/fork.
             return;
           }
-          // A paginated history read can flush an empty rollout before
-          // reporting that listing turns is unsupported. Verify that Native
-          // persisted it before releasing the only live subscription.
+          // An empty native allocation has no rollout to resume yet. Native's
+          // section placement flushes it before validating the destination.
+          // Only the attested new, unsectioned allocation may use this path;
+          // forks and existing history retain their normal bounded reads.
           const path: unknown = read.thread.path;
-          const persisted = error.nativeReason === 'turns-unavailable' && typeof path === 'string'
+          if (initial.origin === 'start' && error.nativeReason === 'unmaterialized'
+            && typeof path === 'string' && read.thread.section === null) {
+            // Native section IDs are UUIDs. This impossible destination is
+            // rejected after the flush, without changing a concurrently pinned
+            // section. Native has no separate materialization RPC.
+            try {
+              await this.request('thread/section/move', { threadId, sectionId: 'opencraft:materialize-only' }, Math.max(1, deadline - performance.now()));
+              throw new CodexBridgeError('unsupported', 'cliUnavailable');
+            } catch (error) {
+              if (!(error instanceof CodexBridgeError) || error.kind !== 'explicit-reject') throw error;
+            }
+            current();
+          }
+          const persisted = typeof path === 'string'
             && await stat(path).then(value => value.isFile() && value.size > 0, () => false);
           current();
           if (!persisted || this.initialConfigurations.get(threadId) !== initial)
