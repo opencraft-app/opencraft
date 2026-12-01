@@ -223,15 +223,42 @@ export class CodexTranscriptHistory {
         initialTurnsPage,
       };
     }
-    const result = await this.native(method, params, signal);
     if (method === "thread/read") {
       // A failed first page can make clients retry metadata without a window.
-      // Keep that retry on pagination; full native reads retain this port's
-      // small response limit rather than using the legacy large-frame pool.
-      const metadata = object(result);
-      return { ...metadata, thread: { ...object(metadata.thread), historyMode: "paginated" } };
+      // Even explicit full reads must not ask native for a whole rollout: an
+      // upstream relay may receive that frame before this port can bound it.
+      const metadata = object(await this.native(method, { ...params, includeTurns: false }, signal));
+      const turns: AppServerTurn[] = [];
+      const result = { ...metadata, thread: { ...object(metadata.thread), turns, historyMode: "paginated" } };
+      if (params.includeTurns === true) {
+        let bytes = Buffer.byteLength(JSON.stringify(result));
+        let cursor: string | null = null;
+        const seen = new Set<string | null>();
+        do {
+          if (seen.has(cursor)) throw new Error("Repeated transcript cursor");
+          seen.add(cursor);
+          const page = (await this.read(
+            "thread/turns/list",
+            {
+              threadId,
+              cursor,
+              limit: 100,
+              itemsView: "full",
+              sortDirection: "asc",
+            },
+            signal,
+          )) as { data: AppServerTurn[]; nextCursor: string | null };
+          for (const turn of page.data) {
+            bytes += Buffer.byteLength(JSON.stringify(turn)) + (turns.length ? 1 : 0);
+            if (bytes > CODEX_TRANSCRIPT_PAGE_BYTES) throw tooLarge();
+            turns.push(turn);
+          }
+          cursor = page.nextCursor;
+        } while (cursor !== null);
+      }
+      return result;
     }
-    return result;
+    return this.native(method, params, signal);
   }
   close(): Promise<void> {
     return this.cache.close();

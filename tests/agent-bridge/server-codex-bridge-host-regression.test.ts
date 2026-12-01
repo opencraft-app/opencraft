@@ -53,9 +53,8 @@ interface RegressionFixtureOptions {
   readonly separateRuntimeSocket?: boolean;
   readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
   readonly extraSessions?: (root: string) => Array<[string, Frame]>;
-  readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined;
+  readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined | Promise<Frame | undefined>;
   readonly onItemsList?: (frame: Frame, session: Frame) => Frame | undefined;
-  readonly onThreadRead?: (frame: Frame, session: Frame) => void | Promise<void>;
 }
 
 async function createRegressionFixture(t: test.TestContext, options: RegressionFixtureOptions = {}) {
@@ -274,7 +273,6 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
       if (frame.method === "thread/read") {
         const current = sessions.get(frame.params.threadId);
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
-        await options.onThreadRead?.(frame, current);
         if (frame.params.includeTurns === true && frame.params.threadId === largeThread) {
           fullLargeReads++;
           await new Promise((resolve) => setTimeout(resolve, 150));
@@ -308,7 +306,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
       if (frame.method === "thread/turns/list") {
         const current = sessions.get(frame.params.threadId);
         if (!current) return send(socket, { id: frame.id, error: { code: -32602, message: "Thread not found" } });
-        const custom = options.onTurnsList?.(frame, current);
+        const custom = await options.onTurnsList?.(frame, current);
         if (custom) return send(socket, { id: frame.id, ...custom });
         const ordered = frame.params.sortDirection === "desc" ? [...current.turns].reverse() : [...current.turns];
         const offset = Number(frame.params.cursor ?? 0);
@@ -669,8 +667,8 @@ test("oversized legacy history reads stay isolated from control plane and real m
   assert.equal(pagedRead.initialTurnsPage.data[0].id, "large-latest");
   assert.equal(
     f.fullLargeReads,
-    1,
-    "only the explicit client includeTurns:true call may pull the full oversized transcript",
+    0,
+    "explicit full history must assemble bounded pages without requesting a whole native transcript",
   );
   assert.equal(
     f.requests
@@ -1199,8 +1197,8 @@ for (const duringRead of [false, true]) test(`adopted explicit history respects 
   const f = await createRegressionFixture(t, {
     extraSessions: root => [[id, { id, cwd: root, archived: false, loaded: false, model: "gpt-test",
       turns: [{ id: "archive-turn", status: "completed", items: [{ id: "archive-answer", type: "agentMessage", text: "retained answer" }] }] }]],
-    async onThreadRead(frame) {
-      if (hold && frame.params.threadId === id && frame.params.includeTurns === true) {
+    async onTurnsList(frame) {
+      if (hold && frame.params.threadId === id && frame.params.itemsView === "full") {
         reading.resolve();
         await release.promise;
       }

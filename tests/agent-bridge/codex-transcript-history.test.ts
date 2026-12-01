@@ -169,3 +169,62 @@ for (const changed of [false, true])
       assert.deepEqual(fullReads, [1, 1, 1, 1]);
     }
   });
+
+for (const oversized of [false, true])
+  test(`explicit full history assembles bounded pages without a native full read (oversized=${oversized})`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "codex-transcript-full-")),
+      home = join(root, "native");
+    await mkdir(home);
+    const path = join(home, "rollout.jsonl"),
+      id = "bounded-full";
+    const turns = Array.from({ length: 12 }, (_, n) => ({
+      id: `turn-${n}`,
+      status: "completed",
+      items: [{ id: `answer-${n}`, type: "agentMessage", text: oversized ? "x".repeat(1024 * 1024) : `answer ${n}` }],
+    }));
+    await writeFile(
+      path,
+      turns.map((turn) => JSON.stringify({ type: "turn_context", payload: { turn_id: turn.id } }) + "\n").join(""),
+    );
+    const history = new CodexTranscriptHistory(
+      root,
+      () => home,
+      async (method, params) => {
+        if (method === "thread/read") {
+          if (params.includeTurns === true)
+            throw Object.assign(new Error("Brain rejects a whole native frame"), { code: -32073 });
+          return { thread: { id, path, turns: [] } };
+        }
+        if (method === "thread/items/list")
+          return {
+            data: turns
+              .find((turn) => turn.id === params.turnId)!
+              .items.map((item) => ({ turnId: params.turnId, item })),
+            nextCursor: null,
+          };
+        const ordered = params.sortDirection === "asc" ? turns : turns.toReversed();
+        const start = Number(params.cursor ?? 0),
+          end = start + Number(params.limit);
+        return {
+          data: ordered
+            .slice(start, end)
+            .map((turn) => (params.itemsView === "notLoaded" ? { ...turn, items: [], itemsView: "notLoaded" } : turn)),
+          nextCursor: end < ordered.length ? String(end) : null,
+        };
+      },
+    );
+    t.after(async () => {
+      await history.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const full = history.request("thread/read", { threadId: id, includeTurns: true });
+    if (oversized) await assert.rejects(full, { code: -32072 });
+    else {
+      const result = (await full) as any;
+      assert.deepEqual(
+        result.thread.turns.map((turn: any) => ({ id: turn.id, items: turn.items })),
+        turns.map(({ id, items }) => ({ id, items })),
+      );
+      assert.equal(result.thread.historyMode, "paginated");
+    }
+  });

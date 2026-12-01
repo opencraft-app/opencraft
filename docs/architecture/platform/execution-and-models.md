@@ -576,7 +576,8 @@ deadline and at most 64 requests can be admitted; cancellation of a native
 fallback RPC retires its isolated socket. Every single-stack `thread/read`
 response declares paginated history, including metadata retries after an
 oversized initial page. Client `thread/read` and `thread/items/list` native
-responses use the same 8 MiB limit, including explicit unpaged reads, so client
+responses use the same 8 MiB limit. Explicit unpaged reads assemble chronological
+cache pages within that total budget and never request a full native transcript, so client
 fallbacks cannot reintroduce large history frames. Internal native observations
 retain their separate isolation boundary. The Bridge Host validates archive
 intent and retained ownership before local acquisition and before publication.
