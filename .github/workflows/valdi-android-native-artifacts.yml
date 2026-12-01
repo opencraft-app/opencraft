@@ -1,0 +1,60 @@
+name: Valdi Android native artifacts
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - packages/valdi-artifacts/**
+      - packages/design-system-valdi/**
+      - .github/workflows/valdi-android-native-artifacts.yml
+      - .github/actions/valdi-android-aar/action.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: valdi-android-native-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: ./.github/actions/valdi-android-aar
+        with:
+          mode: build
+          use-cache: 'true'
+
+      - name: Stage verified OpenCraftValdi Android AAR bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          fingerprint="$(node apps/ios/scripts/valdi-artifact-fingerprint.mjs --platform android)"
+          cache_entry="$HOME/.cache/opencraft/valdi-android/$fingerprint"
+          out_dir="$RUNNER_TEMP/opencraft-valdi-android-artifact"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+          cp "$cache_entry/OpenCraftValdi_android.aar" "$out_dir/OpenCraftValdi_android.aar"
+          cp "$cache_entry/OpenCraftValdi_android.aar.sha256" "$out_dir/OpenCraftValdi_android.aar.sha256"
+          cp "$cache_entry/opencraft-valdi-artifact.json" "$out_dir/opencraft-valdi-artifact.json"
+          (cd "$out_dir" && sha256sum -c OpenCraftValdi_android.aar.sha256)
+          node packages/valdi-artifacts/src/build-valdi-android.mjs --verify-only
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencraft-valdi-android-aar
+          path: ${{ runner.temp }}/opencraft-valdi-android-artifact/*
+          if-no-files-found: error
+          retention-days: 90

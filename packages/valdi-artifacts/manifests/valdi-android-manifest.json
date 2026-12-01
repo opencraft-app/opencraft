@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "valdiRepository": "https://github.com/Snapchat/Valdi.git",
+  "valdiCommit": "bc20bfc0da56d89278516ca67a4a670bd8e6b5a8",
+  "bazelTarget": "//apps/opencraft_design_valdi:OpenCraftValdi_android",
+  "bazelFlags": [
+    "--snap_flavor=production",
+    "--compilation_mode=opt",
+    "--valdi_js_engine=quickjs",
+    "--//bzl/valdi:js_bytecode_format=quickjs",
+    "--copt=-DANDROID_WITH_JNI",
+    "--repo_env=VALDI_PLATFORM_DEPENDENCIES=android",
+    "--define=client_repo_arm64=true",
+    "--define=client_repo_x86_64=true",
+    "--android_platforms=@snap_platforms//os:android_arm64,@snap_platforms//os:android_x86_64"
+  ],
+  "inputs": [
+    "packages/valdi-artifacts/manifests/valdi-android-manifest.json",
+    "packages/design-system-valdi/BUILD.bazel",
+    "packages/design-system-valdi/tsconfig.json",
+    "packages/design-system-valdi/src"
+  ]
+}
