@@ -235,6 +235,11 @@ try {
   } finally {
     docker(['unpause', handsContainer]);
   }
+  // Docker reports the failed probes from the frozen period until it next
+  // checks the dependencies. Compose rejects start while any is unhealthy.
+  const dependencies = ['brain', 'hands', 'proxy'].map(service => compose(['ps', '-q', service]));
+  await waitFor(async () => dependencies.map(id => docker(['inspect', '-f', '{{.State.Health.Status}}', id])),
+    statuses => statuses.every(status => status === 'healthy'), 'dependencies recover after thawing Hands');
   compose(['start', 'gateway']);
   await ready();
   compose(['stop', '-t', '30', 'gateway']);
