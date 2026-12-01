@@ -47,13 +47,13 @@ export class CodexTranscriptHistory {
       signal?: AbortSignal,
       sortDirection = "desc",
     ) => page("thread/turns/list", { threadId, cursor, limit, sortDirection, itemsView: "full" }, signal);
-    const legacyItems = async (threadId: string, turnId: string, signal?: AbortSignal) => {
+    const legacyItems = async (threadId: string, turnId: string, signal?: AbortSignal): Promise<AppServerThreadItem[]> => {
       let cursor: string | null = null;
       const seen = new Set<string | null>();
       for (;;) {
         if (seen.has(cursor)) throw new Error("Repeated native Turn cursor");
         seen.add(cursor);
-        const headers = await page(
+        const headers: NativePage<AppServerTurn> = await page(
           "thread/turns/list",
           { threadId, cursor, limit: 100, sortDirection: "desc", itemsView: "notLoaded" },
           signal,
@@ -77,7 +77,9 @@ export class CodexTranscriptHistory {
             signal,
           );
           if (body.data.length !== 1 || body.data[0]!.id !== turnId) throw new Error("Native Turn identity changed");
-          return body.data[0]!.items;
+          const items = body.data[0]!.items;
+          if (!Array.isArray(items)) throw new Error("Invalid native Turn Items");
+          return items;
         }
         if (headers.nextCursor === null) throw new Error("Native Turn is unavailable");
         cursor = headers.nextCursor;
