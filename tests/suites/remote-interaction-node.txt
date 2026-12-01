@@ -1,0 +1,3 @@
+tests/browser/owned-electron-verifier-cli.test.mjs
+tests/browser/remote-browser-artifact.test.mjs
+tests/tooling/remote-interaction-suite.test.mjs

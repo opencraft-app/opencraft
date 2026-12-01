@@ -1,0 +1,3 @@
+tests/execution/local-agent-host.test.ts
+tests/shell/project-repository.test.ts
+tests/shell/workbench-draft-workspace-model.test.ts

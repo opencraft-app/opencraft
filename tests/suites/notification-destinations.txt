@@ -1,0 +1,3 @@
+tests/extensions/im-notifications.test.ts
+tests/server/notification-destinations.test.ts
+tests/shell/notification-destinations.test.ts

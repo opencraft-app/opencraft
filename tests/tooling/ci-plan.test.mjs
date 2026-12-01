@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, posix as posixPath, resolve } from 'node:path';
 import test from 'node:test';
 import { changedPaths, planChanges, planRun, portableTargets, quickTestSuites } from "../../scripts/ci/ci-plan.mjs";
+import { parseScriptTestSteps, resolveDirectSuiteFiles } from "../../scripts/check/run-test-suite.mjs";
 
 const webTargets = ['web-browser'];
 const emptyPlan = { targets: [], audits: [], managedWeb: false, native: false, headlessTests: false, headlessPackage: false, extensions: false, website: false, websiteOnly: false };
@@ -139,21 +140,26 @@ test('quick-pr keeps unrelated single-domain changes narrow and falls back for u
     seen.add(scriptName);
     const out = [];
     if (typeof scripts[`pre${scriptName}`] === 'string') out.push(...collectFiles(`pre${scriptName}`, seen));
-    const command = scripts[scriptName];
-    for (const [, sub] of command.matchAll(/\bnpm run ([\w:.-]+)/g)) out.push(...collectFiles(sub, seen));
-    for (const token of command.split(/\s+/)) {
-      if (!/^(?:tests\/|packages\/[^/]+\/test\/|scripts\/dev\/test-)/.test(token)) continue;
-      if (/^scripts\/dev\/test-[^/]+\.mjs$/.test(token)) {
-        const source = readFileSync(join(repoRoot, token), 'utf8');
-        out.push(token, ...[...source.matchAll(/['"]((?:tests\/|packages\/[^/'"]+\/test\/)[^'"]+)['"]/g)].map(m => m[1]));
-      } else if (/^tests\/tsconfig[^/]*\.json$/.test(token)) {
-        const config = JSON.parse(readFileSync(join(repoRoot, token), 'utf8'));
-        const baseDir = posixPath.dirname(token);
-        out.push(...(config.files ?? []).map(entry => posixPath.normalize(posixPath.join(baseDir, entry))));
-      } else if (token.includes('*')) {
-        out.push(...globSync(token, { cwd: repoRoot }));
-      } else {
-        out.push(token);
+    for (const step of parseScriptTestSteps(scripts[scriptName], repoRoot)) {
+      if (step.kind === 'suite-manifest' || step.kind === 'inline-test') {
+        out.push(...step.files);
+        continue;
+      }
+      for (const [, sub] of step.command.matchAll(/\bnpm run ([\w:.-]+)/g)) out.push(...collectFiles(sub, seen));
+      for (const token of step.command.split(/\s+/)) {
+        if (!/^(?:tests\/|packages\/[^/]+\/test\/|scripts\/dev\/test-)/.test(token)) continue;
+        if (/^scripts\/dev\/test-[^/]+\.mjs$/.test(token)) {
+          const source = readFileSync(join(repoRoot, token), 'utf8');
+          out.push(token, ...[...source.matchAll(/['"]((?:tests\/|packages\/[^/'"]+\/test\/)[^'"]+)['"]/g)].map(m => m[1]));
+        } else if (/^tests\/tsconfig[^/]*\.json$/.test(token)) {
+          const config = JSON.parse(readFileSync(join(repoRoot, token), 'utf8'));
+          const baseDir = posixPath.dirname(token);
+          out.push(...(config.files ?? []).map(entry => posixPath.normalize(posixPath.join(baseDir, entry))));
+        } else if (token.includes('*')) {
+          out.push(...globSync(token, { cwd: repoRoot }));
+        } else {
+          out.push(token);
+        }
       }
     }
     return out;
@@ -203,10 +209,16 @@ test('CI, dependency and server archive changes retain their existing PR checks'
   for (const path of [
     '.github/workflows/build-matrix.yml', '.github/workflows/security.yml', '.gitleaks.toml',
     'scripts/ci/check-contribution-admission.py', 'scripts/check/check-source-text-tests.mjs',
+    'tests/suites/workbench-unit.txt',
     'tests/support/test-isolation.mjs', 'tests/tooling/ci-plan.test.mjs', 'config/build-matrix.json',
     'apps/workbench-web/package.json', 'runtime/dsh/package-lock.json',
     'packages/storage-node/src/index.ts', 'deploy/docker/Dockerfile',
   ]) assert.deepEqual(planPullRequest([path]), { ...planChanges([path]), fastPr: false, quickTests: [] }, path);
+  assert.deepEqual(planChanges(['tests/suites/workbench-unit.txt']), {
+    ...emptyPlan, targets: webTargets, managedWeb: true, headlessTests: true,
+  });
+  assert.equal(planChanges(['tests/suites/extensions.txt']).extensions, true);
+  assert.equal(planChanges(['tests/suites/pretest-extensions.txt']).extensions, true);
 });
 
 test('selected targets exist in the build artifact contract', () => {
@@ -449,10 +461,11 @@ test('AppServer client owner selects an automatic job that executes its lifecycl
     assert.equal(planChanges([path]).headlessTests, true, path);
   }
   const scripts = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).scripts;
-  const clientSuite = scripts['test:appserver-client'].split(/\s+/);
+  const clientSuite = resolveDirectSuiteFiles(scripts['test:appserver-client']);
+  const appserverSuite = resolveDirectSuiteFiles(scripts['test:appserver']);
   for (const file of ['tests/protocol/appserver-client.test.ts', 'tests/protocol/appserver-connection-lifecycle.test.ts']) {
     assert.ok(clientSuite.includes(file), file);
-    assert.equal(scripts['test:appserver'].split(/\s+/).includes(file), false, 'aggregate delegates instead of duplicating the keeper');
+    assert.equal(appserverSuite.includes(file), false, 'aggregate delegates instead of duplicating the keeper');
   }
   assert.ok(scripts['test:appserver'].includes('npm run test:appserver-client'));
   const workflow = readFileSync(new URL('../../.github/workflows/build-matrix.yml', import.meta.url), 'utf8');

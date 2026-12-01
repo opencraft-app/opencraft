@@ -1,0 +1,2 @@
+tests/extensions/mcp-app-builder.test.ts
+tests/extensions/mcp-app-host.test.ts

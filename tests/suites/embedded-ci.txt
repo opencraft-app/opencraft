@@ -1,0 +1,16 @@
+tests/browser/browser-speech-timeout.test.ts
+tests/browser/embedded-browser-surface-geometry.test.ts
+tests/chat/chat-composer-connection-hint.test.tsx
+tests/chat/chat-composer-queue.test.tsx
+tests/chat/chat-runtime.test.ts
+tests/chat/chat-workbench-draft.test.ts
+tests/chat/chat-workbench-reconnect-policy.test.ts
+tests/chat/thinking-label.test.ts
+tests/composer/embedded-prompt-submission.test.ts
+tests/composer/type-to-compose.test.mjs
+tests/mobile/embedded-companion-locales.test.ts
+tests/mobile/embedded-paint-before-connect.test.ts
+tests/resources/inline-markdown-file-preview.test.mjs
+tests/shell/embedded-session-projection.test.ts
+tests/shell/workbench-resource-readonly.test.mjs
+tests/shell/workbench-workspace-resource.test.ts

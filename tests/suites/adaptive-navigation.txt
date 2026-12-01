@@ -1,0 +1,2 @@
+tests/shell/adaptive-navigation.test.ts
+tests/shell/adaptive-panel.test.ts

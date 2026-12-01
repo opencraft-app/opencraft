@@ -1,0 +1,2 @@
+tests/server/environment-directory.test.ts
+tests/shell/workbench-environments.test.ts

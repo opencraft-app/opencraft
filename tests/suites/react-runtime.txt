@@ -1,0 +1,8 @@
+tests/composer/host-composer-commands.test.ts
+tests/mobile/valdi-presenters.test.ts
+tests/shell/react-runtime.test.tsx
+tests/shell/workbench-appearance-theme.test.ts
+tests/shell/workbench-navigation-icons.test.ts
+tests/shell/workbench-presentation-policy.test.ts
+tests/shell/workbench-product-icons.test.tsx
+tests/tooling/react-runtime-notices.test.mjs

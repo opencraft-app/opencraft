@@ -1,0 +1,4 @@
+tests/extensions/extension-catalog.test.ts
+tests/extensions/extension-installations.test.ts
+tests/server/headless-user-plugins.test.mjs
+tests/server/web-deployment-config.test.mjs

@@ -1,0 +1,3 @@
+tests/chat/conversation-schedule-wake.test.ts
+tests/chat/conversation-schedules.test.ts
+tests/tasks/scheduled-task-rows.test.ts

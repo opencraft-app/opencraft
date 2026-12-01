@@ -1,0 +1,3 @@
+tests/identity/authentication-flows.test.ts
+tests/identity/desktop-server-connection.test.ts
+tests/storage/local-client-persistence-scope.test.ts

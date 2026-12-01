@@ -1,0 +1,6 @@
+tests/execution/pi-durable-engine.test.ts
+tests/execution/pi-host-handoff.test.ts
+tests/execution/pi-interactive-shell.test.ts
+tests/execution/pi-model-configuration.test.ts
+tests/execution/pi-runtime-packaging.test.mjs
+tests/execution/pi-session-owner.test.ts

@@ -1,0 +1,7 @@
+tests/desktop/daemon-bundle.test.mjs
+tests/desktop/desktop-product-build.test.mjs
+tests/desktop/desktop-product-lifetime.test.ts
+tests/desktop/electron-preview-launch.test.mjs
+tests/desktop/private-storage.test.ts
+tests/desktop/stage-codex-runtime.test.mjs
+tests/tooling/verify-sibling-files.test.mjs

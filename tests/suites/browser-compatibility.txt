@@ -1,0 +1,3 @@
+tests/tooling/browser-compatibility-graph.test.mjs
+tests/tooling/browser-compatibility-lint.test.mjs
+tests/tooling/product-module-resolution.test.mjs

@@ -1,0 +1,2 @@
+tests/execution/host-connection-preflight.test.ts
+tests/shell/workbench-web-host-definitions.test.ts
