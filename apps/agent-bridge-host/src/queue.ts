@@ -70,6 +70,9 @@ const PAUSED = ["delivery-rejected", "delivery-failed", "server-dispatch"];
 type PreparedLaunch = {
   gitEnvironment?: Record<string, string>;
   environmentLaunch?: Record<string, unknown>;
+  /** `null` clears a previously installed session MCP instead of reusing it. */
+  sessionMcp?: Record<string, unknown> | null;
+  permissions?: Record<string, unknown>;
 };
 /** Dispatch and recovery must address the same durable receipt for a queue attempt. */
 export function queuedCommandId(
@@ -219,11 +222,16 @@ export class HostQueue {
         const params =
           kind === "start"
             ? {
-                native: { input: row.input, clientUserMessageId: row.clientUserMessageId },
+                native: {
+                  input: row.input,
+                  clientUserMessageId: row.clientUserMessageId,
+                  ...(prepared?.permissions ?? {}),
+                },
                 ...(prepared?.gitEnvironment ? { gitEnvironment: prepared.gitEnvironment } : {}),
                 ...(prepared?.environmentLaunch
                   ? { environmentLaunch: prepared.environmentLaunch, environmentLaunchRequired: true }
                   : {}),
+                ...(prepared && Object.hasOwn(prepared, "sessionMcp") ? { sessionMcp: prepared.sessionMcp } : {}),
               }
             : {
                 inputId: row.clientUserMessageId,
@@ -287,12 +295,25 @@ export class HostQueue {
     this.schedule(route);
   }
   async resume(): Promise<void> {
-    for (const route of await this.storage.call<string[]>("queue", { method: "pendingThreads", args: [] }))
+    for (const route of await this.storage.call<string[]>("queue", { method: "pendingThreads", args: [] })) {
       this.schedule(route);
+      const head = await this.store.firstDispatchable(route);
+      if (head?.pausedReason === "server-dispatch") this.changed(route);
+    }
   }
   async request(route: string, method: string, params: Record<string, unknown>): Promise<unknown> {
-    const { gitEnvironment, environmentLaunch, ...forwarded } = params;
-    if ((gitEnvironment !== undefined || environmentLaunch !== undefined) && method === "thread/queue/start") {
+    if (method === "thread/queue/fail") {
+      const id = typeof params.queuedSubmissionId === "string" ? params.queuedSubmissionId : "";
+      const row = id ? await this.store.find(route, id) : null;
+      if (!row || !this.store.pause || !(await this.store.pause(route, row.id, "delivery-failed")))
+        throw new QueueRequestError(-32600, "Queued message is unavailable");
+      this.changed(route);
+      return { failed: true };
+    }
+    const { gitEnvironment, environmentLaunch, sessionMcp, permissions, ...forwarded } = params;
+    const staged = gitEnvironment !== undefined || environmentLaunch !== undefined || sessionMcp !== undefined || permissions !== undefined;
+    let preparedKey: string | undefined;
+    if (staged && method === "thread/queue/start") {
       const id = typeof forwarded.queuedSubmissionId === "string" ? forwarded.queuedSubmissionId : "";
       const row = id ? await this.store.find(route, id) : await this.store.firstAwaitingAdmission(route);
       if (row) {
@@ -301,10 +322,16 @@ export class HostQueue {
           prepared.gitEnvironment = gitEnvironment as Record<string, string>;
         if (environmentLaunch && typeof environmentLaunch === "object" && !Array.isArray(environmentLaunch))
           prepared.environmentLaunch = environmentLaunch as Record<string, unknown>;
-        this.prepared.set(`${route}:${row.clientUserMessageId}`, prepared);
+        if (sessionMcp === null || (sessionMcp && typeof sessionMcp === "object" && !Array.isArray(sessionMcp)))
+          prepared.sessionMcp = sessionMcp as Record<string, unknown> | null;
+        if (permissions && typeof permissions === "object" && !Array.isArray(permissions))
+          prepared.permissions = permissions as Record<string, unknown>;
+        preparedKey = `${route}:${row.clientUserMessageId}`;
+        this.prepared.set(preparedKey, prepared);
       }
     }
-    return threadQueueRequest(this.store, route, method, forwarded, {
+    try {
+      return await threadQueueRequest(this.store, route, method, forwarded, {
       isIdle: () => this.port.isIdle(route),
       historyHasInput: async (clientId, target) => (await this.readHistoryEvidence(route)).hasInput(clientId, target),
       reconcile: (receiptTurnIds) => this.reconcile(route, receiptTurnIds),
@@ -318,5 +345,9 @@ export class HostQueue {
       changed: () => this.changed(route),
       schedule: () => this.schedule(route),
     });
+    } catch (error) {
+      if (preparedKey) this.prepared.delete(preparedKey);
+      throw error;
+    }
   }
 }

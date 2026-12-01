@@ -303,21 +303,31 @@ export class ThreadQueueStore<S = never> {
 
   pause(threadId: string, id: string, reason: string): boolean {
     if (!/^[a-z0-9.-]+$/u.test(reason)) throw new Error("Invalid queue pause reason");
-    return (
-      this.db
-        .prepare("UPDATE opencraft_host_queue SET paused_reason=?,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'")
-        .run(reason, Date.now(), threadId, id).changes === 1
-    );
+    return this.patchQueued(threadId, id, { reason });
   }
 
   update(threadId: string, id: string, input: readonly unknown[]): QueuedSubmission<S> | null {
     parseInput(input);
-    const result = this.db
-      .prepare(
-        "UPDATE opencraft_host_queue SET input_json=?,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
-      )
-      .run(JSON.stringify(input), Date.now(), threadId, id);
-    return result.changes === 1 ? this.row(threadId, id) : null;
+    return this.patchQueued(threadId, id, { input: JSON.stringify(input) }) ? this.row(threadId, id) : null;
+  }
+
+  /** One queued-row write: input edits and owner holds share the existing statement. */
+  private patchQueued(threadId: string, id: string, patch: { input?: string; reason?: string }): boolean {
+    return (
+      this.db
+        .prepare(
+          "UPDATE opencraft_host_queue SET input_json=CASE WHEN ? THEN ? ELSE input_json END,paused_reason=CASE WHEN ? THEN ? ELSE paused_reason END,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
+        )
+        .run(
+          patch.input === undefined ? 0 : 1,
+          patch.input ?? "",
+          patch.reason === undefined ? 0 : 1,
+          patch.reason ?? "",
+          Date.now(),
+          threadId,
+          id,
+        ).changes === 1
+    );
   }
 
   delete(threadId: string, id: string): boolean {

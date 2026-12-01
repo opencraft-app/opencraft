@@ -96,6 +96,21 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
   const installed = new Map<string, Installation>();
   const installing = new WeakMap<Record<string, unknown>, { threadId: string | null; entry: Installation }>();
   const applied: Readonly<Record<string, string>>[] = [];
+  const remembered: string[] = [];
+  const remember = (value: unknown) => {
+    const visit = (item: unknown) => {
+      if (typeof item === "string") {
+        if (item.length >= 8 && !remembered.includes(item)) {
+          if (remembered.length >= 4096) remembered.shift();
+          remembered.push(item);
+        }
+        return;
+      }
+      if (Array.isArray(item)) { for (const entry of item) visit(entry); return; }
+      if (record(item)) for (const entry of Object.values(item)) visit(entry);
+    };
+    visit(value);
+  };
   const usedForReload = new WeakSet<object>();
   const locatorKey = (locator: EnvironmentLaunchLocator) => JSON.stringify(locator);
   return {
@@ -180,6 +195,10 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
         Object.assign(merged, entry.values);
         const installedPolicy = Object.freeze(merged);
         config[POLICY] = installedPolicy;
+        const sessionMcp = config["mcp_servers.opencraft_session"];
+        const sessionTools = record(sessionMcp) && sessionMcp.enabled !== false;
+        remember(installedPolicy);
+        if (sessionTools) remember(sessionMcp);
         if (Object.keys(installedPolicy).length) {
           if (applied.length >= MAX_APPLIED) applied.shift();
           applied.push(installedPolicy);
@@ -187,7 +206,7 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
         if (closed) return unavailable();
         installing.set(params, {
           threadId: locator.kind === "turn" ? threadId : null,
-          entry: { key: entry.key, hasValues: Object.keys(installedPolicy).length > 0, confirmed: false },
+          entry: { key: entry.key, hasValues: Object.keys(installedPolicy).length > 0 || sessionTools, confirmed: false },
         });
         return { ...rest, config };
       } catch {
@@ -235,9 +254,7 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
       };
     },
     redact(value) {
-      const secrets = [...new Set(applied.flatMap((values) => Object.values(values)).filter(Boolean))].sort(
-        (a, b) => b.length - a.length,
-      );
+      const secrets = [...remembered].sort((a, b) => b.length - a.length);
       if (!secrets.length) return value;
       const visit = (item: unknown): unknown => {
         if (typeof item === "string") {
@@ -256,6 +273,7 @@ export function createCodexEnvironmentLaunch(options: CodexEnvironmentLaunchOpti
       staged.clear();
       installed.clear();
       applied.length = 0;
+      remembered.length = 0;
       secret.fill(0);
       receiver.close();
     },

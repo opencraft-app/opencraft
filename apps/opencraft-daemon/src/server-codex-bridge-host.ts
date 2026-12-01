@@ -420,7 +420,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       executionLeases.outcome(nativeThreadId, inputId, true);
       throw new Error("git_execution_unavailable");
     }
-    executionLeases.begin(nativeThreadId, inputId, incarnation);
+    const executionId = executionLeases.begin(nativeThreadId, inputId, incarnation);
     try {
       const snapshot = await executionGit!.reserve({ hostId: "local-codex", threadId: nativeThreadId, inputId });
       await snapshot.ready();
@@ -434,6 +434,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       }
       return {
         delivery,
+        executionId,
         environment: snapshot.overlay(),
         settle: (outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) => {
           try {
@@ -454,6 +455,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
     return restore(publicThreadId, inputId, submission);
   };
+  const queuedPermission = new Map<string, string>();
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
@@ -560,12 +562,44 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           executionGit: {
             holdQueuedDispatch: environmentLaunch !== undefined,
             prepare: prepareTurnExecution,
-            admitQueued: (nativeThreadId, inputId, context) => {
+            admitQueued: (nativeThreadId, inputId, context, permissions) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
-              executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context), "accepted", "queue");
+              const submission = snapshotExecutionSubmission(context);
+              if (submission.ownership !== "human") throw new Error("git_execution_unavailable");
+              executionLeases.capture(nativeThreadId, inputId, submission, "accepted", "queue");
+              const key = `${nativeThreadId}\0${inputId}`;
+              if (typeof permissions === "string" && permissions) queuedPermission.set(key, permissions);
+              else queuedPermission.delete(key);
             },
-            prepareQueued: async (nativeThreadId, inputId, publicThreadId) =>
-              prepareTurnExecution(nativeThreadId, inputId, await restoreQueuedContext(nativeThreadId, inputId, publicThreadId), publicThreadId),
+            initiator: (nativeThreadId, inputId) => {
+              const subject = executionLeases?.getSubmission(nativeThreadId, inputId)?.principal?.subject;
+              return typeof subject === "string" ? { subject } : null;
+            },
+            prepareQueued: async (nativeThreadId, inputId, publicThreadId) => {
+              const prepared = await prepareTurnExecution(
+                nativeThreadId, inputId, await restoreQueuedContext(nativeThreadId, inputId, publicThreadId), publicThreadId,
+              );
+              try {
+                const sessionMcp = options.admission.sessionMcp
+                  ? await options.admission.sessionMcp({
+                      serverId: options.bridge.serverId,
+                      threadId: publicThreadId,
+                      execution: { inputId, executionId: prepared.executionId },
+                    })
+                  : null;
+                const selection = queuedPermission.get(`${nativeThreadId}\0${inputId}`);
+                const read = selection
+                  ? object(await reader.request("thread/read", { threadId: nativeThreadId, includeTurns: false }))
+                  : undefined;
+                const permissions = selection
+                  ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
+                  : undefined;
+                return { ...prepared, sessionMcp, permissions };
+              } catch (error) {
+                prepared.settle("rejected");
+                throw error;
+              }
+            },
             notification: (method, params) => {
               const threadId = text(params.threadId),
                 turnId = text(params.turnId);

@@ -22,6 +22,10 @@ test("an old delivery-rejected row does not block a later queued input", () => {
   assert.equal(queue.firstDispatchable("t")!.id, later.id);
   assert.equal(queue.pause("t", later.id, "server-dispatch"), true);
   assert.equal(queue.firstDispatchable("t")!.id, later.id, "a server-held row stays in order for the owner");
+  assert.deepEqual(queue.update("t", later.id, text("edited"))!.input, text("edited"));
+  assert.equal(queue.find("t", later.id)!.pausedReason, "server-dispatch");
+  assert.equal(queue.pause("t", rejected.id, "delivery-failed"), true);
+  assert.deepEqual(queue.find("t", rejected.id)!.input, text("old"));
 });
 
 test("the shared queue works without any engine hooks: order, dedup, claim, settle and turn receipts", () => {

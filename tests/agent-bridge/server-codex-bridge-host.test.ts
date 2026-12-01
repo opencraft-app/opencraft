@@ -55,7 +55,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const rollout = (id: string, archived: boolean) =>
     join(nativeHome, archived ? "archived_sessions" : "sessions/2026/11/30", `rollout-${id}.jsonl`);
   await Promise.all([false, true].map(archived => mkdir(dirname(rollout("fixture", archived)), { recursive: true })));
-  const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[]; env?: Record<string, string> }>();
+  const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[]; env?: Record<string, string>; mcp?: { url?: string; enabled?: boolean }; permissions?: string }>();
   let pauseUnarchive = async () => {};
   let pauseNativeResume: (() => Promise<void>) | undefined;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
@@ -128,7 +128,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         const cwd = source?.cwd ?? String(frame.params?.cwd ?? root);
         const config = frame.params?.config && typeof frame.params.config === "object" ? frame.params.config : {};
         sessions.set(id, { id, cwd, loaded: true, archived: false, turns: structuredClone(source?.turns ?? []),
-          env: { ...(config["shell_environment_policy.set"] ?? {}) } });
+          env: { ...(config["shell_environment_policy.set"] ?? {}) },
+          mcp: config["mcp_servers.opencraft_session"],
+        });
         await writeFile(rollout(id, false), JSON.stringify({
           type: "session_meta", timestamp: "2026-11-30T00:00:00.000Z",
           payload: { id, cwd, model_provider: "fixture-provider", history_mode: "paginated" },
@@ -175,6 +177,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         if (frame.params.config && typeof frame.params.config === "object") {
           const policy = frame.params.config["shell_environment_policy.set"];
           current.env = { ...(policy && typeof policy === "object" ? policy : {}) };
+          if (frame.params.config["mcp_servers.opencraft_session"])
+            current.mcp = frame.params.config["mcp_servers.opencraft_session"];
         }
         socket.send(
           JSON.stringify({
@@ -295,6 +299,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Thread is not loaded" } }));
           return;
         }
+        if (typeof frame.params.permissions === "string") current.permissions = frame.params.permissions;
         const turnId = `turn-${++seq}`;
         const userItem = {
           id: `u-${seq}`,
@@ -477,6 +482,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         execution: { inputId, executionId: `exec:${inputId}` },
       }),
       sign: (s) => JSON.stringify(s),
+      sessionMcp: async (session: { execution?: { inputId?: string } }) => ({
+        enabled: true,
+        url: String(session.execution?.inputId ?? "").includes("bob")
+          ? "http://127.0.0.1:9/bob-session"
+          : "http://127.0.0.1:9/alice-session",
+      }),
       started: () => {},
     },
     codexDataDirectory: join(root, "codex"),
@@ -596,7 +607,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await rpc(
     "4",
     "turn/start",
-    { threadId: parentId, clientUserMessageId: "msg-alice-1", input: [{ type: "text", text: "hi" }] },
+    { threadId: parentId, clientUserMessageId: "msg-alice-1", permissions: "alice-sandbox", input: [{ type: "text", text: "hi" }] },
     aliceContext,
   );
   await new Promise((r) => setTimeout(r, 150));
@@ -637,8 +648,20 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 15);
   assert.equal(nativeParent.env?.BOB_ONLY, "bob-only-value");
   assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
-  // A failed staging attempt leaves the row held. Explicit resume stages again
-  // under the real pending lease and installs the queuer's current values.
+  assert.equal(nativeParent.mcp?.url, "http://127.0.0.1:9/bob-session");
+  assert.equal(nativeParent.permissions, "alice-sandbox");
+  const bobQueued = await rpc("bob-queue", "thread/queue/add", {
+    threadId: parentId, clientUserMessageId: "msg-bob-queue", permissions: "bob-sandbox",
+    input: [{ type: "text", text: "bob-queued" }],
+  }, bobContext);
+  assert.ok(bobQueued.queuedSubmission.id);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(nativeParent.mcp?.url, "http://127.0.0.1:9/bob-session");
+  assert.notEqual(nativeParent.mcp?.url, "http://127.0.0.1:9/alice-session");
+  assert.equal(nativeParent.permissions, "bob-sandbox");
+  assert.equal(nativeParent.env?.OWNER_KEY?.length, 15);
+  assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
+  // A failed staging attempt becomes a visible failure and does not trap later input.
   failRecoverLaunch = true;
   const recoverAdd = await rpc("recover-add", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-recover", input: [{ type: "text", text: "recover-me" }],
@@ -646,7 +669,21 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await new Promise((r) => setTimeout(r, 400));
   const recoverList = await rpc("recover-list", "thread/queue/list", { threadId: parentId }, aliceContext);
   const recoverRow = recoverList.data?.find((row: { id: string }) => row.id === recoverAdd.queuedSubmission.id);
-  assert.equal(recoverRow?.pausedReason, "server-dispatch");
+  assert.equal(recoverRow?.pausedReason, "delivery-failed");
+  await assert.rejects(rpc("bob-start-alice", "thread/queue/start", {
+    threadId: parentId, queuedSubmissionId: recoverAdd.queuedSubmission.id,
+  }, bobContext));
+  const later = await rpc("later-add", "thread/queue/add", {
+    threadId: parentId, clientUserMessageId: "msg-alice-later", permissions: "alice-sandbox",
+    input: [{ type: "text", text: "alice-later" }],
+  }, aliceContext);
+  assert.ok(later.queuedSubmission.id);
+  await new Promise((r) => setTimeout(r, 400));
+  const laterHistory = await rpc("later-read", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
+  assert.ok(laterHistory.thread.turns.some((turn: { items: { type: string; content?: { text?: string }[] }[] }) =>
+    turn.items.some((item) => item.type === "userMessage" && item.content?.some((part) => part.text === "alice-later"))));
+  const stillFailed = await rpc("recover-still", "thread/queue/list", { threadId: parentId }, aliceContext);
+  assert.equal(stillFailed.data?.find((row: { id: string }) => row.id === recoverAdd.queuedSubmission.id)?.pausedReason, "delivery-failed");
   const beforeResume = await rpc("recover-before", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
   assert.ok(!beforeResume.thread.turns.some((turn: { items: { type: string; content?: { text?: string }[] }[] }) =>
     turn.items.some((item) => item.type === "userMessage" && item.content?.some((part) => part.text === "recover-me"))));

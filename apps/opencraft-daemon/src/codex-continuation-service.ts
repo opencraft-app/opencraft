@@ -109,6 +109,11 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
         }
         throw new RecoveryNotSubmitted();
       }
+      if (!context) {
+        recovery.handled(threadId, "execution_fault");
+        retry.handled(threadId);
+        return null;
+      }
     }
     if (!admit()) return null;
     try {
@@ -225,12 +230,14 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
           if (!prior) return;
           try {
             const context = await options.executionContext.forTurn(threadId, prior);
-            if (context) {
-              await request("turn/start", {
-                threadId, input: [], clientUserMessageId: `goal-continuation:${randomUUID()}`,
-              }, context);
+            if (!context) {
+              activeGoals.delete(threadId);
               return;
             }
+            await request("turn/start", {
+              threadId, input: [], clientUserMessageId: `goal-continuation:${randomUUID()}`,
+            }, context);
+            return;
           } catch (error) {
             if (permanent(error)) activeGoals.delete(threadId);
             return;

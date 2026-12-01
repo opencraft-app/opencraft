@@ -166,6 +166,28 @@ test("environment delivery carries the interrupted turn's initiator or refuses",
     );
   } finally {
     await refused.close();
+  }
+
+  const missingRoute = routing(() => ({ id: "n1", status: "interrupted" }));
+  const missing = codexContinuationService({
+    directory,
+    clients: missingRoute.clients,
+    admissionOpen: () => true,
+    executionContext: { forTurn: async () => null },
+  });
+  try {
+    missing.notification!("turn/started", { threadId: "none", turn: { id: "n1" } });
+    missing.notification!("turn/completed", { threadId: "none", turn: { id: "n1", status: "interrupted" } });
+    await until(() => missing.snapshot("none")?.state === "handled", "missing initiator is refused");
+    missingRoute.setGoal({ status: "active" });
+    missing.notification!("thread/goal/updated", { threadId: "goal-none", goal: { status: "active" } });
+    missing.notification!("turn/started", { threadId: "goal-none", turn: { id: "g0" } });
+    missing.notification!("turn/completed", { threadId: "goal-none", turn: { id: "g0", status: "completed" } });
+    await until(() => missing.counts().activeGoals === 0, "goal without an initiator is not resumed");
+    assert.equal(missingRoute.sent.filter(([method, params]) =>
+      (params.threadId === "none" || params.threadId === "goal-none") && (method === "turn/start" || method === "thread/goal/set")).length, 0);
+  } finally {
+    await missing.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
