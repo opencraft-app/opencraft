@@ -8,7 +8,7 @@ export class UnsupportedCollaborationCapability extends Error {
   constructor(readonly capability: string) { super('Host does not support ' + capability); }
 }
 export type { ConversationDirectory } from '@opencraft/appserver-protocol/collaboration';
-/** No DOM, routing registry, execution owner or retry loop. */
+/** No DOM, routing registry or execution owner. History retry is owned by the RPC client. */
 export class CollaborationClient {
   readonly connection: JsonRpcAppServerClient;
   private capabilities: Record<string, unknown> = {};

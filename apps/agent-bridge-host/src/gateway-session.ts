@@ -1078,6 +1078,11 @@ export class BridgeGatewaySession {
       return thread ? { ...value, thread: { ...thread, turns: [] } } : result;
     }, { turnId: params.turnId, metadataOnly });
   }
+  /** Archive/retained-owner admission without acquiring Native history. */
+  async checkHistoryAdmission(threadId: string, params: Record<string, unknown>): Promise<void> {
+    await this.rpc("/observe", { serverId: this.ports.serverId, threadId, method: "history/read",
+      params: { view: "admission", ...(params.openArchivedHistory === true ? { openArchivedHistory: true } : {}) } });
+  }
   async command(
     threadId: string,
     commandId: string,
