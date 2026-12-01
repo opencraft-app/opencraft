@@ -134,7 +134,7 @@ test('core tests run the full typecheck and every npm test suite as independent 
   assert.match(core, /run: npm run lint:changed -- --base HEAD\^1\n\s+if: always\(\) && steps\.dependencies\.outcome == 'success' && github\.event_name == 'pull_request' && matrix\.part == 'static'\n/);
   // Test files run with a private HOME/TMPDIR and fail on processes they leave behind.
   // The runner forbids NODE_OPTIONS in GITHUB_ENV; source it in subsequent Bash steps instead.
-  for (const isolatedJob of [core, job('gate-tests')]) {
+  for (const isolatedJob of [core, job('gate-tests'), job('linux-headless')]) {
     assert.doesNotMatch(isolatedJob, /^    env:[\s\S]*?NODE_OPTIONS/m);
     assert.doesNotMatch(isolatedJob, /echo "NODE_OPTIONS=.*\$GITHUB_ENV/);
     assert.match(isolatedJob, /isolation_env="\$\(mktemp "\$RUNNER_TEMP\/opencraft-isolation\.XXXXXX"\)"/);

@@ -14,13 +14,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { localSwitchboard } from "../../plugins/im/src/switchboard-local.js";
 import { Switchboard } from "../../plugins/im/src/switchboard.js";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 const openSwitchboard = (dir: string) => Switchboard.open(join(dir, "im-switchboard.sqlite"));
 
 const ref = { serverId: "server", threadId: "thread" };
 const signal = () => new AbortController().signal;
 async function fixture(t: test.TestContext) {
+  const cleanup = ownedCleanup(t);
   const dir = await mkdtemp(join(tmpdir(), "im-read-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  cleanup.last(() => rm(dir, { recursive: true, force: true }));
   const store = new SwitchboardStore(join(dir, "im.sqlite"));
   let current = true, target = ref, sends = 0;
   const execution: ImExecutionPort = {
@@ -32,7 +34,7 @@ async function fixture(t: test.TestContext) {
   const im = new ImPlugin(localSwitchboard(store), execution, 1024, true);
   const unregister = im.register({ id: "bot", ownerId: "owner", senders: { sender: "human", other: "other-human" }, groupScope: "sender" });
   im.register({ id: "other-bot", ownerId: "owner", senders: { sender: "human" }, groupScope: "sender" });
-  t.after(() => im.close());
+  cleanup.own(() => im.close());
   let seq = 0;
   async function receive(text: string, chatId = "wecom-channel:post", senderId = "sender", bot = "bot") {
     const id = "arrival-" + ++seq;
@@ -116,18 +118,19 @@ test("seven-day read boundary and endpoint withdrawal apply even when the caller
 });
 
 test("production Headless provider exposes read tools through signed MCP with exact per-tool preauthorization", async t => {
-  const dir = await mkdtemp(join(tmpdir(), "im-read-mcp-")); t.after(() => rm(dir, { recursive: true, force: true }));
+  const cleanup = ownedCleanup(t);
+  const dir = await mkdtemp(join(tmpdir(), "im-read-mcp-")); cleanup.last(() => rm(dir, { recursive: true, force: true }));
   let valid = true;
   const human = { actorId: "human", enabled: true, kind: "human", generation: 1 };
   const caps = new SessionCapabilities();
   const service = new ImChannelService({ dataDirectory: dir, capabilities: caps,
     credentials: {}, actors: { get: () => human, isCurrent: () => valid },
     collaboration: { execution: { serverId: "server", hostId: "host" }, conversationAllowed: () => valid }, getAppHost: () => null }, await openSwitchboard(dir));
-  t.after(() => service.close());
+  cleanup.own(() => service.close());
   service.im.register({ id: "bot", ownerId: "human", senders: { sender: "human" }, groupScope: "sender" });
   await service.store.accept({ id: "a".repeat(64), channel_id: "bot", fingerprint: "f", actor_id: "human", source: JSON.stringify({ chatId: "wecom-channel:post", chatType: "group", senderId: "sender" }), text: "known history", route_revision: 1, decision: null, reply_address: null });
   await service.store.patch("a".repeat(64), { conversation_ref: JSON.stringify(ref), state: "delivered", reply_mode: "tool", reply_ref: "opaque-anchor", reply_expires_at: Date.now() + 1000 });
-  const mcp = new SessionCapabilityMcp(caps, randomBytes(32)); await mcp.listen(); t.after(() => mcp.close());
+  const mcp = new SessionCapabilityMcp(caps, randomBytes(32)); await mcp.listen(); cleanup.own(() => mcp.close());
   const session = { ...ref, execution: { inputId: "input", executionId: "execution" } };
   assert.deepEqual(caps.tools(session), caps.tools(ref));
   assert.deepEqual(caps.tools({ ...session, threadId: "new-web-thread" }), []);
@@ -137,7 +140,7 @@ test("production Headless provider exposes read tools through signed MCP with ex
   assert.deepEqual(Object.keys(config.tools).sort(), ["im_read_context", "im_reply", "im_search_messages"]);
   assert.ok(IM_READ_TOOLS.every(tool => config.tools[tool.name].approval_mode === "approve"));
   const client = new Client({ name: "im-read", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.http_headers } })); t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.http_headers } })); cleanup.own(() => client.close());
   const listed = (await client.listTools()).tools;
   assert.ok(listed.some(tool => tool.name === "im_search_messages")); assert.ok(listed.every(tool => !("approval" in tool)));
   const result = await client.callTool({ name: "im_search_messages", arguments: { replyRef: "opaque-anchor", query: "history" } });
@@ -148,12 +151,13 @@ test("production Headless provider exposes read tools through signed MCP with ex
 });
 
 test("ordinary execution sessions keep their provenance when the IM provider has no tools", async t => {
+  const cleanup = ownedCleanup(t);
   const dir = await mkdtemp(join(tmpdir(), "im-execution-context-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  cleanup.last(() => rm(dir, { recursive: true, force: true }));
   const caps = new SessionCapabilities();
   const service = new ImChannelService({ dataDirectory: dir, capabilities: caps, credentials: {},
     actors: {}, collaboration: { execution: { serverId: "server", hostId: "host" } }, getAppHost: () => null }, await openSwitchboard(dir));
-  t.after(() => service.close());
+  cleanup.own(() => service.close());
   const session = { ...ref, execution: { inputId: "input", executionId: "execution" } };
   const seen: unknown[] = [];
   caps.register({ id: "execution-provider", tools: context => {

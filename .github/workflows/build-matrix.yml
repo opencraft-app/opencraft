@@ -268,6 +268,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # Same isolation as core-tests and gate-tests: private HOME/TMPDIR, hung-file
+      # watchdog with active-resource diagnostics, and leaked-process detection.
+      - name: Enable test isolation
+        run: |
+          isolation_env="$(mktemp "$RUNNER_TEMP/opencraft-isolation.XXXXXX")"
+          printf 'export NODE_OPTIONS=%q\n' "--import $GITHUB_WORKSPACE/tests/support/test-isolation.mjs --test-global-setup=$GITHUB_WORKSPACE/tests/support/test-isolation-global.mjs" > "$isolation_env"
+          echo "BASH_ENV=$isolation_env" >> "$GITHUB_ENV"
       - run: npm run check:storage && npm run test:sqlite-node
       - name: AppServer client protocol and connection lifetime
         run: npm run test:appserver-client

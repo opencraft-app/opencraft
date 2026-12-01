@@ -14,6 +14,7 @@ import { fileSecretStore } from "@opencraft/secret-storage/file";
 import {PiEngine, piModel} from '../../plugins/pi-engine/src/index.js';
 import {getSupportedThinkingLevels} from '@earendil-works/pi-ai/models';
 import type {ModelDocument} from '../../apps/local-agent-host/src/model-config/model-document.js';
+import { ownedCleanup } from '../support/owned-cleanup.mjs';
 
 const client = {notify() {}, async request() {throw new Error('Unexpected tool request');}};
 const seed = (): ModelDocument => ({schemaVersion: 1, revision: 0, defaultModel: null, providers: [{
@@ -22,15 +23,16 @@ const seed = (): ModelDocument => ({schemaVersion: 1, revision: 0, defaultModel:
     input: ['text'], contextWindow: 98765, maxTokens: 2345, reasoningEfforts: {low: 'economical', high: 'thorough'}}],
 }]});
 async function fixture(t: test.TestContext, document = seed(), legacy?: unknown) {
-  const dir = await mkdtemp(join(tmpdir(), 'pi-model-config-')); t.after(() => rm(dir, {recursive: true, force: true}));
+  const cleanup = ownedCleanup(t);
+  const dir = await mkdtemp(join(tmpdir(), 'pi-model-config-')); cleanup.last(() => rm(dir, {recursive: true, force: true}));
   const directory = join(dir, 'pi'); await mkdir(directory);
   if (legacy) await writeFile(join(directory, 'models.json'), JSON.stringify(legacy));
   const repository = new ModelConfigurationRepository(fileStateDocumentStore(join(dir, 'models')));
   await repository.initialize(document);
   const credentials = new ModelCredentialRepository(fileSecretStore(join(dir, 'models'))); await credentials.set('EXAMPLE_CREDENTIAL', 'test-key-in-memory');
   const config = await createPiModelConfiguration(repository, credentials, fileStateDocumentStore(directory));
-  const engine = new PiEngine({...config, directory, cwd: dir}); t.after(() => engine.close()); await engine.start();
-  return {dir, directory, repository, credentials, config, engine,
+  const engine = new PiEngine({...config, directory, cwd: dir}); cleanup.own(() => engine.close()); await engine.start();
+  return {dir, directory, repository, credentials, config, engine, own: cleanup.own,
     update: async (change: (draft: ModelDocument) => void) => repository.update((await repository.read()).revision, change)};
 }
 
@@ -146,8 +148,8 @@ test('native SDK request preserves configured reasoning wire values and image in
 
 test('Engine Host preserves an explicit missing model default and refreshes a later configured default', async t => {
   const f = await fixture(t);
-  const host = await startEngineHost({providers: [f.engine], defaultEngine: 'pi'}); t.after(() => host.close());
-  const socket = new WebSocket(host.websocketUrl); await once(socket, 'open'); t.after(() => socket.close());
+  const host = await startEngineHost({providers: [f.engine], defaultEngine: 'pi'}); f.own(() => host.close());
+  const socket = new WebSocket(host.websocketUrl); await once(socket, 'open'); f.own(() => socket.close());
   let id = 0;
   const call = (method: string) => new Promise<any>((resolve, reject) => {
     const key = ++id;

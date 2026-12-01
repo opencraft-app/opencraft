@@ -6,6 +6,7 @@ import { SessionCapabilities } from "../../packages/session-capabilities/src/ind
 import { SessionCapabilityMcp } from "../../packages/session-capabilities/src/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 const tool = {name:"reply",description:"Reply",inputSchema:{type:"object",properties:{text:{type:"string"}},required:["text"]}};
 test('independent MCP clients sharing an execution never reuse an invocation identity', async () => {
  const service=new SessionCapabilities(),seen:any[]=[];
@@ -44,7 +45,8 @@ test("ambiguous owners fail closed",()=>{const s=new SessionCapabilities();for(c
 test("new native sessions list reserved declarations but cannot call until bound; binding survives restart",async t=>{
  const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
  const {CapabilityBindings}=await import('../../packages/session-capabilities/src/bindings.js');
- const dir=await mkdtemp(join(tmpdir(),'capability-bindings-'));t.after(()=>rm(dir,{recursive:true,force:true}));const path=join(dir,'bindings.sqlite'),key=randomBytes(32);
+ const cleanup=ownedCleanup(t);
+ const dir=await mkdtemp(join(tmpdir(),'capability-bindings-'));cleanup.last(()=>rm(dir,{recursive:true,force:true}));const path=join(dir,'bindings.sqlite'),key=randomBytes(32);
  let store=new CapabilityBindings(path),service=new SessionCapabilities(),calls=0;
  service.register({id:'fixture',tools:s=>s.threadId==='new'?[tool]:[],async call(){calls++;return 'ok';}});
  let gateway=new SessionCapabilityMcp(service,key,store);await gateway.listen();const reserved=gateway.prepare([tool]),configuration=reserved.configuration as any;
@@ -54,9 +56,9 @@ test("new native sessions list reserved declarations but cannot call until bound
  assert.equal((gateway.config({serverId:'s',threadId:'new'}) as any).http_headers.Authorization,configuration.http_headers.Authorization);
  assert.equal((await client.callTool({name:'reply',arguments:{text:'after binding'}})).isError,false);await client.close();await gateway.close();store.close();
  store=new CapabilityBindings(path);gateway=new SessionCapabilityMcp(service,key,store);await gateway.listen();
- t.after(async()=>{await gateway.close();store.close();});const next=gateway.config({serverId:'s',threadId:'new'}) as any;
+ cleanup.own(async()=>{await gateway.close();store.close();});const next=gateway.config({serverId:'s',threadId:'new'}) as any;
  assert.equal(next.http_headers.Authorization,configuration.http_headers.Authorization);
- const reopened=new Client({name:'reopened',version:'1'});await reopened.connect(new StreamableHTTPClientTransport(new URL(next.url),{requestInit:{headers:next.http_headers}}));t.after(()=>reopened.close());
+ const reopened=new Client({name:'reopened',version:'1'});await reopened.connect(new StreamableHTTPClientTransport(new URL(next.url),{requestInit:{headers:next.http_headers}}));cleanup.own(()=>reopened.close());
  assert.equal((await reopened.callTool({name:'reply',arguments:{text:'restored'}})).isError,false);assert.equal(calls,2);assert.deepEqual(store.get('made-up'),null);
 });
 

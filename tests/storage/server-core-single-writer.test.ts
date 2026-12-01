@@ -11,6 +11,7 @@ import { Collaboration } from "../../packages/access-control/src/collaboration";
 import { ThreadOrchestrationLedger, type ThreadRelation } from "../../packages/access-control/src/orchestration-ledger";
 import { OrchestrationRuntimeWorker } from "../../packages/access-control/src/orchestration-runtime-store";
 import { ServerSpacesRuntime } from "../../packages/access-control/src/server-spaces-runtime";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 
 // docs/architecture/server/server-core-owner.md: in Headless, orchestration,
 // communication and Server spaces run on the Server core owner's connection.
@@ -53,8 +54,9 @@ async function serverDatabaseHandles(directory: string): Promise<number> {
 }
 
 async function composition(t: test.TestContext) {
+  const cleanup = ownedCleanup(t);
   const directory = await mkdtemp(join(tmpdir(), "server-core-single-writer-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  cleanup.last(() => rm(directory, { recursive: true, force: true }));
   const storage = await openServerCoreOwner(directory, { entry });
   // Domains not yet moved run on the transitional network-thread connection.
   const actors = new ActorStore(storage);
@@ -81,7 +83,7 @@ async function composition(t: test.TestContext) {
     actors.close();
     await storage.close();
   };
-  t.after(close);
+  cleanup.own(close);
   return { directory, storage, actors, alice, bob, orchestration, spaces, collaboration, baseline, close };
 }
 
