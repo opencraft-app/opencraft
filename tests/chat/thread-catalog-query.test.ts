@@ -115,8 +115,8 @@ test("durable catalog failure exposes saved-data state only with valid metadata"
 });
 
 
-test("successful empty pages with a cursor are still loading, and failed continuation is retryable", () => {
-  assert.equal(threadCatalogPhase({ admitted: true, status: "success", isFetching: false, partial: true }), "loading");
+test("successful pages with a cursor are ready for explicit continuation, and failed continuation is retryable", () => {
+  assert.equal(threadCatalogPhase({ admitted: true, status: "success", isFetching: false, partial: true }), "ready");
   assert.equal(threadCatalogPhase({ admitted: true, status: "error", isFetching: false, partial: true }), "error");
 });
 test("inbox refresh reads only the first page and preserves cached pages on failure or reconnect", async () => {

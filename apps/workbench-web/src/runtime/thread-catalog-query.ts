@@ -73,7 +73,7 @@ export function threadCatalogPhase(query: {
   readonly partial?: boolean;
 }): HostThreadCatalogState["phase"] {
   if (!query.admitted) return "unavailable";
-  if (query.isFetching || query.status === "pending" || (query.partial && query.status !== "error")) return "loading";
+  if (query.isFetching || query.status === "pending") return "loading";
   return query.status === "error" ? "error" : "ready";
 }
 
