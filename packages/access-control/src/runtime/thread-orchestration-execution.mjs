@@ -16,12 +16,12 @@ export function createThreadOrchestrationExecution(getAppHost, { prepared = () =
     if (!enabled.includes(driver)) throw Object.assign(new Error('Orchestration driver is unavailable'), { status: 400, code: 'orchestration_driver_unsupported' });
     return driver;
   };
-  const invoke = (driver, method, threadId, operationId, params = {}, canAdmit = () => true) => {
+  const invoke = (driver, method, threadId, operationId, params = {}, canAdmit = () => true, threadCreator) => {
     requireDriver(driver);
     const host = getAppHost(); if (!host) throw new Error('Orchestration Host unavailable');
     return callConversationHost(host, { hostId: driver === 'codex' ? 'local-codex' : 'opencraft-server', threadId }, operationId,
       method, { operationId, ...(driver === 'codex' ? {} : { driver }), ...params },
-      { sender: null, orchestrationOperationId: operationId, orchestrationCanAdmit: canAdmit });
+      { sender: null, orchestrationOperationId: operationId, orchestrationCanAdmit: canAdmit, threadCreator });
   };
   return {
     async setTitle(operationId, threadId, title, canAdmit) {
@@ -38,8 +38,8 @@ export function createThreadOrchestrationExecution(getAppHost, { prepared = () =
       return { ...await invoke(destination, 'opencraft/orchestration/prepare', threadId, operationId,
         { arguments: { ...args, cwd: sourceSettings.cwd }, sourceSettings }, canAdmit), orchestrationDriver: destination };
     },
-    create: (operationId, threadId, settings, canAdmit) => invoke(settings.orchestrationDriver ?? target(settings.driver ?? 'codex'),
-      'opencraft/orchestration/create', threadId, operationId, { settings }, canAdmit),
+    create: (operationId, threadId, settings, canAdmit, creator) => invoke(settings.orchestrationDriver ?? target(settings.driver ?? 'codex'),
+      'opencraft/orchestration/create', threadId, operationId, { settings }, canAdmit, creator),
     createRoot: (operationId, settings, canAdmit) => invoke('codex', 'opencraft/orchestration/create', '', operationId, { settings: {...settings,orchestrationRoot:true} }, canAdmit),
     publishRoot: async operationId => { await invoke('codex','opencraft/orchestration/publish','',operationId); },
     finalizeRoot: async (operationId, threadId, settings, canAdmit) => {

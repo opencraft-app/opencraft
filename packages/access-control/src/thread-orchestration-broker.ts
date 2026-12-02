@@ -1,4 +1,4 @@
-import { parseInputCompletion } from "@opencraft/appserver-protocol";
+import { parseHumanThreadCreator, parseInputCompletion } from "@opencraft/appserver-protocol";
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { ThreadAccessStore } from "./thread-access.js";
 import { AssistantThreadAuthority } from "./assistant-thread-authority.js";
@@ -325,13 +325,25 @@ export class ThreadOrchestrationBroker {
     }
     if(name==='thread_spawn'){
       this.collaboration.reserveSpawn(operation.operationId,delegation);
-      let settings=this.collaboration.spawnPreparation(operation.operationId);
-      if(!settings){const input=spawnTitle===null?args:{...args,title:spawnTitle};const prepared=await this.execution.prepare?.(operation.operationId,threadId,input,()=>this.valid(delegation,turnId),callbackIncarnation)??input;if(!this.valid(delegation,turnId))throw new CollaborationError(403,'execution_delegation_revoked');settings=this.collaboration.prepareSpawn(operation.operationId,prepared);}
+      let preparation=this.collaboration.spawnPreparation(operation.operationId);
+      if(!preparation){
+        const input=spawnTitle===null?args:{...args,title:spawnTitle};
+        const prepared=await this.execution.prepare?.(operation.operationId,threadId,input,()=>this.valid(delegation,turnId),callbackIncarnation)??input;
+        if(!this.valid(delegation,turnId))throw new CollaborationError(403,'execution_delegation_revoked');
+        // Keep this fact out of native settings. Old in-flight preparations lack
+        // creation provenance and must not acquire it when replayed.
+        preparation=this.collaboration.prepareSpawn(operation.operationId,{
+          ...prepared, humanThreadCreator:this.collaboration.actors.threadCreator(delegation.context)??null,
+        });
+      }
+      const {humanThreadCreator,...settings}=preparation;
       const scope=await this.automations?.checkDelegation(delegation.id);
       if(scope){
         if(!scope.valid || scope.grant && permissionSnapshot(settings)!==scope.grant.permissionSnapshot)throw new CollaborationError(403,'automation_permissions_changed');
       }
-      const created=await this.execution.create(operation.operationId,threadId,settings,()=>this.valid(delegation,turnId));
+      const creator=parseHumanThreadCreator(humanThreadCreator);
+      const created=await this.execution.create(operation.operationId,threadId,settings,()=>this.valid(delegation,turnId),
+        creator?.actorId===delegation.context.actorId?creator:undefined);
       const rejection='rejected' in created?created.rejected:null;
       const allocation='rejected' in created?created.rejected.allocation:created;
       if(!allocation){

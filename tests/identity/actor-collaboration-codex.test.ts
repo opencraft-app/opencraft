@@ -18,18 +18,26 @@ import { ConversationResourceTransport } from '../../apps/headless-server/src/co
 import { createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
 import { ExecutionEnvironmentTransport } from "../../apps/headless-server/src/execution-environment-transport";
 import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
+import { createImExecution } from '../../apps/headless-server/src/im-plugins.mjs';
+import { JsonRpcAppServerClient } from '@opencraft/appserver-client';
+import { openServerCoreOwner } from '@opencraft/storage-node/server-owner';
+import { createThreadParticipantsMetadata } from '@opencraft/plugin-thread-participants/server';
+import { THREAD_PARTICIPANTS_LIST, type ThreadParticipants } from '@opencraft/plugin-thread-participants/contract';
+import { ActorSshKeys, installationSshKeyAuthority, sshKeyOperator } from '../../apps/headless-server/src/actor-ssh-keys';
+import { generateEd25519KeyPair } from '../support/ssh-ed25519.mjs';
 
-async function fixture(t: any, { useExecutionEnvironment = false, archive = false,
+async function fixture(t: any, { useExecutionEnvironment = false, archive = false, threadMetadata = false,
   readArchiveOwner = async (): Promise<{ serverId: string; ownerActorId: string } | null> => null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'actor-codex-'));
   const executionEnvironment = useExecutionEnvironment
     ? await ExecutionEnvironmentRuntime.open(root, { create: true })
     : undefined;
-  const actors = new ActorStore(join(root, 'actors.sqlite'));
+  const storage = threadMetadata ? await openServerCoreOwner(root) : undefined;
+  const actors = new ActorStore(storage ?? join(root, 'actors.sqlite'));
   const a = actors.createSession('source', 'operator'), b = actors.createSession('target', 'operator');
   const credential = actors.issueCredential(a.id, Date.now() + 60_000, 'operator');
   const context = actors.authenticateSession(credential.token)!;
-  const creator = executionEnvironment ? actors.resolveHuman({
+  const creator = executionEnvironment || threadMetadata ? actors.resolveHuman({
     provider: 'local', subject: 'creator', displayName: 'Creator', expiresAt: Date.now() + 60_000,
   })! : undefined;
   let service!: Collaboration;
@@ -38,11 +46,13 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
   const adapter = new CodexEngineAdapter({ executable: process.execPath, runtimeDirectory: root, dataDirectory: join(root, 'codex'), nativeCodexHomeDirectory: join(root, 'native'),
     upstreamBaseUrl: 'http://127.0.0.1:9/backend-api/codex', fetch: async () => Response.json({ ok: true }),
     executionEnvironment,
+    ...(threadMetadata ? { createThreadMetadata: createThreadParticipantsMetadata() } : {}),
     spawnAppServer: ({ cwd, env }) => spawn(process.execPath, [new URL("../fixtures/fake-codex-stdio-appserver.mjs", import.meta.url).pathname], {
       cwd, env: {
         ...env,
         ...(executionEnvironment ? { OPENCRAFT_TEST_UNLOAD_ON_UNSUBSCRIBE: '1' } : {}),
         ...(archive ? { OPENCRAFT_TEST_ARCHIVE_STATE: '1' } : {}),
+        ...(threadMetadata ? { OPENCRAFT_TEST_DISTINCT_THREADS: '1' } : {}),
       }, stdio: ['pipe', 'pipe', 'pipe'],
     }),
     createMaintenanceClient: async () => { throw new Error('not used'); }, logDiagnostic: () => {},
@@ -65,11 +75,11 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
       });
       return executionEnvironment ? new ExecutionEnvironmentTransport(adapter, executionEnvironment, 'local-codex') : adapter;
     } });
-  const execution = archive ? createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: ['pi'] })
+  const execution = archive || threadMetadata ? createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: archive ? ['pi'] : [] })
     : createConversationExecution(() => host, {serverId:"fixture",hostId:"local-codex"});
-  service = new Collaboration(join(root, 'collaboration.sqlite'), actors, execution,
+  service = new Collaboration(storage ?? join(root, 'collaboration.sqlite'), actors, execution,
     Date.now, () => true, undefined, undefined, undefined, archive ? readArchiveOwner : undefined);
-  t.after(async () => { await service.close(); await host.close(); executionEnvironment?.close(); actors.close(); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await service.close(); await host.close(); executionEnvironment?.close(); actors.close(); await storage?.close(); await rm(root, { recursive: true, force: true }); });
   await host.ensureHostConnected('local-codex');
   let next = 0;
   const rpc = async (method: string, params: any = {}, trusted?: string, raw = false, actor?: any) => {
@@ -94,8 +104,46 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
     while (Date.now() < deadline) { await service.pump(); if (service.getRequest(context, id).state === state) return; await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.equal(service.getRequest(context, id).state, state);
   };
-  return { root, actors, a, b, context, service, host, rpc, threadId, send, settle, executionEnvironment, creator, archiveStates };
+  return { root, actors, a, b, context, service, host, rpc, threadId, send, settle, executionEnvironment, creator, archiveStates, storage };
 }
+
+test('personal SSH and mapped IM creation publish verified Humans through thread-participants/list', async t => {
+  const f = await fixture(t, { threadMetadata: true });
+  assert.ok(f.storage && 'call' in f.storage);
+  const keys = await ActorSshKeys.open(f.storage.call, installationSshKeyAuthority({ actors: f.actors }));
+  const human = f.actors.resolveHuman({ provider: 'local', subject: 'ssh-human', displayName: 'Creator', expiresAt: Date.now() + 60_000 })!;
+  const key = generateEd25519KeyPair();
+  await keys.add(human.actorId, { name: 'Fixture', publicKey: key.public }, sshKeyOperator.self(human.actorId));
+  const authorization = keys.authorize('different-ssh-login', Buffer.from(key.public.split(' ')[1]!, 'base64'))!;
+  assert.ok(authorization);
+  const gateway = await createSshNativeRpcGateway(f.host, authorization);
+  const ssh = new JsonRpcAppServerClient({ hostId: 'local-codex', transport: new WebSocketTransport({
+    url: 'ws://127.0.0.1/rpc',
+    createSocket: url => new WebSocket(url, { createConnection: () => gateway.connect() }),
+  }) });
+  t.after(async () => { await ssh.close(); await gateway.close(); keys.close(); });
+  await ssh.connect({ clientInfo: { name: 'SSH fixture', version: '1' }, capabilities: { experimentalApi: true } });
+  const sshThread = await ssh.requestRaw<{ thread: { id: string } }>('thread/start', { cwd: f.root, testNoServerRequest: true });
+  const cli = await ssh.requestRaw<{ ref: { threadId: string } | null }>('opencraft/collaboration', {
+    action: 'create', serverId: f.service.execution.serverId, cwd: f.root, content: 'Start from the CLI', operationKey: 'ssh-cli-create',
+  });
+  assert.ok(cli.ref);
+  const im = createImExecution({ actors: f.actors, collaboration: f.service, getAppHost: () => f.host });
+  const imThread = await im.create(im.human(f.creator!.actorId), AbortSignal.timeout(5_000));
+  const anonymous = await f.rpc('thread/start', { cwd: f.root, testNoServerRequest: true,
+    threadCreator: { actorId: f.creator!.actorId, displayName: 'Forged' } });
+  const bot = await f.rpc('thread/start', { cwd: f.root, testNoServerRequest: true }, undefined, false, f.context);
+  const threads = [sshThread.thread.id, cli.ref.threadId, imThread.threadId, anonymous.result.thread.id, bot.result.thread.id, f.threadId];
+  const { data } = await ssh.requestRaw<{data: ThreadParticipants[]}>(THREAD_PARTICIPANTS_LIST, { threadIds: threads });
+  const listed = new Map(data.map(row => [row.threadId, row.humanCreator]));
+  assert.deepEqual(listed.get(sshThread.thread.id), { actorId: human.actorId, displayName: 'Creator' });
+  assert.deepEqual(listed.get(cli.ref.threadId), { actorId: human.actorId, displayName: 'Creator' });
+  assert.deepEqual(listed.get(imThread.threadId), { actorId: f.creator!.actorId, displayName: 'Creator' });
+  assert.equal(listed.get(anonymous.result.thread.id), undefined);
+  assert.equal(listed.get(bot.result.thread.id), undefined);
+  assert.equal(listed.get(f.threadId), undefined);
+  assert.ok(data.every(row => row.creator === null), 'display names never become employee login names');
+});
 
 test('real AppHost lane dispatches once, waits behind a busy Turn, and fences revocation before queue claim', async t => {
   const f = await fixture(t), first = f.send('queue');

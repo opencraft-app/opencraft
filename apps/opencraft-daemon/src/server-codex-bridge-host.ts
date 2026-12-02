@@ -564,9 +564,9 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         if (publicId) titles?.beforeRoute?.(method, { threadId: publicId });
       }
     },
-    observeIdentityResult: (method, params, result, sender) => {
+    observeIdentityResult: (method, params, result, sender, creator) => {
       try {
-        identity?.observeResult(method, params, result, sender);
+        identity?.observeResult(method, params, result, sender, creator);
       } catch {
         /* metadata observer never alters response */
       }
@@ -1244,7 +1244,7 @@ function codexBridgeOrchestrationService(options: {
   const control = new CodexOrchestrationControl({
     supported: () => true,
     incarnation: options.incarnation,
-    request: async (method, params, admit) => {
+    request: async (method, params, admit, creationContext) => {
       if (admit && !admit()) throw new OrchestrationControlError(403, "Orchestration delegation was revoked");
       if (method === "opencraft/orchestration/private-capability") return { version: 1 };
       if (method === "opencraft/orchestration/publish") return { published: true };
@@ -1286,7 +1286,7 @@ function codexBridgeOrchestrationService(options: {
           await options.clients.request("thread/start", {
             ...cleanStart,
             agentBridge: { threadId: childId, clientRequestId: `orchestration:${operationId}` },
-          }),
+          }, undefined, creationContext),
         );
         const resolvedId = text(object(created.thread).id) || childId;
         operations.set(operationId, { fingerprint, threadId: resolvedId });

@@ -46,11 +46,11 @@ export class ThreadIdentity {
     if (!messageId && !context.sender) return;
     this.senders.record(threadId, messageId, context.sender);
   }
-  observeResult(method: string, params: IdentityRecord, result: unknown, sender?: MessageSender | null): void {
+  observeResult(method: string, params: IdentityRecord, result: unknown, sender?: MessageSender | null, creator?: TransportSubmissionContext["threadCreator"]): void {
     if (method === "thread/fork" && params.excludeTurns !== true) {
       this.senders.cloneThread(string(params.threadId), string(identityRecord(identityRecord(result).thread).id));
     }
-    this.metadata?.observeResult(method, params, result, sender);
+    this.metadata?.observeResult(method, params, result, sender, creator);
     if (method === "thread/list") {
       const data = identityRecord(result).data;
       if (Array.isArray(data)) this.metadata?.observeCatalog?.(data.map(row => string(identityRecord(row).id)).filter(Boolean));

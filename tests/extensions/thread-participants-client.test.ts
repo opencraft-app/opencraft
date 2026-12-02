@@ -426,6 +426,26 @@ test("creator groups are personal, own-first, alphabetical, distinct across Host
   assert.equal(grouping.getSnapshot().hideRowBadge, false);
 });
 
+test("creator grouping keeps separate Humans with the same display name", async (t) => {
+  const ids = ["human://fixture/alice", "human://fixture/bob"];
+  const host = client(() => ({
+    data: ids.map((actorId, index) => ({
+      threadId: String(index), revision: 1, participants: [], creator: null,
+      humanCreator: { actorId, displayName: "同名" },
+    })),
+  }));
+  const participants = new ThreadParticipantsController(() => host);
+  const grouping = new CreatorGrouping("test", new Viewer("fixture.self"), participants);
+  const refs = ids.map((_, index) => ({ hostId: "host", threadId: String(index), updatedAt: index }));
+  const release = grouping.watch(refs);
+  t.after(() => { release(); grouping.dispose(); participants.dispose(); });
+  await settle();
+  const groups = grouping.project(refs);
+  assert.deepEqual(groups.map(group => group.id), ids);
+  assert.deepEqual(groups.map(group => group.label), ["同名", "同名"]);
+  assert.ok(groups.every(group => group.identity === undefined && group.threads.length === 1));
+});
+
 test("unavailable local storage reports a preference failure without clearing creator data or faking persistence", (t) => {
   const participants = new ThreadParticipantsController(() => undefined);
   const grouping = new CreatorGrouping("test", new Viewer("alice"), participants, {

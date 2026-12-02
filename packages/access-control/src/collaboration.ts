@@ -551,6 +551,7 @@ export class Collaboration {
     const target = { serverId, projectId, cwd, initialPermissionMode };
     const trusted: TransportSubmissionContext = {
       ...submission, sender: submission?.sender ?? null, actorContext: context, validUntil: Math.min(context.expiresAt, submission?.validUntil ?? Infinity),
+      threadCreator: this.actors.threadCreator(context),
       resourceOwner: { id: submission?.resourceOwner?.id ?? 'conversation-create:' + context.actorId, assertCurrent },
     };
     const attempt = this.creationReceipts

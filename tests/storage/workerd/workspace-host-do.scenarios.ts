@@ -405,7 +405,7 @@ export const WORKSPACE_HOST_DO_SCENARIOS: readonly WorkerScenario[] = [
           "employee-git-vault-store": 1,
           "host-recovery": 1,
           "host-schedules": 1,
-          "opencraft-host-state-database": 17,
+          "opencraft-host-state-database": 18,
           "provider-retry": 1,
           "provisional-threads": 3,
           "workspace-bridge-inbox": 5,

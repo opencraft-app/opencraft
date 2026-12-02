@@ -163,22 +163,23 @@ export class CreatorGrouping implements ThreadListGroupingContribution {
     return threads.filter(this.isParticipant);
   };
   project = (threads: readonly ThreadListReference[]): readonly ThreadListGroup[] => {
-    const groups = new Map<string, { name: string | null; state: GroupState; threads: ThreadListReference[] }>();
+    const groups = new Map<string, { name: string | null; employee: boolean; state: GroupState; threads: ThreadListReference[] }>();
     for (const thread of threads) {
-      const { name, state } = this.#creator(thread);
-      const id = name ? GROUP_PREFIX + name : state;
+      const { name, state, actorId } = this.#creator(thread);
+      const id = actorId ?? (name ? GROUP_PREFIX + name : state);
       let group = groups.get(id);
       if (!group) {
-        group = { name, state, threads: [] };
+        group = { name, employee: !actorId, state, threads: [] };
         groups.set(id, group);
       }
       group.threads.push(thread);
     }
-    const order = (name: string | null) => (name !== null && name === this.#name ? 0 : name !== null ? 1 : 2);
+    const order = ({ name, employee }: { name: string | null; employee: boolean }) =>
+      name === null ? 2 : employee && name === this.#name ? 0 : 1;
     return [...groups]
       .sort(
         ([a, left], [b, right]) =>
-          order(left.name) - order(right.name) ||
+          order(left) - order(right) ||
           (left.name && right.name
             ? left.name.toLowerCase().localeCompare(right.name.toLowerCase(), "en") ||
               left.name.localeCompare(right.name, "en")
@@ -187,7 +188,7 @@ export class CreatorGrouping implements ThreadListGroupingContribution {
       .map(([id, group]) => ({
         id,
         avatarUrl: null,
-        ...(group.name ? { identity: { kind: THREAD_PARTICIPANT_IDENTITY_KIND, name: group.name } } : {}),
+        ...(group.name && group.employee ? { identity: { kind: THREAD_PARTICIPANT_IDENTITY_KIND, name: group.name } } : {}),
         label: group.name ?? groupLabels[group.state as keyof typeof groupLabels],
         collapsed: this.#preferences.collapsed.includes(id),
         threads: group.threads.sort(
@@ -204,8 +205,10 @@ export class CreatorGrouping implements ThreadListGroupingContribution {
     this.#store = null;
   }
 
-  #creator(thread: ThreadListReference): { name: string | null; state: GroupState } {
+  #creator(thread: ThreadListReference): { name: string | null; state: GroupState; actorId?: string } {
     const snapshot = this.participants.getSnapshot(thread.hostId, thread.threadId);
+    const human = snapshot.data?.humanCreator;
+    if (human) return { name: human.displayName, state: "known", actorId: human.actorId };
     const name = snapshot.data?.creator ?? null;
     return {
       name,
@@ -292,7 +295,7 @@ export class CreatorGrouping implements ThreadListGroupingContribution {
           this.#name && data && (data.creator === this.#name || data.participants.includes(this.#name)),
         );
         const creator = this.#preferences.mode === CREATOR_GROUPING_MODE ? this.#creator(thread) : null;
-        rows.set(id, [id, member, creator ? [creator.state, creator.name] : null]);
+        rows.set(id, [id, member, creator ? [creator.state, creator.actorId, creator.name] : null]);
       }
     return JSON.stringify([...rows.values()]);
   }
