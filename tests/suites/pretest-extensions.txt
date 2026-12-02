@@ -1,0 +1,3 @@
+tests/extensions/extension-artifacts.test.ts
+tests/extensions/extension-catalog.test.ts
+tests/server/optional-feature-startup.test.ts

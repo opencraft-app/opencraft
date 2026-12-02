@@ -1,17 +1,20 @@
 #import "ValdiModelPickerSheet.h"
 #import "ValdiOverlayView.h"
 
-#if defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) && OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK && __has_include(<OpenCraftValdi/SCValdiRuntime.h>)
-#define OPENCRAFT_HAS_VALDI_SHEET 1
+#if !defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) || !OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK
+#error "OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1 is mandatory for OpenCraft iOS builds."
+#endif
+
+#if !__has_include(<OpenCraftValdi/SCValdiRuntime.h>)
+#error "OpenCraftValdi.xcframework is missing. Run `npm run build:valdi:ios` before compiling OpenCraft iOS."
+#endif
+
 #import <OpenCraftValdi/SCValdiContextProtocol.h>
 #import <OpenCraftValdi/SCValdiFunctionWithBlock.h>
 #import <OpenCraftValdi/SCValdiMarshaller.h>
 #import <OpenCraftValdi/SCValdiRootViewProtocol.h>
 #import <OpenCraftValdi/SCValdiRuntime.h>
 #import <OpenCraftValdi/UIView+ValdiObjects.h>
-#else
-#define OPENCRAFT_HAS_VALDI_SHEET 0
-#endif
 
 static NSString * const kOCDetentEffortIdentifier = @"com.opencraft.detent.modelpicker.effort";
 static NSString * const kOCDetentModelsFitIdentifier = @"com.opencraft.detent.modelpicker.modelsFit";
@@ -83,22 +86,15 @@ static CGFloat EstimatePickerContentHeight(NSDictionary<NSString *, id> *rawProp
     NSDictionary<NSString *, id> *_lastRawProps;
     CGFloat _keyboardHeight;
     CGFloat _lastEstimatedHeight;
-#if OPENCRAFT_HAS_VALDI_SHEET
     UIView<SCValdiRootViewProtocol> *_valdiView;
-#endif
 }
 
 + (BOOL)isAvailable {
-#if OPENCRAFT_HAS_VALDI_SHEET
     return [ValdiOverlayView isRuntimeLinked] && ([ValdiOverlayView sharedRuntime] != nil);
-#else
-    return NO;
-#endif
 }
 
 - (nullable instancetype)initWithSessionId:(NSString *)sessionId
                                   rawProps:(NSDictionary<NSString *, id> *)rawProps {
-#if OPENCRAFT_HAS_VALDI_SHEET
     SCValdiRuntime *runtime = (SCValdiRuntime *)[ValdiOverlayView sharedRuntime];
     if (!runtime) return nil;
 
@@ -129,9 +125,6 @@ static CGFloat EstimatePickerContentHeight(NSDictionary<NSString *, id> *rawProp
                                                    object:nil];
     }
     return self;
-#else
-    return nil;
-#endif
 }
 
 - (void)dealloc {
@@ -141,14 +134,13 @@ static CGFloat EstimatePickerContentHeight(NSDictionary<NSString *, id> *rawProp
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.presentationController.delegate = self;
-#if OPENCRAFT_HAS_VALDI_SHEET
     if (_valdiView) {
         _valdiView.frame = self.view.bounds;
         _valdiView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self.view addSubview:_valdiView];
+        [ValdiOverlayView normalizeGlassContainersInView:_valdiView];
     }
     [self configureDetentsForProps:_lastRawProps animated:NO];
-#endif
 }
 
 - (void)viewSafeAreaInsetsDidChange {
@@ -256,14 +248,12 @@ static CGFloat EstimatePickerContentHeight(NSDictionary<NSString *, id> *rawProp
 }
 
 - (void)refreshValdiViewModel {
-#if OPENCRAFT_HAS_VALDI_SHEET
     if (_valdiView && _valdiView.valdiContext) {
         _valdiView.valdiContext.viewModel = [self buildShellViewModelFromRawProps:_lastRawProps];
+        [ValdiOverlayView normalizeGlassContainersInView:_valdiView];
     }
-#endif
 }
 
-#if OPENCRAFT_HAS_VALDI_SHEET
 - (NSDictionary<NSString *, id> *)buildShellViewModelFromRawProps:(NSDictionary<NSString *, id> *)rawProps {
     BOOL dark = [rawProps[@"dark"] respondsToSelector:@selector(boolValue)] && [rawProps[@"dark"] boolValue];
     BOOL touch = ![rawProps[@"touch"] respondsToSelector:@selector(boolValue)] || [rawProps[@"touch"] boolValue];
@@ -348,6 +338,5 @@ static CGFloat EstimatePickerContentHeight(NSDictionary<NSString *, id> *rawProp
         @"onHaptic": hapticFn,
     };
 }
-#endif
 
 @end

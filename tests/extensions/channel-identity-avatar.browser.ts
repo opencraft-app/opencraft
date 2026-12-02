@@ -10,10 +10,13 @@ const setup=`import{IdentityAvatarContext}from'@opencraft/extension-react';
 window.avatarLookups=[];
 window.fixtureMembers=[{actorId:'owner',displayName:'Owner display',actorKind:'human',role:'owner',avatar:{kind:'employee',name:'verified-owner'}},{actorId:'member',displayName:'Member display',actorKind:'human',role:'member',avatar:{kind:'employee',name:'verified-member'}}];
 window.fixtureCandidates=[{actorId:'candidate',displayName:'Candidate display',actorKind:'human',avatar:{kind:'employee',name:'verified-candidate'}},{actorId:'broken',displayName:'Broken image',actorKind:'human',avatar:{kind:'employee',name:'missing-photo'}},{actorId:'unverified',displayName:'verified-owner',actorKind:'human'},{actorId:'bot',displayName:'Bot candidate',actorKind:'session'}];
+window.fixtureTeams=[{id:'team-core',name:'Core Team',role:'owner',openContact:true,members:[{actorId:'owner',displayName:'Owner display',kind:'human',role:'owner',avatar:{kind:'employee',name:'verified-owner'}},{actorId:'broken-team',displayName:'Broken team photo',kind:'human',role:'member',avatar:{kind:'employee',name:'missing-photo'}},{actorId:'bot-team',displayName:'Team bot',kind:'session',role:'member'}]}];
+window.fixturePeople=[{actorId:'member',displayName:'Member display',kind:'human',canMessage:true,avatar:{kind:'employee',name:'verified-member'}},{actorId:'unverified',displayName:'verified-owner',kind:'human',canMessage:true},{actorId:'bot',displayName:'Bot candidate',kind:'bot',canMessage:true}];
 const photoProvider={id:'fixture',resolve(kind,name){window.avatarLookups.push([kind,name]);return '/identity-photo/'+encodeURIComponent(name)+'.svg'}};
 `;
 let source=setup+navigationLifecycleFixture;
 source=source.replace("kind:'group',canSend:true,canManageMembers:false", "kind:i===1?'direct':'group',canSend:true,canManageMembers:true,canRename:true,participants:i===1?[window.fixtureMembers[1]]:window.fixtureMembers");
+source=source.replace("if(method==='opencraft/channels/people/list')return{people:[],next:null};", "if(method==='opencraft/channels/people/list')return{people:window.fixturePeople,next:null};if(method==='opencraft/crew/teams')return{teams:window.fixtureTeams};if(method==='opencraft/crew/work/inbox')return{items:[]};");
 source=source.replace("if(method==='opencraft/channels/group/members/list')return{members:[]};", "if(method==='opencraft/channels/group/members/list')return{members:window.fixtureMembers};if(method==='opencraft/channels/group/candidates/search')return{candidates:window.fixtureCandidates.filter(actor=>actor.displayName.toLowerCase().includes((p.query||'').toLowerCase()))};");
 source=source.replace('render(<WorkbenchPresentationRootProvider','render(<IdentityAvatarContext.Provider value={photoProvider}><WorkbenchPresentationRootProvider')
   .replace('</WorkbenchPresentationRootProvider>);','</WorkbenchPresentationRootProvider></IdentityAvatarContext.Provider>);');
@@ -43,7 +46,64 @@ try{
   const context=await browser.newContext({viewport:{width:touch?390:1280,height:900},hasTouch:touch,isMobile:touch}),page=await context.newPage(),errors:string[]=[];
   page.on('pageerror',e=>errors.push(e.message));await page.addInitScript(()=>{(window as any).__name=(x:unknown)=>x;});
   await page.goto(server.resolvedUrls!.local[0]!+'?theme='+theme);
-  await page.getByRole('button',{name:'Open Inbox',exact:true}).click();await page.getByRole('button',{name:/Navigation group 0\b/}).first().click();
+  await page.getByRole('button',{name:'Open Inbox',exact:true}).click();
+  // Verify Valdi InboxSurface renders human avatars in direct messages, directory members (team + people), and Create Group modal.
+  const valdiRowImg = async (id: string, expectedSubstr: string | null) => {
+    await page.waitForFunction(({ id, expectedSubstr }) => {
+      const findInShadows = (root: ParentNode): HTMLElement | null => {
+        const direct = root.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+        if (direct) return direct;
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) {
+            const nested = findInShadows(el.shadowRoot);
+            if (nested) return nested;
+          }
+        }
+        return null;
+      };
+      const row = findInShadows(document);
+      if (!row) return false;
+      const imgs = [...row.querySelectorAll<HTMLImageElement>('img')];
+      if (expectedSubstr === null) {
+        return imgs.length === 0 || imgs.every((img) => img.src.startsWith('data:image/svg+xml'));
+      }
+      return imgs.some((img) => img.src.includes(expectedSubstr) && img.complete && img.naturalWidth > 0);
+    }, { id, expectedSubstr });
+  };
+  const clickShadowId = async (id: string) => {
+    const clicked = await page.evaluate((targetId) => {
+      const findInShadows = (root: ParentNode): HTMLElement | null => {
+        const direct = root.querySelector<HTMLElement>(`#${CSS.escape(targetId)}`);
+        if (direct) return direct;
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) {
+            const nested = findInShadows(el.shadowRoot);
+            if (nested) return nested;
+          }
+        }
+        return null;
+      };
+      const target = findInShadows(document);
+      if (!target) return false;
+      target.click();
+      return true;
+    }, id);
+    assert.ok(clicked, `Expected Valdi shadow element #${id}`);
+  };
+  await valdiRowImg('oc-inbox-group-g1', 'verified-member');
+  await clickShadowId('oc-inbox-tabs-members');
+  await valdiRowImg('oc-inbox-member-owner', 'verified-owner');
+  await valdiRowImg('oc-inbox-member-member', 'verified-member');
+  await valdiRowImg('oc-inbox-member-broken-team', null);
+  await valdiRowImg('oc-inbox-member-unverified', null);
+  await clickShadowId('oc-inbox-create-group');
+  await valdiRowImg('oc-create-group-cand-row-candidate', 'verified-candidate');
+  await valdiRowImg('oc-create-group-cand-row-broken', null);
+  await clickShadowId('oc-create-group-cand-candidate');
+  await valdiRowImg('oc-create-group-selected-candidate', 'verified-candidate');
+  await clickShadowId('oc-create-group-close');
+  await clickShadowId('oc-inbox-tabs-groups');
+  await page.getByRole('button',{name:/Navigation group 0\b/}).first().click();
   const live=page.locator('.page-stack > .page-stack__live'),editor=live.locator('[contenteditable=true]').first();await editor.waitFor();
   const portraits=async(selector:string,count:number)=>{
    await page.waitForFunction(({selector,count})=>{const nodes=[...document.querySelectorAll<HTMLImageElement>(selector)];return nodes.length===count&&nodes.every(n=>n.complete&&n.naturalWidth>0);},{selector,count});

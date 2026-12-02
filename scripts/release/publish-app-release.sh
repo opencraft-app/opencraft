@@ -46,7 +46,7 @@ OpenCraft $tag from commit $commit ([build and verification]($RUN_URL)).
 - iOS unsigned IPA is for signing with your own Apple ID (AltStore, SideStore).
 - Server: the headless Linux x64 archive, and the container image \`$image_name:${tag#v}\` (linux/amd64), pinned as \`$SERVER_IMAGE\`.
 
-The release manifest identifies the source and every published asset.
+The release manifest identifies the source and every published asset. Recommended downloads are at https://opencraft.app/download/ and historical archives/checksums at https://releases.opencraft.app/.
 EOF
 
 check_tag() {

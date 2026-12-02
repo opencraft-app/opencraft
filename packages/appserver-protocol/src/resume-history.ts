@@ -2,6 +2,8 @@ import type { MessageSender } from "./message-sender";
 
 /** Authorized history can be unavailable while its execution environment sleeps. */
 export const WORKSPACE_HISTORY_ASLEEP = "WORKSPACE_HISTORY_ASLEEP";
+export const HISTORY_PAGE_BYTE_BUDGET = 8 * 1024 * 1024;
+export const HISTORY_ITEM_CHUNK_BYTES = 1024 * 1024;
 export type ThreadHistoryItemsView = "full" | "notLoaded" | "presentation";
 export type ThreadHistorySortDirection = "asc" | "desc";
 
@@ -35,6 +37,9 @@ export interface AppServerThreadItem {
   /** Deferred read-only body; cursor is fenced by the native projection epoch. */
   readonly historyDetail?: {
     readonly cursor: string;
+    /** Oversized canonical Item JSON, retrieved through bounded detail ranges. */
+    readonly byteLength?: number;
+    readonly sha256?: string;
     /** Client-local source admission, never sent to native. */
     readonly readGeneration?: number;
   };
@@ -67,6 +72,10 @@ export interface AppServerThread {
 }
 
 export interface ThreadTurnsListRequest {
+  /** Stable public Turn identity for rebasing a deferred Item after cache recovery. */
+  detailTurnId?: string;
+  /** With detailItemId only. Offsets address UTF-8 JSON bytes, returned as base64. */
+  detailItemRange?: { offset: number; maxBytes: number };
   /** From a retained history view, with thread-lifecycle.openArchivedHistory. */
   openArchivedHistory?: true;
   imageResources?: boolean;

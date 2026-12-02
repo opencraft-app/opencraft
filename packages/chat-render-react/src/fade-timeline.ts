@@ -8,9 +8,17 @@ export interface ChatFadeTimelineOptions {
  * Decorative motion cannot build an unbounded queue behind received text.
  * Absolute start times keep remounts from replaying a segment's original delay.
  */
+interface StyleTarget {
+  readonly style: {
+    setProperty(property: string, value: string): void;
+    removeProperty(property: string): unknown;
+  };
+}
+
 export class ChatFadeTimeline {
   private readonly startAtMsByKey = new Map<string, number>();
   private readonly settledKeys = new Set<string>();
+  private readonly mountedKeys = new WeakMap<StyleTarget, string>();
   private nextSegmentStartAtMs = 0;
   private readonly segmentDelayMs: number;
   private readonly maximumDelayMs: number | null;
@@ -37,6 +45,27 @@ export class ChatFadeTimeline {
   cachedDelayFor(key: string, nowMs: number): number | null {
     const startAtMs = this.startAtMsByKey.get(key);
     return startAtMs === undefined ? null : Math.max(0, Math.round(startAtMs - nowMs));
+  }
+
+  mountDelayFor(key: string, nowMs: number): number {
+    const startAtMs = this.startAtMsByKey.get(key);
+    return startAtMs === undefined ? this.delayFor(key, nowMs) : Math.round(startAtMs - nowMs);
+  }
+
+  isAnimating(key: string, entering: boolean, nowMs: number): boolean {
+    if (entering) this.delayFor(key, nowMs);
+    return this.startAtMsByKey.has(key) && !this.isSettled(key, nowMs);
+  }
+
+  apply(element: StyleTarget | null, key: string, animating: boolean, nowMs: number): void {
+    if (element === null) return;
+    if (!animating) {
+      if (this.mountedKeys.delete(element)) element.style.removeProperty("--fade-delay");
+      return;
+    }
+    if (this.mountedKeys.get(element) === key) return;
+    this.mountedKeys.set(element, key);
+    element.style.setProperty("--fade-delay", `${this.mountDelayFor(key, nowMs)}ms`);
   }
 
   settle(key: string): void {

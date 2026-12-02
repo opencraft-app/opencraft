@@ -1,0 +1,2 @@
+tests/storage/installation-core-do-workerd.test.ts
+tests/storage/installation-core-workerd.test.ts

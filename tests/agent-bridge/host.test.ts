@@ -184,6 +184,33 @@ test("a rejected direct input keeps its message identity and only one retried na
   }, undefined, options), /commandId reused with different input/);
 });
 
+test("opaque environment launch references are launch material, not durable input identity", async (t) => {
+  const { host, root } = await setup(t);
+  await host.accept(command("create"));
+  await accepted(host, "create");
+  const endpoint = await attachGateway(host, token);
+  const gateway = new BridgeGateway({ url: endpoint.url, token, serverId: "server-1", inboxPath: join(root, "inbox.db") }, () => {});
+  t.after(async () => { await gateway.close(); await endpoint.close(); });
+  const native = { clientUserMessageId: "environment-draft", input: [{ type: "text", text: "same draft" }] };
+  const id = "bridge-mutation:" + createHash("sha256").update(JSON.stringify(["thread-1", "turn/start", "environment-draft"])).digest("hex");
+  const launch = (key: string) => ({
+    key,
+    locator: { kind: "turn", hostId: "local-codex", threadId: "native-thread", inputId: "environment-draft" },
+  });
+  const first = await gateway.command("thread-1", id, "turn/start", {
+    native, environmentLaunch: launch("first-staged-digest"), environmentLaunchRequired: true,
+  });
+  const duplicate = await gateway.command("thread-1", id, "turn/start", {
+    native, environmentLaunch: launch("refreshed-staged-digest"), environmentLaunchRequired: true,
+  });
+  assert.deepEqual(duplicate, first);
+  assert.equal((await host.query(id))?.state, "accepted");
+  assert.equal((await readFile(join(root, "executions"), "utf8")).trim().split("\n").length, 1);
+  const durable = await host.query(id);
+  assert.equal(JSON.stringify(durable).includes("first-staged-digest"), false);
+  assert.equal(JSON.stringify(durable).includes("refreshed-staged-digest"), false);
+});
+
 test("a replay cannot replace a direct input whose native outcome is unknown", async (t) => {
   const { host, root } = await setup(t);
   await host.accept(command("create"));
@@ -652,6 +679,51 @@ test("a Bridge history page transfers only the aliases for its returned Turns an
   }
 });
 
+for (const remapped of [false, true]) test(`history details resolve public Items before reading and fence remapping (${remapped})`, async () => {
+  let afterRead = false;
+  const session = new BridgeGatewaySession({
+    serverId: "server",
+    async request(path, body) {
+      if (path.split("?")[0] === "/snapshot") return Response.json({
+        historyIdentityPages: true, historyIdentitySelection: true, routes: [], nativeSessions: [], interactions: [],
+      });
+      const query = new URL(path, "http://fixture");
+      assert.equal(query.pathname, "/history-identities");
+      assert.equal(body ? (body as any).threadId : query.searchParams.get("threadId"), "thread");
+      const selection = (body as any)?.selection;
+      const changed = afterRead && remapped;
+      const seq = changed ? 3 : 2;
+      return Response.json({ outboxId: "1".repeat(32), acknowledged: 0, high: seq,
+        identities: [
+          ...(!selection || selection.nativeIds.includes("native-turn") ? [{ seq: 1, turn: { nativeId: "native-turn", id: "public-turn" } }] : []),
+          ...(!selection || selection.nativeIds.includes("native-item") ? [{ seq, item: { nativeId: "native-item", id: changed ? "replacement" : "public-item" } }] : []),
+        ] });
+    },
+    inbox: {
+      async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+      async readPendingInteractions() { return []; }, async close() {},
+      async pull() { assert.fail("detail identity recovery must not pull live bodies"); },
+    },
+  }, () => assert.fail("reading details must not publish live events"));
+  try {
+    await session.open({ live: false });
+    const read = session.readProjectedHistory("thread", async (_turn, item) => {
+      assert.equal(item, "native-item", "the native Item selector is available before the body read");
+      afterRead = true;
+      return { data: [{ id: "native-turn", items: [{ id: item, text: "selected" }] }], nextCursor: null };
+    }, { itemId: "public-item" });
+    if (remapped) await assert.rejects(read, /History Item identity changed/);
+    else {
+      assert.deepEqual(await read, { data: [{ id: "public-turn", items: [{ id: "public-item", text: "selected" }] }], nextCursor: null });
+      const legacy = await session.readProjectedHistory("thread", async (_turn, item) => {
+        assert.equal(item, "old-native-item");
+        return { data: [{ id: "native-turn", items: [{ id: item }] }] };
+      }, { itemId: "old-native-item" });
+      assert.deepEqual(legacy, { data: [{ id: "public-turn", items: [{ id: "old-native-item" }] }] });
+    }
+  } finally { await session.close(); }
+});
+
 test("selected history rejects a remapped public Turn even when the native reply is empty", async () => {
   const session = new BridgeGatewaySession({
     serverId: "server",
@@ -787,8 +859,8 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
   await storage.call("settle", { id: "create", state: "accepted" });
 
   const cases = [
-    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-rejected" },
-    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "queued", admission: "rejected", paused: null },
+    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
+    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
     { clientId: "start-accepted", kind: "start", target: "unknown", queueState: "delivered", admission: "accepted", paused: null,
       result: { turn: { id: "new-turn" } }, recoveredTarget: "new-turn" },
     { clientId: "steer-accepted", kind: "steer", target: "turn-id", queueState: "steering", admission: "accepted", paused: null,
@@ -799,7 +871,7 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
       result: { turnId: "different-turn" } },
     { clientId: "invalid-start-ack", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed",
       result: { turn: { id: {} } } },
-    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-rejected" },
+    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
     { clientId: "maybe-sent", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "other-revision", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
   ];
@@ -931,6 +1003,32 @@ test("Bridge queue shares history within reconciliation and reads again after id
     assert.equal(recovered.delivery.execution, "completed");
     assert.equal(recovered.delivery.context, "unobserved");
   }
+});
+
+test("Bridge queue reconciles bounded legacy Native pages without asking for full history", async t => {
+  const root = await mkdtemp(join(tmpdir(), "queue-bounded-native-")), storage = new Storage(join(root, "host.db"), "host");
+  const route = JSON.stringify(["server-1", "thread-1"]);
+  t.after(async () => { await storage.close(); await rm(root, { recursive: true, force: true }); });
+  await storage.ready; await storage.call("add", await config(root)); await storage.call("activate", { id: "g1", expected: "" });
+  await storage.call("admit", { command: command("create"), route, digest: "create", maxSpoolBytes: 1 << 20 });
+  await storage.call("dispatch", { id: "create" }); await storage.call("settle", { id: "create", state: "accepted" });
+  const store = (method: string, ...args: unknown[]) => storage.call<any>("queue", { method, args: [route, ...args] });
+  const row = await store("add", "large-native-input", [{ type: "text", text: "message" }]);
+  await store("claim", row.id, "turn"); await store("settle", row.id, "unknown");
+  const reads: unknown[] = [];
+  const queue = new HostQueue(storage, { command: async () => assert.fail("No execution"), recover: async () => {},
+    dispatchable: async () => false, canReconcile: async () => true, isIdle: async () => false,
+    history: async (_server, _thread, params) => {
+      reads.push(params); assert.notEqual(params.includeTurns, true);
+      if (params.view === "thread") return { boundedHistoryVersion: 1, thread: { historyMode: "legacy", turns: [] } };
+      assert.equal(params.itemsView, "presentation");
+      return { data: [{ id: "turn", status: "completed", items: [{ id: "user", type: "userMessage", clientId: "large-native-input",
+        content: [{ type: "text", text: "…" }], historyDetail: { cursor: "bounded" } }] }], nextCursor: null };
+    } });
+  t.after(() => queue.close());
+  await queue.request(route, "thread/queue/list", { receiptTurnIds: ["turn"] });
+  await until(() => store("find", row.id), row => row.state === "delivered");
+  assert.equal(reads.length, 2); assert.equal((await store("find", row.id)).delivery.context, "recorded");
 });
 
 test("Bridge queue reads durable rows while provider history and the live outbox are held", { timeout: 6000 }, async (t) => {
@@ -1087,6 +1185,26 @@ test("Bridge queue scopes closed receipts by public Turn before the live inbox c
   ]);
   assert.deepEqual(selected, [{ nativeIds: [], publicTurnIds: ["t1.2", "legacy-native-only", "t1.1"] }]);
   assert.deepEqual((await list([])).steering, []);
+
+  // A cold receipt lookup must agree with bounded history even when its live
+  // inbox has never seen this Turn. Legacy native-only history stays readable.
+  for (const [nativeId, publicId] of [["native-first", "t1.1"], ["native-second", "t1.2"], ["legacy-native-only", "legacy-native-only"]]) {
+    const found = await gateway.queue("thread-1", "thread/queue/find", { clientUserMessageId: nativeId }) as {
+      queuedSubmission: { id: string; targetTurnId: string; delivery: { targetTurnId: string; execution: string } };
+    };
+    const history = await gateway.readProjectedHistory("thread-1", async () => ({ data: [{ id: nativeId }] })) as { data: { id: string }[] };
+    assert.equal(found.queuedSubmission.targetTurnId, publicId);
+    assert.equal(found.queuedSubmission.targetTurnId, history.data[0].id);
+    assert.equal(found.queuedSubmission.delivery.targetTurnId, publicId);
+    assert.equal(found.queuedSubmission.delivery.execution, "completed");
+    const byId = await gateway.queue("thread-1", "thread/queue/find", { queuedSubmissionId: found.queuedSubmission.id });
+    assert.deepEqual(byId, found);
+  }
+  assert.deepEqual(await gateway.queue("thread-1", "thread/queue/find", { clientUserMessageId: "absent" }), { queuedSubmission: null });
+  assert.ok(selected.slice(1).every(value => {
+    const selection = value as { nativeIds: string[] };
+    return selection.nativeIds.length === 1 && ["native-first", "native-second", "legacy-native-only"].includes(selection.nativeIds[0]);
+  }));
 });
 
 test("Bridge queue transfers only the requested page and evidence rows from its storage worker", async (t) => {
@@ -1175,9 +1293,23 @@ for (const refusal of ["spool", "size"] as const) {
     assert.equal(retained.queuedSubmission.targetTurnId, null);
     assert.equal(retained.queuedSubmission.delivery.nativeAdmission, "rejected");
     const page = await queue("thread/queue/list", { receiptTurnIds: [] }) as { data: { pausedReason: string }[] };
-    assert.equal(page.data[0]?.pausedReason, "delivery-rejected");
+    assert.equal(page.data[0]?.pausedReason, "delivery-failed");
     assert.deepEqual(await host.maintenance(), { queued: 1, unknown: 0, inFlight: 0 });
-    await assert.rejects(readFile(join(root, "executions")), { code: "ENOENT" });
+    if (refusal === "size") {
+      // Resume is an explicit new attempt. It may fail again for the same
+      // reason, but the row stays visible instead of becoming untracked.
+      await assert.rejects(queue("thread/queue/start", {}));
+      const afterResume = await queue("thread/queue/find", { clientUserMessageId: "pending" }) as any;
+      assert.equal(afterResume.queuedSubmission.state, "queued");
+      assert.equal(afterResume.queuedSubmission.delivery.nativeAdmission, "rejected");
+      await queue("thread/queue/add", {
+        clientUserMessageId: "after-failure",
+        input: [{ type: "text", text: "small" }],
+      });
+      await until(() => readFile(join(root, "executions"), "utf8").catch(() => ""), text => text.trim().length > 0);
+      const visible = await queue("thread/queue/list", { receiptTurnIds: [] }) as { data: { clientUserMessageId: string; pausedReason: string | null }[] };
+      assert.deepEqual(visible.data.map(row => [row.clientUserMessageId, row.pausedReason]), [["pending", "delivery-failed"]]);
+    } else await assert.rejects(readFile(join(root, "executions")), { code: "ENOENT" });
   });
 }
 

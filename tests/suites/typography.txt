@@ -1,0 +1,3 @@
+tests/chat/conversation-activity-visual.test.ts
+tests/shell/typography-system.test.ts
+tests/shell/ui-typography-harness.test.ts

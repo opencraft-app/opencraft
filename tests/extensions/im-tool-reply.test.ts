@@ -7,13 +7,15 @@ import { SwitchboardStore, switchboardMigrations } from "../../plugins/im/src/st
 import { ImPlugin, type ImExecutionPort } from "../../plugins/im/src/server.js";
 import { openManagedDatabase } from "@opencraft/sqlite-node";
 import { localSwitchboard } from "../../plugins/im/src/switchboard-local.js";
+import { ownedCleanup } from "../support/owned-cleanup.mjs";
 const ref={serverId:"server",threadId:"thread"};
 async function fixture(t:test.TestContext,send:(text:string)=>Promise<void>=async()=>{}){
- const dir=await mkdtemp(join(tmpdir(),"im-tools-"));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const cleanup=ownedCleanup(t);
+ const dir=await mkdtemp(join(tmpdir(),"im-tools-"));cleanup.last(()=>rm(dir,{recursive:true,force:true}));
  const store=new SwitchboardStore(join(dir,"im.sqlite"));let current=true,results=0,submitted="";
  const execution:ImExecutionPort={human:actorId=>({actorId,generation:1,credentialId:null,expiresAt:Number.MAX_SAFE_INTEGER}),authorize(){if(!current)throw Error("denied");},async create(){return ref;},async validate(){},async submit(_c,_r,_id,text){submitted=text;return "request";},async result(){results++;return "must not send";}};
  const im=new ImPlugin(localSwitchboard(store),execution,1024,true);im.register({id:"bot",ownerId:"owner",senders:{sender:"human"},groupScope:"chat"});
- im.setDelivery(async(_id,address,text)=>{assert.equal(address.chat,"original");await send(text);});t.after(()=>im.close());
+ im.setDelivery(async(_id,address,text)=>{assert.equal(address.chat,"original");await send(text);});cleanup.own(()=>im.close());
  const receive=(id="message",expiresAt=Date.now()+60_000)=>im.receive("bot",{id,source:{chatId:"original",chatType:"direct",senderId:"sender"},text:"hello",replyAddress:{chat:"original",expiresAt},async accepted(){throw Error("stream feedback must not run");},async reply(){throw Error("auto final must not run");}});
  return {im,store,receive,revoke:()=>{current=false;},results:()=>results,submitted:()=>submitted};
 }

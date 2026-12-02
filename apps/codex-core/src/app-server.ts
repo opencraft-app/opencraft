@@ -158,7 +158,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
       value: healthy
         ? { environmentVariablesVersion: 1, ...(environment ? { environmentLaunchVersion: 1 as const } : {}), ...(options.workspaceAuthoritySocket ? { workspaceExecutionVersion: 1 as const } : {}), protocolVersion: CODEX_CORE_PROTOCOL_VERSION, pid: process.pid, codexPid: child!.pid!, nativeSocket,
           ...(executionIncarnation ? { executionIncarnation } : {}), dataDirectory, runtimeDataDirectory: runtimeOwnerRoot, codexHome: runtimeRoot, proxyBaseUrl,
-          callbackProtocolVersion: 1, threadTitleToolVersion: 1, callbackIncarnation: relay?.incarnation, pendingCallbacks: relay?.pendingCallbacks ?? 0, pendingOrchestrationMutations: relay?.pendingMutations ?? 0 } satisfies CodexAppServerHealth
+          boundedHistoryVersion: 1, callbackProtocolVersion: 1, threadTitleToolVersion: 1, callbackIncarnation: relay?.incarnation, pendingCallbacks: relay?.pendingCallbacks ?? 0, pendingOrchestrationMutations: relay?.pendingMutations ?? 0 } satisfies CodexAppServerHealth
         : { error: ready && !failed && options.executionSandbox ? "Execution environment unavailable" : "Codex AppServer unavailable",
           ...(ready && !failed && options.executionSandbox ? {code: "EXECUTION_ENVIRONMENT_UNAVAILABLE", executionStatus} : {}) },
       };
@@ -219,6 +219,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
       });
     }
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
+      history: { home: runtimeRoot, directory: dataDirectory },
       ...(environment ? { environment } : {}),
       ...(options.executionSandbox ? { requestPolicy: options.workspaceAuthoritySocket ? privateWorkspaceExecutionPolicy({
         socketPath: options.workspaceAuthoritySocket, token: options.authToken,

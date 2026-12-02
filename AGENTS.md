@@ -8,16 +8,16 @@
 
 ## 跨端产品与适配认知
 
-OpenCraft 同时面向触控设备与 PC：通过 Web DOM 和 React Native 技术，以移动 App、PWA 和 Web 形式覆盖手机、折叠设备、iPad 等触控设备；通过 Electron 提供桌面 App，同时提供 Web 桌面端。开发与设计必须同时考虑触控和鼠标／键盘操作，具体平台能力仍以实际实现为准。
+OpenCraft 同时面向触控设备与 PC：通过 Web DOM、Valdi 原生运行时与平台壳（Android Jetpack Compose + WebView、iOS Swift/UIKit + WKWebView），以移动 App、PWA 和 Web 形式覆盖手机、折叠设备、iPad 等触控设备；通过 Electron 提供桌面 App，同时提供 Web 桌面端。开发与设计必须同时考虑触控和鼠标／键盘操作，具体平台能力仍以实际实现为准。
 
-- **技术载体、布局空间与输入方式分别判断。** Web DOM 不等于 PC 界面，React Native 不等于手机尺寸，Electron 也不能替代输入能力判断；大屏设备可以触控，窄窗口也可以使用鼠标与键盘。
+- **技术载体、布局空间与输入方式分别判断。** Web DOM 不等于 PC 界面，原生壳不等于手机尺寸，Electron 也不能替代输入能力判断；大屏设备可以触控，窄窗口也可以使用鼠标与键盘。
 - **触控呈现消费共享能力与偏好。** 复用项目已有的触控能力识别、用户触控偏好和输入模态投影，不按窗口宽度、操作系统、Web／Electron 宿主名称另造判断。触控呈现模式与当前一次鼠标、触摸或键盘输入分别建模，悬停、焦点和按下反馈沿用各自 owner。
 - **布局按实际容器适配。** 手机横竖屏、折叠／展开、iPad 分屏与 PC 窗口缩放都可能改变可用空间；布局断点负责空间分配，不能代替触控与非触控交互的区分。
 - **跨端共享业务语义，按能力适配呈现。** 复用领域状态、协议和操作意图，由平台适配手势、命中区域、键盘导航及宿主能力；切换尺寸、输入方式或呈现模式时保留草稿、焦点、选区、滚动和会话连续性。相关改动分别验证触控与 PC 路径，不用单纯缩窄浏览器窗口代替触控验收。
 
 ## 完成标准
 
-- “分析、看看、先别改”只授权只读调查；行为修改必须完成实现、相关验证，并在用户可见结果依赖客户端时验证真实 Web/Electron/Expo 呈现。
+- “分析、看看、先别改”只授权只读调查；行为修改必须完成实现、相关验证，并在用户可见结果依赖客户端时验证真实 Web/Electron/Android/iOS 呈现。
 - 验证范围与改动匹配。相关检查通过后，只有出现新改动、失败或未决风险时才扩大或重复验证。
 - 交接分别说明源码、构建产物、正在运行的窗口以及未验证的登录、模型、Host 或外部服务链路；测试通过不能替代当前客户端证据。
 - 调试以当前日志、进程、协议响应、数据库只读查询或客户端状态为依据，不从最终 UI 症状猜测根因。
@@ -28,6 +28,8 @@ OpenCraft 同时面向触控设备与 PC：通过 Web DOM 和 React Native 技�
 |---|---|
 | `apps/workbench-web` | Web 与 Electron 共用的 Renderer、AppShell 和路由呈现 |
 | `apps/desktop` | 桌面窗口、私有存储、Preload 与 IPC |
+| `apps/android` | Android Jetpack Compose + Valdi + WebView 原生壳与 APK 交付 |
+| `apps/ios` | iOS/iPadOS Swift/UIKit + Valdi + WKWebView 原生壳与 IPA/TestFlight 交付 |
 | `apps/local-agent-host` | 本机执行、DSH 进程与 Host 能力适配 |
 | `packages/` | 跨端领域语义、协议和稳定共享 contract |
 | `plugins/` | 随核心提供的通用插件 |
@@ -45,16 +47,15 @@ OpenCraft 同时面向触控设备与 PC：通过 Web DOM 和 React Native 技�
 | Browser 自动化、PreviewBridge、Electron CDP 与 harness 工具适配 | [自动化迁移清单](docs/architecture/browser/automation-migration.md)；实现 TODO 见 [browser-cdp](packages/browser-cdp/AGENTS.md) |
 | 工作区、工具面板、浮动聊天、Side Chat | [design](design/README.md)；实现变更通过 `design/invariants.md` 索引维护对应专题 |
 | OpenCraft 架构、交互、布局、平台适配或预览 | [opencraft-maintenance](.agents/skills/opencraft-maintenance/SKILL.md)，按任务读取其验证清单 |
-| iPhone 通过 Cloudflare Tunnel 打开 Expo Go 开发预览 | [opencraft-expo-cf-preview](.agents/skills/opencraft-expo-cf-preview/SKILL.md)；先轻量核对 Metro、隧道与外网 iOS manifest，再给完整明文 `exps://` 链接，提醒用 Safari 打开；不为日常预览下载完整 bundle。手机操作见 [Expo README](apps/mobile/README.md#iphone-真机快速体验) |
-| Android 内测、正式 APK，或 iOS 测试 IPA | 先读 [手机端路线](apps/mobile/README.md#手机端路线) 和 [构建矩阵](docs/develop/build-matrix.md)；按目标选择签名、包名及验证步骤 |
-| Android 备案资料或临时局域网下载 | [Android 正式 APK](apps/mobile/README.md#android-release-apk)；从最终 APK 核对包名、签名证书和文件摘要，只开放 APK 下载路径 |
+| Android 内测、正式 APK，或 iOS 测试 IPA | 先读 [Android README](apps/android/README.md)、[iOS README](apps/ios/README.md) 和 [构建矩阵](docs/develop/build-matrix.md)；按目标选择签名、包名及验证步骤 |
+| Android 备案资料或临时局域网下载 | [Android README](apps/android/README.md#android-release-apk--备案与内网下载)；从最终 APK 核对包名、签名证书和文件摘要，只开放 APK 下载路径 |
 | 承载当前代理的 headless 预览服务切换或重启 | [opencraft-self-hosted-preview](.agents/skills/opencraft-self-hosted-preview/SKILL.md)；由独立服务完成切换与回退，重连后核对实际进程 |
 | 已部署 OpenCraft 的小范围快速变更、局部构建与单服务更新 | [opencraft-fast-change](.agents/skills/opencraft-fast-change/SKILL.md)；以运行产物为基线，构建候选并验证实际行为，依赖/迁移/跨服务变化转正式流程 |
-| Web、Expo、Electron 构建与交付 | [build-matrix](docs/develop/build-matrix.md) |
+| Web、Android、iOS、Electron 构建与交付 | [build-matrix](docs/develop/build-matrix.md) |
 | App 发版（桌面、Android、iOS）、Web 更新部署 | App 发版按 [opencraft-release](.agents/skills/opencraft-release/SKILL.md)：同一产品版本（`scripts/release/product-version.mjs`），beta `vX.Y.Z-beta.N` 与正式 `vX.Y.Z`；Web 更新见 [Web 发布与部署](docs/operations/web-deployment.md)，公共 npm 已停止发布 |
 | 从源码打包替换服务器本地 Web | [本地替换指引](docs/operations/web-local-deployment.md)；先核对 `.local/README.md` 中的实际部署信息 |
 | 开源提交、公开发布 | [安全与发布说明](SECURITY.md)；按 [opencraft-release](.agents/skills/opencraft-release/SKILL.md) 核对实际来源、隐私、依赖、固定tag和归档；贡献PR遵循仓库当前检查 |
-| 手机容器的数据读取、会话连续性、导航容器与打包 | [Expo 局部 Agent 入口](apps/mobile/AGENTS.md#手机端细则) |
+| 手机容器的数据读取、会话连续性、导航容器与打包 | [Android 局部入口](apps/android/AGENTS.md)、[iOS 局部入口](apps/ios/AGENTS.md) 与 [随包 Web Workbench 容器契约](docs/architecture/mobile/mobile-workbench-container.md) |
 | 引擎命令、子进程、PTY、后台 worker 与取消路径 | [Sandbox 局部入口](packages/sandbox/AGENTS.md) 与 [CreateSandbox 契约](docs/architecture/execution/execution-sandbox.md) |
 | 主事件循环、系统边界解析、协议字段、SQLite 与迁移 | [代码与 Contract 规则](docs/develop/code-contracts.md) |
 | UI 控件、微交互、焦点、主题、菜单与异步反馈 | [UI 实现规则](design/ui/implementation-rules.md) |
@@ -76,7 +77,7 @@ OpenCraft 同时面向触控设备与 PC：通过 Web DOM 和 React Native 技�
 - **图标**：界面图标禁止使用 Lucide（含适配包与搬用 SVG 路径），统一使用 `@opencraft/design-system-web/action-icons`。见 [UI 实现规则](design/ui/implementation-rules.md#界面图标禁止-lucide)。
 - **触控判断**：触控呈现与当前输入模态只经 `@opencraft/design-system-web/input-presentation` 读取，不另用 pointer/hover 媒体查询、触点数、宽度或宿主名推断；`npm run check:touch` 强制。见 [UI 实现规则](design/ui/implementation-rules.md#触控呈现与输入模态)。
 - **UI**：新增或修改界面前先读[设计入口](design.md)与 [UI 专题索引](design/ui/README.md)，再按 [UI 实现规则](design/ui/implementation-rules.md)实现；共享控件消费 `@opencraft/design-system-web/button` 与 `navigation`，运行 `npm run check:controls`、`npm run test:controls`。
-- **手机端**：apps/mobile 只是承载随包 Web Workbench 的 WebView 容器，默认内置模式的代码须预制在安装包中。见 [Expo 局部入口](apps/mobile/AGENTS.md)。
+- **手机端**：`apps/android`（Jetpack Compose + Valdi + WebView）与 `apps/ios`（Swift/UIKit + Valdi + WKWebView）共享 `@opencraft/packaged-workbench`、`@opencraft/valdi-artifacts` 与 `@opencraft/client-product`，默认内置模式的代码须预制在安装包中。见 [Android 局部入口](apps/android/AGENTS.md) 与 [iOS 局部入口](apps/ios/AGENTS.md)。
 
 ### Typography 所有权
 

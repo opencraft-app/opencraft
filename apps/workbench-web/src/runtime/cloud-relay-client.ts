@@ -352,6 +352,16 @@ function parseEntryActionFromUrl(
   return null;
 }
 
+async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 async function probeDirectRoute(candidate: DirectRouteCandidate, timeoutMs = 300): Promise<string | null> {
   if (
     typeof window !== "undefined" &&
@@ -361,19 +371,14 @@ async function probeDirectRoute(candidate: DirectRouteCandidate, timeoutMs = 300
     // Mixed-content rules block ws:// from https:// origins unless Tailscale HTTPS is used.
     return null;
   }
-  const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const healthUrl = new URL("/health", candidate.origin).toString();
-    const res = await fetch(healthUrl, { method: "GET", signal: controller.signal, mode: "cors" });
+    const res = await timedFetch(new URL("/health", candidate.origin).toString(), { method: "GET", mode: "cors" }, timeoutMs);
     if (!res.ok) return null;
     const wsUrl = new URL("/apphost", candidate.origin);
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     return wsUrl.toString();
   } catch {
     return null;
-  } finally {
-    globalThis.clearTimeout(timer);
   }
 }
 
@@ -383,14 +388,14 @@ async function resolveFastestRelaySocketUrl(session: StoredCloudRelaySession): P
     const routesUrl = new URL(`/m/${session.machineId}/__routes`, session.relayOrigin);
     if (session.grantId) routesUrl.searchParams.set("grant", session.grantId);
     const dpop = await signBrowserDpop("GET", routesUrl.toString());
-    const res = await fetch(routesUrl.toString(), {
+    const res = await timedFetch(routesUrl.toString(), {
       method: "GET",
       credentials: "include",
       headers: {
         authorization: `Bearer ${session.token}`,
         "x-opencraft-dpop": dpop,
       },
-    });
+    }, 5_000);
     if (res.ok) {
       const body = (await res.json()) as { directRoutes?: readonly DirectRouteCandidate[] };
       const candidates = body.directRoutes ?? [];

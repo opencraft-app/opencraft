@@ -29,6 +29,7 @@ import { ActivityRowContent } from "../activity/activity-row-content";
 import { activityIcon } from "../activity/activity-icon";
 import { AutomaticApprovalReviewIcon, AutomaticApprovalReviewList } from "../activity/command-and-review-renderers";
 import { ActivityDisclosure, useActivityOpen } from "../activity/activity-disclosure";
+import { HistoryItemDisclosure } from "../history-item-disclosure";
 import {
   SubagentNavigationContext, ToolCallContentRendererContext, ToolCallIconRendererContext,
   useToolActivityPresentation,
@@ -265,11 +266,14 @@ export function GeneratedImageBlock({ block }: { readonly block: Image }) {
   const dimensions = block.dimensions ?? previous.current.dimensions;
   // A failed derived reference restores the original Item through the existing authorized detail read.
   // Keep geometry while that fallback replaces the resource; never collapse the image slot.
-  useHistoryItemDetail(block, failedResource === owner || Boolean(block.historyDetail && !block.savedPath && !block.dimensions), attempt);
+  useHistoryItemDetail(block, failedResource === owner, attempt);
   const source = context.resolveGeneratedImageSource?.(block)
     ?? (block.dimensions && block.uri ? block.uri : block.historyDetail ? block.savedPath : block.uri ?? block.savedPath);
   const identity = JSON.stringify([context.hostId, context.conversationId, context.cwd, block.id, source, block.savedPath, attempt]);
   const unavailable = useCallback(() => setFailedResource(owner), [owner]);
+  if (block.historyDetail && !block.savedPath && !block.dimensions) return <HistoryItemDisclosure block={block} icon={<ImageIcon />}>
+    <GeneratedImagePending dimensions={dimensions} running={false} />
+  </HistoryItemDisclosure>;
   return source === null ? <GeneratedImagePending dimensions={dimensions} running={block.status === "pending" || block.status === "running"} />
     : <GeneratedImage key={identity} block={block} dimensions={dimensions} source={source} onUnavailable={unavailable} onRetry={() => setAttempt(value => value + 1)} />;
 }

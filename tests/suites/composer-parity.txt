@@ -1,0 +1,2 @@
+tests/composer/composer-engine-parity.test.tsx
+tests/composer/composer-text-projection.test.ts

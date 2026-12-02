@@ -18,6 +18,16 @@ function fixture(t: test.TestContext) {
   return { directory, get owner() { return owner; }, get store() { return new ExecutionLeaseStore(owner.database); },
     restart() { owner.close(); owner = new OpenCraftHostStateDatabase(directory); } };
 }
+test("an explicit permission selection cannot silently keep the previous one", t => {
+  const f = fixture(t);
+  const first = { principal: { ...A.principal, permissionSelection: "alice-sandbox" }, ownership: "human" as const };
+  const next = { principal: { ...A.principal, permissionSelection: "bob-sandbox" }, ownership: "human" as const };
+  f.store.capture("t", "input", first);
+  assert.throws(() => f.store.capture("t", "input", next), /permission selection is immutable/);
+  assert.equal(f.store.getSubmission("t", "input")?.principal?.permissionSelection, "alice-sandbox");
+  f.store.capture("t", "input", A);
+  assert.equal(f.store.getSubmission("t", "input")?.principal?.permissionSelection, "alice-sandbox");
+});
 test("accepted execution survives Gateway restart; reader requires exact execution", t => {
   const f = fixture(t); f.store.capture("t", "input", A);
   const id = f.store.begin("t", "input"); f.store.started("t", "turn-A", "input", "engine-1"); f.restart();
@@ -155,13 +165,14 @@ test("original Actor identity and generation survive restart and cannot be reass
   const original = { principal: { ...A.principal, actorId: "human://fixture/original", actorGeneration: 3 }, ownership: "human" as const };
   f.store.capture("t", "original", original);
   f.restart();
-  assert.deepEqual(f.store.getSubmission("t", "original"), original);
+  const persisted = { ...original, human: { actorId: original.principal.actorId, generation: 3 }, personalCredentials: false };
+  assert.deepEqual(f.store.getSubmission("t", "original"), persisted);
   for (const principal of [
     { ...original.principal, actorId: "human://fixture/successor" },
     { ...original.principal, actorGeneration: 4 },
   ]) assert.throws(() => f.store.capture("t", "original", { ...original, principal }), /Actor is immutable/);
   f.store.capture("t", "original", A);
-  assert.deepEqual(f.store.getSubmission("t", "original"), original, "a legacy replay cannot remove existing Actor provenance");
+  assert.deepEqual(f.store.getSubmission("t", "original"), persisted, "a legacy replay cannot remove existing Actor provenance");
   f.store.capture("t", "legacy", A);
   f.store.capture("t", "legacy", original);
   assert.deepEqual(f.store.getSubmission("t", "legacy"), A, "a retry cannot backfill historical Actor authority");

@@ -1,7 +1,8 @@
 import { createPrivateKey, sign } from "node:crypto";
-import { appendFile, readFile, writeFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { appendFile, writeFile } from "node:fs/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { productVersion } from "./product-version.mjs";
 
 const apple = "https://api.appstoreconnect.apple.com";
 const bundleId = "app.opencraft";
@@ -164,8 +165,8 @@ async function main(mode, environment) {
   const client = createReadClient(environment);
   const app = (await client.get(`/v1/apps/${client.appId}`, { "fields[apps]": "bundleId" })).data;
   if (app?.attributes?.bundleId !== bundleId) throw new Error("App Store Connect app does not match app.opencraft");
-  const appConfig = JSON.parse(await readFile("apps/mobile/app.json", "utf8"));
-  const version = environment.IOS_VERSION || appConfig.expo.version;
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const version = environment.IOS_VERSION || productVersion(repoRoot);
   if (!versionPattern.test(version)) throw new Error("Invalid iOS marketing version");
 
   if (mode === "plan") {

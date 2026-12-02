@@ -8,6 +8,7 @@ import { registerHapticHandler } from "./haptics";
 export type MobileWelcomeProps = {
   dark?: boolean;
   touch?: boolean;
+  standaloneOverlay?: boolean;
   safeAreaTop?: number;
   safeAreaRight?: number;
   safeAreaBottom?: number;
@@ -84,7 +85,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
     const topClearance = Math.max(safeArea.edge.top, safeArea.header.top);
     const brandName = vm.brandLabel ?? vm.heroBadge ?? "OpenCraft";
 
-    const standaloneOverlay = vm.safeAreaTop !== undefined;
+    const standaloneOverlay = vm.standaloneOverlay ?? (vm.safeAreaTop !== undefined);
 
     <view width="100%" height="100%" backgroundColor={standaloneOverlay ? c.canvas : undefined}>
       <scroll flexGrow={1} flexBasis={0} minHeight={0} bounces={true}>

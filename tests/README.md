@@ -20,6 +20,7 @@ environment described in their owning app or build guide.
 | `server/` | Headless service, deployment, observability and Web distribution |
 | `shell/` | Workbench navigation, panels, settings and shared UI policies |
 | `storage/` | Database lifecycle, persistence and storage migration |
+| `suites/` | Line-based test suite manifests (`*.txt`) executed by `scripts/check/run-test-suite.mjs` |
 | `tasks/` | Task catalog, editing, activity and schedules |
 | `tooling/` | CI planning, release tooling, dependency audits and source checks |
 | `usage/` | Token accounting, queries and telemetry |
@@ -29,10 +30,13 @@ environment described in their owning app or build guide.
 
 Put new tests in the directory for the behavior they cover, beside related
 suites. Keep shared helpers in `support/` and browser/service inputs in
-`fixtures/`. Add tests to the relevant npm command and update CI path selection
-when introducing a new category; directory placement alone does not schedule a
-suite. Preserve test assertions when moving files, and resolve source paths
-relative to the test module or the repository root as appropriate.
+`fixtures/`. Register new tests in the relevant suite manifest under
+`tests/suites/*.txt` (one repo-relative path per line, sorted alphabetically)
+rather than appending to a shared single-line script in root `package.json`,
+and update CI path selection when introducing a new category; directory
+placement alone does not schedule a suite. Preserve test assertions when moving
+files, and resolve source paths relative to the test module or the repository
+root as appropriate.
 
 Tests for downstream product adapters and site-region policies belong with the
 downstream implementation and its fixtures; the standalone core must not need

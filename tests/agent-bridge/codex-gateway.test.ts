@@ -669,6 +669,17 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         reply({ data: [{ turnId: 'historical-turn', item: { type: 'agentMessage', id: 'old-answer', text: 'old excerpt' } }], nextCursor: null });
       }
       if (f.method === 'thread/turns/list') {
+        if (f.params.itemsView === 'notLoaded' && f.params.sortDirection === 'asc') {
+          assert.equal(f.params.limit, 100);
+          if (git && !hasRollout) {
+            void writeFile(rollout, JSON.stringify({ type: 'session_meta' }) + '\n').then(() => {
+              hasRollout = true;
+              socket.send(JSON.stringify({ id:f.id,error:{code:-32601,message:'list_turns is not supported yet'} }));
+            });
+          } else if (!hasRollout || (git && starts === 0)) socket.send(JSON.stringify({ id:f.id,error:{code:-32601,message:'list_turns is not supported yet'} }));
+          else reply({ data: [{ id:'native-turn', items:[], itemsView:'notLoaded' }], nextCursor:null });
+          return;
+        }
         if (f.params.itemsView === 'presentation') {
           socket.send(JSON.stringify({ id: f.id, error: { code: -32602, message: 'Unsupported native itemsView' } }));
           return;
@@ -1616,4 +1627,52 @@ test('a delayed unarchive reply cannot restore an older entry after ordered arch
     assert.equal(notice?.unarchivedThread, undefined);
     assert.equal(frames.find(frame => frame.id === 'thread/unarchive')?.result.thread.id, threadId);
   } finally { await session.close(); }
+});
+
+for (const mappingReady of [true, false]) test(`held queue admission waits for cold stores and restores its native route (known=${mappingReady})`, async () => {
+  const threadId = 'bridge:codex:cold-queue', frames: any[] = [], queued: any[] = [];
+  const opening = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  let ready = false, snapshots = 0;
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, publish => new BridgeGatewaySession({
+    serverId: 'fixture',
+    async request(path, body) {
+      if (path.startsWith('/snapshot')) {
+        snapshots++;
+        return Response.json({ routes: [{ route: JSON.stringify(['fixture', threadId]) }], interactions: [],
+          nativeSessions: mappingReady || snapshots > 1 ? [{ route: JSON.stringify(['fixture', threadId]), native_id: 'native-cold' }] : [] });
+      }
+      assert.equal(path, '/queue');
+      const request = body as any;
+      assert.equal(request.method, 'thread/queue/add');
+      assert.equal(request.params.ownerHoldReason, 'server-dispatch');
+      queued.push(request);
+      return Response.json({ queuedSubmission: { id: 'queued-cold' } });
+    },
+    inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+      async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+  }, publish), { manualPull: true, executionGit: {
+    holdQueuedDispatch: true,
+    async openStores() { entered.resolve(); await opening.promise; ready = true; },
+    admitQueued(nativeId, inputId) { assert.equal(ready, true); assert.equal(nativeId, 'native-cold'); assert.equal(inputId, 'cold-input'); },
+    async prepare() { throw Error('Not dispatched before environment staging'); }, notification() {},
+  } });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  try {
+    await session.connect();
+    await session.send(JSON.stringify({ [LOGICAL_CLIENT_FIELD]: 'cold-client', id: 'init', method: 'initialize', params: {} }));
+    const adding = session.sendWithContext(JSON.stringify({ [LOGICAL_CLIENT_FIELD]: 'cold-client', id: 'add', method: 'thread/queue/add', params: {
+      threadId, clientUserMessageId: 'cold-input', input: [{ type: 'text', text: 'continue' }],
+    } }), { sender: null });
+    await Promise.race([entered.promise, adding.then(() => assert.fail('Queue admission did not await opening stores'))]);
+    assert.equal(queued.length, 0);
+    opening.resolve();
+    await adding;
+    assert.equal(frames.find(frame => frame.id === 'add')?.error, undefined);
+    assert.equal(frames.find(frame => frame.id === 'add')?.result.queuedSubmission.id, 'queued-cold');
+    assert.equal(queued.length, 1);
+    assert.equal(snapshots, mappingReady ? 1 : 2);
+  } finally { opening.resolve(); await session.close(); }
 });

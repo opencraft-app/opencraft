@@ -144,15 +144,20 @@ const explicitPhoto = photo("seagreen");
 const resolvedPhoto = photo("steelblue");
 const identity = {
   id: "fixture.identity",
-  resolve: (_kind, name) => name === "Ada" ? resolvedPhoto : null,
+  resolve: (_kind, name) => name === "Ada" ? resolvedPhoto : name === "Ben" ? explicitPhoto : null,
 };
 const readyParticipants = {
   phase: "ready",
   data: { threadId: "t-run", revision: 1, creator: "Ada", participants: ["Ada"] },
 };
 const noParticipants = { phase: "ready", data: null };
+const sharedParticipants = {
+  phase: "ready",
+  data: { threadId: "history-0", revision: 2, creator: "Ada", participants: ["Ben", "Ada"] },
+};
 const participantsBadge = createThreadParticipantsBadge("fixture.badge", {
-  getSnapshot: (_host, threadId) => threadId === "t-run" ? readyParticipants : noParticipants,
+  getSnapshot: (_host, threadId) => threadId === "t-run" ? readyParticipants :
+    threadId === "history-0" ? sharedParticipants : noParticipants,
   subscribe: () => () => {},
   watch: () => () => {},
 });
@@ -161,6 +166,7 @@ let finishFork = () => {};
 
 function Fixture() {
   const preferences = useUiPreferencesRuntime();
+  const [longHistory, setLongHistory] = useState(false);
   useEffect(() => bindInteractionDensity(document, preferences), [preferences]);
   const [selected, setSelected] = useState("t-run");
   const [activity, setActivity] = useState("running");
@@ -170,6 +176,7 @@ function Fixture() {
   const [newTaskCount, setNewTaskCount] = useState(0);
   const [openedView, setOpenedView] = useState("");
   const [pinnedIds, setPinnedIds] = useState(["t-pinned"]);
+  const [accountAvatarUrl, setAccountAvatarUrl] = useState(null);
   const [placement, setPlacement] = useState("title");
   const [grouping, setGrouping] = useState({ revision: 0, mode: null, hideRowBadge: true, notice: null });
   const threadBadge = useMemo(() => ({ ...participantsBadge, placement }), [placement]);
@@ -195,14 +202,22 @@ function Fixture() {
     density: (touch) => preferences.set("interface.touchFriendly", touch ? "on" : "off"),
     theme: setThemePreference,
     setPlacement,
+    setLongHistory,
     setActivity,
+    setAccountAvatarUrl,
     finishFork: () => finishFork(),
     group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
     photos: { explicitPhoto, resolvedPhoto },
     state: () => ({ selected, threadSelections, destination, routeSettingsSlug, newTaskCount, openedView, pinnedIds }),
   };
 
-  const threads = initialThreads.map((t) => ({
+  const history = longHistory ? Array.from({ length: 48 }, (_, index) => ({
+    ...initialThreads[3],
+    id: "history-" + index,
+    title: "History " + index,
+    updatedAt: nowSec - (Math.floor(index / 6) + 1) * 86400 - index,
+  })) : [];
+  const threads = [...initialThreads, ...history].map((t) => ({
     ...t,
     pinned: pinnedIds.includes(t.id),
     status: t.id === "t-run" && activity !== "running" ? "ready" : t.status,
@@ -287,7 +302,7 @@ function Fixture() {
         revision: 1,
         phase: "authenticated",
         name: "Local user",
-        avatarUrl: null,
+        avatarUrl: accountAvatarUrl,
         planLabel: "Pro Plan",
         usageRemainingPercent: 62,
         error: null,
@@ -496,7 +511,8 @@ try {
     executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE,
     args: ["--no-sandbox"],
   });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, timezoneId: "Asia/Shanghai" });
+  await page.clock.setFixedTime(new Date("2026-11-29T13:00:00+08:00"));
   const errors: string[] = [];
   page.on("pageerror", (e) => {
     errors.push(e.message);
@@ -562,6 +578,137 @@ try {
   });
   await page.waitForTimeout(100);
 
+  // The Recent stream fits whole rows, then appends one page per deliberate request.
+  await page.setViewportSize({ width: 1280, height: 1060 });
+  await page.evaluate(() => (window as any).fixture.setLongHistory(true));
+  const historyRows = page.locator('[id^="oc-sidebar-row-recent_local_history-"]');
+  await historyRows.first().waitFor();
+  await page.waitForFunction(() => {
+    const root = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div')?.shadowRoot;
+    const viewport = root?.querySelector<HTMLElement>(".oc-sidebar-task-scroll");
+    const content = root?.querySelector<HTMLElement>(".oc-sidebar-task-content");
+    return viewport && content && viewport.scrollHeight <= viewport.clientHeight + 1 &&
+      viewport.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom < 48 &&
+      (root?.querySelectorAll('[id^="oc-sidebar-row-recent_local_history-"]').length ?? 0) > 8;
+  }, undefined, { timeout: 5000 });
+  await page.screenshot({ path: resolve(output, "desktop-recent-capacity.png") });
+  const viewport = page.locator(".oc-sidebar-task-scroll");
+  const afterLayout = () => page.evaluate(() =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const ids = () => historyRows.evaluateAll((rows) => rows.map((row) => row.id));
+  const initialIds = await ids();
+  assert.equal(await page.getByText("查看更多", { exact: true }).count(), 0, "Recent has no footer");
+  await page.setViewportSize({ width: 1280, height: 1180 });
+  await historyRows.nth(initialIds.length).waitFor();
+  await afterLayout();
+  const fittedIds = await ids();
+  assert.deepEqual(fittedIds.slice(0, initialIds.length), initialIds, "Growing the viewport appends whole rows");
+
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await afterLayout();
+  assert.deepEqual(await ids(), fittedIds, "Shrinking keeps the fitted history");
+  const scrollToEnd = () => viewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await scrollToEnd();
+  await afterLayout();
+  assert.deepEqual(await ids(), fittedIds, "Programmatic scrolling doesn't append a page");
+  const oldBottom = await viewport.evaluate((element) => element.scrollTop);
+  const scrollBox = await viewport.boundingBox();
+  assert.ok(scrollBox);
+  await page.mouse.move(scrollBox.x + 50, scrollBox.y + scrollBox.height - 20);
+  await page.mouse.wheel(0, 120);
+  await historyRows.nth(fittedIds.length + 9).waitFor();
+  await afterLayout();
+  const firstPage = await ids();
+  assert.equal(firstPage.length, fittedIds.length + 10);
+  assert.deepEqual(firstPage.slice(0, fittedIds.length), fittedIds);
+  assert.ok(Math.abs(await viewport.evaluate((element) => element.scrollTop) - oldBottom) <= 2,
+    "Appending keeps the reader at the old bottom");
+
+  await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-recent-more").waitFor();
+  await page.screenshot({ path: resolve(output, "desktop-recent-history-menu.png") });
+  await page.locator("#oc-sidebar-recent-more").click();
+  await historyRows.nth(fittedIds.length + 19).waitFor();
+  await afterLayout();
+  const secondPage = await ids();
+  assert.equal(secondPage.length, fittedIds.length + 20);
+  assert.deepEqual(secondPage.slice(0, firstPage.length), firstPage);
+  await scrollToEnd();
+  await historyRows.last().focus();
+  await page.keyboard.press("End");
+  await historyRows.nth(Math.min(48, fittedIds.length + 30) - 1).waitFor();
+  await afterLayout();
+  assert.equal(await historyRows.count(), Math.min(48, fittedIds.length + 30), "End reveals one more page");
+  const collapseHistory = async () => {
+    await shadowClick("oc-sidebar-filter-trigger");
+    await page.locator("#oc-sidebar-recent-less").click();
+    await historyRows.nth(fittedIds.length).waitFor({ state: "detached" });
+    assert.deepEqual(await ids(), fittedIds, "Collapse restores the height-fitted page");
+  };
+  await collapseHistory();
+  for (let i = 0; i < 2; i++) {
+    await scrollToEnd();
+    await afterLayout();
+    await page.mouse.move(scrollBox.x + 50, scrollBox.y + scrollBox.height - 20);
+    await page.mouse.wheel(0, 120);
+    await historyRows.nth(fittedIds.length + 9).waitFor({ timeout: 5000 });
+    assert.equal(await historyRows.count(), fittedIds.length + 10, "The next scroll can page again after collapse");
+    await collapseHistory();
+  }
+
+  // Deliver both requests in the same browser task so neither sees a committed page.
+  for (const wheelFirst of [true, false]) {
+    await viewport.evaluate((element) => { element.scrollTop = 0; });
+    await afterLayout();
+    await shadowClick("oc-sidebar-filter-trigger");
+    await page.locator("#oc-sidebar-recent-more").evaluate((button: HTMLElement, first) => {
+      const root = button.getRootNode() as ShadowRoot;
+      const scroll = root.querySelector<HTMLElement>(".oc-sidebar-task-scroll")!;
+      const wheel = () => {
+        const end = scroll.scrollHeight - scroll.clientHeight;
+        if (end <= 0) throw new Error("The Recent fixture must overflow");
+        scroll.scrollTop = end;
+        scroll.dispatchEvent(new WheelEvent("wheel", { bubbles: true, composed: true, deltaY: 120 }));
+      };
+      if (first) {
+        wheel();
+        button.click();
+      } else {
+        button.click();
+        wheel();
+      }
+    }, wheelFirst);
+    await historyRows.nth(fittedIds.length + 9).waitFor();
+    await afterLayout();
+    assert.deepEqual(await ids(), firstPage, `Competing ${wheelFirst ? "wheel-first" : "menu-first"} requests append one page`);
+    if (wheelFirst) await collapseHistory();
+  }
+
+  await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-group-mode-author").click();
+  await page.locator("#oc-sidebar-section-explicit").waitFor();
+  await historyRows.first().waitFor({ state: "detached" });
+  await shadowClick("oc-sidebar-filter-trigger");
+  await page.locator("#oc-sidebar-group-mode-__default__").click();
+  await historyRows.nth(firstPage.length - 1).waitFor();
+  assert.deepEqual(await ids(), firstPage, "Switching the sidebar filter retains the Recent page");
+
+  await shadowClick("oc-sidebar-filter-trigger");
+  const scopes = page.locator("#oc-sidebar-scope-segment");
+  await scopes.getByRole("radio", { name: /^私密/ }).click();
+  await page.locator("#oc-sidebar-row-mine_local_t-priv").waitFor();
+  await historyRows.first().waitFor({ state: "detached" });
+  await scopes.getByRole("radio", { name: "最近", exact: true }).click();
+  await historyRows.nth(firstPage.length - 1).waitFor();
+  assert.deepEqual(await ids(), firstPage, "Returning from Private retains the Recent page");
+  await page.keyboard.press("Escape");
+  await page.locator("#oc-sidebar-filter-popover").waitFor({ state: "hidden" });
+  await collapseHistory();
+
+  await page.evaluate(() => (window as any).fixture.setLongHistory(false));
+  await historyRows.first().waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1280, height: 820 });
+
   const badge = page.locator(`.valdi-sidebar-thread-badge[slot$='"t-run"]']`);
   const trigger = badge.locator(".thread-participants__badge");
   const avatar = trigger.locator(".thread-participants__avatar");
@@ -574,6 +721,29 @@ try {
     assert.ok(box && box.width > 0 && box.height > 0, "Expected a visible bounding box");
     return box;
   };
+
+  await page.evaluate(() => (window as any).fixture.setLongHistory(true));
+  await page.screenshot({ path: resolve(output, "desktop-history-alignment.png") });
+  const sidebar = page.getByTestId("valdi-workbench-sidebar-surface");
+  const origin = (await visibleBox(sidebar)).x;
+  const taskHeading = sidebar.getByText("任务", { exact: true });
+  const dateHeading = sidebar.getByText("昨天", { exact: true });
+  const usageLabel = sidebar.getByText("Agent 额度", { exact: true }).first();
+  const historyTitle = sidebar.getByText("History 0", { exact: true });
+  for (const label of [taskHeading, dateHeading, historyTitle, usageLabel]) {
+    const caption = await label.textContent();
+    const { x } = await visibleBox(label);
+    assert.ok(Math.abs(x - origin - 16) < 1, `"${caption}" starts 16 px into the sidebar (got ${x - origin})`);
+  }
+  const sharedBadge = page.locator(`.valdi-sidebar-thread-badge[slot$='"history-0"]']`);
+  const sharedPhotos = sharedBadge.locator("img");
+  await sharedPhotos.nth(1).waitFor({ state: "visible" });
+  assert.deepEqual(await sharedPhotos.evaluateAll((photos) => photos.map((photo) => photo.getAttribute("src"))), [
+    await page.evaluate(() => (window as any).fixture.photos.explicitPhoto),
+    await page.evaluate(() => (window as any).fixture.photos.resolvedPhoto),
+  ]);
+  await page.evaluate(() => (window as any).fixture.setLongHistory(false));
+  await historyTitle.waitFor({ state: "detached" });
 
   // A photo must actually load and occupy its slot on the same line as the title.
   await avatar.locator("img").waitFor({ state: "visible" });
@@ -693,6 +863,9 @@ try {
   await visibleBox(avatar);
 
   const touch = await browser.newContext({ viewport: { width: 1100, height: 790 }, hasTouch: true });
+  await touch.addInitScript(() => {
+    (window as any).__name = (value: unknown) => value;
+  });
   const touchPage = await touch.newPage();
   touchPage.on("pageerror", (error) => errors.push(error.message));
   await touchPage.goto(server.resolvedUrls!.local[0]!);
@@ -728,6 +901,47 @@ try {
   await touchPopup.waitFor({ state: "hidden" });
   await touchTrigger.waitFor({ state: "detached" });
   await visibleBox(touchPage.locator('.valdi-sidebar-group-avatar[slot="avatar:group:resolved"] img'));
+  await touchPage.setViewportSize({ width: 390, height: 740 });
+  await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
+  const drawer = touchPage.locator(".app-shell-floating-overlay-root[data-mobile-sidebar]");
+  const touchViewport = drawer.locator(".oc-sidebar-task-scroll");
+  const touchBox = await visibleBox(touchViewport);
+  const footerBox = await visibleBox(drawer.locator(".shell-sidebar__footer"));
+  assert.ok(touchBox.y + touchBox.height <= footerBox.y + 1, "The mobile scrollport clears the floating footer");
+  await touchPage.evaluate(() => {
+    (window as any).fixture.group(null, true);
+    (window as any).fixture.setLongHistory(true);
+  });
+  const touchHistory = drawer.locator('[id^="oc-sidebar-row-recent_local_history-"]');
+  await touchHistory.first().waitFor();
+  const touchInitial = await touchHistory.count();
+  await touchViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  const cdp = await touch.newCDPSession(touchPage);
+  const x = touchBox.x + 50;
+  const y = touchBox.y + touchBox.height - 28;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 60 }] });
+  await touchHistory.nth(touchInitial + 9).waitFor();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: touchBox.y + 30 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.equal(await touchHistory.count(), touchInitial + 10, "A held touch in the mobile drawer appends one page");
+  await touchPage.screenshot({ path: resolve(output, "touch-drawer-recent-history.png") });
+  await cdp.detach();
+  const readingPosition = await touchViewport.evaluate(async (element) => {
+    element.scrollTop = 240;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return element.scrollTop;
+  });
+  assert.ok(readingPosition > 0, "The reader has scrolled within the drawer");
+  await touchPage.keyboard.press("Escape");
+  await touchViewport.waitFor({ state: "detached" });
+  await touchPage.locator('[data-chrome-action-id="sidebar-toggle"]:visible').first().tap();
+  await touchViewport.waitFor();
+  await touchViewport.evaluate(() =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await touchViewport.evaluate((element) => element.scrollTop), readingPosition,
+    "Reopening the drawer restores the Recent scroll position");
+  assert.equal(await touchHistory.count(), touchInitial + 10, "Reopening keeps the loaded page");
   await touch.close();
 
   // The second line remains a row target after aligning the avatar with the title.
@@ -814,6 +1028,49 @@ try {
 
   const baseDock = await captureDockMetrics();
   assert.ok(baseDock.home && baseDock.settings && baseDock.account, "Dock buttons present in context mode");
+
+  // 7a. Account orb and popover render photo avatar and fall back to initial on image load error
+  const shadowAccountState = async (id: string) =>
+    page.evaluate((targetId) => {
+      const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+      const el = host?.shadowRoot?.getElementById(targetId);
+      if (!el) return null;
+      const imgs = [...el.querySelectorAll("img")].map((img) => ({
+        src: img.getAttribute("src") ?? "",
+        complete: img.complete,
+        naturalWidth: img.naturalWidth,
+      }));
+      return { text: (el.textContent ?? "").trim(), imgs };
+    }, id);
+
+  await page.evaluate(() => (window as any).fixture.setAccountAvatarUrl((window as any).fixture.photos.explicitPhoto));
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    const img = host?.shadowRoot?.getElementById("oc-sidebar-dock-account")?.querySelector("img");
+    return Boolean(img && img.complete && img.naturalWidth > 0);
+  });
+  await shadowClick("oc-sidebar-dock-account");
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    const img = host?.shadowRoot?.getElementById("oc-sidebar-account-identity")?.querySelector("img");
+    return Boolean(img && img.complete && img.naturalWidth > 0);
+  });
+  const loadedPopover = await shadowAccountState("oc-sidebar-account-identity");
+  assert.equal(loadedPopover?.imgs.length, 1, "Account popover renders avatar photo");
+
+  await page.evaluate(() => (window as any).fixture.setAccountAvatarUrl("data:image/png,broken"));
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    const dock = host?.shadowRoot?.getElementById("oc-sidebar-dock-account");
+    const pop = host?.shadowRoot?.getElementById("oc-sidebar-account-identity");
+    return Boolean(
+      dock && !dock.querySelector("img") && (dock.textContent ?? "").trim() === "L" &&
+      pop && !pop.querySelector("img") && (pop.textContent ?? "").includes("L"),
+    );
+  });
+  await shadowClick("oc-sidebar-dock-account");
+  await page.evaluate(() => (window as any).fixture.setAccountAvatarUrl(null));
+  await page.waitForTimeout(80);
 
   await shadowClick("oc-sidebar-dock-shell.applications");
   await page.waitForTimeout(120);

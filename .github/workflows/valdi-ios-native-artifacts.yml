@@ -8,6 +8,7 @@ on:
       - apps/ios/scripts/valdi-manifest.json
       - apps/ios/scripts/valdi-artifact-fingerprint.mjs
       - apps/ios/scripts/build-valdi-ios.mjs
+      - packages/valdi-artifacts/**
       - packages/design-system-valdi/**
       - .github/workflows/valdi-ios-native-artifacts.yml
       - .github/actions/valdi-ios-xcframework/action.yml

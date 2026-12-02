@@ -1,0 +1,2 @@
+tests/composer/hunyuan-speech.test.ts
+tests/composer/speech-model-configuration.test.ts

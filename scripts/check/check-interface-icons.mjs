@@ -102,7 +102,7 @@ function sources(directory) {
 }
 if (process.argv[1] && existsSyncEntry(process.argv[1]) && realpathSyncEntry(process.argv[1]) === realpathSyncEntry(new URL(import.meta.url))) {
   const directories = process.argv.slice(2);
-  const files = (directories.length ? directories : ["apps/workbench-web/src", "apps/mobile/src", "packages", "plugins"]).flatMap(directory => sources(resolve(root, directory)));
+  const files = (directories.length ? directories : ["apps/workbench-web/src", "packages", "plugins"]).flatMap(directory => sources(resolve(root, directory)));
   const errors = files.flatMap(file => /\.s?css$/.test(file)
     ? inspectInterfaceIconStyles(readFileSync(file, "utf8"), relative(root, file).replaceAll("\\", "/"))
     : inspectInterfaceIcons(readFileSync(file, "utf8"), relative(root, file).replaceAll("\\", "/")));

@@ -1,0 +1,12 @@
+{
+  "name": "@opencraft/design-system-valdi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./presenters": "./src/presenters/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p src/presenters/tsconfig.json --noEmit"
+  }
+}

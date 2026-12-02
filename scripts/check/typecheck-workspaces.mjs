@@ -8,7 +8,7 @@ import { selectWorkspaceManifests } from "./workspace-typecheck-plan.mjs";
 // memory. OPENCRAFT_TYPECHECK_CONCURRENCY overrides it. Output is buffered per
 // workspace and printed in full only for failures.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,17 +17,38 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 const patterns = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).workspaces;
-const trackedManifests = execFileSync("git", ["ls-files", "--", "**/package.json"], { cwd: root, encoding: "utf8" }).split("\n");
-const workspaces = selectWorkspaceManifests(patterns, trackedManifests)
+let candidateManifests;
+try {
+  candidateManifests = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "**/package.json"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).split("\n");
+} catch {
+  candidateManifests = ["apps", "packages", "plugins"].flatMap((group) => {
+    const groupDir = join(root, group);
+    if (!existsSync(groupDir)) return [];
+    return readdirSync(groupDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${group}/${entry.name}/package.json`);
+  });
+}
+const workspaces = selectWorkspaceManifests(patterns, candidateManifests)
+  .filter((file) => existsSync(join(root, file)))
   .map((file) => ({ dir: dirname(file), manifest: JSON.parse(readFileSync(join(root, file), "utf8")) }))
   .filter(({ manifest }) => typeof manifest.scripts?.typecheck === "string");
 
 // Start the largest projects first so a big one never runs alone at the end.
 const sourceCounts = new Map();
-for (const file of execFileSync("git", ["ls-files", "--", "*.ts", "*.tsx", "*.mts"], {
-  cwd: root,
-  encoding: "utf8",
-}).split("\n")) {
+let trackedSources = [];
+try {
+  trackedSources = execFileSync("git", ["ls-files", "--", "*.ts", "*.tsx", "*.mts"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).split("\n");
+} catch {}
+for (const file of trackedSources) {
   const dir = file.split("/").slice(0, 2).join("/");
   sourceCounts.set(dir, (sourceCounts.get(dir) ?? 0) + 1);
 }

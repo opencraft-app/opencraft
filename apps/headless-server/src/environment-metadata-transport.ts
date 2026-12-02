@@ -219,9 +219,9 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
     let admitted: EnvironmentExecutionScope | undefined;
     try {
       if (method && requiresEnvironmentAuthority(method, context.collaborationRequestId) && !collaborationQueueAdmission) {
-        admitted = await this.metadata.admit(environmentScopeRequest(context, this.hostId, params));
+        admitted = await this.metadata.admit(environmentScopeRequest(context, this.hostId, params, "human"));
         // The submission may have lost authority while the owner answered.
-        environmentScopeRequest(context, this.hostId, params);
+        environmentScopeRequest(context, this.hostId, params, "human");
       }
     } catch {
       if (value.id !== undefined)
@@ -245,9 +245,9 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
         if (method === "thread/fork") {
           const projectId =
             typeof params.threadId === "string" ? await this.metadata.project(this.hostId, params.threadId) : null;
-          scope = await this.metadata.admit(environmentScopeRequest(context, this.hostId, { projectId }));
-        } else scope = admitted ?? (await this.metadata.admit(environmentScopeRequest(context, this.hostId, params)));
-        environmentScopeRequest(context, this.hostId, params);
+          scope = await this.metadata.admit(environmentScopeRequest(context, this.hostId, { projectId }, "human"));
+        } else scope = admitted ?? (await this.metadata.admit(environmentScopeRequest(context, this.hostId, params, "human")));
+        environmentScopeRequest(context, this.hostId, params, "human");
       }
       if (value.id !== undefined && method && TRACKED.includes(method)) {
         if (this.pending.size >= 512) throw new Error("Environment request limit reached");

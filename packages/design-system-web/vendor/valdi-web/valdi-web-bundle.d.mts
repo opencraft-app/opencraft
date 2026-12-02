@@ -87,6 +87,11 @@ export type IconName =
   | "keyboard"
   | "mic"
   | "shield"
+  | "appearance"
+  | "database"
+  | "sidebar"
+  | "sidebarCollapsed"
+  | "sidebarEmpty"
   | "arrowUp"
   | "arrowDown"
   | "reply"
@@ -102,6 +107,7 @@ export type IconName =
   | "at"
   | "lightning"
   | "lightningOutline"
+  | "lightningFilled"
   | "model"
   | "reset"
   | "cloud"
@@ -158,10 +164,87 @@ export declare function valdiTouch(explicit?: boolean): boolean;
 
 export type ValdiUiDensity = "touch" | "compact";
 
+export interface SafeEdgeInsets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+export interface SafeHeaderControlsInsets {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+}
+
+export interface WindowSafeArea {
+  readonly edge: SafeEdgeInsets;
+  readonly header: SafeHeaderControlsInsets;
+}
+
+export interface RawSafeAreaInput {
+  readonly safeAreaTop?: number;
+  readonly safeAreaRight?: number;
+  readonly safeAreaBottom?: number;
+  readonly safeAreaLeft?: number;
+  readonly safeHeaderLeft?: number;
+  readonly safeHeaderRight?: number;
+  readonly safeHeaderTop?: number;
+}
+
+export interface SplitShellSafeAreaOptions {
+  readonly splitSidebarVisible: boolean;
+  readonly sidebarWidth?: number;
+  readonly baseHeaderInsetX?: number;
+  readonly headerControlClearanceGap?: number;
+  readonly headerControlButtonHeight?: number;
+}
+
+export interface SplitShellSafeAreaAllocation {
+  readonly sidebarTopPad: number;
+  readonly sidebarBottomPad: number;
+  readonly sidebarHeaderLeftPad: number;
+  readonly sidebarHeaderRightPad: number;
+  readonly sidebarHeaderBottomPad: number;
+  readonly sidebarBodyLeftPad: number;
+  readonly stageSafeArea: WindowSafeArea;
+  readonly drawerTopPad: number;
+  readonly drawerBottomPad: number;
+  readonly drawerHeaderLeftPad: number;
+  readonly drawerHeaderBottomPad: number;
+  readonly drawerBodyLeftPad: number;
+}
+
+export declare const ZERO_WINDOW_SAFE_AREA: WindowSafeArea;
+export declare function resolveWindowSafeArea(
+  input?: RawSafeAreaInput | null,
+  fallback?: WindowSafeArea,
+): WindowSafeArea;
+export declare function allocateSplitShellSafeArea(
+  safeArea: WindowSafeArea,
+  options: SplitShellSafeAreaOptions,
+): SplitShellSafeAreaAllocation;
+export declare function resolveStageHeaderPadding(
+  safeArea: WindowSafeArea,
+  options?: {
+    readonly baseInsetX?: number;
+    readonly baseTop?: number;
+    readonly baseBottom?: number;
+    readonly clearanceGap?: number;
+    readonly buttonHeight?: number;
+  },
+): {
+  readonly paddingTop: number;
+  readonly paddingBottom: number;
+  readonly paddingLeft: number;
+  readonly paddingRight: number;
+};
+
 export interface ValdiEnvironmentState {
   readonly density: ValdiUiDensity;
   readonly dark: boolean;
   readonly reducedMotion: boolean;
+  readonly safeArea: WindowSafeArea;
 }
 
 export interface ValdiEnvironmentPatch {
@@ -169,6 +252,7 @@ export interface ValdiEnvironmentPatch {
   readonly touch?: boolean;
   readonly dark?: boolean;
   readonly reducedMotion?: boolean;
+  readonly safeArea?: WindowSafeArea;
 }
 
 export interface ValdiEnvironmentContext {
@@ -176,6 +260,7 @@ export interface ValdiEnvironmentContext {
   readonly density?: ValdiUiDensity;
   readonly dark?: boolean;
   readonly reducedMotion?: boolean;
+  readonly safeArea?: WindowSafeArea;
 }
 
 export interface ResolvedValdiEnvironment {
@@ -183,6 +268,7 @@ export interface ResolvedValdiEnvironment {
   readonly touch: boolean;
   readonly dark: boolean;
   readonly reducedMotion: boolean;
+  readonly safeArea: WindowSafeArea;
   readonly c: ColorTokens;
 }
 
@@ -191,6 +277,7 @@ export type ValdiEnvironmentScopeProps = {
   readonly touch?: boolean;
   readonly dark?: boolean;
   readonly reducedMotion?: boolean;
+  readonly safeArea?: WindowSafeArea;
 };
 
 export declare const ValdiEnvironmentScope: ValdiComponentConstructor<ValdiEnvironmentScopeProps, ValdiEnvironmentContext>;
@@ -1191,6 +1278,7 @@ export declare const SettingsListItem: ValdiComponentConstructor<{
   metadata?: string;
   error?: string;
   icon?: IconName;
+  avatarUrl?: string;
   statusTone?: "active" | "inactive" | "warning" | "danger";
   divider?: boolean;
   touch?: boolean;
@@ -1516,6 +1604,13 @@ export type TokenUsageGatewaySection = {
   readonly onManageModels?: () => void;
 };
 
+export type TokenUsageEmptyState = {
+  readonly title: string;
+  readonly description: string;
+  readonly actionLabel?: string;
+  readonly onAction?: () => void;
+};
+
 export type TokenUsageDashboardProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
@@ -1523,9 +1618,11 @@ export type TokenUsageDashboardProps = {
   readonly title: string;
   readonly subtitle: string;
   readonly refreshLabel: string;
+  readonly hideRefresh?: boolean;
   readonly loading?: boolean;
   readonly loadingText?: string;
   readonly errorMessage?: string;
+  readonly emptyState?: TokenUsageEmptyState;
   readonly localUsage?: TokenUsageLocalSection;
   readonly gatewayBudget?: TokenUsageGatewaySection;
   readonly ledger?: TokenUsageLedgerSection;
@@ -1783,6 +1880,7 @@ export type InboxGroupItem = {
   readonly selected?: boolean;
   readonly isAssistant?: boolean;
   readonly iconKind?: "bot" | "user" | "chat";
+  readonly avatarUrl?: string;
   readonly disabled?: boolean;
 };
 
@@ -1791,6 +1889,7 @@ export type InboxMemberItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly reachable?: boolean;
   readonly busy?: boolean;
 };
@@ -1819,6 +1918,7 @@ export type InboxTeamMemberItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly reachable?: boolean;
   readonly busy?: boolean;
   readonly deskLabel?: string;
@@ -2209,6 +2309,7 @@ export type ValdiGroupCandidateItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly selected: boolean;
   readonly disabled?: boolean;
 };
@@ -2254,6 +2355,7 @@ export type ValdiDeskConversationItem = {
   readonly actorId: string;
   readonly displayName: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly selected?: boolean;
 };
 
@@ -2744,6 +2846,8 @@ export type WorkbenchSidebarProps = {
   readonly onToggleSubtree: (parentIdentity: string) => void;
   readonly onShowMore: (sectionId: string, projectKey?: string) => void;
   readonly onShowLess: (sectionId: string, projectKey?: string) => void;
+  readonly recentHistoryMoreLabel?: string;
+  readonly recentHistoryLessLabel?: string;
   readonly onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => void;
 
   readonly usage?: WorkbenchSidebarUsageModel | null;
@@ -2895,6 +2999,7 @@ export type ModelPickerEffortOption = {
 export type ModelPickerSurfaceProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly presentation?: "popover" | "sheet";
   readonly layer: "models" | "effort";
   readonly reasoningLabel: string;
   readonly activeEffortId?: string | null;
@@ -2906,6 +3011,7 @@ export type ModelPickerSurfaceProps = {
   readonly fastModeActive?: boolean;
   readonly fastModeLabel?: string;
   readonly canResetEffort?: boolean;
+  readonly effortAtDefault?: boolean;
   readonly resetEffortLabel?: string;
   readonly effortDisabled?: boolean;
   readonly machineSectionLabel?: string;
@@ -2916,15 +3022,21 @@ export type ModelPickerSurfaceProps = {
   readonly selectedAgentId?: string;
   readonly crossMachineNotice?: string;
   readonly handoffNotice?: string;
+  readonly readiness?: AgentReadinessProps;
   readonly searchLabel: string;
   readonly clearSearchLabel?: string;
   readonly query: string;
   readonly modelsHeading: string;
   readonly families: readonly ModelPickerFamilyItem[];
+  readonly loading?: boolean;
+  readonly loadingLabel?: string;
   readonly emptySearchText?: string;
+  readonly emptyCatalogTitle?: string;
+  readonly emptyCatalogHint?: string;
   readonly statusMessage?: string;
   readonly statusError?: boolean;
   readonly retryLabel?: string;
+  readonly manageAgentsLabel?: string;
   readonly configureLabel?: string;
   readonly busy?: boolean;
   readonly onSwitchToModels: () => void;
@@ -2936,6 +3048,7 @@ export type ModelPickerSurfaceProps = {
   readonly onQueryChange: (query: string) => void;
   readonly onSelectFamily: (familyId: string) => void;
   readonly onRetry?: () => void;
+  readonly onManageAgents?: () => void;
   readonly onConfigure?: () => void;
   readonly onHaptic?: (style: string) => void;
 };
@@ -4034,10 +4147,18 @@ export interface GlassIconPillProps {
   readonly touch?: boolean;
   readonly selected?: boolean;
   readonly disabled?: boolean;
+  readonly forceSelfDrawn?: boolean;
   readonly haptic?: HapticStyle;
   readonly onPress: () => void;
 }
 export declare const GlassIconPill: ValdiComponentConstructor<GlassIconPillProps>;
+export declare function parseIosMajorVersion(versionRaw: string | undefined | null): number;
+export declare function shouldUseNativeIos26LiquidGlass(forceSelfDrawn?: boolean): boolean;
+export declare function buildHollowCapsuleRingPath(
+  width: number,
+  height: number,
+  ringThickness?: number,
+): Uint8Array;
 
 export interface GlassActionGroupItem {
   readonly id: string;
@@ -4056,6 +4177,7 @@ export interface GlassActionGroupPillProps {
   readonly touch?: boolean;
   readonly height?: number;
   readonly iconSize?: number;
+  readonly forceSelfDrawn?: boolean;
 }
 export declare const GlassActionGroupPill: ValdiComponentConstructor<GlassActionGroupPillProps>;
 

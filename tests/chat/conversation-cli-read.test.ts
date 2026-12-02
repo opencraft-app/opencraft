@@ -69,10 +69,10 @@ test('old Host capabilities fail before issuing content reads or mutations', asy
 test('unsupported engines reject bounded logs before any native history read', () => {
   let opened = 0;
   const execution = createRoutedConversationExecution(() => ({hostState: () => 'idle', accept() { opened++; throw Error('must not open'); }}),
-    {machineId:'fixture',engines:['dsh'],getInputs:async()=>undefined});
-  const server = execution.directory().servers.find((row: any) => row.engine === 'dsh');
+    {machineId:'fixture',engines:['dsh-acp'],getInputs:async()=>undefined});
+  const server = execution.directory().servers.find((row: any) => row.engine === 'dsh-acp');
   assert.equal(server.capabilities.read, false); assert.equal(server.capabilities.boundedRead, false);
-  assert.throws(() => execution.readBounded({serverId:server.serverId,threadId:'legacy-dsh'},null), {code:'unsupported_capability'});
+  assert.throws(() => execution.readBounded({serverId:server.serverId,threadId:'dsh_acp_legacy'},null), {code:'unsupported_capability'});
   assert.equal(opened,0);
 });
 

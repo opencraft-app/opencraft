@@ -1,0 +1,11 @@
+{
+  "name": "@opencraft/android",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stage:web": "node ./scripts/stage-web-workbench.mjs",
+    "build:apk": "bash ./scripts/build-apk.sh",
+    "build:release": "bash ./scripts/build-release-apk.sh"
+  }
+}

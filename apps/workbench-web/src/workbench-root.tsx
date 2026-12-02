@@ -26,6 +26,7 @@ import {
   subscribeCloudRelayStandalonePortal,
 } from "./runtime/cloud-relay-banner-state";
 import { TurnNotificationsProvider } from "./runtime/turn-notifications-context";
+import { mobileContainer } from "./runtime/mobile-container";
 import { WorkbenchPanelRuntimeProvider } from "./runtime/panel-runtime-context";
 import {
   createWebWorkbenchApplication,
@@ -142,7 +143,9 @@ export function WorkbenchRoot({ application }: { readonly application: WebWorkbe
         <ApplicationDesktopProvider navigation={application.supervisor.navigation}>
           <WorkbenchContent application={application} />
           <Suspense fallback={null}>
-            <LazyCloudRelayPairingOverlay isHostless={application.supervisor.mode === "hostless"} />
+            <LazyCloudRelayPairingOverlay
+              isHostless={application.supervisor.mode === "hostless" && mobileContainer() === null}
+            />
           </Suspense>
         </ApplicationDesktopProvider>
       </AsyncNoticesProvider>

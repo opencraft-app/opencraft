@@ -47,7 +47,6 @@ function fixture(options: { lazy?: boolean } = {}) {
           : null,
       isCurrent: (context) =>
         state.enabled && context.generation === state.generation && context.expiresAt > Date.now(),
-      bindings: () => [{ provider: "local", subject: "fixture" }],
       onAuthorityChanged: subscribe(actorListeners),
     },
     membership: { revocationRevision: () => state.revision, onAuthorityChanged: subscribe(memberListeners) },

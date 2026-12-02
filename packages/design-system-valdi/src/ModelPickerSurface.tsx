@@ -1,10 +1,13 @@
-import { AnimationCurve } from "valdi_core/src/AnimationOptions";
-import { StatefulComponent } from "valdi_core/src/Component";
-import { systemFont, systemMediumFont, systemSemiboldFont } from "valdi_core/src/SystemFont";
+import { Component, StatefulComponent } from "valdi_core/src/Component";
+import { AgentReadinessSurface, type AgentReadinessProps } from "./AgentReadinessSurface";
+import { Banner } from "./Banner";
+import { Button } from "./Button";
 import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
-import { themeColors } from "./tokens";
+import { SegmentedControl } from "./SegmentedControl";
+import { SettingsGroup } from "./SettingsGroup";
+import { TextField } from "./TextField";
 
 export type ModelPickerMachineTab = {
   readonly id: string;
@@ -38,6 +41,8 @@ export type ModelPickerEffortOption = {
 export type ModelPickerSurfaceProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
+  /** `"popover"` renders flush desktop/Web menu anatomy with pinned header and scrollable list; `"sheet"` (default) renders mobile card sheet anatomy. */
+  readonly presentation?: "popover" | "sheet";
   readonly layer: "models" | "effort";
   readonly reasoningLabel: string;
   readonly activeEffortId?: string | null;
@@ -49,6 +54,7 @@ export type ModelPickerSurfaceProps = {
   readonly fastModeActive?: boolean;
   readonly fastModeLabel?: string;
   readonly canResetEffort?: boolean;
+  readonly effortAtDefault?: boolean;
   readonly resetEffortLabel?: string;
   readonly effortDisabled?: boolean;
   readonly machineSectionLabel?: string;
@@ -59,15 +65,21 @@ export type ModelPickerSurfaceProps = {
   readonly selectedAgentId?: string;
   readonly crossMachineNotice?: string;
   readonly handoffNotice?: string;
+  readonly readiness?: AgentReadinessProps;
   readonly searchLabel: string;
   readonly clearSearchLabel?: string;
   readonly query: string;
   readonly modelsHeading: string;
   readonly families: readonly ModelPickerFamilyItem[];
+  readonly loading?: boolean;
+  readonly loadingLabel?: string;
   readonly emptySearchText?: string;
+  readonly emptyCatalogTitle?: string;
+  readonly emptyCatalogHint?: string;
   readonly statusMessage?: string;
   readonly statusError?: boolean;
   readonly retryLabel?: string;
+  readonly manageAgentsLabel?: string;
   readonly configureLabel?: string;
   readonly busy?: boolean;
   readonly onSwitchToModels: () => void;
@@ -79,12 +91,15 @@ export type ModelPickerSurfaceProps = {
   readonly onQueryChange: (query: string) => void;
   readonly onSelectFamily: (familyId: string) => void;
   readonly onRetry?: () => void;
+  readonly onManageAgents?: () => void;
   readonly onConfigure?: () => void;
   readonly onHaptic?: (style: string) => void;
 };
 
 type FamilyRowProps = {
   readonly item: ModelPickerFamilyItem;
+  readonly divider: boolean;
+  readonly compact?: boolean;
   readonly touch?: boolean;
   readonly dark?: boolean;
   readonly onSelect: (id: string) => void;
@@ -98,320 +113,143 @@ class ModelFamilyRow extends StatefulComponent<FamilyRowProps, FamilyRowState> {
   state: FamilyRowState = { pressing: false };
 
   onRender(): void {
-    const { item, onSelect } = this.viewModel;
-    const { dark, c, m } = resolveEnvironment(this);
+    const { item, divider, compact, onSelect } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const disabled = Boolean(item.disabled);
     const pressing = this.state.pressing && !disabled;
-    const selectedBg = dark ? "rgba(237, 237, 237, 0.085)" : "rgba(48, 48, 48, 0.056)";
-    const pressedBg = dark ? "rgba(237, 237, 237, 0.13)" : "rgba(48, 48, 48, 0.092)";
 
-    <view
-      class="oc-ghost-button"
-      width="100%"
-      minHeight={m.touch ? 44 : 36}
-      paddingLeft={12}
-      paddingRight={12}
-      paddingTop={6}
-      paddingBottom={6}
-      borderRadius={10}
-      flexDirection="row"
-      alignItems="center"
-      gap={10}
-      backgroundColor={pressing ? pressedBg : item.selected ? selectedBg : undefined}
-      opacity={disabled ? 0.45 : 1}
-      accessibilityId={`oc-model-family-${item.id}`}
-      accessibilityLabel={item.label}
-      accessibilityCategory="button"
-      accessibilityStateSelected={Boolean(item.selected)}
-      accessibilityStateDisabled={disabled}
-      onTouchStart={disabled ? undefined : () => this.setState({ pressing: true })}
-      onTouchEnd={disabled ? undefined : () => this.setState({ pressing: false })}
-      onTap={
-        disabled
-          ? undefined
-          : () => {
-              triggerHaptic("selection");
-              onSelect(item.id);
-            }
-      }
-    >
-      <label
-        value={item.label}
-        font={item.selected ? systemSemiboldFont(m.touch ? 15.5 : 14) : systemFont(m.touch ? 15.5 : 14)}
-        color={disabled ? c.disabled : c.ink}
-        flexGrow={1}
-        flexShrink={1}
-        minWidth={0}
-        numberOfLines={1}
-      />
-      {item.backupLabel && (
-        <view
-          paddingLeft={7}
-          paddingRight={7}
-          paddingTop={2}
-          paddingBottom={2}
-          borderRadius={6}
-          backgroundColor={c.trackSubtle}
-          accessibilityNavigation="ignored"
-        >
-          <label value={item.backupLabel} font={systemMediumFont(11.5)} color={c.muted} numberOfLines={1} />
-        </view>
-      )}
-      <view width={20} alignItems="center" justifyContent="center" accessibilityNavigation="ignored">
-        {item.selected && <Icon name="check" size={16} color={c.ink} />}
-      </view>
-    </view>;
-  }
-}
-
-type CapsuleSliderProps = {
-  readonly label: string;
-  readonly options: readonly ModelPickerEffortOption[];
-  readonly activeId: string | null | undefined;
-  readonly disabled?: boolean;
-  readonly touch?: boolean;
-  readonly dark?: boolean;
-  readonly onSelect: (id: string) => void;
-};
-
-type CapsuleSliderState = {
-  trackWidth: number;
-  pressing: boolean;
-};
-
-/**
- * Native Valdi counterpart of `@opencraft/design-system-web/discrete-slider` (`appearance="capsule"`).
- */
-class ValdiCapsuleDiscreteSlider extends StatefulComponent<CapsuleSliderProps, CapsuleSliderState> {
-  state: CapsuleSliderState = { trackWidth: 0, pressing: false };
-
-  private setPressing(pressing: boolean): void {
-    if (this.state.pressing === pressing) return;
-    this.animate({ duration: 0.12, curve: AnimationCurve.EaseOut }, () => {
-      this.setState({ pressing });
-    });
-  }
-
-  private selectAtX(x: number): void {
-    const { options, disabled, activeId, onSelect } = this.viewModel;
-    if (disabled || options.length === 0) return;
-    const width = this.state.trackWidth;
-    if (width <= 0) return;
-    const thumbSize = this.viewModel.touch !== false ? 32 : 28;
-    const usable = Math.max(1, width - thumbSize);
-    const clampedRatio = Math.max(0, Math.min(1, (x - thumbSize / 2) / usable));
-    const idx = Math.round(clampedRatio * Math.max(0, options.length - 1));
-    const chosen = options[idx];
-    if (chosen && chosen.id !== activeId) {
-      triggerHaptic("selection");
-      onSelect(chosen.id);
-    }
-  }
-
-  onRender(): void {
-    const { label, options, activeId, disabled, touch, dark, onSelect } = this.viewModel;
-    const c = themeColors(dark);
-    const isTouch = touch !== false;
-    const count = options.length;
-    if (count === 0) return;
-
-    const selectedIdx = options.findIndex((o) => o.id === activeId);
-    const resolvedIdx = selectedIdx >= 0 ? selectedIdx : 0;
-    const hasSelection = selectedIdx >= 0;
-    const maxStep = Math.max(1, count - 1);
-    const ratio = count === 1 ? 1 : resolvedIdx / maxStep;
-
-    const trackHeight = isTouch ? 32 : 28;
-    const thumbSize = isTouch ? 32 : 28;
-    const hitHeight = isTouch ? 46 : 40;
-    const measuredW = this.state.trackWidth;
-    const fallbackW = 320;
-    const effectiveW = measuredW > 0 ? measuredW : fallbackW;
-    const usableSpan = Math.max(0, effectiveW - thumbSize);
-    const thumbLeft = Math.round(ratio * usableSpan * 10) / 10;
-    const fillWidth = Math.max(thumbSize, Math.round((thumbLeft + thumbSize) * 10) / 10);
-
-    const trackBg = dark ? "rgba(237, 237, 237, 0.095)" : "rgba(48, 48, 48, 0.072)";
-    const knobBg = dark ? "#f4f4f6" : "#ffffff";
-    const knobShadow = this.state.pressing
-      ? dark
-        ? "complex 0 2 10 rgba(0, 0, 0, 0.50)"
-        : "complex 0 2 8 rgba(24, 24, 28, 0.22)"
-      : dark
-        ? "complex 0 2 6 rgba(0, 0, 0, 0.42)"
-        : "complex 0 1.5 5 rgba(24, 24, 28, 0.16)";
-
-    <view width="100%" gap={8} opacity={disabled ? 0.48 : 1} accessibilityId="oc-model-effort-segment">
+    if (compact) {
       <view
+        class="oc-model-choice-row oc-settings-row"
         width="100%"
-        height={hitHeight}
-        justifyContent="center"
-        position="relative"
-        onLayout={(frame) => {
-          if (Math.abs(frame.width - this.state.trackWidth) > 0.5) {
-            this.setState({ trackWidth: frame.width });
-          }
-        }}
-        onTouchStart={disabled ? undefined : () => this.setPressing(true)}
-        onTouchEnd={disabled ? undefined : () => this.setPressing(false)}
-        onDrag={
+        minHeight={m.touch ? 42 : 32}
+        paddingLeft={8}
+        paddingRight={8}
+        paddingTop={5}
+        paddingBottom={5}
+        borderRadius={m.radii.control}
+        flexDirection="row"
+        alignItems="center"
+        gap={8}
+        backgroundColor={pressing ? c.trackSubtle : undefined}
+        accessibilityId={`oc-model-family-${item.id}`}
+        accessibilityLabel={item.label}
+        accessibilityCategory="button"
+        accessibilityStateSelected={Boolean(item.selected)}
+        accessibilityStateDisabled={disabled}
+        onTouchStart={disabled ? undefined : () => this.setState({ pressing: true })}
+        onTouchEnd={disabled ? undefined : () => this.setState({ pressing: false })}
+        onTap={
           disabled
             ? undefined
-            : (event) => {
-                this.setPressing(event.state !== 2);
-                this.selectAtX(event.x);
+            : () => {
+                triggerHaptic("selection");
+                onSelect(item.id);
               }
         }
       >
-        {/* Capsule Track */}
-        <view
-          width="100%"
-          height={trackHeight}
-          borderRadius={trackHeight / 2}
-          backgroundColor={trackBg}
-          borderWidth={0.5}
-          borderColor={c.border}
-          position="relative"
-          justifyContent="center"
-        >
-          {/* Filled Capsule Range */}
-          {hasSelection && measuredW > 0 && (
-            <view
-              position="absolute"
-              left={0}
-              top={0}
-              bottom={0}
-              width={fillWidth}
-              borderRadius={trackHeight / 2}
-              backgroundColor={c.accent}
-              accessibilityNavigation="ignored"
-            />
-          )}
-
-          {/* Discrete Stop Ticks */}
+        <label
+          value={item.label}
+          font={m.fonts.body}
+          color={disabled ? c.disabled : c.ink}
+          flexGrow={1}
+          flexShrink={1}
+          minWidth={0}
+          numberOfLines={1}
+        />
+        {item.backupLabel && (
           <view
-            position="absolute"
-            left={thumbSize / 2}
-            right={thumbSize / 2}
-            top={0}
-            bottom={0}
-            flexDirection="row"
-            alignItems="center"
-            justifyContent="space-between"
+            paddingLeft={6}
+            paddingRight={6}
+            paddingTop={1}
+            paddingBottom={1}
+            borderRadius={m.radii.pill}
+            backgroundColor={c.recessed}
+            borderWidth={0.5}
+            borderColor={c.border}
             accessibilityNavigation="ignored"
           >
-            {options.map((opt, idx) => {
-              const filled = hasSelection && idx <= resolvedIdx;
-              return (
-                <view
-                  key={`tick-${opt.id}`}
-                  width={4}
-                  height={4}
-                  borderRadius={2}
-                  backgroundColor={filled ? "#ffffff" : c.disabled}
-                  opacity={idx === resolvedIdx && hasSelection ? 0 : filled ? 0.65 : 0.45}
-                />
-              );
-            })}
+            <label value={item.backupLabel} font={m.fonts.caption} color={c.muted} numberOfLines={1} />
+          </view>
+        )}
+        {item.selected && (
+          <view width={16} alignItems="center" justifyContent="center" accessibilityNavigation="ignored">
+            <Icon name="check" size={16} color={c.ink} />
+          </view>
+        )}
+      </view>;
+      return;
+    }
+
+    <view width="100%">
+      {divider && <view height={0.5} marginLeft={14} marginRight={14} backgroundColor={c.border} />}
+      <view width="100%" paddingLeft={6} paddingRight={6} paddingTop={3} paddingBottom={3}>
+        <view
+          class="oc-model-choice-row oc-settings-row"
+          width="100%"
+          minHeight={m.touch ? 46 : 38}
+          paddingLeft={10}
+          paddingRight={10}
+          paddingTop={6}
+          paddingBottom={6}
+          borderRadius={m.radii.control}
+          flexDirection="row"
+          alignItems="center"
+          gap={8}
+          backgroundColor={pressing ? c.trackSubtle : item.selected ? c.trackSoft : undefined}
+          accessibilityId={`oc-model-family-${item.id}`}
+          accessibilityLabel={item.label}
+          accessibilityCategory="button"
+          accessibilityStateSelected={Boolean(item.selected)}
+          accessibilityStateDisabled={disabled}
+          onTouchStart={disabled ? undefined : () => this.setState({ pressing: true })}
+          onTouchEnd={disabled ? undefined : () => this.setState({ pressing: false })}
+          onTap={
+            disabled
+              ? undefined
+              : () => {
+                  triggerHaptic("selection");
+                  onSelect(item.id);
+                }
+          }
+        >
+          <label
+            value={item.label}
+            font={item.selected ? m.fonts.rowTitle : m.fonts.body}
+            color={disabled ? c.disabled : c.ink}
+            flexGrow={1}
+            flexShrink={1}
+            minWidth={0}
+            numberOfLines={1}
+          />
+          {item.backupLabel && (
+            <view
+              paddingLeft={6}
+              paddingRight={6}
+              paddingTop={2}
+              paddingBottom={2}
+              borderRadius={m.radii.pill}
+              backgroundColor={c.recessed}
+              borderWidth={0.5}
+              borderColor={c.border}
+              accessibilityNavigation="ignored"
+            >
+              <label value={item.backupLabel} font={m.fonts.caption} color={c.muted} numberOfLines={1} />
+            </view>
+          )}
+          <view width={18} alignItems="center" justifyContent="center" accessibilityNavigation="ignored">
+            {item.selected && <Icon name="check" size={15} color={c.accent} />}
           </view>
         </view>
-
-        {/* Visual Elevated Knob */}
-        {hasSelection && measuredW > 0 && (
-          <view
-            position="absolute"
-            left={thumbLeft}
-            top={(hitHeight - thumbSize) / 2}
-            width={thumbSize}
-            height={thumbSize}
-            borderRadius={thumbSize / 2}
-            backgroundColor={knobBg}
-            borderWidth={0.5}
-            borderColor={dark ? "rgba(255, 255, 255, 0.24)" : "rgba(48, 48, 48, 0.14)"}
-            scaleX={this.state.pressing && !disabled ? 1.06 : 1}
-            scaleY={this.state.pressing && !disabled ? 1.06 : 1}
-            boxShadow={knobShadow}
-            accessibilityNavigation="ignored"
-          />
-        )}
-
-        {/* Accessible & Tap-Direct Discrete Stop Targets */}
-        <view
-          position="absolute"
-          left={0}
-          right={0}
-          top={0}
-          bottom={0}
-          flexDirection="row"
-          alignItems="stretch"
-        >
-          {options.map((opt) => {
-            const isSelected = opt.id === activeId;
-            return (
-              <view
-                key={`stop-${opt.id}`}
-                flexGrow={1}
-                flexBasis={0}
-                accessibilityId={`oc-model-effort-stop-${opt.id}`}
-                accessibilityLabel={`${label}: ${opt.label}`}
-                accessibilityCategory="button"
-                accessibilityStateSelected={isSelected}
-                accessibilityStateDisabled={Boolean(disabled)}
-                onTap={
-                  disabled
-                    ? undefined
-                    : () => {
-                        triggerHaptic("selection");
-                        onSelect(opt.id);
-                      }
-                }
-              />
-            );
-          })}
-        </view>
-      </view>
-
-      {/* Stop Labels Row */}
-      <view width="100%" flexDirection="row" alignItems="center" justifyContent="space-between" paddingLeft={4} paddingRight={4}>
-        {options.map((opt, idx) => {
-          const isSelected = opt.id === activeId;
-          const align = idx === 0 ? "left" : idx === count - 1 ? "right" : "center";
-          return (
-            <label
-              key={`lbl-${opt.id}`}
-              value={opt.label}
-              font={isSelected ? systemSemiboldFont(12.5) : systemFont(12)}
-              color={isSelected ? c.ink : c.muted}
-              textAlign={align}
-              numberOfLines={1}
-              accessibilityNavigation="ignored"
-            />
-          );
-        })}
       </view>
     </view>;
   }
 }
 
-type SurfaceState = {
-  pressingAgentId: string | null;
-  pressingMachineId: string | null;
-  pressingSwitchModel: boolean;
-  pressingConfigure: boolean;
-};
-
 /**
- * Cross-platform Valdi Model & Reasoning Browser Surface matching OpenCraft's `.opencraft-composer-model-browser`
- * and `.opencraft-composer-effort` (`DiscreteSlider appearance="capsule"`).
+ * Cross-platform Valdi Model & Reasoning Picker Surface for touch sheets and Composer popovers.
  */
-export class ModelPickerSurface extends StatefulComponent<ModelPickerSurfaceProps, SurfaceState> {
-  state: SurfaceState = {
-    pressingAgentId: null,
-    pressingMachineId: null,
-    pressingSwitchModel: false,
-    pressingConfigure: false,
-  };
-
+export class ModelPickerSurface extends Component<ModelPickerSurfaceProps> {
   onCreate(): void {
     registerHapticHandler(this.viewModel.onHaptic);
   }
@@ -420,58 +258,36 @@ export class ModelPickerSurface extends StatefulComponent<ModelPickerSurfaceProp
     registerHapticHandler(this.viewModel.onHaptic);
   }
 
-  private renderInlineNotice(id: string, text: string, warning: boolean, dark: boolean): void {
-    const c = themeColors(dark);
-    <view
-      accessibilityId={id}
-      marginLeft={14}
-      marginRight={14}
-      marginTop={10}
-      paddingLeft={11}
-      paddingRight={11}
-      paddingTop={8}
-      paddingBottom={8}
-      borderRadius={10}
-      backgroundColor={warning ? c.warningSurface : c.recessed}
-      borderWidth={0.5}
-      borderColor={warning ? c.warning : c.border}
-      flexDirection="row"
-      alignItems="flex-start"
-      gap={8}
-    >
-      <view paddingTop={1} flexShrink={0}>
-        <Icon name={warning ? "warning" : "info"} size={14} color={warning ? c.warning : c.muted} />
-      </view>
-      <label
-        value={text}
-        font={systemFont(12.5)}
-        color={warning ? c.warning : c.muted}
-        flexGrow={1}
-        flexShrink={1}
-        minWidth={0}
-        numberOfLines={0}
-      />
-    </view>;
-  }
-
   onRender(): void {
     const vm = this.viewModel;
     if (vm.touch !== undefined || vm.dark !== undefined) {
       provideValdiEnvironment(this, { touch: vm.touch, dark: vm.dark });
     }
     const { dark, c, m } = resolveEnvironment(this);
+    const isPopover = vm.presentation === "popover";
+    const resetDisabled = Boolean(vm.effortDisabled || vm.effortAtDefault);
 
     if (vm.layer === "effort") {
-      <view width="100%" paddingLeft={18} paddingRight={18} paddingTop={8} paddingBottom={12} gap={14}>
+      const currentEffort = vm.activeEffortId ?? vm.effortOptions[0]?.id ?? "";
+      <view
+        width="100%"
+        paddingLeft={isPopover ? 12 : 10}
+        paddingRight={isPopover ? 12 : 10}
+        paddingTop={10}
+        paddingBottom={isPopover ? 12 : 10}
+        gap={isPopover ? 10 : 12}
+      >
         <view width="100%" flexDirection="row" alignItems="center" justifyContent="space-between" gap={8}>
-          <view width={38} height={38} alignItems="flex-start" justifyContent="center">
+          <view width={isPopover ? 28 : 36} height={isPopover ? 28 : 36} alignItems="flex-start" justifyContent="center">
             {vm.fastModeAvailable && vm.onToggleFastMode && (
               <view
-                class="oc-ghost-button"
-                width={38}
-                height={38}
-                borderRadius={11}
-                backgroundColor={vm.fastModeActive ? c.accentSoft : undefined}
+                class={isPopover ? "oc-ghost-button" : "oc-pill-button"}
+                width={isPopover ? 28 : 36}
+                height={isPopover ? 28 : 36}
+                borderRadius={m.radii.control}
+                backgroundColor={vm.fastModeActive ? c.accentSoft : isPopover ? undefined : c.trackSoft}
+                borderWidth={isPopover && !vm.fastModeActive ? 0 : 0.5}
+                borderColor={vm.fastModeActive ? c.accent : c.border}
                 alignItems="center"
                 justifyContent="center"
                 accessibilityId="oc-model-fast-mode"
@@ -489,69 +305,65 @@ export class ModelPickerSurface extends StatefulComponent<ModelPickerSurfaceProp
                 }
               >
                 <Icon
-                  name={vm.fastModeActive ? "lightning" : "lightningOutline"}
-                  size={18}
+                  name={vm.fastModeActive ? "lightningFilled" : "lightning"}
+                  size={16}
                   color={vm.fastModeActive ? c.accent : c.muted}
                 />
               </view>
             )}
           </view>
 
-          <view flexGrow={1} flexShrink={1} minWidth={0} alignItems="center" gap={4}>
+          <view flexGrow={1} flexShrink={1} minWidth={0} alignItems="center" gap={isPopover ? 2 : 3}>
             <label
               value={vm.activeEffortDisplayLabel ?? vm.reasoningLabel}
-              font={systemSemiboldFont(m.touch ? 17 : 15)}
+              font={isPopover ? m.fonts.rowTitle : m.fonts.sectionTitle}
               color={c.ink}
               numberOfLines={1}
             />
             <view
-              class="oc-ghost-button"
-              minHeight={m.touch ? 30 : 26}
-              paddingLeft={10}
-              paddingRight={7}
+              class={isPopover ? "oc-ghost-button" : "oc-pill-button"}
+              minHeight={m.touch ? 32 : 24}
+              paddingLeft={8}
+              paddingRight={6}
               paddingTop={3}
               paddingBottom={3}
-              borderRadius={999}
-              backgroundColor={this.state.pressingSwitchModel ? c.trackSubtle : c.trackSoft}
+              borderRadius={isPopover ? 6 : m.radii.pill}
+              backgroundColor={isPopover ? undefined : c.trackSoft}
               flexDirection="row"
               alignItems="center"
-              gap={4}
+              gap={3}
               accessibilityId="oc-model-switch-layer"
               accessibilityLabel={vm.changeModelAriaLabel}
               accessibilityCategory="button"
-              onTouchStart={() => this.setState({ pressingSwitchModel: true })}
-              onTouchEnd={() => this.setState({ pressingSwitchModel: false })}
               onTap={() => {
                 triggerHaptic("selection");
                 vm.onSwitchToModels();
               }}
             >
-              <label
-                value={vm.currentModelLabel}
-                font={systemMediumFont(m.touch ? 13 : 12.5)}
-                color={c.muted}
-                numberOfLines={1}
-              />
+              <label value={vm.currentModelLabel} font={m.fonts.controlCompact} color={c.muted} numberOfLines={1} />
               <Icon name="chevronRight" size={13} color={c.muted} />
             </view>
           </view>
 
-          <view width={38} height={38} alignItems="flex-end" justifyContent="center">
+          <view width={isPopover ? 28 : 36} height={isPopover ? 28 : 36} alignItems="flex-end" justifyContent="center">
             {vm.canResetEffort && vm.onResetEffort && (
               <view
-                class="oc-ghost-button"
-                width={38}
-                height={38}
-                borderRadius={11}
+                class={isPopover ? "oc-ghost-button" : "oc-pill-button"}
+                width={isPopover ? 28 : 36}
+                height={isPopover ? 28 : 36}
+                borderRadius={m.radii.control}
+                backgroundColor={isPopover ? undefined : c.trackSoft}
+                borderWidth={isPopover ? 0 : 0.5}
+                borderColor={c.border}
                 alignItems="center"
                 justifyContent="center"
-                opacity={vm.effortDisabled ? 0.4 : 1}
+                opacity={resetDisabled ? 0.45 : 1}
                 accessibilityId="oc-model-reset-effort"
                 accessibilityLabel={vm.resetEffortLabel ?? ""}
                 accessibilityCategory="button"
-                accessibilityStateDisabled={Boolean(vm.effortDisabled)}
+                accessibilityStateDisabled={resetDisabled}
                 onTap={
-                  vm.effortDisabled
+                  resetDisabled
                     ? undefined
                     : () => {
                         triggerHaptic("light");
@@ -559,51 +371,131 @@ export class ModelPickerSurface extends StatefulComponent<ModelPickerSurfaceProp
                       }
                 }
               >
-                <Icon name="reset" size={17} color={vm.effortDisabled ? c.disabled : c.muted} />
+                <Icon name="reset" size={14} color={resetDisabled ? c.disabled : c.muted} />
               </view>
             )}
           </view>
         </view>
 
         {vm.effortOptions.length > 0 && (
-          <ValdiCapsuleDiscreteSlider
+          <SegmentedControl
+            id="oc-model-effort-segment"
             label={vm.reasoningLabel}
-            options={vm.effortOptions}
-            activeId={vm.activeEffortId}
+            value={currentEffort}
+            options={vm.effortOptions.map((opt) => ({
+              id: opt.id,
+              title: opt.label,
+              disabled: vm.effortDisabled,
+            }))}
             disabled={vm.effortDisabled}
             touch={vm.touch}
             dark={dark}
-            onSelect={(nextId) => vm.onSelectEffort(nextId)}
+            onChange={(nextId) => vm.onSelectEffort(nextId)}
           />
         )}
       </view>;
       return;
     }
 
-    const agentSelectedBg = dark ? "rgba(237, 237, 237, 0.135)" : "rgba(48, 48, 48, 0.082)";
-    const agentPressedBg = dark ? "rgba(237, 237, 237, 0.08)" : "rgba(48, 48, 48, 0.05)";
-    const machineWellBg = dark ? "#19191c" : "#f0f0f2";
+    if (isPopover) {
+      if (vm.emptyCatalogTitle) {
+        <view width="100%" flexDirection="column">
+          <view paddingLeft={14} paddingRight={14} paddingTop={14} paddingBottom={12} gap={4}>
+            <label value={vm.emptyCatalogTitle} font={m.fonts.detail} color={c.muted} numberOfLines={0} />
+            {vm.emptyCatalogHint && (
+              <label value={vm.emptyCatalogHint} font={m.fonts.caption} color={c.disabled} numberOfLines={0} />
+            )}
+          </view>
+          {(vm.manageAgentsLabel || vm.configureLabel) && (
+            <view width="100%" flexDirection="column">
+              <view width="100%" height={0.5} backgroundColor={c.border} />
+              <view class="oc-model-choice-list" width="100%" padding={6} gap={2}>
+                {vm.manageAgentsLabel && vm.onManageAgents && (
+                  <view
+                    class="oc-model-choice-row oc-settings-row"
+                    width="100%"
+                    minHeight={m.touch ? 42 : 32}
+                    paddingLeft={8}
+                    paddingRight={8}
+                    paddingTop={5}
+                    paddingBottom={5}
+                    borderRadius={m.radii.control}
+                    flexDirection="row"
+                    alignItems="center"
+                    gap={8}
+                    accessibilityId="oc-model-manage-agents"
+                    accessibilityLabel={vm.manageAgentsLabel}
+                    accessibilityCategory="button"
+                    onTap={() => {
+                      triggerHaptic("selection");
+                      vm.onManageAgents?.();
+                    }}
+                  >
+                    <label value={vm.manageAgentsLabel} font={m.fonts.body} color={c.ink} flexGrow={1} numberOfLines={1} />
+                  </view>
+                )}
+                {vm.configureLabel && vm.onConfigure && (
+                  <view
+                    class="oc-model-choice-row oc-settings-row"
+                    width="100%"
+                    minHeight={m.touch ? 42 : 32}
+                    paddingLeft={8}
+                    paddingRight={8}
+                    paddingTop={5}
+                    paddingBottom={5}
+                    borderRadius={m.radii.control}
+                    flexDirection="row"
+                    alignItems="center"
+                    gap={8}
+                    accessibilityId="oc-model-configure"
+                    accessibilityLabel={vm.configureLabel}
+                    accessibilityCategory="button"
+                    onTap={() => {
+                      triggerHaptic("selection");
+                      vm.onConfigure?.();
+                    }}
+                  >
+                    <Icon name="plus" size={16} color={c.muted} />
+                    <label value={vm.configureLabel} font={m.fonts.body} color={c.ink} flexGrow={1} numberOfLines={1} />
+                  </view>
+                )}
+              </view>
+            </view>
+          )}
+        </view>;
+        return;
+      }
 
-    <view width="100%">
-      {/* 1. Multi-Machine Browser Tabs Well */}
-      {vm.machineTabs.length > 1 && (
-        <view width="100%" backgroundColor={machineWellBg} paddingTop={18} paddingLeft={8} paddingRight={8}>
-          <scroll horizontal={true} showsHorizontalScrollIndicator={false} width="100%">
-            <view flexDirection="row" alignItems="stretch" gap={4}>
+      <view width="100%" flexDirection="column">
+        {vm.machineTabs.length > 1 && (
+          <view width="100%" flexDirection="column" backgroundColor={c.trackSoft}>
+            <view
+              class="oc-model-tablist"
+              width="100%"
+              padding={6}
+              flexDirection="row"
+              flexWrap="wrap"
+              alignItems="center"
+              gap={4}
+              accessibilityLabel={vm.machineSectionLabel ?? ""}
+            >
               {vm.machineTabs.map((tab) => {
                 const selected = tab.id === vm.selectedMachineId;
-                const pressing = this.state.pressingMachineId === tab.id;
-                const badgeActive = selected && Boolean(tab.activeTarget);
                 return (
                   <view
                     key={tab.id}
-                    minHeight={m.touch ? 42 : 36}
-                    paddingLeft={12}
-                    paddingRight={12}
-                    paddingTop={6}
-                    paddingBottom={6}
-                    borderRadius="11 11 0 0"
-                    backgroundColor={selected ? c.surface : pressing ? c.trackSoft : undefined}
+                    class={selected ? "oc-model-tab oc-model-tab-selected" : "oc-model-tab oc-ghost-button"}
+                    flexGrow={1}
+                    minWidth={112}
+                    minHeight={m.touch ? 38 : 32}
+                    paddingLeft={10}
+                    paddingRight={10}
+                    paddingTop={5}
+                    paddingBottom={5}
+                    borderRadius={m.radii.control}
+                    backgroundColor={selected ? c.surface : undefined}
+                    borderWidth={selected ? 0.5 : 0}
+                    borderColor={selected ? c.border : undefined}
                     flexDirection="row"
                     alignItems="center"
                     gap={6}
@@ -611,33 +503,34 @@ export class ModelPickerSurface extends StatefulComponent<ModelPickerSurfaceProp
                     accessibilityLabel={`${tab.label}, ${tab.badgeLabel}`}
                     accessibilityCategory="button"
                     accessibilityStateSelected={selected}
-                    onTouchStart={() => this.setState({ pressingMachineId: tab.id })}
-                    onTouchEnd={() => this.setState({ pressingMachineId: null })}
                     onTap={() => {
                       triggerHaptic("selection");
                       vm.onSelectMachine(tab.id);
                     }}
                   >
-                    <Icon name={tab.icon} size={15} color={selected ? c.ink : c.muted} />
+                    <Icon name={tab.icon} size={15} color={selected ? c.ink : c.disabled} />
                     <label
                       value={tab.label}
-                      font={selected ? systemSemiboldFont(13.5) : systemMediumFont(13.5)}
+                      font={m.fonts.controlCompact}
                       color={selected ? c.ink : c.muted}
+                      flexGrow={1}
+                      flexShrink={1}
+                      minWidth={0}
                       numberOfLines={1}
                     />
                     <view
-                      paddingLeft={6}
-                      paddingRight={6}
-                      paddingTop={1.5}
-                      paddingBottom={1.5}
-                      borderRadius={5}
-                      backgroundColor={badgeActive ? c.accentSoft : c.trackSubtle}
+                      paddingLeft={5}
+                      paddingRight={5}
+                      paddingTop={1}
+                      paddingBottom={1}
+                      borderRadius={4}
+                      backgroundColor={selected && tab.activeTarget ? c.infoSurface : c.recessed}
                       accessibilityNavigation="ignored"
                     >
                       <label
                         value={tab.badgeLabel}
-                        font={systemMediumFont(11)}
-                        color={badgeActive ? c.accent : c.muted}
+                        font={m.fonts.caption}
+                        color={selected && tab.activeTarget ? c.info : c.muted}
                         numberOfLines={1}
                       />
                     </view>
@@ -645,240 +538,444 @@ export class ModelPickerSurface extends StatefulComponent<ModelPickerSurfaceProp
                 );
               })}
             </view>
-          </scroll>
-        </view>
-      )}
-
-      {/* 2. Agent Source Tabs Strip */}
-      {vm.agentTabs.length > 0 && (
-        <view width="100%">
-          <view width="100%" paddingTop={8} paddingBottom={8}>
-            <scroll horizontal={true} showsHorizontalScrollIndicator={false} width="100%">
-              <view flexDirection="row" alignItems="center" gap={6} paddingLeft={14} paddingRight={14}>
-                {vm.agentTabs.map((agent) => {
-                  const selected = agent.id === vm.selectedAgentId;
-                  const pressing = this.state.pressingAgentId === agent.id;
-                  return (
-                    <view
-                      key={agent.id}
-                      class="oc-ghost-button"
-                      minHeight={m.touch ? 36 : 30}
-                      paddingLeft={12}
-                      paddingRight={13}
-                      paddingTop={6}
-                      paddingBottom={6}
-                      borderRadius={10}
-                      backgroundColor={selected ? agentSelectedBg : pressing ? agentPressedBg : undefined}
-                      flexDirection="row"
-                      alignItems="center"
-                      gap={7}
-                      opacity={agent.unready && !selected ? 0.68 : 1}
-                      accessibilityId={`oc-model-agent-${agent.id}`}
-                      accessibilityLabel={agent.label}
-                      accessibilityCategory="button"
-                      accessibilityStateSelected={selected}
-                      onTouchStart={() => this.setState({ pressingAgentId: agent.id })}
-                      onTouchEnd={() => this.setState({ pressingAgentId: null })}
-                      onTap={() => {
-                        triggerHaptic("selection");
-                        vm.onSelectAgent(agent.id);
-                      }}
-                    >
-                      <Icon name={agent.icon} size={16} color={selected ? c.ink : c.muted} />
-                      <label
-                        value={agent.label}
-                        font={selected ? systemSemiboldFont(m.touch ? 14 : 13) : systemMediumFont(m.touch ? 14 : 13)}
-                        color={selected ? c.ink : c.muted}
-                        numberOfLines={1}
-                      />
-                      {agent.currentConversation && !selected && (
-                        <view
-                          width={5}
-                          height={5}
-                          borderRadius={2.5}
-                          backgroundColor={c.accent}
-                          accessibilityNavigation="ignored"
-                        />
-                      )}
-                    </view>
-                  );
-                })}
-              </view>
-            </scroll>
+            <view width="100%" height={0.5} backgroundColor={c.border} />
           </view>
-          <view width="100%" height={0.5} backgroundColor={c.border} />
-        </view>
-      )}
+        )}
 
-      {/* 3. Notices */}
-      {vm.crossMachineNotice && this.renderInlineNotice("oc-model-cross-machine", vm.crossMachineNotice, true, dark)}
-      {vm.handoffNotice && this.renderInlineNotice("oc-model-handoff", vm.handoffNotice, false, dark)}
-
-      {/* 4. Flush Inline Search Row */}
-      <view width="100%">
-        <view
-          width="100%"
-          minHeight={m.touch ? 46 : 40}
-          paddingLeft={16}
-          paddingRight={12}
-          flexDirection="row"
-          alignItems="center"
-          gap={10}
-        >
-          <Icon name="search" size={17} color={c.muted} />
-          <textfield
-            accessibilityId="oc-model-search"
-            accessibilityLabel={vm.searchLabel}
-            value={vm.query}
-            placeholder={vm.searchLabel}
-            placeholderColor={c.disabled}
-            height={m.touch ? 44 : 38}
-            flexGrow={1}
-            flexShrink={1}
-            flexBasis={0}
-            minWidth={0}
-            color={c.ink}
-            font={systemFont(m.touch ? 16 : 14)}
-            contentType="noSuggestions"
-            autocapitalization="none"
-            autocorrection="none"
-            onChange={(event) => vm.onQueryChange(event.text)}
-          />
-          {vm.query.length > 0 && (
+        {vm.agentTabs.length > 0 && (
+          <view width="100%" flexDirection="column">
             <view
-              accessibilityId="oc-model-search-clear"
-              accessibilityLabel={vm.clearSearchLabel ?? vm.searchLabel}
-              accessibilityCategory="button"
-              onTap={() => {
-                triggerHaptic("light");
-                vm.onQueryChange("");
-              }}
-              width={24}
-              height={24}
-              borderRadius={12}
-              backgroundColor={c.trackSubtle}
+              class="oc-model-tablist"
+              width="100%"
+              padding={8}
+              flexDirection="row"
+              flexWrap="wrap"
               alignItems="center"
-              justifyContent="center"
+              gap={4}
+              accessibilityLabel={vm.agentSectionLabel}
             >
-              <Icon name="close" size={12} color={c.muted} />
+              {vm.agentTabs.map((agent) => {
+                const selected = agent.id === vm.selectedAgentId;
+                return (
+                  <view
+                    key={agent.id}
+                    class={selected ? "oc-model-tab oc-model-tab-selected" : "oc-model-tab oc-ghost-button"}
+                    minHeight={m.touch ? 34 : 28}
+                    paddingLeft={10}
+                    paddingRight={10}
+                    paddingTop={4}
+                    paddingBottom={4}
+                    borderRadius={m.radii.control}
+                    backgroundColor={selected ? c.navCurrent : undefined}
+                    flexDirection="row"
+                    alignItems="center"
+                    gap={6}
+                    opacity={agent.unready && !selected ? 0.72 : 1}
+                    accessibilityId={`oc-model-agent-${agent.id}`}
+                    accessibilityLabel={agent.label}
+                    accessibilityCategory="button"
+                    accessibilityStateSelected={selected}
+                    onTap={() => {
+                      triggerHaptic("selection");
+                      vm.onSelectAgent(agent.id);
+                    }}
+                  >
+                    <Icon name={agent.icon} size={16} color={selected ? c.ink : c.muted} />
+                    <label
+                      value={agent.label}
+                      font={m.fonts.controlCompact}
+                      color={selected ? c.ink : c.muted}
+                      numberOfLines={1}
+                    />
+                  </view>
+                );
+              })}
             </view>
-          )}
-        </view>
-        <view width="100%" height={0.5} backgroundColor={c.border} />
-      </view>
-
-      {/* 5. Menu-Style Model Families List */}
-      <view width="100%" paddingLeft={10} paddingRight={10} paddingTop={8} paddingBottom={8} gap={2}>
-        {vm.families.length > 0 && vm.modelsHeading.length > 0 && (
-          <view paddingLeft={12} paddingRight={12} paddingTop={2} paddingBottom={4}>
-            <label
-              value={vm.modelsHeading}
-              font={systemMediumFont(12)}
-              color={c.disabled}
-              accessibilityCategory="header"
-              numberOfLines={1}
-            />
+            <view width="100%" height={0.5} backgroundColor={c.border} />
           </view>
         )}
 
-        {vm.families.map((family) => (
-          <ModelFamilyRow
-            key={family.id}
-            item={family}
-            touch={vm.touch}
-            dark={dark}
-            onSelect={(id) => vm.onSelectFamily(id)}
-          />
-        ))}
-
-        {vm.emptySearchText && (
-          <view accessibilityId="oc-model-no-results" paddingLeft={12} paddingRight={12} paddingTop={14} paddingBottom={14}>
-            <label value={vm.emptySearchText} font={systemFont(13.5)} color={c.muted} numberOfLines={0} />
-          </view>
-        )}
-
-        {vm.statusMessage && (
+        {vm.crossMachineNotice && (
           <view
-            accessibilityId="oc-model-status"
-            paddingLeft={12}
-            paddingRight={12}
-            paddingTop={10}
-            paddingBottom={10}
+            marginLeft={8}
+            marginRight={8}
+            marginTop={6}
+            paddingLeft={10}
+            paddingRight={10}
+            paddingTop={7}
+            paddingBottom={7}
+            borderRadius={m.radii.control}
+            backgroundColor={c.warningSurface}
+            borderWidth={0.5}
+            borderColor={c.warning}
             flexDirection="row"
-            alignItems="center"
-            justifyContent="space-between"
-            gap={10}
+            alignItems="flex-start"
+            gap={6}
+            accessibilityId="oc-model-cross-machine"
           >
+            <view paddingTop={1} accessibilityNavigation="ignored">
+              <Icon name="warning" size={14} color={c.warning} />
+            </view>
             <label
-              value={vm.statusMessage}
-              font={systemFont(13)}
-              color={vm.statusError ? c.danger : c.muted}
+              value={vm.crossMachineNotice}
+              font={m.fonts.caption}
+              color={c.muted}
               flexGrow={1}
               flexShrink={1}
               minWidth={0}
               numberOfLines={0}
             />
-            {vm.statusError && vm.onRetry && vm.retryLabel && (
+          </view>
+        )}
+
+        {vm.handoffNotice && (
+          <view width="100%" flexDirection="column">
+            <view
+              paddingLeft={12}
+              paddingRight={12}
+              paddingTop={7}
+              paddingBottom={6}
+              accessibilityId="oc-model-handoff"
+            >
+              <label value={vm.handoffNotice} font={m.fonts.caption} color={c.muted} numberOfLines={0} />
+            </view>
+            <view width="100%" height={0.5} backgroundColor={c.border} />
+          </view>
+        )}
+
+        {vm.readiness ? (
+          <AgentReadinessSurface {...vm.readiness} />
+        ) : (
+          <view width="100%" flexDirection="column">
+            <view
+              class="oc-model-search-row"
+              width="100%"
+              minHeight={m.touch ? 44 : 36}
+              paddingLeft={12}
+              paddingRight={8}
+              flexDirection="row"
+              alignItems="center"
+              gap={8}
+            >
+              <Icon name="search" size={16} color={c.muted} />
+              <textfield
+                accessibilityId="oc-model-search"
+                accessibilityLabel={vm.searchLabel}
+                value={vm.query}
+                placeholder={vm.searchLabel}
+                placeholderColor={c.disabled}
+                height={m.touch ? 42 : 34}
+                flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
+                minWidth={0}
+                color={c.ink}
+                font={m.fonts.body}
+                contentType="noSuggestions"
+                autocapitalization="none"
+                autocorrection="none"
+                onChange={(event) => vm.onQueryChange(event.text)}
+              />
+              {vm.query.length > 0 && vm.clearSearchLabel && (
+                <view
+                  class="oc-ghost-button"
+                  width={m.touch ? 30 : 24}
+                  height={m.touch ? 30 : 24}
+                  borderRadius={12}
+                  alignItems="center"
+                  justifyContent="center"
+                  accessibilityId="oc-model-search-clear"
+                  accessibilityLabel={vm.clearSearchLabel}
+                  accessibilityCategory="button"
+                  onTap={() => {
+                    triggerHaptic("light");
+                    vm.onQueryChange("");
+                  }}
+                >
+                  <Icon name="close" size={12} color={c.muted} />
+                </view>
+              )}
+            </view>
+            <view width="100%" height={0.5} backgroundColor={c.border} />
+
+            <scroll class="oc-model-list-scroll" width="100%" maxHeight={320}>
+              <view class="oc-model-choice-list opencraft-composer-intelligence-models" width="100%" padding={8} gap={2}>
+                <view paddingLeft={8} paddingRight={8} paddingTop={2} paddingBottom={4}>
+                  <label value={vm.modelsHeading} font={m.fonts.detail} color={c.muted} numberOfLines={1} />
+                </view>
+
+                {vm.families.map((family, index) => (
+                  <ModelFamilyRow
+                    key={family.id}
+                    item={family}
+                    divider={index > 0}
+                    compact={true}
+                    touch={vm.touch}
+                    dark={dark}
+                    onSelect={(id) => vm.onSelectFamily(id)}
+                  />
+                ))}
+
+                {vm.emptySearchText && (
+                  <view paddingLeft={8} paddingRight={8} paddingTop={6} paddingBottom={6} accessibilityId="oc-model-no-results">
+                    <label value={vm.emptySearchText} font={m.fonts.detail} color={c.muted} numberOfLines={0} />
+                  </view>
+                )}
+
+                {vm.loading && vm.families.length === 0 && (
+                  <view
+                    paddingLeft={8}
+                    paddingRight={8}
+                    paddingTop={8}
+                    paddingBottom={8}
+                    flexDirection="row"
+                    alignItems="center"
+                    gap={8}
+                    accessibilityId="oc-model-loading"
+                  >
+                    <view class="oc-spin-ring" width={14} height={14} alignItems="center" justifyContent="center">
+                      <Icon name="spinner" size={14} color={c.muted} />
+                    </view>
+                    {vm.loadingLabel && (
+                      <label value={vm.loadingLabel} font={m.fonts.detail} color={c.muted} numberOfLines={1} />
+                    )}
+                  </view>
+                )}
+
+                {vm.statusMessage && (
+                  <view
+                    paddingLeft={8}
+                    paddingRight={8}
+                    paddingTop={6}
+                    paddingBottom={6}
+                    flexDirection="row"
+                    alignItems="center"
+                    justifyContent="space-between"
+                    gap={8}
+                    accessibilityId="oc-model-status"
+                  >
+                    <label
+                      value={vm.statusMessage}
+                      font={m.fonts.detail}
+                      color={vm.statusError ? c.danger : c.muted}
+                      flexGrow={1}
+                      flexShrink={1}
+                      minWidth={0}
+                      numberOfLines={0}
+                    />
+                    {vm.statusError && vm.onRetry && vm.retryLabel && (
+                      <view
+                        class="oc-ghost-button"
+                        minHeight={26}
+                        paddingLeft={8}
+                        paddingRight={8}
+                        borderRadius={6}
+                        flexDirection="row"
+                        alignItems="center"
+                        gap={4}
+                        accessibilityId="oc-model-retry"
+                        accessibilityLabel={vm.retryLabel}
+                        accessibilityCategory="button"
+                        onTap={() => {
+                          triggerHaptic("light");
+                          vm.onRetry?.();
+                        }}
+                      >
+                        <Icon name="refresh" size={13} color={c.muted} />
+                        <label value={vm.retryLabel} font={m.fonts.caption} color={c.ink} numberOfLines={1} />
+                      </view>
+                    )}
+                  </view>
+                )}
+              </view>
+            </scroll>
+          </view>
+        )}
+
+        {vm.configureLabel && vm.onConfigure && (
+          <view width="100%" flexDirection="column">
+            <view width="100%" height={0.5} backgroundColor={c.border} />
+            <view width="100%" padding={6}>
               <view
-                accessibilityId="oc-model-status-retry"
-                accessibilityLabel={vm.retryLabel}
+                class="oc-model-choice-row oc-settings-row"
+                width="100%"
+                minHeight={m.touch ? 42 : 32}
+                paddingLeft={8}
+                paddingRight={8}
+                paddingTop={5}
+                paddingBottom={5}
+                borderRadius={m.radii.control}
+                flexDirection="row"
+                alignItems="center"
+                gap={8}
+                accessibilityId="oc-model-configure"
+                accessibilityLabel={vm.configureLabel}
                 accessibilityCategory="button"
                 onTap={() => {
                   triggerHaptic("selection");
-                  vm.onRetry?.();
+                  vm.onConfigure?.();
                 }}
+              >
+                <Icon name="plus" size={16} color={c.muted} />
+                <label value={vm.configureLabel} font={m.fonts.body} color={c.ink} flexGrow={1} numberOfLines={1} />
+              </view>
+            </view>
+          </view>
+        )}
+      </view>;
+      return;
+    }
+
+    <view width="100%" padding={10} gap={10}>
+      {vm.machineTabs.length > 1 && (
+        <view width="100%" flexDirection="row" flexWrap="wrap" gap={6}>
+          {vm.machineTabs.map((tab) => {
+            const selected = tab.id === vm.selectedMachineId;
+            return (
+              <view
+                key={tab.id}
+                class="oc-pill-button"
+                minHeight={m.touch ? 38 : 32}
                 paddingLeft={10}
                 paddingRight={10}
                 paddingTop={5}
                 paddingBottom={5}
-                borderRadius={8}
-                backgroundColor={c.recessed}
+                borderRadius={m.radii.control}
+                backgroundColor={selected ? c.surface : c.trackSoft}
                 borderWidth={0.5}
-                borderColor={c.border}
+                borderColor={selected ? c.accent : c.border}
+                flexDirection="row"
+                alignItems="center"
+                gap={6}
+                accessibilityId={`oc-model-machine-${tab.id}`}
+                accessibilityLabel={`${tab.label}, ${tab.badgeLabel}`}
+                accessibilityCategory="button"
+                accessibilityStateSelected={selected}
+                onTap={() => {
+                  triggerHaptic("selection");
+                  vm.onSelectMachine(tab.id);
+                }}
               >
-                <label value={vm.retryLabel} font={systemMediumFont(12.5)} color={c.ink} numberOfLines={1} />
+                <Icon name={tab.icon} size={14} color={selected ? c.accent : c.muted} />
+                <label value={tab.label} font={m.fonts.controlCompact} color={c.ink} numberOfLines={1} />
+                <label value={tab.badgeLabel} font={m.fonts.caption} color={c.muted} numberOfLines={1} />
               </view>
-            )}
-          </view>
-        )}
-      </view>
-
-      {/* 6. Configure / Add Models Menu Row */}
-      {vm.configureLabel && vm.onConfigure && (
-        <view width="100%">
-          <view height={0.5} marginLeft={16} marginRight={16} backgroundColor={c.border} />
-          <view width="100%" paddingLeft={10} paddingRight={10} paddingTop={6} paddingBottom={6}>
-            <view
-              class="oc-ghost-button"
-              width="100%"
-              minHeight={m.touch ? 44 : 36}
-              paddingLeft={12}
-              paddingRight={12}
-              borderRadius={10}
-              flexDirection="row"
-              alignItems="center"
-              gap={9}
-              backgroundColor={this.state.pressingConfigure ? agentPressedBg : undefined}
-              accessibilityId="oc-model-configure"
-              accessibilityLabel={vm.configureLabel}
-              accessibilityCategory="button"
-              onTouchStart={() => this.setState({ pressingConfigure: true })}
-              onTouchEnd={() => this.setState({ pressingConfigure: false })}
-              onTap={() => {
-                triggerHaptic("selection");
-                vm.onConfigure?.();
-              }}
-            >
-              <Icon name="plus" size={16} color={c.muted} />
-              <label
-                value={vm.configureLabel}
-                font={systemMediumFont(m.touch ? 15 : 13.5)}
-                color={c.muted}
-                numberOfLines={1}
-              />
-            </view>
-          </view>
+            );
+          })}
         </view>
+      )}
+
+      {vm.agentTabs.length > 0 && (
+        <view width="100%" flexDirection="row" flexWrap="wrap" gap={6}>
+          {vm.agentTabs.map((agent) => {
+            const selected = agent.id === vm.selectedAgentId;
+            return (
+              <view
+                key={agent.id}
+                class="oc-pill-button"
+                minHeight={m.touch ? 40 : 32}
+                paddingLeft={12}
+                paddingRight={12}
+                paddingTop={6}
+                paddingBottom={6}
+                borderRadius={m.radii.pill}
+                backgroundColor={selected ? c.navCurrent : c.trackSoft}
+                borderWidth={0.5}
+                borderColor={selected ? c.ink : c.border}
+                flexDirection="row"
+                alignItems="center"
+                gap={6}
+                opacity={agent.unready && !selected ? 0.72 : 1}
+                accessibilityId={`oc-model-agent-${agent.id}`}
+                accessibilityLabel={agent.label}
+                accessibilityCategory="button"
+                accessibilityStateSelected={selected}
+                onTap={() => {
+                  triggerHaptic("selection");
+                  vm.onSelectAgent(agent.id);
+                }}
+              >
+                <Icon name={agent.icon} size={15} color={selected ? c.ink : c.muted} />
+                <label
+                  value={agent.label}
+                  font={selected ? m.fonts.control : m.fonts.controlCompact}
+                  color={selected ? c.ink : c.muted}
+                  numberOfLines={1}
+                />
+              </view>
+            );
+          })}
+        </view>
+      )}
+
+      {vm.crossMachineNotice && (
+        <Banner id="oc-model-cross-machine" tone="warning" title={vm.crossMachineNotice} touch={vm.touch} dark={dark} />
+      )}
+      {vm.handoffNotice && (
+        <Banner id="oc-model-handoff" tone="info" title={vm.handoffNotice} touch={vm.touch} dark={dark} />
+      )}
+
+      {vm.readiness ? (
+        <AgentReadinessSurface {...vm.readiness} />
+      ) : (
+        <view width="100%" gap={10}>
+          <TextField
+            id="oc-model-search"
+            label=""
+            hideLabel={true}
+            leadingIcon="search"
+            value={vm.query}
+            placeholder={vm.searchLabel}
+            clearTitle={vm.clearSearchLabel}
+            touch={vm.touch}
+            dark={dark}
+            autocapitalization="none"
+            onChange={(next) => vm.onQueryChange(next)}
+          />
+
+          {vm.families.length > 0 && (
+            <SettingsGroup title={vm.modelsHeading} touch={vm.touch} dark={dark}>
+              {vm.families.map((family, index) => (
+                <ModelFamilyRow
+                  key={family.id}
+                  item={family}
+                  divider={index > 0}
+                  touch={vm.touch}
+                  dark={dark}
+                  onSelect={(id) => vm.onSelectFamily(id)}
+                />
+              ))}
+            </SettingsGroup>
+          )}
+
+          {vm.emptySearchText && (
+            <Banner id="oc-model-no-results" tone="info" title={vm.emptySearchText} touch={vm.touch} dark={dark} />
+          )}
+
+          {vm.statusMessage && (
+            <Banner
+              id="oc-model-status"
+              tone={vm.statusError ? "danger" : "info"}
+              title={vm.statusMessage}
+              actionTitle={vm.statusError && vm.onRetry ? vm.retryLabel : undefined}
+              touch={vm.touch}
+              dark={dark}
+              onAction={vm.onRetry}
+            />
+          )}
+        </view>
+      )}
+
+      {vm.configureLabel && vm.onConfigure && (
+        <Button
+          id="oc-model-configure"
+          title={vm.configureLabel}
+          variant="quiet"
+          leadingIcon="plus"
+          touch={vm.touch}
+          dark={dark}
+          onPress={vm.onConfigure}
+        />
       )}
     </view>;
   }

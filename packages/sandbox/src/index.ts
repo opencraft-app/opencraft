@@ -149,10 +149,14 @@ export async function createSandboxPool(input: SandboxPoolPolicy, backend: Sandb
         if (cleanup) return cleanup;
         ended = true;
         return cleanup = (async () => {
+          environment.cancelPendingSpawns?.();
           await Promise.allSettled([...executions]);
           await environment.close();
           active.delete(sandbox); release(request.resources);
-        })();
+        })().catch(error => {
+          if (environment.retryClose) cleanup = undefined;
+          throw error;
+        });
       },
       // Sleeping ends the binding like close: budget returns once the instance is stopped.
       ...(backend.sleep ? { sleep() {

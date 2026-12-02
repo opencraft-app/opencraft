@@ -40,6 +40,7 @@ function recording(backend: SandboxBackend, commands: SandboxCommand[]): Sandbox
     ...(environment.receipt ? { receipt: environment.receipt } : {}),
     resources: environment.resources,
     capabilities: environment.capabilities,
+    ...(environment.retryClose ? { retryClose: environment.retryClose } : {}),
     ...(environment.processLimits ? { processLimits: environment.processLimits } : {}),
     spawn(command, onOutput) {
       commands.push(command);

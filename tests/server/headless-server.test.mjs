@@ -1,18 +1,19 @@
 import { once } from "node:events";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { access, mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { execFile, execFileSync } from "node:child_process";
+import { access, chmod, lstat, mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { request, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import WebSocket, { WebSocketServer } from "ws";
 
 import { AppHostServer } from "../../packages/app-host-server/src/index.ts";
 import { parseHeadlessArguments, startHeadlessServer } from "../../apps/headless-server/src/headless-server.mjs";
 import { applyExecutionProfile } from "../../scripts/server-deployment/headless-gateway-application.mjs";
-import { assertHeadlessBuildHost, buildHeadlessBundle, headlessWebHostDefinitions } from "../../scripts/packaging/package-headless-linux.mjs";
+import { assertHeadlessBuildHost, buildHeadlessBundle, buildHumanAccountBundle, headlessWebHostDefinitions } from "../../scripts/packaging/package-headless-linux.mjs";
 import { createWorkbenchWebServer } from "../../apps/headless-server/src/serve-workbench-web.mjs";
 import { ownedCleanup } from '../support/owned-cleanup.mjs';
 
@@ -761,6 +762,7 @@ test('Headless provider policy reaches Actor admission and accepts an unenrolled
   await assert.rejects(startHeadlessServer({root:dir,webRoot,dataDirectory:join(dir,'misconfigured'),accessMemberProviders:['enterprise-identity'],startAgentHost:async()=>{throw new Error('must not start');}}),/identity provider/);
   const options=parseHeadlessArguments(['--data-dir',join(dir,'instance'),'--relay-connect-file',relayFile,'--access-member-provider','enterprise-identity'],{});
   const server=await startHeadlessServer({...options,port:0,root:dir,webRoot,startAgentHost:async()=>({websocketUrl:'ws://127.0.0.1:1',close:async()=>{}})});cleanup.own(()=>server.close());
+  await assert.rejects(access(join(options.dataDirectory, 'access-operator', 'owner.sock')), { code: 'ENOENT' });
   const identity={provider:'enterprise-identity',subject:'777777',displayName:'fixture.employee',expiresAt:Date.now()+60000};
   const read=(path,signed=true)=>new Promise((resolve,reject)=>{
     const req=request(server.url+path,{headers:{host:'fixture.test',accept:'text/html',...(signed?{[ASSERTION_HEADER]:signer.issue(identity,'GET',path)}:{staffid:'777777'})}},res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,body}));});req.on('error',reject);req.end();
@@ -770,6 +772,189 @@ test('Headless provider policy reaches Actor admission and accepts an unenrolled
   assert.equal((await read('/__opencraft_actors/me')).status,200,'verified employee resolves a human Actor');
   assert.equal((await read('/__opencraft_access/members')).status,403,'ordinary employee is not an administrator');
   assert.ok([401,403].includes((await read('/',false)).status),'employee headers without a verified assertion are rejected by identity or private-origin admission');
+});
+
+test("the packaged local operator changes live admission and audits writes without a browser session", { skip: process.platform === "win32" }, async (t) => {
+  const cleanup = ownedCleanup(t);
+  const run = promisify(execFile);
+  const { generateKeyPairSync, randomBytes } = await import("node:crypto");
+  const { AssertionSigner, ASSERTION_HEADER } = await import("../../packages/identity-core/src/node.ts");
+  const { createRelayServer } = await import("../../apps/relay-server/src/server.ts");
+  const dir = await mkdtemp(join(tmpdir(), "oc-access-"));
+  cleanup.last(() => rm(dir, { recursive: true, force: true }));
+  const dataDirectory = join(dir, "instance");
+  const webRoot = join(dir, "web");
+  await mkdir(webRoot);
+  await writeFile(join(webRoot, "index.html"), "Operator fixture");
+  await writeHeadlessVersion(webRoot);
+  const pair = generateKeyPairSync("ed25519");
+  const publicKey = pair.publicKey.export({ format: "pem", type: "spki" }).toString();
+  const privateKey = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const scope = { issuer: "fixture", instanceId: "fixture", origin: "http://fixture.test" };
+  const signer = new AssertionSigner(scope, privateKey);
+  const credential = randomBytes(32).toString("base64url");
+  const relay = createRelayServer([{ ...scope, credential, signer, identityProvider: { authenticate: () => null } }]);
+  relay.server.listen(0, "127.0.0.1");
+  await once(relay.server, "listening");
+  cleanup.own(() => relay.close());
+  const relayFile = join(dir, "relay.json");
+  await writeFile(relayFile, JSON.stringify({
+    schemaVersion: 1, ...scope, credential, publicKey,
+    relay: `http://127.0.0.1:${relay.server.address().port}`, allowLoopbackInsecure: true,
+  }), { mode: 0o600 });
+  const options = parseHeadlessArguments([
+    "--data-dir", dataDirectory, "--relay-connect-file", relayFile,
+    "--access-member-provider", "example-identity", "--access-operator",
+  ], {});
+  const { openServerCoreOwner } = await import("@opencraft/storage-node/server-owner");
+  let beforeMembershipCommit;
+  const start = () => startHeadlessServer({
+    ...options, port: 0, root: dir, webRoot,
+    startAgentHost: async () => ({ websocketUrl: "ws://127.0.0.1:1", close: async () => {} }),
+    openServerCoreOwner: async (...args) => {
+      const owner = await openServerCoreOwner(...args);
+      return {
+        ...owner,
+        call: new Proxy(owner.call, {
+          get(call, method, receiver) {
+            if (method !== "setMembership") return Reflect.get(call, method, receiver);
+            return async (...change) => {
+              const prepare = beforeMembershipCommit;
+              beforeMembershipCommit = undefined;
+              if (prepare) await prepare(call);
+              return call.setMembership(...change);
+            };
+          },
+        }),
+      };
+    },
+  });
+  let server = await start();
+  cleanup.own(() => server.close());
+  const identity = {
+    provider: "example-identity", subject: "operator-fixture-user",
+    displayName: "Fixture User", expiresAt: Date.now() + 60_000,
+  };
+  const web = (path, payload) => new Promise((resolve, reject) => {
+    const method = payload === undefined ? "GET" : "POST";
+    const req = request(server.url + path, { method, headers: {
+      host: "fixture.test",
+      [ASSERTION_HEADER]: signer.issue(identity, method, path),
+      ...(payload === undefined ? {} : { origin: scope.origin, "content-type": "application/json" }),
+    } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => body += chunk);
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", reject);
+    req.end(payload === undefined ? undefined : JSON.stringify(payload));
+  });
+  const cli = join(dir, "access-operator.mjs");
+  await buildHumanAccountBundle(cli, "access-operator");
+  const command = async (...args) => JSON.parse((await run(process.execPath, [cli, dataDirectory, ...args])).stdout);
+  const socket = join(dataDirectory, "access-operator", "owner.sock");
+  const socketInfo = await lstat(socket);
+  assert.ok(socketInfo.isSocket());
+  assert.equal(socketInfo.mode & 0o777, 0o600);
+  assert.equal((await lstat(join(dataDirectory, "access-operator"))).mode & 0o777, 0o700);
+  if (process.getuid?.() === 0) {
+    await chmod(dir, 0o755);
+    await assert.rejects(run("python3", [
+      "-c", "import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])", socket,
+    ], { uid: 65534, gid: 65534 }), /PermissionError: \[Errno 13\]/);
+  }
+
+  const actor = JSON.parse((await web("/__opencraft_actors/me")).body).actor;
+  assert.equal(actor.kind, "human");
+  const newcomer = { ...identity, subject: "newcomer" };
+  const initialMemberships = await command("list");
+  assert.deepEqual(initialMemberships, { members: [], actors: [{ actor_id: actor.id, role: "member", enabled: 1 }] });
+  const initialAudit = await command("audit");
+  assert.equal(initialAudit.events.length, 1);
+  assert.equal(initialAudit.events[0].operator, "verified-provider");
+  // The owner claims the verified subject after target selection and before the
+  // membership write reaches it. The Gateway still has its original projection.
+  beforeMembershipCommit = async (call) => {
+    const { login } = await call.issueLogin(newcomer, null);
+    assert.match(login.context.actorId, /^human:\/\//);
+  };
+  await assert.rejects(command("grant", "admin", "--binding", newcomer.provider, newcomer.subject),
+    /\(409\).*membership_target_changed/);
+  assert.deepEqual(await command("list"), initialMemberships);
+  assert.deepEqual(await command("audit"), initialAudit);
+  assert.equal((await web("/__opencraft_access/members", {
+    actorId: actor.id, role: "admin", enabled: true,
+  })).status, 403);
+  assert.equal((await web("/members", {
+    actorId: actor.id, role: "admin", enabled: true,
+  })).status, 405, "the socket protocol is not mounted on the TCP listener");
+
+  await command("grant", "admin", "--actor", actor.id);
+  assert.equal(JSON.parse((await web("/__opencraft_access/session")).body).role, "admin");
+  const created = await web("/__opencraft_actors/sessions", { displayName: "Fixture Session" });
+  assert.equal(created.status, 201);
+  const session = JSON.parse(created.body).actor;
+  await assert.rejects(command("grant", "admin", "--actor", session.id), /human_actor_required/);
+
+  const target = ["--binding", identity.provider, identity.subject];
+  await command("grant", "member", ...target);
+  assert.equal(JSON.parse((await web("/__opencraft_access/session")).body).role, "member");
+  await command("revoke", "member", ...target);
+  assert.equal((await web("/__opencraft_access/admission")).status, 403, "explicit revoke trumps implicit admission");
+  assert.deepEqual((await command("list")).actors, [{ actor_id: actor.id, role: "member", enabled: 0 }]);
+  const { events } = await command("audit");
+  assert.equal(events.length, initialAudit.events.length + 5);
+  assert.ok(events.slice(0, 5).every((event) => event.operator === "local-access-operator"));
+  assert.ok(events.every((event) => event.binding !== session.id), "rejected writes make no audit record");
+  await server.close();
+  await assert.rejects(access(socket), { code: "ENOENT" });
+  server = await start();
+  assert.equal((await web("/__opencraft_access/admission")).status, 403);
+  await command("grant", "member", ...target);
+  assert.equal((await web("/__opencraft_access/admission")).status, 204);
+});
+
+
+test("local operator reports a Worker commit denial as a conflict", { skip: process.platform === "win32" }, async (t) => {
+  const cleanup = ownedCleanup(t);
+  const { accessOperatorSocket, startAccessOperator } = await import("../../apps/headless-server/src/access-operator.ts");
+  const { openServerCoreOwner } = await import("@opencraft/storage-node/server-owner");
+  const { CommitFenceDenied } = await import("@opencraft/access-control/commit-fence");
+  const { createCommitFenceBuffer, sharedMemoryCommitFence } = await import("@opencraft/access-control/commit-fence/shared-memory");
+  const directory = await mkdtemp(join(tmpdir(), "oc-fence-"));
+  cleanup.last(() => rm(directory, { recursive: true, force: true }));
+  const fence = createCommitFenceBuffer();
+  const storage = await openServerCoreOwner(directory, {
+    entry: new URL("../../apps/headless-server/src/server-core-worker.mjs", import.meta.url),
+    data: { identityFence: fence },
+    errors: [CommitFenceDenied],
+  });
+  cleanup.own(() => storage.close());
+  // The target was valid at request time, but the authorizer refuses at commit.
+  cleanup.own(sharedMemoryCommitFence(fence).serve(() => false));
+  const operator = await startAccessOperator(directory, {
+    actors: { findHuman: () => null },
+    writes: { setMembership: (_authorize, ...args) => storage.call.setMembership(1, ...args) },
+  });
+  cleanup.own(() => operator.close());
+  const response = await new Promise((resolve, reject) => {
+    const req = request({
+      socketPath: accessOperatorSocket(directory), path: "/members", method: "POST",
+      headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(3000),
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8").on("data", (chunk) => { body += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ provider: "oidc", subject: "fixture", role: "admin", enabled: true }));
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(JSON.parse(response.body), { error: "membership_target_changed" });
+  assert.deepEqual(await storage.call.listInstanceMemberships(), { members: [], actors: [] });
+  assert.deepEqual(await storage.call.readInstanceAccessAudit(), { events: [] });
 });
 
 

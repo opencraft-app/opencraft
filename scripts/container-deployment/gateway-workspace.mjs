@@ -1,4 +1,5 @@
-import { chmod, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -141,6 +142,7 @@ async function placeWorkspace({
           id: `workspace-${templateId}`.replace(/[^a-z0-9-]/gu, "-").slice(0, 32),
           capacity: resources,
           defaults: resources,
+          queueLimit: 0,
         },
         backend,
       );
@@ -216,9 +218,11 @@ export function provisionedWorkspaces({
   const credentialsOf = (workspaceId) =>
     runDirectory ? join(localOf(workspaceId), "credentials") : localOf(workspaceId);
   const closeEntry = async (entry) => {
-    const results = await Promise.allSettled(entry.listeners.map((listener) => listener.close()));
-    results.push(...(await Promise.allSettled([entry.runtime.close()])));
-    await Promise.allSettled(entry.pools.map((pool) => pool.close()));
+    const results = await Promise.allSettled([
+      ...entry.listeners.map((listener) => listener.close()),
+      entry.runtime.close(),
+      ...entry.pools.map((pool) => pool.close()),
+    ]);
     await rm(localOf(entry.workspaceId), { recursive: true, force: true });
     if (results.some((result) => result.status === "rejected"))
       throw new Error("Workspace endpoint cleanup is unconfirmed");
@@ -344,10 +348,14 @@ export async function openGatewayWorkspace({
     listeners = [];
   let runtime, credentials, others;
   const close = async () => {
-    // Local connections end first (their relays terminate), then the environment sessions.
-    const results = await Promise.allSettled([others?.close(), ...listeners.map((listener) => listener.close())]);
-    results.push(...(await Promise.allSettled([runtime?.close()])));
-    await Promise.allSettled(pools.map((pool) => pool.close()));
+    // Stop local acceptance before ending the sessions, but do not serialize
+    // relay termination, session release and pool cleanup against a stalled peer.
+    const results = await Promise.allSettled([
+      ...listeners.map((listener) => listener.close()),
+      runtime?.close(),
+      ...pools.map((pool) => pool.close()),
+      others?.close(),
+    ]);
     if (credentials) await rm(credentials, { recursive: true, force: true });
     if (results.some((result) => result.status === "rejected"))
       throw new Error("Workspace endpoint cleanup is unconfirmed");
@@ -381,7 +389,7 @@ export async function openGatewayWorkspace({
       return value;
     };
     // Clients that read a token file get a Gateway-private copy (Hands tokens persist
-    // across Hands restarts; they are refreshed whenever health observes the workspace).
+    // across Hands restarts; they are refreshed when the Gateway observes the workspace).
     credentials = runDirectory
       ? join(runDirectory, "credentials")
       : await mkdtemp(join(tmpdir(), "opencraft-workspace-credentials-"));
@@ -396,9 +404,19 @@ export async function openGatewayWorkspace({
       credentialsRoot: credentials,
     });
     const tokenFiles = { terminal: join(credentials, "terminal.token"), files: join(credentials, "files.token") };
-    const refreshTokens = async () => {
-      for (const [name, path] of Object.entries(tokenFiles))
-        await writeFile(path, (await token(name)) + "\n", { mode: 0o600 });
+    const refreshTokens = async (signal) => {
+      for (const [name, path] of Object.entries(tokenFiles)) {
+        const value = await token(name);
+        signal?.throwIfAborted();
+        const temporary = `${path}.${randomUUID()}`;
+        try {
+          await writeFile(temporary, value + "\n", { mode: 0o600, flag: "wx" });
+          signal?.throwIfAborted();
+          await rename(temporary, path);
+        } finally {
+          await rm(temporary, { force: true });
+        }
+      }
     };
     await refreshTokens();
     // Engine descriptors: the in-environment socket is replaced by this Gateway's listener.
@@ -465,9 +483,11 @@ export async function openGatewayWorkspace({
         return { ...appServer, pid: accounts.pid, appServerPid: appServer.appServerPid ?? appServer.pid };
       },
       /** Probes every environment's agent (re-binding a changed incarnation) and refreshes credentials. */
-      async observe() {
+      async observe(signal) {
+        signal?.throwIfAborted();
         const environments = await runtime.observe();
-        await refreshTokens();
+        signal?.throwIfAborted();
+        await refreshTokens(signal);
         return environments;
       },
       close,

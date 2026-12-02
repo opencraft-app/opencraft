@@ -26,7 +26,7 @@ export function observeEmbeddedConnection(
     async reconnect() {
       if (disposed) return;
       const phase = runtime.getSnapshot().phase;
-      if (phase === "idle" || phase === "connecting" || phase === "reconnecting") await runtime.connect();
+      if (phase === "idle") await runtime.connect();
       else await runtime.reconnect();
     },
     dispose() {

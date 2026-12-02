@@ -9,6 +9,8 @@ import { isNamedPipe, openCodexNativeSocket } from '@opencraft/account-pool-host
 import { removeStaleSocket } from './native-process.js';
 import { ExecutionPreparationError, reportExecutionPreparationFailure } from './execution-preparation.js';
 import { projectNativeModelCatalog } from './native-model-catalog.js';
+import { createOrchestrationHistoryRelay } from './orchestration-history-relay.js';
+import { CODEX_HISTORY_MAX_BYTES, isIsolatedCoreRead } from '@opencraft/account-pool-host/codex-core-read-isolation';
 
 const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const tools = new Set(['thread_spawn','thread_set_title','thread_tell','thread_inspect','thread_wait','read_thread','send_message_to_thread','get_thread_delivery']);
@@ -35,6 +37,8 @@ export interface NativeEnvironmentLaunch {
   capability(): unknown;
   stage(params: unknown): Promise<unknown>;
   apply: NativeRequestPolicy;
+  authorizeTurn(params: Record<string, unknown>): Promise<() => void>;
+  installing(params: Record<string, unknown>): ((reply: Record<string, unknown>) => void) | undefined;
   redact(value: unknown): unknown;
 }
 const ENVIRONMENT_LAUNCH_FIELD = '__opencraftEnvironmentLaunch';
@@ -61,7 +65,7 @@ class CallbackLane {
   private readonly connectionId = randomUUID();
   private initialized = false;
   private initializeReply: Record<string, unknown> | null = null;
-  private readonly pending = new Map<string,{socket:WebSocket;id:unknown;initialize:boolean;operation?:string;method?:string;threadId?:string;delegationId?:string|null}>();
+  private readonly pending = new Map<string,{socket:WebSocket;id:unknown;initialize:boolean;operation?:string;method?:string;threadId?:string;delegationId?:string|null;environmentInstalled?:(reply:Record<string,unknown>)=>void}>();
   private readonly callbacks = new Map<string,Callback>();
   private get mutations() { return this.owner.receipts; }
   private readonly preparingOperations = new Map<string, string>();
@@ -74,7 +78,7 @@ class CallbackLane {
   private readonly threadDelegations = new Map<string,string>();
   private readonly heldStarts = new Map<string,Record<string,unknown>>();
   private readonly releasePublication: () => void;
-  constructor(target: string, private readonly incarnation:string, private readonly disconnectWindowMs: number, private readonly replay: boolean, private readonly retired: () => void, private readonly requestPolicy?: NativeRequestPolicy, private readonly preparations = new Map<string, Set<ExecutionPreparation>>(), private readonly publication = new ThreadPublication(), private readonly limits: CallbackRelayLimits = {}, private readonly owner = new OperationOwner(), private readonly environment?: NativeEnvironmentLaunch) {
+  constructor(target: string, private readonly incarnation:string, private readonly disconnectWindowMs: number, private readonly replay: boolean, private readonly retired: () => void, private readonly requestPolicy?: NativeRequestPolicy, private readonly preparations = new Map<string, Set<ExecutionPreparation>>(), private readonly publication = new ThreadPublication(), private readonly limits: CallbackRelayLimits = {}, private readonly owner = new OperationOwner(), private readonly environment?: NativeEnvironmentLaunch, private readonly history?: Pick<ReturnType<typeof createOrchestrationHistoryRelay>, "forward">) {
     this.releasePublication = publication.subscribe(() => {
       for (const [id,message] of this.heldStarts) if (this.ready && publication.allowed(id)) { this.heldStarts.delete(id); send(this.client,message); }
     });
@@ -90,6 +94,7 @@ class CallbackLane {
         const key=String(message.id),pending=this.pending.get(key);
         if (!pending) return;
         this.pending.delete(key);this.finishRequest(key);
+        pending.environmentInstalled?.(message);
         const mutation=pending.operation?this.mutations.get(pending.operation):undefined;
         const created=object(object(message.result).thread).id;
         if (['thread/start','thread/fork'].includes(pending.method??'') && typeof created==='string' && !message.error) {
@@ -99,6 +104,10 @@ class CallbackLane {
         const forbidden=!mutation?.publication && ([...this.publication.references(message.result),...(pending.threadId?[pending.threadId]:[])].some(id=>!this.publication.allowed(id)));
         if (forbidden) message={id:message.id,error:{code:-32004,message:'Conversation not found or unavailable'}};
         else if (!message.error) message={...message,result:this.publication.project(pending.method,message.result)};
+        if (!message.error && ['thread/resume','thread/fork'].includes(pending.method ?? '')) {
+          const result = object(message.result);
+          message = { ...message, result: { ...result, thread: { ...object(result.thread), turns: [], historyMode: 'paginated' } } };
+        }
         const reply=message.error ? {error:pending.operation?{...object(message.error),data:{...object(object(message.error).data),orchestrationRejected:object(object(message.error).data).resultUnknown!==true}}:message.error}:{result:pending.method === 'model/list' ? projectNativeModelCatalog(message.result) : message.result};
         if(!message.error && pending.threadId && ['turn/start','turn/steer'].includes(pending.method??'')) {
           const result=object(message.result),turnId=String(object(result.turn).id??result.turnId??'');
@@ -108,7 +117,14 @@ class CallbackLane {
         if (pending.operation) {
           if (object(object(message.error).data).resultUnknown === true) this.mutations.uncertain(pending.operation,reply);
           else this.mutations.complete(pending.operation, reply);
-        } else send(pending.socket,{id:pending.id,...reply});
+        } else {
+          const response = {id:pending.id,...reply};
+          if (['thread/read','thread/turns/list','thread/items/list'].includes(pending.method ?? '')
+            && Buffer.byteLength(JSON.stringify(response)) > CODEX_HISTORY_MAX_BYTES)
+            send(pending.socket,{id:pending.id,error:{code:-32072,message:'History page exceeds byte budget',
+              data:{code:'HISTORY_RESPONSE_TOO_LARGE',retryable:true,maxBytes:CODEX_HISTORY_MAX_BYTES}}});
+          else send(pending.socket,response);
+        }
         return;
       }
       const params=object(message.params);
@@ -179,6 +195,12 @@ class CallbackLane {
     const message=object(JSON.parse(frame));await this.opened;
     if (this.closed || this.client!==socket) return;
     const method=message.method,params=object(message.params);
+    // Execution and creation receipts never carry transcript bodies.
+    if (method === 'thread/resume' || method === 'thread/fork') {
+      params.excludeTurns = true;
+      delete params.initialTurnsPage;
+    }
+    if (this.history && isIsolatedCoreRead(message)) { await this.history.forward(socket, message); return; }
     const executionThread = typeof params.threadId === 'string' ? params.threadId : '';
     if (this.requestPolicy && method === 'turn/interrupt') for (const preparation of this.preparations.get(executionThread) ?? []) preparation.cancelled = true;
     if (method==='initialize' && this.initializeReply) { send(socket,{id:message.id,...this.initializeReply});return; }
@@ -224,7 +246,10 @@ class CallbackLane {
       const {__opencraftCallbackIncarnation:_incarnation,__opencraftToolCallKey:_call,__opencraftInteractionKey:_interaction,...native}=message;
       send(this.upstream,native);return;
     }
-    if (message.id===undefined) {send(this.upstream,message);return;}
+    if (message.id===undefined) {
+      if (this.environment && (method === 'turn/start' || Object.hasOwn(params, ENVIRONMENT_LAUNCH_FIELD))) return;
+      send(this.upstream,message);return;
+    }
     const operation=typeof params.__opencraftOrchestrationOperation==='string'?params.__opencraftOrchestrationOperation:undefined;
     const {__opencraftDeferPublication:deferPublication,__opencraftOrchestrationOperation:_operation,__opencraftOrchestrationFingerprint:identity,__opencraftOrchestrationIncarnation:expectedIncarnation,__opencraftOrchestrationSourceThreadId:_source,__opencraftDelegationId:delegationId,...nativeParams}=params;
     if (operation) {
@@ -278,6 +303,7 @@ class CallbackLane {
     timer.unref();this.requests.set(id,timer);
 
     let executionParams = nativeParams;
+    let authorizeTurn: (() => void) | undefined;
     const preparationStarted = this.requestPolicy && (method === 'thread/start' || method === 'turn/start') ? performance.now() : undefined;
     const preparation = this.requestPolicy && method === 'turn/start' ? {cancelled: false} : undefined;
     if (preparation) {
@@ -292,6 +318,7 @@ class CallbackLane {
       if (!this.environment && Object.hasOwn(nativeParams, ENVIRONMENT_LAUNCH_FIELD)) throw Error('environment_launch_unavailable');
       const prepared = this.environment ? await this.environment.apply(method, nativeParams) : nativeParams;
       executionParams = await this.requestPolicy?.(method, prepared) ?? prepared;
+      if (method === 'turn/start') authorizeTurn = await this.environment?.authorizeTurn(executionParams);
     }
     catch (cause) {
       if (!this.requests.has(id)) return;
@@ -319,9 +346,16 @@ class CallbackLane {
         'connection-replaced', performance.now() - preparationStarted);
       return;
     }
+    try { authorizeTurn?.(); }
+    catch {
+      this.finishRequest(id);
+      reply({error: {code: -32084, message: 'Execution environment unavailable', data: {notSubmitted: true}}});
+      return;
+    }
+    const environmentInstalled = this.environment?.installing(nativeParams);
     forwarded = true;
     if (!transientNativeReads.has(String(method))) this.executionMayExist = true;
-    this.pending.set(id,{socket,id:message.id,initialize:method==='initialize',operation,method:typeof method==='string'?method:undefined,threadId:typeof params.threadId==='string'?params.threadId:undefined,delegationId:typeof delegationId==='string'?delegationId:null});
+    this.pending.set(id,{socket,id:message.id,initialize:method==='initialize',operation,method:typeof method==='string'?method:undefined,threadId:typeof params.threadId==='string'?params.threadId:undefined,delegationId:typeof delegationId==='string'?delegationId:null,environmentInstalled});
     send(this.upstream,{...message,id,params:executionParams});
   }
   private finishRequest(id: string): void {
@@ -377,13 +411,15 @@ class CallbackLane {
 
 /** Private UDS facade. A stable lane query opts a gateway into reconnect/replay;
  * unmarked native clients keep the previous connection-scoped lifetime. */
-export async function startOrchestrationCallbackRelay(endpoint: string,target: string,options: {disconnectWindowMs?:number;requestPolicy?:NativeRequestPolicy;environment?:NativeEnvironmentLaunch} & CallbackRelayLimits={}) {
+export async function startOrchestrationCallbackRelay(endpoint: string,target: string,options: {disconnectWindowMs?:number;requestPolicy?:NativeRequestPolicy;environment?:NativeEnvironmentLaunch;history?:{home:string;directory:string}} & CallbackRelayLimits={}) {
   await removeStaleSocket(endpoint);
   const publication=new ThreadPublication();
+  const history=createOrchestrationHistoryRelay(target,publication,options);
   const incarnation=randomUUID(),lanes=new Map<string,CallbackLane>(),server=createServer(),websockets=new WebSocketServer({server,maxPayload:32*1024*1024});
   const preparations = new Map<string, Set<ExecutionPreparation>>();
   const owners = new Map<string, OperationOwner>();
   websockets.on('connection',(socket,request)=>{
+    if(new URL(request.url??'/','http://local.invalid').searchParams.get('opencraftHistory')==='1'){history.attach(socket);return;}
     const laneId=new URL(request.url??'/','http://local.invalid').searchParams.get('opencraftLane');
     if (laneId!==null && !/^[a-zA-Z0-9:_-]{1,256}$/u.test(laneId)) {socket.close(1008);return;}
     const key=laneId??randomUUID();let lane=lanes.get(key);
@@ -396,7 +432,7 @@ export async function startOrchestrationCallbackRelay(endpoint: string,target: s
         if (owners.size>=32) {socket.close(1013,'Operation owner capacity exhausted');return;}
         owner=new OperationOwner();owners.set(key,owner);
       }
-      lane=new CallbackLane(target,incarnation,options.disconnectWindowMs??15_000,laneId!==null,()=>lanes.delete(key),options.requestPolicy,preparations,publication,options,owner,options.environment);lanes.set(key,lane);
+      lane=new CallbackLane(target,incarnation,options.disconnectWindowMs??15_000,laneId!==null,()=>lanes.delete(key),options.requestPolicy,preparations,publication,options,owner,options.environment,options.history ? history : undefined);lanes.set(key,lane);
     }
     lane.attach(socket);
     if (laneId===null) socket.once('close',()=>lane?.close());
@@ -404,5 +440,5 @@ export async function startOrchestrationCallbackRelay(endpoint: string,target: s
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(endpoint,()=>{server.off('error',reject);resolve();});});
   // A named pipe has no file mode; its default ACL admits only the owner and administrators.
   if (!isNamedPipe(endpoint)) await chmod(endpoint,0o600);
-  return {incarnation,get pendingMutations(){return [...owners.values()].reduce((count,owner)=>count+owner.receipts.size,0);},get pendingCallbacks(){return [...lanes.values()].reduce((count,lane)=>count+lane.pendingCallbacks,0);},async close(){for(const lane of lanes.values())lane.close();websockets.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await unlink(endpoint).catch(()=>{});}};
+  return {incarnation,get pendingMutations(){return [...owners.values()].reduce((count,owner)=>count+owner.receipts.size,0);},get pendingCallbacks(){return [...lanes.values()].reduce((count,lane)=>count+lane.pendingCallbacks,0);},async close(){await history.close();for(const lane of lanes.values())lane.close();websockets.close();await new Promise<void>(resolve=>server.close(()=>resolve()));await unlink(endpoint).catch(()=>{});}};
 }

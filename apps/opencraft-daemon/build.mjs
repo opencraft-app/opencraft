@@ -37,6 +37,7 @@ for (const [source, target, format] of [
 ]) await build({ entryPoints: [source], outfile: `dist/codex-bridge/${target}`, bundle: true, platform: 'node', format, target: 'node24',
   external: ['node-pty'], ...(format === 'esm' ? { banner: requireBanner } : {}) });
 await (await import('node:fs/promises')).copyFile('src/codex-bridge-exit-with-parent.cjs', 'dist/codex-bridge/exit-with-parent.cjs');
+await buildTranscriptCacheRuntime(fileURLToPath(new URL('./dist/codex-bridge/', import.meta.url)));
 
 // Every file a bundle here starts from beside itself must have been built beside it.
 await verifySiblingFiles(fileURLToPath(new URL('./dist/', import.meta.url)), { nested: ['codex-bridge'], optional: DESKTOP_ABSENT_SIBLINGS });

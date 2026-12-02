@@ -13,6 +13,7 @@
 		AA0000000000000000000004 /* WorkbenchWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000004 /* WorkbenchWebView.swift */; };
 		AA0000000000000000000005 /* ContentSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000005 /* ContentSource.swift */; };
 		AA0000000000000000000006 /* MobileContainerProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000006 /* MobileContainerProtocol.swift */; };
+		AA0000000000000000000014 /* MobileBridgeGenerated.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000016 /* MobileBridgeGenerated.swift */; };
 		AA0000000000000000000007 /* SourceKeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000007 /* SourceKeychainStore.swift */; };
 		AA0000000000000000000008 /* MobileStrings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000008 /* MobileStrings.swift */; };
 		AA0000000000000000000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000009 /* Assets.xcassets */; };
@@ -20,10 +21,11 @@
 		AA000000000000000000000D /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000D /* QRScannerSheet.swift */; };
 		AA000000000000000000000E /* ValdiOverlayView.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000000F /* ValdiOverlayView.m */; };
 		AA0000000000000000000013 /* ValdiModelPickerSheet.m in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* ValdiModelPickerSheet.m */; };
-		AA0000000000000000000014 /* ValdiChatView.m in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000017 /* ValdiChatView.m */; };
-		AA0000000000000000000015 /* ValdiIconImageLoader.m in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000019 /* ValdiIconImageLoader.m */; };
-		AA0000000000000000000016 /* ValdiNativeWorkbenchViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001B /* ValdiNativeWorkbenchViewController.m */; };
-		AA0000000000000000000017 /* ValdiNativeWorkbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001C /* ValdiNativeWorkbench.swift */; };
+		AA0000000000000000000015 /* ValdiNativeShellView.m in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000018 /* ValdiNativeShellView.m */; };
+		AA0000000000000000000018 /* ValdiChatView.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001A /* ValdiChatView.m */; };
+		AA0000000000000000000019 /* ValdiIconImageLoader.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001C /* ValdiIconImageLoader.m */; };
+		AA000000000000000000001A /* ValdiNativeWorkbenchViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001E /* ValdiNativeWorkbenchViewController.m */; };
+		AA000000000000000000001B /* ValdiNativeWorkbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001F /* ValdiNativeWorkbench.swift */; };
 		AA0000000000000000000011 /* OpenCraftContainerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000011 /* OpenCraftContainerTests.swift */; };
 		AA0000000000000000000012 /* MobileNotificationCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* MobileNotificationCenter.swift */; };
 /* End PBXBuildFile section */
@@ -45,6 +47,7 @@
 		BB0000000000000000000004 /* WorkbenchWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkbenchWebView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000005 /* ContentSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentSource.swift; sourceTree = "<group>"; };
 		BB0000000000000000000006 /* MobileContainerProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileContainerProtocol.swift; sourceTree = "<group>"; };
+		BB0000000000000000000016 /* MobileBridgeGenerated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileBridgeGenerated.swift; sourceTree = "<group>"; };
 		BB0000000000000000000007 /* SourceKeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceKeychainStore.swift; sourceTree = "<group>"; };
 		BB0000000000000000000008 /* MobileStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileStrings.swift; sourceTree = "<group>"; };
 		BB0000000000000000000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -60,13 +63,15 @@
 		BB0000000000000000000013 /* MobileNotificationCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileNotificationCenter.swift; sourceTree = "<group>"; };
 		BB0000000000000000000014 /* ValdiModelPickerSheet.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiModelPickerSheet.h; sourceTree = "<group>"; };
 		BB0000000000000000000015 /* ValdiModelPickerSheet.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiModelPickerSheet.m; sourceTree = "<group>"; };
-		BB0000000000000000000016 /* ValdiChatView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiChatView.h; sourceTree = "<group>"; };
-		BB0000000000000000000017 /* ValdiChatView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiChatView.m; sourceTree = "<group>"; };
-		BB0000000000000000000018 /* ValdiIconImageLoader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiIconImageLoader.h; sourceTree = "<group>"; };
-		BB0000000000000000000019 /* ValdiIconImageLoader.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiIconImageLoader.m; sourceTree = "<group>"; };
-		BB000000000000000000001A /* ValdiNativeWorkbenchViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiNativeWorkbenchViewController.h; sourceTree = "<group>"; };
-		BB000000000000000000001B /* ValdiNativeWorkbenchViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiNativeWorkbenchViewController.m; sourceTree = "<group>"; };
-		BB000000000000000000001C /* ValdiNativeWorkbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValdiNativeWorkbench.swift; sourceTree = "<group>"; };
+		BB0000000000000000000017 /* ValdiNativeShellView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiNativeShellView.h; sourceTree = "<group>"; };
+		BB0000000000000000000018 /* ValdiNativeShellView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiNativeShellView.m; sourceTree = "<group>"; };
+		BB0000000000000000000019 /* ValdiChatView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiChatView.h; sourceTree = "<group>"; };
+		BB000000000000000000001A /* ValdiChatView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiChatView.m; sourceTree = "<group>"; };
+		BB000000000000000000001B /* ValdiIconImageLoader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiIconImageLoader.h; sourceTree = "<group>"; };
+		BB000000000000000000001C /* ValdiIconImageLoader.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiIconImageLoader.m; sourceTree = "<group>"; };
+		BB000000000000000000001D /* ValdiNativeWorkbenchViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ValdiNativeWorkbenchViewController.h; sourceTree = "<group>"; };
+		BB000000000000000000001E /* ValdiNativeWorkbenchViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ValdiNativeWorkbenchViewController.m; sourceTree = "<group>"; };
+		BB000000000000000000001F /* ValdiNativeWorkbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValdiNativeWorkbench.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,17 +113,20 @@
 				BB000000000000000000000F /* ValdiOverlayView.m */,
 				BB0000000000000000000014 /* ValdiModelPickerSheet.h */,
 				BB0000000000000000000015 /* ValdiModelPickerSheet.m */,
-				BB0000000000000000000016 /* ValdiChatView.h */,
-				BB0000000000000000000017 /* ValdiChatView.m */,
-				BB0000000000000000000018 /* ValdiIconImageLoader.h */,
-				BB0000000000000000000019 /* ValdiIconImageLoader.m */,
-				BB000000000000000000001A /* ValdiNativeWorkbenchViewController.h */,
-				BB000000000000000000001B /* ValdiNativeWorkbenchViewController.m */,
-				BB000000000000000000001C /* ValdiNativeWorkbench.swift */,
+				BB0000000000000000000017 /* ValdiNativeShellView.h */,
+				BB0000000000000000000018 /* ValdiNativeShellView.m */,
+				BB0000000000000000000019 /* ValdiChatView.h */,
+				BB000000000000000000001A /* ValdiChatView.m */,
+				BB000000000000000000001B /* ValdiIconImageLoader.h */,
+				BB000000000000000000001C /* ValdiIconImageLoader.m */,
+				BB000000000000000000001D /* ValdiNativeWorkbenchViewController.h */,
+				BB000000000000000000001E /* ValdiNativeWorkbenchViewController.m */,
+				BB000000000000000000001F /* ValdiNativeWorkbench.swift */,
 				BB0000000000000000000010 /* OpenCraft-Bridging-Header.h */,
 				BB0000000000000000000004 /* WorkbenchWebView.swift */,
 				BB0000000000000000000005 /* ContentSource.swift */,
 				BB0000000000000000000006 /* MobileContainerProtocol.swift */,
+				BB0000000000000000000016 /* MobileBridgeGenerated.swift */,
 				BB0000000000000000000013 /* MobileNotificationCenter.swift */,
 				BB0000000000000000000007 /* SourceKeychainStore.swift */,
 				BB0000000000000000000008 /* MobileStrings.swift */,
@@ -155,7 +163,7 @@
 				DD0000000000000000000003 /* Sources */,
 				DD0000000000000000000002 /* Frameworks */,
 				DD0000000000000000000004 /* Resources */,
-				DD0000000000000000000005 /* Embed Optional Valdi XCFramework */,
+				DD0000000000000000000005 /* Embed Valdi XCFramework */,
 			);
 			buildRules = (
 			);
@@ -234,7 +242,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		DD0000000000000000000005 /* Embed Optional Valdi XCFramework */ = {
+		DD0000000000000000000005 /* Embed Valdi XCFramework */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -242,12 +250,12 @@
 			);
 			inputPaths = (
 			);
-			name = "Embed Optional Valdi XCFramework";
+			name = "Embed Valdi XCFramework";
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\nif [[ \"${PLATFORM_NAME:-}\" == \"iphonesimulator\" ]]; then\n  SLICE=\"ios-arm64-simulator\"\nelse\n  SLICE=\"ios-arm64\"\nfi\nFW_SRC=\"$PROJECT_DIR/Vendor/OpenCraftValdi.xcframework/$SLICE/OpenCraftValdi.framework\"\nif [[ -d \"$FW_SRC\" ]]; then\n  mkdir -p \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\n  rsync -a --delete --exclude Headers --exclude PrivateHeaders --exclude Modules \"$FW_SRC\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/\"\n  if [[ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ]]; then\n    /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/OpenCraftValdi.framework\"\n  fi\nfi\n";
+			shellScript = "set -euo pipefail\nif [[ \"${PLATFORM_NAME:-}\" == \"iphonesimulator\" ]]; then\n  SLICE=\"ios-arm64-simulator\"\nelse\n  SLICE=\"ios-arm64\"\nfi\nFW_SRC=\"$PROJECT_DIR/Vendor/OpenCraftValdi.xcframework/$SLICE/OpenCraftValdi.framework\"\nif [[ ! -s \"$FW_SRC/OpenCraftValdi\" ]] || [[ ! -s \"$FW_SRC/opencraft_design_valdi.valdimodule\" ]]; then\n  echo \"error: Required OpenCraftValdi.xcframework slice missing at $FW_SRC. Run 'npm run build:valdi:ios' first.\" >&2\n  exit 1\nfi\nmkdir -p \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\nrsync -a --delete --delete-excluded --exclude Headers --exclude PrivateHeaders --exclude Modules \"$FW_SRC\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/\"\nif [[ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ]]; then\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/OpenCraftValdi.framework\"\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -263,13 +271,15 @@
 				AA000000000000000000000D /* QRScannerSheet.swift in Sources */,
 				AA000000000000000000000E /* ValdiOverlayView.m in Sources */,
 				AA0000000000000000000013 /* ValdiModelPickerSheet.m in Sources */,
-				AA0000000000000000000014 /* ValdiChatView.m in Sources */,
-				AA0000000000000000000015 /* ValdiIconImageLoader.m in Sources */,
-				AA0000000000000000000016 /* ValdiNativeWorkbenchViewController.m in Sources */,
-				AA0000000000000000000017 /* ValdiNativeWorkbench.swift in Sources */,
+				AA0000000000000000000015 /* ValdiNativeShellView.m in Sources */,
+				AA0000000000000000000018 /* ValdiChatView.m in Sources */,
+				AA0000000000000000000019 /* ValdiIconImageLoader.m in Sources */,
+				AA000000000000000000001A /* ValdiNativeWorkbenchViewController.m in Sources */,
+				AA000000000000000000001B /* ValdiNativeWorkbench.swift in Sources */,
 				AA0000000000000000000004 /* WorkbenchWebView.swift in Sources */,
 				AA0000000000000000000005 /* ContentSource.swift in Sources */,
 				AA0000000000000000000006 /* MobileContainerProtocol.swift in Sources */,
+				AA0000000000000000000014 /* MobileBridgeGenerated.swift in Sources */,
 				AA0000000000000000000012 /* MobileNotificationCenter.swift in Sources */,
 				AA0000000000000000000007 /* SourceKeychainStore.swift in Sources */,
 				AA0000000000000000000008 /* MobileStrings.swift in Sources */,
@@ -371,6 +381,15 @@
 				MARKETING_VERSION = 0.3.0;
 				OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN = "";
 				OPENCRAFT_SELF_HOSTED_SITE_ORIGIN = "";
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					OpenCraftValdi,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -409,6 +428,15 @@
 				MARKETING_VERSION = 0.3.0;
 				OPENCRAFT_SELF_HOSTED_AUTH_ORIGIN = "";
 				OPENCRAFT_SELF_HOSTED_SITE_ORIGIN = "";
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					OpenCraftValdi,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.opencraft.workbench;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

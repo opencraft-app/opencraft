@@ -1,0 +1,5 @@
+tests/chat/conversation-cli-create.test.ts
+tests/chat/conversation-cli-input.test.ts
+tests/chat/conversation-cli-read.test.ts
+tests/chat/conversation-cli-send.test.ts
+tests/chat/conversation-cli-steer.test.ts

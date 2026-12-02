@@ -863,15 +863,40 @@ test("another agent automatic learning refreshes shared context without fencing 
 test("two fresh processes can initialize and write separate shards in the same root without overwriting ownership", async (t) => {
   const f = shared(t);
   writeFileSync(join(f.a.path, "profile.json"), JSON.stringify(f.a.config));
-  const script = `import {Store} from './src/store.mjs';import {loadProfile} from './src/profile.mjs';const s=new Store(loadProfile(process.argv[1]));s.app.memory.change('init-fact','memory.set',{key:'fact',value:process.argv[2],scope:'user',expectedRevision:0});s.close();`;
+  const busyExitCode = 75;
+  const script = `
+    import {Store} from './src/store.mjs';
+    import {loadProfile} from './src/profile.mjs';
+    let store;
+    try {
+      store = new Store(loadProfile(process.argv[1]));
+      store.app.memory.change('init-fact', 'memory.set', {
+        key: 'fact', value: process.argv[2], scope: 'user', expectedRevision: 0
+      });
+    } catch (error) {
+      if (error.code !== 'MEMORY_BUSY') throw error;
+      console.error(error);
+      process.exitCode = ${busyExitCode};
+    } finally {
+      store?.close();
+    }
+  `;
   const results = await Promise.allSettled(
-    [f.a, f.b].map((p, i) =>
-      execute(
-        process.execPath,
-        ["--input-type=module", "--eval", script, p.path, `Fact from ${i}`],
-        { cwd: root },
-      ),
-    ),
+    [f.a, f.b].map(async (p, i) => {
+      // CI can deschedule the lock holder past the transaction's 250 ms wait.
+      // Retry only its explicit busy response, before any mutation took place.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await execute(
+            process.execPath,
+            ["--input-type=module", "--eval", script, p.path, `Fact from ${i}`],
+            { cwd: root },
+          );
+        } catch (error) {
+          if (error.code !== busyExitCode || attempt === 5) throw error;
+        }
+      }
+    }),
   );
   assert.ok(
     results.every((r) => r.status === "fulfilled"),

@@ -244,6 +244,20 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   )
                   .get(payload.threadId, turnId, payload.threadId, turnId)
               : null;
+          let directHuman = false;
+          if (row && (inputId || row.input_id)) {
+            const originRow = db
+              .prepare("SELECT origin_json FROM opencraft_input_origins WHERE thread_id=? AND input_id=?")
+              .get(payload.threadId, inputId ?? row.input_id);
+            if (originRow && typeof originRow.origin_json === "string") {
+              try {
+                const origin = JSON.parse(originRow.origin_json);
+                directHuman = origin?.kind === "user" && origin.authorActorId === row.actor_id
+                  && origin.delegationId === row.id && origin.senderConversation === null && origin.operationId === null
+                  && origin.usageSourceKind === "human";
+              } catch { /* Unverified provenance carries no personal credential authority. */ }
+            }
+          }
           result =
             row &&
             (!turnId ||
@@ -253,7 +267,12 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   "SELECT 1 FROM conversation_turn_authorities WHERE thread_id=? AND turn_id=? AND authority_id=?",
                 )
                 .get(payload.threadId, turnId, row.id))
-              ? { ...row, turn_id: turnId ?? row.turn_id, execution_relation: ledger.relation(payload.threadId) }
+              ? {
+                  ...row,
+                  turn_id: turnId ?? row.turn_id,
+                  execution_relation: ledger.relation(payload.threadId),
+                  direct_human: directHuman,
+                }
               : null;
           break;
         }

@@ -334,6 +334,39 @@ test('Codex Bridge accepts compiled Skill input and text over 64 KiB within the 
   assert.deepEqual(calls, [{ method: 'turn/start', params: { threadId: 'native', summary: 'auto', input } }]);
 });
 
+test('opaque environment launch references reach configuration and creation without carrying values', async () => {
+  const launch = {
+    key: 'staged-digest',
+    locator: { kind: 'turn', hostId: 'local-codex', threadId: 'native', inputId: 'input-1' },
+  };
+  let configured: unknown[] | undefined;
+  const bridge = new CodexBridge({
+    async configureExecution(...args) { configured = args; },
+    async request() { return { turn: { id: 'native-turn' } }; },
+  }, () => {});
+  bridge.bind('public', 'native');
+  await bridge.start('public', { input: [{ type: 'text', text: 'hi' }] }, undefined, undefined, undefined, launch);
+  assert.equal(configured?.[4], launch);
+
+  const frames: any[] = [], nativeRequests: any[] = [];
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      nativeRequests.push({ method, params });
+      return { thread: { id: 'created-native', status: { type: 'idle' }, turns: [] } };
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  await runtime.handle({ jsonrpc: '2.0', id: 'create', method: 'session/create', params: {
+    threadId: 'created', native: { cwd: '/' }, environmentLaunch: { ...launch, locator: { kind: 'creation', hostId: 'local-codex', operationId: 'op-1' } },
+  } });
+  assert.equal(frames.at(-1).result.thread.id, 'created-native');
+  assert.deepEqual(nativeRequests[0].params.__opencraftEnvironmentLaunch, {
+    key: 'staged-digest', locator: { kind: 'creation', hostId: 'local-codex', operationId: 'op-1' },
+  });
+  assert.equal(JSON.stringify(nativeRequests).includes('synthetic-secret'), false);
+});
+
 test('CodexBridgeRuntime coalesces micro-window text and command output deltas as notifications and flushes synchronously before structural events', async () => {
   const frames: any[] = [];
   const runtime = new CodexBridgeRuntime({

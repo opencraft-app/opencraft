@@ -266,6 +266,10 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       accountManagement?.useOwnerWrites(identityWrites);
       return actorAccess;
     },
+    membershipWrites() {
+      if (!membership || !identityWrites) throw new Error("Instance membership owner is unavailable");
+      return identityWrites;
+    },
     /** Server spaces, thread access over them, and shared thread notes. */
     async openSpaces() {
       serverSpaces = new ServerSpacesRuntime({ owner: serverStorage, bootstrapInstance: true });
@@ -308,6 +312,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
           threadAccess?.allows(ref.serverId, ref.threadId, execution?.operator.owns(context.actorId) ? undefined : context) ?? false,
         serverStorage.call,
         serverStorage.call.readConversationOwner,
+        (serverId, threadId) => threadAccess?.read(serverId, threadId).creatorActorId ?? null,
       );
       // Inbox team commands go to the Server space ledger, the only writer of team membership.
       if (serverSpaces) actorCollaboration.attachSpaces({ command: (context, command) => serverSpaces.command(context, command) });
@@ -431,7 +436,10 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       const accountServices = { accountModelDefaultsService, threadReadReceiptsService };
       if (sshLogin === undefined) return accountServices;
       // Personal SSH keys: committed by the owner Worker, read from this thread's projection.
-      const sshKeyAuthority = installationSshKeyAuthority({ actors: actorStore, access: instanceAccess });
+      const sshKeyAuthority = installationSshKeyAuthority({
+        actors: actorStore,
+        access: instanceAccess,
+      });
       personalSshKeys = await ActorSshKeys.open(serverStorage.call, sshKeyAuthority);
       serverStorage.onUnavailable((error) => personalSshKeys?.fail(error));
       const actorSshKeysService = actorSshKeysHttp(personalSshKeys, {

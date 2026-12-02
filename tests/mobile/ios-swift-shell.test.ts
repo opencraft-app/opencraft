@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { startPackagedModules } from "../../apps/mobile/scripts/packaged-module-runtime.mjs";
-import { packageModules } from "../../apps/mobile/scripts/packaged-modules.mjs";
+import { startPackagedModules } from "@opencraft/packaged-workbench/runtime";
+import { packageModules } from "@opencraft/packaged-workbench/package-modules";
 import { readEdgeGestureHandoff } from "../../apps/workbench-web/src/runtime/edge-gesture-bridge";
 import { bindPwaEdgeNavigation } from "../../apps/workbench-web/src/runtime/pwa-edge-navigation";
 
@@ -24,6 +24,7 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
   assert.match(pbxproj, /PRODUCT_BUNDLE_IDENTIFIER = dev\.opencraft\.workbench;/u);
   assert.match(pbxproj, /TARGETED_DEVICE_FAMILY = "1,2";/u);
   assert.match(pbxproj, /QRScannerSheet\.swift/u);
+  assert.match(pbxproj, /MobileBridgeGenerated\.swift/u);
   assert.match(pbxproj, /ValdiOverlayView\.m/u);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-simulator.sh")), true);
   assert.equal(existsSync(path.join(iosRoot, "scripts/build-ipa.sh")), true);
@@ -33,6 +34,38 @@ test("Swift iOS project keeps public identity, iPad support, export compliance, 
     false,
     "duplicate mobile-native prototype must stay unified into apps/ios",
   );
+});
+
+test("iOS Objective-C bridges, Xcode project, and build scripts enforce mandatory OpenCraftValdi linking without fallback", () => {
+  const overlayObjc = readFileSync(path.join(iosRoot, "OpenCraft/ValdiOverlayView.m"), "utf8");
+  const sheetObjc = readFileSync(path.join(iosRoot, "OpenCraft/ValdiModelPickerSheet.m"), "utf8");
+  const pbxproj = readFileSync(path.join(iosRoot, "OpenCraft.xcodeproj/project.pbxproj"), "utf8");
+  const buildSim = readFileSync(path.join(iosRoot, "scripts/build-simulator.sh"), "utf8");
+  const buildIpa = readFileSync(path.join(iosRoot, "scripts/build-ipa.sh"), "utf8");
+  const installDevice = readFileSync(path.join(iosRoot, "scripts/install-ios-device.mjs"), "utf8");
+
+  assert.match(overlayObjc, /#error\s+"OpenCraftValdi\.xcframework is missing/u);
+  assert.doesNotMatch(overlayObjc, /OPENCRAFT_HAS_VALDI_RUNTIME\s+0/u);
+  assert.match(overlayObjc, /SCValdiTapGestureRecognizer/u);
+  assert.match(overlayObjc, /normalizeGlassContainersInView:/u);
+  assert.match(sheetObjc, /#error\s+"OpenCraftValdi\.xcframework is missing/u);
+  assert.doesNotMatch(sheetObjc, /OPENCRAFT_HAS_VALDI_SHEET\s+0/u);
+  assert.match(sheetObjc, /normalizeGlassContainersInView:/u);
+
+  assert.doesNotMatch(pbxproj, /Embed Optional Valdi XCFramework/u);
+  assert.match(pbxproj, /name = "Embed Valdi XCFramework";/u);
+  assert.match(pbxproj, /-DOPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1/u);
+  assert.match(pbxproj, /OpenCraftValdi/u);
+
+  for (const script of [buildSim, buildIpa]) {
+    assert.match(script, /build-valdi-ios\.mjs"\s+--verify-only/u);
+    assert.match(script, /OpenCraftValdi\.framework\/OpenCraftValdi/u);
+    assert.match(script, /opencraft_design_valdi\.valdimodule/u);
+    assert.doesNotMatch(script, /if \[\[ -d "\$PWD\/Vendor\/OpenCraftValdi\.xcframework/u);
+  }
+  assert.match(installDevice, /"--verify-only"/u);
+  assert.match(installDevice, /Frameworks\/OpenCraftValdi\.framework\/OpenCraftValdi/u);
+  assert.doesNotMatch(installDevice, /hasValdiDeviceSlice\s*\?/u);
 });
 
 test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurface, and SidebarThreadsSurface", () => {
@@ -75,7 +108,7 @@ test("packaged module runtime prefers direct WKScriptMessageHandlerWithReply pro
     let legacyBridgeCalled = false;
     globalThis.Blob = class { constructor(parts) { this.text = parts.join(''); } };
     URL.createObjectURL = blob => 'data:text/javascript;base64,' + Buffer.from(blob.text).toString('base64');
-    globalThis.ReactNativeWebView = { postMessage() { legacyBridgeCalled = true; } };
+    globalThis.opencraftMobileHost = { postMessage() { legacyBridgeCalled = true; } };
     globalThis.__opencraftNativeReadResource = async (runtimeId, resourceId) => {
       assert.equal(runtimeId, 'swift-runtime');
       nativeReads.push(resourceId);
@@ -113,7 +146,7 @@ test("screen-edge gesture bridge admits packaged mobile containers while leaving
     view.top = view;
     if (options.container) {
       view.opencraftMobile = { version: 1, runtimeId: "ios-container" };
-      view.ReactNativeWebView = { postMessage() {} };
+      view.opencraftMobileHost = { postMessage() {} };
     }
     const doc = {
       defaultView: view,

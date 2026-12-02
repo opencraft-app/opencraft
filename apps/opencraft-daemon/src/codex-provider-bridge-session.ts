@@ -27,12 +27,14 @@ import {
 import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission } from "./codex-admission-policy.js";
 import { readQueuedInputCompletion } from "./input-completion.js";
 import { projectThreadTopologyResult } from "./thread-orchestration-projection.js";
+import type { CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
 
 type BridgeQueueRow = {
   id: string;
   clientUserMessageId: string;
   state: string;
   targetTurnId: string | null;
+  pausedReason?: string | null;
   delivery?: unknown;
 };
 type BridgeClient = { evidence: boolean; sharedInteractions: boolean; epoch: number };
@@ -41,6 +43,7 @@ type BridgeSubscription = { mode: "observing" | "live" | "archive" };
 export const BRIDGE_ACCEPTED_REPLAY = "__opencraftBridgeAcceptedReplay";
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 // Renderers that negotiated item details with an earlier Bridge may still
 // ask for presentation pages. Codex's native page modes include full only
@@ -53,10 +56,11 @@ export async function observeCodexBridgeHistory(
   method: "thread/read" | "thread/turns/list" | "thread/items/list",
   params: Record<string, unknown>,
   onMetadata?: (archived: boolean) => void,
+  localPresentation = false,
 ): Promise<unknown> {
   const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
   if (method === "thread/read") {
-    const includeTurns = params.includeTurns === true;
+    const includeTurns = params.includeTurns === true && !(localPresentation && params.initialTurnsPage);
     // Admit a live watch before its first body snapshot, even for callers
     // that request Thread metadata and the complete transcript together.
     if (onMetadata && includeTurns) {
@@ -68,21 +72,25 @@ export async function observeCodexBridgeHistory(
     if (!params.initialTurnsPage) return result;
     const { limit, sortDirection, itemsView } = object(params.initialTurnsPage);
     const initialTurnsPage = await gateway.observe(threadId, {
-      limit, sortDirection, itemsView: bridgeHistoryItemsView(itemsView), ...archive,
+      limit, sortDirection, itemsView: localPresentation ? itemsView : bridgeHistoryItemsView(itemsView), ...archive,
     });
-    return { ...object(result), initialTurnsPage };
+    return { ...object(result), ...(localPresentation ? { thread: { ...object(object(result).thread),
+      historyMode: "paginated", historyTurnCount: object(initialTurnsPage).totalTurnCount } } : {}), initialTurnsPage };
   }
   const { turnId, cursor, limit, sortDirection, itemsView } = params;
-  if (method === "thread/turns/list" && params.detailItemId !== undefined)
+  if (method === "thread/turns/list" && params.detailItemId !== undefined && !localPresentation)
     throw Object.assign(Error("Item details are unavailable for Bridge history"), { code: -32601, kind: "unsupported" });
   return gateway.observe(threadId, {
     ...archive,
     cursor: cursor ?? null,
+    ...(localPresentation && params.detailItemId !== undefined ? { detailItemId: params.detailItemId } : {}),
+    ...(localPresentation && params.detailItemRange !== undefined ? { detailItemRange: params.detailItemRange } : {}),
+    ...(localPresentation && params.detailTurnId !== undefined ? { detailTurnId: params.detailTurnId } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...(sortDirection !== undefined ? { sortDirection } : {}),
     ...(method === "thread/items/list"
       ? { view: "items", ...(turnId != null ? { turnId } : {}) }
-      : itemsView !== undefined ? { itemsView: bridgeHistoryItemsView(itemsView) } : {}),
+      : itemsView !== undefined ? { itemsView: localPresentation ? itemsView : bridgeHistoryItemsView(itemsView) } : {}),
   });
 }
 
@@ -138,6 +146,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       ) => Promise<unknown[]>;
       /** Add recorded attachments to history results. */
       projectHistory?: (method: string, params: Record<string, unknown>, result: unknown) => unknown;
+      /** Local projection; archive authority and public identities remain with the Bridge Host. */
+      readNativeHistory?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
       /**
        * Trusted Host dispatcher for dynamic tools (as the local Host's nativeTool). Null leaves a
        * tool to the clients; domain authorization and effect receipts belong to the dispatcher.
@@ -172,12 +182,37 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       };
       /** Personal Git authority and launch state belong to the local execution owner. */
       executionGit?: {
-        prepare(nativeThreadId: string, inputId: string, context: TransportSubmissionContext): Promise<{
+        /** Queued turns stay Host-held until this Server stages the initiator's current environment. */
+        readonly holdQueuedDispatch?: boolean;
+        prepare(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, publicThreadId: string): Promise<{
           environment: Readonly<Record<string, string>>;
+          delivery?: CodexExecutionEnvironmentLaunch;
+          settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
+        }>;
+        admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, permissions?: unknown, publicThreadId?: string): void | Promise<void>;
+        openStores?(): Promise<void>;
+        initiator?(nativeThreadId: string, inputId: string): { actorId: string } | null;
+        prepareQueued?(nativeThreadId: string, inputId: string, publicThreadId: string): Promise<{
+          environment: Readonly<Record<string, string>>;
+          delivery?: CodexExecutionEnvironmentLaunch;
+          assertCurrent?: () => void;
+          sessionMcp?: Record<string, unknown> | null;
+          permissions?: Record<string, unknown>;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
         }>;
         notification(method: string, params: Record<string, unknown>): void;
       };
+      /** Human Thread creation reserves and seals ENV before native creation. */
+      prepareEnvironmentCreation?: (
+        params: Record<string, unknown>,
+        context: TransportSubmissionContext,
+        source?: { publicId: string; nativeId?: string },
+      ) => Promise<{
+        delivery?: CodexExecutionEnvironmentLaunch;
+        settle(outcome: "launched" | "abandoned"): Promise<void> | void;
+        /** Record the created public/native Thread project's trusted binding. */
+        bind?(publicThreadId: string, nativeThreadId: string): Promise<void> | void;
+      } | undefined>;
       /** Dynamic tools every new bridge Thread declares (replacing same-named client declarations). */
       creationTools?: () => readonly Record<string, unknown>[];
       /** Live notifications of a bridge Thread, enriched as projectHistory enriches reads. */
@@ -270,7 +305,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         if (nativeThreadId && nativeTurnId) this.policy.executionGit.notification(frame.method, {
           ...params, threadId: nativeThreadId, turnId: nativeTurnId,
         });
+        if (frame.method === "turn/completed") this.scheduleEnvironmentQueue(threadId);
       }
+      if (frame.method === "thread/queue/changed") this.scheduleEnvironmentQueue(threadId);
       // Forwarded native notifications name native turns; clients know public ones.
       const params = object(frame.params);
       if (typeof params.turnId === "string")
@@ -306,6 +343,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     string,
     { attemptId: string; inputId: string; nativeThreadId: string }
   >();
+  /** One environment dispatch at a time per public Thread. */
+  private readonly environmentQueues = new Map<string, Promise<void>>();
   /** The native turn behind a canonical turn ID; a command result may already name the native turn. */
   private nativeTurnOf(threadId: string, turnId: unknown): string | undefined {
     if (typeof turnId !== "string" || !turnId) return undefined;
@@ -314,6 +353,102 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       return this.gateway.nativeTurn(threadId, turnId);
     } catch {
       return undefined;
+    }
+  }
+  private scheduleEnvironmentQueue(threadId: string): void {
+    if (!this.policy.executionGit?.holdQueuedDispatch || this.closed) return;
+    void this.withEnvironmentQueue(threadId, () => this.dispatchHeldQueue(threadId, {}, true)).catch(() => undefined);
+  }
+  private withEnvironmentQueue<T>(threadId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.environmentQueues.get(threadId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(work);
+    const settled = run.then(() => undefined, () => undefined);
+    this.environmentQueues.set(threadId, settled);
+    void settled.finally(() => {
+      if (this.environmentQueues.get(threadId) === settled) this.environmentQueues.delete(threadId);
+    });
+    return run;
+  }
+  private async admitHeldQueue(threadId: string, params: Record<string, unknown>, context: TransportSubmissionContext): Promise<void> {
+    const unavailable = () => Object.assign(Error("environment_launch_unavailable"), { code: -32006, kind: "explicit-reject" });
+    const git = this.policy.executionGit;
+    if (!git?.admitQueued || typeof params.clientUserMessageId !== "string") throw unavailable();
+    try {
+      await git.openStores?.();
+      if (!this.gateway.nativeThread(threadId)) await this.gateway.loadRouteSnapshot();
+      const nativeThreadId = this.gateway.nativeThread(threadId);
+      if (!nativeThreadId) throw unavailable();
+      context.resourceOwner?.assertCurrent();
+      await git.admitQueued(nativeThreadId, params.clientUserMessageId, context, params.permissions, threadId);
+    } catch { throw unavailable(); }
+    params.ownerHoldReason = "server-dispatch";
+  }
+  /** Stage the queued input's current environment, then ask the Host to send that exact row. */
+  private async dispatchHeldQueue(threadId: string, params: Record<string, unknown>, onlyHeld = false, caller?: TransportSubmissionContext): Promise<unknown> {
+    const git = this.policy.executionGit;
+    if (!git?.prepareQueued) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    await git.openStores?.();
+    const nativeThreadId = this.gateway.nativeThread(threadId);
+    if (!nativeThreadId) {
+      if (onlyHeld) return {};
+      throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    }
+    const listed = object(await this.gateway.queue(threadId, "thread/queue/list", {}));
+    const rows = (Array.isArray(listed.data) ? listed.data : []).map(object);
+    const requested = typeof params.queuedSubmissionId === "string" ? params.queuedSubmissionId : "";
+    let target: Record<string, unknown> | undefined;
+    if (requested) target = rows.find((row) => row.id === requested);
+    else {
+      for (const row of rows) {
+        const reason = typeof row.pausedReason === "string" ? row.pausedReason : "";
+        if (reason === "delivery-failed" || reason === "delivery-rejected") continue;
+        target = row;
+        break;
+      }
+    }
+    if (!target || (onlyHeld && target.pausedReason !== "server-dispatch")) return {};
+    const inputId = text(target.clientUserMessageId);
+    const id = text(target.id);
+    if (!inputId || !id) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    if (caller) {
+      const initiator = git.initiator?.(nativeThreadId, inputId) ?? git.initiator?.(threadId, inputId);
+      if (!initiator?.actorId || initiator.actorId !== caller.actorContext?.actorId)
+        throw Object.assign(Error("execution_authority_unavailable"), { kind: "explicit-reject" });
+    }
+    let preparation: Awaited<ReturnType<NonNullable<typeof git.prepareQueued>>>;
+    try { preparation = await git.prepareQueued(nativeThreadId, inputId, threadId); }
+    catch (error) {
+      await this.gateway.queue(threadId, "thread/queue/fail", { queuedSubmissionId: id }).catch(() => undefined);
+      throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    }
+    if (!preparation.delivery) {
+      preparation.settle("rejected");
+      throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+    }
+    try {
+      caller?.resourceOwner?.assertCurrent();
+      preparation.assertCurrent?.();
+      const started = object(await this.gateway.queue(threadId, "thread/queue/start", {
+        queuedSubmissionId: id,
+        gitEnvironment: preparation.environment,
+        environmentLaunch: preparation.delivery,
+        sessionMcp: preparation.sessionMcp ?? null,
+        ...(preparation.permissions ? { permissions: preparation.permissions } : {}),
+      }));
+      const turnId = text(started.turnId) || text(object(object(started.response).turn).id);
+      preparation.settle(turnId ? "accepted" : "unknown", turnId || undefined);
+      return started;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "Thread is not idle" || message.includes("already being dispatched")) {
+        preparation.settle("rejected");
+        throw error;
+      }
+      const kind = String(object(error).kind ?? "");
+      const rejected = ["explicit-reject", "invalid", "unsupported", "stale-target"].includes(kind)
+        || message === "git_execution_unavailable" || message === "environment_launch_unavailable";
+      preparation.settle(rejected ? "rejected" : "unknown");
+      throw error;
     }
   }
   /** Turn notifications for usage collection, named by native session and turn. */
@@ -559,6 +694,50 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       }
     }
   }
+  private async observeHistory(threadId: string, params: Record<string, unknown>): Promise<unknown> {
+    const read = this.policy.readNativeHistory;
+    if (!read || params.view === "occurrences")
+      return this.gateway.observe(threadId, params);
+    // The Host gates archive intent and retained ownership through bounded
+    // header observations before acquisition and before publication.
+    const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
+    const gate = params.view === "thread" && params.includeTurns !== true
+      ? { view: "thread", includeTurns: false, ...archive }
+      : { limit: 1, itemsView: "notLoaded", ...archive };
+    const admitted = object(await this.gateway.observe(threadId, gate));
+    if (params.view === "thread" && params.includeTurns !== true)
+      return { ...admitted, thread: { ...object(admitted.thread), historyMode: "paginated" } };
+    const nativeId = this.gateway.nativeThread(threadId);
+    if (!nativeId) throw new Error("Bridge thread has no native session");
+    const { detailItemId, ...readParams } = params;
+    const projected = await this.gateway.readProjectedHistory(threadId, async (nativeTurnId, nativeItemId) => {
+      const result = params.view === "thread"
+        ? await read("thread/read", { threadId: nativeId, includeTurns: params.includeTurns === true })
+        : params.view === "items"
+        ? await read("thread/items/list", { threadId: nativeId, turnId: nativeTurnId,
+            cursor: params.cursor, limit: params.limit, sortDirection: params.sortDirection })
+        : await read("thread/turns/list", { ...readParams, threadId: nativeId,
+            ...(nativeTurnId === undefined ? {} : { detailTurnId: nativeTurnId }),
+            ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
+      const current = object(await this.gateway.observe(threadId, gate));
+      if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
+      if (params.view === "thread") {
+        const full = object(result);
+        return { ...full, thread: { ...object(full.thread), ...object(current.thread),
+          turns: object(full.thread).turns, historyMode: "paginated" } };
+      }
+      return result;
+    }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : params.detailTurnId !== undefined ? { turnId: params.detailTurnId } : {}),
+      metadataOnly: params.view === "thread" && params.includeTurns !== true });
+    if (detailItemId === undefined) return projected;
+    // Detail IDs belong to the public identity projection. Filter after that
+    // projection so newly continued Bridge Items remain addressable too.
+    const result = object(projected);
+    return { ...result, data: (Array.isArray(result.data) ? result.data : []).map(value => {
+      const turn = object(value);
+      return { ...turn, items: (Array.isArray(turn.items) ? turn.items : []).filter(item => object(item).id === detailItemId) };
+    }) };
+  }
   private adoptions = new Map<string, Promise<void>>();
   /** Recently declined adoptions; retried after a while, not on every read. */
   private declined = new Map<string, number>();
@@ -609,12 +788,18 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   }
   /** Public and native identities of bridge Threads, for Host services that address native Codex directly. */
   threadIdentities(): {
+    owns(threadId: string): boolean;
     toNative(threadId: string): string | undefined;
     toPublic(nativeId: string): string | undefined;
+    toNativeTurn(threadId: string, turnId: string): string | undefined;
   } {
     return {
+      owns: (threadId) => this.gateway.owns(threadId),
       toNative: (threadId) => (this.gateway.owns(threadId) ? this.gateway.nativeThread(threadId) : undefined),
       toPublic: (nativeId) => this.gateway.publicThread(nativeId),
+      toNativeTurn: (threadId, turnId) => {
+        try { return this.gateway.nativeTurn(threadId, turnId); } catch { return undefined; }
+      },
     };
   }
   /** Rewrite native turn IDs in queue results to the public ones clients know. */
@@ -778,7 +963,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         };
         const threadCapabilities = {
           [SHARED_INTERACTIONS_EXTENSION]: { version: 1 },
-          "opencraft/read-history": { version: 1, initialTurnsPage: true, cancellation: false },
+          "opencraft/read-history": { version: 1, initialTurnsPage: true, cancellation: false,
+            ...(this.policy.readNativeHistory ? { itemDetails: true } : {}) },
           "opencraft/thread-follow-up": { version: 1, queue: true, steer: evidence },
           // Host-owned queue on the shared thread-queue core.
           [OPENCRAFT_THREAD_QUEUE_EXTENSION]: {
@@ -855,6 +1041,17 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         frame.result = this.policy.topology
           ? projectThreadTopologyResult(pending.method, projected, this.policy.topology)
           : projected;
+      }
+      if (this.policy.exclusive && "result" in frame) {
+        if (["thread/read", "thread/resume", "thread/turns/list", "thread/items/list", "thread/delete"].includes(pending.method)) {
+          this.policy.observeIdentityResult?.(pending.method, pending.params ?? {}, frame.result, null);
+        }
+        if (
+          this.policy.projectHistory &&
+          ["thread/read", "thread/resume", "thread/turns/list", "thread/items/list"].includes(pending.method)
+        ) {
+          frame.result = this.policy.projectHistory(pending.method, pending.params ?? {}, frame.result);
+        }
       }
     }
     this.emit(frame);
@@ -1076,7 +1273,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       else context.resourceOwner?.assertCurrent();
       if (!context.commitExecution && ["turn/start", "turn/steer", "turn/interrupt"].includes(method))
         this.policy.beforeUserInput?.(method, threadId);
-      if (typeof p.permissions === "string" && this.policy.resolvePermissions) {
+      if (typeof p.permissions === "string" && this.policy.resolvePermissions && !method.startsWith("thread/queue/")) {
         try {
           p = { ...p, ...(await this.policy.resolvePermissions(p.permissions, p.cwd)) };
         } catch (error) {
@@ -1114,7 +1311,27 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         // so the admitted sender's configuration can reload the same Thread.
         if (this.policy.executionGit && native.historyMode == null && native.ephemeral !== true)
           Object.assign(native, { historyMode: "paginated" });
-        result = await command("session/create", { native });
+        let creationEnvironment: Awaited<ReturnType<NonNullable<typeof this.policy.prepareEnvironmentCreation>>> | undefined;
+        if (this.policy.prepareEnvironmentCreation) {
+          try {
+            creationEnvironment = await this.policy.prepareEnvironmentCreation(native, context);
+          } catch {
+            throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+          }
+        }
+        try {
+          result = await command("session/create", {
+            native,
+            ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
+          });
+          const createdNative = this.gateway.nativeThread(threadId);
+          if (creationEnvironment?.bind && createdNative) await creationEnvironment.bind(threadId, createdNative);
+          void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
+        } catch (error) {
+          const rejected = ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));
+          void Promise.resolve(creationEnvironment?.settle(rejected ? "abandoned" : "launched")).catch(() => {});
+          throw error;
+        }
         this.policy.observeTitle?.("thread/start", native, result);
       } else if (method === "turn/start") {
         if (!requestKey) throw Error("Stable client input identity required");
@@ -1132,7 +1349,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             if (git) {
               try {
                 if (!nativeThreadId) throw Error("Missing Native Thread identity");
-                preparation = await git.prepare(nativeThreadId, String(requestKey), context);
+                preparation = await git.prepare(nativeThreadId, String(requestKey), context, threadId);
               } catch {
                 throw Object.assign(Error("git_execution_unavailable"), { kind: "explicit-reject" });
               }
@@ -1145,6 +1362,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 executionSource: opencraftExecutionAdmission,
                 ...(opencraftSessionMcp !== undefined ? { sessionMcp: opencraftSessionMcp } : {}),
                 ...(preparation ? { gitEnvironment: preparation.environment } : {}),
+                ...(preparation?.delivery ? { environmentLaunch: preparation.delivery, environmentLaunchRequired: true } : {}),
               }, () => {
                 try {
                   context.resourceOwner?.assertCurrent();
@@ -1210,11 +1428,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           } },
         );
       else if (method === "thread/read" || method === "thread/turns/list" || method === "thread/items/list")
-        result = await observeCodexBridgeHistory(this.gateway, threadId, method, p, watchedRead ? archived => {
+        result = await observeCodexBridgeHistory({ observe: (id, params) => this.observeHistory(id, params) }, threadId, method, p, watchedRead ? archived => {
           if (!watching || subscribers.get(client) !== watching || this.clients.get(client) !== identity || this.closed) return;
           if (archived) this.archiveSubscriptions(threadId);
           else if (watching.mode === "observing") watching.mode = "live";
-        } : undefined);
+        } : undefined, !!this.policy.readNativeHistory);
       else if (method === "thread/searchOccurrences") {
         result = await this.gateway.observe(threadId, { view: "occurrences",
           searchTerm: p.searchTerm, limit: p.limit, cursor: p.cursor });
@@ -1233,7 +1451,31 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               ],
             }
           : declared;
-        result = await this.gateway.command(forkedId!, commandId, "session/fork", { sourceThreadId: threadId, native });
+        let creationEnvironment: Awaited<ReturnType<NonNullable<typeof this.policy.prepareEnvironmentCreation>>> | undefined;
+        if (this.policy.prepareEnvironmentCreation) {
+          try {
+            creationEnvironment = await this.policy.prepareEnvironmentCreation(native, context, {
+              publicId: threadId,
+              ...(this.gateway.nativeThread(threadId) ? { nativeId: this.gateway.nativeThread(threadId)! } : {}),
+            });
+          } catch {
+            throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+          }
+        }
+        try {
+          result = await this.gateway.command(forkedId!, commandId, "session/fork", {
+            sourceThreadId: threadId,
+            native,
+            ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
+          });
+          const forkedNative = this.gateway.nativeThread(forkedId!);
+          if (creationEnvironment?.bind && forkedNative) await creationEnvironment.bind(forkedId!, forkedNative);
+          void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
+        } catch (error) {
+          const rejected = ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));
+          void Promise.resolve(creationEnvironment?.settle(rejected ? "abandoned" : "launched")).catch(() => {});
+          throw error;
+        }
       } else if (method === "thread/name/set") {
         result = await command("session/rename", { name: p.name });
         this.notify(threadId, "thread/name/updated", { threadId, threadName: p.name });
@@ -1296,10 +1538,25 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             editing ? "queue-edit" : undefined,
           );
         }
+        if (method === "thread/queue/fail")
+          throw Object.assign(Error("Method unavailable for this bridge thread"), { code: -32601, kind: "explicit-reject" });
+        const retryList = method === "thread/queue/retry" && this.policy.executionGit?.holdQueuedDispatch
+          ? object(await this.gateway.queue(threadId, "thread/queue/list", {}))
+          : undefined;
+        const failedRetry = Array.isArray(retryList?.data) && retryList.data.map(object).some((row) =>
+          row.id === params.queuedSubmissionId && row.pausedReason === "delivery-failed");
         if (guarded) result = guarded.result;
-        else {
+        else if ((method === "thread/queue/start" || failedRetry) && this.policy.executionGit?.holdQueuedDispatch) {
+          result = this.publicTurns(threadId, await this.withEnvironmentQueue(threadId, () => this.dispatchHeldQueue(threadId, params, false, context)));
+        } else {
+          if (method === "thread/queue/add" && this.policy.executionGit?.holdQueuedDispatch) await this.admitHeldQueue(threadId, params, context);
+          else delete params.ownerHoldReason;
+          delete params.gitEnvironment;
+          delete params.environmentLaunch;
+          delete params.environmentLaunchRequired;
           const queued = await this.gateway.queue(threadId, method, params);
           result = method === "thread/queue/list" ? queued : this.publicTurns(threadId, queued);
+          if (method === "thread/queue/add" && this.policy.executionGit?.holdQueuedDispatch) this.scheduleEnvironmentQueue(threadId);
         }
       } else if (method === "thread/unsubscribe") {
         this.revokeClient(client, threadId);

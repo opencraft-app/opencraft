@@ -1,0 +1,4 @@
+tests/shell/web-update-settings-lazy.test.mjs
+tests/shell/workbench-navigation-icons.test.ts
+tests/shell/workbench-shell-navigation.test.ts
+tests/shell/workbench-sidebar-dock.test.ts

@@ -48,6 +48,7 @@ export interface ImExecutionPort {
     ref: ConversationRef,
     messageId: string,
     text: string,
+    chatType?: ImSource["chatType"],
   ): Promise<string>;
   result(
     context: ActorContext,
@@ -362,6 +363,7 @@ export class ImPlugin {
               pinned,
               key,
               this.executionText(admitted),
+              source.chatType,
             );
             await this.store.submitted(key, requestId);
             return { reply: null, requestId };
@@ -418,9 +420,10 @@ export class ImPlugin {
     const context = this.execution.human(m.actor_id),
       ref = conversationRef(JSON.parse(m.conversation_ref!));
     this.assert(endpoint, context, ref);
-    this.assertSender(endpoint, m.actor_id, JSON.parse(m.source).senderId);
+    const source = JSON.parse(m.source) as ImSource;
+    this.assertSender(endpoint, m.actor_id, source.senderId);
     if (m.state === "accepted") {
-      const requestId = await this.execution.submit(context, ref, id, this.executionText(m));
+      const requestId = await this.execution.submit(context, ref, id, this.executionText(m), source.chatType);
       await this.store.submitted(id, requestId);
       m = (await this.store.message(id))!;
     }

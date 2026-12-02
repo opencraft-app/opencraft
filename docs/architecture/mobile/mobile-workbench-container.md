@@ -1,19 +1,23 @@
-# Packaged Web Workbench in Expo
+# Packaged Web Workbench in Mobile Native Containers
 
-The public mobile container builds the complete existing Web
+`@opencraft/packaged-workbench` compiles the complete existing Web
 Workbench bootstrap, application, components and styles into a packaged local
-module graph. A small HTML bootstrap loads required modules; editors and
-previewers retain their dynamic import boundaries. Sidebar, Composer, settings
-and tool panels retain their Web owners.
-The independent RN workbench has been retired, and `apps/mobile` has no downstream product entry; device acceptance is reported separately.
+module graph (`mobile-workbench.html`, `mobile-resources.json`, and hashed
+`mobile-resources/*.ocasset` files). `apps/android` (Jetpack Compose + Valdi +
+`WebView`) and `apps/ios` (Swift/UIKit + Valdi + `WKWebView`) stage that bundle
+and serve `.ocasset` payloads directly over `__opencraftNativeReadResource` and
+`window.opencraftMobileHost`.
+The former Expo/React Native container (`apps/mobile`) has been retired, and
+neither `apps/android` nor `apps/ios` carries a downstream product entry; device
+acceptance is reported separately.
 
 ## Ownership
 
 | Owner | Responsibilities |
 | --- | --- |
 | Web Application | Connections, authentication, navigation, Scope/View, drafts, caches, extensions, panels and device safe areas |
-| Expo container | Packaged document, full-screen WebView, native foreground/background, Android back and external navigation |
-| Shared mobile contract | Versioned, runtime-scoped capability messages; no conversation-state replication |
+| Native container (`apps/android`, `apps/ios`) | Packaged document, full-screen WebView, Valdi native sheets/overlays, QR scanner, notifications, in-app Android APK updates, native foreground/background, Android back and external navigation |
+| Shared mobile contract | Versioned, runtime-scoped capability messages (`@opencraft/client-product/mobile-container`, `content-source`, `streaming-sha256`); no conversation-state replication |
 
 Native back invokes Web's memory history, not WebView URL back or a second route
 stack. Resize/foreground events do not replace the source or remount the app.
@@ -43,21 +47,19 @@ From the core workspace:
 
 ```sh
 npm ci --no-audit --no-fund
-npm run build:web-workbench --workspace @opencraft/mobile
-npm run dev:expo
-npm run build:expo:ios
-npm run build:expo:web
+npm run build:packaged-workbench
+npm run smoke:mobile-web-workbench
+npm run build:android:apk
+npm run build:ios:simulator
 ```
 
-The runner builds before Metro reads the static assets. The standalone build
-emits `apps/mobile/assets/mobile-workbench.html` and an identical
-`public/mobile-workbench.html` for Expo Web validation. Generated
-`assets/mobile-resources.cjs` statically requires every hashed `.ocasset` module,
-so native exports include the complete graph. Resource directories, require map
-and manifest are ignored build outputs. Browser validation reads the matching
-public resource directory; native never falls back to it.
-`apps/mobile` always selects the bundled Web Workbench for public builds. There
-is no RN fallback, native workbench selector or downstream product entry.
+`@opencraft/packaged-workbench` emits `dist/web-bundle/mobile-workbench.html`,
+`mobile-resources.json`, and `mobile-resources/*.ocasset`. `apps/android/scripts/stage-web-workbench.mjs`
+and `apps/ios/scripts/stage-web-workbench.mjs` stage those outputs alongside
+`open-source-notices.json` into ignored native bundle directories.
+`apps/android` and `apps/ios` always select the bundled Web Workbench by default,
+with an isolated `SelfHosted` WebView partition available for connecting to a
+multi-user HTTPS OpenCraft Hub.
 
 Optional `EXPO_PUBLIC_APPSERVER_WS_URL` and `EXPO_PUBLIC_APPSERVER_HOST_ID` seed a
 public Host recipe at build time. The URL must be ws/wss without credentials,

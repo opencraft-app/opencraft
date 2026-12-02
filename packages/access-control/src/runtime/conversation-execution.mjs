@@ -16,7 +16,7 @@ export function conversationAccessServer(execution, machineId, hostId, threadId)
 }
 
 /** Narrow internal logical-client lane; no client-supplied RPC method or Host is forwarded. */
-export function callConversationHost(appHost, binding, requestId, method, params, submissionContext, timeoutMs = 35_000, selectRequest) {
+export function callConversationHost(appHost, binding, requestId, method, params, submissionContext, timeoutMs = 35_000, selectRequest, followRequest) {
   const clientId = `actor-service:${randomUUID()}`, leaseId = randomUUID();
   const controls = new Set(['prepare','create','publish','finalize','ack','status','inspect','interrupt'].map(name=>'opencraft/orchestration/'+name));
   controls.add('thread/name/set');
@@ -87,8 +87,13 @@ export function callConversationHost(appHost, binding, requestId, method, params
           else if (message.type === 'host/frame' && message.hostId === binding.hostId && message.generation === generation) {
             try {
               const frame = JSON.parse(message.frame);
-              if (frame.method || !['init', 'operation'].includes(frame.id)) return;
+              if (frame.method || !['init', 'operation', 'follow-up'].includes(frame.id)) return;
               if (frame.error) { engineMessage = frame.error.message;
+                if (frame.id === 'follow-up') return finish(null, {
+                  firstMessageState: frame.error.data?.resultUnknown !== true && frame.error.data?.submissionOutcome !== 'unknown'
+                    && (frame.error.data?.submissionOutcome === 'rejected'
+                    || [400, 401, 403, 404, -32600, -32601, -32602].includes(frame.error.code)) ? 'rejected' : 'unknown',
+                });
                 if (frame.id === 'operation' && (method === 'thread/archive' || method === 'thread/unarchive'))
                   return finish(archiveFailure(frame.error));
                 return finish(Object.assign(new Error('Actor engine request rejected'), {
@@ -119,6 +124,18 @@ export function callConversationHost(appHost, binding, requestId, method, params
               // Core must retain its identity even if the grant was revoked in flight.
               else if(trustedOrchestration && method!=='opencraft/orchestration/create' && submissionContext.orchestrationCanAdmit()!==true)
                 finish(Object.assign(new Error('Orchestration delegation was revoked'),{code:403,...(method==='opencraft/orchestration/create'?{}:{status:403})}));
+              else if (frame.id === 'operation' && followRequest) {
+                stage = 'preparing-follow-up';
+                void Promise.resolve().then(() => followRequest(frame.result)).then(next => {
+                  if (finished) return;
+                  if (!next) return finish(null, { firstMessageState: 'unknown' });
+                  stage = 'follow-up';
+                  send('follow-up', next.method, next.params);
+                }).catch(finish);
+              }
+              else if (frame.id === 'follow-up') finish(null, {
+                firstMessageState: typeof frame.result?.turn?.id === 'string' && frame.result.turn.id ? 'submitted' : 'unknown',
+              });
               else finish(null, frame.result);
             } catch (error) { finish(error); }
           } else if (message.type === 'fatal' || message.type === 'host/status' && ['failed', 'closed'].includes(message.status.state)) finish(new Error('Actor Host closed'));
@@ -199,7 +216,58 @@ async function prepareCreation(invokeProject, { projectId, cwd }) {
   }
 }
 
-export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, modelCatalog = false}) {
+const supportsEmployeeCli = engine => !engine || engine === 'dsh' || engine === 'pi';
+
+function managedThreadStart(initialized, workspace, permission, engine) {
+  const extensions = initialized?.capabilities?.extensions;
+  const routing = extensions?.['opencraft/execution-engines'];
+  const canSelectEngine = routing?.version === 1 && routing.threadStartRouting === true;
+  const nativeDsh = engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version === 1
+    && (routing === undefined || routing?.version === 1 && routing.defaultEngine === 'dsh');
+  if (!canSelectEngine && !nativeDsh)
+    throw fault(400, 'creation_rejected');
+  return { method: 'thread/start', params: {
+    ...workspace, permissions: permission,
+    ...(engine === 'pi' ? { runtimeWorkspaceRoots: [workspace.cwd] } : {}),
+    ...(canSelectEngine ? { opencraftExecutionEngine: engine } : {}),
+  } };
+}
+
+async function createManagedConversation({
+  getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
+  reference, rememberThread, engine, operationKey,
+}) {
+  let ref = null, allocationError;
+  let firstMessageState = 'unknown';
+  try {
+    const result = await callConversationHost(getAppHost(), binding(''), 'create', 'thread/start', {}, context, 35_000,
+      initialized => {
+        assertCurrent();
+        return managedThreadStart(initialized, workspace, permission, engine);
+      }, async result => {
+        const allocated = reference(result);
+        if (!allocated) return null;
+        try {
+          await rememberThread?.(allocated);
+          ref = allocated;
+          assertCurrent();
+        } catch (error) {
+          allocationError = error;
+          throw error;
+        }
+        return { method: 'turn/start', params: { threadId: ref.threadId, ...firstInput } };
+      });
+    firstMessageState = result.firstMessageState;
+  } catch (error) {
+    if (allocationError) throw allocationError;
+    if (!ref && error.status === 403) throw fault(403, 'creation_forbidden');
+    if (!ref && error.status === 401) throw error;
+    if (!ref && error.status === 400) throw fault(400, 'creation_rejected');
+  }
+  return { operationKey, ref, creationState: ref ? 'created' : 'unknown', firstMessageState };
+}
+
+export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, modelCatalog = false, ownsThread = () => true}) {
   if (typeof hostId !== 'string' || !hostId.trim() || hostId.length > 256 || /[\x00-\x1f]/u.test(hostId)) throw new Error('Conversation execution Host required');
   const invoke = (binding, id, method, params, timeoutMs) => {
     if (binding.hostId !== hostId) throw new Error('Unsupported Actor execution Host');
@@ -280,19 +348,30 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       },
     } : {}),
     async create(target, content, operationKey, context, rememberThread) {
-      if (target.serverId !== serverId || engine) throw fault(409, 'unsupported_capability');
+      if (target.serverId !== serverId || !supportsEmployeeCli(engine)) throw fault(409, 'unsupported_capability');
+      if (engine === 'pi' && target.initialPermissionMode !== 'full') throw fault(400, 'creation_rejected');
       const assertCurrent = () => context.resourceOwner.assertCurrent();
       const scoped = (hostId, threadId, control, method, params, timeoutMs) =>
         callConversationHost(getAppHost(), { hostId, threadId }, control, method, params, context, timeoutMs);
       const workspace = await prepareCreation(params => scoped(projectHostId, '', 'create-project', 'project/list', params, 5_000), target);
       assertCurrent();
       const permission = permissionModeProfileId(target.initialPermissionMode ?? 'read-only');
+      const firstInput = { clientUserMessageId: 'input:' + randomUUID(), input: [{ type: 'text', text: content }] };
+      const reference = result => {
+        const thread = result?.thread;
+        if (typeof thread?.id === 'string' && thread.id && thread.ephemeral !== true && ownsThread(thread.id))
+          return { serverId, threadId: thread.id };
+      };
       let ref;
+      if (engine) {
+        return createManagedConversation({
+          getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
+          reference, rememberThread, engine, operationKey,
+        });
+      }
       try {
         const result = await scoped(hostId, '', 'create', 'thread/start', { ...workspace, permissions: permission });
-        const thread = result?.thread;
-        if (typeof thread?.id === 'string' && thread.id && thread.ephemeral !== true)
-          ref = { serverId, threadId: thread.id };
+        ref = reference(result);
       } catch (error) {
         if (error.status === 400) throw fault(400, error.code === 'model_catalog_unavailable' ? error.code : 'creation_rejected');
         if (error.status === 403) throw fault(403, 'creation_forbidden');
@@ -302,9 +381,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       let firstMessageState = 'unknown';
       assertCurrent();
       try {
-        const result = await scoped(hostId, ref.threadId, 'create-first-message', 'turn/start', {
-          clientUserMessageId: 'input:' + randomUUID(), input: [{ type: 'text', text: content }],
-        });
+        const result = await scoped(hostId, ref.threadId, 'create-first-message', 'turn/start', firstInput);
         if (typeof result?.turn?.id === 'string' && result.turn.id) firstMessageState = 'submitted';
       } catch (error) {
         if ([400, 401, 403, 404].includes(error.status)) firstMessageState = 'rejected';
@@ -312,12 +389,13 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       return { operationKey, ref, creationState: 'created', firstMessageState };
     },
     async readTail(ref, limit) {
-      if (ref.serverId !== serverId || engine) throw fault(409, 'unsupported_capability');
+      if (ref.serverId !== serverId || !supportsEmployeeCli(engine)) throw fault(409, 'unsupported_capability');
       const deadline = performance.now() + 10_000;
       return readConversationTail((method, params) => {
         const left = Math.ceil(deadline - performance.now());
         if (left <= 0) throw fault(503, 'history_unavailable');
-        return invoke(binding(ref.threadId), 'history-tail', method, params, left);
+        return invoke(binding(ref.threadId), 'history-tail', method,
+          engine && method === 'thread/items/list' ? { ...params, itemsView: 'text' } : params, left);
       }, ref, limit);
     },
     async read(ref, cursor) {
@@ -343,7 +421,8 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
     },
     async readBounded(ref, cursor) {
       if(ref.serverId !== serverId) throw new Error('Unknown conversation server');
-      return readConversationPage((method, params) => invoke(binding(ref.threadId), 'history', method, params), ref, cursor);
+      return readConversationPage((method, params) => invoke(binding(ref.threadId), 'history', method,
+        engine && method === 'thread/items/list' ? { ...params, itemsView: 'text' } : params), ref, cursor);
     },
     async validate(binding) {
       const result = await invoke(binding, 'binding-validation', 'thread/read', { includeTurns: false });
@@ -366,7 +445,9 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
     : threadId.startsWith('claude_') ? 'claude-code' : threadId.startsWith('acp_') ? 'acp' : 'dsh';
   const descriptors = [{ serverId: `server:${machineId}:codex`, hostId: 'local-codex', projectHostId: agentHostId, modelCatalog, label:'Codex' },
     ...engines.map(engine => ({ serverId: `server:${machineId}:${engine}`, hostId: agentHostId, engine, label:engine==='pi'?'Pi':'DSH' }))];
-  const ports = new Map(descriptors.map(server => [server.serverId, createConversationExecution(getAppHost, server)]));
+  const ports = new Map(descriptors.map(server => [server.serverId, createConversationExecution(getAppHost, {
+    ...server, ownsThread: threadId => serverForHost(server.hostId, threadId) === server.serverId,
+  })]));
   const primary = ports.get(descriptors[0].serverId);
   const reject = () => { throw Object.assign(new Error('Unsupported conversation execution'), {code:-32602}); };
   const serverForHost = (hostId, threadId) => {
@@ -397,7 +478,15 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
     directory: () => ({instanceId:machineId, servers:descriptors.map(server => ({serverId:server.serverId,label:server.label,
       engine:server.engine ?? 'codex', connectionState: ['recovering','unavailable'].includes(getAppHost()?.hostExecutionState?.(server.hostId))
         ? 'unavailable' : getAppHost()?.hostState(server.hostId) === 'open' ? 'ready' : 'unknown',
-      capabilities:{metadata:true,read:!server.engine,boundedRead:!server.engine,tailRead:!server.engine,create:!server.engine,projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,archive:!server.engine,unarchive:!server.engine,initialPermissionMode:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
+      capabilities:{metadata:true,read:supportsEmployeeCli(server.engine),boundedRead:supportsEmployeeCli(server.engine),
+        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),initialPermissionMode:supportsEmployeeCli(server.engine),
+        projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,
+        archive:!server.engine,unarchive:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
+    create(target, ...args) {
+      const port = ports.get(target.serverId);
+      if (!port) throw fault(409, 'unsupported_capability');
+      return port.create(target, ...args);
+    },
     async setArchived(ref, action, context) {
       const port = ports.get(ref.serverId);
       if (!port?.setArchived) throw fault(409, 'unsupported_capability');
@@ -442,7 +531,7 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
     read(ref,cursor) { const hostId=ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.read(ref,cursor); },
     readBounded(ref,cursor) {
       const hostId=ports.get(ref.serverId)?.hostId ?? reject(), selected=select({...ref,hostId});
-      if(selected.engine) throw Object.assign(new Error('unsupported_capability'), {status:409,code:'unsupported_capability'});
+      if(!supportsEmployeeCli(selected.engine)) throw fault(409, 'unsupported_capability');
       return selected.port.readBounded(ref,cursor);
     },
     readTail(ref,limit) {

@@ -1,0 +1,13 @@
+tests/desktop/cloud-desktop-input-policy.test.ts
+tests/desktop/cloud-desktop-interaction-owner.test.ts
+tests/desktop/cloud-desktop-plugin.test.tsx
+tests/desktop/cloud-desktop-pointer-input.test.ts
+tests/desktop/cloud-desktop-rfb.test.ts
+tests/desktop/cloud-desktop-session-wire.test.ts
+tests/desktop/cloud-desktop-text-input.test.ts
+tests/desktop/desktop-toolbar-feedback.test.tsx
+tests/desktop/host-desktop-backend.test.ts
+tests/desktop/local-desktop-service.test.ts
+tests/desktop/novnc-desktop-events.test.mjs
+tests/desktop/rfb-input-decoder.test.ts
+tests/tooling/browser-smoke-preflight.test.mjs

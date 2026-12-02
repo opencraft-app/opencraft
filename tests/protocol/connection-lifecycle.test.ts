@@ -155,3 +155,49 @@ test("repeated cooldown reports cannot extend the total budget indefinitely",asy
     assert.equal(attempt.signal.aborted,true);
   }finally{owner.dispose();}
 });
+
+test("explicit reconnect preempts a hung attempt while connect(true) continues coalescing", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100_000 });
+  const attempts: import("../../packages/workbench-runtime/src/connection-lifecycle").ConnectionAttempt[] = [];
+  let resolveSecond!: (value: object) => void;
+  let invalidations = 0;
+  const owner = new ConnectionLifecycleOwner<object>({
+    clock: {
+      now: () => Date.now(),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+    },
+    run: a => {
+      attempts.push(a);
+      if (attempts.length === 1) return new Promise(() => {});
+      return new Promise(done => { resolveSecond = done; });
+    },
+    valid: () => true,
+    invalidate() { invalidations += 1; },
+    changed() {},
+    usable() {},
+    backoff() {},
+    manual: () => false,
+  });
+  try {
+    const first = owner.connect();
+    const firstRejected = assert.rejects(first, /superseded/);
+    await tick();
+    assert.equal(attempts.length, 1);
+    assert.equal(owner.connect(true), first, "scheduled/hint connect(true) coalesces onto active attempt");
+
+    const second = owner.reconnect();
+    assert.notEqual(second, first);
+    await firstRejected;
+    assert.equal(attempts[0]!.signal.aborted, true);
+    assert.equal(invalidations, 1);
+    assert.equal(owner.reconnectAttempt, 0, "manual preemption does not penalize failure backoff");
+    await tick();
+    assert.equal(attempts.length, 2);
+    resolveSecond({});
+    await second;
+    assert.equal(owner.snapshot.phase, "usable");
+  } finally {
+    owner.dispose();
+  }
+});

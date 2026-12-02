@@ -3,7 +3,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createConnection, createServer, type Socket } from "node:net";
 import { chmod, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { SandboxCreationFault, SandboxFault, type SandboxBackend, type SandboxEnvironment, type SandboxExit, type SandboxIdentity, type SandboxOutput, type SandboxPoolPolicy, type SandboxProcess, type SandboxResources } from "@opencraft/sandbox";
+import { posixHostProcessPlatform } from "./host-process.js";
 
 type Frame = Record<string, unknown> & { type: string; lease?: string };
 const fault = (code: ConstructorParameters<typeof SandboxFault>[0], message: string) => new SandboxFault(code, message);
@@ -63,7 +65,7 @@ export async function handsUnixSandboxBackend(options: HandsUnixBackendOptions):
         else if (frame.type === "exit") exitResolve({ code: typeof frame.code === "number" ? frame.code : null, ...(typeof frame.signal === "string" ? { signal: frame.signal } : {}) });
         else { pending.push(frame); wake?.(); }
       }, fail);
-      socket.once("error", fail);
+      socket.on("error", fail);
       socket.once("close", () => { ended = true; if (!graceful) fail(Error("Hands owner disconnected")); });
       const next = async (...types: string[]) => {
         for (;;) {
@@ -74,8 +76,10 @@ export async function handsUnixSandboxBackend(options: HandsUnixBackendOptions):
         }
       };
       const send = (frame: Frame) => {
-        if (ended || protocolError || socket.destroyed) throw fault("SANDBOX_START", "Hands execution transport failed");
-        socket.write(encode(frame)); // A write is never a creation/cleanup acknowledgement.
+        if (ended || protocolError || socket.destroyed || socket.writableEnded)
+          throw fault("SANDBOX_START", "Hands execution transport failed");
+        socket.write(encode(frame), error => { if (error) fail(error); });
+        // A write is never a creation/cleanup acknowledgement.
       };
       const onAbort = () => socket.destroy(Error("Hands creation cancelled"));
       signal.addEventListener("abort", onAbort, { once: true });
@@ -96,6 +100,7 @@ export async function handsUnixSandboxBackend(options: HandsUnixBackendOptions):
         async closeStdin() { send({ type: "stdin-close", lease, processId }); },
         async terminate() { send({ type: "terminate", lease, processId }); await exited; },
       });
+      let closing: Promise<void> | undefined;
       const environment: SandboxEnvironment = {
         resources: Object.freeze({ ...resources }), capabilities: { terminal: false }, processLimits: { tasks: 4096, fileDescriptorsPerProcess: 65536 },
         spawn(command, onOutput) {
@@ -103,12 +108,19 @@ export async function handsUnixSandboxBackend(options: HandsUnixBackendOptions):
           spawned = true; output = onOutput;
           return new Promise<SandboxProcess>((resolve, reject) => { startResolve = resolve; startReject = reject; send({ type: "start", lease, command }); });
         },
-        async close() {
-          if (ended) { if (protocolError) throw fault("SANDBOX_CLEANUP", "Hands cleanup is unconfirmed"); return; }
-          send({ type: "close", lease });
-          const frame = await next("closed");
-          if (frame.type !== "closed") throw fault("SANDBOX_CLEANUP", "Hands cleanup is unconfirmed");
-          graceful = true; socket.end(); ended = true;
+        close() {
+          return closing ??= (async () => {
+            try {
+              send({ type: "close", lease });
+              await next("closed");
+              graceful = true;
+              ended = true;
+              socket.end();
+            } catch {
+              socket.destroy();
+              throw fault("SANDBOX_CLEANUP", "Hands cleanup is unconfirmed");
+            }
+          })();
         },
       };
       return environment;
@@ -177,66 +189,101 @@ export async function startHandsExecutionOwner(options: HandsExecutionOwnerOptio
   }
   await rm(options.endpoint, { force: true });
   const incarnation = randomUUID();
-  const active = new Set<Socket>();
+  const active = new Map<Socket, () => Promise<void>>();
   const server = createServer(socket => {
-    active.add(socket); let lease = "", opened = false, closing = false, child: ChildProcessWithoutNullStreams | undefined;
-    const send = (frame: Frame) => socket.writable && socket.write(encode({ ...frame, ...(lease ? { lease } : {}) }));
-    const stop = async () => {
-      if (closing) return; closing = true;
-      if (child && child.exitCode === null && child.signalCode === null) {
-        try { process.kill(-child.pid!, "SIGTERM"); } catch {}
-        await Promise.race([new Promise(resolve => child!.once("close", resolve)), new Promise(resolve => setTimeout(resolve, 2000))]);
-        if (child.exitCode === null && child.signalCode === null) try { process.kill(-child.pid!, "SIGKILL"); } catch {}
-      }
+    let lease = "", opened = false, closing = false, child: ChildProcessWithoutNullStreams | undefined;
+    let stopping: Promise<void> | undefined;
+    const stop = () => {
+      closing = true;
+      return stopping ??= (async () => {
+        const pid = child?.pid;
+        if (pid === undefined) return;
+        const group = posixHostProcessPlatform;
+        if (!(await group.alive(pid))) return;
+        for (const force of [false, true]) {
+          await group.terminate(pid, force);
+          const deadline = Date.now() + 2000;
+          while (await group.alive(pid)) {
+            if (Date.now() >= deadline) break;
+            await delay(25);
+          }
+          if (!(await group.alive(pid))) return;
+        }
+        throw fault("SANDBOX_CLEANUP", "Hands process group did not stop");
+      })();
     };
-    frames(socket, async frame => {
-      try {
-        if (!opened) {
-          if (frame.type === "probe" && frame.protocol === 1) { send({ type: "healthy", protocol: 1, incarnation, resources: options.resources }); socket.end(); return; }
-          if (frame.type !== "open" || typeof frame.token !== "string") throw Error();
-          const left = createHash("sha256").update(frame.token).digest(), right = createHash("sha256").update(token).digest();
-          if (!timingSafeEqual(left, right) || !frame.identity || JSON.stringify(frame.resources) !== JSON.stringify(options.resources)) { send({ type: "rejected" }); socket.end(); return; }
-          opened = true; lease = randomBytes(18).toString("hex"); send({ type: "ready", resources: options.resources }); return;
-        }
-        if (frame.lease !== lease) throw Error();
-        if (frame.type === "start") {
-          if (child || !frame.command || typeof frame.command !== "object") throw Error();
-          const command = frame.command as { command?: unknown; cwd?: unknown; env?: unknown; terminal?: unknown };
-          const allowedEnvironment = new Set(["PATH", "LANG", "LC_ALL", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]);
-          if (!Array.isArray(command.command) || command.command.length !== 4 || await realpath(String(command.command[0])) !== executable
-            || command.command[1] !== "exec-server" || command.command[2] !== "--listen" || command.command[3] !== "stdio" || command.terminal
-            || typeof command.cwd !== "string" || typeof command.env !== "object" || !command.env
-            || Object.entries(command.env).some(([key, value]) => !allowedEnvironment.has(key) || typeof value !== "string" || value.includes("\0"))) throw Error();
-          const cwd = await realpath(command.cwd);
-          if (!roots.some(root => {
-            const rel = relative(root, cwd);
-            return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
-          })) throw Error();
-          child = spawn(executable, command.command.slice(1), { cwd,
-            env: { HOME: dirname(options.tokenFile), ...command.env as Record<string, string> },
-            stdio: ["pipe", "pipe", "pipe"], detached: true, shell: false });
-          const processId = createHash("sha256").update(lease).digest("hex").slice(0, 24);
-          child.stdout.on("data", data => send({ type: "output", stream: "stdout", data: data.toString("base64") }));
-          child.stderr.on("data", data => send({ type: "output", stream: "stderr", data: data.toString("base64") }));
-          child.once("error", () => send({ type: "exit", code: null }));
-          child.once("close", (code, signal) => send({ type: "exit", code, ...(signal ? { signal } : {}) }));
-          child.stdin.on("error", () => {}); send({ type: "started", processId }); return;
-        }
-        if (frame.type === "stdin" && child && typeof frame.data === "string") { child.stdin.write(Buffer.from(frame.data, "base64")); return; }
-        if (frame.type === "stdin-close" && child) { child.stdin.end(); return; }
-        if (frame.type === "terminate") { await stop(); return; }
-        if (frame.type === "close") { await stop(); send({ type: "closed" }); socket.end(); return; }
-        throw Error();
-      } catch { await stop(); socket.destroy(); }
-    }, () => { void stop(); });
-    socket.once("close", () => { active.delete(socket); void stop(); });
+    const disconnect = () => {
+      socket.destroy();
+      void stop().catch(() => {});
+    };
+    const send = (frame: Frame) => {
+      if (socket.destroyed || socket.writableEnded || !socket.writable) return;
+      socket.write(encode({ ...frame, ...(lease ? { lease } : {}) }), error => { if (error) disconnect(); });
+    };
+    active.set(socket, stop);
+    socket.on("error", disconnect);
+    socket.once("close", () => {
+      void stop().catch(() => {}).finally(() => active.delete(socket));
+    });
+    const accept = async (frame: Frame) => {
+      if (socket.destroyed || socket.writableEnded) return;
+      if (!opened) {
+        if (frame.type === "probe" && frame.protocol === 1) { send({ type: "healthy", protocol: 1, incarnation, resources: options.resources }); socket.end(); return; }
+        if (frame.type !== "open" || typeof frame.token !== "string") throw Error();
+        const left = createHash("sha256").update(frame.token).digest(), right = createHash("sha256").update(token).digest();
+        if (!timingSafeEqual(left, right) || !frame.identity || JSON.stringify(frame.resources) !== JSON.stringify(options.resources)) { send({ type: "rejected" }); socket.end(); return; }
+        opened = true; lease = randomBytes(18).toString("hex"); send({ type: "ready", resources: options.resources }); return;
+      }
+      if (frame.lease !== lease) throw Error();
+      if (frame.type === "start" && !closing) {
+        if (child || !frame.command || typeof frame.command !== "object") throw Error();
+        const command = frame.command as { command?: unknown; cwd?: unknown; env?: unknown; terminal?: unknown };
+        const allowedEnvironment = new Set(["PATH", "LANG", "LC_ALL", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]);
+        if (!Array.isArray(command.command) || command.command.length !== 4 || await realpath(String(command.command[0])) !== executable
+          || command.command[1] !== "exec-server" || command.command[2] !== "--listen" || command.command[3] !== "stdio" || command.terminal
+          || typeof command.cwd !== "string" || typeof command.env !== "object" || !command.env
+          || Object.entries(command.env).some(([key, value]) => !allowedEnvironment.has(key) || typeof value !== "string" || value.includes("\0"))) throw Error();
+        const cwd = await realpath(command.cwd);
+        if (!roots.some(root => {
+          const rel = relative(root, cwd);
+          return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+        })) throw Error();
+        // No asynchronous operation between checking the lease and owning its child.
+        if (closing || socket.destroyed) return;
+        child = spawn(executable, command.command.slice(1), { cwd,
+          env: { HOME: dirname(options.tokenFile), ...command.env as Record<string, string> },
+          stdio: ["pipe", "pipe", "pipe"], detached: true, shell: false });
+        const processId = createHash("sha256").update(lease).digest("hex").slice(0, 24);
+        child.stdout.on("data", data => send({ type: "output", stream: "stdout", data: data.toString("base64") }));
+        child.stderr.on("data", data => send({ type: "output", stream: "stderr", data: data.toString("base64") }));
+        child.once("error", () => send({ type: "exit", code: null }));
+        child.once("exit", () => { void stop().catch(disconnect); });
+        child.once("close", (code, signal) => send({ type: "exit", code, ...(signal ? { signal } : {}) }));
+        child.stdin.on("error", () => {}); send({ type: "started", processId }); return;
+      }
+      if (frame.type === "stdin" && !closing && child && typeof frame.data === "string") { child.stdin.write(Buffer.from(frame.data, "base64")); return; }
+      if (frame.type === "stdin-close" && !closing && child) { child.stdin.end(); return; }
+      if (frame.type === "terminate") { await stop(); return; }
+      if (frame.type === "close") { await stop(); send({ type: "closed" }); socket.end(); return; }
+      throw Error();
+    };
+    let pending = Promise.resolve();
+    frames(socket, frame => {
+      socket.pause();
+      const next = pending.then(() => accept(frame)).catch(disconnect);
+      pending = next;
+      void next.then(() => { if (pending === next && !socket.destroyed) socket.resume(); });
+    }, disconnect);
   });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(options.endpoint, resolve); });
   await chmod(options.endpoint, 0o600);
   let closingOwner: Promise<void> | undefined;
   return { close: () => closingOwner ??= (async () => {
-    for (const socket of active) socket.destroy();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    const cleanup = [...active].map(([socket, stop]) => { socket.destroy(); return stop(); });
+    const results = await Promise.allSettled([closed, ...cleanup]);
     await rm(options.endpoint, { force: true });
+    const failure = results.find(result => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
   })() };
 }

@@ -1,6 +1,6 @@
 # OpenCraft product identity
 
-OpenCraft is the product name for the Web, Electron, and Expo hosts. Source
+OpenCraft is the product name for the Web, Electron, Android Compose, and iOS Swift hosts. Source
 packages use `@opencraft/*`; build environment variables use `OPENCRAFT_*`
 and `VITE_OPENCRAFT_*`. There are no old package aliases or dual environment
 variable readers. The pinned Electron version is owned by the
@@ -48,15 +48,15 @@ Installation IDs are owned by each build configuration:
 |---|---|---|
 | Desktop installed app | `app.opencraft.desktop` | `apps/desktop/package.json` |
 | macOS local Preview | `app.opencraft.desktop.preview` | `scripts/packaging/package-macos-preview.mjs` |
-| Expo development, Expo Go and internal APK/IPA | `dev.opencraft.workbench` | `apps/mobile/app.json` |
-| Published Expo app (TestFlight and production-key APK) | `app.opencraft` | `apps/mobile/app.config.js` |
+| Internal Android APK and unsigned/Simulator iOS builds | `dev.opencraft.workbench` | `apps/android/scripts/resolve-android-config.mjs`, `apps/ios/OpenCraft.xcodeproj` |
+| Published mobile apps (TestFlight IPA and production-key APK) | `app.opencraft` | `apps/ios/scripts/build-ipa.sh`, `apps/android/scripts/resolve-android-config.mjs` |
 
-`apps/mobile/app.config.js` preserves the public open-source notices in the final
-manifest and has no downstream product configuration hook. It selects the published
-identity only for the two publication paths: the TestFlight export profile
-(`OPENCRAFT_IOS_EXPORT_METHOD=app-store-connect`) and the production-key APK build
-(`OPENCRAFT_ANDROID_RELEASE=1`). Internal IPA builds (`OPENCRAFT_IOS_RELEASE`) keep
-the development identity.
+`apps/android/scripts/resolve-android-config.mjs` and `apps/ios/scripts/stage-web-workbench.mjs`
+preserve the public open-source notices (`open-source-notices.json`) and have no downstream
+product configuration hook. Published identity `app.opencraft` is selected only for the two
+publication paths: the TestFlight export profile (`OPENCRAFT_IOS_EXPORT_METHOD=app-store-connect`)
+and the production-key APK build (`OPENCRAFT_ANDROID_RELEASE=1`). Internal APK and unsigned IPA
+builds keep `dev.opencraft.workbench`.
 
 Desktop installers and Preview bundles must match their compiled host identity.
 An old installation identifier in a migration or mismatch fixture is historical

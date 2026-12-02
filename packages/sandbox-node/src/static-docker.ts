@@ -150,8 +150,9 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
   await rm(socketPath, { force: true });
   await rm(ticketPath, { force: true });
   let ticket = "",
-    session: { key: string; epoch: number; brokers: Set<ChildProcess> } | undefined,
+    session: { key: string; epoch: number; brokers: Set<ChildProcess>; uncertain: boolean } | undefined,
     epoch = 0;
+  const retired = new Map<string, Promise<boolean>>();
   const log = options.log ?? (() => {});
   const rotate = async () => {
     ticket = randomBytes(32).toString("hex");
@@ -167,20 +168,30 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
     await rename(temporary, ticketPath);
   };
   const revoke = (reason: string) => {
-    if (!session) return;
+    const current = session;
+    if (!current) return;
     // EOF on its control input makes the broker kill its process's own session (the
     // process runs in a new session, so killing only the broker would orphan it);
     // SIGKILL is the fallback for a broker that does not exit.
-    for (const broker of session.brokers) {
+    const stopped = [...current.brokers].map(broker => {
+      let forced = false;
+      const closed = new Promise<boolean>(resolve => broker.once("close", code => resolve(!forced && code === 0)));
       broker.stdin?.end();
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        forced = true;
         try {
           broker.kill("SIGKILL");
         } catch {}
       }, 5_000).unref();
-    }
-    log({ type: "sandbox-link-session-ended", epoch: session.epoch, reason });
+      return closed.finally(() => clearTimeout(timer));
+    });
+    const settled = Promise.all(stopped).then(results => !current.uncertain && results.every(Boolean));
+    // Several Gateway processes can supersede sessions during a rolling restart.
+    if (retired.size >= 64) retired.delete(retired.keys().next().value!);
+    retired.set(current.key, settled);
+    log({ type: "sandbox-link-session-ended", epoch: current.epoch, reason });
     session = undefined;
+    return settled;
   };
   const allowed = (start: Record<string, unknown>) => {
     if (start.type !== "start" || !start.command || typeof start.command !== "object") return false;
@@ -216,7 +227,7 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
         return;
       }
       revoke("superseded");
-      session = { key: randomBytes(32).toString("hex"), epoch: ++epoch, brokers: new Set() };
+      session = { key: randomBytes(32).toString("hex"), epoch: ++epoch, brokers: new Set(), uncertain: false };
       const limits = await options.limits();
       log({ type: "sandbox-link-attached", epoch: session.epoch });
       socket.end(
@@ -232,13 +243,18 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
       return;
     }
     const current = session;
-    if (typeof value.session !== "string" || !current || !sameSecret(value.session, current.key)) {
-      socket.end(frame({ type: "rejected", reason: "session" }));
-      return;
+    if (value.type === "release" && typeof value.session === "string") {
+      const closed = current && sameSecret(value.session, current.key)
+        ? revoke("released")
+        : retired.get(value.session);
+      if (closed) {
+        if (await closed) socket.end(frame({ type: "released", settled: true }));
+        else socket.end(frame({ type: "rejected", reason: "cleanup", incarnation: options.incarnation }));
+        return;
+      }
     }
-    if (value.type === "release") {
-      revoke("released");
-      socket.end(frame({ type: "released" }));
+    if (typeof value.session !== "string" || !current || !sameSecret(value.session, current.key)) {
+      socket.end(frame({ type: "rejected", reason: "session", incarnation: options.incarnation }));
       return;
     }
     if (value.type !== "open") {
@@ -266,7 +282,8 @@ export async function serveSandboxLink(options: SandboxLinkServerOptions) {
       env: process.env,
     });
     current.brokers.add(broker);
-    broker.once("close", () => {
+    broker.once("close", (code) => {
+      if (broker.pid !== undefined && code !== 0) current.uncertain = true;
       current.brokers.delete(broker);
       socket.end();
     });
@@ -358,24 +375,32 @@ function linkRequest(
   socketPath: string,
   value: Record<string, unknown>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const socket = createConnection({ path: socketPath, allowHalfOpen: true });
     const timer = setTimeout(() => socket.destroy(Error("Link request timed out")), timeoutMs);
-    socket.once("error", (error) => {
+    const abort = () => socket.destroy(Error("Link request was cancelled"));
+    const clear = () => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    socket.once("error", (error) => {
+      clear();
       reject(error);
     });
     socket.once("connect", () => {
       socket.write(frame(value));
       firstLine(socket, 64 * 1024, timeoutMs).then(
         ({ value: answer }) => {
-          clearTimeout(timer);
+          clear();
           socket.destroy();
           resolve(answer);
         },
         (error) => {
-          clearTimeout(timer);
+          clear();
           socket.destroy();
           reject(error);
         },
@@ -396,6 +421,7 @@ export interface SandboxLinkBindOptions {
   receipt(incarnation: WorkspaceAgentIncarnation): SandboxReceipt;
   /** Bind only this agent incarnation (re-attach after a Host restart). */
   readonly expected?: string;
+  readonly attachSignal?: AbortSignal;
 }
 
 /** Host side of one link session, shared by every provider whose agent serves a link
@@ -412,6 +438,7 @@ export async function bindSandboxLink(
     socketPath,
     { type: "attach", ticket: await options.readTicket(), ...(expected ? { incarnation: expected } : {}) },
     timeoutMs,
+    options.attachSignal,
   );
   if (answer.type === "rejected")
     throw fault(
@@ -439,14 +466,20 @@ export async function bindSandboxLink(
     await linkRequest(socketPath, { type: "release", session }, timeoutMs).catch(() => {});
     throw fault("SANDBOX_POLICY", `The ${label} container does not enforce the requested budget`);
   }
-  const channels = new Set<Promise<unknown>>();
+  const channels = new Map<Socket, Promise<void>>();
+  const opening = new Set<Socket>();
   let ended = false,
     closing: Promise<void> | undefined;
   const environment: SandboxEnvironment & { readonly incarnation: WorkspaceAgentIncarnation } = {
     incarnation: Object.freeze({ ...incarnation }),
     receipt,
     resources: Object.freeze({ cpuMillis: resources.cpuMillis, memoryBytes: resources.memoryBytes }),
+    retryClose: true,
     capabilities: { terminal: answer.terminal === true },
+    cancelPendingSpawns() {
+      // The broker has not received its start frame on these connections.
+      for (const socket of opening) socket.destroy(Error("Workspace link is closing"));
+    },
     ...(Number.isSafeInteger(limits.tasks)
       ? { processLimits: { tasks: limits.tasks as number, fileDescriptorsPerProcess: 65536 } }
       : {}),
@@ -462,7 +495,13 @@ export async function bindSandboxLink(
         launch: (onStdout) =>
           new Promise((resolve, reject) => {
             const socket = createConnection({ path: socketPath, allowHalfOpen: true });
+            opening.add(socket);
             const end = new Promise<void>((settle) => socket.once("close", () => settle()));
+            channels.set(socket, end);
+            void end.then(() => {
+              opening.delete(socket);
+              channels.delete(socket);
+            });
             socket.once("error", reject);
             socket.once("connect", () => {
               socket.write(frame({ type: "open", session }));
@@ -473,6 +512,7 @@ export async function bindSandboxLink(
                     reject(fault("SANDBOX_START", `${label} link refused the process`));
                     return;
                   }
+                  opening.delete(socket);
                   socket.setEncoding("utf8");
                   socket.on("data", onStdout);
                   if (rest.length) onStdout(rest.toString("utf8"));
@@ -480,8 +520,6 @@ export async function bindSandboxLink(
                   // The broker ended (the agent half-closed): finish our side so `ended` settles.
                   socket.once("end", () => socket.end());
                   socket.resume();
-                  channels.add(end);
-                  void end.finally(() => channels.delete(end));
                   resolve({
                     ended: end,
                     write: (data) =>
@@ -506,22 +544,53 @@ export async function bindSandboxLink(
     close: () =>
       (closing ??= (async () => {
         ended = true;
+        const deadline = performance.now() + timeoutMs;
+        const remaining = () => Math.max(1, deadline - performance.now());
+        const unconfirmed = () => fault("SANDBOX_CLEANUP", `${label} session release is unconfirmed`);
+        let result: Record<string, unknown>;
         try {
-          await linkRequest(socketPath, { type: "release", session }, timeoutMs);
+          result = await linkRequest(socketPath, { type: "release", session }, remaining());
         } catch (error) {
           // The agent is the container's main process: no listener means no processes.
-          if (!gone(error)) throw fault("SANDBOX_CLEANUP", `${label} session release is unconfirmed`);
+          if (!gone(error)) throw unconfirmed();
+          result = { type: "released", settled: true };
         }
+        let acknowledged = result.type === "released" && result.settled === true;
+        if (result.type === "rejected" && result.reason === "session") {
+          let replacement = result.incarnation as WorkspaceAgentIncarnation | undefined;
+          const legacyReply = !replacement;
+          if (legacyReply) {
+            // Older peers include their incarnation only in an attach refusal.
+            // An impossible incarnation cannot establish or supersede a session.
+            try {
+              const probe = await linkRequest(socketPath,
+                { type: "attach", ticket: await options.readTicket(), incarnation: "unknown" }, remaining());
+              if (probe.type === "rejected" && probe.reason === "incarnation")
+                replacement = probe.incarnation as WorkspaceAgentIncarnation | undefined;
+            } catch { throw unconfirmed(); }
+          }
+          if (typeof replacement?.id !== "string" || !/^[a-f0-9]{32}$/u.test(replacement.id)) throw unconfirmed();
+          acknowledged = replacement.id !== incarnation.id;
+          if (!acknowledged && !legacyReply) throw unconfirmed();
+        } else if (result.type !== "released") {
+          throw unconfirmed();
+        }
+        if (acknowledged) for (const socket of channels.keys()) socket.destroy();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const settled = await Promise.race([
-          Promise.allSettled([...channels]).then(() => true),
+          Promise.allSettled([...channels.values()]).then(() => true),
           new Promise<boolean>((resolve) => {
-            timer = setTimeout(() => resolve(false), timeoutMs);
+            timer = setTimeout(() => resolve(false), remaining());
           }),
         ]);
         clearTimeout(timer);
         if (!settled) throw fault("SANDBOX_CLEANUP", `${label} processes did not end`);
-      })()),
+      })().catch(error => {
+        // An old agent only confirms through its release response and the
+        // broker channels ending at the peer. Keep that evidence for the retry.
+        closing = undefined;
+        throw error;
+      })),
   };
   return environment;
 }
@@ -556,6 +625,7 @@ export function staticDockerSandboxBackend(options: StaticDockerBackendOptions):
         readTicket,
         timeoutMs,
         label: "static-docker",
+        attachSignal: signal,
         receipt: (incarnation) => ({ backend: "static-docker", instanceId: incarnation.id }),
         ...(expected ? { expected } : {}),
       },

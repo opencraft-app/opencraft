@@ -8,7 +8,7 @@ import { ThreadOrchestrationResource } from "./thread-orchestration-resource";
 import { executionEngineExtension } from "@opencraft/appserver-client";
 import { TURN_RECOVERY_EXTENSION } from "@opencraft/appserver-protocol";
 import { ThreadRecoveryResource } from "./thread-recovery-resource";
-import { SCOPED_SKILL_CATALOG_EXTENSION, SCOPED_SKILL_CATALOG_METHOD, type ScopedSkillsListParams } from "@opencraft/appserver-protocol";
+import { skillCatalogMethod, SCOPED_SKILL_CATALOG_METHOD, type ScopedSkillsListParams } from "@opencraft/appserver-protocol";
 import type { HostComposerCommandPort } from "./host-composer-commands";
 import { MCP_APPS_NAMESPACE } from "@opencraft/appserver-protocol/mcp-apps";
 import type { ConversationOutboxStorage } from "@opencraft/chat-runtime";
@@ -2844,18 +2844,12 @@ export function createAppServerWorkbenchRuntime(
           });
         },
         async listSkills(params = {}) {
-          const scoped = client?.initializeResult?.capabilities?.extensions?.[SCOPED_SKILL_CATALOG_EXTENSION] as { version?: unknown } | undefined;
-          if (scoped?.version === 1) {
-            assertMethodAccess(SCOPED_SKILL_CATALOG_METHOD);
-            return requireClient().request(SCOPED_SKILL_CATALOG_METHOD, params);
-          }
-          if (client?.initializeResult?.capabilities?.extensions?.["opencraft/execution-engines"] !== undefined) {
-            throw new Error("This Host requires an update for engine-scoped Skill discovery");
-          }
-          // Old/native Hosts must not receive the OpenCraft routing fields.
+          const method = skillCatalogMethod(client?.initializeResult?.capabilities?.extensions);
+          assertMethodAccess(method);
+          if (method === SCOPED_SKILL_CATALOG_METHOD) return requireClient().request(method, params);
+          // Native Hosts only accept the upstream request fields.
           const { threadId: _thread, model: _model, ...native } = params;
-          assertMethodAccess("skills/list");
-          return requireClient().request("skills/list", {
+          return requireClient().request(method, {
             cwds: [],
             forceReload: false,
             ...native,
@@ -2907,7 +2901,11 @@ export function createAppServerWorkbenchRuntime(
     },
     localOutbox,
     connect() { return connection.connect(); },
-    reconnect() { return connection.connect(true); },
+    reconnect() {
+      return config.createTransport === undefined && initializeServicesOperation !== null
+        ? connection.connect(true)
+        : connection.reconnect();
+    },
     requestRecovery,
     async acquireThread(nextThreadId) {
       const threadId = requireThreadId(nextThreadId);

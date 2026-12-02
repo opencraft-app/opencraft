@@ -67,6 +67,11 @@ import { headerSurfaceGeometry } from "./titlebar-surface-geometry";
 import { SharedSidebarContent } from "./shared-sidebar-content";
 import { mobileSidebarWidth } from "./mobile-sidebar-gesture";
 import { isMobileWorkbenchPreview } from "../runtime/workbench-preview";
+import {
+  mobileContainerSupportsValdiNativeShell,
+  notifyNativeShellDismissDrawer,
+  notifyNativeShellToggleSidebar,
+} from "../runtime/mobile-container";
 import { RouteStackGestureContext, RouteStackMotion, type RouteStackPresentation, type RouteStackGesturePresentation } from "./route-stack-motion";
 import { useMobileSidebarGesture } from "./use-mobile-sidebar-gesture";
 import { useContextPaneGeometry } from "./use-context-pane-geometry";
@@ -354,13 +359,14 @@ function AppShellView({
   const [mobileSidebarActionHost, setMobileSidebarActionHost] = useState<HTMLElement | null>(null);
   const [floatingFooterHost, setFloatingFooterHost] = useState<HTMLElement | null>(null);
   const [unifiedValdiClaimed, setUnifiedValdiClaimed] = useState(false);
+  const nativeValdiShell = mobileContainerSupportsValdiNativeShell();
   const [previousSpaceLevel, setPreviousSpaceLevel] = useState<number>();
   const space = resolveShellSpace({
     width: viewportWidth,
     navigationOpen: false,
     navigationDetent: "hidden",
     navigationWidth: 0,
-    contextOpen: sidecarOpen && !sidebarSuppressed && contextAvailable,
+    contextOpen: !nativeValdiShell && sidecarOpen && !sidebarSuppressed && contextAvailable,
     contextWidth: sidebarWidth,
     contextMinimumWidth: hasNavigation ? sidebarMetrics.minimumWidth : undefined,
     rightOpen: requestedRightPanelOpen,
@@ -669,7 +675,7 @@ function AppShellView({
     scopeKey: navigationReturn?.key,
     presentation: returning ? routeGesturePresentation : undefined,
     emulateMouse: isMobileWorkbenchPreview(),
-    enabled: !serverBlocked && !sidebarSuppressed && mobileSidebarEnabled && !sidebarOpen && !desktopDockMounted && !layoutResizing,
+    enabled: !nativeValdiShell && !serverBlocked && !sidebarSuppressed && mobileSidebarEnabled && !sidebarOpen && !desktopDockMounted && !layoutResizing,
     open: !sidebarSuppressed && (floatingIntent.requested || drawerRequested), width: returning ? shellWidth : floatingWidth,
     root: shellRootRef, overlay: floatingOverlayRef, foreground: pagePresentationRef,
     onOpenChange: open => { if (returning) { if (open) return navigationReturn?.invoke(); } else { if (!open) floatingIntent.dismiss(); setDrawerRequested(open); } },
@@ -703,8 +709,8 @@ function AppShellView({
     floatingRequested: !sidebarSuppressed && (floatingIntent.requested || drawerRequested || mobileGesture.present),
     floatingResizing,
   });
-  const showDockedSidebar = sidebarOpen || desktopDockMounted || layoutResizing;
-  const showFloatingSidebar = sidebarPresentation === "floating";
+  const showDockedSidebar = !nativeValdiShell && (sidebarOpen || desktopDockMounted || layoutResizing);
+  const showFloatingSidebar = !nativeValdiShell && sidebarPresentation === "floating";
   const mountFloatingPresenceOwner = shouldMountFloatingSidebarPresenceOwner({
     docked: sidebarOpen,
     layoutMounted: desktopDockMounted,
@@ -774,14 +780,21 @@ function AppShellView({
   }, [sidebarSuppressed, dismissFloatingSidebar]);
 
   const dismissSidebarAfterSelection = useCallback(() => {
+    if (nativeValdiShell) {
+      notifyNativeShellDismissDrawer();
+    }
     if (drawerRequested || floatingIntent.requested) dismissFloatingSidebar();
   // A manually closed/reopened drawer is a new presentation. Pending selection
   // receipts from its previous opening must not dismiss it later.
-  }, [dismissFloatingSidebar, drawerRequested, floatingIntent.requested]);
+  }, [dismissFloatingSidebar, drawerRequested, floatingIntent.requested, nativeValdiShell]);
 
   const sidebarToggleFocusPending = useRef(false);
   const toggleSidebar = useCallback(() => {
     overview?.dismiss();
+    if (nativeValdiShell) {
+      notifyNativeShellToggleSidebar();
+      return;
+    }
     sidebarToggleFocusPending.current = document.activeElement instanceof Element
       && document.activeElement.matches("[data-app-shell-sidebar-trigger]")
       && !document.activeElement.closest(".shell-chrome");

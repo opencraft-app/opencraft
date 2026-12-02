@@ -782,7 +782,8 @@ test("Pi confirms Host tools only after native installation and retries a failed
   const calls: any[] = []; let fail = true;
   native.tools = (tools: any[]) => { calls.push(structuredClone(tools)); install(tools); if (fail) throw new Error("partial install"); };
   enabled = true;
-  await assert.rejects(engine.request("turn/start", { threadId: thread.id, input: [{ type: "text", text: "must not submit" }] }, noTools), /partial install/);
+  await assert.rejects(engine.request("turn/start", { threadId: thread.id, input: [{ type: "text", text: "must not submit" }] }, noTools),
+    { message: "partial install", data: { resultUnknown: false, submissionOutcome: "rejected" } });
   assert.equal(session.hostTools, undefined); assert.equal(session.turns.length, 0);
   enabled = false; fail = false;
   await (engine as any).refreshHostTools(session);

@@ -182,6 +182,21 @@ Pi 的完整 Turn 投影统一使用协议值 `itemsView: "full"`，与执行是
 
 删缓存目录、索引损坏或正文/Blob 校验失败只能重建派生数据，不能修改或删除原生日志。归档或删除的缓存清理与迟到读取通过会话级失效代次协调；清理同时删除索引行及该会话的正文与 Blob。无可用文件来源的临时会话或原生 backend 保留原有只读协议兼容。回归入口为 [原生 snapshot 缓存](../../../tests/protocol/native-transcript-snapshot-cache.test.ts)、[Codex 缓存](../../../tests/protocol/transcript-read-cache.test.ts)及 [DSH 冷态来源定位](../../../tests/execution/dsh-thread-engine.test.mjs)；主服 Host 是否已加载这些能力仍须核对实际版本、进程与行为。
 
+单栈 Codex 的历史投影由 Brain 持有，Gateway 通过 `boundedHistoryVersion: 1` 选择该入口。
+它直接复用 `dataDirectory/cache/transcript-index.sqlite` 的 migration 1 和 projection schema 2；
+不迁移外部 Native 数据库，不重建已有会话索引。Item 偏移伴随文件可丢弃，旧版读取原投影时不依赖它。
+Native SQLite 的一致只读事务遵守 Fork lineage 截点，保留 Item 时间，并以增量 BLOB 导入活跃或完成轮；
+不能证明等价的 attached lineage 和缺少投影的旧会话由独立 Native 连接提供权威单轮，
+在 Worker 内落盘解析，128MiB/30秒后明确失败，取消在块边界生效。这一兼容回退不会把整轮送进 Brain 转发层。
+
+首屏、Turn/Item 页、详情和显式全文共享 8MiB 响应预算，超限返回 `-32072`，不关闭执行连接。
+单项超限保留身份、时间与按需详情描述符，正文每次至多读取 1MiB；页级预算不足不会复制整份详情文件。
+SDK 显式展开最多组装 64MiB，更大内容返回 `HISTORY_ITEM_STREAM_REQUIRED`，由 `streamItemDetail` 有界消费。
+旧客户端 Item 水合也保留总字节预算和按需占位。显式全文的最小占位元数据仍放不进一帧时，调用方必须继续使用分页 API。
+Resume/Fork 强制无正文回执，历史通过上述只读入口取得；队列和首次配置取证读取分页头或呈现页。
+`-32602/HISTORY_PREVIEW_CURSOR_EXPIRED` 触发页边界重建；详情可通过公开 Turn/Item 身份重新定位。
+独立历史连接保留取消传播和信用分片；一般控制队列上限保持原值。
+
 ### 历史读取的等待与取消
 
 `TranscriptReadCache` 的正序和倒序分页使用同一偏移索引，游标分别带方向与 epoch。
@@ -400,11 +415,13 @@ Shutdown stops the timer, waits for the in-flight tick, then releases storage.
 Failures use safe diagnostics without prompt, credentials or raw upstream errors;
 mutation failures appear through Workbench's non-blocking notice owner.
 
-Schedule management inherits the currently admitted shared Host authority. Creator
-identity is audit provenance only, not an authorization grant, credential cache or
-impersonation mechanism. This feature does not establish per-user tenant isolation.
-Scheduled prompts carry explicit scheduled-task provenance rather than fabricated
-employee sender metadata.
+Schedule management inherits the currently admitted Host authority. A Codex Host
+with Human admission records the schedule creator's Actor ID, generation and
+original expiry. At dispatch it rechecks that Human's current access to the
+Thread and execution delegation. Label-only schedules on these Hosts require
+recreation by an authorized Human. Scheduled prompts use system provenance
+and start with personal credentials disabled.
+
 
 ### Schedule catalog projection
 

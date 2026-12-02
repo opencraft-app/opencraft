@@ -12,6 +12,11 @@ import { TextField } from "./TextField";
 import { Toggle } from "./Toggle";
 import { themeColors, themeMetrics } from "./tokens";
 
+// The task stream and its surrounding labels share one leading axis.
+const TASK_STREAM_GUTTER = 8;
+const TASK_ROW_INSET = 8;
+const TASK_LABEL_INSET = TASK_STREAM_GUTTER + TASK_ROW_INSET;
+
 export type WorkbenchSidebarEntryItem = {
   readonly id: string;
   readonly title: string;
@@ -283,6 +288,8 @@ export type WorkbenchSidebarProps = {
   readonly onToggleSubtree: (parentIdentity: string) => void;
   readonly onShowMore: (sectionId: string, projectKey?: string) => void;
   readonly onShowLess: (sectionId: string, projectKey?: string) => void;
+  readonly recentHistoryMoreLabel?: string;
+  readonly recentHistoryLessLabel?: string;
   readonly onRetryCatalog: (hostId?: string, isDiscovery?: boolean) => void;
 
   readonly usage?: WorkbenchSidebarUsageModel | null;
@@ -296,6 +303,7 @@ type SidebarInternalState = {
   accountOpen: boolean;
   usageCardVisible: boolean;
   pressedNavId: string | null;
+  failedAccountAvatarUrl?: string;
 };
 
 /**
@@ -313,6 +321,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     accountOpen: false,
     usageCardVisible: false,
     pressedNavId: null,
+    failedAccountAvatarUrl: undefined,
   };
 
   private resolveDockIndex(): number {
@@ -332,6 +341,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
   onViewModelUpdate(previous?: Readonly<WorkbenchSidebarProps>): void {
     registerHapticHandler(this.viewModel.onHaptic);
+    if (previous?.dock?.account?.avatarUrl !== this.viewModel.dock?.account?.avatarUrl && this.state.failedAccountAvatarUrl) {
+      this.setState({ failedAccountAvatarUrl: undefined });
+    }
     const nextIdx = this.resolveDockIndex();
     if (
       nextIdx >= 0 &&
@@ -784,7 +796,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
           {/* 2. Quiet Task Header + Progressive Filter Trigger */}
           <view
-            paddingLeft={12}
+            paddingLeft={TASK_LABEL_INSET}
             paddingRight={8}
             paddingTop={6}
             paddingBottom={4}
@@ -874,8 +886,15 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
           )}
 
           {/* 3. Single <scroll> Flat Task Stream */}
-          <scroll flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
-            <view paddingLeft={8} paddingRight={8} paddingTop={2} paddingBottom={12} gap={8}>
+          <scroll class="oc-sidebar-task-scroll" flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
+            <view
+              class="oc-sidebar-task-content"
+              paddingLeft={TASK_STREAM_GUTTER}
+              paddingRight={TASK_STREAM_GUTTER}
+              paddingTop={2}
+              paddingBottom={12}
+              gap={8}
+            >
               {vm.groupingNotice && (
                 <view
                   paddingLeft={10}
@@ -890,7 +909,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               )}
 
               {vm.sections.forEach((section) => {
-                <view key={section.key} gap={2}>
+                <view key={section.key} class={section.id === "recent" ? "oc-sidebar-recent" : undefined} gap={2}>
                   {!section.flat && (
                     <view
                       class="oc-ghost-button"
@@ -950,7 +969,13 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   {!section.collapsed &&
                     section.items.forEach((item) => {
                       if (item.kind === "subheading") {
-                        <view key={item.key} paddingLeft={10} paddingRight={8} paddingTop={6} paddingBottom={2}>
+                        <view
+                          key={item.key}
+                          paddingLeft={TASK_ROW_INSET}
+                          paddingRight={8}
+                          paddingTop={6}
+                          paddingBottom={2}
+                        >
                           <label
                             value={item.label}
                             font={systemMediumFont(m.touch ? 12 : 11.5)}
@@ -975,7 +1000,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                             vm.onSelectDraft(item.draftKey);
                           }}
                           minHeight={m.touch ? 42 : 33}
-                          paddingLeft={10}
+                          paddingLeft={TASK_ROW_INSET}
                           paddingRight={10}
                           borderRadius={m.radii.control}
                           backgroundColor={item.active ? c.navCurrent : undefined}
@@ -1025,7 +1050,6 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                       if (item.kind === "pagination") {
                         <view
                           key={item.key}
-                          paddingLeft={4}
                           paddingRight={4}
                           paddingTop={2}
                           flexDirection="row"
@@ -1043,7 +1067,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                                 vm.onShowMore(item.sectionId, item.projectKey);
                               }}
                               minHeight={m.touch ? 36 : 28}
-                              paddingLeft={8}
+                              paddingLeft={TASK_ROW_INSET}
                               paddingRight={8}
                               borderRadius={m.radii.control - 1}
                               justifyContent="center"
@@ -1101,7 +1125,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         }
                         marginLeft={indent}
                         minHeight={hasSecondLine ? (m.touch ? 50 : 40) : m.touch ? 42 : 33}
-                        paddingLeft={10}
+                        paddingLeft={TASK_ROW_INSET}
                         paddingRight={titleAccessory || item.hasActions ? 4 : 10}
                         paddingTop={hasSecondLine ? 4 : 2}
                         paddingBottom={hasSecondLine ? 4 : 2}
@@ -1278,7 +1302,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
               {vm.emptyText && (
                 <view paddingTop={28} paddingBottom={24} paddingLeft={16} paddingRight={16} alignItems="center" gap={6}>
-                  <Icon name={vm.accessScope === "private" ? "lock" : "chat"} size={20} color={c.disabled} />
+                  <Icon name={vm.accessScope === "private" ? "lock" : "sidebarEmpty"} size={20} color={c.disabled} />
                   <label
                     value={vm.emptyText}
                     font={m.fonts.detail}
@@ -1349,7 +1373,12 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
           <view height={0.5} backgroundColor={c.border} />
 
           {showUsageRow && vm.usage && (
-            <view paddingLeft={8} paddingRight={8} paddingTop={4} paddingBottom={showDesktopDock ? 2 : 6}>
+            <view
+              paddingLeft={TASK_STREAM_GUTTER}
+              paddingRight={8}
+              paddingTop={4}
+              paddingBottom={showDesktopDock ? 2 : 6}
+            >
               <view
                 class="oc-settings-row"
                 accessibilityId="oc-token-usage-disclosure"
@@ -1362,7 +1391,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 }}
                 width="100%"
                 minHeight={m.touch ? 38 : 30}
-                paddingLeft={8}
+                paddingLeft={TASK_ROW_INSET}
                 paddingRight={8}
                 borderRadius={m.radii.control}
                 backgroundColor={vm.usage.open ? c.navCurrent : undefined}
@@ -1370,7 +1399,6 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 alignItems="center"
                 gap={7}
               >
-                <Icon name="gauge" size={14} color={vm.usage.open ? c.ink : c.muted} />
                 <label
                   value={vm.usage.title}
                   font={systemFont(m.touch ? 13.5 : 12.5)}
@@ -1379,6 +1407,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   flexShrink={1}
                   numberOfLines={1}
                 />
+                <Icon name="gauge" size={14} color={vm.usage.open ? c.ink : c.muted} />
                 <label
                   value={vm.usage.summary}
                   font={systemMediumFont(11.5)}
@@ -1543,13 +1572,20 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   >
                     {vm.dock.account.anonymous ? (
                       <Icon name="login" size={m.touch ? 20 : 18} color={c.muted} />
-                    ) : vm.dock.account.avatarUrl ? (
+                    ) : vm.dock.account.avatarUrl &&
+                      this.state.failedAccountAvatarUrl !== vm.dock.account.avatarUrl ? (
                       <image
                         src={vm.dock.account.avatarUrl}
                         width={m.touch ? 26 : 22}
                         height={m.touch ? 26 : 22}
                         borderRadius={999}
                         objectFit="cover"
+                        onAssetLoad={(loaded: boolean) => {
+                          const avatarUrl = vm.dock?.account?.avatarUrl;
+                          if (!loaded && avatarUrl && this.state.failedAccountAvatarUrl !== avatarUrl) {
+                            this.setState({ failedAccountAvatarUrl: avatarUrl });
+                          }
+                        }}
                       />
                     ) : (
                       <view
@@ -1883,6 +1919,37 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
               />
             </view>
 
+            {(vm.recentHistoryMoreLabel || vm.recentHistoryLessLabel) && (
+              <view gap={2}>
+                <view height={0.5} backgroundColor={c.border} marginBottom={3} />
+                {([
+                  ["more", vm.recentHistoryMoreLabel, vm.onShowMore],
+                  ["less", vm.recentHistoryLessLabel, vm.onShowLess],
+                ] as const).forEach(([id, label, action]) => {
+                  if (!label) return;
+                  <view
+                    key={id}
+                    class="oc-settings-row"
+                    accessibilityId={`oc-sidebar-recent-${id}`}
+                    accessibilityLabel={label}
+                    accessibilityCategory="button"
+                    onTap={() => {
+                      triggerHaptic("light");
+                      this.setState({ filterOpen: false });
+                      action("recent");
+                    }}
+                    minHeight={m.touch ? 44 : 30}
+                    paddingLeft={8}
+                    paddingRight={8}
+                    borderRadius={m.radii.control - 1}
+                    justifyContent="center"
+                  >
+                    <label value={label} font={systemFont(12.5)} color={c.ink} />
+                  </view>;
+                })}
+              </view>
+            )}
+
             {/* Optional Grouping Modes & Participation Toggle */}
             {vm.groupingModes && vm.groupingModes.length > 0 && vm.onSelectGroupingMode && (
               <view gap={3}>
@@ -1984,6 +2051,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                 })}
               </view>
             )}
+
           </glass>
         </view>
       )}
@@ -2134,20 +2202,37 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   alignItems="center"
                   gap={10}
                 >
-                  <view
-                    width={28}
-                    height={28}
-                    borderRadius={14}
-                    backgroundColor={c.primaryButton}
-                    alignItems="center"
-                    justifyContent="center"
-                  >
-                    <label
-                      value={vm.dock.account.avatarInitial || "U"}
-                      font={systemSemiboldFont(12.5)}
-                      color={c.primaryButtonForeground}
+                  {vm.dock.account.avatarUrl &&
+                  this.state.failedAccountAvatarUrl !== vm.dock.account.avatarUrl ? (
+                    <image
+                      src={vm.dock.account.avatarUrl}
+                      width={28}
+                      height={28}
+                      borderRadius={14}
+                      objectFit="cover"
+                      onAssetLoad={(loaded: boolean) => {
+                        const avatarUrl = vm.dock?.account?.avatarUrl;
+                        if (!loaded && avatarUrl && this.state.failedAccountAvatarUrl !== avatarUrl) {
+                          this.setState({ failedAccountAvatarUrl: avatarUrl });
+                        }
+                      }}
                     />
-                  </view>
+                  ) : (
+                    <view
+                      width={28}
+                      height={28}
+                      borderRadius={14}
+                      backgroundColor={c.primaryButton}
+                      alignItems="center"
+                      justifyContent="center"
+                    >
+                      <label
+                        value={vm.dock.account.avatarInitial || "U"}
+                        font={systemSemiboldFont(12.5)}
+                        color={c.primaryButtonForeground}
+                      />
+                    </view>
+                  )}
                   <view flexGrow={1} flexShrink={1} minWidth={0} gap={1}>
                     <label
                       value={vm.dock.account.label}

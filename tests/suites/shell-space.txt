@@ -1,0 +1,5 @@
+tests/shell/context-pane-geometry.test.ts
+tests/shell/share-page-link.test.ts
+tests/shell/titlebar-surface-geometry.test.ts
+tests/shell/workbench-shell-space.test.ts
+tests/shell/workspace-pane-geometry.test.ts

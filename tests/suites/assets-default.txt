@@ -1,0 +1,4 @@
+tests/extensions/assets-default-client.test.ts
+tests/extensions/assets-environment-editor.test.tsx
+tests/identity/assets-default-service.test.ts
+tests/identity/identity-assets.test.ts

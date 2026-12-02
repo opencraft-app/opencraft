@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { threadCatalogStatus } from "@opencraft/appserver-protocol";
+import type { CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
 import {
   BRIDGE_MAX_INPUT_BYTES,
   BRIDGE_THREAD_NOTIFICATIONS,
@@ -24,6 +25,7 @@ export interface CodexOwnerPort {
     environment: Readonly<Record<string, string>>,
     preparationDeadlineMs?: number,
     sessionMcp?: Record<string, unknown> | null,
+    environmentLaunch?: CodexExecutionEnvironmentLaunch,
   ): Promise<void>;
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
   /** Passive history may use a separate connection from execution. */
@@ -202,6 +204,7 @@ export class CodexBridge {
     cliEnvironment?: Readonly<Record<string, string>>,
     cliPreparationDeadlineMs?: number,
     sessionMcp?: Record<string, unknown> | null,
+    environmentLaunch?: CodexExecutionEnvironmentLaunch,
   ): Promise<unknown> {
     const session = this.session(threadId);
     if (session.activeTurn || session.starting || session.uncertainStart)
@@ -212,13 +215,14 @@ export class CodexBridge {
     session.starting = true;
     let nativeStartAttempted = false;
     try {
-      if (cliEnvironment || sessionMcp !== undefined) {
+      if (cliEnvironment || sessionMcp !== undefined || environmentLaunch !== undefined) {
         if (!this.owner.configureExecution) throw new CodexBridgeError("unsupported", "cliUnavailable");
         await this.owner.configureExecution(
           session.nativeId,
           cliEnvironment ?? {},
           cliPreparationDeadlineMs,
           sessionMcp,
+          environmentLaunch,
         );
       }
       nativeStartAttempted = true;

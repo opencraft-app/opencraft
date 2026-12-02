@@ -1,22 +1,24 @@
 <div align="center">
 
-<img src="apps/workbench-web/public/opencraft-icon.svg" width="80" height="80" alt="OpenCraft logo" />
+<a href="https://opencraft.app">
+  <img src="apps/workbench-web/public/opencraft-icon.svg" width="80" height="80" alt="OpenCraft logo" />
+</a>
 
 # OpenCraft
 
 ### Anyone Agents Anywhere
 
-**Connect your agents. Share what they can do.**
+**Start at your desk. Continue from your phone. Share capabilities on your terms.**
 
-Connect the agents you run, wherever they live, and make them available to the people you choose.
+An open-source workbench for the agents you already run—with zero token markup and credentials kept on your execution Host.
 
 [English](README.md) · [简体中文](README.zh-CN.md)
+
+[**Download**](https://opencraft.app/download/) · [Website](https://opencraft.app/) · [Changelog](https://opencraft.app/changelog/) · [Release Archive](https://releases.opencraft.app/) · [Self-Host](deploy/docker/README.md) · [Docs](docs/README.md) · [Contribute](CONTRIBUTING.md)
 
 [![Build](https://github.com/opencraft-app/opencraft/actions/workflows/build-matrix.yml/badge.svg)](https://github.com/opencraft-app/opencraft/actions/workflows/build-matrix.yml) [![Security](https://github.com/opencraft-app/opencraft/actions/workflows/security.yml/badge.svg)](https://github.com/opencraft-app/opencraft/actions/workflows/security.yml) [![License: MIT-0](https://img.shields.io/badge/License-MIT--0-64748b)](LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://github.com/topics/typescript)
 
 [![AI Agents](https://img.shields.io/badge/AI_Agents-18181b)](https://github.com/topics/ai-agents) [![ACP](https://img.shields.io/badge/ACP-18181b)](plugins/acp-engine/README.md) [![MCP](https://img.shields.io/badge/MCP-18181b)](docs/architecture/execution/session-capabilities.md) [![Self Hosted](https://img.shields.io/badge/Self_Hosted-18181b)](deploy/docker/README.md) [![Collaboration](https://img.shields.io/badge/Collaboration-18181b)](docs/architecture/identity/actor-collaboration-api.md)
-
-[Install](#install) · [Get started](#get-started) · [What you can do](#what-you-can-do) · [Documentation](#documentation) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -42,15 +44,15 @@ Sharing means granting access to its capabilities; recipients do not need to inh
 
 ## What you can do
 
-| Capability | In OpenCraft |
-| --- | --- |
-| **Bring an existing Agent** | Connect installed Codex and Cursor agents, check sign-in, discover native models, and select supported reasoning and Fast settings. Other runtimes connect through their adapters. |
-| **Use your model providers** | Configure API endpoints and credentials through model settings. The execution Host owns the credentials. |
-| **Work across machines** | Connect local and remote execution Hosts, with workspaces, conversations and saved state scoped to the selected Host. |
-| **Keep conversations continuous** | Restore supported native history, keep drafts, inspect tool activity and reported token usage, and send or stop work from one workbench. |
-| **Build collaboration** | Use authenticated Actor messaging, delivery/read receipts and explicit grants. The current single-Hub execution bridge supports bound local Codex sessions. |
-| **Extend the workbench** | Add client extensions, MCP tools and Host-side capabilities through their existing integration boundaries. |
-| **Choose your client** | Use the browser or Electron desktop app; the public Expo app packages the shared Web Workbench for mobile. |
+| Capability                        | In OpenCraft                                                                                                                                                                       |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bring an existing Agent**       | Connect installed Codex and Cursor agents, check sign-in, discover native models, and select supported reasoning and Fast settings. Other runtimes connect through their adapters. |
+| **Use your model providers**      | Configure API endpoints and credentials through model settings. The execution Host owns the credentials.                                                                           |
+| **Work across machines**          | Connect local and remote execution Hosts, with workspaces, conversations and saved state scoped to the selected Host.                                                              |
+| **Keep conversations continuous** | Restore supported native history, keep drafts, inspect tool activity and reported token usage, and send or stop work from one workbench.                                           |
+| **Build collaboration**           | Use authenticated Actor messaging, delivery/read receipts and explicit grants. The current single-Hub execution bridge supports bound local Codex sessions.                        |
+| **Extend the workbench**          | Add client extensions, MCP tools and Host-side capabilities through their existing integration boundaries.                                                                         |
+| **Choose your client**            | Use the Electron desktop app (with built-in local Agent Host), any browser, Android, or the native Swift + Valdi iOS/iPadOS shell.                                                 |
 
 **Current scope.** Each adapter exposes its actual capabilities. The first Actor collaboration loop
 is single-Hub. Broader cross-Hub Agent sharing and a universal plug-and-play bridge for every Agent
@@ -60,16 +62,16 @@ remain development goals. See the [implemented collaboration API](docs/architect
 
 ## Install
 
-Download the latest version from [Releases](https://github.com/opencraft-app/opencraft/releases). Betas are marked Pre-release.
+Get the recommended installer for your device at **[opencraft.app/download](https://opencraft.app/download/)** (Stable and Beta channels), browse historical builds and SHA-256 checksums at **[releases.opencraft.app](https://releases.opencraft.app/)**, or inspect signed source manifests on **[GitHub Releases](https://github.com/opencraft-app/opencraft/releases)**.
 
-| Platform | Download |
-| --- | --- |
-| macOS (Apple silicon and Intel) | `OpenCraft-<version>-universal.dmg`, signed and notarized by Apple |
-| Windows x64 | `OpenCraft-Setup-<version>-x64.exe`, not yet signed: confirm the system prompt on first run |
-| Linux x64 | `OpenCraft-<version>-linux-x86_64.AppImage` |
-| Android | `OpenCraft-<version>-android-arm64.apk` |
-| iOS | TestFlight public beta coming soon; or sign `OpenCraft-<version>-ios-unsigned.ipa` with your own Apple ID |
-| Server | `docker pull ghcr.io/opencraft-app/opencraft-server:<version>`, see the [Docker deployment guide](deploy/docker/README.md); or the Linux archive `OpenCraft-server-<version>-linux-amd64.tar.gz` |
+| Platform                          | Download                                                                                                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **macOS** (Apple silicon & Intel) | `OpenCraft-<version>-universal.dmg` — Developer ID signed and notarized, bundles local Agent Host                                                            |
+| **Windows** x64                   | `OpenCraft-Setup-<version>-x64.exe` — bundles local Agent Host (unsigned: confirm SmartScreen on first run)                                                  |
+| **Linux** x64                     | `OpenCraft-<version>-linux-x86_64.AppImage` — bundles local Agent Host                                                                                       |
+| **iOS & iPadOS**                  | Signed builds uploaded to Apple TestFlight; or self-sign `OpenCraft-<version>-ios-unsigned.ipa` (AltStore / SideStore)                                       |
+| **Android** arm64                 | `OpenCraft-<version>-android-arm64.apk` — production-signed with in-app update checks                                                                        |
+| **Server & Docker**               | `docker pull ghcr.io/opencraft-app/opencraft-server:<version>` ([Docker guide](deploy/docker/README.md)), or `OpenCraft-server-<version>-linux-amd64.tar.gz` |
 
 Every release includes `SHA256SUMS.txt` and `release-manifest.json` to verify the downloaded files.
 
@@ -91,23 +93,23 @@ or configure a model provider in Settings. Local development requires no OpenCra
 `npm run dev` starts local execution and Web together. Development data persists in
 `~/.opencraft/dev-local`; model credentials stay with the execution Host.
 
-| Your next step | Start here |
-| --- | --- |
-| Run with Docker Compose | [Docker deployment](deploy/docker/README.md) |
-| Install or manage a self-hosted website | [Web deployment and updates](docs/operations/web-deployment.md) |
-| Develop or package the desktop app | [Development guide](docs/develop/development.md#desktop-with-the-bundled-local-agent) |
-| Run Expo or build for mobile | [Mobile guide](apps/mobile/README.md) |
-| Connect Hosts or customize a build | [Development and build guide](docs/develop/development.md) |
+| Your next step                          | Start here                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| Run with Docker Compose                 | [Docker deployment](deploy/docker/README.md)                                          |
+| Install or manage a self-hosted website | [Web deployment and updates](docs/operations/web-deployment.md)                       |
+| Develop or package the desktop app      | [Development guide](docs/develop/development.md#desktop-with-the-bundled-local-agent) |
+| Run Expo or build for mobile            | [Mobile guide](apps/mobile/README.md)                                                 |
+| Connect Hosts or customize a build      | [Development and build guide](docs/develop/development.md)                            |
 
 ## Documentation
 
-| For | Read |
-| --- | --- |
-| A tour of the project | [Documentation index](docs/README.md) · [Repository layout](docs/develop/repository-layout.md) |
+| For                                      | Read                                                                                                                                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A tour of the project                    | [Documentation index](docs/README.md) · [Repository layout](docs/develop/repository-layout.md)                                                                                                                                        |
 | Agent identity, access and collaboration | [Actor and Hub design](docs/architecture/identity/actor-collaboration.md) · [Collaboration API](docs/architecture/identity/actor-collaboration-api.md) · [Server authentication](docs/architecture/identity/server-authentication.md) |
-| Execution and integration | [Execution ownership](docs/architecture/execution/execution-ownership.md) · [Session capabilities](docs/architecture/execution/session-capabilities.md) · [Plugin architecture](docs/architecture/extensions/plugin-architecture.md) |
-| Building an extension | [Extension development](docs/develop/extension-development.md) · [Runnable example](examples/extensions/README.md) |
-| Architecture and design | [Platform architecture](docs/architecture/README.md) · [Interface design](design.md) · [Build matrix](docs/develop/build-matrix.md) |
+| Execution and integration                | [Execution ownership](docs/architecture/execution/execution-ownership.md) · [Session capabilities](docs/architecture/execution/session-capabilities.md) · [Plugin architecture](docs/architecture/extensions/plugin-architecture.md)  |
+| Building an extension                    | [Extension development](docs/develop/extension-development.md) · [Runnable example](examples/extensions/README.md)                                                                                                                    |
+| Architecture and design                  | [Platform architecture](docs/architecture/README.md) · [Interface design](design.md) · [Build matrix](docs/develop/build-matrix.md)                                                                                                   |
 
 ## Build with us
 

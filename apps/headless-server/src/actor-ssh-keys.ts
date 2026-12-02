@@ -27,7 +27,6 @@ export interface ActorSshKeyAuthority {
   admits(actorId: string): boolean;
   /** An explicit, durable membership revocation (not a transient admission refusal). */
   revoked(actorId: string): boolean;
-  bindings(actorId: string): readonly { readonly provider: string; readonly subject: string }[];
   administrator(actorId: string): boolean;
   /** Subscribes to committed Actor and membership changes; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
@@ -271,10 +270,10 @@ export class ActorSshKeys {
           ? "actor-missing"
           : !actor.enabled
             ? "actor-disabled"
-            : [...keys.values()].some((row) => row.actorGeneration !== actor.generation)
-              ? "actor-generation"
-              : this.#authority.revoked(actorId)
-                ? "membership-revoked"
+            : this.#authority.revoked(actorId)
+              ? "membership-revoked"
+              : [...keys.values()].some((row) => row.actorGeneration !== actor.generation)
+                ? "actor-generation"
                 : null;
       if (!reason) continue;
       for (const row of [...keys.values()]) this.#drop(row);
@@ -308,17 +307,13 @@ export class ActorSshKeys {
     if (expected.length !== offered.length || !timingSafeEqual(expected, offered)) return null;
     const actorId = row.actorId;
     const expiresAt = this.#now() + SSH_AUTHORIZATION_TTL_MS;
+    const actorContext = { actorId, generation: row.actorGeneration, credentialId: null as null, expiresAt };
     const isCurrent = () => this.#now() < expiresAt && this.#usable(row);
-    const bindings = this.#authority.bindings(actorId);
     return {
       isCurrent,
       submissionContext: {
         sender: null,
-        // A person with one verified identity executes under it, as their Web login would.
-        ...(bindings.length === 1
-          ? { executionPrincipal: { provider: bindings[0]!.provider, subject: bindings[0]!.subject } }
-          : {}),
-        actorContext: { actorId, generation: row.actorGeneration, credentialId: null, expiresAt },
+        actorContext,
         validUntil: expiresAt,
         resourceOwner: {
           id: actorId,
@@ -351,14 +346,12 @@ export function installationSshKeyAuthority({
 }: {
   actors: {
     get(actorId: string): { kind: string; enabled: boolean; generation: number } | null;
-    bindings(actorId: string): { provider: string; subject: string }[];
     onAuthorityChanged(listener: () => void): () => void;
   };
   access?: {
     admitsActor(actorId: string): boolean;
     store: {
       actorMembership(actorId: string): { role: string; enabled: boolean } | null;
-      membership(binding: { provider: string; subject: string }): { role: string; enabled: boolean } | null;
       onAuthorityChanged(listener: () => void): () => void;
     };
   } | null;
@@ -370,11 +363,7 @@ export function installationSshKeyAuthority({
   return {
     actor: (actorId) => actors.get(actorId),
     admits: (actorId) => !access || access.admitsActor(actorId),
-    revoked: (actorId) =>
-      !!access &&
-      (access.store.actorMembership(actorId)?.enabled === false ||
-        actors.bindings(actorId).some((binding) => access.store.membership(binding)?.enabled === false)),
-    bindings: (actorId) => actors.bindings(actorId),
+    revoked: (actorId) => access?.store.actorMembership(actorId)?.enabled === false,
     administrator,
     subscribe: (listener) => {
       const releases = [

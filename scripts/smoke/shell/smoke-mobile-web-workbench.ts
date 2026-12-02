@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { access, readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { chromium } from "playwright";
+import { buildPackagedWorkbench, DEFAULT_PACKAGED_WORKBENCH_OUT_DIR } from "@opencraft/packaged-workbench/build";
+
+const bundleRoot = DEFAULT_PACKAGED_WORKBENCH_OUT_DIR;
+const hasBuiltBundle = await access(path.join(bundleRoot, "mobile-workbench.html"))
+  .then(() => access(path.join(bundleRoot, "mobile-resources.json")))
+  .then(() => true)
+  .catch(() => false);
+if (!hasBuiltBundle || process.env.OPENCRAFT_REBUILD_MOBILE_WEB_BUNDLE === "1") {
+  await buildPackagedWorkbench({ outDir: bundleRoot });
+}
 
 const identity = { version: 1, runtimeId: "browser-native-boundary" };
-const packagedManifest = JSON.parse(await readFile("apps/mobile/assets/mobile-resources.json", "utf8"));
+const packagedManifest = JSON.parse(await readFile(path.join(bundleRoot, "mobile-resources.json"), "utf8"));
 const packagedIds = new Set<string>(Object.values(packagedManifest.modules).map((module: any) => module.resourceId));
 // Execute in a normal page script so DevTools' evaluation permissions cannot
 // bypass the document's policy. These are local resources, not remote code.
@@ -24,7 +34,7 @@ window.__mobileResourcePolicyProbe = (async () => {
   } finally { URL.revokeObjectURL(url); }
 })();
 </script>`;
-const html = (await readFile("apps/mobile/assets/mobile-workbench.html", "utf8"))
+const html = (await readFile(path.join(bundleRoot, "mobile-workbench.html"), "utf8"))
   .replace("/*OPENCRAFT_MOBILE_IDENTITY*/", `window.opencraftMobile=${JSON.stringify(identity)};`)
   .replace(/<\/body><\/html>$/u, resourcePolicyProbe + "</body></html>");
 const output = process.env.OPENCRAFT_SMOKE_OUTPUT ?? path.join(os.tmpdir(), "opencraft-mobile-web-workbench");
@@ -63,12 +73,12 @@ try {
     await context.exposeBinding("__readMobileResource", async (_source, id: string) => {
       assert(packagedIds.has(id), "native must reject unknown package IDs");
       resourceReads.push(id);
-      const text = await readFile(path.join("apps/mobile/assets/mobile-resources", id + ".ocasset"), "utf8");
+      const text = await readFile(path.join(bundleRoot, "mobile-resources", id + ".ocasset"), "utf8");
       resourceBytes.set(id, Buffer.byteLength(text));
       return text;
     });
     await context.addInitScript(() => {
-      Object.assign(window, { __mobileMessages: [], ReactNativeWebView: { postMessage(raw: string) {
+      Object.assign(window, { __mobileMessages: [], opencraftMobileHost: { postMessage(raw: string) {
         const request = JSON.parse(raw);
         (window as any).__mobileMessages.push(request);
         if (request.type === "resource") void (window as any).__readMobileResource(request.resourceId).then((text: string) => {
@@ -110,11 +120,12 @@ try {
     assert.equal(hasEditor, configured, "only an explicit Host should offer a Composer");
     if (hasEditor) await editor.fill("Keep this mobile draft · 保留输入");
     const welcome = shell.getByRole("region", { name: "Welcome to OpenCraft" });
-    const connect = welcome.getByRole("button", { name: "Connect a server", exact: true });
-    const explore = welcome.getByRole("button", { name: "Explore without a server", exact: true });
+    const connect = welcome.getByRole("button", { name: "Connect computer or Hub", exact: true });
+    const explore = welcome.getByRole("button", { name: "Settings & appearance", exact: true });
     if (!hasEditor) {
       await connect.waitFor();
       await explore.waitFor();
+      assert.equal(await welcome.getByRole("button", { name: "Workspace source", exact: true }).count(), 0, "welcome hides low-level Workspace source row");
       assert.equal((await page.locator("body").innerText()).includes("HyperNode"), false);
     }
     await page.screenshot({ path: path.join(output, `${label}-draft.png`) });
@@ -162,7 +173,7 @@ try {
       await page.locator("#oc-appearance-language-option-zh-CN").click();
       await page.getByRole("heading", { name: "外观", exact: true }).waitFor();
       await page.evaluate(identity => window.dispatchEvent(new CustomEvent("opencraft-mobile", { detail: { ...identity, type: "back" } })), identity);
-      await page.getByRole("button", { name: "先体验，无需服务器", exact: true }).tap();
+      await page.getByRole("button", { name: "设置与外观", exact: true }).tap();
       await language.click();
       await page.locator("#oc-appearance-language-option-en-US").click();
       await page.getByRole("heading", { name: "Appearance", exact: true }).waitFor();
@@ -173,8 +184,8 @@ try {
       await page.evaluate(identity => window.dispatchEvent(new CustomEvent("opencraft-mobile", { detail: { ...identity, type: "back" } })), identity);
       await connect.waitFor();
       await connect.tap();
-      await page.getByText("Enter an HTTPS server address without a path or sign-in details.", { exact: true }).waitFor();
-      await page.getByRole("textbox", { name: "Server address" }).fill("http://example.org");
+      await page.getByText("Supports computer pairing links, share links, and HTTPS Hub addresses.", { exact: true }).waitFor();
+      await page.getByRole("textbox", { name: "Pairing link or Hub address" }).fill("http://example.org");
       await page.locator("#oc-server-connect-submit").click();
       await page.getByTestId("valdi-server-connection-surface").getByText("The connection could not be saved. Check the address and try again.", { exact: true }).waitFor();
       await page.screenshot({ path: path.join(output, `${label}-connection.png`) });
@@ -196,7 +207,7 @@ try {
     evidence.push({ width, configured, errors, executableRequests, websocketRequests, hasEditor, startupModules, startupModuleBytes, loadedModules: resourceReads.length, totalModules: packagedIds.size, resourcePolicy, messages: await page.evaluate(() => (window as any).__mobileMessages.map((message: any) => message.type)), text: (await page.locator("body").innerText()).slice(0, 1200) });
     if (!configured) {
       await connect.click();
-      await page.getByRole("textbox", { name: "Server address" }).fill(
+      await page.getByRole("textbox", { name: "Pairing link or Hub address" }).fill(
         width === 1024 ? "https://preview.example.test" : "wss://preview.example.test/appserver",
       );
       await page.locator("#oc-server-connect-submit").click();

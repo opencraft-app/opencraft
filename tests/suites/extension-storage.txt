@@ -1,0 +1,5 @@
+tests/extensions/extension-installations.test.ts
+tests/extensions/extension-persistence.test.ts
+tests/extensions/extension-settings.test.ts
+tests/extensions/extension-storage-api.test.ts
+tests/storage/indexeddb-identity-migration.test.ts

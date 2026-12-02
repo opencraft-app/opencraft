@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   codexProviderFailure,
   InterruptedTurnRecovery,
@@ -7,6 +8,8 @@ import {
   type ProviderFailure,
 } from "@opencraft/host-recovery";
 import { TURN_RECOVERY_EXTENSION } from "@opencraft/appserver-protocol";
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import { codexClearedPermissionStart, codexInitiatorPermissionSelection } from "./codex-permission-start.js";
 import type { CodexHostService, CodexHostServiceClients } from "./codex-host-services.js";
 
 type Value = Record<string, unknown>;
@@ -41,6 +44,14 @@ export interface CodexContinuationOptions {
   /** Optional native reader + identity map to rediscover active goals across Host restarts. */
   readonly native?: { request(method: string, params: Value): Promise<unknown> };
   readonly identities?: { toPublic(nativeId: string): string | undefined };
+  /**
+   * When account environment delivery is on, continuation must run as the
+   * interrupted Turn's initiator. `null` means that Turn had no Human principal.
+   * Throw `{ permanent: true }` to refuse; any other throw is retried.
+   */
+  readonly executionContext?: {
+    forTurn(threadId: string, turnId: string): Promise<TransportSubmissionContext | null>;
+  };
 }
 
 export interface CodexContinuationService extends CodexHostService {
@@ -64,7 +75,9 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
     void next.finally(() => order.get(threadId) === next && order.delete(threadId)).catch(() => undefined);
     return next;
   };
-  const request = (method: string, params: Value) => clients.request(method, params);
+  const request = (method: string, params: Value, context?: TransportSubmissionContext) =>
+    clients.request(method, params, undefined, context);
+  const permanent = (error: unknown) => object(error).permanent === true;
   const thread = async (threadId: string) =>
     object(object(await request("thread/read", { threadId, includeTurns: false })).thread);
   const idle = (value: Value) => ["idle", "notLoaded", undefined].includes(object(value.status).type as string);
@@ -84,10 +97,32 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
     return object(Array.isArray(page.data) ? page.data[0] : null);
   };
   /** A continuation is an empty start: native Codex continues where the Thread stopped. */
-  const continueThread = async (threadId: string, inputId: string, admit: () => boolean) => {
+  const continueThread = async (threadId: string, priorTurnId: string, inputId: string, admit: () => boolean) => {
+    let context: TransportSubmissionContext | undefined;
+    if (options.executionContext) {
+      try {
+        context = (await options.executionContext.forTurn(threadId, priorTurnId)) ?? undefined;
+      } catch (error) {
+        if (permanent(error)) {
+          recovery.handled(threadId, "execution_fault");
+          retry.handled(threadId);
+          return null;
+        }
+        throw new RecoveryNotSubmitted();
+      }
+      if (!context) {
+        recovery.handled(threadId, "execution_fault");
+        retry.handled(threadId);
+        return null;
+      }
+    }
     if (!admit()) return null;
     try {
-      const result = object(await request("turn/start", { threadId, input: [], clientUserMessageId: inputId }));
+      const selection = codexInitiatorPermissionSelection(context);
+      const result = object(await request("turn/start", {
+        threadId, input: [], clientUserMessageId: inputId,
+        ...(selection ? { permissions: selection } : codexClearedPermissionStart()),
+      }, context));
       return text(object(result.turn).id) || null;
     } catch (error) {
       if (object(object(error).data).submissionOutcome === "rejected") throw new RecoveryNotSubmitted();
@@ -140,7 +175,7 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
         return latest.status === "interrupted" || latest.status === "inProgress" ? "lost" : "unknown";
       },
       continue: (turn, current, admit) =>
-        current() ? continueThread(turn.threadId, turn.inputId!, admit) : Promise.resolve(null),
+        current() ? continueThread(turn.threadId, turn.turnId, turn.inputId!, admit) : Promise.resolve(null),
       changed: (threadId) => notifyRecovery(threadId),
     },
     500,
@@ -173,7 +208,7 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
         return { failure };
       },
       continue: (turn, current, admit) =>
-        current() ? continueThread(turn.threadId, turn.inputId!, admit) : Promise.resolve(null),
+        current() ? continueThread(turn.threadId, turn.turnId, turn.inputId!, admit) : Promise.resolve(null),
       changed: (threadId) => notifyRecovery(threadId),
     },
     Date.now,
@@ -182,7 +217,7 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
   );
 
   /** Goal continuation belongs to the Host, not to a window: after a clean turn an active goal runs on. */
-  function resumeGoal(threadId: string): void {
+  function resumeGoal(threadId: string, turnId?: string): void {
     if (closed || !activeGoals.has(threadId) || goalTimers.has(threadId)) return;
     const timer = setTimeout(() => {
       goalTimers.delete(threadId);
@@ -194,6 +229,26 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
         if (goal.status !== "active") {
           activeGoals.delete(threadId);
           return;
+        }
+        if (options.executionContext) {
+          const prior = turnId || text((await latestTurn(threadId)).id);
+          if (!prior) return;
+          try {
+            const context = await options.executionContext.forTurn(threadId, prior);
+            if (!context) {
+              activeGoals.delete(threadId);
+              return;
+            }
+            const selection = codexInitiatorPermissionSelection(context);
+            await request("turn/start", {
+              threadId, input: [], clientUserMessageId: `goal-continuation:${randomUUID()}`,
+              ...(selection ? { permissions: selection } : codexClearedPermissionStart()),
+            }, context);
+            return;
+          } catch (error) {
+            if (permanent(error)) activeGoals.delete(threadId);
+            return;
+          }
         }
         await request("thread/goal/set", { threadId, status: "active" });
       }).catch((error) =>
@@ -307,7 +362,7 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
           void retryAt(codexProviderFailure(object(turn.error))).then((failure) =>
             retry.failed(threadId, turnId, failure),
           );
-        else resumeGoal(threadId);
+        else resumeGoal(threadId, turnId);
       } else if (method === "thread/goal/updated") noteGoal(threadId, params.goal);
       else if (method === "thread/goal/cleared") noteGoal(threadId, null);
       else if (method === "thread/archived" || method === "thread/deleted") {

@@ -25,6 +25,7 @@ const SubmissionRecoveryNotice = createDeferredView(async () => (await import('.
 import "./scheduled-user-message.scss";
 import { useLayoutEffect } from "react";
 import { ConversationEntryMotionContext } from "./entry-motion";
+import { HistoryItemDisclosure } from "../conversation-renderers/history-item-disclosure";
 // Kept out of the startup bundle; a message sent before it loads simply
 // appears without the flight.
 let sendFlight: typeof import("./send-flight") | null = null;
@@ -439,7 +440,7 @@ export function UserMessageBlock({ block, hookStatsAccessory }: {
                   {slashCommand.args ? <CollapsibleUserMessageText block={{ ...block, message: slashCommand.args }} /> : null}
                 </div>
               ) : layout.hasText ? (
-                <CollapsibleUserMessageText block={block} />
+                <HistoryItemDisclosure block={block}><CollapsibleUserMessageText block={block} /></HistoryItemDisclosure>
               ) : (
                 <span className="thread-user-message__no-content"><FormattedMessage id="chat.message.noContent" defaultMessage="(No content)" /></span>
               )}

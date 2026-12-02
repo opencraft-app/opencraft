@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { quickTestSuites } from '../../scripts/ci/ci-plan.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/build-matrix.yml', import.meta.url), 'utf8');
 function job(name, contents = workflow) {
@@ -92,9 +93,33 @@ test('lightweight PRs have a required quick job and an explicitly skipped full m
   for (const check of ['check:format -- --base HEAD^1', 'lint:changed -- --base HEAD^1', 'check:hover']) {
     assert.ok(quick.includes(`run: npm run ${check}`), check);
   }
-  for (const suite of ['chat', 'appserver-client', 'startup', 'extensions']) {
-    assert.ok(quick.includes(`run: npm run test:${suite}`), suite);
-    assert.ok(quick.includes(`contains(fromJSON(needs.plan.outputs.quick-tests), '${suite}')`), suite);
+  const quickSuiteIds = quickTestSuites.map(suite => suite.id);
+  const workflowSuiteIds = [...quick.matchAll(/run: npm run test:([\w:-]+)\n\s+if: [^\n]*contains\(fromJSON\(needs\.plan\.outputs\.quick-tests\), '([\w:-]+)'\)/g)];
+  assert.deepEqual(workflowSuiteIds.map(([, runId]) => runId), quickSuiteIds, 'quick-pr steps must match quickTestSuites in ci-plan.mjs');
+  for (const [, runId, condId] of workflowSuiteIds) {
+    assert.equal(runId, condId, `quick-pr step script test:${runId} must match its quick-tests guard '${condId}'`);
+  }
+  const steps = quick.split(/      - /);
+  for (const suite of quickTestSuites) {
+    const step = steps.find(entry => entry.startsWith(`run: npm run test:${suite.id}\n`));
+    assert.ok(step, `missing quick-pr step for ${suite.id}`);
+    assert.match(step, /\btimeout-minutes: \d+\b/, suite.id);
+    if (suite.needsChromium) {
+      assert.match(step, /steps\.browser\.outcome == 'success'/, suite.id);
+    }
+    if (suite.needsSystemPackages) {
+      assert.match(step, /steps\.system-packages\.outcome == 'success'/, suite.id);
+    }
+  }
+  const browserStep = steps.find(entry => entry.includes('scripts/ci/install-playwright-chromium.sh'));
+  assert.ok(browserStep, 'quick-pr installs Chromium on demand for browser-backed quick suites');
+  for (const suite of quickTestSuites.filter(entry => entry.needsChromium)) {
+    assert.ok(browserStep.includes(`contains(fromJSON(needs.plan.outputs.quick-tests), '${suite.id}')`), suite.id);
+  }
+  const systemStep = steps.find(entry => entry.includes('scripts/ci/setup-toolchain.sh system'));
+  assert.ok(systemStep, 'quick-pr ensures system packages on demand for Git identity suites');
+  for (const suite of quickTestSuites.filter(entry => entry.needsSystemPackages)) {
+    assert.ok(systemStep.includes(`contains(fromJSON(needs.plan.outputs.quick-tests), '${suite.id}')`), suite.id);
   }
   const fast = {
     QUICK_SELECTED: 'true', QUICK_RESULT: 'success', HOVER_SELECTED: 'false', HOVER_RESULT: 'skipped',
@@ -134,7 +159,7 @@ test('core tests run the full typecheck and every npm test suite as independent 
   assert.match(core, /run: npm run lint:changed -- --base HEAD\^1\n\s+if: always\(\) && steps\.dependencies\.outcome == 'success' && github\.event_name == 'pull_request' && matrix\.part == 'static'\n/);
   // Test files run with a private HOME/TMPDIR and fail on processes they leave behind.
   // The runner forbids NODE_OPTIONS in GITHUB_ENV; source it in subsequent Bash steps instead.
-  for (const isolatedJob of [core, job('gate-tests')]) {
+  for (const isolatedJob of [core, job('gate-tests'), job('linux-headless')]) {
     assert.doesNotMatch(isolatedJob, /^    env:[\s\S]*?NODE_OPTIONS/m);
     assert.doesNotMatch(isolatedJob, /echo "NODE_OPTIONS=.*\$GITHUB_ENV/);
     assert.match(isolatedJob, /isolation_env="\$\(mktemp "\$RUNNER_TEMP\/opencraft-isolation\.XXXXXX"\)"/);
@@ -182,8 +207,7 @@ test('gate-tests shares core-tests selection and build-checks requires it', () =
 // Scripts npm run gate requires that CI does not run, each with the reason.
 const GATE_ONLY_EXCEPTIONS = new Map([
   ['build:web', 'covered by the portable web-browser build'],
-  ['build:expo:web', 'Expo builds are opt-in platform validation'],
-  ['build:expo:ios', 'requires macOS with Xcode'],
+  ['build:packaged-workbench', 'covered by mobile native packaging and startup tests'],
 ]);
 
 test('every npm run gate script runs in CI unless it is a recorded exception', () => {

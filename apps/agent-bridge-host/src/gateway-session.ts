@@ -868,11 +868,12 @@ export class BridgeGatewaySession {
 
   async readProjectedHistory(
     threadId: string,
-    read: (nativeTurnId?: string) => Promise<unknown>,
-    { turnId, metadataOnly = false }: { turnId?: unknown; metadataOnly?: boolean } = {},
+    read: (nativeTurnId?: string, nativeItemId?: string) => Promise<unknown>,
+    { turnId, itemId, metadataOnly = false }: { turnId?: unknown; itemId?: unknown; metadataOnly?: boolean } = {},
   ): Promise<unknown> {
     let baseline: HistoryIdentitySnapshot | undefined;
     let nativeTurnId: string | undefined;
+    let nativeItemId: string | undefined;
     if (turnId !== undefined) {
       if (typeof turnId !== "string" || !turnId || turnId.length > 512)
         throw Object.assign(Error("Invalid history Turn ID"), { code: -32602, kind: "invalid" });
@@ -893,13 +894,29 @@ export class BridgeGatewaySession {
         }
       }
     }
-    const result = await read(nativeTurnId);
+    if (itemId !== undefined) {
+      if (typeof itemId !== "string" || !itemId || itemId.length > 512)
+        throw Object.assign(Error("Invalid history Item ID"), { code: -32602, kind: "invalid" });
+      // Reverse projection uses the same route's fenced identity history.
+      // It also works after restart, before the live Item map is hydrated.
+      const identities = await this.historyIdentities(threadId);
+      baseline ??= identities;
+      nativeItemId = itemId;
+      for (const [native, canonical] of identities.items ?? []) {
+        if (canonical !== itemId) continue;
+        nativeItemId = native;
+        break;
+      }
+    }
+    const result = await read(nativeTurnId, nativeItemId);
     if (metadataOnly) return this.history(threadId, result);
     const selection = this.historyIdentitySelection ? selectHistoryIdentityIds(result, nativeTurnId) : undefined;
     const identities = await this.historyIdentities(threadId, { baseline, selection });
     if (baseline?.fence && baseline.selected && nativeTurnId !== undefined && nativeTurnId !== turnId &&
         identities.turns?.get(nativeTurnId) !== turnId)
       throw Object.assign(Error("History Turn identity changed"), { code: -32002, kind: "stale-target" });
+    if (nativeItemId !== undefined && nativeItemId !== itemId && identities.items?.get(nativeItemId) !== itemId)
+      throw Object.assign(Error("History Item identity changed"), { code: -32002, kind: "stale-target" });
     return this.history(threadId, result, identities);
   }
 
@@ -986,6 +1003,25 @@ export class BridgeGatewaySession {
     if (method === "thread/queue/list") return this.queueList(threadId, params);
     const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params });
     await this.pull().catch(() => {}); // The queue owner has already committed its result.
+    if (method === "thread/queue/find") {
+      const page = record(result), row = record(page?.queuedSubmission);
+      if (!row) return result;
+      const delivery = record(row.delivery);
+      const known = this.turns.get(threadId);
+      const missing = [...new Set([row.targetTurnId, delivery?.targetTurnId].filter(
+        (id): id is string => typeof id === "string" && id.length > 0 && id.length <= 512 && !known?.has(id),
+      ))];
+      // Passive receipt readers can precede live inbox replay after restart.
+      // Join only these receipt identities, never the whole Thread history.
+      const selected = this.historyIdentitySelection && missing.length
+        ? (await this.historyIdentities(threadId, { selection: { nativeIds: missing } })).turns
+        : undefined;
+      const publicTurn = (id: unknown) => typeof id === "string" ? selected?.get(id) ?? known?.get(id) ?? id : id;
+      return { ...page, queuedSubmission: {
+        ...row, targetTurnId: publicTurn(row.targetTurnId),
+        ...(delivery ? { delivery: { ...delivery, targetTurnId: publicTurn(delivery.targetTurnId) } } : {}),
+      } };
+    }
     return result;
   }
 

@@ -100,12 +100,14 @@ import { ImChannelsAppServer } from './im-channels-appserver.mjs';
 import { createNodePasswordHasher } from '@opencraft/plugin-local-account/password-hash-node';
 import { readPrivateJson } from '@opencraft/identity-core/node';
 import { createCommitFenceBuffer, sharedMemoryCommitFence } from '@opencraft/access-control/commit-fence/shared-memory';
+import { CommitFenceDenied } from '@opencraft/access-control/commit-fence';
 import { nodeRootInputs } from './assembly/root-inputs-node.mjs';
 import { validateLoginAdmission, environmentLaunchOwner, environmentDeliveryOptions } from "./headless-identity.mjs";
 import { openLoginAdmissionPolicy } from '@opencraft/plugin-login-admission/server';
 import { startHeadlessRuntimePlugins, validateRuntimePluginOptions } from "./runtime-plugins.mjs";
 import { installHeadlessExtensions, loadHeadlessExtensions, validateHeadlessExtensions } from "./headless-extensions.mjs";
 import { createHubController } from '@opencraft/hub-network/controller';
+import { startAccessOperator } from './access-operator.ts';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -145,6 +147,7 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
   let sshAccessFile;
   let sshRequireAccessKey = false;
   let accessControl = false;
+  let accessOperator = false;
   const accessMemberProviders = [];
   let relayConnectFile;
   let humanAuthConfig;
@@ -197,6 +200,8 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
       if (!localAccessFile?.startsWith('/')) throw new Error('--local-access-file requires an absolute private file');
     } else if (argument === '--access-control') {
       accessControl = true;
+    } else if (argument === '--access-operator') {
+      accessOperator = true;
     } else if (argument === '--access-member-provider') {
       const provider = argv[++index];
       if (typeof provider !== 'string' || !/^[a-z][a-z0-9._-]{0,127}$/u.test(provider) || accessMemberProviders.includes(provider)) throw new Error('--access-member-provider requires a unique provider identifier');
@@ -254,6 +259,7 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
     ...(isolateBrowserStorage ? { isolateBrowserStorage } : {}),
     ...(sshConfig ? { sshConfig } : {}),
     ...(accessControl ? { accessControl } : {}), ...(relayConnectFile ? { relayConnectFile } : {}),
+    ...(accessOperator ? { accessOperator } : {}),
     ...(humanAuthConfig ? { humanAuthConfig } : {}),
     ...(localAccessFile ? { localAccessFile } : {}),
     ...(imConfigFile ? { imConfigFile } : {}),
@@ -306,7 +312,6 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (composition.createServiceIngress !== undefined && typeof composition.createServiceIngress !== "function") throw new Error("Invalid Headless service ingress factory");
   if (composition.selectHostTerminalService !== undefined && typeof composition.selectHostTerminalService !== "function") throw new Error("Invalid Headless terminal selector");
   if (composition.selectHostFiles !== undefined && typeof composition.selectHostFiles !== "function") throw new Error("Invalid Headless workspace file selector");
-  if(composition.workspaceOutputIdentity!==undefined&&typeof composition.workspaceOutputIdentity!=='function')throw Error('Invalid Headless workspace output identity selector');
   validateCodexWorkspaceHooks(composition);
   const workspaceExecution = configuredWorkspaceExecution(options);
   if (composition.close !== undefined && typeof composition.close !== "function") throw new Error("Invalid Headless disposer");
@@ -361,8 +366,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   // Server spaces run on the owner Worker's connection, FIFO with its domains.
   let serverStorage;
   try {
-    serverStorage = await openServerCoreOwner(dataDirectory, { entry: ownerEntry(import.meta.url, 'server-core'),
+    serverStorage = await (options.openServerCoreOwner ?? openServerCoreOwner)(dataDirectory, { entry: ownerEntry(import.meta.url, 'server-core'),
       migrationComposition,
+      errors: [CommitFenceDenied],
       data: { identityFence, ...(communicationExtensionModule() ? { communicationExtensionModule: communicationExtensionModule() } : {}) } });
   } catch (error) { releaseExtensions(); throw error; }
   // Identity, admission, collaboration and deployment-level services over the
@@ -380,6 +386,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   let capabilitiesReadyResolve;
   const capabilitiesReady = new Promise(resolve => { capabilitiesReadyResolve = resolve; });
   let hubController;
+  let accessOperator;
   let usageQueries;
   // Explicit ports for shutdown state and for values constructed after the
   // closures that read them; assembly modules receive these instead of the
@@ -416,6 +423,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       results.push(...await Promise.allSettled(disposers.map(dispose => Promise.resolve().then(dispose))));
     };
     capabilitiesReadyResolve();
+    await settle([() => accessOperator?.close()]);
     workspaceHost.closeResourceReconciliation();
     await settle([workspaceHost.closeConversationResources]);
     let entryClosing;
@@ -513,8 +521,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       readSetupToken: humanConfiguration?.setupTokenFile ? () => readPrivateJson(humanConfiguration.setupTokenFile) : undefined,
       openLoginAdmission: loginAdmissionScope
         ? () => openLoginAdmissionPolicy({ ...loginAdmissionScope, path: join(dataDirectory, 'login-admission.sqlite') }) : undefined });
+    if (options.accessOperator === true && !instanceAccess) throw new Error('--access-operator requires instance membership');
     const { assetsStorage, botAdmission, installedBotProvider, workspaceRouting: deliveryRouting, assetsService,
-      gitExecutionOwner, humanGitExecution, environmentLaunch, codexEnvironmentLaunch } = await workspaceHost.openExecutionDelivery({
+      gitExecutionOwner, humanGitExecution, environmentLaunch, environmentMetadata, codexEnvironmentLaunch } = await workspaceHost.openExecutionDelivery({
       identity, workspaceExecution, workspaceRouting, coreEnvironmentLaunch, environmentIssuer: options.environmentIssuer,
       terminalOwner: options.terminalOwner, machineIdentity, actorStore, instanceAccess, humanAuth, serverStorage,
       codexCoreEndpoint: options.codexCoreEndpoint, readAssistantSandboxConfig: () => process.env.OPENCRAFT_ASSISTANT_SANDBOX_CONFIG,
@@ -733,7 +742,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               // as the deployment operator, which this admission then authorizes as it would a login.
               const actor=context.actorContext??operator.context();
               if(!actor)throw Error('Execution admission required');
-              actorCollaboration.authorizeExecution(actor,threadId,inputId,input);
+              actorCollaboration.authorizeExecution(actor,threadId,inputId,input,undefined,context.automatedExecution === true);
             }
             // Continuation uses the previous Turn's recorded delegation.
             await actorCollaboration.admittedExecution(threadId,inputId);
@@ -756,6 +765,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             prepareArtifact: fileSystem ? (artifact, owner, signal) => fileSystem.prepareArtifact(artifact, owner, signal) : undefined,
             readGeneratedFile: fileSystem ? (path, signal) => fileSystem.openFile(path, false, signal ?? new AbortController().signal) : undefined,
             createThreadMetadata,
+            ...(codexEnvironmentLaunch && gitExecutionOwner ? {
+              environmentLaunch: codexEnvironmentLaunch, environmentMetadata,
+            } : {}),
             ...(gitExecutionOwner ? { createExecutionGit: codexExecutionGit(gitExecutionOwner, {
               directory: dataDirectory, runtimeDirectory: humanGitRuntimeDirectory(join(dataDirectory, 'codex-git-runtime'), 'codex'),
               workerFile: options.gitWorkerFile ?? fileURLToPath(new URL('./personal-git-worker.mjs', import.meta.url)),
@@ -779,6 +791,27 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               authorize: (context, threadId, inputId, input) => actorCollaboration.authorizeExecution(context, threadId, inputId, input),
               prepare: (context, input) => actorCollaboration.referenceContext(context, input),
               topology: threadId => actorCollaboration.threadTopology(threadId),
+              restoreScheduledSubmission: (threadId, actorContext) => {
+                const assertCurrent = () => {
+                  const serverId = conversationExecution.serverForThread(threadId);
+                  if (!serverId || !actorStore.isCurrent(actorContext)
+                    || !actorCollaboration.conversationAllowed(actorContext, { serverId, threadId }, "execution.delegate"))
+                    throw Error("Schedule Human authority revoked");
+                };
+                assertCurrent();
+                return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true,
+                  resourceOwner: { id: actorContext.actorId, assertCurrent } };
+              },
+              restoreWorkspaceSubmission: async (thread, inputId, submission) => {
+                const admitted = submission === undefined && inputId.startsWith('actor-input:')
+                  && actorCollaboration.authorizeInput(thread, inputId, 'queue');
+                if (admitted) await actorCollaboration.admittedExecution(thread, inputId);
+                return restoreWorkspaceQueuedContext(thread, inputId, submission, {
+                  actors: actorStore,
+                  executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
+                  authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+                }, admitted);
+              },
             },
             collaborationInput: {
               mode: id => actorCollaboration.inputMode(id),
@@ -853,12 +886,17 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             submission: (threadId,inputId) => actorCollaboration.usageSubmission(threadId,inputId),
           },
           collaboration: {
-            workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId,selectIdentity:composition.workspaceOutputIdentity}),
-            restoreWorkspaceSubmission: (thread, inputId, submission) => restoreWorkspaceQueuedContext(thread, inputId, submission, {
-              actors: actorStore,
-              executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
-              authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
-            }),
+            workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId}),
+            restoreWorkspaceSubmission: async (thread, inputId, submission) => {
+              const admitted = submission === undefined && inputId.startsWith('actor-input:')
+                && actorCollaboration.authorizeInput(thread, inputId, 'queue');
+              if (admitted) await actorCollaboration.admittedExecution(thread, inputId);
+              return restoreWorkspaceQueuedContext(thread, inputId, submission, {
+                actors: actorStore,
+                executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
+                authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+              }, admitted);
+            },
             modelExecutionAuthority: (thread,inputId) => actorCollaboration.modelExecutionAuthority(thread,inputId),
     topology: threadId => actorCollaboration.threadTopology(threadId),
             queuedContext: (thread,inputId,input) => actorCollaboration.queuedReferenceContext(thread,inputId,input),
@@ -1012,6 +1050,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     lateImPlugins.bind(await startImPlugins(imConfiguration,{dataDirectory,capabilities,prepareCapabilities: tools => capabilityMcp.prepare(tools),actors:actorStore,collaboration:actorCollaboration,actorAccess,getAppHost:() => appHostServer,admittedActor:actorId => !instanceAccess || instanceAccess.admitsActor(actorId),...await createChannelSyncDependencies(composition,channelSyncContext({collaboration:actorCollaboration,relayConnectFile:relayConfiguration ? options.relayConnectFile : undefined}))}));
     await nodeLocal.startAvailabilityNotification({ configFile: process.env.OPENCRAFT_AVAILABILITY_NOTIFICATION_CONFIG,
       getImService: () => lateImPlugins.current() });
+    if (options.accessOperator === true) {
+      accessOperator = await startAccessOperator(dataDirectory, {
+        actors: actorStore, writes: installation.membershipWrites(),
+        listInstanceMemberships: serverStorage.call.listInstanceMemberships,
+        readInstanceAccessAudit: serverStorage.call.readInstanceAccessAudit,
+      });
+    }
     capabilitiesReadyResolve();
     return { url: `http://127.0.0.1:${address.port}`, listenHost, listenPort: address.port, close };
   } catch (error) {
@@ -1026,6 +1071,7 @@ export async function runHeadlessCli({ parseArguments = parseHeadlessArguments, 
       process.stdout.write('Optional IM server plugins: --im-config ABSOLUTE_PRIVATE_JSON (also OPENCRAFT_IM_CONFIG_FILE); requires verified human sender bindings.\n');
       process.stdout.write('Optional instance-owned membership: --access-control (opencraft-server.sqlite under --data-dir); administer with access-admin. --access-member-provider PROVIDER admits verified identities from that provider as ordinary members; explicit revocations and admin roles remain authoritative. --relay-connect-file ABSOLUTE_PRIVATE_JSON enables an outbound relay and requires instance membership.\n');
       process.stdout.write('Optional human login (bundled opencraft.account plugin for local accounts): --human-auth-config ABSOLUTE_PRIVATE_JSON (local accounts and OIDC); initialize new instances at /setup with a private setupTokenFile, or recover with human-account. setupTokenFile enables instance membership; otherwise add --access-control explicitly.\n');
+      process.stdout.write('Optional live instance membership administration: --access-operator enables the private Unix socket for runtime/access-operator.mjs. Requires instance membership.\n');
       process.stdout.write('Optional same-machine managed Web workspace: --local-access-file ABSOLUTE_PRIVATE_FILE (also OPENCRAFT_LOCAL_ACCESS_FILE); the same private key file must be configured at the outer managed Web entry.\n');
       for (const line of help) process.stdout.write(line + '\n');
       process.stdout.write("Usage: opencraft-server [--host 127.0.0.1|0.0.0.0] [--port 10000] [--hub-target-port PORT] [--data-dir PATH] [--isolate-browser-storage] [--machine-name NAME] [--codex-agent-bridge-config PRIVATE_JSON] [--engines dsh,pi|pi|dsh] [--default-engine dsh|pi] [--ssh-servers PRIVATE_JSON] [--ssh-public-origin HTTPS_ORIGIN | --ssh-public-access] [--ssh-require-access-key] [--ssh-access-file PRIVATE_FILE] [--allow-unauthenticated-public] [--local-desktop | --trusted-internal-desktop] [--desktop-control]\nDefault: loopback only; SSH management uses shared installation access without an extra key. --ssh-require-access-key or --ssh-access-file enables key protection. Public SSH requires explicit opt-in; every permitted visitor can use saved connections in shared mode. HTTP provides no transport encryption. Desktop requires an installed verified observer. Trusted-internal desktop trusts everyone able to access this deployment; operator-owned network admission is required. Optional desktop control requires a separate installed private native executor.\n");

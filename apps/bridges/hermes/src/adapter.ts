@@ -252,12 +252,40 @@ function makeThread(summary: HermesSessionSummary, cwd: string, turns: AppServer
 
 interface ThreadListParams { cursor?: string | null; limit?: number | null; archived?: boolean | null; searchTerm?: string | null; sortDirection?: "asc" | "desc" | null }
 
+interface ActiveTurnState {
+  turn: AppServerTurn;
+  agentItemId: string;
+  agentText: string;
+  itemStarted: boolean;
+  tools: Map<string, Record<string, unknown>>;
+}
+
+interface SubmittedClientMessage {
+  readonly clientId: string;
+  readonly body: string;
+  readonly excludedItemIds: ReadonlySet<string>;
+  boundItemId: string | null;
+}
+
+function userItemBody(item: Record<string, unknown>): string {
+  const content = Array.isArray(item.content) ? item.content : [];
+  return content
+    .flatMap((entry) => {
+      const part = record(entry);
+      return part.type === "text" && typeof part.text === "string" ? [part.text] : [];
+    })
+    .join("\n")
+    .trim();
+}
+
 export class HermesAppServerAdapter {
   private readonly liveByStored = new Map<string, string>();
   private readonly payloadByStored = new Map<string, HermesSessionPayload>();
   private readonly storedByLive = new Map<string, string>();
-  private readonly activeByLive = new Map<string, { turn: AppServerTurn; agentItemId: string; agentText: string; tools: Map<string, Record<string, unknown>> }>();
+  private readonly activeByLive = new Map<string, ActiveTurnState>();
   private readonly queuedByStored = new Map<string, QueuedSubmission[]>();
+  private readonly knownUserItemIdsByStored = new Map<string, Set<string>>();
+  private readonly clientSubmissionsByStored = new Map<string, SubmittedClientMessage[]>();
   private readonly notificationListeners = new Set<(method: string, params: unknown) => void>();
 
   constructor(private readonly gateway: HermesGatewayClient, private readonly defaultCwd: string) {
@@ -291,8 +319,13 @@ export class HermesAppServerAdapter {
       id: threadId, title: "New chat", preview: "", started_at: Date.now() / 1000,
       message_count: payload.message_count, source: "desktop",
     };
-    const turns = includeTurns ? mapMessages(threadId, payload.messages, payload.running === true) : [];
-    return makeThread(summary, payload.info?.cwd ?? this.defaultCwd, turns, payload.running === true);
+    const existingActive = this.activeByLive.get(payload.session_id);
+    const running = existingActive !== undefined || payload.running === true;
+    const turns = includeTurns ? this.projectThreadTurns(threadId, payload, running) : [];
+    if (!includeTurns && payload.running === true && existingActive === undefined) {
+      this.ensureResumedActiveTurn(payload.session_id, turns);
+    }
+    return makeThread(summary, payload.info?.cwd ?? this.defaultCwd, turns, running);
   }
 
   async startThread(cwd?: string | null): Promise<AppServerThread> {
@@ -304,17 +337,38 @@ export class HermesAppServerAdapter {
     return makeThread({ id: stored, title: "New chat", preview: "", started_at: Date.now() / 1000, message_count: 0, source: "desktop" }, payload.info?.cwd ?? cwd ?? this.defaultCwd);
   }
 
-  async startTurn(threadId: string, input: unknown): Promise<AppServerTurn> {
+  async startTurn(threadId: string, input: unknown, clientUserMessageId: string | null = null): Promise<AppServerTurn> {
     const parsed = await parseInput(input);
     if (parsed.body.trim() === "" && parsed.images.length === 0) throw new Error("Hermes input is empty");
     const live = await this.ensureLive(threadId);
     if (this.activeByLive.has(live)) throw new Error(`Hermes thread is already running: ${threadId}`);
+    const resolvedClientId = typeof clientUserMessageId === "string" && clientUserMessageId.trim() !== ""
+      ? clientUserMessageId
+      : null;
     const turn: AppServerTurn = {
       id: `hermes-turn-${crypto.randomUUID()}`,
-      items: [{ type: "userMessage", id: `hermes-user-${crypto.randomUUID()}`, clientId: null, content: parsed.content }],
+      items: [{ type: "userMessage", id: `hermes-user-${crypto.randomUUID()}`, clientId: resolvedClientId, content: parsed.content }],
       itemsView: "full", status: "inProgress", error: null, startedAt: Math.floor(Date.now() / 1000), completedAt: null, durationMs: null,
     };
-    this.activeByLive.set(live, { turn, agentItemId: `hermes-agent-${crypto.randomUUID()}`, agentText: "", tools: new Map() });
+    let recordedSubmission: SubmittedClientMessage | null = null;
+    if (resolvedClientId !== null) {
+      recordedSubmission = {
+        clientId: resolvedClientId,
+        body: parsed.body.trim(),
+        excludedItemIds: new Set(this.knownUserItemIdsByStored.get(threadId) ?? []),
+        boundItemId: null,
+      };
+      const submissions = this.clientSubmissionsByStored.get(threadId) ?? [];
+      submissions.push(recordedSubmission);
+      this.clientSubmissionsByStored.set(threadId, submissions);
+    }
+    this.activeByLive.set(live, {
+      turn,
+      agentItemId: `hermes-agent-${crypto.randomUUID()}`,
+      agentText: "",
+      itemStarted: false,
+      tools: new Map(),
+    });
     let stagedPaths: string[] = [];
     try {
       stagedPaths = await this.stageImages(live, parsed.images);
@@ -322,6 +376,11 @@ export class HermesAppServerAdapter {
     } catch (error) {
       await this.rollbackImages(live, stagedPaths);
       this.activeByLive.delete(live);
+      if (recordedSubmission !== null) {
+        const submissions = this.clientSubmissionsByStored.get(threadId);
+        const index = submissions?.indexOf(recordedSubmission) ?? -1;
+        if (submissions !== undefined && index >= 0) submissions.splice(index, 1);
+      }
       throw error;
     }
     return turn;
@@ -410,7 +469,7 @@ export class HermesAppServerAdapter {
     const [submission] = queue.splice(index, 1);
     this.emitQueueChanged(threadId);
     try {
-      return await this.startTurn(threadId, submission!.input);
+      return await this.startTurn(threadId, submission!.input, submission!.clientUserMessageId || null);
     } catch (error) {
       queue.splice(index, 0, submission!);
       this.emitQueueChanged(threadId);
@@ -519,6 +578,109 @@ export class HermesAppServerAdapter {
     });
   }
 
+  private projectThreadTurns(threadId: string, payload: HermesSessionPayload, running: boolean): AppServerTurn[] {
+    const turns = mapMessages(threadId, payload.messages, running);
+    this.reconcileSubmittedClientIds(threadId, turns);
+    const active = this.activeByLive.get(payload.session_id);
+    if (active !== undefined) {
+      const lastTurn = turns.at(-1);
+      const lastHasAgentReply = lastTurn?.items.some((item) => item.type === "agentMessage") ?? false;
+      const activeUser = active.turn.items[0];
+      if (lastTurn === undefined || lastHasAgentReply) {
+        const projectedItems = [...structuredClone(active.turn.items)];
+        for (const tool of active.tools.values()) projectedItems.push(structuredClone(tool) as AppServerTurn["items"][number]);
+        if (active.itemStarted || active.agentText !== "") {
+          projectedItems.push({ type: "agentMessage", id: active.agentItemId, text: active.agentText, phase: null, memoryCitation: null });
+        }
+        turns.push({ ...active.turn, items: projectedItems, status: "inProgress" });
+      } else {
+        lastTurn.id = active.turn.id;
+        lastTurn.status = "inProgress";
+        lastTurn.startedAt = active.turn.startedAt;
+        const firstUser = lastTurn.items.find((item) => item.type === "userMessage");
+        if (firstUser !== undefined && firstUser.clientId == null && activeUser?.clientId != null) {
+          firstUser.clientId = activeUser.clientId;
+        }
+        for (const [toolId, tool] of active.tools) {
+          if (!lastTurn.items.some((item) => item.id === toolId)) {
+            lastTurn.items.push(structuredClone(tool) as AppServerTurn["items"][number]);
+          }
+        }
+        if (active.itemStarted || active.agentText !== "") {
+          lastTurn.items.push({ type: "agentMessage", id: active.agentItemId, text: active.agentText, phase: null, memoryCitation: null });
+        }
+      }
+    } else if (running) {
+      this.ensureResumedActiveTurn(payload.session_id, turns);
+    }
+    return turns;
+  }
+
+  private ensureResumedActiveTurn(live: string, turns: AppServerTurn[]): void {
+    if (this.activeByLive.has(live)) return;
+    let target = turns.at(-1);
+    if (target === undefined) {
+      target = {
+        id: `hermes-turn-${crypto.randomUUID()}`,
+        items: [],
+        itemsView: "full",
+        status: "inProgress",
+        error: null,
+        startedAt: Math.floor(Date.now() / 1000),
+        completedAt: null,
+        durationMs: null,
+      };
+      turns.push(target);
+    } else {
+      target.status = "inProgress";
+    }
+    const existingAgent = [...target.items].reverse().find((item) => item.type === "agentMessage");
+    const agentItemId = existingAgent !== undefined ? existingAgent.id : `hermes-agent-${crypto.randomUUID()}`;
+    const agentText = existingAgent !== undefined && typeof existingAgent.text === "string" ? existingAgent.text : "";
+    this.activeByLive.set(live, {
+      turn: structuredClone(target),
+      agentItemId,
+      agentText,
+      itemStarted: existingAgent !== undefined,
+      tools: new Map(),
+    });
+  }
+
+  private reconcileSubmittedClientIds(threadId: string, turns: AppServerTurn[]): void {
+    const userItems = turns.flatMap((turn) => turn.items.filter((item) => item.type === "userMessage"));
+    const submissions = this.clientSubmissionsByStored.get(threadId) ?? [];
+    const claimedItemIds = new Set<string>();
+    for (const submission of submissions) {
+      if (submission.boundItemId === null) continue;
+      const target = userItems.find((item) => item.id === submission.boundItemId);
+      if (target !== undefined) {
+        target.clientId = submission.clientId;
+        claimedItemIds.add(target.id);
+      }
+    }
+    for (let index = submissions.length - 1; index >= 0; index -= 1) {
+      const submission = submissions[index]!;
+      if (submission.boundItemId !== null) continue;
+      for (let itemIndex = userItems.length - 1; itemIndex >= 0; itemIndex -= 1) {
+        const candidate = userItems[itemIndex]!;
+        if (claimedItemIds.has(candidate.id) || submission.excludedItemIds.has(candidate.id)) continue;
+        const candidateBody = userItemBody(candidate);
+        if (submission.body !== "" && candidateBody !== submission.body) continue;
+        if (submission.body === "" && candidateBody !== "") continue;
+        candidate.clientId = submission.clientId;
+        submission.boundItemId = candidate.id;
+        claimedItemIds.add(candidate.id);
+        break;
+      }
+    }
+    let known = this.knownUserItemIdsByStored.get(threadId);
+    if (known === undefined) {
+      known = new Set();
+      this.knownUserItemIdsByStored.set(threadId, known);
+    }
+    for (const item of userItems) known.add(item.id);
+  }
+
   private projectGatewayEvent(event: Record<string, unknown>): void {
     const type = typeof event.type === "string" ? event.type : "";
     const live = typeof event.session_id === "string" ? event.session_id : "";
@@ -528,6 +690,7 @@ export class HermesAppServerAdapter {
     const payload = record(event.payload);
     if (state === undefined) return;
     if (type === "message.start") {
+      state.itemStarted = true;
       this.emit("turn/started", { threadId, turn: state.turn });
       const item = { type: "agentMessage", id: state.agentItemId, text: "", phase: null, memoryCitation: null };
       this.emit("item/started", { threadId, turnId: state.turn.id, item, startedAtMs: Date.now() });
@@ -535,6 +698,11 @@ export class HermesAppServerAdapter {
     }
     if (type === "message.delta") {
       const delta = typeof payload.text === "string" ? payload.text : "";
+      if (!state.itemStarted && delta !== "") {
+        state.itemStarted = true;
+        const item = { type: "agentMessage", id: state.agentItemId, text: state.agentText, phase: null, memoryCitation: null };
+        this.emit("item/started", { threadId, turnId: state.turn.id, item, startedAtMs: Date.now() });
+      }
       state.agentText += delta;
       if (delta !== "") this.emit("item/agentMessage/delta", { threadId, turnId: state.turn.id, itemId: state.agentItemId, delta });
       return;
@@ -560,9 +728,16 @@ export class HermesAppServerAdapter {
       this.emit("item/completed", { threadId, turnId: state.turn.id, item });
       const status = payload.status === "interrupted" ? "interrupted" : payload.status === "error" ? "failed" : "completed";
       const now = Math.floor(Date.now() / 1000);
-      const turn = { ...state.turn, items: [...state.turn.items, item], status, completedAt: now, durationMs: state.turn.startedAt === null ? null : (now - state.turn.startedAt) * 1000, error: status === "failed" ? { message: String(payload.error ?? "Hermes turn failed") } : null };
+      const turnItems = state.turn.items.some((existing) => existing.id === item.id)
+        ? state.turn.items.map((existing) => existing.id === item.id ? item : existing)
+        : [...state.turn.items, item];
+      const turn = { ...state.turn, items: turnItems, status, completedAt: now, durationMs: state.turn.startedAt === null ? null : (now - state.turn.startedAt) * 1000, error: status === "failed" ? { message: String(payload.error ?? "Hermes turn failed") } : null };
       this.emit("turn/completed", { threadId, turn });
       this.activeByLive.delete(live);
+      const cachedPayload = this.payloadByStored.get(threadId);
+      if (cachedPayload !== undefined && cachedPayload.running === true) {
+        this.payloadByStored.set(threadId, { ...cachedPayload, running: false });
+      }
       this.drainQueue(threadId);
     }
   }

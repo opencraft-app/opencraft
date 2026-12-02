@@ -1,0 +1,8 @@
+tests/chat/chat-workbench-draft.test.ts
+tests/chat/thread-*.test.ts
+tests/execution/dsh-history-boundary.test.ts
+tests/execution/dsh-thread-engine.test.mjs
+tests/execution/dsh-volatile-storage.test.mjs
+tests/execution/model-capability-consistency.test.ts
+tests/shell/logical-client-frame.test.ts
+tests/shell/workbench-workspace-presentation.test.ts

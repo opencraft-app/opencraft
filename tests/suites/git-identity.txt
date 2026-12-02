@@ -1,0 +1,8 @@
+tests/execution/dsh-git-execution.test.mjs
+tests/identity/assets-execution-git.test.ts
+tests/identity/git-identity-broker.test.ts
+tests/identity/git-identity-ipc.test.ts
+tests/identity/git-identity-origin.test.ts
+tests/identity/git-vault.test.ts
+tests/identity/personal-git-seal.test.ts
+tests/identity/personal-git-sockets.test.ts

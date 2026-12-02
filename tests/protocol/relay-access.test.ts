@@ -154,7 +154,7 @@ test('core expiry forcibly retires a WebSocket even when the peer ignores close'
   assert.equal(store.role(identity),'member','grant remains enabled; identity expiry caused the retirement');
 });
 
-test('provider admission accepts verified employees without enrollment, retains revocation/admin and writes no implicit grant', async t => {
+test('provider admission enrolls a verified employee once and preserves explicit login and Actor revocation', async t => {
   const { ActorStore } = await import("../../packages/access-control/src/actors");
   const dir = await mkdtemp(join(tmpdir(), 'provider-members-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const store = new MembershipStore(join(dir,'members.sqlite')),actors = new ActorStore(join(dir,'actors.sqlite'));t.after(()=>{actors.close();store.close();});
@@ -164,14 +164,15 @@ test('provider admission accepts verified employees without enrollment, retains 
   const request=(p=principal)=>({method:'GET',url:'/',headers:{host:'fixture.test',[ASSERTION_HEADER]:signer.issue(p,'GET','/')}});
   assert.equal(new InstanceAccess(store,[provider],actors).admissionStatus(request()),403,'old explicit-only policy reproduces missing-member failure');
   assert.equal(access.admissionStatus(request()),204);
-  assert.equal(access.role(principal),'member');assert.equal(store.list().length,0);assert.equal(store.listActors().length,0,'implicit membership is not durable');
-  assert.equal(new InstanceAccess(store,[provider],actors).admissionStatus(request()),403,'removing provider policy removes implicit access');
+  assert.equal(access.role(principal),'member');assert.equal(store.list().length,0);assert.equal(store.listActors().length,1,'verified enrollment is Actor-scoped');
+  assert.equal(new InstanceAccess(store,[provider],actors).admissionStatus(request()),204,'previously enrolled Actors keep their membership');
   assert.equal(access.admissionStatus({method:'GET',url:'/',headers:{host:'fixture.test',staffid:'123',staffname:'employee.one'}}),401);
   assert.equal(access.admissionStatus(request({...principal,provider:'local'})),403,'another verified provider is not admitted');
   const expiry=Date.now()+1000,expired=request({...principal,expiresAt:expiry});now=expiry+1;assert.equal(access.admissionStatus(expired),401);now=Date.now();
-  store.set(principal,'admin',true,'fixture');assert.equal(access.role(principal),'admin');
+  const actor=actors.findHuman(principal)!;
+  store.set(principal,'admin',true,'fixture',actor.id);assert.equal(access.role(principal),'admin');
   store.set(principal,'admin',false,'fixture');assert.equal(access.admissionStatus(request()),403,'stable-subject revocation wins');
-  store.set(principal,'member',true,'fixture');const actor=actors.findHuman(principal)!;
+  store.set(principal,'member',true,'fixture',actor.id);
   store.setActor(actor.id,'member',false,'fixture');assert.equal(access.admissionStatus(request()),403,'actor membership revocation wins');
   store.setActor(actor.id,'member',true,'fixture');actors.setEnabled(actor.id,false,'fixture');assert.equal(access.admissionStatus(request()),403,'disabled human wins');
 });

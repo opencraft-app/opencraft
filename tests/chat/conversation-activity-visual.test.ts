@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { checkActivityRepository, inspectActivityStyle, inspectActivityJsx, visualOwner } from "../../scripts/check/check-conversation-activity.mjs";
+import { resolveDirectSuiteFiles } from "../../scripts/check/run-test-suite.mjs";
 
 test("activity visual metrics have one owner, including valid-but-wrong font roles", () => {
   for (const source of [
@@ -45,8 +46,8 @@ test("owned consumers and normal gates enforce the activity contract", () => {
   assert.deepEqual(checkActivityRepository(), []);
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.match(pkg.scripts['check:typography'], /check-conversation-activity/);
-  assert.match(pkg.scripts['test:typography'], /conversation-activity-visual/);
-  assert.match(pkg.scripts['test:control-standards'], /conversation-activity-visual/);
+  assert.ok(resolveDirectSuiteFiles(pkg.scripts['test:typography']).includes('tests/chat/conversation-activity-visual.test.ts'));
+  assert.ok(resolveDirectSuiteFiles(pkg.scripts['test:control-standards']).includes('tests/chat/conversation-activity-visual.test.ts'));
 });
 
 

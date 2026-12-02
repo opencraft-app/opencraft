@@ -177,6 +177,7 @@ import {
 } from "./components/conversation";
 import {
   composerConnectionFeedback,
+  composerStreamingState,
   ConversationRecoveryNotice,
   ConversationRecoveryEmptyState,
   conversationArchivePresentation,
@@ -1087,6 +1088,10 @@ export function App({
   const isStreaming =
     snapshot.conversation?.activeTurn !== null &&
     snapshot.conversation?.activeTurn !== undefined;
+  const composerStreaming = composerStreamingState(
+    snapshot.phase,
+    snapshot.conversation?.activeTurn,
+  );
   const stopOwnerRef = useRef(activeThreadLease);
   stopOwnerRef.current = activeThreadLease;
   const cancelStream = useCallback((context: {
@@ -1633,16 +1638,6 @@ export function App({
     return () => window.removeEventListener("opencraft:replay-agent-onboarding", replay);
   }, []);
   const visibleOnboardingOverlay = recoveryAccessFailure === null && ((onboardingOverlay === "sheet" || onboardingOverlay === "history") || conversationRouteOpen) ? onboardingOverlay : null;
-  const draftSetupNotice = draftSetupKind === null || visibleOnboardingOverlay !== null ? undefined : <DraftSetupNotice
-    kind={draftSetupKind} hostName={activeHost.label}
-    onConfigure={setupModelPage ? () => openSettingsFromConversation(setupModelPage.id) : undefined}
-    onConnectionSettings={() => openSettingsFromConversation("machines")}
-    onConnectAgents={() => window.dispatchEvent(new CustomEvent("opencraft:replay-agent-onboarding", { detail: { presentation: "gate" } }))}
-    onRetry={() => {
-      if (draftSetupKind === "connection") void runtime.reconnect().catch(() => undefined);
-      else { composerCatalog.retryModels(); void modelReadiness.refetch(); }
-    }}
-  />;
   const composerWorkspaceRoots = useMemo<readonly string[]>(() => {
     if (draft !== null) {
       return draft.target.execution.workspace.runtimeWorkspaceRoots;
@@ -1702,6 +1697,17 @@ export function App({
     },
     refetchInterval: query => query.state.data?.agents.some(agent => agent.activity?.phase === "running") ? 2000 : false,
   });
+  const supportsAgentOnboarding = onboardingHostId === "local" || composerOnboarding.data !== undefined;
+  const draftSetupNotice = draftSetupKind === null || visibleOnboardingOverlay !== null ? undefined : <DraftSetupNotice
+    kind={draftSetupKind} hostName={activeHost.label}
+    onConfigure={setupModelPage ? () => openSettingsFromConversation(setupModelPage.id) : undefined}
+    onConnectionSettings={() => openSettingsFromConversation("machines")}
+    onConnectAgents={supportsAgentOnboarding ? () => window.dispatchEvent(new CustomEvent("opencraft:replay-agent-onboarding", { detail: { presentation: "gate" } })) : undefined}
+    onRetry={() => {
+      if (draftSetupKind === "connection") void runtime.reconnect().catch(() => undefined);
+      else { composerCatalog.retryModels(); void modelReadiness.refetch(); }
+    }}
+  />;
   useSilentOnboardingRescan({
     enabled: filterNewAgents && !composerOnboarding.isPending,
     hostId: onboardingHostId,
@@ -2128,6 +2134,7 @@ export function App({
         activeHostId={snapshot.hostId}
         onRemove={hostCatalog.removeHost}
         onProvisionHost={hostCatalog.provisionHost}
+        hostProfiles={hostCatalog.hostProfiles}
         onConnectDesktopServer={desktopServerPort() ? async (origin, signal) => {
           const profile = await configureDesktopServer({ origin, signal, port: desktopServerPort()!, profiles: hostCatalog.profiles, provision: hostCatalog.provisionHost });
           signal.throwIfAborted();
@@ -2753,6 +2760,7 @@ export function App({
             onImported={async () => { await serverSpaces.select("myself"); }}
             onFinish={finishOnboarding}
             onUseModels={() => finishOnboarding()}
+            onConfigureApiKeys={setupModelPage ? () => { onboardingFinishEpoch.current += 1; setOnboardingOverlay(null); openSettingsFromConversation(setupModelPage.id); } : undefined}
             onClose={() => { onboardingFinishEpoch.current += 1; setOnboardingOverlay(null); }}
           /></Suspense> : null}
           <WorkbenchPresentationActivityProvider active={conversationRouteOpen}>
@@ -3282,8 +3290,8 @@ export function App({
                         portalContainer={portalContainer}
                         isUnstable={connectionFeedback.warning}
                         isRecovering={connectionFeedback.pending}
-                        isStreaming={draft === null && isStreaming}
-                        isStopping={snapshot.conversation?.activeTurn?.status === "interrupting"}
+                        isStreaming={draft === null && composerStreaming.isStreaming}
+                        isStopping={composerStreaming.isStopping}
                         awaitSubmission
                         submissionDisabled={draft !== null || (activeThreadLease === null && localOutbox === null)}
                         loadQueuedImage={loadQueuedImage}

@@ -8,26 +8,47 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 
 const run = process.env.OPENCRAFT_GATEWAY_RUN_DIR;
-const token = (await readFile(join(run, 'credentials', 'terminal.token'), 'utf8')).trim();
-const socket = createConnection(join(run, 'endpoints', 'terminal'));
+let socket, retry, attached = false, closed = false;
 const pending = new Map(); let sequence = 0, buffer = '';
 let admit;
 const admitted = new Promise(resolve => { admit = resolve; });
-socket.setEncoding('utf8');
-socket.on('data', chunk => {
+const receive = chunk => {
   buffer += chunk;
   for (;;) {
     const end = buffer.indexOf('\n'); if (end < 0) break;
     const message = JSON.parse(buffer.slice(0, end)); buffer = buffer.slice(end + 1);
-    if (message.type === 'attached') admit();
+    if (message.type === 'attached') { attached = true; admit(); }
     const request = pending.get(message.id);
     if (request) { pending.delete(message.id); clearTimeout(request.timer); message.error ? request.reject(new Error(message.error)) : request.resolve(message.result); }
   }
-});
-socket.once('connect', () => socket.write(JSON.stringify({ type: 'attach', protocol: 1, token }) + '\n'));
+};
 const failed = error => { for (const request of pending.values()) { clearTimeout(request.timer); request.reject(error); } pending.clear(); };
-socket.on('error', failed); socket.on('close', () => failed(new Error('Owner disconnected')));
-const deadline = setTimeout(() => { socket.destroy(); throw new Error('Terminal container probe timed out'); }, 15000);
+function connect() {
+  buffer = '';
+  const current = socket = createConnection(join(run, 'endpoints', 'terminal'));
+  let attachTimer;
+  current.setEncoding('utf8');
+  current.on('data', chunk => { if (current === socket) { receive(chunk); if (attached) clearTimeout(attachTimer); } });
+  current.once('connect', async () => {
+    try {
+      const token = (await readFile(join(run, 'credentials', 'terminal.token'), 'utf8')).trim();
+      if (current === socket && !closed) current.write(JSON.stringify({ type: 'attach', protocol: 1, token }) + '\n');
+    } catch (error) { unavailable(error); }
+  });
+  const unavailable = error => {
+    clearTimeout(attachTimer);
+    if (current !== socket || closed) return;
+    if (attached) { failed(error); return; }
+    // A ready agent can still be replacing its endpoint. Attachment is read
+    // only; retry it within the original budget, before any PTY command exists.
+    if (!retry) retry = setTimeout(() => { retry = undefined; if (!closed) connect(); }, 30);
+    current.destroy();
+  };
+  current.on('error', unavailable); current.on('close', () => unavailable(new Error('Owner disconnected')));
+  attachTimer = setTimeout(() => unavailable(new Error('Attachment not ready')), 1000);
+}
+const deadline = setTimeout(() => { closed = true; clearTimeout(retry); socket?.destroy(); throw new Error(`Terminal container probe timed out (${attached ? 'operation' : 'attachment'})`); }, 15000);
+connect();
 const identity = { owner: 'container-smoke', quotaOwner: 'container-smoke', env: {},
   scope: { account: 'container-smoke', hostId: 'smoke', threadId: null, projectId: null } };
 const call = (method, params) => new Promise((resolve, reject) => {
@@ -71,4 +92,4 @@ try {
     await call('process/kill', { processHandle: id });
     console.log(JSON.stringify({ ok: true, pid: previous.pid, preserved: true, resized: true, terminated: true }));
   }
-} finally { clearTimeout(deadline); socket.destroy(); }
+} finally { closed = true; clearTimeout(deadline); clearTimeout(retry); socket?.destroy(); }

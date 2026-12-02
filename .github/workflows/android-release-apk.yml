@@ -1,15 +1,15 @@
 name: Android release APK
 
 # Builds the published app.opencraft APK with the repository-external production
-# key held by the android-release Environment. It never falls back to Expo's
-# development key; the manual internal APK workflow remains the only
+# key held by the android-release Environment. It never falls back to the
+# internal development key; the manual internal APK workflow remains the only
 # development-key build. App release calls it to publish the APK; a
 # manual run only produces the signed APK as an Actions artifact.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Version the APK carries, such as v0.1.0-beta.7 (must match apps/mobile/app.json)
+        description: Version the APK carries, such as v0.3.0-beta.1 (must match productVersion)
         required: true
         type: string
   workflow_call:
@@ -28,12 +28,13 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   apk:
     if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    # Includes the Android SDK/NDK download and a cold Gradle build.
+    # Includes the Android SDK download and a cold Gradle build.
     timeout-minutes: 60
     environment: android-release
     steps:
@@ -67,22 +68,25 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # Gradle distributions and resolved dependencies only; the build
-          # outputs stay in the fresh checkout. React Native and Expo pin the
-          # Gradle inputs through the lockfile.
+          # outputs stay in the fresh checkout.
           path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2
-          key: android-gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/build.gradle.kts', 'apps/android/app/build.gradle.kts') }}
           restore-keys: android-gradle-${{ runner.os }}-
-      - run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'ndk;27.0.12077973' 'cmake;3.22.1'
+      - run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0'
       - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/valdi-android-aar
+        with:
+          mode: restore
+          run-id: ${{ vars.OPENCRAFT_VALDI_ANDROID_ARTIFACT_RUN_ID }}
+          use-cache: 'false'
       - name: Derive the Android versionCode from the release tag
         env:
           TAG: ${{ inputs.tag }}
         run: |
+          node scripts/release/product-version.mjs check "$TAG"
           version_code="$(node scripts/release/android-version-code.mjs "$TAG")"
-          version="${TAG#v}"
-          test "$(jq -er .expo.version apps/mobile/app.json)" = "${version%-beta.*}"
           echo "OPENCRAFT_ANDROID_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
           echo "OPENCRAFT_RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
       - name: Materialize the production key outside the checkout
@@ -102,7 +106,7 @@ jobs:
       - name: Build and verify the signed APK
         env:
           OPENCRAFT_ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
-        run: npm run matrix:build -- expo-android-release-apk
+        run: npm run matrix:build -- android-release-apk
       - name: Remove the production key
         if: always()
         run: rm -rf "$RUNNER_TEMP/android-release-signing"
@@ -110,7 +114,7 @@ jobs:
         with:
           name: opencraft-android-release-${{ github.sha }}
           path: |
-            apps/mobile/release/OpenCraft-*-android-release.apk
-            apps/mobile/release/OpenCraft-*-android-release.apk.sha256
+            apps/android/release/OpenCraft-*-android-release.apk
+            apps/android/release/OpenCraft-*-android-release.apk.sha256
           if-no-files-found: error
           retention-days: 14

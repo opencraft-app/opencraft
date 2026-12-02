@@ -1,3 +1,4 @@
+import { isIsolatedCoreRead } from "@opencraft/account-pool-host/codex-core-read-isolation";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import type {
   DuplexTransport,
@@ -71,7 +72,10 @@ export class CodexNativeFallback implements DuplexTransport {
   private current: TransportStatus = { state: "idle" };
   private unsubscribe?: () => void;
 
-  constructor(private readonly native: CodexNativeFallbackPort) {}
+  constructor(
+    private readonly native: CodexNativeFallbackPort,
+    private readonly history: CodexNativeRequests & { initialPage?(params: Value): Promise<unknown> } = native,
+  ) {}
 
   get status(): TransportStatus {
     return this.current;
@@ -143,6 +147,36 @@ export class CodexNativeFallback implements DuplexTransport {
           if (assertWrite) assertWrite();
           else context.resourceOwner?.assertCurrent();
         }
+        if (method === "thread/read" && params.initialTurnsPage && typeof params.initialTurnsPage === "object" && !Array.isArray(params.initialTurnsPage)) {
+          const {
+            initialTurnsPage: rawPage,
+            watch: _watch,
+            historyCheckpoint: _checkpoint,
+            openArchivedHistory: _archived,
+            ...readParams
+          } = params;
+          const page = object(rawPage);
+          if (this.history.initialPage) return reply({ result: await this.history.initialPage({ ...readParams, initialTurnsPage: rawPage }) });
+          const result = object(await this.history.request("thread/read", { ...readParams, includeTurns: false }));
+          const itemsView = page.itemsView === "presentation" ? "full" : page.itemsView;
+          const initialTurnsPage = await this.history.request("thread/turns/list", {
+            threadId: readParams.threadId,
+            ...(page.limit !== undefined ? { limit: page.limit } : {}),
+            ...(page.sortDirection !== undefined ? { sortDirection: page.sortDirection } : {}),
+            ...(itemsView !== undefined ? { itemsView } : {}),
+          });
+          return reply({ result: { ...result, initialTurnsPage } });
+        }
+        if (method === "thread/turns/list" && params.detailItemId !== undefined && !this.history.initialPage) {
+          throw Object.assign(new Error("Item details are unavailable for legacy history"), { code: -32601 });
+        }
+        if (isIsolatedCoreRead({ id: frame.id, method })) {
+          const forwarded =
+            method === "thread/turns/list" && params.itemsView === "presentation" && !this.history.initialPage
+              ? { ...params, itemsView: "full" }
+              : params;
+          return reply({ result: (await this.history.request(method, forwarded)) ?? null });
+        }
         return reply({ result: (await this.native.request(method, params)) ?? null });
       }
       return reply({
@@ -155,11 +189,12 @@ export class CodexNativeFallback implements DuplexTransport {
         },
       });
     } catch (cause) {
-      const error = cause as Error & { code?: unknown };
+      const error = cause as Error & { code?: unknown; data?: unknown };
       reply({
         error: {
           code: typeof error.code === "number" ? error.code : -32000,
           message: error.message || "Codex request failed",
+          ...(error.data !== undefined ? { data: error.data } : {}),
         },
       });
     }

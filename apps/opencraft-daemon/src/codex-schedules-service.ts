@@ -5,13 +5,26 @@ import {
   projectPermissionProfileCatalog,
   type OpenCraftPermissionProfile,
 } from "@opencraft/appserver-protocol";
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { ActorContext } from "@opencraft/identity-core/actors";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionEvent, type ScheduleExecutionPort } from "@opencraft/host-schedules";
+import { codexClearedPermissionStart, codexInitiatorPermissionSelection } from "./codex-permission-start.js";
 import type { CodexHostService, CodexHostServiceClients, CodexNativeRequests } from "./codex-host-services.js";
 
 type Value = Record<string, unknown>;
 const object = (value: unknown): Value =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Value) : {};
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+export function scheduleCreatorAuthority(value: string | null): ActorContext {
+  const data: unknown = value?.startsWith("[") ? JSON.parse(value) : null;
+  if (!Array.isArray(data) || data.length !== 3) throw Error("Schedule Human authority unavailable");
+  const [actorId, generation, expiresAt] = data;
+  if (typeof actorId !== "string" || !/^human:\/\/[^/]+\/[^/]+$/u.test(actorId)
+    || !Number.isSafeInteger(generation) || generation < 1 || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())
+    throw Error("Schedule Human authority expired");
+  return Object.freeze({ actorId, generation, expiresAt, credentialId: null });
+}
 
 export interface CodexSchedulesOptions {
   /** The Codex data directory; the local Host's schedules carry over. */
@@ -20,6 +33,10 @@ export interface CodexSchedulesOptions {
   /** The Host's own native connection, for the permission catalog of a Thread's workspace. */
   readonly native: CodexNativeRequests;
   readonly admissionOpen: () => boolean;
+  /** Present only when account environment delivery must follow the schedule's creator. */
+  readonly executionContext?: {
+    forRun(threadId: string, createdBy: string | null): Promise<TransportSubmissionContext>;
+  };
 }
 
 /** The execution side of the schedule store, for Threads whose owner is reached by RPC. */
@@ -28,6 +45,9 @@ export function routedCodexScheduleExecution(
   native: CodexNativeRequests,
   admissionOpen: () => boolean,
   subscribe: ScheduleExecutionPort["subscribe"],
+  executionContext?: {
+    forRun(threadId: string, createdBy: string | null): Promise<TransportSubmissionContext>;
+  },
 ): ScheduleExecutionPort {
   const thread = async (threadId: string) =>
     object(object(await request("thread/read", { threadId, includeTurns: false })).thread);
@@ -71,7 +91,15 @@ export function routedCodexScheduleExecution(
       }
       throw new Error("Codex permission catalog is too long");
     },
-    submit: async (run, prompt, canAdmit) => {
+    submit: async (run, prompt, canAdmit, createdBy) => {
+      let context: TransportSubmissionContext | undefined;
+      if (executionContext) {
+        try {
+          context = await executionContext.forRun(run.threadId, createdBy ?? null);
+        } catch {
+          return { state: "failed" };
+        }
+      }
       const current = await thread(run.threadId);
       if (!["idle", "notLoaded", undefined].includes(object(current.status).type as string))
         return { state: "waiting" };
@@ -80,13 +108,18 @@ export function routedCodexScheduleExecution(
       if (!canAdmit() || !admissionOpen()) return { state: "waiting" };
       try {
         // Scheduled provenance is explicit text, never a forged person.
+        const captured = context ? codexInitiatorPermissionSelection(context) : "";
+        const selection = (typeof run.permissions === "string" && run.permissions) ? run.permissions : captured;
+        const permissions = context
+          ? (selection ? { permissions: selection, cwd: current.cwd } : { ...codexClearedPermissionStart(), cwd: current.cwd })
+          : (run.permissions ? { permissions: run.permissions, cwd: current.cwd } : {});
         const result = object(
           await request("turn/start", {
             threadId: run.threadId,
             clientUserMessageId: run.id,
-            ...(run.permissions ? { permissions: run.permissions, cwd: current.cwd } : {}),
+            ...permissions,
             input: [{ type: "text", text: `[Scheduled task]\n${prompt}`, text_elements: [] }],
-          }),
+          }, undefined, context),
         );
         return { state: "running", turnId: text(object(result.turn).id) || undefined };
       } catch (error) {
@@ -111,8 +144,10 @@ export function codexSchedulesService(options: CodexSchedulesOptions): CodexHost
   const schedules = new ConversationSchedules(
     options.directory,
     routedCodexScheduleExecution(
-      (method, params) => clients.request(method, params), options.native, options.admissionOpen,
+      (method, params, timeout, context) => clients.request(method, params, timeout, context),
+      options.native, options.admissionOpen,
       listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      options.executionContext,
     ),
     Date.now,
     (event) => console.warn("[codex-host-services]", JSON.stringify(event)),
@@ -124,7 +159,14 @@ export function codexSchedulesService(options: CodexSchedulesOptions): CodexHost
     handles: (method) => method.startsWith("opencraft/schedules/"),
     request: async (method, params, context) => {
       try {
-        return method === CONVERSATION_SCHEDULES.list ? schedules.list() : await schedules.handle(method, params, context.sender?.loginName ?? null);
+        if (method === CONVERSATION_SCHEDULES.list) return schedules.list();
+        context.resourceOwner?.assertCurrent();
+        const actor = context.actorContext;
+        const creator = actor?.credentialId === null && actor.actorId.startsWith("human://")
+          ? JSON.stringify([actor.actorId, actor.generation,
+              Math.min(actor.expiresAt, context.validUntil ?? actor.expiresAt, Date.now() + 86_400_000)])
+          : context.sender?.loginName ?? null;
+        return await schedules.handle(method, params, creator);
       } catch (error) {
         throw Object.assign(
           new Error(error instanceof ScheduleFault ? error.message : "Schedule request could not be completed"),

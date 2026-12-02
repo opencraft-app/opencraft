@@ -205,11 +205,16 @@ dialect, theme, policy, resource and measurement callback changes still render;
 runtime Context and document-local enhancement updates retain React's normal
 invalidation. There is no custom comparator or second document cache.
 
-Fade owns no execution state. Absolute segment starts have a real 96ms maximum
-future wait, followed by the existing 150ms fade, excluding CPU/frame cost.
-Remount computes remaining delay; elapsed motion is settled even without
-animationend. Prose and resource labels share this scheduler. Completed
-documents disable animation at the root and reveal all text. Replica
+Fade owns no execution state. Absolute segment starts cap cumulative waiting at
+300ms (`segmentDelayMs` 30ms), followed by the 280ms text-resolve animation,
+excluding CPU/frame cost. `ChatFadeTimeline.isAnimating` keeps `.chat-stream-fade-in`
+attached across subsequent streaming batches until `animationend` or elapsed
+duration settles the segment, while mounted DOM spans initialize `--fade-delay`
+once per segment key and mid-flight remounts resume remaining time via signed
+`mountDelayFor` offsets. Animated streaming documents isolate top-level blocks
+(`isolation: isolate`) so temporary blur filters cannot trigger cross-block
+compositor layer squashing. Prose and resource labels share this scheduler.
+Completed documents disable animation at the root and reveal all text. Replica
 projection completion remains distinct from React commit and paint.
 
 Tests cover session ordering, document equivalence and segment identity.

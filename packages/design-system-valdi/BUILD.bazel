@@ -1,7 +1,12 @@
 load("@build_bazel_rules_apple//apple:apple.bzl", "apple_xcframework")
+load("@build_bazel_rules_apple//apple:versioning.bzl", "apple_bundle_version")
+load("//bzl/android:collect_android_assets.bzl", "collect_android_assets")
 load("//bzl/valdi:rewrite_hdrs.bzl", "rewrite_hdrs")
+load("//bzl/valdi:valdi_android_resource_deps.bzl", "valdi_android_resource_deps")
 load("//bzl/valdi:valdi_module.bzl", "valdi_module")
 load("//bzl/valdi:valdi_web_package.bzl", "valdi_web_package")
+load("//bzl/valdi/source_set:utils.bzl", "source_set_select")
+load("//valdi:valdi.bzl", "valdi_android_aar")
 
 valdi_module(
     name = "opencraft_design_valdi",
@@ -38,7 +43,9 @@ valdi_module(
         "src/MobileNativeChatSurface.tsx",
         "src/MobileNativeOverlay.tsx",
         "src/MobileNativePageShell.tsx",
+        "src/MobileNativeShell.tsx",
         "src/MobileNativeWorkbenchApp.tsx",
+        "src/MobileStandaloneShellPresenter.ts",
         "src/MobileWelcomeSurface.tsx",
         "src/ModelPickerSurface.tsx",
         "src/ModelServicesSurface.tsx",
@@ -69,10 +76,21 @@ valdi_module(
         "src/VoiceInputSettingsSurface.tsx",
         "src/WorkbenchSidebarSurface.tsx",
         "src/haptics.ts",
+        "src/icons.generated.ts",
         "src/index.ts",
+        "src/presenters/MobileInboundLinkPresenter.ts",
+        "src/presenters/MobilePairingOverlayPresenter.ts",
+        "src/presenters/MobileSourcePresenter.ts",
+        "src/presenters/ModelPickerPresenter.ts",
+        "src/presenters/ServerConnectionPresenter.ts",
+        "src/presenters/SidebarDockPresenter.ts",
+        "src/presenters/index.ts",
+        "src/presenters/types.ts",
+        "src/shell-catalog.generated.ts",
         "src/tokens.ts",
         "tsconfig.json",
     ],
+    android_class_path = "valdi.opencraft_design_valdi",
     ios_module_name = "OpenCraftDesignValdi",
     visibility = ["//visibility:public"],
     deps = [
@@ -105,6 +123,12 @@ rewrite_hdrs(
     ],
 )
 
+apple_bundle_version(
+    name = "opencraft_valdi_version",
+    build_version = "1",
+    short_version_string = "1.0",
+)
+
 apple_xcframework(
     name = "OpenCraftValdi_ios",
     bundle_name = "OpenCraftValdi",
@@ -116,4 +140,47 @@ apple_xcframework(
     families_required = {"ios": ["iphone", "ipad"]},
     ios = {"device": ["arm64"], "simulator": ["arm64"]},
     public_hdrs = [":public_headers"],
+    version = ":opencraft_valdi_version",
+)
+
+_ANDROID_RESOURCE_DEPS = valdi_android_resource_deps(
+    name = "OpenCraftValdi_resources_android",
+    resources = ["//bzl/valdi:api_version_file"],
+)
+
+_ANDROID_JAVA_DEPS = [
+    "//valdi:valdi_android_support",
+    ":opencraft_design_valdi_kt",
+] + _ANDROID_RESOURCE_DEPS
+
+collect_android_assets(
+    name = "OpenCraftValdi_android_assets",
+    valdi_deps = [":opencraft_design_valdi"],
+    deps = _ANDROID_JAVA_DEPS,
+    output_target = source_set_select(
+        debug = "debug",
+        release = "release",
+    ),
+)
+
+valdi_android_aar(
+    name = "OpenCraftValdi_android",
+    java_deps = _ANDROID_JAVA_DEPS,
+    native_deps = [
+        "//valdi",
+        ":opencraft_design_valdi_native",
+    ],
+    additional_assets = [":OpenCraftValdi_android_assets"],
+    excluded_class_path_patterns = [
+        "org/intellij/.*",
+        "org/jetbrains/.*",
+        "kotlin/.*",
+        "com/snap/valdi/support/R\\.class",
+        "com/snap/valdi/support/R\\$.*\\.class",
+        "android/support/.*",
+        "androidx/.*",
+        "META-INF",
+    ],
+    so_name = "libOpenCraftValdi.so",
+    tags = ["valdi_android_exported_library"],
 )

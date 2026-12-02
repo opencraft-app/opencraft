@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, open, stat } from "node:fs/promises";
+import { access, open, stat, writeFile, rm } from "node:fs/promises";
 import { TranscriptCacheWorker } from "./transcript-cache-worker.js";
+import type { TranscriptItemsView } from "./transcript-cache-storage.js";
 import { resolveCacheDataDirectory } from "./cache-directory.js";
 import { join } from "node:path";
 import type {DatabaseOutcome} from "@opencraft/sqlite-node";
@@ -14,6 +15,9 @@ const DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS = 30_000;
 export { TRANSCRIPT_CACHE_MIGRATIONS } from "./transcript-cache-schema.js";
 type Row = Record<string, any>;
 type NativePage = { data: AppServerTurn[]; nextCursor: string | null };
+type TranscriptTurnLookup = { id: string; readNative?: (id: string) => Promise<AppServerTurn[]> };
+type TextItemCursor = { threadId: string; turnId: string | null; direction: "asc" | "desc"; turnCursor: string | null; offset: number };
+const textItems = (turn: AppServerTurn) => (turn.items ?? []).filter(item => item.type === "userMessage" || item.type === "agentMessage");
 /** A native store that is not an append-only Codex rollout (for example a
  * SQLite database plus its WAL). Its reader remains the projection authority.
  * A changed watermark reads a consistent native snapshot and compares its
@@ -152,6 +156,10 @@ export class NativeItemReadScheduler {
 }
 
 export interface NativeTranscriptPort {
+  /** Read canonical paginated Native SQLite Items inside the storage Worker. */
+  readonly nativeSqliteItems?: boolean;
+  readonly nativeRawSocket?: string;
+  turnReadParams?(threadId: string, turnId: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
   /** Optional trusted artifact preparation; never changes native Items or full reads. */
   prepareImageResources?(threadId: string, turns: readonly AppServerTurn[], signal?: AbortSignal): Promise<Record<string, HistoryImageResource>>;
   nativeHome?: string;
@@ -210,15 +218,19 @@ export class TranscriptReadCache {
   private readonly schema: number;
   get outcome(): DatabaseOutcome | null {return this.storage.outcome;}
   constructor(readonly dataDirectory: string, private readonly port: NativeTranscriptPort,
-    options: { projectionSchema?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
+    options: { storageWorkerURL?: URL; projectionSchema?: number; pageBytes?: number; hydrationTurns?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
     const cacheData = resolveCacheDataDirectory(dataDirectory);
     this.directory = join(cacheData, "cache", "transcripts");
     this.schema = options.projectionSchema ?? (port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
-    this.storage = new TranscriptCacheWorker(cacheData, this.schema);
+    this.storage = new TranscriptCacheWorker(cacheData, this.schema, options.storageWorkerURL);
     this.itemReadScheduler = options.itemReadScheduler ?? new NativeItemReadScheduler();
     this.measured = options.measured;
+    this.pageBytes = options.pageBytes;
+    this.hydrationTurns = options.hydrationTurns;
   }
   private readonly itemReadScheduler: NativeItemReadScheduler;
+  private readonly pageBytes?: number;
+  private readonly hydrationTurns?: number;
   private readonly measured?: (event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }) => void;
   private async serialize<T>(id: string, run: () => Promise<T>, signal?: AbortSignal, onQueued?: (ms: number) => void): Promise<T> {
     if(this.closed)throw new Error("Transcript cache closed");
@@ -263,11 +275,41 @@ export class TranscriptReadCache {
     const initialTurnsPage = await this.page(threadId, null, limit, thread, itemsView, "desc", effectiveSignal, observer, undefined, imageResources);
     return { thread: { ...thread, historyTurnCount: initialTurnsPage.totalTurnCount }, initialTurnsPage };
   }
-  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: "full" | "notLoaded" | "presentation" = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false): Promise<ThreadTurnsListResponse> {
+  async readTextItems(threadId: string, params: Record<string, unknown>, signal?: AbortSignal, readNativeTurn?: TranscriptTurnLookup["readNative"]) {
+    const direction = params.sortDirection === "desc" ? "desc" : "asc";
+    const turnId = typeof params.turnId === "string" ? params.turnId : null;
+    const limit = Number.isSafeInteger(params.limit) && Number(params.limit) > 0 ? Math.min(100, Number(params.limit)) : 20;
+    let position: TextItemCursor = { threadId, turnId, direction, turnCursor: null, offset: 0 };
+    if (params.cursor != null) {
+      try {
+        if (typeof params.cursor !== "string" || !params.cursor.startsWith("transcript-text:") || params.cursor.length > 2048)
+          throw new InvalidTranscriptCursor();
+        const value = JSON.parse(Buffer.from(params.cursor.slice("transcript-text:".length), "base64url").toString("utf8"));
+        if (value.threadId !== threadId || value.turnId !== turnId || value.direction !== direction
+          || (value.turnCursor !== null && (turnId !== null || typeof value.turnCursor !== "string"))
+          || !Number.isSafeInteger(value.offset) || value.offset < 0)
+          throw new InvalidTranscriptCursor();
+        position = value;
+      } catch { throw new InvalidTranscriptCursor(); }
+    }
+    const turns = await this.page(threadId, position.turnCursor, 1, undefined, "text", direction, signal, undefined, undefined, false,
+      turnId === null ? undefined : { id: turnId, readNative: readNativeTurn });
+    const turn = turns.data[0], items = turn ? textItems(turn) : [];
+    if (position.offset > items.length) throw new InvalidTranscriptCursor();
+    if (direction === "desc") items.reverse();
+    const data = items.slice(position.offset, position.offset + limit).map(item => ({ turnId: turn!.id, item }));
+    const offset = position.offset + data.length;
+    const following = offset < items.length ? { ...position, offset }
+      : turns.nextCursor ? { ...position, turnCursor: turns.nextCursor, offset: 0 } : null;
+    return { data, nextCursor: following ? "transcript-text:" + Buffer.from(JSON.stringify(following)).toString("base64url") : null };
+  }
+
+  async page(threadId: string, cursor: string | null, limit = 10, metadata?: AppServerThread, itemsView: TranscriptItemsView = "full", sortDirection: "asc" | "desc" = "desc", signal?: AbortSignal, observer?: HistoryReadObserver, detailItemId?: string, imageResources = false, lookup?: TranscriptTurnLookup, detailItemRange?: { offset: number; maxBytes: number }, inside?: () => Promise<void>): Promise<ThreadTurnsListResponse> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return Promise.reject(new Error("Invalid transcript page size"));
     if (sortDirection !== "asc" && sortDirection !== "desc") return Promise.reject(new Error("Invalid transcript sort direction"));
     if(this.closed)throw new Error("Transcript cache closed");
     const effectiveSignal = signal ?? AbortSignal.timeout(DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS);
+    const nativeDeadline = Date.now() + DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS;
     const revision = this.revisions.get(threadId) ?? 0;
     const ensureCurrent = () => { throwIfAborted(effectiveSignal); if (this.closed || revision !== (this.revisions.get(threadId) ?? 0)) throw new Error("Transcript read invalidated"); };
     const metadataStarted = performance.now();
@@ -307,6 +349,11 @@ export class TranscriptReadCache {
         observeStart(observer, "page");
         try {
         if (cursor?.startsWith("transcript:") || cursor?.startsWith("transcript-asc:")) throw new InvalidTranscriptCursor();
+        if (lookup) {
+          if (!lookup.readNative) throw new Error("Native turn lookup is unavailable");
+          const data = await awaitWithAbort(lookup.readNative(lookup.id), effectiveSignal);
+          return { data, nextCursor: null };
+        }
         let page = await awaitWithAbort(this.port.listTurns(threadId, cursor, limit, effectiveSignal, sortDirection), effectiveSignal);
         if (itemsView !== "notLoaded" && this.port.listTurnItems) {
           const missing = page.data.filter(turn => turn.itemsView === "notLoaded");
@@ -348,7 +395,7 @@ export class TranscriptReadCache {
         const started = performance.now();
         observeStart(observer, "reconcile");
         let observed: { kind: "hit" | "rebuild" | "increment"; nativeBytes: number };
-        try { observed = await this.reconcile(threadId, path, source, snapshotSource ?? undefined, effectiveSignal, observer); }
+        try { observed = await this.reconcile(threadId, path, source, snapshotSource ?? undefined, effectiveSignal, observer, thread.historyMode === "paginated"); }
         finally { observe(observer, "reconcile", started); }
         ensureCurrent();
         const pageStarted = performance.now();
@@ -356,10 +403,10 @@ export class TranscriptReadCache {
         try {
         let page: ThreadTurnsListResponse;
         try {
-          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources);
+          page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns, detailItemRange, Boolean(inside));
         }
         catch (error) {
-          if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || attempt === 1) throw error;
+          if (object(error).code === "TRANSCRIPT_CURSOR_EXPIRED" || object(error).code === -32072 || attempt === 1) throw error;
           await this.storage.drop(threadId); continue;
         }
         if (itemsView !== "notLoaded" && this.port.listTurnItems) {
@@ -375,6 +422,28 @@ export class TranscriptReadCache {
           for (let offset = 0; offset < hydrationTurns.length; offset += batchSize) {
             ensureCurrent();
             const hydrated = await Promise.allSettled(hydrationTurns.slice(offset, offset + batchSize).map(async turn => {
+              if (this.port.nativeSqliteItems && source) {
+                const path = join(this.directory, `.cancel-${randomUUID()}`);
+                let written = Promise.resolve();
+                const abort = () => { written = writeFile(path, "cancelled", { mode: 0o600 }); void written.catch(() => {}); };
+                effectiveSignal.addEventListener("abort", abort, { once: true });
+                try {
+                  ensureCurrent();
+                  if (await this.storage.hydrateNative(threadId, turn, source.nativeHome, { path, deadline: nativeDeadline })) {
+                    ensureCurrent(); return { turn, items: undefined, imported: true };
+                  }
+                  if (this.port.nativeRawSocket && this.port.turnReadParams) {
+                    const params = await this.port.turnReadParams(threadId, turn.id, effectiveSignal);
+                    ensureCurrent();
+                    if (await this.storage.hydrateNativeRPC(threadId, turn, source.nativeHome, this.port.nativeRawSocket, params, { path, deadline: nativeDeadline })) {
+                      ensureCurrent(); return { turn, items: undefined, imported: true };
+                    }
+                  }
+                } finally {
+                  effectiveSignal.removeEventListener("abort", abort);
+                  await written.catch(() => {}); await rm(path, { force: true });
+                }
+              }
             const items = await this.itemReadScheduler.run(threadId, effectiveSignal, () => awaitWithAbort(
                 this.port.listTurnItems!(threadId, turn.id, effectiveSignal, "cache-page"), effectiveSignal),
                 ms => observeContext(observer, { itemQueueMs: ms }));
@@ -392,17 +461,23 @@ export class TranscriptReadCache {
               attempt--; continue readAttempts;
             }
             ensureCurrent();
-            const materialized = hydrated.flatMap(result=>result.status==="fulfilled"?[{...result.value.turn,items:result.value.items,itemsView:"full" as const}]:[]);
+            const materialized = hydrated.flatMap(result=>result.status==="fulfilled" && !('imported' in result.value)?[{...result.value.turn,items:result.value.items,itemsView:"full" as const}]:[]);
             const resources = await this.prepareImages(threadId, materialized, effectiveSignal);
             ensureCurrent();
             await this.storage.hydrate(threadId, materialized, resources);
             ensureCurrent();
           }
-          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources);
+          if (hydrationTurns.length) page = await this.storage.readPage(threadId, cursor, limit, itemsView, sortDirection, detailItemId, imageResources, lookup?.id, this.pageBytes, this.hydrationTurns === undefined ? undefined : 0, detailItemRange, Boolean(inside));
         }
+        if (inside) await inside();
         await awaitWithAbort((snapshotSource ?? source)!.validate(), effectiveSignal); ensureCurrent();
         this.measured?.({ ...observed, ms: performance.now() - started });
         return page;
+        } catch (error) {
+          ensureCurrent();
+          const code = object(error).code;
+          if (code === "TRANSCRIPT_CURSOR_EXPIRED" || typeof code === "number" || attempt === 1) throw error;
+          await this.storage.drop(threadId);
         } finally { observe(observer, "page", pageStarted); }
       }
       throw new Error("Transcript rebuild failed");
@@ -413,6 +488,15 @@ export class TranscriptReadCache {
     const resources = await this.port.prepareImageResources?.(threadId, turns, signal) ?? {};
     throwIfAborted(signal);
     return resources;
+  }
+  async itemsPage(threadId: string, turnId: string, cursor: string | null, limit: number, direction: "asc" | "desc", signal?: AbortSignal) {
+    let result: Awaited<ReturnType<TranscriptCacheWorker["readItemsPage"]>> | undefined;
+    await this.page(threadId, null, 1, undefined, "presentation", "desc", signal, undefined, undefined, false, { id: turnId }, undefined, async () => {
+      result = await this.storage.readItemsPage(threadId, turnId, cursor, limit, direction, this.pageBytes ?? 8 * 1024 * 1024);
+    });
+    throwIfAborted(signal);
+    if (!result) throw new Error("Native Item page is unavailable");
+    return result;
   }
   private async nativePage(threadId: string, cursor: string | null, signal?: AbortSignal, initialLimit = 100): Promise<NativePage> {
     for (let limit = initialLimit; ; limit = Math.max(1, Math.floor(limit / 2))) {
@@ -453,7 +537,7 @@ export class TranscriptReadCache {
     const resources = await this.prepareImages(threadId, turns, signal);
     return this.storage.snapshot(threadId,turns,{position:source.position,identity:source.identity,path:source.path},watermark,meta,rebuild,resources);
   }
-  private async reconcile(threadId: string, path: string, source: NativeRolloutSource | undefined, snapshotSource?: NativeTranscriptSnapshotSource, signal?: AbortSignal, observer?: HistoryReadObserver): Promise<{ kind: "hit" | "rebuild" | "increment"; nativeBytes: number }> {
+  private async reconcile(threadId: string, path: string, source: NativeRolloutSource | undefined, snapshotSource?: NativeTranscriptSnapshotSource, signal?: AbortSignal, observer?: HistoryReadObserver, requireNativeProjection = false): Promise<{ kind: "hit" | "rebuild" | "increment"; nativeBytes: number }> {
     throwIfAborted(signal);
     const native = snapshotSource ? { ...snapshotSource } : await stamp(path);
     native.watermark = JSON.stringify([(snapshotSource ?? source)!.key, native.watermark]);
@@ -490,12 +574,20 @@ export class TranscriptReadCache {
       observeStart(observer, "scan");
       let read: Awaited<ReturnType<typeof readRolloutIncrement<string>>>;
       try { read = await readRolloutIncrement<string>({ path, nativeHome: source!.nativeHome, source, cursor, identity,
+        lineScanBytes: native.position - cursor, signal,
         select: head => /"type"\s*:\s*"(?:event_msg|turn_context|compacted)"/.test(head),
         retain: (row: any) => {
           const p = object(row.payload);
           if (row.type === "compacted" || p.type === "thread_rolled_back") rebuild = true;
           return typeof p.turn_id === "string" ? p.turn_id : null;
-        }, oversized: () => false,
+        }, oversized: head => {
+          const kind = /"type"\s*:\s*"([^"]+)"/.exec(head)?.[1];
+          if (kind !== "response_item" && kind !== "event_msg" && kind !== "turn_context") return true;
+          if (/"type"\s*:\s*"thread_rolled_back"/.test(head)) return true;
+          const id = /"turn_id"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(head)?.[1];
+          if (id) { try { dirty.add(JSON.parse(id)); } catch { return true; } }
+          return false;
+        },
       }); } finally { observe(observer, "scan", scanStarted); }
       bytes += read.bytes; identity = read.identity;
       for (const id of read.events) dirty.add(id);
@@ -535,10 +627,11 @@ export class TranscriptReadCache {
     if (!rebuild) {
       // A missing boundary implies a native rewrite. Start fresh next read and
       // never publish this suffix against stale older rows.
-      if (max.seq !== null && !reachedBoundary) { await this.storage.drop(threadId); return this.reconcile(threadId, path, source, snapshotSource, signal, observer); }
+      if (max.seq !== null && !reachedBoundary) { await this.storage.drop(threadId); return this.reconcile(threadId, path, source, snapshotSource, signal, observer, requireNativeProjection); }
       const resources = await this.prepareImages(threadId, fresh, signal);
       await this.storage.append(threadId,fresh.reverse(),Number(max.seq??-1)+1,resources);
     }
+    if (this.port.nativeSqliteItems && source) await this.storage.assertNativeProgress(threadId, source.nativeHome, path, cursor, requireNativeProjection);
     await this.storage.finish(threadId,native.watermark,cursor,native.identity,path,meta?.epoch??randomUUID());
     return { kind: rebuild ? "rebuild" : "increment", nativeBytes: bytes };
   }

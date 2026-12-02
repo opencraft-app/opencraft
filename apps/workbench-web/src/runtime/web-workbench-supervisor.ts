@@ -151,6 +151,12 @@ import {
 } from "./workbench-navigation-transaction";
 
 import { appServerUrl, BoundedCheckpointMap, BrowserDisplayContinuity, createWebWorkbenchCommands, createWorkbenchQueryClient, currentProductDatabaseName, currentProductStorageKey, readLocalPreference, setLocalPreference, currentWorkbenchPlatform, hostDefinitionProfile, HostlessWebWorkbenchApplicationSupervisor, parseWebHostDefinitions, persistProvisionedHost, profileDescriptor, provisionWebSocketHost, refreshBundledHostProfiles, rememberedThreadId, WebWorkbenchApplicationSupervisor, WebWorkbenchSupervisorOptions } from './workbench-application-services';
+import {
+  consumePendingMobileRelayUrls,
+  mobileContainer,
+  reloadMobileWorkbench,
+  subscribeMobileRelayUrl,
+} from "./mobile-container";
 import { ClientResources } from "@opencraft/document-storage/client-resources";
 import { ClientLocalDocuments, type ClientLocalDocumentName } from "@opencraft/document-storage/client-local-documents";
 import { openClientResourcePersistence } from "./client-resource-persistence";
@@ -729,14 +735,15 @@ export async function createWebWorkbenchApplicationSupervisor(
         };
       };
     }).opencraftDesktop?.relay;
-    if (isRelayEntryUrl || (platform === "electron" && desktopRelayBridge)) {
+    const hasMobileContainer = mobileContainer() !== null;
+    if (isRelayEntryUrl || (platform === "electron" && desktopRelayBridge) || hasMobileContainer) {
       const loadRelayClient = () => import("./cloud-relay-client");
       const { closeCloudRelayStandalonePortal, getCloudRelayPairingState, openCloudRelayStandalonePortal, requestWorkbenchReinitialize } =
         await import("./cloud-relay-banner-state");
       let relayBootstrapCompleted = false;
       const activatePairedSession = async (
         session: import("./cloud-relay-client").StoredCloudRelaySession,
-        isBrowserEntry: boolean,
+        reinitializeWhenReady: boolean,
       ) => {
         const mod = await loadRelayClient();
         const nextHostId = await mod.provisionCloudRelaySessionProfiles(hostProfiles, session);
@@ -745,10 +752,12 @@ export async function createWebWorkbenchApplicationSupervisor(
           window.sessionStorage.setItem("opencraft.hub-entered-session", "1");
         } catch {}
         closeCloudRelayStandalonePortal();
-        if (isBrowserEntry && relayBootstrapCompleted) {
+        if (reinitializeWhenReady) {
           if (connectedCommands) {
-            await connectedCommands.selectHost(nextHostId).catch(() => requestWorkbenchReinitialize());
-          } else {
+            await connectedCommands.selectHost(nextHostId).catch(() => {
+              if (!reloadMobileWorkbench()) requestWorkbenchReinitialize();
+            });
+          } else if (!reloadMobileWorkbench()) {
             requestWorkbenchReinitialize();
           }
         }
@@ -756,26 +765,40 @@ export async function createWebWorkbenchApplicationSupervisor(
       if (isRelayEntryUrl) {
         const mod = await loadRelayClient();
         const immediateSession = await mod.redeemCloudRelayUrl(initialBrowserEntryHref, (session) =>
-          activatePairedSession(session, true),
+          activatePairedSession(session, relayBootstrapCompleted),
         );
         if (!immediateSession && getCloudRelayPairingState().phase !== "idle") {
           openCloudRelayStandalonePortal();
         }
         relayBootstrapCompleted = true;
       }
-      if (platform === "electron" && desktopRelayBridge) {
-        const queuedPairUrls = await desktopRelayBridge.consumePairUrls?.().catch(() => [] as const) ?? [];
-        if (queuedPairUrls.length > 0) {
+      const drainAndSubscribe = async (
+        queued: readonly string[],
+        subscribe?: (cb: (url: string) => void) => (() => void) | void,
+      ) => {
+        if (queued.length > 0) {
           const mod = await loadRelayClient();
-          for (const pairUrl of queuedPairUrls) {
-            await mod.redeemCloudRelayUrl(pairUrl, (session) => activatePairedSession(session, false));
+          for (const pairUrl of queued) {
+            await mod.redeemCloudRelayUrl(pairUrl, (session) => activatePairedSession(session, relayBootstrapCompleted));
           }
         }
-        const stopPairUrl = desktopRelayBridge.onPairUrl?.((pairUrl) => {
-          void loadRelayClient().then((mod) => mod.redeemCloudRelayUrl(pairUrl, (session) => activatePairedSession(session, false)));
+        const stop = subscribe?.((pairUrl) => {
+          void loadRelayClient().then((mod) =>
+            mod.redeemCloudRelayUrl(pairUrl, (session) => activatePairedSession(session, true)),
+          );
         });
-        if (stopPairUrl) startupRollback.push(stopPairUrl);
+        if (stop) startupRollback.push(stop);
+      };
+      if (platform === "electron" && desktopRelayBridge) {
+        await drainAndSubscribe(
+          (await desktopRelayBridge.consumePairUrls?.().catch(() => [] as const)) ?? [],
+          desktopRelayBridge.onPairUrl?.bind(desktopRelayBridge),
+        );
       }
+      if (hasMobileContainer) {
+        await drainAndSubscribe(consumePendingMobileRelayUrls(), subscribeMobileRelayUrl);
+      }
+      relayBootstrapCompleted = true;
     }
   }
   const earlyServerRevocations: DesktopServerConnection[] = [];

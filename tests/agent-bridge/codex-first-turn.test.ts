@@ -1,11 +1,14 @@
 import test from 'node:test';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { CodexOwnerConnection } from '../../apps/agent-bridge-host/src/codex-owner';
 import { CodexBridgeRuntime } from '../../apps/agent-bridge-host/src/codex-runtime';
 
 const environment={OPENCRAFT_THREAD_CLI:'reserved-execution-launcher',PATH:'reserved-path'};
 const settings={sandbox:{type:'workspaceWrite',writableRoots:['/allowed'],networkAccess:false,excludeTmpdirEnvVar:true,excludeSlashTmp:true},approvalPolicy:'on-request',approvalsReviewer:'user',model:'fixture',reasoningEffort:'low'};
-function fixture(options:{history?:boolean;duringRead?:(owner:CodexOwnerConnection,includeTurns:boolean)=>boolean|void}={}) {
+function fixture(options:{history?:boolean;headerUnmaterialized?:boolean;duringRead?:(owner:CodexOwnerConnection,includeTurns:boolean)=>boolean|void}={}) {
   const calls:{method:string;params:any}[]=[];
   let loaded=true,history=options.history??false;
   const owner=new CodexOwnerConnection('/unused','unused',()=>{},()=>{},()=>{});
@@ -13,6 +16,13 @@ function fixture(options:{history?:boolean;duringRead?:(owner:CodexOwnerConnecti
     calls.push(frame);queueMicrotask(()=>{
       const reply=(result:any)=>(owner as any).receive({id:frame.id,result});
       if(frame.method==='thread/start')return reply({...settings,thread:{id:'native',status:{type:'idle'},turns:[]}});
+      if(frame.method==='thread/turns/list'){
+        assert.equal(frame.params.itemsView,'notLoaded');
+        if(options.headerUnmaterialized)return (owner as any).receive({id:frame.id,error:{code:-32600,message:'thread native is not materialized yet; thread/turns/list is unavailable before first user message'}});
+        if(options.duringRead?.(owner,true))history=true;
+        if(!history)return (owner as any).receive({id:frame.id,error:{code:-32601,message:'list_turns is not supported yet'}});
+        return reply({data:[{id:'existing',items:[],itemsView:'notLoaded'}],nextCursor:null});
+      }
       if(frame.method==='thread/read'){
         if(options.duringRead?.(owner,frame.params.includeTurns===true))history=true;
         if(frame.params.includeTurns&&!history)return (owner as any).receive({id:frame.id,error:{code:-32600,message:'thread native is not materialized yet; includeTurns is unavailable before first user message'}});
@@ -50,10 +60,85 @@ test('first admitted Turn uses creation-installed namespace, preserving identity
   assert.equal(identities.length,1);assert.equal(identities[0].params.providerThreadId,'native');
 });
 
+test('Native unmaterialized Turn-header diagnostic preserves the installed first-Turn configuration', async () => {
+  const f=fixture({headerUnmaterialized:true});await f.create();
+  await f.owner.configureExecution('native',environment);
+  assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);
+  assert.ok(f.calls.some(c=>c.method==='thread/turns/list'));
+  assert.ok(!f.calls.some(c=>['thread/resume','thread/unsubscribe','thread/settings/update'].includes(c.method)));
+});
+
+test('an unmaterialized first Turn installs fresh Git and personal environment before input without full history',async(t)=>{
+  const root=await mkdtemp(join(tmpdir(),'codex-first-turn-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const path=join(root,'rollout.jsonl');
+  const f=fixture({headerUnmaterialized:true});
+  const write=(f.owner as any).write;
+  let persisted=false,loaded=true;
+  (f.owner as any).write=(frame:any)=>{
+    if(frame.method==='thread/read'){f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path,section:null,status:{type:loaded?'idle':'notLoaded'},ephemeral:false}}}));}
+    if(frame.method==='thread/section/move'){
+      f.calls.push(frame);
+      assert.equal(frame.params.sectionId,'opencraft:materialize-only');
+      void writeFile(path,'{"type":"session_meta"}\n').then(()=>{persisted=true;(f.owner as any).receive({id:frame.id,error:{code:-32600,message:'section opencraft:materialize-only does not exist'}});});return;
+    }
+    if(frame.method==='thread/unsubscribe')loaded=false;
+    if(frame.method==='thread/resume'){f.calls.push(frame);return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native'}}}));}
+    return write(frame);
+  };
+  await f.create();
+  const delivery={key:'turn-environment',locator:{kind:'turn',hostId:'local-codex',threadId:'native',inputId:'first'}};
+  const git={...environment,GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'user.name',GIT_CONFIG_VALUE_0:'fixture'};
+  await f.owner.configureExecution('native',git,Date.now()+5000,null,delivery);
+  await f.owner.request('turn/start',{threadId:'native',input:[{type:'text',text:'hello'}]});
+  const resume=f.calls.filter(c=>c.method==='thread/resume').at(-1)!;
+  assert.deepEqual(resume.params.config['shell_environment_policy.set'],git);
+  assert.deepEqual(resume.params.__opencraftEnvironmentLaunch,delivery);
+  assert.equal(persisted,true);
+  assert.ok(!f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
+  assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);
+  assert.equal(f.calls.filter(c=>c.method==='thread/unsubscribe').length,1);
+  assert.equal(resume.params.sandbox,'workspace-write');
+  assert.equal(resume.params.approvalPolicy,settings.approvalPolicy);
+  assert.equal(resume.params.approvalsReviewer,settings.approvalsReviewer);
+  const restored=f.calls.find(c=>c.method==='thread/settings/update')!.params;
+  assert.deepEqual(restored.sandboxPolicy,settings.sandbox);
+  assert.equal(restored.approvalPolicy,settings.approvalPolicy);
+  assert.equal(restored.approvalsReviewer,settings.approvalsReviewer);
+});
+
+for(const scenario of [
+  {name:'sectioned allocation',section:{id:'kept'},fork:false,unmaterialized:true},
+  {name:'missing section evidence',section:undefined,fork:false,unmaterialized:true},
+  {name:'fork allocation',section:null,fork:true,unmaterialized:true},
+  {name:'unsupported turn listing without a rollout',section:null,fork:false,unmaterialized:false},
+]) test(`first-Turn materialization refuses ${scenario.name} without moving its section`,async(t)=>{
+  const root=await mkdtemp(join(tmpdir(),'codex-first-turn-refusal-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const f=fixture({headerUnmaterialized:scenario.unmaterialized});
+  const write=(f.owner as any).write;
+  (f.owner as any).write=(frame:any)=>{
+    if(frame.method==='thread/read'){
+      f.calls.push(frame);assert.notEqual(frame.params.includeTurns,true);
+      return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{thread:{id:'native',path:join(root,'missing.jsonl'),section:scenario.section,status:{type:'idle'},ephemeral:false}}}));
+    }
+    if(frame.method==='thread/fork'){
+      f.calls.push(frame);
+      return queueMicrotask(()=>(f.owner as any).receive({id:frame.id,result:{...settings,thread:{id:'native',status:{type:'idle'},turns:[]}}}));
+    }
+    return write(frame);
+  };
+  if(scenario.fork)await f.owner.request('thread/fork',{threadId:'source',excludeTurns:true,config:{'shell_environment_policy.set':environment}});
+  else await f.create();
+  await assert.rejects(f.owner.configureExecution('native',{...environment,GIT_CONFIG_COUNT:'0'}),/cliUnavailable/);
+  assert.ok(!f.calls.some(c=>['thread/section/move','thread/unsubscribe','thread/resume','turn/start'].includes(c.method)));
+});
+
 test('a created thread with materialized history keeps native identity and the existing resume path',async()=>{
   const f=fixture({history:true});await f.create();
   await f.owner.configureExecution('native',environment);
-  assert.ok(f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
+  assert.ok(f.calls.some(c=>c.method==='thread/turns/list'&&c.params.itemsView==='notLoaded'));
+  assert.ok(!f.calls.some(c=>c.method==='thread/read'&&c.params.includeTurns));
   assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);
   assert.equal(f.calls.filter(c=>c.method==='thread/resume').length,2);
   const apply=f.calls.filter(c=>c.method==='thread/resume').at(-1)!.params;
@@ -268,6 +353,7 @@ test('forked session with existing parent turns uses fork-installed CLI and MCP 
           thread: { id: 'native-fork', parentThreadId: 'native-parent', status: { type: 'idle' }, turns: forkTurns },
         });
       }
+      if (frame.method === 'thread/turns/list') return reply({ data: forkTurns.map(turn => ({ ...turn, items: [], itemsView: 'notLoaded' })), nextCursor: null });
       if (frame.method === 'thread/read') {
         return reply({
           thread: {
@@ -366,6 +452,8 @@ test('forked session whose history advanced externally after fork invalidates fo
       if (frame.method === 'thread/fork') {
         return reply({ ...settings, thread: { id: 'native-fork', status: { type: 'idle' }, turns: [{ id: 't1' }] } });
       }
+      if (frame.method === 'thread/turns/list') return reply({ data: calls.filter(c => c.method === 'thread/turns/list').length === 1
+        ? [{ id: 't1' }] : [{ id: 't1' }, { id: 'external-turn' }], nextCursor: null });
       if (frame.method === 'thread/read') {
         return reply({
           thread: {

@@ -2,10 +2,10 @@ import type { OwnerCalls } from "@opencraft/worker-owner";
 import type { ServerDatabaseHandle } from "@opencraft/storage-node/server-repository";
 import type { Principal } from "@opencraft/identity-core";
 import type { ActorContext } from "@opencraft/identity-core/actors";
-import { ActorStore } from "./actors.js";
+import { ActorStore, type HumanBindingProof } from "./actors.js";
 import { HumanAccounts, type HumanLogin } from "./human-accounts.js";
 import { MembershipStore, type MemberRole } from "./index.js";
-import type { CommitFence } from "./commit-fence.js";
+import { CommitFenceDenied, type CommitFence } from "./commit-fence.js";
 import type {
   LocalAccountPasswordExpectation,
   LocalAccountPasswordUpgrades,
@@ -83,11 +83,11 @@ export class IdentityWriteOwner {
     if (!upgrade) throw new Error("Local password upgrade unavailable in this owner");
     return upgrade(id, expected, salt, passwordDigest);
   }
-  bindHuman(owner: ActorContext, principal: Principal): boolean {
-    return this.#actors.bindHuman(owner, principal);
+  bindHuman(owner: ActorContext, principal: Principal, proof?: HumanBindingProof): boolean {
+    return this.#actors.bindHuman(owner, principal, proof);
   }
-  unbindHuman(owner: ActorContext, binding: Pick<Principal, "provider" | "subject">): void {
-    this.#actors.unbindHuman(owner, binding);
+  unbindHuman(owner: ActorContext, binding: Pick<Principal, "provider" | "subject">, proof?: HumanBindingProof): void {
+    this.#actors.unbindHuman(owner, binding, proof);
   }
   createSession(token: number, displayName: string, operator: string) {
     return this.#fenced(token, () => this.#actors.createSession(displayName, operator));
@@ -123,8 +123,9 @@ export class IdentityWriteOwner {
     actorId: string | null,
   ): void {
     this.#fenced(token, () => {
-      this.#members.set(binding, role, enabled, operator);
-      if (actorId) this.#members.setActor(actorId, role, enabled, operator);
+      const boundActorId = this.#actors.findHuman(binding)?.id ?? null;
+      if (boundActorId !== actorId) throw new CommitFenceDenied();
+      this.#members.set(binding, role, enabled, operator, actorId);
     });
   }
   setActorMembership(token: number, actorId: string, role: MemberRole, enabled: boolean, operator: string): void {
@@ -296,19 +297,19 @@ export class IdentityWrites implements LocalAccountPasswordUpgrades {
   ): Promise<boolean> {
     return this.#call(() => this.owner.upgradeLocalPassword(id, expected, salt, passwordDigest));
   }
-  async bindHuman(owner: ActorContext, principal: Principal): Promise<void> {
+  async bindHuman(owner: ActorContext, principal: Principal, proof?: HumanBindingProof): Promise<void> {
     await this.#call(
-      () => this.owner.bindHuman(owner, principal),
+      () => this.owner.bindHuman(owner, principal, proof),
       (changed) => {
         if (changed !== undefined) this.actors.ownerCommitted(changed ? owner.actorId : undefined);
       },
     );
   }
-  async unbindHuman(owner: ActorContext, binding: Pick<Principal, "provider" | "subject">): Promise<void> {
+  async unbindHuman(owner: ActorContext, binding: Pick<Principal, "provider" | "subject">, proof?: HumanBindingProof): Promise<void> {
     let unbound = false;
     await this.#call(
       async () => {
-        await this.owner.unbindHuman(owner, binding);
+        await this.owner.unbindHuman(owner, binding, proof);
         unbound = true;
       },
       () => {

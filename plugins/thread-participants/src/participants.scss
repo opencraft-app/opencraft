@@ -27,6 +27,7 @@ $participant-size: 20px;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
+  .thread-participants__avatar[data-overlap] { margin-inline-start: -6px; }
 }
 .thread-participants__total {
   @include typography.role(count-badge, tertiary);

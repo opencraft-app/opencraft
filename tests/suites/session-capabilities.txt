@@ -1,0 +1,3 @@
+tests/execution/capability-execution-context.test.ts
+tests/execution/git-status-capability.test.ts
+tests/execution/session-capabilities.test.ts

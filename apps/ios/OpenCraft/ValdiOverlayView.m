@@ -1,8 +1,14 @@
 #import "ValdiOverlayView.h"
 #import "ValdiIconImageLoader.h"
 
-#if defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) && OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK && __has_include(<OpenCraftValdi/SCValdiRuntime.h>)
-#define OPENCRAFT_HAS_VALDI_RUNTIME 1
+#if !defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) || !OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK
+#error "OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1 is mandatory for OpenCraft iOS builds."
+#endif
+
+#if !__has_include(<OpenCraftValdi/SCValdiRuntime.h>)
+#error "OpenCraftValdi.xcframework is missing. Run `npm run build:valdi:ios` before compiling OpenCraft iOS."
+#endif
+
 #import <OpenCraftValdi/SCValdiConfiguration.h>
 #import <OpenCraftValdi/SCValdiContextProtocol.h>
 #import <OpenCraftValdi/SCValdiFunctionWithBlock.h>
@@ -10,9 +16,101 @@
 #import <OpenCraftValdi/SCValdiRuntime.h>
 #import <OpenCraftValdi/SCValdiRuntimeManager.h>
 #import <OpenCraftValdi/UIView+ValdiObjects.h>
-#else
-#define OPENCRAFT_HAS_VALDI_RUNTIME 0
-#endif
+#import <objc/message.h>
+#import <objc/runtime.h>
+
+static BOOL OpenCraftViewHasValdiTapRecognizer(UIView *view) {
+    for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
+        NSString *className = NSStringFromClass([recognizer class]);
+        if ([className hasPrefix:@"SCValdi"]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL OpenCraftSubtreeHasInteractiveControl(UIView *root, UIView *candidate) {
+    if (candidate != root) {
+        if ([candidate isKindOfClass:[UIControl class]] ||
+            [candidate isKindOfClass:[UITextField class]] ||
+            [candidate isKindOfClass:[UITextView class]] ||
+            OpenCraftViewHasValdiTapRecognizer(candidate)) {
+            return YES;
+        }
+    }
+    for (UIView *subview in candidate.subviews) {
+        if (OpenCraftSubtreeHasInteractiveControl(root, subview)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void OpenCraftNormalizeGlassHierarchy(UIView *view) {
+    if (!view) return;
+    Class glassEffectClass = NSClassFromString(@"UIGlassEffect");
+    if (glassEffectClass && [view isKindOfClass:[UIVisualEffectView class]]) {
+        UIVisualEffectView *effectView = (UIVisualEffectView *)view;
+        UIVisualEffect *effect = effectView.effect;
+        if (effect && [effect isKindOfClass:glassEffectClass] &&
+            !OpenCraftViewHasValdiTapRecognizer(effectView) &&
+            OpenCraftSubtreeHasInteractiveControl(effectView, effectView)) {
+            @try {
+                id currentInteractive = [effect valueForKey:@"interactive"];
+                if ([currentInteractive respondsToSelector:@selector(boolValue)] && [currentInteractive boolValue]) {
+                    UIVisualEffect *updated = [effect copy];
+                    [updated setValue:@NO forKey:@"interactive"];
+                    effectView.effect = updated;
+                }
+            } @catch (__unused NSException *exception) {
+                // Keep compatibility across SDK builds where UIGlassEffect keys differ.
+            }
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        OpenCraftNormalizeGlassHierarchy(subview);
+    }
+}
+
+static void OpenCraftInstallValdiGlassCoexistenceOnClass(NSString *className) {
+    Class targetClass = NSClassFromString(className);
+    if (!targetClass) return;
+    SEL selector = @selector(gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:);
+    Method existingMethod = class_getInstanceMethod(targetClass, selector);
+    BOOL (*originalImp)(id, SEL, UIGestureRecognizer *, UIGestureRecognizer *) = NULL;
+    if (existingMethod) {
+        originalImp = (BOOL (*)(id, SEL, UIGestureRecognizer *, UIGestureRecognizer *))method_getImplementation(existingMethod);
+    }
+    IMP replacement = imp_implementationWithBlock(^BOOL(id selfObj, UIGestureRecognizer *gestureRecognizer, UIGestureRecognizer *otherGestureRecognizer) {
+        UIView *ownView = gestureRecognizer.view;
+        UIView *otherView = otherGestureRecognizer.view;
+        if (ownView && otherView && ownView != otherView && [ownView isDescendantOfView:otherView]) {
+            if ([otherView isKindOfClass:[UIVisualEffectView class]] ||
+                [NSStringFromClass([otherView class]) containsString:@"Glass"]) {
+                return YES;
+            }
+        }
+        if (originalImp) {
+            return originalImp(selfObj, selector, gestureRecognizer, otherGestureRecognizer);
+        }
+        return NO;
+    });
+    if (existingMethod) {
+        if (!class_addMethod(targetClass, selector, replacement, method_getTypeEncoding(existingMethod))) {
+            method_setImplementation(existingMethod, replacement);
+        }
+    } else {
+        class_addMethod(targetClass, selector, replacement, "B@:@@");
+    }
+}
+
+static void OpenCraftInstallValdiGlassGestureCompatibility(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        OpenCraftInstallValdiGlassCoexistenceOnClass(@"SCValdiTapGestureRecognizer");
+        OpenCraftInstallValdiGlassCoexistenceOnClass(@"SCValdiFastDoubleTapGestureRecognizer");
+    });
+}
 
 static void PerformSystemHaptic(NSString *style) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -32,11 +130,11 @@ static void PerformSystemHaptic(NSString *style) {
     });
 }
 
-#if OPENCRAFT_HAS_VALDI_RUNTIME
 static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     static SCValdiRuntimeManager *manager;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        OpenCraftInstallValdiGlassGestureCompatibility();
         manager = [SCValdiRuntimeManager new];
         [manager updateConfiguration:^(SCValdiConfiguration *configuration) {
             configuration.imageLoaders = @[[ValdiIconImageLoader sharedLoader]];
@@ -55,33 +153,39 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     });
     return manager.mainRuntime;
 }
-#endif
 
 @implementation ValdiOverlayView {
     UIView *_valdiContent;
     NSDictionary<NSString *, id> *_lastState;
+    NSDictionary<NSString *, id> *_pairingProps;
     CGFloat _safeTop;
     CGFloat _safeBottom;
     CGFloat _safeRight;
     CGFloat _keyboardHeight;
     BOOL _interactiveModal;
     BOOL _floatingControlVisible;
+    BOOL _pairingBannerVisible;
 }
 
 + (BOOL)isRuntimeLinked {
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     return YES;
-#else
-    return NO;
-#endif
 }
 
 + (id)sharedRuntime {
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     return OpenCraftValdiMainRuntime();
-#else
-    return nil;
-#endif
+}
+
+- (UIView *)mountedValdiView {
+    return _valdiContent;
+}
+
++ (void)normalizeGlassContainersInView:(UIView *)rootView {
+    if (!rootView) return;
+    OpenCraftNormalizeGlassHierarchy(rootView);
+    __weak UIView *weakRoot = rootView;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        OpenCraftNormalizeGlassHierarchy(weakRoot);
+    });
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -91,7 +195,7 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         self.opaque = NO;
         self.userInteractionEnabled = NO;
         _lastState = @{@"mode": @"idle"};
-#if OPENCRAFT_HAS_VALDI_RUNTIME
+        _pairingProps = @{};
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillChangeFrameNotification
@@ -100,7 +204,6 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
                                                  selector:@selector(handleKeyboardNotification:)
                                                      name:UIKeyboardWillHideNotification
                                                    object:nil];
-#endif
     }
     return self;
 }
@@ -113,11 +216,14 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     PerformSystemHaptic(style ?: @"selection");
 }
 
-#if OPENCRAFT_HAS_VALDI_RUNTIME
 - (NSDictionary<NSString *, id> *)buildMergedViewModel {
     NSMutableDictionary<NSString *, id> *vm = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (_pairingProps.count > 0) {
+        [vm addEntriesFromDictionary:_pairingProps];
+    }
     vm[@"safeAreaTop"] = @(_safeTop);
     vm[@"safeAreaBottom"] = @(_safeBottom);
+    vm[@"safeAreaRight"] = @(_safeRight);
     vm[@"keyboardHeight"] = @(_keyboardHeight);
 
     __weak typeof(self) weakSelf = self;
@@ -222,6 +328,57 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         });
         return YES;
     }];
+    vm[@"onConnectInboundLink"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        NSString *kind = [SCValdiMarshallerGetString(marshaller, 0) copy] ?: @"";
+        NSString *targetUrl = [SCValdiMarshallerGetString(marshaller, 1) copy] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && strongSelf.onConnectInboundLink) {
+                strongSelf.onConnectInboundLink(kind, targetUrl);
+            }
+        });
+        return YES;
+    }];
+    vm[@"onPrefillSourceUrl"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        NSString *sourceUrl = [SCValdiMarshallerGetString(marshaller, 0) copy] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_pairingBannerVisible = NO;
+                [strongSelf refreshDisplayVisibility];
+                if (strongSelf.onPrefillSourceUrl) {
+                    strongSelf.onPrefillSourceUrl(sourceUrl);
+                }
+            }
+        });
+        return YES;
+    }];
+    vm[@"onPairingBannerAction"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_pairingBannerVisible = NO;
+                [strongSelf refreshDisplayVisibility];
+                if (strongSelf.onPairingBannerAction) {
+                    strongSelf.onPairingBannerAction();
+                }
+            }
+        });
+        return YES;
+    }];
+    vm[@"onPairingBannerDismiss"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_pairingBannerVisible = NO;
+                [strongSelf refreshDisplayVisibility];
+                if (strongSelf.onPairingBannerDismiss) {
+                    strongSelf.onPairingBannerDismiss();
+                }
+            }
+        });
+        return YES;
+    }];
     return vm;
 }
 
@@ -241,7 +398,20 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         [self addSubview:_valdiContent];
     }
 }
-#endif
+- (void)refreshDisplayVisibility {
+    BOOL needsDisplay = _interactiveModal || _floatingControlVisible || _pairingBannerVisible;
+    if (needsDisplay) {
+        [self ensureValdiMounted];
+    }
+    if (_valdiContent) {
+        _valdiContent.valdiContext.viewModel = [self buildMergedViewModel];
+        _valdiContent.hidden = !needsDisplay;
+        if (needsDisplay) {
+            [ValdiOverlayView normalizeGlassContainersInView:_valdiContent];
+        }
+    }
+    self.userInteractionEnabled = needsDisplay;
+}
 
 - (void)applyState:(NSDictionary<NSString *, id> *)state
   interactiveModal:(BOOL)interactiveModal
@@ -251,23 +421,47 @@ floatingControlVisible:(BOOL)floatingControlVisible {
     _floatingControlVisible = floatingControlVisible;
     BOOL dark = [_lastState[@"dark"] respondsToSelector:@selector(boolValue)] && [_lastState[@"dark"] boolValue];
     self.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-#if OPENCRAFT_HAS_VALDI_RUNTIME
-    BOOL needsDisplay = interactiveModal || floatingControlVisible;
-    if (needsDisplay) {
-        [self ensureValdiMounted];
-    }
-    if (_valdiContent) {
-        _valdiContent.valdiContext.viewModel = [self buildMergedViewModel];
-        _valdiContent.hidden = !needsDisplay;
-    }
-    self.userInteractionEnabled = needsDisplay;
-#else
-    self.userInteractionEnabled = NO;
-#endif
+    [self refreshDisplayVisibility];
+}
+
+- (void)presentInboundLink:(NSString *)rawUrl
+                  sequence:(NSInteger)sequence
+        allowDebugLoopback:(BOOL)allowDebugLoopback
+           connectingLabel:(NSString *)connectingLabel
+              invalidLabel:(NSString *)invalidLabel
+              dismissLabel:(NSString *)dismissLabel
+                      dark:(BOOL)dark {
+    NSMutableDictionary<NSString *, id> *next = [_pairingProps mutableCopy] ?: [NSMutableDictionary dictionary];
+    next[@"inboundSequence"] = @(sequence);
+    next[@"inboundRawUrl"] = rawUrl ?: @"";
+    next[@"allowDebugLoopback"] = @(allowDebugLoopback);
+    next[@"pairingConnectingLabel"] = connectingLabel ?: @"";
+    next[@"pairingInvalidLabel"] = invalidLabel ?: @"";
+    next[@"pairingDismissLabel"] = dismissLabel ?: @"";
+    _pairingProps = [next copy];
+
+    NSMutableDictionary<NSString *, id> *base = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
+    base[@"dark"] = @(dark);
+    _lastState = [base copy];
+    _pairingBannerVisible = YES;
+    [self refreshDisplayVisibility];
+}
+
+- (void)applyPairingBannerSync:(NSDictionary<NSString *, id> *)pairingProps
+                 bannerVisible:(BOOL)bannerVisible
+                          dark:(BOOL)dark {
+    NSMutableDictionary<NSString *, id> *next = [_pairingProps mutableCopy] ?: [NSMutableDictionary dictionary];
+    [next addEntriesFromDictionary:(pairingProps ?: @{})];
+    _pairingProps = [next copy];
+
+    NSMutableDictionary<NSString *, id> *base = [_lastState mutableCopy] ?: [NSMutableDictionary dictionary];
+    base[@"dark"] = @(dark);
+    _lastState = [base copy];
+    _pairingBannerVisible = bannerVisible;
+    [self refreshDisplayVisibility];
 }
 
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-#if OPENCRAFT_HAS_VALDI_RUNTIME
     if (!self.userInteractionEnabled || self.hidden) {
         return NO;
     }
@@ -282,13 +476,28 @@ floatingControlVisible:(BOOL)floatingControlVisible {
             pillSize + 10.0,
             pillSize
         );
-        return CGRectContainsPoint(hitRect, point);
+        if (CGRectContainsPoint(hitRect, point)) {
+            return YES;
+        }
     }
-#endif
+    if (_pairingBannerVisible) {
+        CGFloat rightMargin = MAX(16.0, _safeRight + 16.0);
+        CGFloat bottomMargin = MAX(16.0, MAX(_safeBottom + 14.0, _keyboardHeight > 0.0 ? _keyboardHeight + 12.0 : 0.0));
+        CGFloat cardWidth = MIN(372.0, MAX(120.0, self.bounds.size.width - 32.0));
+        CGFloat cardHeight = 132.0;
+        CGRect bannerRect = CGRectMake(
+            MAX(8.0, self.bounds.size.width - rightMargin - cardWidth),
+            MAX(8.0, self.bounds.size.height - bottomMargin - cardHeight),
+            cardWidth,
+            cardHeight
+        );
+        if (CGRectContainsPoint(bannerRect, point)) {
+            return YES;
+        }
+    }
     return NO;
 }
 
-#if OPENCRAFT_HAS_VALDI_RUNTIME
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
     UIEdgeInsets insets = self.safeAreaInsets;
@@ -319,6 +528,5 @@ floatingControlVisible:(BOOL)floatingControlVisible {
         _valdiContent.valdiContext.viewModel = [self buildMergedViewModel];
     }
 }
-#endif
 
 @end

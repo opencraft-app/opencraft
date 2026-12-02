@@ -1,0 +1,3 @@
+tests/chat/thread-recovery-resource.test.ts
+tests/execution/interrupted-turn-recovery.test.ts
+tests/execution/provider-turn-retry.test.ts

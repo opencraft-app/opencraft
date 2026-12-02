@@ -11,14 +11,23 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 test("one workflow releases every platform for a beta or a stable tag", () => {
   const release = read(".github/workflows/app-release.yml");
-  for (const called of ["macos-universal-release", "android-release-apk", "ios-testflight", "ios-unsigned-ipa", "server-release"]) {
+  for (const called of [
+    "macos-universal-release",
+    "android-release-apk",
+    "ios-testflight",
+    "ios-unsigned-ipa",
+    "server-release",
+  ]) {
     assert.match(release, new RegExp(`uses: \\./\\.github/workflows/${called}\\.yml`, "u"), called);
   }
   // The tag must name the product version; a stable tag needs its notes.
   assert.match(release, /node scripts\/release\/product-version\.mjs check "\$TAG"/u);
   assert.match(release, /secure_release\.py changelog \\\n\s+--tag "\$TAG" --changelog CHANGELOG\.md/u);
   // Only stable releases run the performance gate, and staging waits for it.
-  assert.match(release, /performance:\n {4}needs: tag\n {4}if: needs\.tag\.outputs\.prerelease == 'false'\n {4}uses: \.\/\.github\/workflows\/performance\.yml/u);
+  assert.match(
+    release,
+    /performance:\n {4}needs: tag\n {4}if: needs\.tag\.outputs\.prerelease == 'false'\n {4}uses: \.\/\.github\/workflows\/performance\.yml/u,
+  );
   assert.match(
     release,
     /candidate:\n {4}needs: \[tag, linux, windows, macos, android, ios_testflight, ios_unsigned, server, performance\]\n[^\n]*\n {4}if: \$\{\{ !cancelled\(\) && !failure\(\) \}\}/u,
@@ -29,10 +38,17 @@ test("one workflow releases every platform for a beta or a stable tag", () => {
   );
   // The tested server image is pushed, with its own write scope, before the release appears.
   const container = release.split("\n  container:\n")[1]?.split("\n\n  ")[0] ?? "";
-  assert.match(container, /^ {4}needs: candidate\n {4}if: \$\{\{ !cancelled\(\) && !failure\(\) && inputs\.publish \}\}/u);
+  assert.match(
+    container,
+    /^ {4}needs: candidate\n {4}if: \$\{\{ !cancelled\(\) && !failure\(\) && inputs\.publish \}\}/u,
+  );
   assert.match(container, /packages: write/u);
   assert.match(container, /run: bash scripts\/release\/publish-container-release\.sh "\$TAG"/u);
-  assert.doesNotMatch(release.split("\n  container:\n")[0], /packages: write/u, "only the container job can write packages");
+  assert.doesNotMatch(
+    release.split("\n  container:\n")[0],
+    /packages: write/u,
+    "only the container job can write packages",
+  );
   assert.match(release, /SERVER_IMAGE: \$\{\{ needs\.container\.outputs\.image \}\}/u);
   assert.match(release, /name: opencraft-ios-unsigned-\$\{\{ github\.sha \}\}/u);
   assert.match(release, /name: opencraft-android-release-\$\{\{ github\.sha \}\}/u);
@@ -214,8 +230,12 @@ test("a beta is published as a pre-release naming the uploaded TestFlight build"
   assert.match(linked.notes, /^OpenCraft v0\.2\.0-beta\.3 from commit/u);
   assert.match(linked.notes, /\[TestFlight build 0\.2\.0 \(7\)\]\(https:\/\/testflight\.apple\.com\/join\/AbC123\)/u);
   assert.match(linked.notes, /iOS unsigned IPA is for signing with your own Apple ID/u);
+  assert.match(linked.notes, /https:\/\/opencraft\.app\/download\//u);
+  assert.match(linked.notes, /https:\/\/releases\.opencraft\.app\//u);
   assert.ok(
-    linked.notes.includes(`container image \`ghcr.io/opencraft-app/opencraft-server:0.2.0-beta.3\` (linux/amd64), pinned as \`${image}\``),
+    linked.notes.includes(
+      `container image \`ghcr.io/opencraft-app/opencraft-server:0.2.0-beta.3\` (linux/amd64), pinned as \`${image}\``,
+    ),
     linked.notes,
   );
   assert.match(fixture.publish(build).notes, /- iOS: TestFlight build 0\.2\.0 \(7\); it appears/u);

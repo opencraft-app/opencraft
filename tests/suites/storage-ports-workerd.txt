@@ -1,0 +1,6 @@
+tests/storage/conversation-resources-workerd.test.ts
+tests/storage/deployment-stores-workerd.test.ts
+tests/storage/extension-stores-workerd.test.ts
+tests/storage/installation-stores-workerd.test.ts
+tests/storage/storage-ports-workerd.test.ts
+tests/storage/workspace-stores-workerd.test.ts

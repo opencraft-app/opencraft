@@ -1,0 +1,12 @@
+tests/browser/browser-appserver.test.ts
+tests/browser/browser-cdp-automation.test.mjs
+tests/browser/browser-cdp-owner.test.mjs
+tests/browser/browser-preview-bridge.test.ts
+tests/browser/browser-tool-input.test.ts
+tests/browser/browser-tools.test.ts
+tests/browser/remote-browser-controls.test.mjs
+tests/browser/remote-browser-focus.test.mjs
+tests/browser/remote-browser-touch.test.mjs
+tests/browser/remote-browser-wheel.test.mjs
+tests/desktop/browser-automation-ipc.test.ts
+tests/desktop/desktop-browser.test.ts

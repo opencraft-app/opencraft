@@ -1,0 +1,5 @@
+tests/resources/file-preview-core.test.ts
+tests/resources/host-file-downloads.test.ts
+tests/resources/html-file-previews.test.ts
+tests/resources/office-legacy-word.test.ts
+tests/resources/structured-preview.test.ts

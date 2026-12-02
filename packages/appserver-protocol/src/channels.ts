@@ -151,7 +151,7 @@ export interface ChannelChanged {
 
 export interface ChannelPerson { actorId: string; displayName: string; kind: 'human' | 'bot'; canMessage: boolean; avatar?: ChannelIdentityAvatar }
 /** Someone a space Bot may proactively reach (one-way); `session` entries are Bots. */
-export interface CrewPhonebookEntry { actorId: string; displayName: string; kind: 'human' | 'session' }
+export interface CrewPhonebookEntry { actorId: string; displayName: string; kind: 'human' | 'session'; avatar?: ChannelIdentityAvatar }
 /** A Bot's phonebook as one member sees it: entries, the space members who could be entries, and edit rights. */
 export interface CrewPhonebook { entries: CrewPhonebookEntry[]; members: CrewPhonebookEntry[]; editable: boolean }
 /** One piece of crew work and the people it answers to, nearest first, the space owner last. */

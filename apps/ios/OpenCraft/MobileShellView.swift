@@ -111,7 +111,9 @@ struct MobileShellView: View {
                         pairingDelivery: pairingDelivery,
                         initialRouteHint: nativeRouteHint,
                         onAppearance: { next in
-                            appearance = next
+                            DispatchQueue.main.async {
+                                appearance = next
+                            }
                         },
                         onSourceSettings: {
                             activeSheet = .sourceSettings(prefill: nil)
@@ -145,12 +147,16 @@ struct MobileShellView: View {
                         backgroundColor: edgeUIColor,
                         initialWebEngineQuery: initialWebEngineQuery,
                         onAppearance: { next in
-                            appearance = next
+                            DispatchQueue.main.async {
+                                appearance = next
+                            }
                         },
                         onStateChange: { nextReady, nextOpening, nextFailed in
-                            ready = nextReady
-                            opening = nextOpening
-                            failed = nextFailed
+                            DispatchQueue.main.async {
+                                ready = nextReady
+                                opening = nextOpening
+                                failed = nextFailed
+                            }
                         },
                         onSourceSettings: {
                             activeSheet = .sourceSettings(prefill: nil)
@@ -167,7 +173,7 @@ struct MobileShellView: View {
                         }
                     )
                     .id("\(source.identity):\(bundledShellMode):\(initialWebEngineQuery ?? "")")
-                    .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+                    .ignoresSafeArea(.container, edges: source == .bundled ? .all : [.bottom, .horizontal])
 
                     if failed {
                         statusOverlay(
@@ -260,7 +266,18 @@ struct MobileShellView: View {
             }
         }
         .onOpenURL { incomingURL in
-            if let link = MobileContainerProtocol.parseInboundLink(incomingURL.absoluteString) {
+            let raw = incomingURL.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ValdiOverlayView.isRuntimeLinked(), !raw.isEmpty, raw.utf8.count <= MobileBridgeGeneratedContract.maxInboundUrlBytes {
+                if source == nil {
+                    loadStoredSource()
+                }
+                if (source ?? .bundled) == .bundled {
+                    let nextSeq = (pairingDelivery?.sequence ?? 0) &+ 1
+                    pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: raw, isRawInboundLink: true)
+                    return
+                }
+            }
+            if let link = MobileContainerProtocol.parseInboundLink(raw) {
                 applyInboundLink(link)
             }
         }
@@ -328,7 +345,16 @@ struct MobileShellView: View {
                 return
             }
             let nextSeq = (pairingDelivery?.sequence ?? 0) &+ 1
-            pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: wsURL)
+            pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: wsURL, isRawInboundLink: false)
+        case .inboundLink(let rawUrl):
+            if source == nil {
+                loadStoredSource()
+            }
+            guard (source ?? .bundled) == .bundled else {
+                return
+            }
+            let nextSeq = (pairingDelivery?.sequence ?? 0) &+ 1
+            pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: rawUrl, isRawInboundLink: true)
         case .prefillSelfHostedSource(let remoteURL):
             if !isPureNativeBundled && ValdiOverlayView.isRuntimeLinked() && source != nil {
                 let nextSeq = (prefillSourceDelivery?.sequence ?? 0) &+ 1

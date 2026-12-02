@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { codexContinuationService } from "../../apps/opencraft-daemon/src/codex-continuation-service.js";
 
 /** A routing stand-in: one idle Thread whose latest turn is whatever the test says. */
 function routing(latest: () => Record<string, unknown>) {
-  const sent: [string, Record<string, unknown>][] = [];
+  const sent: [string, Record<string, unknown>, TransportSubmissionContext?][] = [];
   const broadcasts: [string, Record<string, unknown>][] = [];
   let goal: Record<string, unknown> | null = null;
   return {
@@ -17,8 +18,8 @@ function routing(latest: () => Record<string, unknown>) {
     setGoal: (value: Record<string, unknown> | null) => (goal = value),
     clients: {
       broadcast: (method: string, params: Record<string, unknown>) => void broadcasts.push([method, params]),
-      request: async (method: string, params: Record<string, unknown>) => {
-        sent.push([method, params]);
+      request: async (method: string, params: Record<string, unknown>, _timeout?: number, context?: TransportSubmissionContext) => {
+        sent.push([method, params, context]);
         switch (method) {
           case "thread/read":
             return { thread: { id: params.threadId, status: { type: "idle" } } };
@@ -108,6 +109,120 @@ test("a provider-capacity failure is scheduled for retry and an active goal resu
     assert.equal(service.counts().activeGoals, 1);
   } finally {
     await service.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("continuation and goal turns carry the initiator's permission selection", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-continuation-permission-"));
+  const route = routing(() => ({ id: "t1", status: "interrupted" }));
+  const initiator = {
+    sender: null,
+    executionPrincipal: { provider: "local", subject: "alice", permissionSelection: "alice-sandbox" },
+    validUntil: Date.now() + 60_000,
+  } satisfies TransportSubmissionContext;
+  const service = codexContinuationService({
+    directory, clients: route.clients, admissionOpen: () => true,
+    executionContext: { forTurn: async () => initiator },
+  });
+  try {
+    service.notification!("turn/started", { threadId: "th", turn: { id: "t1" } });
+    service.notification!("turn/completed", { threadId: "th", turn: { id: "t1", status: "interrupted" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "selected continuation");
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![1].permissions, "alice-sandbox");
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![1].approvalPolicy, undefined);
+    route.setGoal({ status: "active" });
+    route.sent.length = 0;
+    service.notification!("thread/goal/updated", { threadId: "goal", goal: { status: "active" } });
+    service.notification!("turn/completed", { threadId: "goal", turn: { id: "g1", status: "completed" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "selected goal");
+    assert.equal(route.sent.find(([method]) => method === "turn/start")![1].permissions, "alice-sandbox");
+  } finally {
+    await service.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("environment delivery carries the interrupted turn's initiator or refuses", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oc-continuation-"));
+  const route = routing(() => ({ id: "t1", status: "interrupted" }));
+  const initiator = {
+    sender: null,
+    executionPrincipal: { provider: "local", subject: "alice", loginName: "alice" },
+    validUntil: Date.now() + 60_000,
+  } satisfies TransportSubmissionContext;
+  const carried = codexContinuationService({
+    directory,
+    clients: route.clients,
+    admissionOpen: () => true,
+    executionContext: { forTurn: async () => initiator },
+  });
+  try {
+    carried.notification!("turn/started", { threadId: "th", turn: { id: "t1" } });
+    carried.notification!("turn/completed", { threadId: "th", turn: { id: "t1", status: "interrupted" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "carried continuation");
+    const start = route.sent.find(([method]) => method === "turn/start")!;
+    assert.equal(start[2], initiator);
+    assert.equal(start[1].permissions, null);
+    assert.equal(start[1].approvalPolicy, "on-request");
+    route.setGoal({ status: "active" });
+    route.sent.length = 0;
+    carried.notification!("thread/goal/updated", { threadId: "goal", goal: { status: "active" } });
+    carried.notification!("turn/completed", { threadId: "goal", turn: { id: "g1", status: "completed" } });
+    await until(() => route.sent.some(([method]) => method === "turn/start"), "carried goal");
+    assert.equal(route.sent.some(([method]) => method === "thread/goal/set"), false);
+    const goalStart = route.sent.find(([method]) => method === "turn/start")!;
+    assert.equal(goalStart[2], initiator);
+    assert.equal(goalStart[1].permissions, null);
+    assert.equal(goalStart[1].approvalPolicy, "on-request");
+  } finally {
+    await carried.close();
+  }
+
+  route.sent.length = 0;
+  const refused = codexContinuationService({
+    directory,
+    clients: route.clients,
+    admissionOpen: () => true,
+    executionContext: {
+      forTurn: async () => {
+        throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
+      },
+    },
+  });
+  try {
+    refused.notification!("turn/started", { threadId: "lost", turn: { id: "t9" } });
+    refused.notification!("turn/completed", { threadId: "lost", turn: { id: "t9", status: "interrupted" } });
+    await delay(600);
+    assert.equal(route.sent.filter(([method, params]) => method === "turn/start" && params.threadId === "lost").length, 0);
+    assert.equal(
+      (refused.request("opencraft/turn-recovery/read", { threadId: "lost" }, {} as never) as { recovery: unknown }).recovery,
+      null,
+    );
+  } finally {
+    await refused.close();
+  }
+
+  const missingRoute = routing(() => ({ id: "n1", status: "interrupted" }));
+  const missing = codexContinuationService({
+    directory,
+    clients: missingRoute.clients,
+    admissionOpen: () => true,
+    executionContext: { forTurn: async () => null },
+  });
+  try {
+    missing.notification!("turn/started", { threadId: "none", turn: { id: "n1" } });
+    missing.notification!("turn/completed", { threadId: "none", turn: { id: "n1", status: "interrupted" } });
+    await until(() => missing.snapshot("none")?.state === "handled", "missing initiator is refused");
+    missingRoute.setGoal({ status: "active" });
+    missing.notification!("thread/goal/updated", { threadId: "goal-none", goal: { status: "active" } });
+    missing.notification!("turn/started", { threadId: "goal-none", turn: { id: "g0" } });
+    missing.notification!("turn/completed", { threadId: "goal-none", turn: { id: "g0", status: "completed" } });
+    await until(() => missing.counts().activeGoals === 0, "goal without an initiator is not resumed");
+    assert.equal(missingRoute.sent.filter(([method, params]) =>
+      (params.threadId === "none" || params.threadId === "goal-none") && (method === "turn/start" || method === "thread/goal/set")).length, 0);
+  } finally {
+    await missing.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

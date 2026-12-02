@@ -10,6 +10,7 @@ import {
   resolveDesktopProduct,
 } from "../../apps/desktop/src/product-identity.ts";
 
+import { resolveAndroidBuildConfig } from "../../apps/android/scripts/resolve-android-config.mjs";
 import { resolveWorkbenchProductId } from "../../apps/workbench-web/src/workbench-product.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -31,9 +32,13 @@ test("all workspace packages use the OpenCraft scope", () => {
   }
 });
 
-test("three public hosts agree on OpenCraft branding and identity", () => {
+test("public hosts agree on OpenCraft branding and identity", () => {
   const electron = json("apps/desktop/package.json");
-  const expo = json("apps/mobile/app.json").expo;
+  const androidInternal = resolveAndroidBuildConfig({ env: {} });
+  const androidRelease = resolveAndroidBuildConfig({ env: { OPENCRAFT_ANDROID_RELEASE: "1" } });
+  const androidManifest = read("apps/android/app/src/main/AndroidManifest.xml");
+  const iosInfoPlist = read("apps/ios/OpenCraft/Info.plist");
+  const iosPbxproj = read("apps/ios/OpenCraft.xcodeproj/project.pbxproj");
   assert.equal(electron.build.productName, desktopProduct.displayName);
   assert.equal(desktopProduct.applicationId, "app.opencraft.desktop");
   assert.equal(electron.build.appId, desktopProduct.applicationId);
@@ -41,9 +46,13 @@ test("three public hosts agree on OpenCraft branding and identity", () => {
     electron.devDependencies.electron,
     json("package-lock.json").packages["node_modules/electron"].version,
   );
-  assert.equal(expo.name, desktopProduct.displayName);
-  assert.equal(expo.scheme, "opencraft");
-  assert.equal(expo.ios.bundleIdentifier, "dev.opencraft.workbench");
+  assert.equal(androidInternal.name, desktopProduct.displayName);
+  assert.match(androidManifest, /android:scheme="opencraft"/u);
+  assert.equal(androidInternal.applicationId, "dev.opencraft.workbench");
+  assert.equal(androidRelease.applicationId, "app.opencraft");
+  assert.match(iosInfoPlist, /<string>OpenCraft<\/string>/u);
+  assert.match(iosInfoPlist, /<string>opencraft<\/string>/u);
+  assert.match(iosPbxproj, /PRODUCT_BUNDLE_IDENTIFIER = dev\.opencraft\.workbench;/u);
   assert.match(read("apps/workbench-web/index.html"), /<title>OpenCraft<\/title>/u);
   assert.equal(desktopProduct.profileDirectoryName, "OpenCraft");
   assert.deepEqual(desktopProduct.legacyProfileDirectoryNames, []);

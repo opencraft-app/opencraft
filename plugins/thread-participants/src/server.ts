@@ -24,7 +24,7 @@ const record = (value: unknown): Value =>
 const string = (value: unknown): string => (typeof value === "string" ? value : "");
 const USER_MESSAGE_TYPES = new Set(["userMessage", "UserMessage", "steeringUserMessage"]);
 
-function messageIds(value: unknown): string[] {
+function messageIds(value: unknown, allowDirectItem = false): string[] {
   const source = record(value);
   const ids: string[] = [];
   const visit = (item: unknown) => {
@@ -34,6 +34,7 @@ function messageIds(value: unknown): string[] {
       if (id) ids.push(id);
     }
   };
+  if (allowDirectItem) visit(source);
   visit(source.item);
   if (Array.isArray(source.items)) source.items.forEach(visit);
   return ids;
@@ -175,9 +176,15 @@ export class ThreadParticipantsMetadata implements ThreadMetadataExtension {
     for (const turn of turns) this.#apply(threadId, messageIds(turn));
     // Reuse accepted items in an already requested history page, including
     // those whose live notification was missed. Never request history here.
-    const page = method === "thread/turns/list" || method === "thread/items/list"
-      ? value.data : record(value.initialTurnsPage).data;
-    if (Array.isArray(page)) this.#apply(threadId, page.flatMap(messageIds));
+    const page =
+      method === "thread/turns/list" || method === "thread/items/list"
+        ? value.data
+        : record(value.initialTurnsPage).data;
+    if (Array.isArray(page))
+      this.#apply(
+        threadId,
+        page.flatMap((entry) => messageIds(entry, method === "thread/items/list")),
+      );
     this.#apply(threadId, [...messageIds(value), ...messageIds(value.turn)]);
   }
 

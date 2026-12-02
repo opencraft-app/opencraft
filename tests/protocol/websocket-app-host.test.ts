@@ -1315,3 +1315,57 @@ test("resume handshakes share a strict thirty-second total deadline", async t =>
   const attempts = f.sockets(); t.mock.timers.tick(60000); await flush();
   assert.equal(f.sockets(), attempts, "retired resume timers cannot allocate another carrier");
 });
+
+test("explicit runtime.reconnect() preempts a hung unready AppHost handshake and dials a fresh socket", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { href: "https://example.test" } } });
+  const sockets: FakeSocket[] = [];
+  const client = connectWebSocketAppHost(() => {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket as unknown as WebSocket;
+  }, { recoveryEvents: new RecoveryEvents(), retryDelaysMs: [0], reportFailure() {} });
+  const runtime = createAppServerWorkbenchRuntime({
+    hostId: "local",
+    autoReconnect: true,
+    createTransport: () => client.createTransport("local"),
+  });
+  try {
+    const first = runtime.connect();
+    const firstRejected = assert.rejects(first, /superseded/);
+    await flush();
+    assert.equal(sockets.length, 1, "initial attempt opened first socket");
+    assert.equal(sockets[0]!.readyState, FakeSocket.CONNECTING, "first socket hangs in half-open handshake");
+
+    const reconnecting = runtime.reconnect();
+    await firstRejected;
+    await flush();
+    assert.equal(sockets[0]!.readyState, 3, "orphaned unready socket is retired immediately");
+    assert.equal(sockets.length, 2, "fresh socket is allocated without waiting for 20s handshake timeout");
+
+    const second = sockets[1]!;
+    second.open();
+    const hello = JSON.parse(second.sent[0]!);
+    second.receive({ type: "ready", protocolVersion: 2, connectionId: hello.rendererId, services: ["appserver"] });
+    await flush();
+    const hostConnect = second.sent.map(frame => JSON.parse(frame)).find(frame => frame.type === "host/connect");
+    second.receive({ type: "response", requestId: hostConnect.requestId, ok: true, result: { hostId: "local", generation: 1 } });
+    await flush();
+    const initSend = second.sent.map(frame => JSON.parse(frame)).find(frame => frame.type === "host/send");
+    second.receive({ type: "response", requestId: initSend.requestId, ok: true });
+    const rpcInit = JSON.parse(initSend.frame);
+    second.receive({
+      type: "host/frame",
+      hostId: "local",
+      generation: 1,
+      frame: JSON.stringify({ jsonrpc: "2.0", id: rpcInit.id, result: { userAgent: "test", capabilities: {} } }),
+    });
+    await reconnecting;
+    assert.equal(runtime.getSnapshot().phase, "ready");
+  } finally {
+    client.close();
+    await runtime.dispose();
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

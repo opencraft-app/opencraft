@@ -3616,6 +3616,7 @@ svg[data-sidebar-toggle-icon-state] {
   // `contain` only handles chaining and still permits the rubber-band motion
   // that visibly carries the sticky Composer by roughly one text line.
   overscroll-behavior: none;
+  will-change: scroll-position;
   scroll-padding-block-end: max(0px, var(--thread-scroll-padding-bottom) - var(--thread-reading-viewport-inset));
   container-name: thread-content;
   container-type: inline-size;
@@ -11900,6 +11901,12 @@ html[data-window-host="browser"] body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  .opencraft-composer-valdi-model-picker {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 0 1 auto;
+  }
   &[data-multi-machine="true"] {
     background: var(--color-background-elevated-primary-opaque);
   }

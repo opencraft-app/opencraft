@@ -398,6 +398,47 @@ test("Host filesystem resources expose read, metadata, write and watch semantics
 });
 
 
+for (const { name, providers, supported } of [
+  { name: "native Codex", providers: [], supported: true },
+  { name: "Codex Bridge", providers: [{ id: "codex-bridge", threadPrefix: "bridge:codex:" }], supported: true },
+  { name: "Codex with another engine", providers: [{ id: "codex-bridge" }, { id: "pi" }], supported: false },
+]) test(`skill discovery without scoped routing on ${name}`, async () => {
+  const requests: JsonRpcRequest[] = [];
+  const skills = { data: [{ cwd: "/workspace", skills: [{ name: "repo-review" }], errors: [] }] };
+  const server: InMemoryAppServer = {
+    receive(frame, peer) {
+      const request = parseJsonRpcMessage(frame);
+      if (!isJsonRpcRequest(request)) return;
+      requests.push(request);
+      const result = request.method === "initialize"
+        ? { capabilities: { extensions: { "opencraft/execution-engines": { version: 1, defaultEngine: "codex", providers } } } }
+        : request.method === "skills/list" ? skills : {};
+      peer.send(encodeJsonRpcMessage({ id: request.id, result }));
+    },
+  };
+  const runtime = createAppServerWorkbenchRuntime({
+    hostId: "local", transport: new MemoryTransport({ server }), autoReconnect: false,
+  });
+  try {
+    await runtime.connect();
+    const catalog = runtime.resources.composerCatalog;
+    if (supported) {
+      assert.deepEqual(await catalog.listSkills({ cwds: ["/workspace"], threadId: "bridge:codex:thread" }), skills);
+      assert.deepEqual(await catalog.listSkills({ cwds: ["/workspace"], model: "gpt-5.6" }), skills);
+      const reads = requests.filter(({ method }) => method === "skills/list");
+      assert.deepEqual(reads.map(({ params }) => params), [
+        { cwds: ["/workspace"], forceReload: false },
+        { cwds: ["/workspace"], forceReload: false },
+      ]);
+    } else {
+      await assert.rejects(catalog.listSkills({ cwds: ["/workspace"], model: "pi:example" }), /engine-scoped Skill discovery/);
+      assert.equal(requests.some(({ method }) => method === "skills/list"), false);
+    }
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test("skills are a typed host resource and skills/changed is an invalidation signal", async () => {
   const harness = createHarness();
   const runtime = createAppServerWorkbenchRuntime({

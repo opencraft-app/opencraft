@@ -1,6 +1,7 @@
 import { readFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseHeadlessArguments, startHeadlessServer } from '../../apps/headless-server/src/headless-application.mjs';
 import { validateHeadlessExtensions } from '../../apps/headless-server/src/headless-extensions.mjs';
 import { attachDshHost, readDshHostIdentity } from '../../apps/headless-server/src/server-deployment/dsh-host-client.mjs';
@@ -35,6 +36,25 @@ export async function startContainerGateway(composition = {}, compositionSha256,
   // Brain and Hands owners are workspace endpoints, reached through the configured
   // provider; a missing or unready workspace fails startup like a missing owner did.
   const workspace = await openGatewayWorkspace({ dataDirectory: paths.dataDirectory });
+  const healthIdentity = { version: manifest.version, buildId: manifest.buildId };
+  const unavailable = async () => { throw new Error('Execution health is unavailable'); };
+  const unavailableHealth = await observeExecutionHealth({
+    ...healthIdentity, core: unavailable, dsh: unavailable, engineHost: unavailable,
+  });
+  const observation = new AbortController();
+  let lastHealth;
+  const observe = async () => {
+    while (!observation.signal.aborted) {
+      const health = await observeExecutionHealth({
+        ...healthIdentity,
+        core: async () => { await workspace.observe(observation.signal); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
+        dsh: () => readDshHostIdentity(workspace.dshDescriptor),
+        engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
+      });
+      lastHealth = { health, observedAt: performance.now() };
+      await delay(5_000, undefined, { signal: observation.signal }).catch(() => {});
+    }
+  };
   let app;
   try {
     await Promise.all([workspace.codexHealth(), readEngineHostIdentity(workspace.piDescriptor), readDshHostIdentity(workspace.dshDescriptor)]);
@@ -55,12 +75,9 @@ export async function startContainerGateway(composition = {}, compositionSha256,
       codexCoreAuthToken: token,
       codexRuntime: workspace.codexRuntime,
       ...(bridgePrograms ? { codexBridgePrograms: bridgePrograms } : {}),
-      getExecutionHealth: async () => ({ ...await observeExecutionHealth({
-        version: manifest.version, buildId: manifest.buildId,
-        core: async () => { await workspace.observe(); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
-        dsh: () => readDshHostIdentity(workspace.dshDescriptor),
-        engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
-      }), ...(compositionSha256 ? { gatewayArtifacts: {
+      getExecutionHealth: async () => ({
+        ...(lastHealth && performance.now() - lastHealth.observedAt < 12_000 ? lastHealth.health : unavailableHealth),
+        ...(compositionSha256 ? { gatewayArtifacts: {
         compositionSha256,
         ...(web ? { webSha256: web.sha256, webBuildId: web.buildId } : {}),
       } } : {}) }),
@@ -69,9 +86,29 @@ export async function startContainerGateway(composition = {}, compositionSha256,
     await workspace.close().catch(() => {});
     throw error;
   }
+  void observe().catch(error => {
+    if (!observation.signal.aborted) console.error('Gateway execution observation stopped', error);
+  });
   console.log(`OpenCraft WebUI: ${app.url}`);
   let closing;
-  const stop = () => closing ??= app.close().finally(() => workspace.close()).then(() => process.exit(0), () => process.exit(1));
+  const stop = () => closing ??= (async () => {
+    observation.abort();
+    // A stuck peer can leave cleanup unconfirmed. Leave time to report that
+    // failure before Compose's 30s grace expires; still await the app's flush.
+    const deadline = new AbortController();
+    const closeWorkspace = Promise.race([
+      workspace.close(),
+      delay(25_000, undefined, { signal: deadline.signal }).then(() => {
+        throw new Error('Gateway workspace shutdown is unconfirmed');
+      }),
+    ]).finally(() => deadline.abort());
+    const results = await Promise.allSettled([app.close(), closeWorkspace]);
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure?.status === 'rejected') throw failure.reason;
+  })().then(() => process.exit(0), () => {
+    console.error('Gateway shutdown did not confirm cleanup');
+    process.exit(1);
+  });
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   return app;

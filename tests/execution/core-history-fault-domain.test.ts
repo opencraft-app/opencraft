@@ -205,6 +205,26 @@ test("pool leases one request per socket and hands queued reads to a free slot",
   } });
 });
 
+test("cancelling queued and active reads frees their own capacity without closing the control lane", async () => {
+  await fixture(async ({ reader, requests, main }) => {
+    const active = new AbortController(), queued = new AbortController();
+    const first = reader.read({ id: "first", method: "thread/read", params: { threadId: "slow" } }, active.signal);
+    const peer = reader.read({ id: "peer", method: "thread/read", params: { threadId: "slow" } });
+    await waitUntil(() => requests.filter(r => r.params?.threadId === "slow").length === 2);
+    const waiting = reader.read({ id: "queued", method: "thread/read", params: { threadId: "cancel-before-send" } }, queued.signal);
+    queued.abort();
+    assert.equal(JSON.parse(await waiting).error.code, -32073);
+    assert.equal(requests.some(r => r.params?.threadId === "cancel-before-send"), false);
+    active.abort();
+    assert.equal(JSON.parse(await first).error.code, -32073);
+    const next = JSON.parse(await reader.read({ id: "next", method: "thread/read", params: { threadId: "fresh" } }));
+    assert.equal(next.result.threadId, "fresh");
+    assert.equal(main.status.state, "open");
+    reader.close();
+    assert.equal(JSON.parse(await peer).error.code, -32073);
+  }, { timeoutMs: 2000 });
+});
+
 test("late duplicate replies cannot complete a subsequent request reusing its caller id", async () => {
   let previous: string | undefined;
   await fixture(async ({ reader }) => {
