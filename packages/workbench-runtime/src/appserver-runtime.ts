@@ -2901,7 +2901,11 @@ export function createAppServerWorkbenchRuntime(
     },
     localOutbox,
     connect() { return connection.connect(); },
-    reconnect() { return connection.connect(true); },
+    reconnect() {
+      return config.createTransport === undefined && initializeServicesOperation !== null
+        ? connection.connect(true)
+        : connection.reconnect();
+    },
     requestRecovery,
     async acquireThread(nextThreadId) {
       const threadId = requireThreadId(nextThreadId);

@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (BOOL)isRuntimeLinked;
 + (nullable id)sharedRuntime;
++ (void)normalizeGlassContainersInView:(nullable UIView *)rootView;
 
 @property (nonatomic, copy, nullable) void (^onOpenSourceSettings)(void);
 @property (nonatomic, copy, nullable) void (^onCloseOverlay)(void);

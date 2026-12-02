@@ -292,3 +292,45 @@ test("a retired socket's pending Blob failure cannot poison its successor", asyn
   await fixture.transport.send("current"); assert.deepEqual(current.sent, ["current"]);
   await fixture.transport.close();
 });
+
+test("configured handshake timeout fails a half-open socket and allows immediate successor dial", async context => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const sockets: FakeSocket[] = [];
+  let recoveryListener: (() => void) | null = null;
+  let unsubscribed = false;
+  const transport = new WebSocketTransport({
+    url: "ws://127.0.0.1:4100",
+    handshakeTimeoutMs: 10_000,
+    subscribeRecoveryHint(listener) {
+      recoveryListener = listener;
+      return () => { unsubscribed = true; recoveryListener = null; };
+    },
+    createSocket() {
+      const socket = new FakeSocket();
+      socket.autoClose = sockets.length > 0;
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  let hints = 0;
+  const stopHints = transport.subscribeRecoveryHint(() => { hints += 1; });
+  assert.ok(recoveryListener);
+  recoveryListener?.();
+  assert.equal(hints, 1);
+
+  const first = transport.connect();
+  const rejected = assert.rejects(first, /WebSocket handshake timed out/);
+  context.mock.timers.tick(10_000);
+  await rejected;
+  assert.equal(transport.status.state, "failed");
+  assert.equal(sockets[0]!.readyState, 2);
+
+  const second = transport.connect();
+  assert.equal(sockets.length, 2);
+  sockets[1]!.emitOpen();
+  await second;
+  assert.equal(transport.status.state, "open");
+  stopHints();
+  assert.equal(unsubscribed, true);
+  await transport.close();
+});

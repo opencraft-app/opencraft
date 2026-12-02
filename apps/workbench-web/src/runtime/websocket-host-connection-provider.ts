@@ -72,8 +72,17 @@ function validateConfig(config: HostConnectionJson): WebSocketHostConnectionConf
   }) as WebSocketHostConnectionConfig & HostConnectionJson;
 }
 
+function subscribeBrowserRecoveryHint(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const wake = () => { if (globalThis.document?.visibilityState !== "hidden") listener(); };
+  const bindings = [[window, "online"], [window, "pageshow"], [globalThis.document, "visibilitychange"], [globalThis.document, "resume"]] as const;
+  for (const [target, type] of bindings) target?.addEventListener?.(type, wake);
+  return () => { for (const [target, type] of bindings) target?.removeEventListener?.(type, wake); };
+}
+
 // Activation and transport acquisition describe the same supported hosts.
 const WEBSOCKET_HOST_PLATFORMS = ["web", "electron"] as const;
+const WEBSOCKET_HOST_HANDSHAKE_TIMEOUT_MS = 10_000;
 
 export const WebSocketHostConnectionProvider: HostConnectionProvider = {
   id: "opencraft.websocket",
@@ -87,6 +96,8 @@ export const WebSocketHostConnectionProvider: HostConnectionProvider = {
     const protocols = validated.protocols;
     return new WebSocketTransport({
       url: validated.url,
+      handshakeTimeoutMs: WEBSOCKET_HOST_HANDSHAKE_TIMEOUT_MS,
+      subscribeRecoveryHint: subscribeBrowserRecoveryHint,
       protocols: protocols === undefined
         ? undefined
         : typeof protocols === "string"

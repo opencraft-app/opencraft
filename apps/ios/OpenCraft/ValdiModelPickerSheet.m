@@ -92,6 +92,7 @@ static void TriggerSheetHaptic(NSString *style) {
         _valdiView.frame = self.view.bounds;
         _valdiView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self.view addSubview:_valdiView];
+        [ValdiOverlayView normalizeGlassContainersInView:_valdiView];
     }
     [self configureDetentsForProps:_lastRawProps];
 }
@@ -162,6 +163,7 @@ static void TriggerSheetHaptic(NSString *style) {
 - (void)refreshValdiViewModel {
     if (_valdiView && _valdiView.valdiContext) {
         _valdiView.valdiContext.viewModel = [self buildShellViewModelFromRawProps:_lastRawProps];
+        [ValdiOverlayView normalizeGlassContainersInView:_valdiView];
     }
 }
 

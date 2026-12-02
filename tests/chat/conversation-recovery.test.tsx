@@ -7,6 +7,7 @@ import { LocaleRuntime } from "@opencraft/i18n";
 import { IntlRuntimeProvider } from "@opencraft/i18n/react";
 import {
   composerConnectionFeedback,
+  composerStreamingState,
   ConversationRecoveryNotice,
   ConversationRecoveryEmptyState,
   conversationArchivePresentation,
@@ -153,5 +154,15 @@ test("Composer recovery follows Host connection and stops for terminal or manual
     assert.deepEqual(composerConnectionFeedback({ phase: "error", recovery }), { warning: true, pending: stage !== "blocked" && stage !== "failed" });
     assert.deepEqual(composerConnectionFeedback({ phase: "error", recovery }, true), { warning: true, pending: false });
     assert.deepEqual(composerConnectionFeedback({ phase: "ready", recovery }), { warning: false, pending: false });
+  }
+});
+
+test("Composer streaming and stopping controls converge to idle while Host connection is not ready", () => {
+  assert.deepEqual(composerStreamingState("ready", { status: "streaming" }), { isStreaming: true, isStopping: false });
+  assert.deepEqual(composerStreamingState("ready", { status: "interrupting" }), { isStreaming: true, isStopping: true });
+  assert.deepEqual(composerStreamingState("ready", null), { isStreaming: false, isStopping: false });
+  for (const phase of ["idle", "connecting", "reconnecting", "error", "disposed"] as const) {
+    assert.deepEqual(composerStreamingState(phase, { status: "streaming" }), { isStreaming: false, isStopping: false });
+    assert.deepEqual(composerStreamingState(phase, { status: "interrupting" }), { isStreaming: false, isStopping: false });
   }
 });

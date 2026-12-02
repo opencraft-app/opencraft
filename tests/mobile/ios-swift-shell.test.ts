@@ -46,8 +46,11 @@ test("iOS Objective-C bridges, Xcode project, and build scripts enforce mandator
 
   assert.match(overlayObjc, /#error\s+"OpenCraftValdi\.xcframework is missing/u);
   assert.doesNotMatch(overlayObjc, /OPENCRAFT_HAS_VALDI_RUNTIME\s+0/u);
+  assert.match(overlayObjc, /SCValdiTapGestureRecognizer/u);
+  assert.match(overlayObjc, /normalizeGlassContainersInView:/u);
   assert.match(sheetObjc, /#error\s+"OpenCraftValdi\.xcframework is missing/u);
   assert.doesNotMatch(sheetObjc, /OPENCRAFT_HAS_VALDI_SHEET\s+0/u);
+  assert.match(sheetObjc, /normalizeGlassContainersInView:/u);
 
   assert.doesNotMatch(pbxproj, /Embed Optional Valdi XCFramework/u);
   assert.match(pbxproj, /name = "Embed Valdi XCFramework";/u);
