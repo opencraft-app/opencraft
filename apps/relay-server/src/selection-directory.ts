@@ -15,8 +15,7 @@ export interface ServerObservation {
 
 type ServerLabel = Pick<SelectionServer, "id" | "name">;
 type PublishedServer = ServerLabel & { origin: string };
-type KnownServer = PublishedServer & { nextHop: string };
-type DirectoryState = { revision: number; servers: KnownServer[] };
+type DirectoryState = { revision: number; servers: PublishedServer[] };
 
 /** Remember labels for enrolled Hub origins across disconnects and relay replicas. */
 export class SelectionDirectory {
@@ -39,11 +38,16 @@ export class SelectionDirectory {
     for (const { origin } of snapshot.routes) activeHosts.add(new URL(origin).host);
     const live = routes.flatMap((server) => {
       const route = published.get(server.origin);
-      return route?.hubId === server.id && enrollment.get(server.origin)?.some((peer) => peer.hubId === route.nextHop)
-        ? [{ ...server, nextHop: route.nextHop }]
+      return route?.hubId === server.id &&
+        enrollment
+          .get(server.origin)
+          ?.some((peer) => peer.hubId === route.nextHop && (peer.allowTransit || peer.hubId === server.id))
+        ? [server]
         : [];
     });
-    const known = await this.#remember(snapshot.revision, live, enrollment).catch(() => new Map<string, KnownServer>());
+    const known = await this.#remember(snapshot.revision, live, enrollment).catch(
+      () => new Map<string, PublishedServer>(),
+    );
     const usedIds = new Set(routes.map((server) => server.id));
     const offline: ServerLabel[] = [];
     for (const [origin, peers] of enrollment) {
@@ -51,9 +55,9 @@ export class SelectionDirectory {
       if (activeHosts.has(url.host)) continue;
       const direct = peers.find((peer) => !peer.allowTransit && peer.origins.length === 1);
       const previous = known.get(origin);
-      const id = direct?.hubId ?? previous?.id;
+      const id = previous?.id ?? direct?.hubId;
       if (id && usedIds.has(id)) continue;
-      const name = direct?.name.trim() || previous?.name || url.hostname;
+      const name = previous?.name || direct?.name.trim() || url.hostname;
       const rowId = id ?? "offline:" + createHash("sha256").update(origin).digest("hex");
       usedIds.add(rowId);
       offline.push({ id: rowId, name });
@@ -61,18 +65,16 @@ export class SelectionDirectory {
     return offline;
   }
 
-  async #remember(revision: number, live: KnownServer[], enrollment: ReadonlyMap<string, HubPeerView[]>) {
+  async #remember(revision: number, live: PublishedServer[], enrollment: ReadonlyMap<string, HubPeerView[]>) {
     const key = "selection-directory";
     for (let attempt = 0; attempt < 3; attempt++) {
       const raw = this.redis ? await this.redis.read(key) : null;
-      const stored: DirectoryState | KnownServer[] = raw ? JSON.parse(raw) : this.#memory;
+      const stored: DirectoryState | PublishedServer[] = raw ? JSON.parse(raw) : this.#memory;
       const previous = Array.isArray(stored) ? { revision: -1, servers: stored } : stored;
       const next = new Map(
         previous.servers
           .filter((server) =>
-            enrollment
-              .get(server.origin)
-              ?.some((peer) => peer.hubId === server.nextHop && (peer.allowTransit || server.id === peer.hubId)),
+            enrollment.get(server.origin)?.some((peer) => peer.allowTransit || server.id === peer.hubId),
           )
           .map((server) => [server.origin, server]),
       );
@@ -93,6 +95,6 @@ export class SelectionDirectory {
       );
       if (written === 1) return next;
     }
-    return new Map<string, KnownServer>();
+    return new Map<string, PublishedServer>();
   }
 }

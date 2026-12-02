@@ -45,6 +45,42 @@ test('stale replicas cannot erase or restore shared Hub labels after an enrollme
   assert.deepEqual((await primary.offlineHubs({ ...enrolled, revision: 4 }, [])).map(row => row.name), ['team.test']);
 });
 
+test('offline directory uses enrollments and retains service identity across transit changes', async () => {
+  const origin = 'https://team.test';
+  const transit = 'hub-' + 'a'.repeat(40);
+  const replacement = 'hub-' + 'b'.repeat(40);
+  const destination = 'hub-' + 'c'.repeat(40);
+  const directOrigin = 'https://direct.test';
+  const direct = {
+    id: 'direct', hubId: 'hub-' + 'd'.repeat(40), name: 'Direct', endpoint: null, direction: 'incoming',
+    connected: false, allowTransit: false, origins: [directOrigin],
+  } as const;
+  const first = {
+    revision: 1, schemaVersion: 1, hubId: 'hub-' + 'e'.repeat(40), name: 'Entry', endpoint: '', origin: '',
+    authority: null, accepting: true, forwarding: true, localService: false,
+    peers: [
+      { ...direct, origins: [directOrigin] },
+      { id: 'transit', hubId: transit, name: 'Transit', endpoint: null, direction: 'incoming', connected: false, allowTransit: true, origins: [origin] },
+    ],
+    invitations: [], routes: [], audit: [],
+  } satisfies HubNetworkSnapshot;
+  const directory = new SelectionDirectory();
+  const directRow = { id: direct.hubId, name: 'Direct' };
+  const team = { id: destination, name: 'Team' };
+  assert.deepEqual((await directory.offlineHubs(first, [])).map(row => row.name), ['Direct', 'team.test']);
+  const live = {
+    ...first,
+    routes: [{ hubId: destination, origin, path: [first.hubId, transit, destination], nextHop: transit }],
+  };
+  assert.deepEqual(await directory.offlineHubs(live, [{ ...team, origin }]), [directRow]);
+  const changed = { ...first, revision: 2, peers: [first.peers[0]!, { ...first.peers[1]!, id: 'replacement', hubId: replacement }] };
+  assert.deepEqual(await directory.offlineHubs(changed, []), [directRow, team]);
+  const directReplacement = { ...changed.peers[1]!, name: 'Replacement', allowTransit: false };
+  assert.deepEqual(await directory.offlineHubs({ ...changed, revision: 3, peers: [first.peers[0]!, directReplacement] }, []),
+    [directRow, { id: replacement, name: 'Replacement' }]);
+  assert.deepEqual(await directory.offlineHubs({ ...changed, revision: 4, peers: [first.peers[0]!] }, []), [directRow]);
+});
+
 test('server discovery distinguishes transient target failure from explicit denied admission', async t => {
   let fault: number | undefined = 503;
   const fixture = await selectorFixture({ admissionFault: id => id === 'join' ? fault : undefined });
