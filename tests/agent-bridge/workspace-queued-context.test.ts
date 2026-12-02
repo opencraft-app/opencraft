@@ -3,6 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
+import { MemoryTransport } from "@opencraft/appserver-transport-memory";
+import { COLLABORATION_CAPABILITIES } from "@opencraft/appserver-protocol/collaboration";
+import { sendMessage } from "../../apps/opencraft-cli/src/send.js";
 import { ActorStore } from "@opencraft/access-control/actors";
 import { Collaboration, type ConversationExecutionPort, type ExecutionReceipt } from "../../packages/access-control/src/collaboration.js";
 import { ExecutionLeaseStore, snapshotExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
@@ -114,13 +118,28 @@ test("Human conversation sends reach the Host queue across multiple providers an
   const human = actors.resolveHuman({ provider: "local", subject: "alice", displayName: "Alice", expiresAt })!;
   const marker = { provider: "wecom.fixture", subject: "wx_alice", displayName: "Alice", expiresAt };
   const external = { provider: "external", subject: "1001", displayName: "Alice", expiresAt };
+  const cli = new CollaborationClient(new MemoryTransport({ server: {
+    async receive(raw, peer) {
+      const rpc = JSON.parse(raw);
+      if (rpc.id === undefined) return;
+      try {
+        const result = rpc.method === "initialize"
+          ? { capabilities: { extensions: { "opencraft/collaboration": COLLABORATION_CAPABILITIES } } }
+          : await collaboration.command(human, rpc.params, { sender: null, actorContext: human });
+        peer.send(JSON.stringify({ id: rpc.id, result }));
+      } catch {
+        peer.send(JSON.stringify({ id: rpc.id, error: { code: -32003, message: "Conversation access revoked" } }));
+      }
+    },
+  } }));
+  t.after(() => cli.close());
+  await cli.connect();
   async function send(key: string) {
-    const result = await collaboration.command(
-      human, { action: "send", reference: ref, content: key, idempotencyKey: key },
-      { sender: null, actorContext: human },
-    );
+    const result = await sendMessage(cli, ref, {
+      content: key, operationKey: key, generated: false, timeoutMs: null, execution: { mode: "queue" },
+    }, { instanceId: "fixture", actorId: human.actorId, recordsDirectory: root });
     await collaboration.pump();
-    assert.ok(admitted.includes(result.requestId), "the admitted send is observable at the Host queue");
+    assert.ok(admitted.includes(result.requestId), "the admitted CLI send is observable at the Host queue");
   }
   await send("zero-external");
   actors.bindHuman(human, marker);

@@ -36,7 +36,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     CREATE TABLE actor_bindings (binding TEXT PRIMARY KEY, actor_id TEXT NOT NULL);
     CREATE TABLE actor_members (actor_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
     CREATE TABLE members (binding TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
-    CREATE TABLE access_audit (id INTEGER, binding TEXT, action TEXT);`);
+    CREATE TABLE access_audit (id INTEGER, binding TEXT, action TEXT);
+    CREATE TABLE actor_audit (id INTEGER, actor_id TEXT, action TEXT, resource TEXT);`);
   for (const [id, subject] of [["human://fixture/alice", "alice"], ["human://fixture/bob", "bob"]] as const) {
     const binding = JSON.stringify(["local", subject]);
     actors.prepare("INSERT INTO actors VALUES (?,?,?,?)").run(id, "human", 1, 1);
@@ -646,9 +647,14 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   // A bounded scheduled Turn uses the same Human but clears the preceding
   // Turn's personal environment, even if the caller still has a login hint.
-  await rpc("scheduled-turn", "turn/start", {
-    threadId: parentId, clientUserMessageId: "schedule:fixture:1", input: [{ type: "text", text: "scheduled" }],
-  }, { ...aliceContext, automatedExecution: true });
+  await rpc("save-schedule", "opencraft/schedules/save", {
+    threadId: parentId, expectedRevision: 0, prompt: "scheduled", nextRunAt: Date.now(),
+    intervalMinutes: null, timeZone: "UTC",
+  }, aliceActorOnly);
+  await until(
+    () => rpc("read-schedule", "opencraft/schedules/read", { threadId: parentId }, aliceActorOnly),
+    (view) => view.runs.some((run: { state: string }) => run.state === "completed"),
+  );
   assert.equal(nativeParent.env?.PERSONAL_ONLY, undefined);
   assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
 
