@@ -15,7 +15,11 @@ export function assertSubmissionIdentity(context: TransportSubmissionContext): v
   context.resourceOwner?.assertCurrent();
   // Legacy connections may have only the installation's signed employee
   // context. A Human admission is independent of this display projection.
-  if (!submission.human && context.sender && !currentSender(context)) throw Error("Invalid verified sender");
+  if (!submission.human && context.sender) {
+    if (!Number.isFinite(context.validUntil) || context.validUntil! <= Date.now())
+      throw Error("Employee identity expired; reconnect before sending");
+    if (!currentSender(context)) throw Error("Invalid verified sender");
+  }
 }
 
 function currentSender(context: TransportSubmissionContext): MessageSender | null {
@@ -48,7 +52,7 @@ export class ThreadIdentity {
     assertSubmissionIdentity(context);
     const threadId = string(params.threadId), messageId = string(params.clientUserMessageId);
     const sender = currentSender(context);
-    if (!messageId) return;
+    if (!messageId && !sender) return;
     this.senders.record(threadId, messageId, sender);
   }
   observeResult(method: string, params: IdentityRecord, result: unknown, sender?: MessageSender | null): void {
