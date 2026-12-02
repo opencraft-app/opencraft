@@ -25,17 +25,18 @@ import {
 } from './inbox-valdi-modals';
 import { getChannelRuntime, type ChannelRuntime, type ChannelRead, type ChannelReadState } from './channel-runtime';
 import { combineAbortSignals } from '@opencraft/appserver-client/transport';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type {
   AssistantPresetId,
   ChannelGroupCreateOption,
+  ChannelIdentityAvatar,
   ChannelPerson,
   CrewInboxItem,
   CrewPhonebookEntry,
   CrewTeam,
 } from '@opencraft/appserver-protocol';
 import { NavigationList, NavigationItem } from '@opencraft/design-system-web/navigation';
-import { StandardPage, StandardPageTitle, type ExtensionSettingsViewProps } from '@opencraft/extension-react';
+import { IdentityAvatarContext, StandardPage, StandardPageTitle, type ExtensionSettingsViewProps } from '@opencraft/extension-react';
 import { useIntl } from '@opencraft/i18n/react';
 import type { ChannelRpc } from './channel-client';
 import { inboxConversations } from './people-directory';
@@ -449,6 +450,10 @@ export function createPeopleViews(
       }
     }
 
+    const avatars = useContext(IdentityAvatarContext);
+    const resolveAvatarUrl = (avatar?: ChannelIdentityAvatar): string | undefined =>
+      avatar ? avatars?.resolve(avatar.kind, avatar.name) ?? undefined : undefined;
+    const peopleById = new Map(people.map(person => [person.actorId, person] as const));
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const teamedActorIds = new Set((teams ?? []).flatMap(t => t.members.map(m => m.actorId)));
     const ownedActorByActorId = new Map(normalizedActors.map(a => [a.actorId, a] as const));
@@ -511,8 +516,10 @@ export function createPeopleViews(
       ...inboxAssistantEntries,
       ...visibleConversations.map(channel => {
         const isDirect = channel.kind === 'direct';
-        const peerKind = channel.participants?.[0]?.actorKind;
+        const peer = channel.participants?.[0];
+        const peerKind = peer?.actorKind;
         const iconKind: InboxGroupItem['iconKind'] = isDirect ? (peerKind === 'session' ? 'bot' : 'user') : 'chat';
+        const avatarUrl = isDirect && peerKind === 'human' ? resolveAvatarUrl(peer?.avatar) : undefined;
         const previewText = channel.latestMessage
           ? `${channel.mentionUnreadCount ? `[${intl.formatMessage({ id: 'im.channels.mentionedMe', defaultMessage: 'Mentioned you' })}] ` : ''}${channel.latestMessage.text || f('image')}`
           : f('ready');
@@ -521,6 +528,7 @@ export function createPeopleViews(
           title: channel.title,
           preview: previewText,
           iconKind,
+          ...(avatarUrl ? { avatarUrl } : {}),
           ...(channel.latestMessage ? { metaText: formatAt(channel.latestMessage.at) } : {}),
           ...(channel.unreadCount ? { unreadText: channel.unreadCount > 99 ? '99+' : String(channel.unreadCount) } : {}),
           selected: selectedChannel === channel.id,
@@ -635,17 +643,19 @@ export function createPeopleViews(
 
     const directoryHumanItems = (() => {
       const seen = new Set<string>();
-      const rows: { id: string; displayName: string; kindLabel: string; isBot: boolean; reachable: boolean; busy: boolean }[] = [];
+      const rows: { id: string; displayName: string; kindLabel: string; isBot: boolean; avatarUrl?: string; reachable: boolean; busy: boolean }[] = [];
       if (selectedTeam) {
         for (const member of selectedTeam.members) {
           if (member.kind !== 'human') continue;
           if (normalizedQuery && !member.displayName.toLocaleLowerCase().includes(normalizedQuery)) continue;
           seen.add(member.actorId);
+          const avatarUrl = resolveAvatarUrl(member.avatar ?? peopleById.get(member.actorId)?.avatar);
           rows.push({
             id: member.actorId,
             displayName: member.displayName,
             kindLabel: f('human'),
             isBot: false,
+            ...(avatarUrl ? { avatarUrl } : {}),
             reachable: selectedTeam.openContact,
             busy: openingPerson === member.actorId,
           });
@@ -655,11 +665,13 @@ export function createPeopleViews(
         if (seen.has(person.actorId)) continue;
         seen.add(person.actorId);
         const ownedActor = ownedActorByActorId.get(person.actorId);
+        const avatarUrl = person.kind === 'human' ? resolveAvatarUrl(person.avatar) : undefined;
         rows.push({
           id: person.actorId,
           displayName: ownedActor ? formatAssistantDisplayName(ownedActor, personalLabel) : person.displayName,
           kindLabel: f(person.kind),
           isBot: person.kind === 'bot',
+          ...(avatarUrl ? { avatarUrl } : {}),
           reachable: person.canMessage,
           busy: openingPerson === person.actorId,
         });

@@ -19,6 +19,7 @@ export type InboxGroupItem = {
   readonly selected?: boolean;
   readonly isAssistant?: boolean;
   readonly iconKind?: "bot" | "user" | "chat";
+  readonly avatarUrl?: string;
   readonly disabled?: boolean;
 };
 
@@ -27,6 +28,7 @@ export type InboxMemberItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly reachable?: boolean;
   readonly busy?: boolean;
 };
@@ -55,6 +57,7 @@ export type InboxTeamMemberItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly reachable?: boolean;
   readonly busy?: boolean;
   readonly deskLabel?: string;
@@ -259,6 +262,7 @@ export class InboxSurface extends StatefulComponent<InboxSurfaceProps, Record<st
                   key={group.id}
                   id={`oc-inbox-group-${group.id}`}
                   icon={group.iconKind ?? (group.isAssistant ? "bot" : "chat")}
+                  avatarUrl={group.avatarUrl}
                   title={group.title}
                   description={group.preview}
                   metadata={
@@ -539,6 +543,7 @@ export class InboxSurface extends StatefulComponent<InboxSurfaceProps, Record<st
                   key={member.id}
                   id={`oc-inbox-member-${member.id}`}
                   icon={member.isBot ? "bot" : "user"}
+                  avatarUrl={member.avatarUrl}
                   title={member.displayName}
                   metadata={member.kindLabel}
                   divider={idx > 0}

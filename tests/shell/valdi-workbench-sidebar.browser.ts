@@ -176,6 +176,7 @@ function Fixture() {
   const [newTaskCount, setNewTaskCount] = useState(0);
   const [openedView, setOpenedView] = useState("");
   const [pinnedIds, setPinnedIds] = useState(["t-pinned"]);
+  const [accountAvatarUrl, setAccountAvatarUrl] = useState(null);
   const [placement, setPlacement] = useState("title");
   const [grouping, setGrouping] = useState({ revision: 0, mode: null, hideRowBadge: true, notice: null });
   const threadBadge = useMemo(() => ({ ...participantsBadge, placement }), [placement]);
@@ -203,6 +204,7 @@ function Fixture() {
     setPlacement,
     setLongHistory,
     setActivity,
+    setAccountAvatarUrl,
     finishFork: () => finishFork(),
     group: (mode, hideRowBadge) => setGrouping((current) => ({ ...current, mode, hideRowBadge, revision: current.revision + 1 })),
     photos: { explicitPhoto, resolvedPhoto },
@@ -300,7 +302,7 @@ function Fixture() {
         revision: 1,
         phase: "authenticated",
         name: "Local user",
-        avatarUrl: null,
+        avatarUrl: accountAvatarUrl,
         planLabel: "Pro Plan",
         usageRemainingPercent: 62,
         error: null,
@@ -1026,6 +1028,49 @@ try {
 
   const baseDock = await captureDockMetrics();
   assert.ok(baseDock.home && baseDock.settings && baseDock.account, "Dock buttons present in context mode");
+
+  // 7a. Account orb and popover render photo avatar and fall back to initial on image load error
+  const shadowAccountState = async (id: string) =>
+    page.evaluate((targetId) => {
+      const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+      const el = host?.shadowRoot?.getElementById(targetId);
+      if (!el) return null;
+      const imgs = [...el.querySelectorAll("img")].map((img) => ({
+        src: img.getAttribute("src") ?? "",
+        complete: img.complete,
+        naturalWidth: img.naturalWidth,
+      }));
+      return { text: (el.textContent ?? "").trim(), imgs };
+    }, id);
+
+  await page.evaluate(() => (window as any).fixture.setAccountAvatarUrl((window as any).fixture.photos.explicitPhoto));
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    const img = host?.shadowRoot?.getElementById("oc-sidebar-dock-account")?.querySelector("img");
+    return Boolean(img && img.complete && img.naturalWidth > 0);
+  });
+  await shadowClick("oc-sidebar-dock-account");
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    const img = host?.shadowRoot?.getElementById("oc-sidebar-account-identity")?.querySelector("img");
+    return Boolean(img && img.complete && img.naturalWidth > 0);
+  });
+  const loadedPopover = await shadowAccountState("oc-sidebar-account-identity");
+  assert.equal(loadedPopover?.imgs.length, 1, "Account popover renders avatar photo");
+
+  await page.evaluate(() => (window as any).fixture.setAccountAvatarUrl("data:image/png,broken"));
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-testid="valdi-workbench-sidebar-surface"] > div');
+    const dock = host?.shadowRoot?.getElementById("oc-sidebar-dock-account");
+    const pop = host?.shadowRoot?.getElementById("oc-sidebar-account-identity");
+    return Boolean(
+      dock && !dock.querySelector("img") && (dock.textContent ?? "").trim() === "L" &&
+      pop && !pop.querySelector("img") && (pop.textContent ?? "").includes("L"),
+    );
+  });
+  await shadowClick("oc-sidebar-dock-account");
+  await page.evaluate(() => (window as any).fixture.setAccountAvatarUrl(null));
+  await page.waitForTimeout(80);
 
   await shadowClick("oc-sidebar-dock-shell.applications");
   await page.waitForTimeout(120);

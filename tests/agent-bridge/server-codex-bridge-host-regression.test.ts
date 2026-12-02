@@ -18,7 +18,10 @@ import { ModelPolicyStore } from "@opencraft/model-usage-policy";
 import { ModelPolicyTransport, projectModelCatalog } from "@opencraft/model-usage-policy/transport";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/server-codex-bridge-host.js";
 import { OpenCraftHostQueue } from "../../apps/opencraft-daemon/src/opencraft-host-queue.js";
+import { OpenCraftHostStateDatabase } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
+import { OpenCraftMessageSenders } from "../../apps/opencraft-daemon/src/opencraft-message-senders.js";
 import type { CodexRuntimeEndpoints } from "../../apps/opencraft-daemon/src/codex-native-core-transport.js";
+import { createThreadParticipantsMetadata } from "../../plugins/thread-participants/src/server.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 
 type Frame = Record<string, any>;
@@ -51,6 +54,7 @@ test.after(async () => {
 
 interface RegressionFixtureOptions {
   readonly separateRuntimeSocket?: boolean;
+  readonly createThreadMetadata?: Parameters<typeof createServerCodexBridgeHost>[0]["createThreadMetadata"];
   readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
   readonly extraSessions?: (root: string) => Array<[string, Frame]>;
   readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined | Promise<Frame | undefined>;
@@ -470,6 +474,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
     },
     codexDataDirectory: codexDirectory,
     artifactDirectory: join(root, "artifacts"),
+    ...(options.createThreadMetadata ? { createThreadMetadata: options.createThreadMetadata } : {}),
   });
   const policyPath = join(root, "model-usage-policy.sqlite");
   const policy = new ModelPolicyStore(policyPath);
@@ -1276,4 +1281,92 @@ test("oversized first-page fallback stays paginated through the real client read
     await assert.rejects(f.rpc("explicit-oversize", "thread/read", { threadId: id, includeTurns: true }), { code: -32072 });
     assert.ok((await f.rpc("control-after-oversize", "model/list", {})).data.length);
   } finally { await session.dispose(); await client.close(); }
+});
+
+test("ServerCodexBridgeHost advertises thread-participants capabilities, resolves bridge participants, and attributes fallback legacy history", async t => {
+  const legacyId = "legacy-archived-avatar-thread";
+  const legacyMsgId = "legacy-msg-1";
+  const f = await createRegressionFixture(t, {
+    createThreadMetadata: createThreadParticipantsMetadata(),
+    extraSessions: root => [[legacyId, {
+      id: legacyId,
+      cwd: root,
+      archived: true,
+      loaded: false,
+      status: { type: "notLoaded" },
+      model: "gpt-test",
+      reasoningEffort: "high",
+      turns: [{
+        id: "legacy-turn-1",
+        status: "completed",
+        error: null,
+        items: [
+          { id: "legacy-u-1", type: "userMessage", clientId: legacyMsgId, content: [{ type: "text", text: "from legacy" }] },
+          { id: "legacy-a-1", type: "agentMessage", text: "legacy reply", phase: "final_answer" },
+        ],
+      }],
+    }]],
+    seed: (codexDirectory) => {
+      const state = new OpenCraftHostStateDatabase(codexDirectory);
+      try {
+        const senders = new OpenCraftMessageSenders(state.database);
+        senders.record(legacyId, legacyMsgId, { kind: "employee", loginName: "alice" });
+      } finally {
+        state.close();
+      }
+    },
+  });
+
+  const init = await f.rpc("participants-init", "initialize", {});
+  const extensions = init.capabilities?.extensions ?? {};
+  assert.deepEqual(extensions["opencraft/thread-participants/list"], { version: 1 });
+  assert.deepEqual(extensions["opencraft/ioa/thread-participants/list"], { version: 1 });
+  const provider = extensions["opencraft/execution-engines"]?.providers?.find((entry: Frame) => entry.id === "codex-bridge");
+  assert.ok(provider, "codex-bridge execution engine provider present");
+  assert.deepEqual(provider.extensions?.["opencraft/thread-participants/list"], { version: 1 });
+  assert.deepEqual(provider.extensions?.["opencraft/ioa/thread-participants/list"], { version: 1 });
+
+  const alice = { sender: { kind: "employee" as const, loginName: "alice" }, validUntil: Date.now() + 60_000 };
+  const bob = { sender: { kind: "employee" as const, loginName: "bob" }, validUntil: Date.now() + 60_000 };
+  const started = await f.rpc("participants-start", "thread/start", { cwd: "/tmp", model: "gpt-test" }, alice);
+  const bridgeThreadId = String(started.thread.id);
+  assert.ok(bridgeThreadId.startsWith("bridge:codex:"));
+  await f.rpc("participants-turn-1", "turn/start", {
+    threadId: bridgeThreadId,
+    clientUserMessageId: "bridge-msg-1",
+    input: [{ type: "text", text: "hello from alice" }],
+  }, alice);
+  await f.rpc("participants-turn-2", "turn/start", {
+    threadId: bridgeThreadId,
+    clientUserMessageId: "bridge-msg-2",
+    input: [{ type: "text", text: "hello from bob" }],
+  }, bob);
+
+  let bridgeParticipants: Frame | undefined;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const listed = await f.rpc(`participants-list-${attempt}`, "opencraft/thread-participants/list", { threadIds: [bridgeThreadId] });
+    bridgeParticipants = listed.data?.find((row: Frame) => row.threadId === bridgeThreadId);
+    if (bridgeParticipants?.creator === "alice" && bridgeParticipants.participants?.includes("alice") && bridgeParticipants.participants?.includes("bob")) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(bridgeParticipants?.creator, "alice");
+  assert.deepEqual(new Set(bridgeParticipants?.participants ?? []), new Set(["alice", "bob"]));
+
+  // Legacy archived threads use CodexNativeFallback; reads must restore sender attribution and observe participants.
+  const legacyRead = await f.rpc("legacy-archived-read", "thread/read", {
+    threadId: legacyId,
+    includeTurns: true,
+    openArchivedHistory: true,
+  });
+  const legacyUserItem = legacyRead.thread?.turns?.[0]?.items?.find((item: Frame) => item.type === "userMessage");
+  assert.deepEqual(legacyUserItem?.sender, { kind: "employee", loginName: "alice" });
+
+  let legacyParticipants: Frame | undefined;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const listed = await f.rpc(`legacy-participants-${attempt}`, "opencraft/thread-participants/list", { threadIds: [legacyId] });
+    legacyParticipants = listed.data?.find((row: Frame) => row.threadId === legacyId);
+    if (legacyParticipants?.participants?.includes("alice")) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(legacyParticipants?.participants, ["alice"]);
 });

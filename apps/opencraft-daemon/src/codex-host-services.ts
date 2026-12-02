@@ -15,6 +15,7 @@ import {
 } from "@opencraft/account-pool-host";
 import {
   codexPermissionMode,
+  OPENCRAFT_METHOD_ACCESS_EXTENSION,
   OPENCRAFT_PERMISSION_MODES_CAPABILITY,
   OPENCRAFT_PERMISSION_MODES_EXTENSION,
   OPENCRAFT_THREAD_PINS_CAPABILITY,
@@ -44,6 +45,8 @@ export interface CodexHostService {
   request(method: string, params: unknown, context: TransportSubmissionContext, clientId?: string): unknown;
   /** Initialize capability extensions this service contributes. */
   capabilities?(): Value;
+  /** RPC methods this service answers, added to method-access manifests when present. */
+  methods?(): readonly string[];
   storage?(): readonly { name: string; outcome: DatabaseOutcome }[];
   /** A client request about to go to Thread routing (not the Host's own requests). */
   beforeRoute?(method: string, params: Value): void;
@@ -222,7 +225,20 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
       const result = object(frame.result),
         capabilities = object(result.capabilities);
       const contributed = Object.assign({}, ...this.services.map((service) => service.capabilities?.() ?? {}));
-      const extensions: Value = Object.assign({}, object(capabilities.extensions), contributed);
+      const contributedMethods = this.services.flatMap((service) => service.methods?.() ?? []);
+      const withMethods = (target: Value): Value => {
+        if (!contributedMethods.length) return target;
+        const access = object(target[OPENCRAFT_METHOD_ACCESS_EXTENSION]);
+        if (!Array.isArray(access.methods)) return target;
+        return {
+          ...target,
+          [OPENCRAFT_METHOD_ACCESS_EXTENSION]: {
+            ...access,
+            methods: [...new Set([...access.methods, ...contributedMethods])],
+          },
+        };
+      };
+      const extensions: Value = withMethods(Object.assign({}, object(capabilities.extensions), contributed));
       // Host services serve every Thread of this Host, so each engine provider's own (complete) capability set has them too.
       const engines = object(extensions["opencraft/execution-engines"]);
       if (Array.isArray(engines.providers))
@@ -230,7 +246,7 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
           ...engines,
           providers: engines.providers.map((entry) => {
             const provider = object(entry);
-            return { ...provider, extensions: { ...object(provider.extensions), ...contributed } };
+            return { ...provider, extensions: withMethods({ ...object(provider.extensions), ...contributed }) };
           }),
         };
       frame = { ...frame, result: { ...result, capabilities: { ...capabilities, extensions } } };

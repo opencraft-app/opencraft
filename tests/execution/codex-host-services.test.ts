@@ -339,3 +339,72 @@ test("models, permission profiles and pins are read from native Codex by the fro
     (error: any) => error.code === -32000,
   );
 });
+
+test("CodexHostServices merges service capabilities and methods into method-access manifests", async () => {
+  const listeners = new Set<(frame: string) => void>();
+  const baseTransport = {
+    status: { state: "open" as const },
+    async connect() {},
+    subscribeStatus: () => () => {},
+    subscribeMessage: (listener: (frame: string) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async send(raw: string) {
+      const frame = JSON.parse(raw);
+      if (frame.method === "initialize") {
+        const result = {
+          userAgent: "codex",
+          capabilities: {
+            extensions: {
+              "opencraft/method-access": { version: 1, methods: ["thread/list"] },
+              "opencraft/execution-engines": {
+                version: 1,
+                providers: [{
+                  id: "codex-bridge",
+                  extensions: {
+                    "opencraft/method-access": { version: 1, methods: ["thread/list"] },
+                  },
+                }],
+              },
+            },
+          },
+        };
+        for (const listener of listeners) {
+          listener(JSON.stringify({ id: frame.id, result, [LOGICAL_CLIENT_FIELD]: frame[LOGICAL_CLIENT_FIELD] }));
+        }
+      }
+    },
+    async close() {},
+  };
+  const frames: any[] = [];
+  const services = new CodexHostServices(baseTransport as any, () => [
+    {
+      handles: (method) => method === "opencraft/thread-participants/list",
+      capabilities: () => ({ "opencraft/thread-participants/list": { version: 1 } }),
+      methods: () => ["opencraft/thread-participants/list"],
+      request: () => ({ data: [], errors: [] }),
+      close: () => {},
+    },
+  ]);
+  services.subscribeMessage((raw) => frames.push(JSON.parse(raw)));
+  await services.send(JSON.stringify({
+    id: 1,
+    method: "initialize",
+    params: { clientInfo: { name: "test", version: "1" } },
+    [LOGICAL_CLIENT_FIELD]: "c1",
+  }));
+  const init = frames.find((f) => f.id === 1);
+  assert.deepEqual(init.result.capabilities.extensions["opencraft/thread-participants/list"], { version: 1 });
+  assert.deepEqual(
+    init.result.capabilities.extensions["opencraft/method-access"].methods,
+    ["thread/list", "opencraft/thread-participants/list"],
+  );
+  const provider = init.result.capabilities.extensions["opencraft/execution-engines"].providers[0];
+  assert.deepEqual(provider.extensions["opencraft/thread-participants/list"], { version: 1 });
+  assert.deepEqual(
+    provider.extensions["opencraft/method-access"].methods,
+    ["thread/list", "opencraft/thread-participants/list"],
+  );
+  await services.close();
+});
