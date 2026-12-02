@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -93,6 +93,10 @@ test("real browser, Headless and Relay builds resolve public core exports and pr
     const managed = await packageWebServer({ version: "0.1.0-test", webRoot, output: path.join(temporary, "managed"),
       execution: true, executionProfile: "headless", splitResources: false,
       relayEntry: nodeEntry, headlessGatewayEntry: nodeEntry });
+    const standaloneIcon = await readFile(path.join(relay.output, "default-server.webp"));
+    const managedIcon = await readFile(path.join(managed.packageRoot, "runtime/default-server.webp"));
+    assert.equal(managedIcon.toString("ascii", 8, 12), "WEBP");
+    assert.deepEqual(managedIcon, standaloneIcon);
     for (const relative of ["runtime/relay.mjs", "execution/gateway.mjs"]) {
       assert.deepEqual((await import(pathToFileURL(path.join(managed.packageRoot, relative)).href)).result,
         { size: 0, value: "product", node: "function" });

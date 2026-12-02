@@ -102,8 +102,18 @@ try {
   const forged = new AssertionSigner({ issuer: 'smoke-auth', instanceId: c.store.id, origin }, b.store.state.privateKey).issue(principal, 'GET', '/__opencraft_access/session');
   assert.equal(c.authenticate({ method: 'GET', url: '/__opencraft_access/session', headers: { host: new URL(origin).host, 'x-opencraft-relay-assertion': forged } }), null);
   const route = (await operator()).routes.find((r: any) => r.hubId === c.store.id); assert.equal(route.path.length, 3); assert.deepEqual(errors, []);
+  store.set(principal, 'member', true, 'fixture');
+  const hubId = c.store.id;
+  await chooser.goto(new URL('/servers', login).href);
+  await chooser.locator(`[data-server="${hubId}"]`).waitFor();
+  c.close();
+  await waitFor(async () => !(await operator()).routes.some((r: any) => r.hubId === hubId));
+  await chooser.reload();
+  const offlineServer = chooser.locator(`[data-server-row="${hubId}"]`);
+  await offlineServer.getByText('离线中', { exact: true }).waitFor();
+  assert.equal(await offlineServer.getByRole('link').count(), 0);
   await writeFile(join(output, 'receipt.json'), JSON.stringify({ artifact, route, tokenFreeDepartmentRelay: true, nodeTlsBothHops: true, normalCertificateVerification: true, untrustedCaRejected: true,
-    browserLoginHandoff: true, sameOriginSelectionOverTwoHubs: true, targetRole: session.role, memberRevocation: true, intermediateCannotResignIdentity: true, errors,
+    browserLoginHandoff: true, sameOriginSelectionOverTwoHubs: true, disconnectedHubRetainsOfflineRow: true, targetRole: session.role, memberRevocation: true, intermediateCannotResignIdentity: true, errors,
     unverifiedIdentityRejected: true,
     boundary: 'Actual bundled generic identity gateway and token-free public department Relay child processes, HTTPS peer transport, real Chromium and core target membership. Gateway identity adapter and target page are isolated fixtures; no private product, employee or model calls.' }, null, 2));
   console.log(JSON.stringify({ output, nodeTlsBothHops: true, browserLoginHandoff: true, memberRevocation: true }));
