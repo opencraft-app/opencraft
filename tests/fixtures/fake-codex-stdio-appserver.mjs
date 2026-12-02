@@ -285,7 +285,19 @@ input.on("line", line => {
     const turnId = turns.get(threadId);
     turns.delete(threadId);
     if (message.params.testSystemError) systemErrorThreads.add(threadId);
-    const completed = { id: turnId, status: message.params.status ?? (message.params.codexErrorInfo ? "failed" : "completed"), items: [], ...(message.params.codexErrorInfo ? { error: { message: "Selected model is at capacity.", codexErrorInfo: message.params.codexErrorInfo } } : {}) };
+    const items = [];
+    if (message.params.replyToInput) {
+      const entries = history.get(threadId) ?? [];
+      const input = entries.find(entry => entry.turnId === turnId && entry.item.clientId === message.params.replyToInput);
+      const text = input?.item.content?.find(part => part.type === "text")?.text;
+      if (text && !text.includes("do not automatically reply or forward")) {
+        const item = { type: "agentMessage", id: `reply-${turnId}`, text: `Fixture replied: ${text}` };
+        items.push(item);
+        history.set(threadId, [...entries, { turnId, item }]);
+        send({ method: "item/completed", params: { threadId, turnId, item } });
+      }
+    }
+    const completed = { id: turnId, status: message.params.status ?? (message.params.codexErrorInfo ? "failed" : "completed"), items, ...(message.params.codexErrorInfo ? { error: { message: "Selected model is at capacity.", codexErrorInfo: message.params.codexErrorInfo } } : {}) };
     threadTurns.set(threadId, (threadTurns.get(threadId) ?? []).map(turn => turn.id === turnId ? completed : turn));
     const deferred = deferredSteerHistory.get(threadId) ?? [];
     if (deferred.length > 0 && !message.params.dropDeferredInput) {
