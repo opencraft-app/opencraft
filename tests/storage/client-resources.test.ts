@@ -110,6 +110,13 @@ test("a live first page replaces cached display rows while preserving the offlin
   assert.equal(mergeCachedCatalogRows(fresh, saved, false).length, 300, "partial persistence retains the offline directory");
   assert.equal(threadCatalogDisplayRows(undefined, saved).length, 300, "offline startup still restores saved rows");
   assert.deepEqual(threadCatalogDisplayRows([], saved), [], "an authoritative empty page clears the displayed rows");
+  const disconnected = threadCatalogDisplayRows(fresh, saved, { readable: false });
+  assert.equal(disconnected.length, 300, "a warm partial page must not hide the offline directory after connection loss or refresh failure");
+  assert.equal(disconnected.filter(row => row.confirmed).length, 50);
+  const active = threadCatalogDisplayRows(fresh, saved, { activeThreadId: "saved-299" });
+  assert.equal(active.length, 51, "the current conversation keeps its navigation anchor beyond the live window");
+  assert.equal(active.at(-1)?.thread.id, "saved-299");
+  assert.equal(active.at(-1)?.confirmed, false, "a cached anchor does not grant live interaction");
 });
 
 test("quota failure rejects local commit, but a remote observation remains usable with a visible persistence error", async () => {

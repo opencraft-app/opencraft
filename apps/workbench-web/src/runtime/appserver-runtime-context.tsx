@@ -920,7 +920,11 @@ export function useMultiHostThreadCatalog(): {
   }, [hosts, querySignature, attentionRevision]);
   const threads = useMemo(() => hosts.flatMap((host, index) =>
     (displayable[index] ? threadCatalogDisplayRows(queries[index]?.data?.data.map(thread => projectAppServerThread(thread)),
-      savedCatalogs[index]?.value ?? null) : []).map(({ thread, confirmed }) => {
+      savedCatalogs[index]?.value ?? null, {
+        readable: admitted[index] && phases[index] === "ready" && !queries[index]?.isError,
+        activeThreadId: application.currentLocation.kind === "thread" && application.currentLocation.key.hostId === host.hostId
+          ? application.currentLocation.key.threadId : undefined,
+      }) : []).map(({ thread, confirmed }) => {
       const server = legacyDirectServerProjectionFromHost({
         hostId: host.hostId,
         hostKind: host.kind,
@@ -939,7 +943,7 @@ export function useMultiHostThreadCatalog(): {
         connectionHostLabel: host.label,
         ...server,
       };
-    })).sort((left, right) => right.updatedAt - left.updatedAt), [hosts, querySignature, savedCatalogs, attentionRevision, goalSources, goalRevision, scheduleSignature]);
+    })).sort((left, right) => right.updatedAt - left.updatedAt), [hosts, querySignature, savedCatalogs, attentionRevision, goalSources, goalRevision, scheduleSignature, application.currentLocation]);
   const searchScope = JSON.stringify(hosts.map((host, index) => [host.hostId,
     application.profiles.find(profile => profile.hostId === host.hostId)?.revision,
     host.kind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : null,
