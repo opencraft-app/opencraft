@@ -1,9 +1,13 @@
 import { parseNativeConversationProject } from "./native-conversation-project";
 import type { Thread, ThreadStatus } from "./generated/v2";
 
-/** Authenticated reader projection, never an authorization grant. Missing means
- * unknown/unsupported, not that this reader did not create the conversation. */
-export interface ThreadViewerProjection { readonly createdByViewer?: boolean }
+/** Authenticated reader projection, never an authorization grant. */
+export interface ThreadViewerProjection {
+  /** Missing when the reader's creator relationship is unknown. */
+  readonly createdByViewer?: boolean;
+  /** Canonical engine Server for this thread on an authenticated route. */
+  readonly engineServerId?: string;
+}
 export interface ThreadCatalogTurnCompletion {
   readonly id: string;
   readonly status: "completed" | "failed" | "interrupted";
@@ -61,6 +65,7 @@ export function threadCatalogEntry(value: unknown): ThreadCatalogEntry | null {
   return { ...Object.fromEntries(fields.filter(key => key in row).map(key => [key, row[key]])),
     ...(completion || row.latestTurnCompletion === null ? { latestTurnCompletion: completion } : {}),
     ...(typeof row.createdByViewer === 'boolean' ? { createdByViewer: row.createdByViewer } : {}),
+    ...(id(row.engineServerId) ? { engineServerId: row.engineServerId } : {}),
     ...(parseNativeConversationProject(row.nativeProject) ? { nativeProject: parseNativeConversationProject(row.nativeProject)! } : {}),
     ...(row.accessMode === 'private' || row.accessMode === 'shared' ? {accessMode:row.accessMode} : {}),
     name: typeof row.name === "string" ? row.name.slice(0, 1024) : null,

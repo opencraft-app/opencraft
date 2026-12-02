@@ -9,12 +9,16 @@ import { openServerDatabase, SERVER_MIGRATIONS } from '@opencraft/storage-node/s
 import { openManagedDatabase } from '@opencraft/sqlite-node';
 import { ServerSpacesLedger } from '../../packages/access-control/src/server-spaces-ledger.js';
 import { ServerSpacesRuntime } from '../../packages/access-control/src/server-spaces-runtime.js';
-import { ThreadAccessStore } from '../../packages/access-control/src/thread-access.js';
+import { ThreadAccessSession, ThreadAccessStore } from '../../packages/access-control/src/thread-access.js';
 import { ServerSpacesSession } from '../../packages/access-control/src/server-spaces-session.js';
-import { createConversationExecution } from '@opencraft/access-control/conversation-execution';
+import { createConversationExecution, createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
 import { AppHostServer } from '@opencraft/app-host-server';
 import { MemoryTransport } from '@opencraft/appserver-transport-memory';
 import type { ServerSpaceDirectory } from '@opencraft/appserver-protocol/server-spaces';
+import { threadCatalogEntry } from '@opencraft/appserver-protocol';
+import { legacyDirectServerProjectionFromHost, projectAppServerThread } from '@opencraft/workbench-runtime';
+import { filterThreadsByServerSpace } from '../../apps/workbench-web/src/runtime/server-space-threads';
+import { cacheThreadCatalog, restoreThreadCatalog, threadCatalogResource } from '../../apps/workbench-web/src/runtime/thread-catalog-cache';
 
 async function fixture(t:test.TestContext) {
   const path=mkdtempSync(join(tmpdir(),'opencraft-spaces-'));
@@ -59,6 +63,67 @@ test('spaces keep memberships, invitations, private policy and engine namespaces
   assert.throws(()=>ledger.command(f.alice,{action:'remove',spaceId:create.spaceId,actorId:f.alice.actorId}));
   const expired=ledger.command(f.alice,{action:'invite',spaceId:create.spaceId}) as {code:string};now+=24*3600_000+1;
   assert.throws(()=>ledger.command(f.eve,{action:'join',code:expired.code}),(error:unknown)=>(error as {reason:string}).reason==='invitation');
+});
+
+test('switching to a team space lists the assigned Codex, Pi and DSH threads only there', async t => {
+  const f = await fixture(t);
+  const spaces = new ServerSpacesRuntime({ path: join(f.path, 'opencraft-server.sqlite'), ownerActorId: f.alice.actorId });
+  await spaces.ready;
+  const policy = new ThreadAccessStore(f.owner, f.actors, { spaces });
+  t.after(async () => { policy.close(); await spaces.close(); });
+  const router = createRoutedConversationExecution(() => null, {
+    machineId: 'fixture-machine', engines: ['pi', 'dsh'], getInputs: async () => undefined,
+  });
+  const { spaceId } = await spaces.command(f.alice, { action: 'create', name: 'Team' });
+  const fixtures = [
+    { hostId: 'local-codex', id: 'team-codex', name: 'Codex team task', space: spaceId },
+    { hostId: 'opencraft-server', id: 'pi_team', name: 'Pi team task', space: spaceId },
+    { hostId: 'opencraft-server', id: 'dsh_team', name: 'DSH team task', space: spaceId },
+    { hostId: 'local-codex', id: 'personal', name: 'Personal task', space: 'myself' },
+  ];
+  const frames: string[] = [];
+  const rows = [];
+  const sessions = new Map<string, ServerSpacesSession>();
+  for (const hostId of ['local-codex', 'opencraft-server']) {
+    const server = (id: string) => router.serverForHost!(hostId, id);
+    const base = new ThreadAccessSession(policy, server, f.alice, () => {});
+    const session = new ServerSpacesSession(spaces, f.alice, server, frame => frames.push(frame), base,
+      (serverId, threadId) => policy.allows(serverId, threadId, f.alice));
+    sessions.set(hostId, session);
+    t.after(() => session.close());
+    const data = [];
+    for (const row of fixtures.filter(row => row.hostId === hostId)) {
+      await spaces.assign(f.alice, server(row.id), row.id, row.space);
+      data.push({ id: row.id, engineServerId: 'engine-supplied-placeholder', name: row.name,
+        cwd: f.path, createdAt: 1, updatedAt: 1, status: { type: 'idle' } });
+    }
+    await session.receive(JSON.stringify({ id: 'list', method: 'thread/list', params: {} }));
+    const response = JSON.stringify({ id: 'list', result: { data } });
+    await session.prepare(response);
+    const page = JSON.parse(session.project(response)!).result.data;
+    const catalog = page.map((row: unknown) => projectAppServerThread(threadCatalogEntry(row)!));
+    const saved = threadCatalogResource.parse(cacheThreadCatalog(catalog, true));
+    rows.push(...restoreThreadCatalog(saved).map(thread => ({
+      ...thread, connectionHostId: hostId,
+      ...legacyDirectServerProjectionFromHost({ hostId, hostKind: 'local', label: hostId }),
+    })));
+  }
+  // A different installation can have an identically named native thread.
+  rows.push({ ...rows[0], title: 'Remote task', engineServerId: 'server:another-machine:codex',
+    connectionHostId: 'relay:another-machine',
+    ...legacyDirectServerProjectionFromHost({ hostId: 'relay:another-machine', hostKind: 'remote-ssh', label: 'Remote' }),
+  });
+
+  const session = sessions.get('local-codex')!;
+  const visibleTitles = async (selected: string) => {
+    await session.receive(JSON.stringify({ id: 'select', method: 'opencraft/server-spaces', params: { action: 'select', spaceId: selected } }));
+    assert.ok(!JSON.parse(frames.at(-1)!).error);
+    await session.receive(JSON.stringify({ id: 'directory', method: 'opencraft/server-spaces', params: { action: 'list' } }));
+    const directory = JSON.parse(frames.at(-1)!).result as ServerSpaceDirectory;
+    return filterThreadsByServerSpace(rows, directory, selected, 'local-codex').map(row => row.title);
+  };
+  assert.deepEqual(await visibleTitles(spaceId), ['Codex team task', 'Pi team task', 'DSH team task']);
+  assert.deepEqual(await visibleTitles('myself'), ['Personal task', 'Remote task']);
 });
 
 test('Worker drains writes, restores assignments, and does not block network timers behind a SQLite lock',async t=>{
