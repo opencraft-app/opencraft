@@ -854,6 +854,7 @@ export declare const SettingsListItem: ValdiComponentConstructor<{
   metadata?: string;
   error?: string;
   icon?: IconName;
+  avatarUrl?: string;
   statusTone?: "active" | "inactive" | "warning" | "danger";
   divider?: boolean;
   touch?: boolean;
@@ -1453,6 +1454,7 @@ export type InboxGroupItem = {
   readonly selected?: boolean;
   readonly isAssistant?: boolean;
   readonly iconKind?: "bot" | "user" | "chat";
+  readonly avatarUrl?: string;
   readonly disabled?: boolean;
 };
 
@@ -1461,6 +1463,7 @@ export type InboxMemberItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly reachable?: boolean;
   readonly busy?: boolean;
 };
@@ -1489,6 +1492,7 @@ export type InboxTeamMemberItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly reachable?: boolean;
   readonly busy?: boolean;
   readonly deskLabel?: string;
@@ -1879,6 +1883,7 @@ export type ValdiGroupCandidateItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly selected: boolean;
   readonly disabled?: boolean;
 };
@@ -1924,6 +1929,7 @@ export type ValdiDeskConversationItem = {
   readonly actorId: string;
   readonly displayName: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly selected?: boolean;
 };
 

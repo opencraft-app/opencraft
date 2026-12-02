@@ -332,7 +332,7 @@ export function CrewDesk({
                     who = own ? bot : (entry.message.author ?? selected.actor);
                   return (
                     <div className="crew-desk__message" data-role={entry.message.role}>
-                      <ChatAvatar id={who.actorId} label={who.displayName} bot={who.kind === "session"} />
+                      <ChatAvatar id={who.actorId} label={who.displayName} avatar={who.avatar} bot={who.kind === "session"} />
                       <div>
                         <small>
                           <strong>{who.displayName}</strong> ·{" "}

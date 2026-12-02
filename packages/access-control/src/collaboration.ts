@@ -202,6 +202,8 @@ export class Collaboration {
   crewOwnsMessage(messageId: string): boolean { return this.#crew?.work.ownsMessage(messageId) ?? false; }
   attachCrew(contact: CrewContact, work: CrewWork) {
     if (this.#crew) throw Error('Crew rules already attached');
+    contact.avatarForSender ??= this.channels.avatarForSender;
+    contact.admittedActor = (actorId) => !this.#closed && this.admittedActor(actorId);
     this.#crew = { contact, work };
   }
   /** Crew contact rules over spaces and phonebook grants; it decides, it does not own either. */
@@ -1355,8 +1357,8 @@ export class Collaboration {
     const current = await this.communicate(context, 'crew/desk-authority', { actorId: params.botId });
     if (this.assistantHost !== host || current.epoch !== authority.epoch) throw new CollaborationError(409, 'assistant_changed');
     // The runtime is a separate process: check its answer before it reaches a client.
-    const people = new Map<string, { actorId: string; displayName: string; kind: 'human' | 'session' }>(
-      (authority.members as { actorId: string; displayName: string; kind: 'human' | 'session' }[]).map(m => [m.actorId, m]));
+    const people = new Map<string, import('@opencraft/appserver-protocol').CrewPhonebookEntry>(
+      (authority.members as import('@opencraft/appserver-protocol').CrewPhonebookEntry[]).map(m => [m.actorId, m]));
     const person = (actorId: unknown) => typeof actorId === 'string' ? people.get(actorId) : undefined;
     const str = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
     const time = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0;

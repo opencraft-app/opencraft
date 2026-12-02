@@ -174,6 +174,7 @@ type ListItemProps = {
   metadata?: string;
   error?: string;
   icon?: IconName;
+  avatarUrl?: string;
   statusTone?: ListItemStatusTone;
   divider?: boolean;
   touch?: boolean;
@@ -181,11 +182,23 @@ type ListItemProps = {
   onOpen?(): void;
 };
 
+type ListItemState = {
+  failedAvatarUrl?: string;
+};
+
 /**
  * Canonical OpenCraft object list row matching `.settings-control-list-item`,
  * with unified 10px-rounded inset hover container and trailing action slot.
  */
-export class SettingsListItem extends Component<ListItemProps> {
+export class SettingsListItem extends StatefulComponent<ListItemProps, ListItemState> {
+  state: ListItemState = { failedAvatarUrl: undefined };
+
+  onViewModelUpdate(previous?: Readonly<ListItemProps>): void {
+    if (previous?.avatarUrl !== this.viewModel.avatarUrl && this.state.failedAvatarUrl) {
+      this.setState({ failedAvatarUrl: undefined });
+    }
+  }
+
   private statusColor(tone: ListItemStatusTone, dark?: boolean): string {
     const c = themeColors(dark);
     if (tone === "active") return c.success;
@@ -203,6 +216,7 @@ export class SettingsListItem extends Component<ListItemProps> {
       metadata,
       error,
       icon,
+      avatarUrl,
       statusTone,
       divider = false,
       touch,
@@ -211,6 +225,7 @@ export class SettingsListItem extends Component<ListItemProps> {
     } = this.viewModel;
     const c = themeColors(dark);
     const m = themeMetrics(touch);
+    const showAvatar = Boolean(avatarUrl && this.state.failedAvatarUrl !== avatarUrl);
 
     <view width="100%">
       {divider && <view height={0.5} marginLeft={16} marginRight={16} backgroundColor={c.border} />}
@@ -247,7 +262,33 @@ export class SettingsListItem extends Component<ListItemProps> {
             alignItems="center"
             gap={12}
           >
-            {icon && (
+            {showAvatar ? (
+              <view
+                width={32}
+                height={32}
+                borderRadius={m.radii.iconBox}
+                backgroundColor={c.recessed}
+                borderWidth={0.5}
+                borderColor={c.border}
+                alignItems="center"
+                justifyContent="center"
+                slowClipping={true}
+                accessibilityNavigation="ignored"
+              >
+                <image
+                  src={avatarUrl}
+                  width={32}
+                  height={32}
+                  borderRadius={m.radii.iconBox}
+                  objectFit="cover"
+                  onAssetLoad={(loaded: boolean) => {
+                    if (!loaded && this.state.failedAvatarUrl !== avatarUrl) {
+                      this.setState({ failedAvatarUrl: avatarUrl });
+                    }
+                  }}
+                />
+              </view>
+            ) : icon ? (
               <view
                 width={32}
                 height={32}
@@ -261,7 +302,7 @@ export class SettingsListItem extends Component<ListItemProps> {
               >
                 <Icon name={icon} size={16} color={c.muted} />
               </view>
-            )}
+            ) : null}
             <view flexGrow={1} flexShrink={1} minWidth={0} gap={3}>
               <view flexDirection="row" alignItems="center" gap={6}>
                 <label value={title} font={m.fonts.rowTitle} color={c.ink} flexShrink={1} numberOfLines={1} />

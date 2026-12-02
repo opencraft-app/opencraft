@@ -764,3 +764,78 @@ test("group @mentions report specific wake hints, open crew work on shared Bots,
   assert.equal(reply.text, "Reviewed PR #42 — LGTM!");
   assert.equal(reply.replyToMessageId, sent.receipt.messageId);
 });
+
+test("crew teams, phonebook, and desk authority project verified human avatars and fail closed", async (t) => {
+  const f = await fixture(t);
+  const { claimCommunicationExtension } = await import("../../packages/access-control/src/communication-extension");
+  const { CrewContact } = await import("../../packages/access-control/src/crew-contact");
+  const { CrewWork } = await import("../../packages/access-control/src/crew-work");
+
+  const avatarMap = new Map<string, { kind: string; name: string }>([
+    [f.alice.actorId, { kind: "employee", name: "alice" }],
+    [f.bob.actorId, { kind: "employee", name: "bob" }],
+    [f.alan.id, { kind: "employee", name: "bot-should-not-resolve" }],
+  ]);
+
+  // Direct unit check on CrewContact + CrewWork with avatarForSender wired (mirrors storage-owner Collaboration).
+  const contact = new CrewContact(f.storage.database, f.actors);
+  contact.avatarForSender = (subject) => ("actorId" in subject ? (avatarMap.get(subject.actorId) ?? null) : null);
+  const teams = contact.teams(f.alice);
+  assert.equal(teams.length, 1);
+  const aliceTeam = teams[0]!.members.find((m) => m.actorId === f.alice.actorId);
+  const bobTeam = teams[0]!.members.find((m) => m.actorId === f.bob.actorId);
+  const alanTeam = teams[0]!.members.find((m) => m.actorId === f.alan.id);
+  assert.deepEqual(aliceTeam?.avatar, { kind: "employee", name: "alice" });
+  assert.deepEqual(bobTeam?.avatar, { kind: "employee", name: "bob" });
+  assert.equal(alanTeam?.avatar, undefined, "session bots never receive human avatar metadata");
+
+  // Phonebook entries and space member list also carry verified human avatars.
+  await f.call(f.alice, "opencraft/crew/phonebook/set", { botId: f.alan.id, actorId: f.bob.actorId, present: true });
+  const phonebook = contact.view(f.alice, f.alan.id);
+  assert.deepEqual(
+    phonebook.entries.find((e) => e.actorId === f.bob.actorId)?.avatar,
+    { kind: "employee", name: "bob" },
+  );
+  assert.deepEqual(
+    phonebook.members.find((m) => m.actorId === f.alice.actorId)?.avatar,
+    { kind: "employee", name: "alice" },
+  );
+  assert.equal(phonebook.members.find((m) => m.actorId === f.zhe.id)?.avatar, undefined);
+
+  // Unadmitted actors and malformed/throwing avatar providers fail closed without breaking team queries.
+  contact.admittedActor = (actorId) => actorId !== f.bob.actorId;
+  const restricted = contact.teams(f.alice);
+  assert.deepEqual(restricted[0]!.members.find((m) => m.actorId === f.alice.actorId)?.avatar, { kind: "employee", name: "alice" });
+  assert.equal(restricted[0]!.members.find((m) => m.actorId === f.bob.actorId)?.avatar, undefined);
+
+  contact.admittedActor = () => true;
+  contact.avatarForSender = (subject) => {
+    if ("actorId" in subject && subject.actorId === f.alice.actorId) return { kind: "employee", name: "bad\nname" };
+    throw new Error("provider fault");
+  };
+  const degraded = contact.teams(f.alice);
+  assert.equal(degraded[0]!.members.find((m) => m.actorId === f.alice.actorId)?.avatar, undefined);
+  assert.equal(degraded[0]!.members.find((m) => m.actorId === f.bob.actorId)?.avatar, undefined);
+
+  // End-to-end Collaboration.attachCrew wires communicationExtension().avatar onto CrewContact.
+  const restore = claimCommunicationExtension({
+    avatar: (_service, _db, subject) => ("actorId" in subject ? (avatarMap.get(subject.actorId) ?? null) : null),
+  }, import.meta.url);
+  try {
+    const wiredContact = new CrewContact(f.storage.database, f.actors);
+    const wiredService = new Collaboration(f.storage.database, f.actors);
+    t.after(() => wiredService.close());
+    wiredService.attachCrew(wiredContact, new CrewWork(f.storage.database, f.actors, wiredContact, Date.now));
+    const wiredTeams = wiredService.crew.teams(f.alice);
+    assert.deepEqual(
+      wiredTeams[0]!.members.find((m) => m.actorId === f.alice.actorId)?.avatar,
+      { kind: "employee", name: "alice" },
+    );
+    assert.deepEqual(
+      wiredTeams[0]!.members.find((m) => m.actorId === f.bob.actorId)?.avatar,
+      { kind: "employee", name: "bob" },
+    );
+  } finally {
+    restore();
+  }
+});
