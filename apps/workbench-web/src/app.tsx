@@ -203,7 +203,19 @@ const AgentUsage = lazy(() => import("./components/agent-usage").then(module => 
 const ConversationContextUsage = lazy(() => import("./components/agent-usage").then(module => ({ default: module.ConversationContextUsage })));
 import { DraftSetupNotice } from "./components/draft-setup-notice";
 import { NewThreadDraftPage } from "./components/new-thread-draft-page";
-import { NativeValdiChatSync } from "./runtime/native-chat-bridge";
+import { useMobileNativeChatEnabled } from "./runtime/use-mobile-native-chat";
+const LazyNativeValdiChatSync = lazy(() =>
+  import("./runtime/native-chat-bridge").then((module) => ({ default: module.NativeValdiChatSync })),
+);
+function NativeValdiChatSync(props: import("react").ComponentProps<typeof LazyNativeValdiChatSync>) {
+  const enabled = useMobileNativeChatEnabled();
+  if (!enabled) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyNativeValdiChatSync {...props} />
+    </Suspense>
+  );
+}
 import { isWorkbenchToolPage } from "./runtime/workbench-tool-pages";
 import { WorkbenchToolNavigation, useWorkbenchToolActions } from "./components/workbench-tool-navigation";
 import { InternalDeveloperModeGate } from "./components/internal-developer-mode-gate";

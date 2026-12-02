@@ -1209,11 +1209,13 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
     }
 
     if (vm.modelPickerOpen && vm.modelPickerProps) {
+      const pickerCompact = vm.modelPickerProps.presentation === "popover" && !vm.touch;
       <view
         class="oc-composer-popover"
+        alignSelf="flex-start"
         width="100%"
-        maxWidth={vm.modelPickerProps.layer === "effort" ? 296 : 348}
-        borderRadius={18}
+        maxWidth={vm.modelPickerProps.layer === "effort" ? (pickerCompact ? 296 : 308) : pickerCompact ? 320 : 348}
+        borderRadius={pickerCompact ? 13 : 18}
         backgroundColor={c.surface}
         borderWidth={0.5}
         borderColor={c.glassBorder}

@@ -156,7 +156,7 @@ export function createWorkbenchChunkGroups(
     },
     {
       name: "shell-helpers",
-      test: /(?:\/runtime\/(?:selection-preferences|mobile-valdi-bridge|valdi-touch-density|use-touch-layout|ui-preferences-runtime|page-lifecycle|token-usage-manifest|workbench-location-url|cloud-relay-banner-state|app-host-admission)\.tsx?|\/components\/(?:panel-navigation|shell-presentation|applications-sidebar|agent-usage|agent-usage-machines|workbench-tool-navigation|use-sidebar-calendar-day|sidebar-return-to-app|workspace-directory-model|valdi-surfaces)\.(?:tsx?|scss)|\/components\/conversation\/search-target\.tsx$|\/components\/shell-navigation\/(?:navigation-content|navigation-labels|navigation-action)\.tsx?|\/src\/(?:internal-developer-mode|appearance-theme)\.ts)$/,
+      test: /(?:\/runtime\/(?:selection-preferences|mobile-valdi-bridge|valdi-touch-density|use-mobile-native-chat|use-composer-engine|use-timeline-engine|use-touch-layout|ui-preferences-runtime|page-lifecycle|token-usage-manifest|workbench-location-url|cloud-relay-banner-state|app-host-admission|composer-dom-probe|server-context|optional-feature-startup|web-host-definition)\.tsx?|\/components\/(?:panel-navigation|shell-presentation|applications-sidebar|application-brand|agent-usage|agent-usage-machines|workbench-tool-navigation|use-sidebar-calendar-day|use-touch-browser-layout|sidebar-return-to-app|workspace-directory-model|valdi-surfaces)\.(?:tsx?|scss)|\/components\/conversation\/(?:search-target|message-timestamp|valdi-timeline-slots-lazy)\.tsx$|\/components\/conversation-renderers\/render-contexts\.tsx$|\/components\/shell-navigation\/(?:navigation-content|navigation-labels|navigation-action)\.tsx?|\/src\/(?:internal-developer-mode|appearance-theme)\.ts)$/,
       includeDependenciesRecursively: false,
     },
     // Keep demand-loaded history out of small shared startup chunks as consumers change.
@@ -169,6 +169,18 @@ export function createWorkbenchChunkGroups(
     {
       name: "liquid-glass-optics",
       test: /\/packages\/design-system-web\/src\/liquid-glass-map\.tsx$/,
+      includeDependenciesRecursively: false,
+    },
+    // Valdi Web runtime & prebuilt bundle stay behind their demand-loaded boundaries.
+    {
+      name: "valdi-web-runtime",
+      test: /\/packages\/design-system-web\/(?:src\/(?:valdi\.tsx|valdi-selection\.ts)|vendor\/valdi-web\/valdi-web-bundle\.mjs)$/,
+      includeDependenciesRecursively: false,
+    },
+    // Optional Valdi timeline/composer adapters and projections load on engine selection.
+    {
+      name: "valdi-chat-projections",
+      test: /(?:\/packages\/composer-editor\/src\/(?:valdi-composer-editor\.tsx|composer-model-menu\.tsx|native-model-picker-bridge\.ts)|\/packages\/composer-core\/src\/text-projection\.ts|\/packages\/chat-document\/src\/valdi-projection\.ts|\/packages\/chat-core\/src\/valdi-timeline-projection\.ts)$/,
       includeDependenciesRecursively: false,
     },
     // Optional document engines also import server rendering helpers; keep those

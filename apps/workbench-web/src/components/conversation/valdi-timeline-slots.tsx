@@ -7,19 +7,36 @@ import {
   type SubagentActivityRenderUnit,
   type TextTimelineBlock,
   type TimelineBlock,
+  type UserInputQuestion,
+  type UserInputQuestionDraft,
   type UserMessageTimelineBlock,
+  aggregateUserInputQuestionAnswers,
   collectAgentActivityImageSources,
+  compileMarkdownToValdiBlocks,
+  createUserInputQuestionDrafts,
   formatHookEventName,
   formatHookSource,
+  presentApprovalRequest,
   projectAgentActivityUnitToValdi,
+  projectApprovalBlockToValdi,
   projectAssistantTextBlockToValdi,
   projectAsyncQuestionToValdi,
+  projectOptionPickerBlockToValdi,
+  projectQuestionBlockToValdi,
   projectStandaloneReasoningToValdi,
   projectSubagentGroupToValdi,
   projectTimelineResourceBlockToValdi,
   projectUserMessageBlockToValdi,
+  renderValdiBlocksToHtml,
+  selectUserInputQuestionOption,
   type ValdiDocBlock,
 } from "@opencraft/chat-core";
+
+export {
+  projectApprovalBlockToValdi,
+  projectOptionPickerBlockToValdi,
+  projectQuestionBlockToValdi,
+};
 import { ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import {
   ImagePreview,
@@ -30,26 +47,22 @@ import {
 } from "@opencraft/chat-render-web";
 import { downloadBlob } from "@opencraft/design-system-web/download";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
-import {
-  ChatActivitySurface,
-  type ChatActivitySurfaceProps,
-  ChatInteractionSurface,
-  type ChatInteractionSurfaceProps,
-  ChatMessageSurface,
-  type ChatMessageSurfaceProps,
-  ChatResourceSurface,
-  type ChatResourceSurfaceProps,
-  ChatThinkingSurface,
-  type ChatThinkingSurfaceProps,
-  ChatTurnActionsSurface,
-  type ChatTurnActionsSurfaceProps,
-  type ChatValdiHookStatRow,
-  ValdiSurface,
+import { useValdiRuntimeModule } from "@opencraft/design-system-web/timeline-engine";
+import type {
+  ChatActivitySurfaceProps,
+  ChatInteractionSurfaceProps,
+  ChatMessageSurfaceProps,
+  ChatResourceSurfaceProps,
+  ChatThinkingSurfaceProps,
+  ChatTurnActionsSurfaceProps,
+  ChatValdiHookStatRow,
 } from "@opencraft/design-system-web/valdi";
 import { createDeferredView } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
 import {
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
   memo,
   useCallback,
   useContext,
@@ -60,6 +73,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  ConversationInteractionContext,
+  type ConversationInteractionAction,
+} from "../conversation-renderers/render-contexts";
 import { observeChatMediaDiagnostic } from "../../runtime/media-diagnostics";
 import {
   ActivityDisclosureStateContext,
@@ -330,6 +347,7 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const valdiMod = useValdiRuntimeModule(true);
   return (
     <div
       ref={bubbleRef}
@@ -346,28 +364,30 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
           onResolved={handleResolvedImage}
         />
       ))}
-      <ValdiSurface
-        component={ChatMessageSurface}
-        style={FULL_WIDTH_AUTO_STYLE}
-        viewModel={viewModel}
-      >
-        {embeds.map((embed) => (
-          <div key={embed.key} slot={embed.slotName}>
-            <WebChatDocument
-              conversationId={documentContext.conversationId}
-              cwd={documentContext.cwd}
-              documentId={`${block.id}:embed:${embed.key}`}
-              hostId={documentContext.hostId}
-              loadMediaSource={documentContext.loadMediaSource}
-              onMediaDiagnostic={observeChatMediaDiagnostic}
-              onMeasurementRequest={documentContext.onMeasurementRequest}
-              onOpenResource={documentContext.onOpenResource}
-              source={embed.rawSource}
-              theme={documentContext.theme}
-            />
-          </div>
-        ))}
-      </ValdiSurface>
+      {valdiMod ? (
+        <valdiMod.ValdiSurface
+          component={valdiMod.ChatMessageSurface}
+          style={FULL_WIDTH_AUTO_STYLE}
+          viewModel={viewModel}
+        >
+          {embeds.map((embed) => (
+            <div key={embed.key} slot={embed.slotName}>
+              <WebChatDocument
+                conversationId={documentContext.conversationId}
+                cwd={documentContext.cwd}
+                documentId={`${block.id}:embed:${embed.key}`}
+                hostId={documentContext.hostId}
+                loadMediaSource={documentContext.loadMediaSource}
+                onMediaDiagnostic={observeChatMediaDiagnostic}
+                onMeasurementRequest={documentContext.onMeasurementRequest}
+                onOpenResource={documentContext.onOpenResource}
+                source={embed.rawSource}
+                theme={documentContext.theme}
+              />
+            </div>
+          ))}
+        </valdiMod.ValdiSurface>
+      ) : null}
       {(submission && recovery) || hookStatsAccessory ? (
         <div className="thread-user-message__status-row">
           {submission && recovery ? (
@@ -478,9 +498,11 @@ export const ValdiAsyncQuestionSlot = memo(function ValdiAsyncQuestionSlot({
     [card, handleChangeOther, handleSelectOption, handleSubmit, intl, isDark, touch],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
   return (
-    <ValdiSurface
-      component={ChatInteractionSurface}
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatInteractionSurface}
       style={FULL_WIDTH_AUTO_STYLE}
       viewModel={viewModel}
     />
@@ -538,21 +560,23 @@ export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
       ...model,
       dark: isDark,
       touch,
+      streaming: block.streaming,
       hasWebEmbedSlots,
       onCopy: COPY_CLIPBOARD_HANDLER,
       onOpenLink: openResourcePath,
       onOpenReference: openResourcePath,
       onOpenImage: handleOpenImage,
     }),
-    [handleOpenImage, hasWebEmbedSlots, isDark, model, openResourcePath, touch],
+    [block.streaming, handleOpenImage, hasWebEmbedSlots, isDark, model, openResourcePath, touch],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
   return (
     <>
-      {model.blocks.length > 0 && (
+      {model.blocks.length > 0 && valdiMod && (
         <div className="opencraft-chat-document opencraft-chat-document--valdi">
-          <ValdiSurface
-            component={ChatMessageSurface}
+          <valdiMod.ValdiSurface
+            component={valdiMod.ChatMessageSurface}
             style={FULL_WIDTH_AUTO_STYLE}
             viewModel={viewModel}
           >
@@ -573,7 +597,7 @@ export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
                 />
               </div>
             ))}
-          </ValdiSurface>
+          </valdiMod.ValdiSurface>
         </div>
       )}
       {block.asyncQuestions?.map((question) => (
@@ -812,6 +836,7 @@ export const ValdiAgentActivitySlot = memo(
       ],
     );
 
+    const valdiMod = useValdiRuntimeModule(true);
     if (hasWebOnlyToolCard) {
       return <>{webFallback}</>;
     }
@@ -839,11 +864,13 @@ export const ValdiAgentActivitySlot = memo(
           />
         ))}
         {keepActivityMounted && unit.contentAvailable !== false ? (
-          <ValdiSurface
-            component={ChatActivitySurface}
-            style={FULL_WIDTH_AUTO_STYLE}
-            viewModel={viewModel}
-          />
+          valdiMod ? (
+            <valdiMod.ValdiSurface
+              component={valdiMod.ChatActivitySurface}
+              style={FULL_WIDTH_AUTO_STYLE}
+              viewModel={viewModel}
+            />
+          ) : null
         ) : (
           <ConversationContentBoundary
             id={`valdi-activity:${unit.id}`}
@@ -853,13 +880,15 @@ export const ValdiAgentActivitySlot = memo(
             keepMounted={keepActivityMounted}
             estimateHeightPx={32}
           >
-            {() => (
-              <ValdiSurface
-                component={ChatActivitySurface}
-                style={FULL_WIDTH_AUTO_STYLE}
-                viewModel={viewModel}
-              />
-            )}
+            {() =>
+              valdiMod ? (
+                <valdiMod.ValdiSurface
+                  component={valdiMod.ChatActivitySurface}
+                  style={FULL_WIDTH_AUTO_STYLE}
+                  viewModel={viewModel}
+                />
+              ) : null
+            }
           </ConversationContentBoundary>
         )}
         {previewImage && (
@@ -916,9 +945,11 @@ export const ValdiSubagentUnitSlot = memo(function ValdiSubagentUnitSlot({
     [expandedRowIds, handleOpenSubagent, handleToggleRow, isDark, row, touch, unit.id],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
   return (
-    <ValdiSurface
-      component={ChatActivitySurface}
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatActivitySurface}
       style={FULL_WIDTH_AUTO_STYLE}
       viewModel={viewModel}
     />
@@ -982,9 +1013,11 @@ export const ValdiReasoningUnitSlot = memo(function ValdiReasoningUnitSlot({
     [bodyGroups, handleToggleGroup, isDark, touch, unit.active, unit.id],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
   return (
-    <ValdiSurface
-      component={ChatActivitySurface}
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatActivitySurface}
       style={FULL_WIDTH_AUTO_STYLE}
       viewModel={viewModel}
     />
@@ -1007,9 +1040,11 @@ export const ValdiThinkingPlaceholderSlot = memo(function ValdiThinkingPlacehold
     }),
     [isDark, label, touch],
   );
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
   return (
-    <ValdiSurface
-      component={ChatThinkingSurface}
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatThinkingSurface}
       style={FULL_WIDTH_AUTO_STYLE}
       viewModel={viewModel}
     />
@@ -1222,15 +1257,16 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
     ],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
   if (sessionBusy && documentContext.onForkConversation) {
     return <>{webFallback}</>;
   }
 
-  if (viewModel) {
+  if (viewModel && valdiMod) {
     return (
       <div data-valdi-chat-selectable="">
-        <ValdiSurface
-          component={ChatResourceSurface}
+        <valdiMod.ValdiSurface
+          component={valdiMod.ChatResourceSurface}
           style={FULL_WIDTH_AUTO_STYLE}
           viewModel={viewModel}
         />
@@ -1373,6 +1409,7 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   contributedActions,
   copyText,
   getCopyHtml,
+  getCopyMarkdowns,
   showFork,
   onFork,
   onRetry,
@@ -1385,6 +1422,7 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   readonly contributedActions?: ReactNode;
   readonly copyText: string;
   readonly getCopyHtml?: () => string | null;
+  readonly getCopyMarkdowns?: () => readonly string[];
   readonly showFork: boolean;
   readonly onFork?: () => Promise<void>;
   readonly onRetry?: () => void;
@@ -1403,13 +1441,19 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
 
   const handleCopy = useCallback(() => {
     if (!copyText) return;
-    const html = getCopyHtml?.();
+    let html = getCopyHtml?.() ?? null;
+    if (!html && getCopyMarkdowns) {
+      const htmlParts = getCopyMarkdowns()
+        .map((md) => renderValdiBlocksToHtml(compileMarkdownToValdiBlocks(md, { dialect: "assistant" })))
+        .filter((h) => h.length > 0);
+      html = htmlParts.length > 0 ? htmlParts.join("\n") : null;
+    }
     if (html) {
       void writeToClipboard({ "text/plain": copyText, "text/html": html });
     } else {
       void writeTextToClipboard(copyText);
     }
-  }, [copyText, getCopyHtml]);
+  }, [copyText, getCopyHtml, getCopyMarkdowns]);
 
   const handleFork = useCallback(() => {
     if (forkPendingRef.current || onFork === undefined) return;
@@ -1489,15 +1533,443 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
     ],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
   return (
-    <ValdiSurface
-      component={ChatTurnActionsSurface}
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatTurnActionsSurface}
       style={FULL_WIDTH_AUTO_STYLE}
       viewModel={viewModel}
     >
       {visible && hasContributedSlot ? (
         <div slot="contributed-actions">{contributedActions}</div>
       ) : null}
-    </ValdiSurface>
+    </valdiMod.ValdiSurface>
   );
 });
+
+function useValdiInteractionDraftState<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
+  const { drafts } = useContext(ConversationInteractionContext);
+  const [value, setValue] = useState<T>(() =>
+    drafts?.has(key)
+      ? (drafts.get(key) as T)
+      : typeof initial === "function"
+        ? (initial as () => T)()
+        : initial,
+  );
+  const current = useRef(value);
+  current.current = value;
+  const update = useCallback<Dispatch<SetStateAction<T>>>(
+    (action) => {
+      const next = typeof action === "function" ? (action as (value: T) => T)(current.current) : action;
+      current.current = next;
+      drafts?.set(key, next);
+      setValue(next);
+    },
+    [drafts, key],
+  );
+  return [value, update];
+}
+
+function useValdiInteractionSubmission(requestId: string) {
+  const { respond, responseState, canRespond } = useContext(ConversationInteractionContext);
+  const [state, setState] = useState<"idle" | "submitting" | "failed">("idle");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (responseState === undefined || responseState === "pending") {
+      setState("idle");
+      setError(null);
+    }
+  }, [requestId, responseState, canRespond]);
+  const submit = useCallback(
+    async (action: ConversationInteractionAction) => {
+      if (
+        respond === null ||
+        canRespond === false ||
+        (responseState !== undefined && responseState !== "pending") ||
+        state === "submitting"
+      ) {
+        return;
+      }
+      setState("submitting");
+      setError(null);
+      try {
+        await respond(requestId, action);
+      } catch (cause) {
+        setState("failed");
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [requestId, respond, state, responseState, canRespond],
+  );
+  return {
+    disabled:
+      respond === null ||
+      canRespond === false ||
+      (responseState !== undefined && responseState !== "pending") ||
+      state === "submitting",
+    error,
+    state,
+    submit,
+  };
+}
+
+function isEditableInteractionTarget(event: KeyboardEvent): boolean {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+  for (const node of path) {
+    if (node instanceof HTMLElement) {
+      const tag = node.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || node.isContentEditable) return true;
+    }
+  }
+  return false;
+}
+
+function isInteractiveButtonTarget(event: KeyboardEvent): boolean {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+  for (const node of path) {
+    if (node instanceof HTMLElement) {
+      const tag = node.tagName;
+      const role = node.getAttribute("role");
+      if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY" || role === "button" || role === "menuitem") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function ValdiApprovalCard({ block }: { readonly block: Extract<TimelineBlock, { type: "approval" }> }) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const submission = useValdiInteractionSubmission(block.requestId);
+  const presentation = presentApprovalRequest(block);
+  const pending = block.state === "pending";
+  const scopedAction: ConversationInteractionAction | null =
+    presentation.scopedApproval === null
+      ? null
+      : presentation.scopedApproval.kind === "exec-policy"
+        ? { type: "approve-similar" }
+        : { type: "approve-session" };
+
+  useEffect(() => {
+    if (!pending || submission.disabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isEditableInteractionTarget(event)) return;
+      if (event.key === "Enter" && isInteractiveButtonTarget(event)) return;
+      if (event.key === "Enter" && presentation.allowOnce) {
+        event.preventDefault();
+        void submission.submit({ type: "approve-once" });
+      } else if (event.key === "Escape" && presentation.allowDeny) {
+        event.preventDefault();
+        void submission.submit({ type: "decline" });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pending, presentation.allowDeny, presentation.allowOnce, submission]);
+
+  const valdiMod = useValdiRuntimeModule(true);
+  const card = useMemo(
+    () =>
+      projectApprovalBlockToValdi(block, {
+        disabled: submission.disabled,
+        submitting: submission.state === "submitting",
+        error: submission.error,
+      }),
+    [block, submission.disabled, submission.error, submission.state],
+  );
+  if (!valdiMod) return null;
+  return (
+    <section
+      className="thread-interaction-card thread-approval-request thread-interaction-card--valdi"
+      data-approval-kind={block.approvalKind}
+      data-interaction-kind="approval"
+      data-state={block.state}
+    >
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatInteractionSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={{
+          touch,
+          card,
+          denyLabel: intl.formatMessage({ id: "chat.interaction.deny", defaultMessage: "Deny" }),
+          onApprovalDecision: (decision) => {
+            if (decision === "approve-once") {
+              void submission.submit({ type: "approve-once" });
+            } else if (decision === "approve-scoped" && scopedAction) {
+              void submission.submit(scopedAction);
+            } else if (decision === "approve-always") {
+              void submission.submit({ type: "approve-always" });
+            } else if (decision === "approve-network-host") {
+              void submission.submit({ type: "approve-network-host" });
+            } else if (decision === "decline") {
+              void submission.submit({ type: "decline" });
+            }
+          },
+        }}
+      />
+    </section>
+  );
+}
+
+export function ValdiQuestionCard({ block }: { readonly block: Extract<TimelineBlock, { type: "question" }> }) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const submission = useValdiInteractionSubmission(block.requestId);
+  const questionsJson = JSON.stringify(block.questions);
+  const questions = useMemo<readonly UserInputQuestion[]>(() => JSON.parse(questionsJson), [questionsJson]);
+  const [questionIndex, setQuestionIndex] = useValdiInteractionDraftState("questionIndex", 0);
+  const [drafts, setDrafts] = useValdiInteractionDraftState<readonly UserInputQuestionDraft[]>("questions", () =>
+    createUserInputQuestionDrafts(questions),
+  );
+  const question = questions[questionIndex] ?? questions[0];
+  const draft = drafts[questionIndex];
+  const isLastQuestion = questionIndex >= questions.length - 1;
+
+  const submitDrafts = useCallback(
+    (nextDrafts: readonly UserInputQuestionDraft[]) => {
+      const answers = aggregateUserInputQuestionAnswers(questions, nextDrafts);
+      if (block.method === "mcpServer/elicitation/request") {
+        void submission.submit({ type: "answer", values: Object.values(answers).flat() });
+        return;
+      }
+      void submission.submit({ type: "answer-questions", answers });
+    },
+    [block.method, questions, submission],
+  );
+
+  const completeCurrentQuestion = useCallback(
+    (nextDrafts: readonly UserInputQuestionDraft[]) => {
+      if (!isLastQuestion) {
+        setQuestionIndex((current) => Math.min(current + 1, questions.length - 1));
+        return;
+      }
+      submitDrafts(nextDrafts);
+    },
+    [isLastQuestion, questions.length, setQuestionIndex, submitDrafts],
+  );
+
+  const updateDraft = useCallback(
+    (nextDraft: UserInputQuestionDraft): readonly UserInputQuestionDraft[] => {
+      const nextDrafts = [...drafts];
+      nextDrafts[questionIndex] = nextDraft;
+      setDrafts(nextDrafts);
+      return nextDrafts;
+    },
+    [drafts, questionIndex, setDrafts],
+  );
+
+  const selectOption = useCallback(
+    (optionId: string, advance = true) => {
+      if (!question) return;
+      const nextDrafts = updateDraft(selectUserInputQuestionOption(question, draft, optionId));
+      if (advance && !question.multiSelect) completeCurrentQuestion(nextDrafts);
+    },
+    [completeCurrentQuestion, draft, question, updateDraft],
+  );
+
+  const pending = block.state === "pending";
+  const cardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (pending) cardRef.current?.focus();
+  }, [pending, questions, block.requestId]);
+
+  useEffect(() => {
+    if (!pending || submission.disabled || !question) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const editable = isEditableInteractionTarget(event);
+      if (editable) {
+        const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+        const insideCard = cardRef.current !== null && path.includes(cardRef.current);
+        if (!insideCard) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          void submission.submit({ type: "cancel" });
+        } else if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          completeCurrentQuestion(drafts);
+        }
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        void submission.submit({ type: "cancel" });
+        return;
+      }
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && questions.length > 1) {
+        event.preventDefault();
+        setQuestionIndex((current) =>
+          Math.max(0, Math.min(questions.length - 1, current + (event.key === "ArrowRight" ? 1 : -1))),
+        );
+        return;
+      }
+      if (event.key >= "1" && event.key <= "9") {
+        const opt = question.options[Number(event.key) - 1];
+        if (opt !== undefined) {
+          event.preventDefault();
+          selectOption(opt.id);
+        }
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (question.options.length === 0) return;
+        event.preventDefault();
+        const curIdx = Math.max(
+          0,
+          question.options.findIndex((o) => o.id === draft?.selectedOptionId),
+        );
+        const nextIdx = Math.max(
+          0,
+          Math.min(question.options.length - 1, curIdx + (event.key === "ArrowDown" ? 1 : -1)),
+        );
+        const opt = question.options[nextIdx];
+        if (opt !== undefined && !question.multiSelect) {
+          selectOption(opt.id, false);
+        }
+        return;
+      }
+      if (event.key === "Enter" && !isInteractiveButtonTarget(event)) {
+        event.preventDefault();
+        completeCurrentQuestion(drafts);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    completeCurrentQuestion,
+    draft?.selectedOptionId,
+    drafts,
+    pending,
+    question,
+    questions.length,
+    selectOption,
+    setQuestionIndex,
+    submission,
+  ]);
+
+  const card = useMemo(
+    () =>
+      projectQuestionBlockToValdi(block, {
+        questionIndex,
+        draft,
+        disabled: submission.disabled,
+        submitting: submission.state === "submitting",
+        error: submission.error,
+      }),
+    [block, draft, questionIndex, submission.disabled, submission.error, submission.state],
+  );
+
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!question || !valdiMod) return null;
+
+  return (
+    <section
+      ref={cardRef}
+      tabIndex={pending ? 0 : -1}
+      className="thread-interaction-card thread-question-request thread-interaction-card--valdi"
+      data-interaction-kind="question"
+      data-state={block.state}
+    >
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatInteractionSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={{
+          touch,
+          card,
+          otherPlaceholder: intl.formatMessage({
+            id: "chat.interaction.otherPlaceholder",
+            defaultMessage: "Other…",
+          }),
+          onSelectQuestionOption: (optionId) => {
+            selectOption(optionId);
+          },
+          onChangeQuestionOther: (value) => {
+            updateDraft({
+              ...(draft ?? { selectedOptionId: null, selectedOptionIds: [], freeformText: "" }),
+              selectedOptionId: null,
+              freeformText: value,
+            });
+          },
+          onBackQuestion: () => setQuestionIndex((c) => Math.max(0, c - 1)),
+          onSkipQuestion: () => void submission.submit({ type: "cancel" }),
+          onSubmitQuestion: () => completeCurrentQuestion(drafts),
+        }}
+      />
+    </section>
+  );
+}
+
+export function ValdiOptionPickerCard({ block }: { readonly block: Extract<TimelineBlock, { type: "option-picker" }> }) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const submission = useValdiInteractionSubmission(block.requestId);
+  const [selectedOptions, setSelectedOptions] = useValdiInteractionDraftState<readonly string[]>("options", []);
+  const [freeformText, setFreeformText] = useValdiInteractionDraftState("freeform", "");
+  const trimmedFreeform = freeformText.trim();
+
+  const reply = useCallback(
+    (action: "submit" | "skip" | "dismiss") => {
+      void submission.submit({
+        type: "submit-option-picker",
+        action,
+        selectedOptions,
+        freeformAnswer: trimmedFreeform.length > 0 ? trimmedFreeform : null,
+      });
+    },
+    [selectedOptions, submission, trimmedFreeform],
+  );
+
+  const selectedSet = useMemo(() => new Set(selectedOptions), [selectedOptions]);
+  const card = useMemo(
+    () =>
+      projectOptionPickerBlockToValdi(block, {
+        selectedIds: selectedSet,
+        allowOther: true,
+        otherValue: freeformText,
+        disabled: submission.disabled,
+        submitting: submission.state === "submitting",
+        error: submission.error,
+      }),
+    [block, freeformText, selectedSet, submission.disabled, submission.error, submission.state],
+  );
+
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
+
+  return (
+    <section
+      className="thread-interaction-card thread-option-picker thread-interaction-card--valdi"
+      data-interaction-kind="option-picker"
+      data-state={block.state}
+    >
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatInteractionSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={{
+          touch,
+          card,
+          otherPlaceholder: intl.formatMessage({
+            id: "chat.interaction.otherPlaceholder",
+            defaultMessage: "Other…",
+          }),
+          onSelectQuestionOption: (optionId) => {
+            const matched = block.options.find((o) => o.id === optionId);
+            const label = matched?.label ?? optionId;
+            setSelectedOptions((current) =>
+              current.includes(label)
+                ? current.filter((c) => c !== label)
+                : block.allowMultiple
+                  ? [...current, label]
+                  : [label],
+            );
+          },
+          onChangeQuestionOther: (value) => setFreeformText(value),
+          onSkipQuestion: () => reply("skip"),
+          onSubmitQuestion: () => reply("submit"),
+        }}
+      />
+    </section>
+  );
+}

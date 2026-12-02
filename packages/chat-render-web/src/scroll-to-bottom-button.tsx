@@ -5,11 +5,10 @@ import {
   subscribeTouchPresentation,
 } from "@opencraft/design-system-web/input-presentation";
 import {
-  ChatScrollToBottomSurface,
-  type ChatScrollToBottomSurfaceProps,
-  ValdiSurface,
   useTimelineEngineContext,
-} from "@opencraft/design-system-web/valdi";
+  useValdiRuntimeModule,
+} from "@opencraft/design-system-web/timeline-engine";
+import type { ChatScrollToBottomSurfaceProps } from "@opencraft/design-system-web/valdi";
 import * as React from "react";
 
 export interface ScrollToBottomButtonProps {
@@ -54,6 +53,7 @@ export function ScrollToBottomButton({
 }: ScrollToBottomButtonProps) {
   const timelineEngine = useTimelineEngineContext();
   const isValdi = timelineEngine === "valdi";
+  const valdiMod = useValdiRuntimeModule(isValdi);
   const dark = useDocumentDarkTheme(isValdi);
   const touch = React.useSyncExternalStore(
     (onChange) =>
@@ -75,15 +75,15 @@ export function ScrollToBottomButton({
     [dark, label, onClick, show, showWorkingDots, touch],
   );
 
-  if (isValdi) {
+  if (isValdi && valdiMod) {
     return (
       <div
         aria-hidden={!show || undefined}
         className="thread-scroll-to-bottom-button thread-scroll-to-bottom-button--valdi"
         data-visible={show}
       >
-        <ValdiSurface
-          component={ChatScrollToBottomSurface}
+        <valdiMod.ValdiSurface
+          component={valdiMod.ChatScrollToBottomSurface}
           style={AUTO_PILL_STYLE}
           viewModel={viewModel}
         />

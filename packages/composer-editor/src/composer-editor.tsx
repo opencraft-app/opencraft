@@ -5,8 +5,7 @@ import { isTouchTextEntry } from "@opencraft/design-system-web/input-presentatio
 import { useOverlayPresentationActive } from "@opencraft/design-system-web/presentation-root";
 import { parseConversationRef, encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { useConversationReferences } from "./conversation-references";
-import { ComposerModelPicker } from "./composer-model-picker";
-import { ComposerModelMenu } from "./composer-model-menu";
+import { ComposerModelPicker, LazyComposerModelMenu } from "./composer-model-picker";
 import { modelChoiceFamilies } from "./model-choice-families";
 import { modelEffortLabel } from "./model-choice-labels";
 import { ModelIcon as BrainCircuit, CheckIcon as Check, ChevronDownIcon as ChevronDown, AttachmentIcon as Paperclip, AddIcon as Plus, CloseIcon as X } from "@opencraft/design-system-web/action-icons";
@@ -3004,7 +3003,7 @@ export const OpenCraftComposer = forwardRef<
                 label={compactSelectedModelLabel} fullLabel={intelligenceLabel} effortLabel={visibleEffortValue != null ? effortLabel : undefined}
                 disabled={disabled} open={openPicker === "intelligence"} onOpenChange={changePicker("intelligence")}
                 portalContainer={portalContainer} focus={intelligenceFocus} displayFast={displayFast}>
-                <ComposerModelMenu key={draftId} catalog={selectionCatalog} selected={selectedModelValue}
+                <LazyComposerModelMenu key={draftId} catalog={selectionCatalog} selected={selectedModelValue}
                   agentCycleRequest={openPicker === "intelligence" ? agentCycleRequest : null}
                   preferEffortLayer={existingConversation || effortLayerArmed} onEffortLayerArmed={() => setEffortLayerArmed(true)}
                   switchingAgentId={switchingAgentId} agentSelectionError={agentSelectionError} onConfigure={manageModels}

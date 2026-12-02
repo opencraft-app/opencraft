@@ -256,6 +256,9 @@ function renderTextViewContent(element, context, attributeName) {
     element.replaceChildren();
     if (parsedAttributedText) {
       const container = (0, parseAttributedText_1.renderAttributedText)(parsedAttributedText, context);
+      if (container.lastChild && container.lastChild.nodeType === 1 && container.lastChild.style && container.lastChild.style.backgroundColor) {
+        container.appendChild(document.createTextNode(""));
+      }
       applyBackgroundEffect(container, state);
       const renderedContent = state.backgroundEffectColor ? wrapBackgroundEffectContent(container, state) : container;
       element.appendChild(renderedContent);

@@ -1,6 +1,4 @@
 import {
-  createContext,
-  useContext,
   useLayoutEffect,
   useRef,
   type CSSProperties,
@@ -8,6 +6,25 @@ import {
 } from "react";
 import { isTouchPresentation, subscribeTouchPresentation } from "./input-presentation";
 import {
+  TimelineEngineProvider,
+  registerValdiRuntimeModule,
+  registerValdiShadowRangeExtractor,
+  useTimelineEngineContext,
+  type TimelineEngineKind,
+} from "./timeline-engine";
+import { extractValdiShadowRangeText } from "./valdi-selection";
+
+registerValdiShadowRangeExtractor(extractValdiShadowRangeText);
+
+export { TimelineEngineProvider, extractValdiShadowRangeText, useTimelineEngineContext, type TimelineEngineKind };
+import {
+  ChatActivitySurface,
+  ChatInteractionSurface,
+  ChatMessageSurface,
+  ChatResourceSurface,
+  ChatScrollToBottomSurface,
+  ChatThinkingSurface,
+  ChatTurnActionsSurface,
   ValdiWebRenderer,
   ZERO_WINDOW_SAFE_AREA,
   allocateSplitShellSafeArea,
@@ -31,24 +48,6 @@ import {
   type ValdiComponentConstructor,
   type WindowSafeArea,
 } from "../vendor/valdi-web/valdi-web-bundle.mjs";
-
-export type TimelineEngineKind = "web" | "valdi";
-
-const TimelineEngineContext = createContext<TimelineEngineKind>("web");
-
-export function TimelineEngineProvider({
-  value,
-  children,
-}: {
-  readonly value: TimelineEngineKind;
-  readonly children: ReactNode;
-}) {
-  return <TimelineEngineContext.Provider value={value}>{children}</TimelineEngineContext.Provider>;
-}
-
-export function useTimelineEngineContext(): TimelineEngineKind {
-  return useContext(TimelineEngineContext);
-}
 
 export {
   ActionSheet,
@@ -411,6 +410,52 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
 .oc-mono,
 .oc-mono * {
   font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace) !important;
+}
+
+.oc-code-pre,
+.oc-code-pre * {
+  white-space: pre !important;
+  word-wrap: normal !important;
+  overflow-wrap: normal !important;
+  tab-size: 2;
+}
+
+.oc-chat-doc {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+.oc-chat-doc :is(.oc-code-fence-header, .oc-chat-list-marker, .oc-ghost-button, .oc-pill-button, [role="button"]) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  cursor: default;
+}
+
+.oc-chat-doc [role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+@keyframes oc-valdi-stream-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .oc-stream-block {
+    animation: oc-valdi-stream-fade 240ms cubic-bezier(0.37, 0.55, 0.86, 0.88) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-stream-block {
+    animation: none !important;
+    opacity: 1 !important;
+  }
 }
 
 [role="button"],
@@ -1029,7 +1074,7 @@ function syncOpenMenuRoot(root: ShadowRoot, hasOpenMenu: boolean): void {
 }
 
 const COMPLEX_CONTROL_SELECTOR =
-  '.oc-switch, [aria-roledescription="checkbox"], .oc-slider-track, [aria-roledescription="adjustable"], .oc-segment-track, .oc-banner, .oc-select-menu, .oc-sidebar-floating-menu, .oc-sidebar-popover, .oc-dock-track, input[id]';
+  '.oc-switch, [aria-roledescription="checkbox"], .oc-slider-track, [aria-roledescription="adjustable"], .oc-segment-track, .oc-banner, .oc-select-menu, .oc-sidebar-floating-menu, .oc-sidebar-popover, .oc-dock-track, .oc-model-tablist, .oc-model-choice-list, .oc-model-choice-row, input[id]';
 
 /**
  * Attaches Shadow DOM focus styles, ARIA button/switch/radio/slider/dialog semantics,
@@ -1195,50 +1240,50 @@ export function attachValdiWebEnhancements(root: ShadowRoot): {
           setTabIndexIfChanged(item, idx === focusIdx ? 0 : -1);
         });
       }
+
+      for (const tablist of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-tablist"))) {
+        setAttrIfChanged(tablist, "role", "tablist");
+        const tabs = Array.from(tablist.querySelectorAll<HTMLElement>(".oc-model-tab"));
+        const activeIdx = tabs.findIndex(
+          (tab) => tab.classList.contains("oc-model-tab-selected") || tab.getAttribute("aria-selected") === "true",
+        );
+        const focusIdx =
+          activeIdx >= 0 && tabs[activeIdx]?.getAttribute("aria-disabled") !== "true"
+            ? activeIdx
+            : tabs.findIndex((tab) => tab.getAttribute("aria-disabled") !== "true");
+        tabs.forEach((tab, idx) => {
+          setAttrIfChanged(tab, "role", "tab");
+          setAttrIfChanged(tab, "aria-selected", String(idx === activeIdx));
+          setTabIndexIfChanged(tab, idx === focusIdx ? 0 : -1);
+        });
+      }
+
+      for (const list of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-list"))) {
+        setAttrIfChanged(list, "role", "group");
+      }
+
+      for (const row of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-row"))) {
+        const isActionItem = row.id === "oc-model-configure" || row.id === "oc-model-manage-agents";
+        setAttrIfChanged(row, "role", "menuitem");
+        if (!isActionItem) {
+          const explicitState = row.getAttribute("aria-pressed") ?? row.getAttribute("aria-selected");
+          const checked = explicitState !== null ? explicitState === "true" : row.hasAttribute("data-selected");
+          if (checked) setAttrIfChanged(row, "data-selected", "true");
+          else removeAttrIfPresent(row, "data-selected");
+        }
+        removeAttrIfPresent(row, "aria-pressed");
+      }
+
+      for (const input of Array.from(root.querySelectorAll<HTMLInputElement>("input[id]"))) {
+        const id = input.id;
+        const error = root.getElementById(`${id}-error`);
+        const description = error ?? root.getElementById(`${id}-hint`);
+        setAttrIfChanged(input, "aria-invalid", String(Boolean(error)));
+        if (description) setAttrIfChanged(input, "aria-describedby", description.id);
+        else removeAttrIfPresent(input, "aria-describedby");
+      }
     } else {
       syncOpenMenuRoot(root, false);
-    }
-
-    for (const tablist of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-tablist"))) {
-      setAttrIfChanged(tablist, "role", "tablist");
-      const tabs = Array.from(tablist.querySelectorAll<HTMLElement>(".oc-model-tab"));
-      const activeIdx = tabs.findIndex(
-        (tab) => tab.classList.contains("oc-model-tab-selected") || tab.getAttribute("aria-selected") === "true",
-      );
-      const focusIdx =
-        activeIdx >= 0 && tabs[activeIdx]?.getAttribute("aria-disabled") !== "true"
-          ? activeIdx
-          : tabs.findIndex((tab) => tab.getAttribute("aria-disabled") !== "true");
-      tabs.forEach((tab, idx) => {
-        setAttrIfChanged(tab, "role", "tab");
-        setAttrIfChanged(tab, "aria-selected", String(idx === activeIdx));
-        setTabIndexIfChanged(tab, idx === focusIdx ? 0 : -1);
-      });
-    }
-
-    for (const list of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-list"))) {
-      setAttrIfChanged(list, "role", "group");
-    }
-
-    for (const row of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-row"))) {
-      const isActionItem = row.id === "oc-model-configure" || row.id === "oc-model-manage-agents";
-      setAttrIfChanged(row, "role", "menuitem");
-      if (!isActionItem) {
-        const explicitState = row.getAttribute("aria-pressed") ?? row.getAttribute("aria-selected");
-        const checked = explicitState !== null ? explicitState === "true" : row.hasAttribute("data-selected");
-        if (checked) setAttrIfChanged(row, "data-selected", "true");
-        else removeAttrIfPresent(row, "data-selected");
-      }
-      removeAttrIfPresent(row, "aria-pressed");
-    }
-
-    for (const input of Array.from(root.querySelectorAll<HTMLInputElement>("input[id]"))) {
-      const id = input.id;
-      const error = root.getElementById(`${id}-error`);
-      const description = error ?? root.getElementById(`${id}-hint`);
-      setAttrIfChanged(input, "aria-invalid", String(Boolean(error)));
-      if (description) setAttrIfChanged(input, "aria-describedby", description.id);
-      else removeAttrIfPresent(input, "aria-describedby");
     }
 
     const dialog = root.querySelector<HTMLElement>(DIALOG_SELECTOR);
@@ -1285,6 +1330,102 @@ export function attachValdiWebEnhancements(root: ShadowRoot): {
 
   const controller = new AbortController();
   const { signal } = controller;
+
+  root.addEventListener(
+    "copy",
+    (rawEvent) => {
+      const event = rawEvent as ClipboardEvent;
+      if (!event.clipboardData) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest(
+          'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]',
+        )
+      ) {
+        return;
+      }
+      if (!root.querySelector(".oc-chat-doc")) return;
+      const doc = root.host?.ownerDocument ?? document;
+      let liveRange: Range | null = null;
+      const shadowSel = (root as unknown as { getSelection?: () => Selection | null }).getSelection?.();
+      if (
+        shadowSel &&
+        !shadowSel.isCollapsed &&
+        shadowSel.anchorNode &&
+        shadowSel.focusNode &&
+        root.contains(shadowSel.anchorNode) &&
+        root.contains(shadowSel.focusNode)
+      ) {
+        if (shadowSel.rangeCount > 0) {
+          liveRange = shadowSel.getRangeAt(0).cloneRange();
+        } else {
+          const r = doc.createRange();
+          try {
+            r.setStart(shadowSel.anchorNode, shadowSel.anchorOffset);
+            r.setEnd(shadowSel.focusNode, shadowSel.focusOffset);
+            if (r.collapsed) {
+              r.setStart(shadowSel.focusNode, shadowSel.focusOffset);
+              r.setEnd(shadowSel.anchorNode, shadowSel.anchorOffset);
+            }
+            liveRange = r;
+          } catch {
+            // Ignore backward range edge cases
+          }
+        }
+      } else {
+        const docSel = doc.getSelection?.();
+        const getComposed = (
+          docSel as unknown as {
+            getComposedRanges?: (sr: ShadowRoot) => Array<{
+              startContainer: Node;
+              startOffset: number;
+              endContainer: Node;
+              endOffset: number;
+              collapsed: boolean;
+            }>;
+          }
+        )?.getComposedRanges;
+        if (typeof getComposed === "function") {
+          try {
+            const composed = getComposed.call(docSel, root)?.[0];
+            if (
+              composed &&
+              !composed.collapsed &&
+              root.contains(composed.startContainer) &&
+              root.contains(composed.endContainer)
+            ) {
+              const r = doc.createRange();
+              r.setStart(composed.startContainer, composed.startOffset);
+              r.setEnd(composed.endContainer, composed.endOffset);
+              liveRange = r;
+            }
+          } catch {
+            // Ignore unsupported signature variations
+          }
+        }
+        if (!liveRange && docSel && !docSel.isCollapsed && docSel.rangeCount === 1) {
+          const raw = docSel.getRangeAt(0);
+          if (root.contains(raw.startContainer) && root.contains(raw.endContainer)) {
+            liveRange = raw.cloneRange();
+          }
+        }
+      }
+      if (!liveRange || liveRange.collapsed) return;
+      const elementFor = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement);
+      if (
+        !elementFor(liveRange.startContainer)?.closest(".oc-chat-doc") &&
+        !elementFor(liveRange.endContainer)?.closest(".oc-chat-doc")
+      ) {
+        return;
+      }
+      const formatted = extractValdiShadowRangeText(liveRange);
+      if (formatted) {
+        event.preventDefault();
+        event.clipboardData.setData("text/plain", formatted);
+      }
+    },
+    { signal },
+  );
 
   root.addEventListener(
     "click",
@@ -1405,8 +1546,10 @@ export function attachValdiWebEnhancements(root: ShadowRoot): {
           }
         }
 
-        // Open SelectMenu / Sidebar floating menu keyboard navigation (ArrowUp/ArrowDown/Home/End)
-        const openMenu = root.querySelector<HTMLElement>(".oc-select-menu, .oc-sidebar-floating-menu");
+        // Open SelectMenu / Sidebar floating menu / Composer menu keyboard navigation (ArrowUp/ArrowDown/Home/End)
+        const openMenu = root.querySelector<HTMLElement>(
+          ".oc-select-menu, .oc-sidebar-floating-menu, #oc-valdi-permissions-menu, #oc-valdi-add-menu",
+        );
         if (
           openMenu &&
           (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End")
@@ -2373,3 +2516,14 @@ export function ValdiSurface<TViewModel extends object>({
     <div ref={rendererHostRef} style={VALDI_MOUNT_STYLE}>{children}</div>
   </div>;
 }
+
+registerValdiRuntimeModule({
+  ValdiSurface,
+  ChatActivitySurface,
+  ChatInteractionSurface,
+  ChatMessageSurface,
+  ChatResourceSurface,
+  ChatScrollToBottomSurface,
+  ChatThinkingSurface,
+  ChatTurnActionsSurface,
+});

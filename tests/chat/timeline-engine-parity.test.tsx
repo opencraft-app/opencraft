@@ -61,6 +61,10 @@ Object.defineProperty(globalThis, "document", { value: bootDom.window.document, 
 Object.assign(globalThis, { React });
 
 const { Conversation } = await import("../../apps/workbench-web/src/components/conversation");
+const { loadValdiTimelineSlots } = await import(
+  "../../apps/workbench-web/src/components/conversation/valdi-timeline-slots-lazy"
+);
+await loadValdiTimelineSlots();
 const { VirtualizedConversationTurns } = await import(
   "../../apps/workbench-web/src/components/conversation/virtualized-conversation-turns"
 );
@@ -2705,6 +2709,175 @@ test("MobileNativeChatSurface renders projected timeline items, header actions, 
         "composer-primary-action",
       ],
       "Expected MobileNativeChatSurface to emit unified action events for header, history, model sheet, and submit",
+    );
+  } finally {
+    await React.act(async () => {
+      root?.unmount();
+    });
+    await flushRender(2);
+    cleanup();
+  }
+});
+
+test("Valdi timeline UX polish: cross-block selection/copy formatting, streaming fade classes, richer code tokens, adaptive table widths, and math formatting", async () => {
+  const { dom, cleanup } = installDomEnvironment();
+  let root: Root | null = null;
+  try {
+    // 1. Richer code highlighting roles (function, property, operator, type, keyword)
+    const tsTokens = tokenizeCodeForValdi(
+      '@Component\nexport const compute = (cfg: Config) => ({ "host": $HOME });',
+      "ts",
+    );
+    const roles = new Set(tsTokens.map((t) => t.role));
+    assert.ok(roles.has("function"), "Expected decorator/call to emit 'function' token role");
+    assert.ok(roles.has("property"), "Expected JSON key / $HOME to emit 'property' token role");
+    assert.ok(roles.has("operator"), "Expected => to emit 'operator' token role");
+    assert.ok(roles.has("type"), "Expected Config to emit 'type' token role");
+    assert.ok(roles.has("keyword"), "Expected export/const to emit 'keyword' token role");
+
+    // 2. Inline math Unicode formatting & rich multi-block document compilation
+    const md = [
+      "First paragraph with inline math \\(x^2 + \\alpha \\le \\pi\\).",
+      "",
+      "- Bullet one",
+      "- [x] Task completed",
+      "",
+      "> Quoted insight",
+      "",
+      "```ts",
+      "const answer = 42;",
+      "```",
+      "",
+      "| # | Description of the configuration parameter |",
+      "| - | - |",
+      "| 1 | Controls maximum reconnection backoff interval across sessions |",
+      "",
+      "$$\n\\frac{a + b}{2} \\ge \\sqrt{ab}\n$$",
+    ].join("\n");
+    const blocks = compileMarkdownToValdiBlocks(md);
+    const firstPara = blocks[0];
+    assert.equal(firstPara?.kind, "paragraph");
+    if (firstPara?.kind === "paragraph") {
+      const joined = firstPara.spans.map((s) => s.text).join("");
+      assert.ok(joined.includes("x² + α ≤ π"), `Expected formatted inline math, got: ${joined}`);
+    }
+
+    const container = dom.window.document.getElementById("root")!;
+    root = createRoot(container);
+
+    // 3. Render streaming=true first -> tail blocks carry .oc-stream-block; native fallback formats display math
+    await renderAct(
+      root,
+      <ValdiSurface
+        component={ChatMessageSurface}
+        viewModel={{
+          id: "msg-ux-1",
+          appearance: "assistant-stream",
+          streaming: true,
+          hasWebEmbedSlots: false,
+          copyLabel: "Copy",
+          copiedLabel: "Copied",
+          onCopy: () => {},
+          blocks,
+        }}
+      />,
+    );
+    await flushRender(4);
+
+    const host = container.querySelector<HTMLElement>("[data-valdi-surface] > div");
+    const sr = host?.shadowRoot;
+    assert.ok(sr, "Expected ShadowRoot for ChatMessageSurface");
+    assert.ok(
+      sr.querySelectorAll(".oc-stream-block").length > 0,
+      "Streaming ChatDocumentView should mark active tail blocks with .oc-stream-block",
+    );
+    assert.ok(
+      collectDeepText(container).includes("(a + b)/2 ≥ √(ab)"),
+      "Non-Web display math fallback should format readable Unicode math",
+    );
+
+    // Adaptive table column metrics: narrow '#' column has smaller minWidth than wide Description column
+    const firstRow = sr.querySelector<HTMLElement>(".oc-chat-tr");
+    const tableCells = firstRow
+      ? Array.from(firstRow.children).filter(
+          (el): el is HTMLElement => el instanceof dom.window.HTMLElement && el.classList.contains("oc-chat-td"),
+        )
+      : [];
+    assert.equal(tableCells.length, 2, "Expected 2 header cells");
+    const col0MinW = Number.parseFloat(tableCells[0]!.style.minWidth || "0");
+    const col1MinW = Number.parseFloat(tableCells[1]!.style.minWidth || "0");
+    assert.ok(
+      col0MinW > 0 && col1MinW > col0MinW + 40,
+      `Expected wide description column minWidth (${col1MinW}) > narrow '#' column (${col0MinW})`,
+    );
+
+    // 4. Settle streaming=false -> .oc-stream-block is removed
+    await renderAct(
+      root,
+      <ValdiSurface
+        component={ChatMessageSurface}
+        viewModel={{
+          id: "msg-ux-1",
+          appearance: "assistant-stream",
+          streaming: false,
+          hasWebEmbedSlots: false,
+          copyLabel: "Copy",
+          copiedLabel: "Copied",
+          onCopy: () => {},
+          blocks,
+        }}
+      />,
+    );
+    await flushRender(3);
+    assert.equal(
+      sr.querySelectorAll(".oc-stream-block").length,
+      0,
+      "Settled ChatDocumentView must clear .oc-stream-block classes",
+    );
+
+    // 5. Cross-block DOM Range selection & copy event across paragraph + list + quote + code + table
+    const docEl = sr.querySelector<HTMLElement>(".oc-chat-doc");
+    assert.ok(docEl, "Expected .oc-chat-doc root");
+    const fullRange = dom.window.document.createRange();
+    fullRange.selectNodeContents(docEl);
+    (sr as unknown as { getSelection?: () => unknown }).getSelection = () => ({
+      isCollapsed: false,
+      anchorNode: docEl,
+      anchorOffset: 0,
+      focusNode: docEl,
+      focusOffset: docEl.childNodes.length,
+      rangeCount: 1,
+      getRangeAt: () => fullRange,
+      removeAllRanges: () => {},
+    });
+
+    let copiedPlain = "";
+    const copyEvent = new dom.window.Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(copyEvent, "clipboardData", {
+      value: {
+        setData: (mime: string, data: string) => {
+          if (mime === "text/plain") copiedPlain = data;
+        },
+      },
+    });
+    docEl.dispatchEvent(copyEvent);
+
+    assert.ok(copyEvent.defaultPrevented, "Copy event on .oc-chat-doc should format structured plain text");
+    assert.ok(
+      copiedPlain.includes("First paragraph with inline math x² + α ≤ π.\n\n- Bullet one\n- [x] Task completed"),
+      `Expected paragraph break + bullet/task markers in copied text:\n${copiedPlain}`,
+    );
+    assert.ok(
+      copiedPlain.includes("> Quoted insight"),
+      `Expected '> ' blockquote prefix in copied text:\n${copiedPlain}`,
+    );
+    assert.ok(
+      copiedPlain.includes("const answer = 42;") && !copiedPlain.includes("tsCopy"),
+      `Expected clean code body without 'ts' / 'Copy' header chrome:\n${copiedPlain}`,
+    );
+    assert.ok(
+      copiedPlain.includes("1\tControls maximum reconnection backoff interval across sessions"),
+      `Expected tab-separated table cells:\n${copiedPlain}`,
     );
   } finally {
     await React.act(async () => {

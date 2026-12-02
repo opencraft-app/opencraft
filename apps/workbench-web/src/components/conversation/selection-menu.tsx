@@ -3,6 +3,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { NewMessageIcon as MessageSquarePlus } from "@opencraft/design-system-web/action-icons";
 import { isTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { useTouchLayout } from "@opencraft/design-system-web/use-touch-layout";
+import { extractRegisteredValdiShadowRangeText } from "@opencraft/design-system-web/timeline-engine";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage } from "@opencraft/i18n/react";
 import "./selection-menu.scss";
@@ -116,7 +117,7 @@ function readValdiShadowSelection(root: HTMLElement, docSelection: Selection | n
     ) {
       continue;
     }
-    const text = liveRange.toString().trim();
+    const text = extractRegisteredValdiShadowRangeText(liveRange).trim();
     if (!text) continue;
     const rect = computeVisibleRangeRect(root, liveRange);
     if (!rect) continue;

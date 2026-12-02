@@ -43,6 +43,7 @@ export interface ChatMessageSurfaceProps {
   readonly id: string;
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly appearance: ChatValdiMessageAppearance;
   readonly timeDividerText?: string;
   readonly senderName?: string;
@@ -240,6 +241,7 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
           blocks={visibleBlocks}
           dark={vm.dark}
           touch={vm.touch}
+          streaming={vm.streaming}
           copiedKey={this.state.copiedKey}
           copyLabel={vm.copyLabel}
           copiedLabel={vm.copiedLabel}

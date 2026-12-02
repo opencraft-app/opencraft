@@ -2,6 +2,8 @@ import { TouchContactScope } from "@opencraft/design-system-web/touch-contact";
 import {
   TOUCH_INTERACTION_ATTRIBUTE,
   UI_DENSITY_ATTRIBUTE,
+  isTouchInteraction,
+  isTouchPresentation,
   isTouchTextEntry,
 } from "@opencraft/design-system-web/input-presentation";
 import { useOverlayPresentationActive } from "@opencraft/design-system-web/presentation-root";
@@ -93,35 +95,12 @@ import {
   useComposerDarkMode,
   useComposerTouchDensity,
   useValdiModelPickerModel,
+  useValdiWebModule,
 } from "./composer-model-menu";
 
-const ImageAttachmentPreview = lazy(() =>
+const ImageAttachmentPreview = /* @__PURE__ */ lazy(() =>
   import("./image-attachment-preview").then((module) => ({ default: module.ImageAttachmentPreview })),
 );
-
-const LazyValdiComposerSurface = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
-  function ValdiComposerMount({
-    viewModel,
-    children,
-  }: {
-    readonly viewModel: ComposerSurfaceProps;
-    readonly children?: React.ReactNode;
-  }) {
-    return (
-      <mod.ValdiSurface
-        component={mod.ComposerSurface}
-        viewModel={viewModel}
-        className="opencraft-valdi-composer-surface"
-        style={{ height: "auto" }}
-        data-testid="valdi-composer-surface"
-      >
-        {children}
-      </mod.ValdiSurface>
-    );
-  }
-  return { default: ValdiComposerMount };
-});
 
 function useTouchTextEntryActive(): boolean {
   const subscribe = useCallback((onChange: () => void) => {
@@ -220,7 +199,10 @@ export function suggestionToAtomicInline(suggestion: Suggestion): ComposerAtomic
  * (`ComposerController`, `ComposerDocument`, `SubmitIntent`, and queue/model semantics)
  * with `OpenCraftComposer`.
  */
-export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCraftComposerProps>(
+export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
+  OpenCraftComposerHandle,
+  OpenCraftComposerProps
+>(
   function ValdiOpenCraftComposer(
     {
       controller,
@@ -281,6 +263,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     const dark = useComposerDarkMode();
     const touch = useComposerTouchDensity();
     const touchTextEntry = useTouchTextEntryActive();
+    const valdiMod = useValdiWebModule(true);
 
     const admittedFollowUpAction = resolveComposerFollowUpAction(
       preferredFollowUpAction,
@@ -523,8 +506,28 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         setOpenPicker(null);
         setAddMenuOpen(false);
       };
+      const handlePointerDown = (event: PointerEvent) => {
+        const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+        const insidePopoverOrTrigger = path.some(
+          (node) =>
+            node instanceof Element &&
+            (node.classList.contains("oc-composer-popover") ||
+              node.id === "oc-composer-model-trigger" ||
+              node.id === "oc-composer-permissions-trigger" ||
+              node.id === "oc-composer-add"),
+        );
+        if (!insidePopoverOrTrigger) {
+          setOpenPicker(null);
+          setAddMenuOpen(false);
+        }
+      };
+      const doc = stackRef.current?.ownerDocument ?? document;
       window.addEventListener("blur", dismissOnBlur);
-      return () => window.removeEventListener("blur", dismissOnBlur);
+      doc.addEventListener("pointerdown", handlePointerDown, true);
+      return () => {
+        window.removeEventListener("blur", dismissOnBlur);
+        doc.removeEventListener("pointerdown", handlePointerDown, true);
+      };
     }, [openPicker, addMenuOpen]);
 
     useLayoutEffect(() => {
@@ -991,6 +994,29 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       sessionOnly: modelSelectionPolicy === "session",
       onRequestClose: () => setOpenPicker(null),
     });
+
+    const pickerLayer = modelPicker.viewModel?.layer ?? null;
+    useEffect(() => {
+      if (valdiMod === null || openPicker === null) return;
+      if (openPicker === "intelligence" && modelPicker.delegatedToNativeSheet) return;
+      const root = stackRef.current;
+      if (!root) return;
+      const doc = root.ownerDocument;
+      if (isTouchInteraction(doc) || isTouchPresentation(doc)) return;
+      const frame = requestAnimationFrame(() => {
+        const host = root.querySelector<HTMLElement>("[data-valdi-surface] > div");
+        const sr = host?.shadowRoot;
+        if (!sr) return;
+        const selector =
+          openPicker === "permissions"
+            ? '#oc-valdi-permissions-menu [aria-pressed="true"], #oc-valdi-permissions-menu [role="button"]:not([aria-disabled="true"])'
+            : pickerLayer === "effort"
+              ? '#oc-valdi-model-popover .oc-segment-option[aria-checked="true"], #oc-valdi-model-popover .oc-segment-option'
+              : '#oc-valdi-model-popover input#oc-model-search, #oc-valdi-model-popover .oc-model-choice-row:not([aria-disabled="true"])';
+        sr.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(frame);
+    }, [valdiMod, openPicker, modelPicker.delegatedToNativeSheet, pickerLayer]);
 
     // Catalog & reference search (exact parity with OpenCraftComposer)
     const catalogQueryKind =
@@ -3271,6 +3297,13 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             if (event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) {
               return;
             }
+            if (event.key === "Escape" && (openPicker !== null || addMenuOpen || webAddMenuOpen)) {
+              event.preventDefault();
+              event.stopPropagation();
+              closeAllOverlays();
+              requestEditorFocus(true);
+              return;
+            }
             if (!isEventFromValdiInput(event, stackRef.current)) return;
 
             const isMod = event.metaKey || event.ctrlKey;
@@ -3458,8 +3491,14 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           }}
           style={{ position: "relative", width: "100%" }}
         >
-          <Suspense fallback={<div className="opencraft-valdi-composer-surface" data-loading="true" />}>
-            <LazyValdiComposerSurface viewModel={viewModel}>
+          {valdiMod ? (
+            <valdiMod.ValdiSurface
+              component={valdiMod.ComposerSurface}
+              viewModel={viewModel}
+              className="opencraft-valdi-composer-surface"
+              style={{ height: "auto" }}
+              data-testid="valdi-composer-surface"
+            >
               {floatingContent != null ? (
                 <div slot="floating-content" className="opencraft-composer-floating-content">
                   {floatingContent}
@@ -3495,8 +3534,14 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
                   {navigationActions}
                 </div>
               ) : null}
-            </LazyValdiComposerSurface>
-          </Suspense>
+            </valdiMod.ValdiSurface>
+          ) : (
+            <div
+              className="opencraft-valdi-composer-surface"
+              data-loading="true"
+              style={{ minHeight: presentation === "message" ? 44 : 84 }}
+            />
+          )}
 
           {hasRichWebAddMenu && attachmentsEnabled ? (
             <DropdownMenu.Root

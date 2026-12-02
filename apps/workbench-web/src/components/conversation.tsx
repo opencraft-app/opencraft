@@ -91,10 +91,8 @@ import {
 import { VirtualizedConversationTurns, type WebVirtualizedTurnListApi } from "./conversation/virtualized-conversation-turns";
 import {
   assistantMessageActions,
-  compileMarkdownToValdiBlocks,
   getTimelineUserMessageTargetKey,
   isTimelineTurnSettled,
-  renderValdiBlocksToHtml,
 } from "@opencraft/chat-core";
 import { extractMarkdownElement } from "@opencraft/chat-render-web";
 import { ActivitySummaryRow } from "./conversation-renderers/activity/activity-summary-row";
@@ -117,8 +115,8 @@ import {
   ValdiTimelineBlockSlot,
   ValdiTurnActionsSlot,
   ValdiUserMessageSlot,
-} from "./conversation/valdi-timeline-slots";
-import { useTimelineEngineContext } from "@opencraft/design-system-web/valdi";
+} from "./conversation/valdi-timeline-slots-lazy";
+import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
 import { TurnDiffBlock } from "./conversation/turn-diff-resource";
 import { DiffReadingPositionContext, UnifiedDiffPreview, type DiffReadingPosition } from "./conversation-renderers/unified-diff-preview";
 import {
@@ -663,14 +661,13 @@ function Frame({
               contributedActions={contributedActions}
               copyText={assistantCopyText}
               detailLevel={threadDetailLevel}
-              getCopyHtml={() => {
-                if (!actions) return null;
-                const htmlParts = visibleFrame.blocks
-                  .filter((b): b is Extract<TimelineBlock, { type: "text" }> => b.type === "text" && actions.copyBlockIds.includes(b.id))
-                  .map((b) => renderValdiBlocksToHtml(compileMarkdownToValdiBlocks(b.text, { dialect: "assistant" })))
-                  .filter((h) => h.length > 0);
-                return htmlParts.length > 0 ? htmlParts.join("\n") : null;
-              }}
+              getCopyMarkdowns={() =>
+                actions
+                  ? visibleFrame.blocks
+                      .filter((b): b is Extract<TimelineBlock, { type: "text" }> => b.type === "text" && actions.copyBlockIds.includes(b.id))
+                      .map((b) => b.text)
+                  : []
+              }
               hookStats={visibleFrame.hookStats}
               id={visibleFrame.id}
               onFork={onFork}

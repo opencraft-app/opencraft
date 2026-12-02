@@ -3127,6 +3127,9 @@ export type ChatValdiCodeTokenRole =
   | "comment"
   | "number"
   | "type"
+  | "function"
+  | "property"
+  | "operator"
   | "diff-add"
   | "diff-del"
   | "diff-meta";
@@ -3242,6 +3245,7 @@ export type ChatCodeBlockViewProps = {
   readonly tokens: readonly ChatValdiCodeToken[];
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly copied?: boolean;
   readonly copyLabel?: string;
   readonly copiedLabel?: string;
@@ -3274,6 +3278,7 @@ export type ChatDocumentViewProps = {
   readonly blocks: readonly ChatValdiDocBlock[];
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly baseFontSize?: number;
   readonly copiedKey?: string | null;
   readonly copyLabel?: string;
@@ -3315,6 +3320,7 @@ export interface ChatMessageSurfaceProps {
   readonly id: string;
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly appearance: ChatValdiMessageAppearance;
   readonly timeDividerText?: string;
   readonly senderName?: string;
