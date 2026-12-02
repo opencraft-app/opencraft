@@ -203,8 +203,8 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
       if (existing.ownership !== value.ownership
         || (this.inputKind(threadId, inputId) === "steer") !== (kind === "steer"))
         throw Error("Submission execution ownership is immutable");
-      if (existing.human || human) {
-        if (existing.human?.actorId !== human?.actorId || existing.human?.generation !== human?.generation)
+      if (existing.human && human) {
+        if (existing.human.actorId !== human.actorId || existing.human.generation !== human.generation)
           throw Error("Submission execution Actor is immutable");
       } else if (existing.principal?.provider !== value.principal?.provider
         || existing.principal?.subject !== value.principal?.subject) {
