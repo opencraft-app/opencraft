@@ -48,7 +48,10 @@ export function createImExecution({actors,collaboration,getAppHost,prepareCapabi
     const host = getAppHost(); if (!host) throw new Error('IM execution unavailable');
     const targetHost = ref ? collaboration.execution.hostForServer?.(ref.serverId) ?? hostId : hostId;
     if (ref && collaboration.execution.serverForHost && collaboration.execution.serverForHost(targetHost,ref.threadId) !== ref.serverId) throw new ImFault('denied');
-    const result = await callConversationHost(host,{hostId:targetHost,threadId:ref?.threadId ?? ''},'im',method,params,{sender:null,actorContext:context});
+    const result = await callConversationHost(host,{hostId:targetHost,threadId:ref?.threadId ?? ''},'im',method,params,{
+      sender:null,actorContext:context,
+      ...(method==='thread/start'?{threadCreator:actors.threadCreator?.(context)}:{}),
+    });
     signal?.throwIfAborted(); authorize(context,ref);
     return result;
   };

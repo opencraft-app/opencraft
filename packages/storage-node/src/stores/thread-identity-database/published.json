@@ -6,5 +6,13 @@
     "sqlChecksum": "debe01a67d32f5202d69afa54b9caf6e69e201760fb95785e76d539a526b3486",
     "snapshotChecksum": "274345e64e5f84d32b69f4b70f329170f18c8f246a341b1acba8369162eb5271",
     "compiledChecksum": null
+  },
+  {
+    "tag": "0001_human_thread_creators",
+    "when": 1796228210913,
+    "version": 4,
+    "sqlChecksum": "efeb67e879bca1821b0b4522877668633a09423ff651c83a3c101d9c267c29c1",
+    "snapshotChecksum": "b3c7244781523454e5e2390628210be66c0f292f735b4bef204a8fcab873a8c6",
+    "compiledChecksum": "efeb67e879bca1821b0b4522877668633a09423ff651c83a3c101d9c267c29c1"
   }
 ]

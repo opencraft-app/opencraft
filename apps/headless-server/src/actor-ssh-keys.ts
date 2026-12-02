@@ -23,6 +23,7 @@ export interface ActorSshKeyStorage {
 /** Synchronous reads of existing Actor and membership projections. */
 export interface ActorSshKeyAuthority {
   actor(actorId: string): { readonly kind: string; readonly enabled: boolean; readonly generation: number } | null;
+  threadCreator?(context: NonNullable<TransportSubmissionContext["actorContext"]>): TransportSubmissionContext["threadCreator"];
   /** Current instance admission; true for every enabled Human when the installation has no membership. */
   admits(actorId: string): boolean;
   /** An explicit, durable membership revocation (not a transient admission refusal). */
@@ -384,6 +385,7 @@ export class ActorSshKeys {
       submissionContext: {
         sender: null,
         ...(executionPrincipal ? { executionPrincipal } : {}),
+        threadCreator: this.#authority.threadCreator?.(actorContext),
         actorContext,
         validUntil: expiresAt,
         resourceOwner: {
@@ -419,6 +421,7 @@ export function installationSshKeyAuthority({
   actors: {
     get(actorId: string): { kind: string; enabled: boolean; generation: number } | null;
     bindings(actorId: string): { provider: string; subject: string }[];
+    threadCreator?: ActorSshKeyAuthority["threadCreator"];
     onAuthorityChanged(listener: () => void): () => void;
   };
   access?: {
@@ -440,6 +443,7 @@ export function installationSshKeyAuthority({
   };
   return {
     actor: (actorId) => actors.get(actorId),
+    threadCreator: (context) => actors.threadCreator?.(context),
     admits: (actorId) => !access || access.admitsActor(actorId),
     revoked: (actorId) =>
       !!access &&

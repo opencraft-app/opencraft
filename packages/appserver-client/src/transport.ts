@@ -1,10 +1,12 @@
-import type { MessageSender } from "@opencraft/appserver-protocol";
+import type { HumanThreadCreator, MessageSender } from "@opencraft/appserver-protocol";
 import { ClientObserverList } from "./observer-list";
 export { ClientObserverList };
 
 /** Trusted in-process context. Never decoded from a Renderer frame. */
 export interface TransportSubmissionContext {
   readonly sender: MessageSender | null;
+  /** Display provenance for a new Thread. Carries no permissions or credentials. */
+  readonly threadCreator?: HumanThreadCreator;
   /** Verified provider subject for execution ownership. Never decoded from client frames.
    * loginName is an audit label, never the credential lookup key. */
   readonly executionPrincipal?: { readonly provider: string; readonly subject: string; readonly loginName?: string };

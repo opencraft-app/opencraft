@@ -15,7 +15,7 @@ test("Hub metadata owner persists provenance and completion; rejects tampered/ne
   t.after(() => rm(root, { recursive: true, force: true }));
   let owner = new ThreadIdentityDatabase(root);
   assert.equal(owner.outcome.status, "fresh");
-  owner.database.prepare("INSERT INTO ioa_thread_creators VALUES(?,?)").run("legacy", "alice");
+  owner.database.prepare("INSERT INTO ioa_thread_creators(thread_id,login_name) VALUES(?,?)").run("legacy", "alice");
   owner.database.prepare("INSERT INTO ioa_presence_sync VALUES(?,?)").run("legacy", 12);
   const ledger = owner.database.prepare("SELECT * FROM schema_migrations").all(); owner.close();
   owner = new ThreadIdentityDatabase(root); assert.equal(owner.outcome.status, "up-to-date");
