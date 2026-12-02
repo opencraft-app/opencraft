@@ -10,6 +10,8 @@ import {
   type ServerRequestResponseContext,
 } from "@opencraft/appserver-client";
 import { MemoryTransport, type InMemoryAppServer } from "@opencraft/appserver-transport-memory";
+import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
+import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
   RecordingTransport,
   ReplayMismatchError,
@@ -34,6 +36,148 @@ const initializeParams = {
   clientInfo: { name: "opencraft-tests", version: "1" },
   capabilities: { experimentalApi: true },
 } as const;
+
+for (const method of ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences", "opencraft/collaboration"])
+test(`history retries a transient busy response through ${method}`, async () => {
+  let reads = 0;
+  const transport = new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = parseJsonRpcMessage(raw);
+    if (!isJsonRpcRequest(frame)) return;
+    if (frame.method === "initialize") peer.send(encodeJsonRpcMessage({ id: frame.id, result: initializeResponse }));
+    else peer.send(encodeJsonRpcMessage(++reads < 3
+      ? { id: frame.id, error: { code: -32073, message: "busy", data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true } } }
+      : { id: frame.id, result: { data: [], nextCursor: null } }));
+  } } });
+  const client = new JsonRpcAppServerClient({ hostId: "history-retry", transport });
+  try {
+    await client.connect(initializeParams);
+    assert.deepEqual(await client.requestRaw(method, { threadId: "thread", action: "read" }), { data: [], nextCursor: null });
+    assert.equal(reads, 3);
+  } finally { await client.close(); }
+});
+
+for (const scenario of ["exhausted", "nonretryable", "oversized", "mutation", "collaboration-send", "aborted", "deadline", "disconnected"])
+test(`history retry stops at ${scenario}`, async () => {
+  let reads = 0;
+  const abort = new AbortController();
+  const transport = new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = parseJsonRpcMessage(raw);
+    if (!isJsonRpcRequest(frame)) return;
+    if (frame.method === "initialize") peer.send(encodeJsonRpcMessage({ id: frame.id, result: initializeResponse }));
+    else {
+      reads++;
+      peer.send(encodeJsonRpcMessage({ id: frame.id, error: { code: scenario === "oversized" ? -32072 : -32073,
+        message: "busy", data: { code: scenario === "oversized" ? "HISTORY_RESPONSE_TOO_LARGE" : "HISTORY_READ_UNAVAILABLE",
+          retryable: scenario !== "nonretryable" } } }));
+      if (scenario === "aborted") setTimeout(() => abort.abort(), 10);
+      if (scenario === "disconnected") setTimeout(() => peer.close("connection retired"), 10);
+    }
+  } } });
+  const client = new JsonRpcAppServerClient({ hostId: "history-retry", transport });
+  try {
+    await client.connect(initializeParams);
+    await assert.rejects(client.requestRaw(scenario === "mutation" ? "turn/start"
+      : scenario === "collaboration-send" ? "opencraft/collaboration" : "thread/turns/list",
+      { threadId: "thread", action: "send" }, { signal: abort.signal, timeoutMs: scenario === "deadline" ? 50 : 5000 }));
+    assert.equal(reads, scenario === "exhausted" ? 4 : 1);
+    assert.equal(client.getPendingRequestCount(), 0);
+  } finally { await client.close(); }
+});
+
+test("employee CLI bounded history reads recover from retryable RPC errors", async () => {
+  let reads = 0;
+  const client = new CollaborationClient(new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = parseJsonRpcMessage(raw);
+    if (!isJsonRpcRequest(frame)) return;
+    if (frame.method === "initialize") peer.send(encodeJsonRpcMessage({ id: frame.id, result: { ...initializeResponse,
+      capabilities: { extensions: { [COLLABORATION_METHOD]: { version: 1, boundedRead: true } } } } }));
+    else peer.send(encodeJsonRpcMessage(++reads === 1
+      ? { id: frame.id, error: { code: -32073, message: "busy", data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true } } }
+      : { id: frame.id, result: { data: [], nextCursor: null } }));
+  } } }));
+  try {
+    await client.connect();
+    assert.deepEqual(await client.read({ serverId: "server", threadId: "thread" }), { data: [], nextCursor: null });
+    assert.equal(reads, 2);
+  } finally { await client.close(); }
+});
+
+for (const useToJSON of [false, true]) test(`history retries freeze the actual read payload (toJSON=${useToJSON})`, async () => {
+  const actions: unknown[] = [];
+  const params = { action: "read", ...(useToJSON ? { toJSON() { return { action: "read" }; } } : {}) };
+  const client = new JsonRpcAppServerClient({ hostId: "stable-read", transport: new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = JSON.parse(raw);
+    if (frame.id === undefined) return;
+    if (frame.method === "initialize") { peer.send(JSON.stringify({ id: frame.id, result: initializeResponse })); return; }
+    actions.push(frame.params.action);
+    params.action = "archive";
+    if (useToJSON) params.toJSON = () => ({ action: "archive" });
+    peer.send(JSON.stringify(actions.length < 3
+      ? { id: frame.id, error: { code: -32073, message: "busy", data: { retryable: true } } }
+      : { id: frame.id, result: {} }));
+  } } }) });
+  try {
+    await client.connect(initializeParams);
+    await client.requestRaw(COLLABORATION_METHOD, params);
+    assert.deepEqual(actions, ["read", "read", "read"]);
+  } finally { await client.close(); }
+});
+
+test("history total deadline rejects a late success before its timeout callback runs", async () => {
+  let now = 0, sequence = 0, attempts = 0;
+  const timers = new Map<number, { callback: () => void; delay: number }>();
+  let late!: () => void;
+  const client = new JsonRpcAppServerClient({ hostId: "history-deadline", requestTimeoutMs: 150,
+    clock: { now: () => now, elapsedNow: () => now,
+      setTimeout(callback, delay) { const id = ++sequence; timers.set(id, { callback, delay }); return id as unknown as ReturnType<typeof setTimeout>; },
+      clearTimeout(id) { timers.delete(id as unknown as number); } },
+    transport: new MemoryTransport({ server: { receive(raw, peer) {
+      const frame = JSON.parse(raw);
+      if (frame.id === undefined) return;
+      if (frame.method === "initialize") { peer.send(JSON.stringify({ id: frame.id, result: initializeResponse })); return; }
+      if (++attempts === 1) peer.send(JSON.stringify({ id: frame.id, error: { code: -32073, message: "busy", data: { retryable: true } } }));
+      else late = () => peer.send(JSON.stringify({ id: frame.id, result: {} }));
+    } } }) });
+  try {
+    await client.connect(initializeParams);
+    const pending = client.requestRaw("thread/turns/list", {});
+    const rejected = assert.rejects(pending, (error: any) => error.code === "TIMEOUT");
+    await new Promise(resolve => setImmediate(resolve));
+    now = 100;
+    const retry = [...timers.values()].find(timer => timer.delay === 100)!;
+    assert.ok(retry);
+    retry.callback();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 2);
+    now = 151;
+    late();
+    await rejected;
+    assert.equal(client.getPendingRequestCount(), 0);
+  } finally { await client.close(); }
+});
+
+test("history lifecycle observers cannot change a read or its subsequent retry", async () => {
+  const actions: string[] = [];
+  let observed: any;
+  const client = new JsonRpcAppServerClient({ hostId: "observed-history", transport: new MemoryTransport({ server: { receive(raw, peer) {
+    const frame = JSON.parse(raw);
+    if (frame.id === undefined) return;
+    if (frame.method === "initialize") { peer.send(JSON.stringify({ id: frame.id, result: initializeResponse })); return; }
+    actions.push(frame.params.action);
+    peer.send(JSON.stringify(actions.length === 1
+      ? { id: frame.id, error: { code: -32073, message: "busy", data: { retryable: true } } }
+      : { id: frame.id, result: {} }));
+  } } }) });
+  client.subscribeRequestLifecycle(event => {
+    if (event.type === "started" && event.method === COLLABORATION_METHOD) { observed = event.params; observed.action = "archive"; }
+    if (event.type === "failed" && observed) observed.action = "archive";
+  });
+  try {
+    await client.connect(initializeParams);
+    await client.requestRaw(COLLABORATION_METHOD, { action: "read" }, { timeoutMs: 0 });
+    assert.deepEqual(actions, ["read", "read"]);
+  } finally { await client.close(); }
+});
 
 test("encoding failures and synchronous send throws settle and release the exact receipt", async () => {
   const transport = new MemoryTransport({ server: createTestServer() });

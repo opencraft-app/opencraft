@@ -477,6 +477,7 @@ export class BridgeHost {
         if (!successful(reply)) throw Error("Bridge initialize rejected");
         const result = object(reply.result);
         peer.supportsRetainedArchives = config.provider.providerId === "codex" && result.retainedArchiveRoutes === true;
+        peer.supportsHistoryAdmission = result.historyAdmission === true;
         const expected = negotiateHandshake(
           { protocolVersion: BRIDGE_PROTOCOL_VERSION, grammarRange: BRIDGE_GRAMMAR_RANGE },
           config.provider,
@@ -1370,7 +1371,8 @@ export class BridgeHost {
       if (!recovered) retainedNativeId = latest.nativeId;
     }
     const response = await peer.request(`host-observation:${randomUUID()}`, "history/read", {
-      ...params,
+      ...(params.view === "admission" && !peer.supportsHistoryAdmission
+        ? { limit: 1, itemsView: "notLoaded" } : params),
       ...(retainedNativeId !== null ? { retainedNativeSessionId: retainedNativeId } : {}),
       threadId: route,
       executionEpoch: binding.epoch,
@@ -1398,6 +1400,7 @@ export class BridgeHost {
       throw Error("Observation owner changed");
     if ("error" in response) throw Object.assign(Error(response.error.message), response.error);
     if (!("result" in response)) throw Error("Invalid observation response");
+    if (params.view === "admission") return { generation: after.generation, epoch: after.epoch };
     if (params.view === "thread" && (after.archiveState === "archived" || metadataOnly && after.archiveState === "active") &&
       thread && typeof thread === "object" && !Array.isArray(thread))
       return { ...result as object, thread: { ...thread, archived: after.archiveState === "archived" } };
@@ -1431,7 +1434,7 @@ export class BridgeHost {
     return this.storage.call("query", { id });
   }
   async snapshot(adoptionOwnership = false): Promise<any> {
-    return { ...(await this.storage.call("snapshot", { adoptionOwnership })), databaseOutcome: await this.storage.ready };
+    return { ...(await this.storage.call("snapshot", { adoptionOwnership })), historyAdmissionFence: true, databaseOutcome: await this.storage.ready };
   }
   events(cursor: number, limit = 256, fenced = false, fragmentOffset?: number): Promise<any> {
     return this.storage.call("events", { cursor, limit, fenced, fragmentOffset });

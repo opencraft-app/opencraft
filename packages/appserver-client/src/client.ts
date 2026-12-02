@@ -23,8 +23,10 @@ import {
 } from "@opencraft/appserver-protocol";
 
 import { executionEngineExtension } from "./execution-engine";
+import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import { elapsedNow } from "./clock";
-import { AppServerClientError, AppServerResponseDeliveryError, AppServerRpcError } from "./errors";
+import { AppServerClientError, AppServerResponseDeliveryError, AppServerRpcError,
+  isRetryableAppServerRpcError, isHistoryResponseTooLargeError } from "./errors";
 import { ClientObserverList } from "./observer-list";
 import type { DuplexTransport, TransportStatus } from "./transport";
 
@@ -115,6 +117,7 @@ interface PendingRequest {
   startedElapsedAtMs: number;
   params: unknown;
   timeoutMs: number;
+  deadline?: number;
   preparationTurnId?: string;
   resolve(value: unknown): void;
   reject(error: Error): void;
@@ -384,10 +387,63 @@ export class JsonRpcAppServerClient implements AppServerClient {
     return this.requestRaw<AppServerMethodResult<TMethod>>(method, params, options);
   }
 
-  requestRaw<TResult = unknown>(
+  async requestRaw<TResult = unknown>(
     method: string,
     params: unknown,
     options: AppServerClientRequestOptions = {},
+  ): Promise<TResult> {
+    const historyMethod = ["thread/read", "thread/turns/list", "thread/items/list", "thread/searchOccurrences"].includes(method);
+    if (historyMethod || method === COLLABORATION_METHOD) {
+      // Classify and retry the actual first wire payload, never a caller-owned
+      // object whose action/getters/toJSON can change during backoff.
+      params = JSON.parse(JSON.stringify({ params })).params;
+    }
+    const history = historyMethod || method === COLLABORATION_METHOD && (params as { action?: unknown } | null)?.action === "read";
+    return history ? this.retryHistory<TResult>(method, params, options) : this.requestOnce<TResult>(method, params, options);
+  }
+
+  private async retryHistory<TResult>(method: string, params: unknown, options: AppServerClientRequestOptions): Promise<TResult> {
+    const budget = options.timeoutMs ?? this.requestTimeoutMs;
+    const deadline = budget > 0 ? this.elapsedTime() + budget : Infinity;
+    const revision = this.transportRevision, generation = this.generation;
+    for (let attempt = 0; ; attempt++) {
+      const remaining = deadline - this.elapsedTime();
+      if (remaining <= 0) throw new AppServerClientError("TIMEOUT", "History read timed out");
+      try {
+        return await this.requestOnce<TResult>(method, params, { ...options, timeoutMs: budget > 0 ? remaining : budget }, deadline);
+      } catch (error) {
+        const delay = 100 * 2 ** attempt;
+        if (attempt >= 3 || !isRetryableAppServerRpcError(error) || isHistoryResponseTooLargeError(error)
+          || deadline - this.elapsedTime() <= delay) throw error;
+        if (this.closed || this.transport.status.state !== "open" || revision !== this.transportRevision || generation !== this.generation) throw error;
+        let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+        let stop = () => {}, abort = () => {};
+        try {
+          await new Promise<void>((resolve, reject) => {
+            abort = () => reject(new AppServerClientError("ABORTED", "Request aborted"));
+            stop = this.subscribeStatus(status => {
+              if (status.state !== "open") reject(new AppServerClientError("TRANSPORT_ERROR", "AppServer client closed"));
+            });
+            timer = this.clock.setTimeout(resolve, delay);
+            options.signal?.addEventListener("abort", abort, { once: true });
+            if (options.signal?.aborted) abort();
+          });
+        } finally {
+          if (timer !== undefined) this.clock.clearTimeout(timer);
+          options.signal?.removeEventListener("abort", abort);
+          stop();
+        }
+        if (this.closed || this.transport.status.state !== "open" || revision !== this.transportRevision || generation !== this.generation)
+          throw new AppServerClientError("CLOSED", "AppServer client closed");
+      }
+    }
+  }
+
+  private requestOnce<TResult>(
+    method: string,
+    params: unknown,
+    options: AppServerClientRequestOptions,
+    deadline?: number,
   ): Promise<TResult> {
     if (this.closed) return Promise.reject(new AppServerClientError("CLOSED", "AppServer client is closed"));
     if (this.transport.status.state !== "open") {
@@ -445,6 +501,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
         startedElapsedAtMs: queuedElapsedAtMs,
         params,
         timeoutMs,
+        deadline,
         resolve: (value) => resolve(value as TResult),
         reject,
         timerId: null,
@@ -473,7 +530,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
         priority: options.priority,
         startedAtMs: pending.startedAtMs,
         queueWaitMs: Math.max(0, pending.startedElapsedAtMs - pending.queuedElapsedAtMs),
-        params,
+        params: deadline === undefined ? params : structuredClone(params),
         historySource: options.historySource,
         timeoutMs,
       });
@@ -628,6 +685,10 @@ export class JsonRpcAppServerClient implements AppServerClient {
         "PROTOCOL_ERROR",
         `Received AppServer response for unknown request id ${String(message.id)}`,
       ));
+      return;
+    }
+    if (pending.deadline !== undefined && this.elapsedTime() >= pending.deadline) {
+      this.rejectPending(message.id as JsonRpcId, new AppServerClientError("TIMEOUT", "History read timed out"), "failed");
       return;
     }
     this.cleanupPending(message.id as JsonRpcId, pending);

@@ -24,6 +24,84 @@ import { BRIDGE_MAX_FRAME_BYTES } from '@opencraft/agent-bridge-protocol';
 import { readTurnsPage } from '../../packages/appserver-session/src/history-strategies';
 const token = 'private-test-token-00000000000000000000';
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+test('new Gateway negotiates a bounded history gate with an older Host', async () => {
+  const calls: Record<string, unknown>[] = [];
+  const gateway = new BridgeGatewaySession({ serverId: 'fixture', async request(path) {
+    assert.equal(path, '/snapshot'); return Response.json({});
+  }, inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+    async readPendingInteractions() { return []; }, async pull() {}, async close() {} } }, () => {});
+  gateway.observe = async (_thread, params) => { calls.push(params); return { data: [] }; };
+  assert.equal(await gateway.checkHistoryAdmission('thread', {}), null);
+  assert.equal(await gateway.checkHistoryAdmission('thread', { openArchivedHistory: true }), null);
+  assert.deepEqual(calls, [{ limit: 1, itemsView: 'notLoaded' }, { limit: 1, itemsView: 'notLoaded', openArchivedHistory: true }]);
+  await gateway.close();
+});
+
+for (const scenario of ['success', 'busy', 'archived-before-read', 'archived-during-read', 'owner-changed', 'owner-epoch-changed'])
+test(`local Bridge history uses Host admission without duplicate native reads: ${scenario}`, async () => {
+  const threadId = 'bridge:codex:read-admission', frames: any[] = [];
+  let admissions = 0, reads = 0, nativeId = 'native';
+  const trace: string[] = [];
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, publish => {
+    const gateway = new BridgeGatewaySession({
+      serverId: 'fixture', async request(path, body) {
+        if (path === '/snapshot') return Response.json({ historyAdmissionFence: true });
+        assert.equal(path, '/observe');
+        assert.deepEqual((body as any).params, { view: 'admission' });
+        admissions++;
+        trace.push('admit');
+        if (scenario === 'archived-before-read' || scenario === 'archived-during-read' && admissions === 2)
+          return Response.json({ error: 'Thread is archived', code: -32071, kind: 'explicit-reject', data: { code: 'THREAD_ARCHIVED' } }, { status: 409 });
+        return Response.json({ generation: 'g1', epoch: scenario === 'owner-epoch-changed' && admissions === 2 ? 2 : 1 });
+      },
+      inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+        async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+    }, publish);
+    gateway.reserve(threadId);
+    gateway.nativeThread = () => nativeId;
+    gateway.readProjectedHistory = async (_id, read) => {
+      const value = await read();
+      await new Promise(resolve => setImmediate(resolve));
+      trace.push('project');
+      return value;
+    };
+    return gateway;
+  }, { async readNativeHistory(method, params) {
+    reads++;
+    trace.push('read');
+    assert.equal(method, 'thread/turns/list');
+    assert.equal(params.threadId, 'native');
+    if (scenario === 'busy') throw Object.assign(Error('busy'), {
+      code: -32073, data: { code: 'HISTORY_READ_UNAVAILABLE', retryable: true, maxBytes: 8 * 1024 * 1024 },
+    });
+    if (scenario === 'owner-changed') nativeId = 'replacement';
+    return { data: [{ id: 'turn', items: [] }], nextCursor: null };
+  } });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  const send = (id: string, method: string, params = {}) => session.send(JSON.stringify({
+    id, method, params, [LOGICAL_CLIENT_FIELD]: 'fixture',
+  }));
+  try {
+    await send('init', 'initialize');
+    await send('read', 'thread/turns/list', { threadId, itemsView: 'notLoaded', limit: 1 });
+    const reply = frames.find(frame => frame.id === 'read');
+    assert.equal(reads, scenario === 'archived-before-read' ? 0 : 1);
+    assert.equal(admissions, ['busy', 'archived-before-read'].includes(scenario) ? 1 : 2);
+    if (scenario === 'busy') {
+      assert.equal(reply.error.code, -32073);
+      assert.deepEqual(reply.error.data, { code: 'HISTORY_READ_UNAVAILABLE', retryable: true, maxBytes: 8 * 1024 * 1024 });
+    } else if (scenario === 'success') {
+      assert.equal(reply.result.data[0].id, 'turn');
+      assert.deepEqual(trace, ['admit', 'read', 'project', 'admit']);
+    }
+    else if (scenario === 'archived-before-read') assert.equal(reply.error.code, -32071);
+    else assert.ok(reply.error, 'a late archive or owner replacement cannot publish history');
+  } finally { await session.close(); }
+});
 async function until<T>(read: () => T | Promise<T>, predicate: (v: T) => boolean): Promise<T> {
   for (let i = 0; i < 200; i++) { const v = await read(); if (predicate(v)) return v; await delay(15); }
   throw Error('Expected condition not observed');

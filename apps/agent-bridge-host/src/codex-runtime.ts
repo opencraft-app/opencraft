@@ -11,7 +11,7 @@ import {
   type BridgeInitializeParams,
   type BridgeErrorKind,
 } from "@opencraft/agent-bridge-protocol";
-import { CodexBridge, CodexBridgeError, type CodexOwnerPort } from "./codex.js";
+import { CodexBridge, CodexBridgeError, CodexHistoryReadError, type CodexOwnerPort } from "./codex.js";
 import { codexDeclaration } from "./codex-declaration.js";
 import { rolloutArchiveState } from "./codex-archive-state.js";
 import { EPHEMERAL_THREAD_NOTIFICATIONS, type ConfirmedArchiveState } from "./types.js";
@@ -361,7 +361,8 @@ export class CodexBridgeRuntime {
         unsupported: BRIDGE_ERROR_CODES.unsupportedCapability,
         "explicit-reject": BRIDGE_ERROR_CODES.explicitReject,
       };
-      const code = codes[kind] ?? BRIDGE_ERROR_CODES.unknownOutcome;
+      const historyError = request.method === "history/read" && error instanceof CodexHistoryReadError ? error : undefined;
+      const code = historyError?.code ?? codes[kind] ?? BRIDGE_ERROR_CODES.unknownOutcome;
       this.send({
         jsonrpc: "2.0",
         id: request.id,
@@ -369,6 +370,7 @@ export class CodexBridgeRuntime {
           code,
           kind,
           message: error instanceof CodexBridgeError ? error.message : "Native command outcome unknown",
+          ...(historyError ? { data: historyError.data } : {}),
           ...(error instanceof CodexArchiveConflict
             ? { data: { archiveState: error.archiveState, detached: error.detached } } : {}),
           ...(request.method === "session/create" && error instanceof CodexBridgeError && error.nativeCreateFailure
@@ -389,7 +391,7 @@ export class CodexBridgeRuntime {
       const outcome = negotiateHandshake(p as unknown as BridgeInitializeParams, codexDeclaration);
       if (!outcome.ok) throw new CodexBridgeError("unsupported", outcome.error.message);
       this.initialized = true;
-      return { ...outcome.result, retainedArchiveRoutes: true };
+      return { ...outcome.result, retainedArchiveRoutes: true, historyAdmission: true };
     }
     if (!this.initialized) throw new CodexBridgeError("explicit-reject", "Initialize first");
     if (method === "model/list") return this.owner.request("model/list", {});
@@ -580,6 +582,7 @@ export class CodexBridgeRuntime {
           ? this.adapter.nativeSession(threadId)
           : identifier(p.retainedNativeSessionId);
         if (p.retainedNativeSessionId !== undefined) this.retainArchiveRoute(threadId, nativeId);
+        if (p.view === "admission") return {};
         const read = (method: string, params: Record<string, unknown>) =>
           this.readHistory(method, params);
         if (p.view === "occurrences") {
