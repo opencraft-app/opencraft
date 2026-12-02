@@ -69,6 +69,7 @@ export interface SidebarProps {
   pendingTitle?(hostId: string, threadId: string): string | null;
   threadCatalogs?: readonly HostThreadCatalogState[];
   onRetryThreadCatalog?(hostId: string): void;
+  onLoadMoreThreadCatalog?(): void;
   threadCatalogDiscovery?: "loading" | "error" | null;
   onRetryThreadCatalogDiscovery?(): void;
 }

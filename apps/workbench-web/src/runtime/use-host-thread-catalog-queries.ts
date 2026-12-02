@@ -117,16 +117,6 @@ export function useHostThreadCatalogQueries(inputs: readonly CatalogQuery[]) {
     const active = new Set(inputs.map(input => JSON.stringify(input.queryKey)));
     for (const key of pool.keys()) if (!active.has(key)) pool.delete(key);
   });
-  // Navigation can render each successful page immediately. Continue the
-  // metadata index independently of rendering, so old titles remain searchable.
-  // Stop on failure; an explicit retry/refetch owns recovery, never a render loop.
-  useEffect(() => {
-    optimistic.forEach((result, index) => {
-      if (inputs[index]!.enabled && result.hasNextPage && !result.isFetching && !result.isError) {
-        void observers[index]!.fetchNextPage({ cancelRefetch: false });
-      }
-    });
-  });
   const reportedCatalogErrors = useRef(new Set<string>());
   useEffect(() => {
     observers.forEach((observer, index) => {
@@ -135,7 +125,7 @@ export function useHostThreadCatalogQueries(inputs: readonly CatalogQuery[]) {
         measures.set(observer, beginObservedOperation("catalog_complete"));
       }
       const finish = measures.get(observer);
-      if (finish && (!inputs[index]!.enabled || result.isError || (!result.isFetching && !result.hasNextPage && result.data))) {
+      if (finish && (!inputs[index]!.enabled || result.isError || (!result.isFetching && result.data))) {
         finish(!inputs[index]!.enabled ? "aborted" : result.isError ? "failed" : "ok", { count: result.data?.data.length ?? 0 });
         measures.delete(observer);
       }
