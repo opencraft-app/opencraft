@@ -22,8 +22,7 @@ try{
   // Existing direct settings bookmarks must gain context without changing server.
   await page.goto(fixture.origin+'/settings/servers?retained=one%2Ftwo');
   await page.waitForURL('**/servers/join/settings/servers?retained=one%2Ftwo');
-  await page.locator(".settings-page__navigation .ui-navigation-list:visible").getByRole('button',{name:'服务器',exact:true}).waitFor();
-  await page.getByText('当前服务器',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'切换服务器 · OpenCraft',exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>JSON.parse(document.getElementById('opencraft-server-context')!.textContent!).id),'join');
   await page.screenshot({path:join(output,'legacy-join-settings.png')});
   await page.goto(fixture.origin+'/__opencraft_servers');await page.waitForURL('**/servers');await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
@@ -47,7 +46,7 @@ try{
   releaseEntry();await page.unroute('**/__entry-probe-delay.js',holdEntry);await page.unroute(fixture.origin+'/',entryDocument);
   await page.waitForURL('**/servers/join/**');await page.locator('[data-action-id]').first().waitFor({timeout:60_000});
   await page.goto(fixture.origin+'/servers');await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
-  assert.equal(await page.locator('[data-server="join"]').innerText(),'OpenCraft');
+  await page.getByRole('link',{name:'OpenCraft',exact:true}).waitFor();
   for(const width of [320,390,1280])for(const colorScheme of ['light','dark'] as const){await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme});await page.screenshot({path:join(output,`chooser-${width}-${colorScheme}.png`)});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);}
   await page.locator('[data-server="lighthouse"]').click();await page.waitForURL('**/servers/lighthouse/**');
   await page.locator('[data-action-id]').first().waitFor({timeout:60_000});
@@ -59,10 +58,10 @@ try{
   await direct.goto(fixture.origin+'/servers/join/settings/servers?direct=one%2Ftwo#retained',{waitUntil:'commit'});
   assert.equal(new URL(direct.url()).pathname,'/servers/join/settings/servers');
   assert.equal(new URL(direct.url()).search,'?direct=one%2Ftwo');assert.equal(new URL(direct.url()).hash,'#retained');
-  await direct.getByText('当前服务器',{exact:true}).waitFor();
+  await direct.getByRole('button',{name:'切换服务器 · OpenCraft',exact:true}).waitFor();
   await direct.goto(fixture.origin);await direct.waitForURL('**/servers/join/**');
   await direct.goto(fixture.origin+'/servers/lighthouse/settings/servers?direct=2');
-  await direct.getByText('当前服务器',{exact:true}).waitFor();
+  await direct.getByRole('button',{name:'切换服务器 · Lighthouse',exact:true}).waitFor();
   // An embedded successful document and a background HTML read are not entry.
   await direct.evaluate(async()=>{
     const iframe=document.createElement('iframe');iframe.src='/servers/join/fixture/compressed.html';
@@ -84,7 +83,7 @@ try{
   await page.reload();await page.locator('[data-action-id]').first().waitFor();assert.match(page.url(),/\/lighthouse(?:\/|\?|$)/u);
   // Choosing the managed site in a second tab changes only future entry preference, never tab A's URL or requests.
   const bookmark=await context.newPage();await bookmark.goto(fixture.origin+'/settings/servers?existing=1');
-  await bookmark.waitForURL('**/servers/join/settings/servers?existing=1');await bookmark.getByText('当前服务器',{exact:true}).waitFor();
+  await bookmark.waitForURL('**/servers/join/settings/servers?existing=1');await bookmark.getByRole('button',{name:'切换服务器 · OpenCraft',exact:true}).waitFor();
   assert.equal(await bookmark.evaluate(()=>JSON.parse(document.getElementById('opencraft-server-context')!.textContent!).id),'join');await bookmark.close();
   const other=await context.newPage();await other.goto(fixture.origin+'/servers');await other.locator('[data-server="join"]').click();await other.locator('[data-action-id]').first().waitFor();
   // Exercise actual Workbench discovery against real SSH management and relay.
@@ -101,12 +100,8 @@ try{
   assert.match(page.url(),/\/lighthouse(?:\/|\?|$)/u);assert.match(other.url(),/\/join(?:\/|\?|$)/u);
   const joinRole=await other.evaluate(()=>fetch('/servers/join/__opencraft_access/session').then(r=>r.json()));assert.equal(joinRole.role,'admin');const otherCookies=await other.evaluate(()=>fetch('/servers/join/fixture/headers').then(r=>r.json()));assert.ok(otherCookies.cookie===null || /^opencraft_ssh_session_http=/u.test(otherCookies.cookie));assert.doesNotMatch(otherCookies.cookie??'',/private-target/u);
   await page.goto(fixture.origin);await page.waitForURL(url=>url.pathname.startsWith('/servers/join'));await page.locator('[data-action-id]').first().waitFor();
-  // Settings owns server switching; the chooser still opens with a saved choice.
-  assert.equal(await page.locator('.shell-navigation__items').getByRole('button',{name:/切换服务器|Switch server/u}).count(),0);
-  await page.getByRole('button',{name:'设置',exact:true}).first().click();
-  await page.locator(".settings-page__navigation .ui-navigation-list:visible").getByRole('button',{name:'服务器',exact:true}).click();
-  await page.getByText('当前服务器',{exact:true}).waitFor();
-  await page.getByRole('button',{name:/切换服务器|Switch server/u}).click();await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
+  // The Workbench brand opens the chooser even with a saved choice.
+  await page.getByRole('button',{name:'切换服务器 · OpenCraft',exact:true}).click();await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
   await page.locator('[data-server="lighthouse"]').click();await page.locator('[data-action-id]').first().waitFor();
   fixture.stores[1]!.set(fixture.principals.alice!,'member',false,'fixture-administrator');await page.goto(fixture.origin);await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
   assert.equal(await page.locator('[data-server="lighthouse"]').count(),0);assert.match(await page.locator('p').first().innerText(),/不可用/u);
@@ -116,7 +111,7 @@ try{
   const logout=await page.evaluate(()=>fetch('/__opencraft_relay/logout',{method:'POST'}).then(r=>r.status));assert.equal(logout,204);
   await context.setExtraHTTPHeaders({'x-fixture-user':'bob'});await page.goto(fixture.origin);await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
   assert.equal(await page.locator('[data-server="join"]').count(),1);assert.equal(await page.locator('[data-server="lighthouse"]').count(),0);
-  const noScript=await browser.newContext({javaScriptEnabled:false,extraHTTPHeaders:{'x-fixture-user':'alice'}});
+  const noScript=await browser.newContext({javaScriptEnabled:false,extraHTTPHeaders:{'x-fixture-user':'alice'},locale:'zh-CN'});
   const noScriptPage=await noScript.newPage();await noScriptPage.goto(fixture.origin);
   await noScriptPage.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
   assert.ok(await noScriptPage.locator('[data-server="join"]').isVisible());await noScript.close();
@@ -126,10 +121,12 @@ try{
   fixture.clients[0]!.close();await waitFor(()=>!fixture.relay.connected('join'));
   await page.goto(fixture.origin);await page.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
   assert.equal(await page.locator('[data-server]').count(),0);assert.match(await page.locator('p').first().innerText(),/不可用/u);
+  await page.getByText('离线中',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-server-row="join"] a').count(),0);
   // A new browser for an existing identity still gets its migration default.
   // With that target offline it stays at the chooser, despite another admitted server.
   fixture.stores[1]!.set(fixture.principals.alice!,'member',true,'fixture-administrator');
-  const fresh=await browser.newContext({extraHTTPHeaders:{'x-fixture-user':'alice'}}),freshPage=await fresh.newPage();
+  const fresh=await browser.newContext({extraHTTPHeaders:{'x-fixture-user':'alice'},locale:'zh-CN'}),freshPage=await fresh.newPage();
   await freshPage.goto(fixture.origin);await freshPage.getByRole('heading',{name:'选择服务器',exact:true}).waitFor();
   assert.equal(await freshPage.locator('[data-server="lighthouse"]').count(),1);
   assert.match(await freshPage.locator('p').first().innerText(),/不可用/u);await fresh.close();

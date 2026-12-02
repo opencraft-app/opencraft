@@ -1,4 +1,11 @@
 {
+  "relay.selection.description": "เซิร์ฟเวอร์แต่ละเครื่องจัดการสิทธิ์เข้าถึงของตนเอง ระบบจะจดจำตัวเลือกของคุณไว้สำหรับครั้งถัดไป",
+  "relay.selection.empty": "ขณะนี้ไม่มีเซิร์ฟเวอร์ที่คุณเข้าถึงได้ โปรดติดต่อผู้ดูแลเซิร์ฟเวอร์",
+  "relay.selection.heading": "เลือกเซิร์ฟเวอร์",
+  "relay.selection.maintenance": "อยู่ระหว่างการบำรุงรักษา",
+  "relay.selection.offline": "ออฟไลน์",
+  "relay.selection.online": "ออนไลน์",
+  "relay.selection.unavailable": "เซิร์ฟเวอร์ที่คุณใช้ล่าสุดไม่พร้อมใช้งาน โปรดเลือกเซิร์ฟเวอร์อื่น",
   "account.remaining": "เหลือ {remaining, number, percent}",
   "account.signIn": "เข้าสู่ระบบ",
   "account.signingIn": "กำลังเข้าสู่ระบบ…",

@@ -36,23 +36,48 @@ owner is created for aliases. Existing fixed-origin deployments are unchanged.
 
 Set `serverSelection: true` on an authenticated relay whose approved authentication
 origin is also an explicitly configured entry route. It is opt-in; existing
-per-origin deployments keep their behavior. A document visit to `/` lists only
+per-origin deployments keep their behavior. A document visit to `/` lists
 servers whose own `/__opencraft_access/session` admits the verified principal.
+The chooser also retains the name of a server for up to seven days after that
+same identity last passed its admission check in the chooser. An unreachable
+server appears as **Offline**, with its link disabled. A fresh 401/403 removes
+it. Clustered relays share this history in Redis. Standalone relays retain it
+in memory.
 A transport error, timeout, interrupted response or target 5xx is unresolved
 admission, rather than a membership denial. The authenticated chooser silently
 rechecks unresolved discovery for up to 30 seconds, 1.5 seconds after each response.
-A successful fresh check inserts only admitted targets without reloading the page
+A successful fresh check enables admitted targets without reloading the page
 or replacing retained links and their focus. Explicit 401/403 denials are not
 retried. Login redirects and identity changes do not import another principal's
 list. Recovery does not reuse cached grants, grant membership, update the saved
 choice or change an explicit chooser into automatic navigation. A root entry may
 continue to its original saved/default target once that target admits the user.
-No unavailable target names or routes are exposed by the recovery state.
+Only current admission can enable a chooser link or automatic entry.
 Static routes can set an optional `name` (up to 128 characters); discovered routes
 use their peer name or enrolled hostname. The explicit chooser is `/servers`; a selected Workbench runs at
 `/servers/<instanceId>/`. Static routes and discovered Hub routes use
 the same scoped issuer and target admission contract. A user may access another
 instance even when the entry instance denies that user membership.
+
+The chooser reads an online server's branding mark or favicon from its existing
+plug-in catalog. It uses a default server icon when branding is unavailable.
+To set a logo independently of the server's availability or announce planned
+downtime, set `serverPresentationFile` to an absolute, owner-only JSON file.
+Use stable instance IDs as keys, including for Hub servers:
+
+```json
+{
+  "entry-instance": { "maintenance": true, "logoUrl": "https://assets.example.org/entry.webp" }
+}
+```
+
+Both fields are optional. The logo URL should point to an image reachable by
+browsers while the server is down. Replace the file atomically on each relay
+replica. Subsequent chooser requests read the latest valid file without a
+restart. The **Under maintenance** row disables selection and automatic entry
+while maintenance is set. To reopen it in the chooser, clear `maintenance`.
+The setting controls the chooser and leaves direct links subject to regular
+routing and membership checks.
 
 Operators can separate public route labels from immutable instance IDs:
 
@@ -92,12 +117,10 @@ accept both deployment contexts, so upgrade target clients before activating a
 relay that emits the short path. Instance IDs, remembered choices and browser
 storage scopes remain unchanged.
 
-In a relayed Web Workbench, **Settings → Servers** shows the current server and
-provides **Switch server** to open the explicit chooser. This is the only Shell
-entry for switching servers; it is available to ordinary admitted members and
-does not require the server-administration build flag. Direct deployments without
-relay context do not advertise a chooser. The relay-supplied selector path also
-preserves compatibility with legacy deployments.
+In a relayed Web Workbench, the sidebar brand shows the current server and
+opens the explicit chooser. Admitted members can use it without the
+server-administration build flag. The brand uses the relay-supplied selector
+path, including on legacy deployments.
 
 Without `serverPaths.defaultServer`, unprefixed entry Workbench bookmarks, such as `/settings/remote-connections`,
 redirect after target admission to that same instance's `/servers/<instanceId>/`
@@ -105,7 +128,7 @@ path, preserving the deep path and query. This applies only to successful GET
 HTML navigations; API requests, uploads and WebSockets retain their existing
 behavior. It does not consult another saved server choice or grant membership.
 Reload an already-open unscoped page to receive the deployment context and the
-**Settings → Servers** entry.
+sidebar server switcher.
 
 The URL `/servers/<label-or-instanceId>/…` always selects that server, including deep
 links and reloads, regardless of a saved choice. After a successful admitted

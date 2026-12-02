@@ -78,7 +78,7 @@ try {
   const anonymous = await browser.newContext();
   try { assert.equal((await (await anonymous.newPage()).goto(origin))?.status(), 401, 'the gateway must reject unverified browser identity'); }
   finally { await anonymous.close(); }
-  const context = await browser.newContext({ extraHTTPHeaders: { 'x-fixture-credential': fixtureCredential } }), page = await context.newPage(), errors: string[] = [], navigations: string[] = [];
+  const context = await browser.newContext({ locale: 'zh-CN', extraHTTPHeaders: { 'x-fixture-credential': fixtureCredential } }), page = await context.newPage(), errors: string[] = [], navigations: string[] = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('request', r => { if (r.isNavigationRequest()) navigations.push(new URL(r.url()).hostname); });
   const response = await page.goto(origin); assert.equal(response?.status(), 200); assert.equal(await page.title(), 'Team C'); assert.ok(navigations.includes('login.hub.test'));
   const session = await page.evaluate(() => fetch('/__opencraft_access/session').then(r => r.json())); assert.equal(session.role, 'member'); assert.equal(session.principal.subject, '123');

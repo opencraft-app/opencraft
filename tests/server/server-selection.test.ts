@@ -102,7 +102,7 @@ test('migration defaults are identity scoped hints and do not add membership',as
     const cookie=await f.login(name),page=await f.get('/',{cookie,accept:'text/html'}),html=await page.text();
     assert.equal(page.status,200);assert.ok(html.includes('initial='+JSON.stringify(hasDefault?'join':null)));
     assert.equal(html.includes('data-server="join"'),name!=='carol');
-    if(name==='alice')assert.match(html,/>OpenCraft<\/a>/u);
+    if(name==='alice')assert.match(html,/>OpenCraft<\/span>/u);
   }
   assert.notEqual(selectionIdentity({provider:'one',subject:'same'}),selectionIdentity({provider:'two',subject:'same'}));
   const identity=selectionIdentity({provider:'one',subject:'same'});

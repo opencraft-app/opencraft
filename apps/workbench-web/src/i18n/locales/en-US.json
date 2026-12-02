@@ -1,4 +1,11 @@
 {
+  "relay.selection.description": "Each server manages its own access. We’ll remember your choice for next time.",
+  "relay.selection.empty": "No servers are available to you right now. Contact your server administrator.",
+  "relay.selection.heading": "Select a server",
+  "relay.selection.maintenance": "Under maintenance",
+  "relay.selection.offline": "Offline",
+  "relay.selection.online": "Online",
+  "relay.selection.unavailable": "Your last server is unavailable. Choose another server.",
   "account.remaining": "{remaining, number, percent} left",
   "account.signIn": "Sign in",
   "account.signingIn": "Signing in…",

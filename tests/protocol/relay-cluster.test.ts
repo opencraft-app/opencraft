@@ -17,6 +17,8 @@ import { AssertionProvider, AssertionSigner } from '../../packages/identity-core
 import { connectRelay } from '../../plugins/relay-connect/src/server.js';
 import { MemoryRelaySessionStore } from '../../apps/relay-server/src/session-store.js';
 import { MemoryHubStore } from '../../packages/hub-network/src/store.js';
+import { SelectionHistory } from '../../apps/relay-server/src/selection-history.js';
+import { selectionIdentity } from '../../apps/relay-server/src/selection.js';
 
 const secret = () => randomBytes(32).toString('base64url');
 const address = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -72,9 +74,10 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   const credential = secret(), principal = { provider: 'test', subject: 'user', displayName: 'Test User', expiresAt: Date.now() + 120_000 };
   const verified = new AssertionProvider(scope, publicKey);
   const asset = randomBytes(514_023);
+  let admissionStatus = 200;
   const target = createServer((req, res) => {
     if (!verified.authenticate(req)) { res.writeHead(401); res.end(); return; }
-    if (req.url === '/__opencraft_access/session') { res.end(JSON.stringify({ role: 'member' })); return; }
+    if (req.url === '/__opencraft_access/session') { res.writeHead(admissionStatus); res.end(JSON.stringify({ role: 'member' })); return; }
     if (req.url === '/stream') { res.write('first'); setTimeout(() => res.end('second'), 100); return; }
     if (req.url === '/asset.css') { res.writeHead(200, { 'content-type': 'text/css', 'content-length': asset.length }); res.end(asset); return; }
     if (req.method === 'POST') { req.pipe(res); return; }
@@ -110,7 +113,7 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
     await Promise.all([new Promise<void>(resolve => loadBalancer.close(() => resolve())), new Promise<void>(resolve => { target.close(() => resolve()); target.closeAllConnections(); })]); targetWs.close();
     if (peerServer) await new Promise<void>(resolve => { peerServer!.close(() => resolve()); peerServer!.closeAllConnections(); });
     try {
-      const keys = ['configuration', 'hub-state', 'hub-routes', 'hub-owner', 'connection:target'];
+      const keys = ['configuration', 'hub-state', 'hub-routes', 'hub-owner', 'connection:target', 'selection-history:' + selectionIdentity(principal)];
       for (const kind of ['starts', 'tickets', 'sessions']) {
         const ids = await monitor.client.zrange(monitor.key('auth-index:' + kind), 0, -1);
         keys.push('auth-index:' + kind, ...ids.map(id => 'auth:' + kind + ':' + id));
@@ -122,7 +125,7 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
     const redis = await RelayRedis.connect(configuration);
     const cluster = new RedisRelayCluster(redis, { nodeId: 'replica-' + i, advertiseHost: '127.0.0.' + (i + 2), publicPort: 18090, stateFile, authority, configurationHash: 'test-v1' });
     const app = createRelayServer([{ ...scope, credential, signer: new AssertionSigner(scope, privateKey), identityProvider: { authenticate: () => null } }],
-      { cluster, hub: cluster.hub, serverSelection: true,
+      { cluster, hub: cluster.hub, serverSelection: true, selectionHistory: new SelectionHistory(redis),
         networkRoute: service => ({ instanceId: service.hubId, hubId: service.hubId, origin: service.origin, credential: '', identityProvider: { authenticate: () => null },
           signer: new AssertionSigner({ issuer: authority.issuer, instanceId: service.hubId, origin: service.origin }, privateKey) }),
         authentication: { origin: scope.origin, provider: { authenticate: req => req.headers['x-test-auth'] === 'yes' ? principal : null } } });
@@ -143,6 +146,15 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   const exchanges = await Promise.all([2, 3].map(i => get(replicas[i]!.base, callback.pathname + callback.search, { cookie: challenge })));
   assert.deepEqual(exchanges.map(x => x.status).sort(), [303, 403], 'ticket consumed once across replicas');
   const session = exchanges.find(x => x.status === 303)!.headers['set-cookie']!.find(x => x.startsWith('__Host-opencraft-relay-session='))!.split(';')[0]!;
+  const chooserAt = async (replica: number) => (await get(replicas[replica]!.base, '/servers', { cookie: session })).body.toString();
+  assert.match(await chooserAt(0), /data-server-row="target" data-status="online"/u);
+  admissionStatus = 503;
+  assert.match(await chooserAt(1), /data-server-row="target" data-status="offline"/u);
+  admissionStatus = 403;
+  assert.doesNotMatch(await chooserAt(2), /data-server-row="target"/u);
+  admissionStatus = 503;
+  assert.doesNotMatch(await chooserAt(3), /data-server-row="target"/u);
+  admissionStatus = 200;
   for (const replica of replicas) {
     const response = await get(replica.base, '/echo', { cookie: session }); assert.equal(response.status, 200); assert.equal(response.body.toString(), 'target-response');
   }
