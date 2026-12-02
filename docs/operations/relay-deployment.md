@@ -59,11 +59,11 @@ use their peer name or enrolled hostname. The explicit chooser is `/servers`; a 
 the same scoped issuer and target admission contract. A user may access another
 instance even when the entry instance denies that user membership.
 
-The chooser reads an online server's branding mark or favicon from its existing
-plug-in catalog. It uses a default server icon when branding is unavailable.
+The chooser reads an online server's branding mark or favicon from its
+Workbench page. It uses a default server icon when branding is unavailable.
 To set a logo independently of the server's availability or announce planned
 downtime, set `serverPresentationFile` to an absolute, owner-only JSON file.
-Use stable instance IDs as keys, including for Hub servers:
+Use stable instance IDs as keys, including for Hub servers.
 
 ```json
 {

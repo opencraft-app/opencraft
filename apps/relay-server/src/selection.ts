@@ -92,17 +92,37 @@ const selectionLogos = String.raw`function(root) {
     const source = image.dataset.logoSource;
     if (source) { show(source); continue; }
     const base = image.closest('a[data-server]').getAttribute('href');
-    fetch(base + '__opencraft_plugin_catalog', {
-      credentials: 'same-origin', headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5000)
-    }).then(response => response.ok ? response.json() : null).then(async catalog => {
-      if (!image.isConnected || !Array.isArray(catalog?.plugins)) return;
-      const brands = catalog.plugins.filter(plugin => plugin?.branding);
-      if (brands.length !== 1) return;
-      const { branding } = brands[0];
-      for (const asset of [branding.markUrl, branding.faviconUrl, branding.appleTouchIconUrl]) {
-        if (typeof asset !== 'string' || !asset.startsWith('/__opencraft_plugins/')) continue;
-        const url = new URL(base + asset.slice(1), location.origin);
-        if (url.origin !== location.origin || !url.pathname.startsWith(base + '__opencraft_plugins/')) continue;
+    const timeout = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(5000) : undefined;
+    fetch(base, {
+      credentials: 'same-origin', headers: { accept: 'text/html' }, redirect: 'error', signal: timeout
+    }).then(response => response.ok && response.headers.get('content-type')?.includes('text/html') ? response.text() : '').then(async html => {
+      if (!image.isConnected) return;
+      const headEnd = html.search(/<\/head\s*>/iu);
+      if (headEnd < 0) return;
+      // Template content is inert. Inspect the Workbench head without starting
+      // its scripts, requesting embedded resources, or committing a choice.
+      const head = document.createElement('template');
+      head.innerHTML = html.slice(0, headEnd);
+      const candidates = [];
+      const installed = head.content.querySelector('script#opencraft-user-plugins[type="application/json"]');
+      const deployment = head.content.querySelector('script#opencraft-deployment-config[type="application/json"]');
+      try {
+        const plugins = installed ? JSON.parse(installed.textContent) : JSON.parse(deployment?.textContent ?? '{}').userPlugins;
+        const brands = Array.isArray(plugins) ? plugins.filter(plugin => plugin?.branding) : [];
+        if (brands.length === 1) {
+          const { branding } = brands[0];
+          candidates.push(branding.markUrl, branding.faviconUrl, branding.appleTouchIconUrl);
+        }
+      } catch { /* A Workbench with no readable plug-in metadata can still publish an icon. */ }
+      candidates.push(...Array.from(head.content.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]'),
+        link => link.getAttribute('href')));
+      for (const asset of candidates) {
+        if (typeof asset !== 'string' || !asset || asset.startsWith('//')) continue;
+        const ownPath = asset.startsWith('/') && !asset.startsWith(base) ? base + asset.slice(1) : asset;
+        let url;
+        try { url = new URL(ownPath, location.origin + base); } catch { continue; }
+        if (url.origin !== location.origin || url.username || url.password || !url.pathname.startsWith(base)
+          || url.pathname === base + 'opencraft-icon.svg') continue;
         if (await show(url.href)) break;
       }
     }).catch(() => {});
