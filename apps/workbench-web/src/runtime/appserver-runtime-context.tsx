@@ -703,6 +703,7 @@ export function useMultiHostThreadCatalog(): {
   readonly isFetching: boolean;
   readonly catalogs: readonly HostThreadCatalogState[];
   readonly retry: (hostId: string) => Promise<void>;
+  readonly loadMore: () => Promise<void>;
   readonly discovery: "loading" | "error" | null;
   readonly retryDiscovery: () => Promise<void>;
 } {
@@ -1057,6 +1058,15 @@ export function useMultiHostThreadCatalog(): {
     retryDiscovery: () => application.managedHostCatalog?.refresh() ?? Promise.resolve(),
     isFetching: queries.some((query) => query.isFetching),
     catalogs,
+    loadMore: async () => {
+      // An explicit action reads at most one page from each admitted source.
+      await Promise.all(queries.map(async (query, index) => {
+        const profile = application.hostProfiles.getSnapshot().profiles.find(value => value.hostId === hosts[index]!.hostId);
+        if (!profile || !canReadHostThreadCatalog(profile, application.registry.peekRuntime(profile.hostId)?.getSnapshot().phase,
+          application.managedHostCatalog?.getSnapshot() ?? management) || !query.hasNextPage || query.isFetching) return;
+        await query.fetchNextPage({ cancelRefetch: false });
+      }));
+    },
     retry: async hostId => {
       // A view may retry its reader, never establish an idle SSH connection
       // or change the selected execution target. Recheck live admission.
