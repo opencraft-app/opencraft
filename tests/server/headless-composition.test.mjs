@@ -1583,13 +1583,13 @@ test(
     assert.equal(revoked.status, 200, await revoked.clone().text());
     assert.equal(
       (await fetch(policyPath, { headers: { cookie: member } })).status,
-      403,
-      "a revoked member is no longer admitted",
+      401,
+      "membership revocation retires the old login",
     );
     assert.equal(
       (await fetch(gatewayPath, { headers: { cookie: member } })).status,
-      403,
-      "a revoked member is no longer admitted",
+      401,
+      "membership revocation retires the old login",
     );
 
     // Close releases the policy database: its WAL is checkpointed away, and the

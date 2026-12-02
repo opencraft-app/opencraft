@@ -5,7 +5,7 @@ import type { ActorContext } from "@opencraft/identity-core/actors";
 import { ActorStore, type HumanBindingProof } from "./actors.js";
 import { HumanAccounts, type HumanLogin } from "./human-accounts.js";
 import { MembershipStore, type MemberRole } from "./index.js";
-import type { CommitFence } from "./commit-fence.js";
+import { CommitFenceDenied, type CommitFence } from "./commit-fence.js";
 import type {
   LocalAccountPasswordExpectation,
   LocalAccountPasswordUpgrades,
@@ -123,7 +123,8 @@ export class IdentityWriteOwner {
     actorId: string | null,
   ): void {
     this.#fenced(token, () => {
-      if ((this.#actors.findHuman(binding)?.id ?? null) !== actorId) throw new Error("Membership binding changed");
+      const boundActorId = this.#actors.findHuman(binding)?.id ?? null;
+      if (boundActorId !== actorId) throw new CommitFenceDenied();
       this.#members.set(binding, role, enabled, operator, actorId);
     });
   }
