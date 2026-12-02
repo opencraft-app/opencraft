@@ -15,6 +15,7 @@ test('server discovery distinguishes transient target failure from explicit deni
   const get = () => fixture.get('/servers', {cookie,accept:'text/html'}).then(r => r.text());
   let html = await get();
   assert.equal(state(html).pending, true);
+  assert.match(html, /data-server-row="join" data-status="offline"/u, 'a first visit includes disconnected configured servers');
   assert.doesNotMatch(html, /data-server="join"/u);
   assert.match(html, /data-server="lighthouse"/u);
   fault = undefined;
@@ -30,12 +31,14 @@ test('server discovery distinguishes transient target failure from explicit deni
   const other = await fixture.login('carol');
   const otherHtml = await fixture.get('/servers', {cookie:other,accept:'text/html'}).then(r => r.text());
   assert.notEqual(state(otherHtml).key, state(html).key);
-  assert.doesNotMatch(otherHtml, /data-server-row="join"/u);
+  assert.match(otherHtml, /data-server-row="join" data-status="offline"/u);
+  assert.doesNotMatch(otherHtml, /data-server="join"/u);
   fault = undefined;
   fixture.stores[0]!.set(fixture.principals.alice!, 'admin', false, 'fixture-administrator');
   html = await get();
   assert.equal(state(html).pending, false, 'explicit membership denial has no retry loop');
-  assert.doesNotMatch(html, /data-server="join"/u);
+  assert.doesNotMatch(html, /data-server-row="join"/u);
+  assert.equal((await fixture.get('/servers/join/__opencraft_access/session', { cookie })).status, 403);
   for (const status of [401,403]) {
     fault = status;
     assert.equal(state(await get()).pending, false);
@@ -44,7 +47,8 @@ test('server discovery distinguishes transient target failure from explicit deni
     fault = status;
     const deniedThenOffline = await get();
     assert.equal(state(deniedThenOffline).pending, true);
-    assert.doesNotMatch(deniedThenOffline, /data-server-row="join"/u);
+    assert.match(deniedThenOffline, /data-server-row="join" data-status="offline"/u);
+    assert.doesNotMatch(deniedThenOffline, /data-server="join"/u);
   }
 });
 

@@ -19,7 +19,7 @@ import type { RelayHub } from './cluster-port.js';
 import { parseCidr, createSourceAllowList } from './cidr.js';
 import { createSourceEnrollmentIngress, HUB_ENROLLMENT_PATH } from './source-enrollment.js';
 import { createChannelCallbackIngress, parseChannelCallbacks } from './channel-callback.js';
-import { SelectionHistory } from './selection-history.js';
+import { SelectionDirectory } from './selection-directory.js';
 import { openServerPresentation } from './selection-presentation.js';
 
 export interface RelayAuthenticationConfiguration {
@@ -255,7 +255,7 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
     app = createRelayServer(routes, {
       ...(config.machineGateway ? { machineGateway: { origin: config.machineGateway.origin, credential: gatewayToken as string } } : {}),
       ingress, requestHandlers: composition.requestHandlers, upgradeHandlers: composition.upgradeHandlers, serverSelection: config.serverSelection === true, selectionDefaults, serverPaths: config.serverPaths, ...(provider ? { authentication: { origin: auth!.origin, provider } } : {}),
-      serverPresentation, ...(redis && config.serverSelection ? { selectionHistory: new SelectionHistory(redis) } : {}),
+      serverPresentation, ...(redis && config.serverSelection ? { selectionDirectory: new SelectionDirectory(redis) } : {}),
       ...(cluster ? { cluster } : {}),
       ...(relayHub ? { hub: relayHub, operator: { credential: operatorCredential as string }, networkRoute: service => {
         if (!authority || !provider || JSON.stringify(service.authority) !== JSON.stringify(authority)) return null;

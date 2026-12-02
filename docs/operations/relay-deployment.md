@@ -36,13 +36,15 @@ owner is created for aliases. Existing fixed-origin deployments are unchanged.
 
 Set `serverSelection: true` on an authenticated relay whose approved authentication
 origin is also an explicitly configured entry route. It is opt-in; existing
-per-origin deployments keep their behavior. A document visit to `/` lists
+per-origin deployments keep their behavior. A document visit to `/` links to
 servers whose own `/__opencraft_access/session` admits the verified principal.
-The chooser also retains the name of a server for up to seven days after that
-same identity last passed its admission check in the chooser. An unreachable
-server appears as **Offline**, with its link disabled. A fresh 401/403 removes
-it. Clustered relays share this history in Redis. Standalone relays retain it
-in memory.
+The chooser lists unreachable configured servers and enrolled Hub service
+origins as **Offline** for signed-in users, including on a first visit.
+An explicitly denied target stays hidden while it is reachable. Offline rows
+have no link. For a previously advertised Hub service, clustered relays share
+the last known display label in Redis. Standalone relays retain it in memory
+and use the enrolled hostname when the label is unknown. Removing the Hub
+enrollment removes its offline listing.
 A transport error, timeout, interrupted response or target 5xx is unresolved
 admission, rather than a membership denial. The authenticated chooser silently
 rechecks unresolved discovery for up to 30 seconds, 1.5 seconds after each response.
