@@ -66,9 +66,11 @@ export function mergeCachedCatalogRows(fresh: readonly WorkbenchThread[], saved:
   const ids = new Set(fresh.map(row => row.id));
   return [...fresh, ...restoreThreadCatalog(saved).filter(row => !ids.has(row.id))];
 }
-export function threadCatalogDisplayRows(fresh: readonly WorkbenchThread[] | undefined, saved: CachedThreadCatalog | null, complete: boolean) {
+export function threadCatalogDisplayRows(fresh: readonly WorkbenchThread[] | undefined, saved: CachedThreadCatalog | null) {
   const confirmed = new Set(fresh?.map(row => row.id));
-  const rows = fresh === undefined ? restoreThreadCatalog(saved) : mergeCachedCatalogRows(fresh, saved, complete);
+  // Saved rows serve offline startup. Once a live page exists, only its rows
+  // belong to the pageable navigation; cache-only rows cannot be selected yet.
+  const rows = fresh === undefined ? restoreThreadCatalog(saved) : fresh;
   return rows.map(thread => ({ thread, confirmed: confirmed.has(thread.id) }));
 }
 export function restoreThreadCatalog(value: CachedThreadCatalog | null, now = Date.now()): WorkbenchThread[] {

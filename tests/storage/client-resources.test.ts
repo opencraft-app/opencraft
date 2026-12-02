@@ -91,12 +91,25 @@ test("remote projection survives a new offline application and a failed refresh;
     await otherHost.ready; assert.equal(otherHost.getSnapshot().value, null);
     const partial = [{ ...restoreThreadCatalog(restored.getSnapshot().value)[0]!, id: "new" }];
     assert.deepEqual(mergeCachedCatalogRows(partial, restored.getSnapshot().value, false).map(row => row.id), ["new", "saved"]);
-    assert.deepEqual(threadCatalogDisplayRows(partial, restored.getSnapshot().value, false).map(row => [row.thread.id, row.confirmed]), [["new", true], ["saved", false]]);
-    assert.equal(threadCatalogDisplayRows(undefined, restored.getSnapshot().value, false)[0]?.confirmed, false);
+    assert.deepEqual(threadCatalogDisplayRows(partial, restored.getSnapshot().value).map(row => [row.thread.id, row.confirmed]), [["new", true]]);
+    assert.equal(threadCatalogDisplayRows(undefined, restored.getSnapshot().value)[0]?.confirmed, false);
     assert.deepEqual(mergeCachedCatalogRows([], restored.getSnapshot().value, true), []);
     await restored.observe(cacheThreadCatalog([], true), currentFence);
     assert.deepEqual(restored.getSnapshot().value?.rows, []);
   } finally { await offline.close(); }
+});
+
+test("a live first page replaces cached display rows while preserving the offline directory", () => {
+  const savedRows = Array.from({ length: 300 }, (_, index) => ({ id: `saved-${index}`, title: `Saved ${index}`, project: "",
+    lineage: "root" as const, updatedAt: 1000 - index, status: "ready" as const, time: "Now" }));
+  const saved = cacheThreadCatalog(savedRows, true);
+  const fresh = savedRows.slice(0, 50);
+  const display = threadCatalogDisplayRows(fresh, saved);
+  assert.equal(display.length, 50, "unfetched cached rows must not consume the display page or appear disabled");
+  assert.ok(display.every(row => row.confirmed));
+  assert.equal(mergeCachedCatalogRows(fresh, saved, false).length, 300, "partial persistence retains the offline directory");
+  assert.equal(threadCatalogDisplayRows(undefined, saved).length, 300, "offline startup still restores saved rows");
+  assert.deepEqual(threadCatalogDisplayRows([], saved), [], "an authoritative empty page clears the displayed rows");
 });
 
 test("quota failure rejects local commit, but a remote observation remains usable with a visible persistence error", async () => {
