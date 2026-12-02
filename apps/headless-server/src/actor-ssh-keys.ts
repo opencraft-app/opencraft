@@ -270,10 +270,10 @@ export class ActorSshKeys {
           ? "actor-missing"
           : !actor.enabled
             ? "actor-disabled"
-            : [...keys.values()].some((row) => row.actorGeneration !== actor.generation)
-              ? "actor-generation"
-              : this.#authority.revoked(actorId)
-                ? "membership-revoked"
+            : this.#authority.revoked(actorId)
+              ? "membership-revoked"
+              : [...keys.values()].some((row) => row.actorGeneration !== actor.generation)
+                ? "actor-generation"
                 : null;
       if (!reason) continue;
       for (const row of [...keys.values()]) this.#drop(row);

@@ -42,9 +42,8 @@ export class GitExecutionAuthority {
     const current = this.resolvePhase(scope, "pending");
     return current ? { ...current, turnId: null } : null;
   }
-  /** The Human Actor that owns this exact execution in `phase`, with the
-   * same lease, Actor and member checks as `resolve`/`reserve` (Actor mode
-   * only). `null` when it is not an admitted Human execution in that phase. */
+  /** Owner of the exact execution for personal session tools. Both the Actor
+   * epoch and the input's personal credential authority must be current. */
   sessionOwner(scope: GitExecutionQuery, phase: "active" | "pending") {
     if (this.accountMode !== "actor") throw Error("git_authority_store_unavailable");
     const current = this.resolvePhase(scope, phase);
