@@ -1222,7 +1222,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                               <view width={6} height={6} borderRadius={3} backgroundColor={c.warning} />
                             </view>
                           ) : indicator === "unread" ? (
-                            <view class="oc-sidebar-row-status" accessibilityId={`oc-sidebar-unread-${item.domId}`} width={14} height={14} alignItems="center" justifyContent="center">
+                            <view class="oc-sidebar-row-status" width={14} height={14} alignItems="center" justifyContent="center">
                               <view width={6} height={6} borderRadius={3} backgroundColor={c.accent} />
                             </view>
                           ) : null}
