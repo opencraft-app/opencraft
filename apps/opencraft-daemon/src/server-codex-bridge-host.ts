@@ -953,7 +953,11 @@ function codexCollaborationService(
         context.resourceOwner?.assertCurrent();
         return result;
       } catch (error) {
-        const fault = error as { status?: number; code?: unknown };
+        const fault = error as { status?: number; code?: unknown; data?: { code?: unknown; retryable?: unknown } };
+        if (object(params).action === "read" && fault?.code === -32073 && fault.data?.code === "HISTORY_READ_UNAVAILABLE"
+          && fault.data.retryable === true) throw Object.assign(new Error("History reader is busy or unavailable"), {
+            code: -32073, data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true },
+          });
         const code = fault?.code === -32601 ? "unsupported_capability" : fault?.code;
         const status = fault?.code === -32601 ? 409 : fault?.status;
         const known =

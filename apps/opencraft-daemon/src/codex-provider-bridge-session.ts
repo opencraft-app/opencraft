@@ -698,15 +698,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const read = this.policy.readNativeHistory;
     if (!read || params.view === "occurrences")
       return this.gateway.observe(threadId, params);
-    // The Host gates archive intent and retained ownership through bounded
-    // header observations before acquisition and before publication.
-    const archive = params.openArchivedHistory === true ? { openArchivedHistory: true } : {};
-    const gate = params.view === "thread" && params.includeTurns !== true
-      ? { view: "thread", includeTurns: false, ...archive }
-      : { limit: 1, itemsView: "notLoaded", ...archive };
-    const admitted = object(await this.gateway.observe(threadId, gate));
-    if (params.view === "thread" && params.includeTurns !== true)
+    // Metadata keeps the Host's retained-archive reconciliation. Body reads
+    // need fresh Host admission on both sides, without two more Native pages.
+    if (params.view === "thread" && params.includeTurns !== true) {
+      const admitted = object(await this.gateway.observe(threadId, params));
       return { ...admitted, thread: { ...object(admitted.thread), historyMode: "paginated" } };
+    }
+    const admitted = await this.gateway.checkHistoryAdmission(threadId, params);
     const nativeId = this.gateway.nativeThread(threadId);
     if (!nativeId) throw new Error("Bridge thread has no native session");
     const { detailItemId, ...readParams } = params;
@@ -719,16 +717,19 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         : await read("thread/turns/list", { ...readParams, threadId: nativeId,
             ...(nativeTurnId === undefined ? {} : { detailTurnId: nativeTurnId }),
             ...(nativeItemId === undefined ? {} : { detailItemId: nativeItemId }) });
-      const current = object(await this.gateway.observe(threadId, gate));
-      if (this.gateway.nativeThread(threadId) !== nativeId) throw new Error("History owner changed");
       if (params.view === "thread") {
         const full = object(result);
-        return { ...full, thread: { ...object(full.thread), ...object(current.thread),
+        return { ...full, thread: { ...object(full.thread),
           turns: object(full.thread).turns, historyMode: "paginated" } };
       }
       return result;
     }, { itemId: detailItemId, ...(params.view === "items" ? { turnId: params.turnId } : params.detailTurnId !== undefined ? { turnId: params.detailTurnId } : {}),
       metadataOnly: params.view === "thread" && params.includeTurns !== true });
+    // Identity projection can await more Host pages. Recheck after the complete
+    // projection, immediately before making any of its result visible.
+    const current = await this.gateway.checkHistoryAdmission(threadId, params);
+    if (this.gateway.nativeThread(threadId) !== nativeId || current?.generation !== admitted?.generation || current?.epoch !== admitted?.epoch)
+      throw new Error("History owner changed");
     if (detailItemId === undefined) return projected;
     // Detail IDs belong to the public identity projection. Filter after that
     // projection so newly continued Bridge Items remain addressable too.
@@ -1605,6 +1606,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       const error = cause as Error & { code?: number; kind?: string; commandId?: string; data?: unknown };
       const size = object(error.data);
       const oversizedHistory = error.kind === "frame-too-large" && historyRead;
+      const retryableHistory = historyRead && size.retryable === true && !oversizedHistory;
       if (watchedRead && error.code === -32071 && subscribers.get(client) === watching) this.archiveSubscriptions(threadId);
       const rejected = cause instanceof InteractionResponseNotDispatched ||
         ["explicit-reject", "stale-target", "invalid", "unsupported"].includes(error.kind ?? "") ||
@@ -1616,7 +1618,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             error: {
               code: cause instanceof InteractionFault ? cause.rpcCode : oversizedHistory ? -32072 : error.code ?? -32005,
               message: error.message,
-              data: {
+              data: retryableHistory ? { ...size } : {
                 ...(oversizedHistory ? { code: "HISTORY_RESPONSE_TOO_LARGE" } : {}),
                 ...(historyRead && size.code === "THREAD_ARCHIVED" ? { code: size.code } : {}),
                 ...(size.code === "BRIDGE_REQUEST_TOO_LARGE" && typeof size.maxBytes === "number"

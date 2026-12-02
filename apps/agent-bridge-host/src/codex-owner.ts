@@ -6,7 +6,7 @@ import { CodexCoreControlClient, openCodexNativeSocket } from '@opencraft/accoun
 import { CodexCoreReadIsolation } from '@opencraft/account-pool-host/codex-core-read-isolation';
 import { BRIDGE_MAX_FRAME_BYTES } from '@opencraft/agent-bridge-protocol';
 import { codexDeclaration } from './codex-declaration.js';
-import { CodexBridgeError, type CodexOwnerPort } from './codex.js';
+import { CodexBridgeError, CodexHistoryReadError, type CodexOwnerPort } from './codex.js';
 import { nativeCreateDiagnostic } from './codex-create-diagnostic.js';
 
 type InitialConfiguration = {
@@ -259,7 +259,12 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     if (!pending) return;
     this.pending.delete(p.id); clearTimeout(pending.timer);
     if ('result' in p) { pending.resolve(p.result); return; }
-    const error = p.error as { code?: number; message?: string } | undefined;
+    const error = p.error as { code?: number; message?: string; data?: { code?: unknown; retryable?: unknown } } | undefined;
+    if (['thread/read', 'thread/turns/list', 'thread/items/list', 'thread/searchOccurrences'].includes(pending.method)
+      && error?.code === -32073 && error.data?.code === 'HISTORY_READ_UNAVAILABLE' && error.data.retryable === true) {
+      pending.reject(new CodexHistoryReadError());
+      return;
+    }
     if (error?.code === -32072) {
       pending.reject(new CodexBridgeError('frame-too-large', 'History response is too large; use a smaller history page'));
       return;
@@ -311,7 +316,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
   }
   readHistory(method: string, params: Record<string, unknown>, timeoutMs = 30_000): Promise<unknown> {
     if (!this.historyReads || this.failed)
-      return Promise.reject(new CodexBridgeError('unknown-outcome', 'History read connection is unavailable'));
+      return Promise.reject(new CodexHistoryReadError());
     return this.requestNative(method, params, timeoutMs, this.historyReads, AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))));
   }
   request(method: string, params: Record<string, unknown>, timeoutMs = 30_000): Promise<unknown> {

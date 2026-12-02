@@ -12,6 +12,10 @@ import type { NativeEnvironmentLaunch, NativeRequestPolicy } from "./orchestrati
 
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+// Gateway history/page readers and the Bridge Host each admit four native
+// reads and 64 waiters. Bound both cached and native work at their shared sink.
+const HISTORY_CONCURRENCY = 3 * 4;
+const HISTORY_QUEUE = 3 * 64;
 const failure = (id: unknown, large = false) => ({
   id,
   error: {
@@ -38,8 +42,8 @@ export function createOrchestrationHistoryRelay(
 ) {
   const reads = new CodexCoreReadIsolation(async () => ({ nativeSocket: target }), {
     maxPayload: CODEX_HISTORY_MAX_BYTES,
-    concurrency: 4,
-    queue: 0,
+    concurrency: HISTORY_CONCURRENCY,
+    queue: HISTORY_QUEUE,
     timeoutMs: 30_000,
     direct: true,
   });
@@ -60,14 +64,42 @@ export function createOrchestrationHistoryRelay(
       )
     : undefined;
   const sockets = new Set<WebSocket>();
+  const shutdown = new AbortController();
+  const socketLifetimes = new WeakMap<WebSocket, AbortController>();
+  const waiting = new Set<() => void>();
+  const inFlight = new Set<Promise<void>>();
+  const sendingBytes = new WeakMap<WebSocket, number>();
   let active = 0;
-  async function serve(m: Record<string, unknown>, signal: AbortSignal, deliver: (value: unknown) => Promise<void>) {
-    if (active >= 4) {
-      await deliver(failure(m.id));
-      return;
-    }
-    active++;
+  function release() {
+    active--;
+    waiting.values().next().value?.();
+  }
+  function admit(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    if (active < HISTORY_CONCURRENCY) { active++; return Promise.resolve(true); }
+    if (waiting.size >= HISTORY_QUEUE) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const cleanup = () => { waiting.delete(start); signal.removeEventListener("abort", abort); };
+      const start = () => { cleanup(); if (signal.aborted) resolve(false); else { active++; resolve(true); } };
+      const abort = () => { cleanup(); resolve(false); };
+      waiting.add(start);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+  function serve(m: Record<string, unknown>, life: AbortSignal, publish: (value: unknown, signal: AbortSignal) => Promise<void>) {
+    const task = serveRequest(m, life, publish);
+    inFlight.add(task);
+    return task.finally(() => inFlight.delete(task));
+  }
+  async function serveRequest(m: Record<string, unknown>, life: AbortSignal, publish: (value: unknown, signal: AbortSignal) => Promise<void>) {
+    const signal = AbortSignal.any([life, shutdown.signal, AbortSignal.timeout(30_000)]);
+    const deliver = (value: unknown) => publish(value, signal);
+    const admitted = await admit(signal);
     try {
+      if (!admitted) {
+        if (!signal.aborted) await deliver(failure(m.id));
+        return;
+      }
       const params = object(m.params),
         refs = publication.references(params);
       const unavailable = { id: m.id, error: { code: -32004, message: "Conversation not found or unavailable" } };
@@ -120,27 +152,54 @@ export function createOrchestrationHistoryRelay(
       if (reply.error && options.environment) reply.error = options.environment.redact(reply.error);
       if (reply.result !== undefined) reply.result = publication.project(m.method as string, reply.result);
       await deliver(reply);
+    } catch (error) {
+      if (!signal.aborted) throw error;
     } finally {
-      active--;
+      if (admitted) release();
     }
   }
   return {
     async forward(socket: WebSocket, m: Record<string, unknown>) {
-      const controller = new AbortController(),
-        abort = () => controller.abort();
-      socket.once("close", abort);
-      try {
-        await serve(m, controller.signal, async (value) => {
-          let wire = JSON.stringify(value);
-          if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
-          if (socket.readyState !== WebSocket.OPEN) return;
-          await new Promise<void>((resolve, reject) =>
-            socket.send(wire, (error) => (error ? reject(error) : resolve())),
-          );
-        });
-      } finally {
-        socket.off("close", abort);
+      let controller = socketLifetimes.get(socket);
+      if (!controller) {
+        controller = new AbortController();
+        socketLifetimes.set(socket, controller);
+        socket.once("close", () => controller!.abort());
       }
+      await serve(m, controller.signal, async (value, signal) => {
+        let wire = JSON.stringify(value);
+        if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
+        if (socket.readyState !== WebSocket.OPEN) return;
+        signal.throwIfAborted();
+        const bytes = Buffer.byteLength(wire);
+        // History owns at most 8 MiB of a shared lane, and never fills more
+        // than half its 32 MiB queue. Execution receipts keep their own room.
+        while ((sendingBytes.get(socket) ?? 0) + bytes > CODEX_HISTORY_MAX_BYTES
+          || socket.bufferedAmount + bytes > 16 * 1024 * 1024) {
+          await new Promise<void>((resolve, reject) => {
+            const abort = () => { clearTimeout(timer); reject(signal.reason); };
+            const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, 10);
+            signal.addEventListener("abort", abort, { once: true });
+            if (signal.aborted) abort();
+          });
+          signal.throwIfAborted();
+          if (socket.readyState !== WebSocket.OPEN) return;
+        }
+        sendingBytes.set(socket, (sendingBytes.get(socket) ?? 0) + bytes);
+        await new Promise<void>((resolve, reject) => {
+          const finish = (error?: unknown) => {
+            signal.removeEventListener("abort", abort);
+            if (error) reject(error); else resolve();
+          };
+          const abort = () => finish(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+          const sent = (error?: unknown) => {
+            sendingBytes.set(socket, Math.max(0, (sendingBytes.get(socket) ?? 0) - bytes));
+            finish(error);
+          };
+          try { socket.send(wire, sent); } catch (error) { sent(error); }
+        });
+      });
     },
     attach(socket: WebSocket) {
       if (sockets.size >= 32) {
@@ -186,56 +245,65 @@ export function createOrchestrationHistoryRelay(
           if (!life.signal.aborted) socket.close(1008);
         }
       }
-      async function deliver(value: unknown) {
+      async function deliver(value: unknown, signal: AbortSignal) {
         if (life.signal.aborted || socket.readyState !== WebSocket.OPEN) return;
         const bytes = Buffer.from(JSON.stringify(value));
         if (bytes.length > CODEX_HISTORY_MAX_BYTES) {
-          await deliver(failure(object(value).id, true));
+          await deliver(failure(object(value).id, true), signal);
           return;
         }
-        const signal = AbortSignal.any([life.signal, AbortSignal.timeout(30_000)]);
         // Keep the existing 8MiB Gateway queue below its high-water mark. A
         // matching pong credits each non-final fragment, including slow readers.
-        for (let offset = 0; offset < bytes.length; offset += 1024 * 1024) {
-          life.signal.throwIfAborted();
-          const end = Math.min(offset + 1024 * 1024, bytes.length),
-            fin = end === bytes.length;
-          signal.throwIfAborted();
-          const marker = Buffer.from(String(offset));
-          await new Promise<void>((resolve, reject) => {
-            const cleanup = () => {
-              socket.off("pong", pong);
-              signal.removeEventListener("abort", abort);
-            };
-            const pong = (v: Buffer) => {
-              if (v.equals(marker)) {
+        let started = false;
+        try {
+          for (let offset = 0; offset < bytes.length; offset += 1024 * 1024) {
+            life.signal.throwIfAborted();
+            const end = Math.min(offset + 1024 * 1024, bytes.length),
+              fin = end === bytes.length;
+            signal.throwIfAborted();
+            const marker = Buffer.from(String(offset));
+            await new Promise<void>((resolve, reject) => {
+              const cleanup = () => {
+                socket.off("pong", pong);
+                signal.removeEventListener("abort", abort);
+              };
+              const pong = (v: Buffer) => {
+                if (v.equals(marker)) {
+                  cleanup();
+                  resolve();
+                }
+              };
+              const abort = () => {
                 cleanup();
-                resolve();
-              }
-            };
-            const abort = () => {
-              cleanup();
-              reject(signal.reason);
-            };
-            if (!fin) socket.on("pong", pong);
-            signal.addEventListener("abort", abort, { once: true });
-            socket.send(bytes.subarray(offset, end), { binary: false, fin }, (error) => {
-              if (error) {
-                cleanup();
-                reject(error);
-              } else if (fin) {
-                cleanup();
-                resolve();
-              } else if (!signal.aborted) socket.ping(marker);
+                reject(signal.reason);
+              };
+              if (!fin) socket.on("pong", pong);
+              signal.addEventListener("abort", abort, { once: true });
+              started = true;
+              socket.send(bytes.subarray(offset, end), { binary: false, fin }, (error) => {
+                if (error) {
+                  cleanup();
+                  reject(error);
+                } else if (fin) {
+                  cleanup();
+                  resolve();
+                } else if (!signal.aborted) socket.ping(marker);
+              });
             });
-          });
+          }
+        } catch (error) {
+          // An incomplete fragmented message cannot accept another RPC frame.
+          if (started) socket.terminate();
+          throw error;
         }
       }
     },
     async close() {
+      shutdown.abort();
       reads.close();
       for (const socket of sockets) socket.terminate();
       await transcript?.close();
+      await Promise.allSettled([...inFlight]);
     },
   };
 }

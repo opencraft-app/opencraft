@@ -98,6 +98,9 @@ export function callConversationHost(appHost, binding, requestId, method, params
                   return finish(archiveFailure(frame.error));
                 return finish(Object.assign(new Error('Actor engine request rejected'), {
                 code: frame.error.code,
+                ...(['thread/read','thread/items/list','thread/turns/list'].includes(method)
+                  && frame.error.code === -32073 && frame.error.data?.code === 'HISTORY_READ_UNAVAILABLE' && frame.error.data.retryable === true
+                  ? { data: { code: 'HISTORY_READ_UNAVAILABLE', retryable: true } } : {}),
                 ...(['thread/read','thread/items/list','thread/turns/list'].includes(method) && frame.error.code === -32072 && frame.error.data?.code === 'HISTORY_RESPONSE_TOO_LARGE'
                   ? {code: 'HISTORY_RESPONSE_TOO_LARGE', status: 413, retryable: false} : {}),
                 ...(frame.id === "operation" && method === "thread/start" && frame.error.code === -32006
