@@ -24,3 +24,26 @@ test('the policy port fences live and durable human access without changing memb
     assert.equal(access.role(principal), null, 'policy cannot override revocation');
   } finally { actors.close(); membership.close(); }
 });
+
+test('a historical Human cannot bypass an existing policy denial by unlinking the denied binding', () => {
+  const membership = new MembershipStore(':memory:'), actors = new ActorStore(':memory:');
+  const primary = parsePrincipal({ provider: 'sso', subject: 'one', displayName: 'One', expiresAt: Date.now() + 60_000 });
+  const alternative = parsePrincipal({ ...primary, provider: 'other' });
+  const context = actors.resolveHuman(primary)!;
+  actors.bindHuman(context, alternative);
+  membership.importActorMembership(context.actorId, 'member');
+  const allows = (p: { provider: string }) => p.provider !== 'sso';
+  const policy: InstanceAdmissionPolicy = { prepare: async () => {}, allows, allowsBinding: allows };
+  const access = new InstanceAccess(membership, [], actors, [], policy);
+  try {
+    assert.equal(access.admitsActor(context.actorId), false);
+    actors.unbindHuman(context, primary);
+    assert.equal(access.admitsActor(context.actorId), false);
+    membership.setActor(context.actorId, 'member', true, 'operator');
+    assert.equal(access.admitsActor(context.actorId), true);
+    actors.bindHuman(context, primary);
+    assert.equal(access.admitsActor(context.actorId), true);
+    assert.equal(access.role(primary), null);
+    assert.equal(access.role(alternative), 'member');
+  } finally { actors.close(); membership.close(); }
+});

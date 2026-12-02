@@ -16,8 +16,9 @@ export interface ActorAccessOptions {
   readonly isHumanCurrent?: (principal: Principal) => boolean;
   readonly rejectHumanRequest?: (request: IdentityRequest) => boolean;
 }
+type RequestAuthority = { context: ActorContext | null; principal: Principal | null; incarnation: string | null; rejected: boolean };
 export class ActorAccess {
-  readonly #requests = new WeakMap<object, { context: ActorContext | null; principal: Principal | null }>();
+  readonly #requests = new WeakMap<object, RequestAuthority>();
   #writes: IdentityWrites | null = null;
   /** Actor administration writes go to the Server owner from now on. */
   useOwnerWrites(writes: IdentityWrites): void { this.#writes = writes; }
@@ -38,25 +39,28 @@ export class ActorAccess {
       else if (!rejected && !duplicates && !principal && typeof authorization === 'string' && /^Bearer /iu.test(authorization)) {
         context = this.store.authenticateSession(authorization.slice(7));
       }
-      entry = { context, principal }; this.#requests.set(request, entry);
+      const incarnation = context && principal ? this.store.bindingIncarnation(principal, context.actorId) : null;
+      entry = { context, principal, incarnation, rejected }; this.#requests.set(request, entry);
     }
-    return entry.context && this.current(entry.context, entry.principal) ? entry.context : null;
+    return this.current(entry) ? entry.context : null;
   }
-  private current(context: ActorContext, principal: Principal | null) {
-    return this.store.isCurrent(context) && (!principal || (principal.expiresAt > this.store.now()
+  private current({ context, principal, incarnation }: RequestAuthority) {
+    return !!context && this.store.isCurrent(context) && (!principal || (incarnation !== null
+      && this.store.bindingIncarnation(principal, context.actorId) === incarnation && principal.expiresAt > this.store.now()
       && (this.options.isHumanCurrent?.(principal) ?? true) && this.options.admitted(principal)));
   }
   /** Current authority without retaining an HTTP request or its credential headers. */
   lease(request: IdentityRequest): { readonly context: ActorContext; isCurrent(): boolean } | null {
     const context = this.authenticate(request);
     if (!context) return null;
-    const principal = this.#requests.get(request)?.principal ?? null;
-    return { context, isCurrent: () => this.current(context, principal) };
+    const proof = this.#requests.get(request)!;
+    return { context, isCurrent: () => this.current(proof) };
   }
   manages(request: IdentityRequest, context: ActorContext) {
-    const principal = this.#requests.get(request)?.principal ?? null;
-    return this.current(context, principal) && (this.store.can(context, this.store.managementResource, 'actors.manage')
-      || (!!principal && this.options.administrator(principal)));
+    const proof = this.#requests.get(request);
+    return !!proof && proof.context === context && this.current(proof)
+      && (this.store.can(context, this.store.managementResource, 'actors.manage')
+      || (!!proof.principal && this.options.administrator(proof.principal)));
   }
   /** Statistics team access follows the current instance role, never actors.manage. */
   usageAuthority(request: IdentityRequest) {
@@ -70,7 +74,8 @@ export class ActorAccess {
   /** Preserve legacy anonymous mode, but never downgrade a recognized, disabled human to anonymous. */
   legacyAdmissionStatus(request: IdentityRequest): 204 | 403 {
     const context = this.authenticate(request);
-    return this.#requests.get(request)?.principal && !context ? 403 : 204;
+    const entry = this.#requests.get(request)!;
+    return !context && (entry.principal || entry.rejected) ? 403 : 204;
   }
   watch(request: IdentityRequest, revoke: () => void): () => void {
     if (!this.authenticate(request)) return () => {};

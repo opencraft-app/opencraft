@@ -8,7 +8,7 @@ type Resource = { actorId: string; generation: number; revision: number; permit:
 type Access = Pick<InstanceAccess, "admitsActor">;
 export type ActorAdmissionOptions = {
   /** The Gateway's in-memory Actor projection. */
-  actors: Pick<ActorStore, "get" | "isCurrent" | "bindings" | "onAuthorityChanged">;
+  actors: Pick<ActorStore, "get" | "isCurrent" | "onAuthorityChanged">;
   membership: Pick<MembershipStore, "revocationRevision" | "onAuthorityChanged">;
   /** Instance policy; a function when it is created after the identity. While
    * it returns nothing, no proof is issued and issued resource permits retire. */
@@ -54,7 +54,7 @@ export class ActorAdmission {
         actor.enabled &&
         actor.generation === resource.generation &&
         this.access()?.admitsActor(resource.actorId) === true &&
-        membership.revocationRevision(resource.actorId, actors.bindings(resource.actorId)) === resource.revision
+        membership.revocationRevision(resource.actorId) === resource.revision
       );
     } catch {
       return false;
@@ -96,7 +96,7 @@ export class ActorAdmission {
     return this.capture(actor.id, actor.generation, expiresAt);
   }
   private capture(actorId: string, generation: number, expiresAt: number): WorkspaceActorAdmission {
-    const revision = this.options.membership.revocationRevision(actorId, this.options.actors.bindings(actorId));
+    const revision = this.options.membership.revocationRevision(actorId);
     const key = JSON.stringify([actorId, generation, revision]);
     let resource = this.resources.get(key);
     if (!resource) {

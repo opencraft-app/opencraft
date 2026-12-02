@@ -13,6 +13,7 @@ import { miniflareRuntime } from "../cloudflare/miniflare-runtime.ts";
 import type { WorkerSpec } from "../cloudflare/worker-runtime.ts";
 import {
   LOCAL_ORIGIN,
+  MEMBER_PASSWORD,
   PROOF,
   login,
   type Backend,
@@ -66,12 +67,13 @@ test(
       close: () => runtime.stop(worker),
     };
     const { owner, member, memberId } = await login(backend);
+    const admit = (browser: Browser) => browser.call(
+      `/__test/admission?${APP_HOST_CLIENT_INSTANCE_PARAMETER}=attachment-fixture`,
+      undefined,
+      { origin: LOCAL_ORIGIN },
+    );
     const attach = async (browser: Browser) => {
-      const result = await browser.call(
-        `/__test/admission?${APP_HOST_CLIENT_INSTANCE_PARAMETER}=attachment-fixture`,
-        undefined,
-        { origin: LOCAL_ORIGIN },
-      );
+      const result = await admit(browser);
       assert.equal(result.status, 200);
       return result.json();
     };
@@ -134,7 +136,25 @@ test(
       (await owner.call("/__opencraft_access/members", { actorId: memberId, role: "member", enabled: false })).status,
       200,
     );
-    assert.equal((await lookup(memberAttachment)).status, 403);
+    assert.equal((await lookup(memberAttachment)).status, 401);
+    const signInMember = () => member.call("/__opencraft_auth/local", {
+      mode: "login", username: "member", password: MEMBER_PASSWORD,
+    });
+    assert.equal((await signInMember()).status, 200);
+    assert.equal((await admit(member)).status, 403);
+    assert.equal(
+      (await owner.call("/__opencraft_access/members", { actorId: memberId, role: "member", enabled: true })).status,
+      200,
+    );
+    assert.equal((await lookup(memberAttachment)).status, 401);
+    assert.equal((await admit(member)).status, 401);
+    assert.equal((await signInMember()).status, 200);
+    const restoredMember = await attach(member);
+    assert.equal((await lookup(restoredMember)).status, 404, "the restored member still cannot read the private Thread");
+    const shared = { ...receipt, threadId: "shared-thread" };
+    assert.equal((await commit(shared)).status, 204);
+    assert.equal((await publish(shared)).status, 204);
+    assert.deepEqual(await (await lookup(restoredMember, { serverId: shared.serverId, threadId: shared.threadId })).json(), shared);
     assert.equal((await owner.call("/__opencraft_auth/logout", {})).status, 200);
     assert.equal((await lookup(ownerAttachment)).status, 401);
   },

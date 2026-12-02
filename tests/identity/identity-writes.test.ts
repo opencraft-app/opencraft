@@ -5,14 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openServerCoreOwner } from "@opencraft/storage-node/server-owner";
-import { ActorStore } from "@opencraft/access-control/actors";
+import { ActorStore, readBindingIncarnation } from "@opencraft/access-control/actors";
 import { HumanAccounts } from "@opencraft/access-control/human-accounts";
-import { MembershipStore } from "@opencraft/access-control";
+import { InstanceAccess, MembershipStore } from "@opencraft/access-control";
 import { IdentityWriteOwner, IdentityWrites } from "@opencraft/access-control/identity-writes";
 import { CommitFenceDenied, sameThreadCommitFence, type CommitFence } from "@opencraft/access-control/commit-fence";
 import { openServerDatabase } from "@opencraft/storage-node/server";
 import { createCommitFenceBuffer, serveCommitFence, sharedMemoryCommitFence } from "@opencraft/access-control/commit-fence/shared-memory";
 import type { OwnerCalls } from "@opencraft/worker-owner";
+import { WorkspaceActorProjection } from "../../packages/access-control/src/workspace-actor-projection.js";
 
 const entry = new URL("../../apps/headless-server/src/server-core-worker.mjs", import.meta.url);
 const principal = (subject: string) => ({
@@ -53,7 +54,7 @@ async function fixture(
       holder.close();
     };
   };
-  return { actors, accounts, members, writes, holdWriter };
+  return { actors, accounts, members, writes, holdWriter, database: storage.database };
 }
 
 // docs/architecture/server/server-core-owner.md: identity writes commit in the
@@ -75,18 +76,24 @@ test("a login committed by the owner is visible to this thread's projection and 
   assert.equal(accounts.authenticate(token), null);
 });
 
-test("binding changes fence the Actor through the owner and notify identity observers here", async (t) => {
-  const { actors, writes } = await fixture(t);
-  const { login } = await writes.issueLogin(principal("bob"));
+test("binding changes fence the exact login through the owner and notify identity observers here", async (t) => {
+  const { actors, accounts, writes } = await fixture(t);
+  const { login, token } = await writes.issueLogin(principal("bob"));
   const changed: string[] = [];
   actors.onIdentityChanged((id) => changed.push(id));
-  await writes.bindHuman(login.context, principal("bob-second"));
-  assert.equal(actors.findHuman(principal("bob-second"))?.id, login.context.actorId);
-  await writes.unbindHuman(login.context, principal("bob-second"));
-  assert.equal(actors.findHuman(principal("bob-second")), null);
-  assert.equal(actors.isCurrent(login.context), false, "unbinding fenced the old context");
+  const alternate = { ...principal("bob-second"), provider: "other" };
+  await writes.bindHuman(login.context, alternate, login.binding);
+  const second = await writes.issueLogin(alternate);
+  await writes.unbindHuman(login.context, alternate, login.binding);
+  assert.equal(actors.findHuman(alternate), null);
+  assert.equal(accounts.authenticate(second.token), null);
+  assert.equal(accounts.authenticate(token)?.context.actorId, login.context.actorId);
+  assert.equal(actors.isCurrent(second.login.context), true);
   assert.deepEqual(changed, [login.context.actorId, login.context.actorId]);
-  await assert.rejects(writes.unbindHuman(login.context, principal("bob")), /Human verification required/);
+  await writes.bindHuman(login.context, alternate, login.binding);
+  assert.equal(accounts.authenticate(second.token), null);
+  await assert.rejects(writes.unbindHuman(second.login.context, principal("bob"), second.login.binding), /Human verification required/);
+  assert.notEqual((await writes.issueLogin(alternate)).login.binding.incarnation, second.login.binding.incarnation);
 });
 
 test("Actor administration commits in the owner; resource authorities are checked on this thread", async (t) => {
@@ -209,6 +216,55 @@ test("membership administration commits in the owner and is fenced like Actor ad
     { role: "member", enabled: true },
     "no promotion committed",
   );
+});
+
+test("Actor membership survives binding removal; legacy membership revocation retires the Human generation", async (t) => {
+  const { actors, accounts, members, writes, database } = await fixture(t);
+  const { login: admin } = await writes.issueLogin(principal("admin"));
+  const { login, token } = await writes.issueLogin(principal("member"));
+  const actorId = login.context.actorId;
+  const authorize = () => actors.isCurrent(admin.context);
+  await writes.setActorMembership(authorize, actorId, "member", true, admin.context.actorId);
+  const access = new InstanceAccess(members, [], actors);
+  const projection = new WorkspaceActorProjection(database);
+  const claim = { ...login.context, membershipRevision: members.revocationRevision(actorId) };
+  const extra = { ...principal("directory"), provider: "chat" };
+  await writes.bindHuman(login.context, extra);
+  assert.equal(readBindingIncarnation(database, extra, actorId), actors.bindingIncarnation(extra, actorId));
+  await writes.unbindHuman(login.context, extra);
+  assert.equal(readBindingIncarnation(database, extra, actorId), null);
+  assert.equal(access.admitsActor(actorId), true);
+  assert.equal(projection.current(claim), true);
+
+  await writes.setMembership(authorize, login.principal, "member", false, admin.context.actorId, actorId);
+  assert.equal(members.membership(login.principal)?.enabled, false);
+  assert.equal(access.admitsActor(actorId), false);
+  assert.equal(accounts.authenticate(token), null);
+  assert.equal(projection.current(claim), false);
+  const suspended = await writes.issueLogin(login.principal);
+  await writes.setMembership(authorize, login.principal, "member", true, admin.context.actorId, actorId);
+  assert.equal(access.admitsActor(actorId), true);
+  assert.equal(actors.isCurrent(login.context), false);
+  assert.equal(accounts.authenticate(token), null);
+  assert.equal(accounts.authenticate(suspended.token), null);
+  assert.equal(projection.current(claim), false);
+  assert.notEqual(members.revocationRevision(actorId), claim.membershipRevision);
+});
+
+test("verified provider enrollment settles through the owner even for concurrent requests", async (t) => {
+  const { actors, members, writes } = await fixture(t);
+  const identity = principal("employee");
+  const { login } = await writes.issueLogin(identity);
+  const actorId = login.context.actorId;
+  const access = new InstanceAccess(members, [{ authenticate: () => ({ ...identity }) }], actors, ["oidc"]);
+  access.useOwnerWrites(writes);
+  const first = { headers: {} }, second = { headers: {} };
+  assert.equal(access.admissionStatus(first), 204);
+  assert.equal(members.actorMembership(actorId), null);
+  await Promise.all([access.prepare(first), access.prepare(second)]);
+  assert.deepEqual(members.actorMembership(actorId), { role: "member", enabled: true });
+  assert.equal(members.audit().filter(event => event.binding === actorId).length, 1);
+  assert.equal(new InstanceAccess(members, [], actors).admitsActor(actorId), true);
 });
 
 // The fence recheck reads this thread's projection, which a committed write

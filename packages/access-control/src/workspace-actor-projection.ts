@@ -1,5 +1,6 @@
 import type { SqlDatabase } from "@opencraft/sql";
-import { membershipRevocationRevision } from "./membership-revocation.js";
+import { legacyMembershipBindingKeys } from "./actors.js";
+import { actorMembershipTransition, membershipRevocationRevision } from "./membership-revocation.js";
 
 /** The Actor and membership state a workspace admission was compiled against. */
 export interface WorkspaceActorClaim {
@@ -29,19 +30,13 @@ export class WorkspaceActorProjection {
         member?.enabled === 0
       )
         return false;
-      const bindings = this.db
-        .prepare("SELECT binding FROM actor_bindings WHERE actor_id=?")
-        .all(claim.actorId)
-        .map((r) => String(r.binding));
-      if (
-        this.db
-          .prepare(
-            "SELECT 1 FROM actor_bindings b JOIN members m ON m.binding=b.binding WHERE b.actor_id=? AND m.enabled=0 LIMIT 1",
-          )
-          .get(claim.actorId)
-      )
-        return false;
-      return membershipRevocationRevision(this.db, claim.actorId, bindings) === claim.membershipRevision;
+      if (actorMembershipTransition(this.db, claim.actorId))
+        return member?.enabled === 1 && membershipRevocationRevision(this.db, claim.actorId) === claim.membershipRevision;
+      // The Gateway's live permit still owns the legacy provider policy.
+      const bindings = legacyMembershipBindingKeys(this.db, claim.actorId);
+      const disabled = this.db.prepare("SELECT 1 FROM members WHERE binding=? AND enabled=0");
+      return !bindings.some(binding => disabled.get(binding))
+        && membershipRevocationRevision(this.db, claim.actorId, bindings) === claim.membershipRevision;
     } catch {
       return false;
     }

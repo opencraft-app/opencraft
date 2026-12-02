@@ -161,7 +161,7 @@ export class EnvironmentLaunchOwner {
       const account = this.#account(context.scope.account, context.scope.actorGeneration);
       const checked = () => {
         current();
-        if (account.selection && !account.selection.current()) unavailable();
+        if (account?.selection && !account.selection.current()) unavailable();
       };
       return this.#issuer.seal(
         target,
@@ -245,20 +245,28 @@ export class EnvironmentLaunchOwner {
         unavailable();
     };
     current();
-    const account = this.#account(claim.account, claim.actorGeneration);
+    let account: { partition: string; selection?: EnvironmentAccountSelection } | undefined;
+    try {
+      account = this.#account(claim.account, claim.actorGeneration);
+    } catch {
+      // The Human admission is still current. An unavailable installation
+      // credential partition produces an empty, lease-bound launch.
+      if (claim.kind === "terminal") return unavailable();
+      current();
+    }
     const checked = () => {
       current();
-      if (account.selection && !account.selection.current()) unavailable();
+      if (account?.selection && !account.selection.current()) unavailable();
     };
     return this.#issuer.seal(
       target,
       { version: 2, admission: claim },
       () =>
-        this.#environment.launchEnvironment(
+        account ? this.#environment.launchEnvironment(
           account.partition,
           { projectId: project === null ? null : environmentProjectId(claim.hostId, project) },
           {},
-        ),
+        ) : {},
       checked,
     );
   }

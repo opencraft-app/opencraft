@@ -223,8 +223,8 @@ export interface InstallationAssembly {
     serverInformationService: ActorHttpService;
   };
   /** Personal defaults and receipts of the signed-in Human, optionally with SSH key management. */
-  openPersonalServices(options: { sshLogin?: undefined; workspaceOutputIdentity?: unknown }): Promise<InstallationPersonalAccountServices>;
-  openPersonalServices(options: { sshLogin: boolean; workspaceOutputIdentity?: unknown }): Promise<InstallationPersonalAccountServices & {
+  openPersonalServices(options: { sshLogin?: undefined }): Promise<InstallationPersonalAccountServices>;
+  openPersonalServices(options: { sshLogin: boolean }): Promise<InstallationPersonalAccountServices & {
     personalSshKeys: ActorSshKeys;
     actorSshKeysService: ActorHttpService;
   }>;

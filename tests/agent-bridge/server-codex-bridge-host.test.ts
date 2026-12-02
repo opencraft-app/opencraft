@@ -36,7 +36,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     CREATE TABLE actor_bindings (binding TEXT PRIMARY KEY, actor_id TEXT NOT NULL);
     CREATE TABLE actor_members (actor_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
     CREATE TABLE members (binding TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
-    CREATE TABLE access_audit (id INTEGER, binding TEXT, action TEXT);`);
+    CREATE TABLE access_audit (id INTEGER, binding TEXT, action TEXT);
+    CREATE TABLE actor_audit (id INTEGER, actor_id TEXT, action TEXT, resource TEXT);`);
   for (const [id, subject] of [["human://fixture/alice", "alice"], ["human://fixture/bob", "bob"]] as const) {
     const binding = JSON.stringify(["local", subject]);
     actors.prepare("INSERT INTO actors VALUES (?,?,?,?)").run(id, "human", 1, 1);
@@ -391,9 +392,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   };
   let failRecoverLaunch = false;
   const turnAdmission = (locator: { hostId: "local-codex"; threadId: string; inputId: string }) => {
-    const admitted = codexTurnAdmission(turnAuthority, locator);
-    if (!admitted) throw Error("environment_launch_unavailable");
-    return admitted;
+    return codexTurnAdmission(turnAuthority, locator);
   };
   const environmentValues = (account: string, projectId: string | null) => ({
     SHARED_KEY: projectId === "alpha" ? "synthetic-project-value-with-more-length" : "synthetic-personal",
@@ -416,6 +415,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         throw Error("environment_launch_unavailable");
       }
       const admission = locator.kind === "turn" ? turnAdmission(locator) : admissionFor(locator);
+      if (!admission) return { context: null };
       const context = { version: 2 as const, admission };
       return {
         context,
@@ -487,7 +487,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       sessionMcp: async (session: { execution?: { inputId?: string } }) => {
         const inputId = String(session.execution?.inputId ?? "");
         if (inputId === "msg-mcp-fail") throw Error("session_mcp_unavailable");
-        if (inputId === "msg-clear-mcp") return null;
+        if (inputId === "msg-clear-mcp" || inputId.startsWith("schedule:")) return null;
         return {
           enabled: true,
           url: inputId.includes("bob") ? "http://127.0.0.1:9/bob-session" : "http://127.0.0.1:9/alice-session",
@@ -519,8 +519,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       authorize: () => {},
       topology: (id) =>
         id.startsWith("bridge:codex:orch-") ? { parentThreadId: "bridge:codex:parent", visibility: "visible" } : null,
-      restoreWorkspaceSubmission: async (_thread: string, _inputId: string, submission: { principal?: { subject?: string } } | undefined) => {
-        const context = submission?.principal?.subject === "bob" ? bobContext : aliceContext;
+      restoreScheduledSubmission: (_thread, actorContext) => {
+        assert.equal(actorContext.actorId, "human://fixture/alice");
+        return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true };
+      },
+      restoreWorkspaceSubmission: async (_thread: string, _inputId: string, submission: { human?: { actorId: string } } | undefined) => {
+        const context = submission?.human?.actorId === "human://fixture/bob" ? bobContext : aliceContext;
         return {
           ...context,
           validUntil: Date.now() + 60_000,
@@ -589,7 +593,6 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   };
   const aliceAltBindingContext = {
     sender: null,
-    executionPrincipal: { provider: "wecom", subject: "wx_alice" },
     validUntil: Date.now() + 300_000,
     actorContext: { actorId: "human://fixture/alice", generation: 1, credentialId: null, expiresAt: Date.now() + 300_000 },
   };
@@ -620,7 +623,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.deepEqual(collabRes, { echoedAction: "ping" });
 
   // Create Bridge thread, run turn with verified employee sender, and verify sender attribution on read.
-  const started = await rpc("3", "thread/start", { cwd: root, model: "gpt-test", projectId: "alpha" }, aliceContext);
+  const aliceActorOnly = { ...aliceContext, executionPrincipal: undefined };
+  const started = await rpc("3", "thread/start", { cwd: root, model: "gpt-test", projectId: "alpha" }, aliceActorOnly);
   const parentId = started.thread.id as string;
   assert.match(parentId, /^bridge:codex:/);
 
@@ -628,7 +632,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     "4",
     "turn/start",
     { threadId: parentId, clientUserMessageId: "msg-alice-1", permissions: "alice-sandbox", input: [{ type: "text", text: "hi" }] },
-    aliceContext,
+    aliceActorOnly,
   );
   await new Promise((r) => setTimeout(r, 150));
   const history = await rpc("5", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
@@ -657,6 +661,19 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 13);
   assert.equal(nativeParent.mcp?.url, "http://127.0.0.1:9/alice-session");
   assert.equal(nativeParent.permissions, "alice-sandbox");
+  // A bounded scheduled Turn uses the same Human but clears the preceding
+  // Turn's personal environment, even if the caller still has a login hint.
+  await rpc("save-schedule", "opencraft/schedules/save", {
+    threadId: parentId, expectedRevision: 0, prompt: "scheduled", nextRunAt: Date.now(),
+    intervalMinutes: null, timeZone: "UTC",
+  }, aliceActorOnly);
+  await until(
+    () => rpc("read-schedule", "opencraft/schedules/read", { threadId: parentId }, aliceActorOnly),
+    (view) => view.runs.some((run: { state: string }) => run.state === "completed"),
+  );
+  assert.equal(nativeParent.env?.PERSONAL_ONLY, undefined);
+  assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
+
   const bobQueued = await rpc("bob-queue", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-bob-queue", permissions: "bob-sandbox",
     input: [{ type: "text", text: "bob-queued" }],
@@ -964,7 +981,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.equal(nativeParent.env?.ALICE_ONLY, "alice-only-value");
     assert.equal(nativeParent.env?.BOB_ONLY, undefined);
     const continued = { entries: (await log()).entries };
-    assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
+    // The transcript window retains ten Turns. A new Turn advances it one.
+    assert.deepEqual(continued.entries.slice(0, -2), prefix.slice(2));
     assert.ok(continued.entries.some(item => item.role === "user" && item.text === "continued"));
     const deliveredQueue = await rpc("continued-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
     assert.equal(deliveredQueue.data?.find((row: any) => row.id === add.queuedSubmission.id), undefined);

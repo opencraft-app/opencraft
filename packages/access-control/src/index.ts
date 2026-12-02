@@ -1,4 +1,4 @@
-import {membershipRevocationRevision} from './membership-revocation.js';
+import { ACTOR_MEMBERSHIP_TRANSITION, MEMBERSHIP_DISABLED, actorMembershipTransition, membershipDisableRevision } from './membership-revocation.js';
 import { AuthorityChanges } from "./authority-changes.js";
 import { PermissionReadCache, withPermissionWrite } from "./permission-read-cache.js";
 import type { SqlDatabase } from '@opencraft/sql';
@@ -7,7 +7,7 @@ import { openServerRepository, type ServerDatabaseSource } from "@opencraft/stor
 import { parsePrincipal, principalKey, type Principal } from "@opencraft/identity-core";
 import type { IdentityProvider, IdentityRequest } from "@opencraft/identity-core/node";
 import { HttpBodyTooLarge, decodeUtf8, jsonResponse, type HttpExchangeRequest, type HttpExchangeResponse } from '@opencraft/identity-core/http-exchange';
-import type { ActorStore } from './actors.js';
+import { BINDING_RETIRED_ACTION, legacyMembershipBindingKeys, type ActorStore } from './actors.js';
 import type { IdentityWrites } from './identity-writes.js';
 import { periodicOwnerWork, timeoutOwnerWake, type OwnerWake } from '@opencraft/owner-wake';
 
@@ -40,17 +40,39 @@ export class MembershipStore {
   readonly #readCache: PermissionReadCache;
   readonly outcome: DatabaseOutcome;
   readonly #closeDatabase: () => void;
+  readonly #combinedIdentity: boolean;
   constructor(path: ServerDatabaseSource, options: {permissionProjection?: boolean} = {}) {
     this.permissionProjectionEnabled = typeof path !== "string" && options.permissionProjection !== false;
     const managed = openServerRepository(path, "memberships");
     this.#closeDatabase = managed.close;
     this.#db = managed.database; this.#changes = new AuthorityChanges(typeof path === "string" ? this.#db : path.database); this.outcome = managed.outcome;
+    this.#combinedIdentity = typeof path !== 'string';
     this.#readCache = new PermissionReadCache(() => this.#permissionRows(), { enabled: this.permissionProjectionEnabled, owner: typeof path === "string" ? this.#db : path.database });
   }
   *#permissionRows(): Iterable<readonly [string, unknown]> {
-    for (const row of this.#db.prepare('SELECT binding,role,enabled FROM members').iterate()) yield [JSON.stringify(["member", row.binding]), row];
-    for (const row of this.#db.prepare('SELECT actor_id,role,enabled FROM actor_members').iterate()) yield [JSON.stringify(["actor-member", row.actor_id]), row];
-
+    for (const { kind, key, role, enabled } of this.#db.prepare(`
+      SELECT 'member' AS kind,binding AS key,role,enabled FROM members
+      UNION ALL SELECT 'actor-member',actor_id,role,enabled FROM actor_members
+    `).iterate()) yield [JSON.stringify([kind, key]), { role, enabled }];
+    for (const row of this.#db.prepare(`
+      SELECT binding,MAX(CASE WHEN ${ACTOR_MEMBERSHIP_TRANSITION} THEN id END) AS transition,
+        MAX(CASE WHEN ${MEMBERSHIP_DISABLED} THEN id END) AS disabled
+      FROM access_audit GROUP BY binding
+    `).iterate()) {
+      if (row.transition !== null) yield [JSON.stringify(['actor-membership-transition', row.binding]), Number(row.transition)];
+      if (row.disabled !== null) yield [JSON.stringify(['membership-disabled', row.binding]), Number(row.disabled)];
+    }
+    if (this.#combinedIdentity) {
+      for (const row of this.#db.prepare(`
+        SELECT aliases.actor_id, MAX(audit.id) AS revision
+        FROM (
+          SELECT actor_id,binding FROM actor_bindings
+          UNION SELECT actor_id,resource FROM actor_audit WHERE action=?
+        ) aliases JOIN access_audit audit ON audit.binding=aliases.binding
+        WHERE ${MEMBERSHIP_DISABLED} GROUP BY aliases.actor_id
+      `).iterate(BINDING_RETIRED_ACTION))
+        yield [JSON.stringify(['legacy-membership-revision', row.actor_id]), Number(row.revision)];
+    }
   }
   membership(p: Pick<Principal, "provider" | "subject">): { role: MemberRole; enabled: boolean } | null {
     const binding = principalKey(p);
@@ -64,18 +86,19 @@ export class MembershipStore {
   bindLegacyAlias(p: Principal) {
     const binding = principalKey(p);
     // An explicit stable-subject grant/revocation always wins over a legacy name.
-    if (this.#db.prepare('SELECT binding FROM members WHERE binding=?').get(binding)) return;
+    if (this.membership(p)) return;
     // Authentication runs this on every request: without an enabled legacy alias
     // there is nothing to move, so take no writer lock and publish nothing.
     if (!(p.aliases ?? []).some(subject => this.membership({ provider: p.provider, subject })?.enabled)) return;
     this.#transaction(() => {
+      if (this.membership(p)) return;
       for (const subject of p.aliases ?? []) {
         const alias = principalKey({ provider: p.provider, subject });
         const row = this.#db.prepare('SELECT role FROM members WHERE binding=? AND enabled=1').get(alias);
         if (!row) continue;
         this.#db.prepare('INSERT OR IGNORE INTO members(binding,role,enabled) VALUES(?,?,1)').run(binding, row.role!);
         this.#db.prepare('UPDATE members SET enabled=0 WHERE binding=?').run(alias);
-        this.#db.prepare('INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)').run(Date.now(), 'verified-provider', binding, 'bind-legacy-alias:' + alias);
+        this.#audit('verified-provider', binding, 'bind-legacy-alias:' + alias);
         break;
       }
     });
@@ -86,34 +109,56 @@ export class MembershipStore {
     const row = this.#readCache.get(JSON.stringify(['actor-member',actorId]), () => this.#db.prepare('SELECT role,enabled FROM actor_members WHERE actor_id=?').get(actorId));
     return row ? { role: row.role as MemberRole, enabled: row.enabled === 1 } : null;
   }
-  /** A disable/enable cycle retires employee credentials even between polls. */
-  revocationRevision(actorId: string, bindings: readonly Pick<Principal, 'provider' | 'subject'>[]): number {
-    return membershipRevocationRevision(this.#db,actorId,bindings.map(principalKey));
+  #actorMembershipTransition(actorId: string): number {
+    return this.#readCache.get(JSON.stringify(['actor-membership-transition', actorId]), () => actorMembershipTransition(this.#db, actorId)) ?? 0;
+  }
+  hasActorMembershipAuthority(actorId: string): boolean {
+    return this.#actorMembershipTransition(actorId) > 0;
+  }
+  /** A disable/enable cycle retires already admitted authority even between polls. */
+  revocationRevision(actorId: string, bindings?: readonly Pick<Principal, 'provider' | 'subject'>[]): number {
+    const disabled = (key: string) => this.#readCache.get(JSON.stringify(['membership-disabled', key]), () => membershipDisableRevision(this.#db, key)) ?? 0;
+    const transition = this.#actorMembershipTransition(actorId);
+    if (transition) return Math.max(transition, disabled(actorId));
+    const legacy = this.#combinedIdentity
+      ? this.#readCache.get(JSON.stringify(['legacy-membership-revision', actorId]), () =>
+        Math.max(0, ...legacyMembershipBindingKeys(this.#db, actorId).map(disabled))) ?? 0
+      : Math.max(0, ...(bindings ?? []).map(binding => disabled(principalKey(binding))));
+    return Math.max(disabled(actorId), legacy);
   }
   importActorMembership(actorId: string, role: MemberRole) {
     this.#transaction(() => {
       const result = this.#db.prepare('INSERT OR IGNORE INTO actor_members VALUES(?,?,1)').run(actorId, role);
-      if (result.changes) this.#db.prepare('INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)')
-        .run(Date.now(), 'verified-provider', actorId, 'import-legacy-actor-membership:' + role);
+      if (result.changes) this.#audit('verified-provider', actorId, 'import-legacy-actor-membership:' + role);
     });
   }
   setActor(actorId: string, role: MemberRole, enabled: boolean, operator: string) {
     if (!/^human:\/\/[^/]+\/[^/]+$/u.test(actorId) || !['admin', 'member'].includes(role)
       || typeof enabled !== 'boolean' || !operator || operator.length > 256) throw new Error('Invalid actor membership');
-    this.#transaction(() => {
-      this.#db.prepare('INSERT INTO actor_members VALUES(?,?,?) ON CONFLICT(actor_id) DO UPDATE SET role=excluded.role,enabled=excluded.enabled')
-        .run(actorId, role, enabled ? 1 : 0);
-      this.#db.prepare('INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)')
-        .run(Date.now(), operator, actorId, JSON.stringify({ role, enabled }));
-    });
+    this.#transaction(() => this.#writeActor(actorId, role, enabled, operator, !this.hasActorMembershipAuthority(actorId)));
+  }
+  #writeActor(actorId: string, role: MemberRole, enabled: boolean, operator: string, transition: boolean) {
+    const previous = this.actorMembership(actorId);
+    // A Human membership suspension retires credentials, delegated work and
+    // cached Actor contexts together. Re-enable also fences proofs from the
+    // suspended interval, including logins minted by a verified provider then.
+    if (this.#combinedIdentity && (enabled ? previous?.enabled === false : previous?.enabled !== false))
+      this.#db.prepare("UPDATE actors SET generation=generation+1 WHERE id=? AND kind='human' AND enabled=1").run(actorId);
+    this.#db.prepare('INSERT INTO actor_members VALUES(?,?,?) ON CONFLICT(actor_id) DO UPDATE SET role=excluded.role,enabled=excluded.enabled')
+      .run(actorId, role, enabled ? 1 : 0);
+    this.#audit(operator, actorId, JSON.stringify(transition ? { role, enabled, actorAuthority: true } : { role, enabled }));
+  }
+  #audit(operator: string, binding: string, action: string) {
+    this.#db.prepare('INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)').run(Date.now(), operator, binding, action);
   }
   audit() { return this.#db.prepare("SELECT id,at,operator,binding,action FROM access_audit ORDER BY id DESC LIMIT 1000").all(); }
-  set(p: Pick<Principal, "provider" | "subject">, role: MemberRole, enabled: boolean, operator: string) {
+  set(p: Pick<Principal, "provider" | "subject">, role: MemberRole, enabled: boolean, operator: string, actorId?: string | null) {
     parsePrincipal({ ...p, displayName: p.subject, expiresAt: 0 });
     if (!["admin", "member"].includes(role) || typeof enabled !== "boolean" || !operator || operator.length > 256) throw new Error("Invalid membership change");
     this.#transaction(() => {
       this.#db.prepare("INSERT INTO members(binding,role,enabled) VALUES(?,?,?) ON CONFLICT(binding) DO UPDATE SET role=excluded.role,enabled=excluded.enabled").run(principalKey(p), role, enabled ? 1 : 0);
-      this.#db.prepare("INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)").run(Date.now(), operator, principalKey(p), JSON.stringify({ role, enabled }));
+      this.#audit(operator, principalKey(p), JSON.stringify({ role, enabled }));
+      if (actorId) this.#writeActor(actorId, role, enabled, operator, false);
     });
   }
   /** Compatibility import only once; later administration never resurrects revoked entries. */
@@ -125,7 +170,7 @@ export class MembershipStore {
         this.#db.prepare("INSERT OR IGNORE INTO members(binding,role,enabled) VALUES(?,'member',1)").run(principalKey(p));
       }
       this.#db.prepare("INSERT INTO access_imports(source) VALUES(?)").run(source);
-      this.#db.prepare("INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)").run(Date.now(), "local-operator", source, "legacy-membership-import");
+      this.#audit('local-operator', source, 'legacy-membership-import');
     });
   }
   #transaction<T>(write: () => T): T { const result = withPermissionWrite(() => this.#db.transaction(write), this.#readCache); this.#changes.emit(); return result; }
@@ -145,6 +190,7 @@ export class InstanceAccess {
   useOwnerWake(wake: OwnerWake): void { this.#wake = wake; }
   readonly #cache = new WeakMap<object, Principal | null>();
   readonly #sources = new WeakMap<Principal, IdentityProvider>();
+  readonly #loginActors = new WeakMap<Principal, { actorId: string; generation: number; incarnation: string }>();
   private readonly authenticatedMemberProviders: ReadonlySet<string>;
   constructor(readonly store: MembershipStore, readonly providers: readonly IdentityProvider[], readonly actors?: ActorStore,
     authenticatedMemberProviders: readonly string[] = [], readonly admissionPolicy?: InstanceAdmissionPolicy) {
@@ -164,6 +210,7 @@ export class InstanceAccess {
     if (result && result.expiresAt > Date.now()) {
       this.store.bindLegacyAlias(result);
       this.prepareActorMembership(result);
+      this.pinLoginActor(result);
     }
     this.#cache.set(request, result); return result;
   }
@@ -177,10 +224,40 @@ export class InstanceAccess {
       const context = this.actors.resolveHuman(identity);
       actor = context ? this.actors.get(context.actorId) : null;
     }
-    if (!actor?.enabled || actor.kind !== 'human' || this.store.actorMembership(actor.id)) return;
-    const roles = this.actors.bindings(actor.id).map(binding => this.store.role(binding));
-    const inherited = roles.includes('admin') ? 'admin' : roles.includes('member') ? 'member' : null;
-    if (inherited) this.store.importActorMembership(actor.id, inherited);
+    if (!actor?.enabled || actor.kind !== 'human') return;
+    const membership = this.store.actorMembership(actor.id);
+    if (membership && (!membership.enabled || this.store.hasActorMembershipAuthority(actor.id))) return;
+    const role = this.migrationRole(identity, actor.id);
+    if (role) {
+      // Network consumers run this write through the owner in prepare().
+      if (!this.#writes) this.store.setActor(actor.id, role, true, 'verified-provider');
+    } else if (!membership) {
+      const inherited = this.legacyRole(actor.id);
+      if (inherited) this.store.importActorMembership(actor.id, inherited);
+    }
+  }
+  private legacyRole(actorId: string): MemberRole | null {
+    const roles = this.actors!.bindings(actorId).map(binding => this.store.role(binding));
+    return roles.includes('admin') ? 'admin' : roles.includes('member') ? 'member' : null;
+  }
+  private migrationRole(identity: Principal, actorId: string): MemberRole | null {
+    // A verified login can carry a legacy grant or a configured provider
+    // default into Actor membership. An external policy decision still needs
+    // an explicit Actor membership decision from an operator.
+    if (this.admissionPolicy || !this.isCurrent(identity) || this.store.hasActorMembershipAuthority(actorId)) return null;
+    const actor = this.actors?.findHuman(identity);
+    if (!actor?.enabled || actor.kind !== 'human' || actor.id !== actorId || this.legacyBindingDenied(actorId)) return null;
+    const membership = this.store.actorMembership(actorId);
+    if (membership?.enabled === false) return null;
+    return membership?.role ?? this.legacyRole(actorId)
+      ?? (this.authenticatedMemberProviders.has(identity.provider) ? 'member' : null);
+  }
+  private pinLoginActor(identity: Principal): void {
+    if (!this.actors || this.#loginActors.has(identity)) return;
+    const actor = this.actors.findHuman(identity);
+    if (!actor) return;
+    const incarnation = this.actors.bindingIncarnation(identity, actor.id);
+    if (incarnation !== null) this.#loginActors.set(identity, { actorId: actor.id, generation: actor.generation, incarnation });
   }
   role(identity: Principal): MemberRole | null {
     if (!this.isCurrent(identity) || this.admissionPolicy?.allows(identity) === false) return null;
@@ -196,26 +273,29 @@ export class InstanceAccess {
     const membership = this.store.actorMembership(actor.id);
     if (membership) return membership.enabled ? membership.role : null;
     // Compatibility grants are evaluated from memory; durable import stays in verified login.
-    const roles = this.actors.bindings(actor.id).map(binding => this.store.role(binding));
-    return roles.includes('admin') ? 'admin' : roles.includes('member') ? 'member' : implicit;
+    return this.legacyRole(actor.id) ?? implicit;
   }
   /** Stable membership recheck for work already admitted; never authenticates a login. */
   admitsActor(actorId: string): boolean {
     const actor = this.actors?.get(actorId);
     if (!actor?.enabled) return false;
     if (actor.kind === 'session') return true;
-    const bindings = this.actors!.bindings(actorId);
-    if (bindings.some(binding => this.admissionPolicy?.allowsBinding(binding) === false)) return false;
-    // Durable work has no live login to choose between aliases. An explicit
-    // binding revocation therefore fences it until an operator resolves access.
-    if (bindings.some(binding => this.store.membership(binding)?.enabled === false)) return false;
     const member = this.store.actorMembership(actorId);
+    if (this.store.hasActorMembershipAuthority(actorId)) return member?.enabled === true;
+    if (this.legacyBindingDenied(actorId)) return false;
     if (member) return member.enabled;
-    return bindings.some(binding => this.store.membership(binding)?.enabled === true
+    return this.actors!.bindings(actorId).some(binding => this.store.membership(binding)?.enabled === true
       || this.authenticatedMemberProviders.has(binding.provider));
   }
+  private legacyBindingDenied(actorId: string): boolean {
+    return [...this.actors!.bindings(actorId), ...this.actors!.retiredMembershipBindings(actorId)]
+      .some(binding => this.admissionPolicy?.allowsBinding(binding) === false || this.store.membership(binding)?.enabled === false);
+  }
   isCurrent(identity: Principal): boolean {
-    return identity.expiresAt > Date.now() && (this.#sources.get(identity)?.isCurrent?.(identity) ?? true);
+    if (!(identity.expiresAt > Date.now()) || this.#sources.get(identity)?.isCurrent?.(identity) === false) return false;
+    const login = this.#loginActors.get(identity);
+    return !login || (this.actors!.get(login.actorId)?.generation === login.generation
+      && this.actors!.bindingIncarnation(identity, login.actorId) === login.incarnation);
   }
   admissionStatus(request: IdentityRequest): 204 | 401 | 403 {
     const identity = this.authenticate(request);
@@ -223,13 +303,26 @@ export class InstanceAccess {
   }
   /** Called before both ordinary and Actor HTTP/WS interfaces. */
   async prepare(request: IdentityRequest): Promise<void> {
-    if (!this.admissionPolicy) return;
     const identity = this.authenticate(request);
     if (!identity || !this.isCurrent(identity)) return;
-    await this.admissionPolicy.prepare(identity);
-    // Authentication ran before this first decision existed and skipped the
-    // verified-login Actor membership step; complete it now that it may apply.
-    if (identity.expiresAt > Date.now()) this.prepareActorMembership(identity);
+    if (this.admissionPolicy) {
+      await this.admissionPolicy.prepare(identity);
+      // The first policy decision may enable the verified-login Actor step.
+      this.prepareActorMembership(identity);
+      this.pinLoginActor(identity);
+      return;
+    }
+    const actorId = this.#loginActors.get(identity)?.actorId;
+    if (!actorId || !this.#writes) return;
+    const role = this.migrationRole(identity, actorId);
+    if (!role) return;
+    const authorize = () => this.migrationRole(identity, actorId) === role;
+    try {
+      await this.#writes.setActorMembership(authorize, actorId, role, true, 'verified-provider');
+    } catch (error) {
+      // A competing enrollment or revocation can settle before this commit.
+      if (authorize()) throw error;
+    }
   }
   trustedOrigin(request: IdentityRequest): string | null {
     const identity = this.authenticate(request);
@@ -284,10 +377,7 @@ export class InstanceAccess {
       if (targetActor && targetActor.id === this.actors?.findHuman(identity)?.id && (!change.enabled || change.role !== 'admin')) return send(409, { error: 'cannot_remove_own_administration' });
       if (this.#writes) await this.#writes.setMembership(authorize, { provider: change.provider, subject: change.subject }, change.role, change.enabled,
         principalKey(identity), targetActor?.id ?? null);
-      else {
-        this.store.set(change, change.role, change.enabled, principalKey(identity));
-        if (targetActor) this.store.setActor(targetActor.id, change.role, change.enabled, principalKey(identity));
-      }
+      else this.store.set(change, change.role, change.enabled, principalKey(identity), targetActor?.id);
       return send(200, { ok: true });
     } catch (error) {
       return error instanceof HttpBodyTooLarge ? send(413, { error: 'too_large' }) : send(400, { error: 'invalid_membership_change' });

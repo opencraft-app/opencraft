@@ -6,6 +6,7 @@ import {
   type OpenCraftPermissionProfile,
 } from "@opencraft/appserver-protocol";
 import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { ActorContext } from "@opencraft/identity-core/actors";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionEvent, type ScheduleExecutionPort } from "@opencraft/host-schedules";
 import { codexClearedPermissionStart, codexInitiatorPermissionSelection } from "./codex-permission-start.js";
 import type { CodexHostService, CodexHostServiceClients, CodexNativeRequests } from "./codex-host-services.js";
@@ -14,6 +15,16 @@ type Value = Record<string, unknown>;
 const object = (value: unknown): Value =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Value) : {};
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+export function scheduleCreatorAuthority(value: string | null): ActorContext {
+  const data: unknown = value?.startsWith("[") ? JSON.parse(value) : null;
+  if (!Array.isArray(data) || data.length !== 3) throw Error("Schedule Human authority unavailable");
+  const [actorId, generation, expiresAt] = data;
+  if (typeof actorId !== "string" || !/^human:\/\/[^/]+\/[^/]+$/u.test(actorId)
+    || !Number.isSafeInteger(generation) || generation < 1 || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())
+    throw Error("Schedule Human authority expired");
+  return Object.freeze({ actorId, generation, expiresAt, credentialId: null });
+}
 
 export interface CodexSchedulesOptions {
   /** The Codex data directory; the local Host's schedules carry over. */
@@ -148,7 +159,14 @@ export function codexSchedulesService(options: CodexSchedulesOptions): CodexHost
     handles: (method) => method.startsWith("opencraft/schedules/"),
     request: async (method, params, context) => {
       try {
-        return method === CONVERSATION_SCHEDULES.list ? schedules.list() : await schedules.handle(method, params, context.sender?.loginName ?? null);
+        if (method === CONVERSATION_SCHEDULES.list) return schedules.list();
+        context.resourceOwner?.assertCurrent();
+        const actor = context.actorContext;
+        const creator = actor?.credentialId === null && actor.actorId.startsWith("human://")
+          ? JSON.stringify([actor.actorId, actor.generation,
+              Math.min(actor.expiresAt, context.validUntil ?? actor.expiresAt, Date.now() + 86_400_000)])
+          : context.sender?.loginName ?? null;
+        return await schedules.handle(method, params, creator);
       } catch (error) {
         throw Object.assign(
           new Error(error instanceof ScheduleFault ? error.message : "Schedule request could not be completed"),

@@ -1,4 +1,5 @@
 import { membershipRevocationRevision } from "@opencraft/access-control/membership-revocation";
+import { executionSubmissionFromRow, type ExecutionPrincipal } from "@opencraft/opencraft-daemon/execution-lease-store";
 import { ownedDatabasePath } from "@opencraft/opencraft-daemon/owned-database-path";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -32,7 +33,7 @@ export class GitExecutionAuthority {
   ) {}
   resolve(scope: GitExecutionQuery | undefined) {
     const current = this.resolvePhase(scope, "active");
-    return current?.turnId ? { ...current, turnId: current.turnId } : null;
+    return current?.turnId && current.personalCredentials ? { ...current, turnId: current.turnId } : null;
   }
   reserve(scope: GitExecutionQuery) {
     // Only the exact Codex input admitted before physical submission may stage
@@ -41,13 +42,12 @@ export class GitExecutionAuthority {
     const current = this.resolvePhase(scope, "pending");
     return current ? { ...current, turnId: null } : null;
   }
-  /** The Human Actor that owns this exact execution in `phase`, with the
-   * same lease, Actor and member checks as `resolve`/`reserve` (Actor mode
-   * only). `null` when it is not an admitted Human execution in that phase. */
+  /** Owner of the exact execution for personal session tools. Both the Actor
+   * epoch and the input's personal credential authority must be current. */
   sessionOwner(scope: GitExecutionQuery, phase: "active" | "pending") {
     if (this.accountMode !== "actor") throw Error("git_authority_store_unavailable");
     const current = this.resolvePhase(scope, phase);
-    if (!current) return null;
+    if (!current?.personalCredentials) return null;
     return {
       actorId: current.account.slice("actor:".length),
       actorGeneration: current.actorGeneration!,
@@ -64,7 +64,8 @@ export class GitExecutionAuthority {
     phase: "active" | "pending",
   ): {
     account: string;
-    principal: { provider: string; subject: string; loginName?: string };
+    principal: ExecutionPrincipal | null;
+    personalCredentials: boolean;
     authority: string;
     generation: number;
     actorGeneration?: number;
@@ -113,48 +114,39 @@ export class GitExecutionAuthority {
         (scope.incarnation && scope.incarnation !== row.engine_incarnation)
       )
         return null;
-      const principal = JSON.parse(String(row.principal_json));
-      this.actorDatabase();
-      if (
-        this.accountMode === "actor" &&
-        (!/^human:\/\/[^/]+\/[^/]+$/u.test(principal?.actorId ?? "") ||
-          !Number.isSafeInteger(principal.actorGeneration))
-      )
-        return null;
-      const binding = JSON.stringify([principal.provider, principal.subject]);
-      const actor = this.actors!.prepare(
-        `SELECT a.id,a.kind,a.enabled,${this.accountMode === "actor" ? "a.generation" : "0"} AS actor_generation,m.enabled AS member_enabled FROM actor_bindings b
-      JOIN actors a ON a.id=b.actor_id LEFT JOIN actor_members m ON m.actor_id=a.id WHERE b.binding=?`,
-      ).get(binding);
-      if (!actor || actor.kind !== "human" || actor.enabled !== 1 || actor.member_enabled === 0) return null;
-      if (
-        this.actors!.prepare(
-          `SELECT 1 FROM actor_bindings b JOIN members m ON m.binding=b.binding WHERE b.actor_id=? AND m.enabled=0 LIMIT 1`,
-        ).get(actor.id)
-      )
-        return null;
-      if (
-        this.accountMode === "actor" &&
-        (actor.id !== principal.actorId || actor.actor_generation !== principal.actorGeneration)
-      )
-        return null;
-      const actorEpoch =
-        this.accountMode === "actor"
-          ? {
-              actorGeneration: Number(actor.actor_generation),
-              membershipRevision: membershipRevocationRevision(
-                this.actors!,
-                String(actor.id),
-                this.actors!.prepare("SELECT binding FROM actor_bindings WHERE actor_id=?")
-                  .all(actor.id)
-                  .map((row) => String(row.binding)),
-              ),
-            }
-          : {};
+      const submission = executionSubmissionFromRow(row);
+      const actorDb = this.actorDatabase();
+      let account: string;
+      let actorEpoch: { actorGeneration: number; membershipRevision: number } | undefined;
+      if (this.accountMode === "actor") {
+        const owner = submission.human;
+        if (!owner || !/^human:\/\/[^/]+\/[^/]+$/u.test(owner.actorId)) return null;
+        const current = this.epoch(owner.actorId);
+        if (!current || owner.generation !== current.actorGeneration) return null;
+        actorEpoch = current;
+        account = `actor:${owner.actorId}`;
+      } else {
+        const principal = submission.principal;
+        if (!principal) return null;
+        const binding = JSON.stringify([principal.provider, principal.subject]);
+        const generation = submission.human ? "a.generation" : "NULL";
+        const actor = actorDb.prepare(
+          `SELECT a.id,a.kind,a.enabled,${generation} AS generation,h.enabled AS actor_member_enabled,m.enabled AS binding_member_enabled
+           FROM actor_bindings b JOIN actors a ON a.id=b.actor_id
+           LEFT JOIN actor_members h ON h.actor_id=a.id LEFT JOIN members m ON m.binding=b.binding WHERE b.binding=?`,
+        ).get(binding);
+        if (!actor || actor.kind !== "human" || actor.enabled !== 1 || actor.actor_member_enabled === 0
+          || actor.binding_member_enabled === 0 || (submission.human && (submission.personalCredentials !== true
+            || submission.human.actorId !== actor.id || submission.human.generation !== actor.generation))) return null;
+        const bindings = actorDb.prepare("SELECT binding FROM actor_bindings WHERE actor_id=?").all(actor.id);
+        if (bindings.filter((row) => JSON.parse(String(row.binding))[0] === principal.provider).length !== 1) return null;
+        account = `${principal.provider}:${principal.subject}`;
+      }
       return {
         ...actorEpoch,
-        account: this.accountMode === "actor" ? `actor:${actor.id}` : `${principal.provider}:${principal.subject}`,
-        principal,
+        account,
+        principal: submission.principal,
+        personalCredentials: this.accountMode === "principal" || submission.personalCredentials === true,
         inputId: String(row.input_id),
         executionId: String(row.execution_id),
         turnId: typeof row.turn_id === "string" ? row.turn_id : null,
@@ -231,21 +223,9 @@ export class GitExecutionAuthority {
         )
         .get(actorId);
       if (!actor || actor.kind !== "human" || actor.enabled !== 1 || actor.member_enabled === 0) return null;
-      if (
-        db
-          .prepare(
-            `SELECT 1 FROM actor_bindings b JOIN members m ON m.binding=b.binding WHERE b.actor_id=? AND m.enabled=0 LIMIT 1`,
-          )
-          .get(actorId)
-      )
-        return null;
-      const bindings = db
-        .prepare("SELECT binding FROM actor_bindings WHERE actor_id=?")
-        .all(actorId)
-        .map((row) => String(row.binding));
       return {
         actorGeneration: Number(actor.actor_generation),
-        membershipRevision: membershipRevocationRevision(db, actorId, bindings),
+        membershipRevision: membershipRevocationRevision(db, actorId),
       };
     } catch {
       throw Error("git_authority_store_unavailable");
@@ -296,14 +276,16 @@ export class GitExecutionAuthority {
     }
     const rows = db
       .prepare(
-        `SELECT s.ownership,s.admission,l.state,l.turn_id,l.engine_incarnation,l.ended_at_ms FROM execution_leases l JOIN execution_submissions s ON s.thread_id=l.thread_id AND s.input_id=l.input_id WHERE l.thread_id=? AND ${scope.inputId ? "l.input_id=?" : "l.turn_id=?"} ORDER BY l.generation DESC LIMIT 2`,
+        `SELECT s.principal_json,s.ownership,s.admission,l.state,l.turn_id,l.engine_incarnation,l.ended_at_ms FROM execution_leases l JOIN execution_submissions s ON s.thread_id=l.thread_id AND s.input_id=l.input_id WHERE l.thread_id=? AND ${scope.inputId ? "l.input_id=?" : "l.turn_id=?"} ORDER BY l.generation DESC LIMIT 2`,
       )
       .all(scope.threadId, scope.inputId ?? scope.turnId!);
     if (!scope.inputId && rows.length !== 1) return false;
     const row = rows[0];
     return (
       !!row &&
-      row.ownership === "unowned" &&
+      (row.ownership === "unowned" || (this.accountMode === "actor" && row.ownership === "human"
+        && executionSubmissionFromRow(row).personalCredentials === false
+        && this.resolvePhase(scope, phase) !== null)) &&
       row.admission === "accepted" &&
       row.state === phase &&
       row.ended_at_ms === null &&

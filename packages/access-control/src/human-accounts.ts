@@ -5,7 +5,7 @@ import type { DatabaseOutcome } from "@opencraft/sqlite-node";
 import { openServerRepository, type ServerDatabaseSource } from "@opencraft/storage-node/server-repository";
 import { parsePrincipal, type Principal } from '@opencraft/identity-core';
 import type { ActorContext } from '@opencraft/identity-core/actors';
-import type { ActorStore } from './actors.js';
+import type { ActorStore, HumanBindingProof } from './actors.js';
 import type { LocalAccountProvider, LocalAccountRecord, LocalAccountRepository } from '@opencraft/identity-core/local-account';
 
 
@@ -14,6 +14,7 @@ export interface HumanLogin {
   readonly digest: string;
   readonly principal: Principal;
   readonly context: ActorContext;
+  readonly binding: HumanBindingProof;
   readonly createdAt: number;
 }
 /** Browser sessions and backward-compatible storage; credential verification is injected. */
@@ -100,16 +101,19 @@ export class HumanAccounts {
     if (verified.provider === 'local' && accountVersion === null) throw new Error('Local account verification unavailable or changed');
     const context = this.actors.resolveHuman(verified);
     if (!context) throw new Error('Human unavailable');
+    const incarnation = this.actors.bindingIncarnation(verified, context.actorId);
+    if (incarnation === null) throw new Error('Human binding unavailable');
     const expiresAt = Math.min(verified.expiresAt, this.now() + 8 * 3600_000);
     const principal = parsePrincipal({ ...verified, expiresAt });
     const token = randomToken(32), digest = hashToken(token), createdAt = this.now();
     this.#db.prepare('DELETE FROM human_logins WHERE expires_at<=?').run(createdAt);
     this.#db.prepare('INSERT INTO human_logins VALUES(?,?,?,?,?,?,?)')
-      .run(digest, JSON.stringify(principal), context.actorId, context.generation, accountVersion, createdAt, expiresAt);
+      .run(digest, JSON.stringify({ ...principal, bindingIncarnation: incarnation }), context.actorId, context.generation, accountVersion, createdAt, expiresAt);
     this.#db.prepare('DELETE FROM human_logins WHERE digest IN (SELECT digest FROM human_logins WHERE actor_id=? ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET 32)')
       .run(context.actorId);
     this.#changes.emit();
-    return { token, login: { digest, principal, context: { ...context, expiresAt }, createdAt } };
+    return { token, login: { digest, principal, context: { ...context, expiresAt },
+      binding: { provider: principal.provider, subject: principal.subject, incarnation }, createdAt } };
   }
   authenticate(token: string): HumanLogin | null {
     return /^[A-Za-z0-9_-]{43}$/u.test(token) ? this.byDigest(hashToken(token)) : null;
@@ -118,14 +122,20 @@ export class HumanAccounts {
     if (this.#closed) return null;
     const row = this.#db.prepare('SELECT * FROM human_logins WHERE digest=?').get(digest);
     if (!row) return null;
-    const principal = parsePrincipal(JSON.parse(row.principal as string));
+    const stored = JSON.parse(row.principal as string);
+    const principal = parsePrincipal(stored);
     const context: ActorContext = { actorId: row.actor_id as string, generation: row.generation as number,
       credentialId: null, expiresAt: row.expires_at as number };
-    if (!this.actors.isCurrent(context) || this.actors.findHuman(principal)?.id !== context.actorId) return null;
+    // Pre-upgrade sessions are pinned to the original attachment. Actor generation
+    // still fences any unlink that took place before attachment retirement was recorded.
+    const incarnation = stored.bindingIncarnation === undefined ? '0' : stored.bindingIncarnation;
+    if (typeof incarnation !== 'string' || !this.actors.isCurrent(context)
+      || this.actors.bindingIncarnation(principal, context.actorId) !== incarnation) return null;
     if (principal.provider === 'local') {
       if (row.account_version === null || this.localAccounts?.currentVersion(principal.subject) !== row.account_version) return null;
     }
-    return { digest, principal, context, createdAt: row.created_at as number };
+    return { digest, principal, context, binding: { provider: principal.provider, subject: principal.subject, incarnation },
+      createdAt: row.created_at as number };
   }
   revoke(token: string) { this.#db.prepare('DELETE FROM human_logins WHERE digest=?').run(hashToken(token)); this.#changes.emit(); }
   // Process shutdown preserves durable sessions; explicit deactivation revokes them.

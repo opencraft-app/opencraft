@@ -20,6 +20,7 @@ export interface EnvironmentExecutionScope {
  * a bound Project and is never selected. */
 export interface EnvironmentScopeRequest {
   readonly account: string | null;
+  readonly actorGeneration?: number;
   readonly hostId: string;
   readonly threadId: string | null;
   readonly projectId: string | null;
@@ -62,9 +63,15 @@ export function environmentScopeRequest(
   context: TransportSubmissionContext,
   hostId: string,
   params: Record<string, unknown>,
+  identity: "login" | "human" = "login",
 ): EnvironmentScopeRequest {
   context.resourceOwner?.assertCurrent();
-  const principal = context.executionPrincipal;
+  const actor = !context.automatedExecution && (identity === "human" || !context.executionPrincipal) && context.actorContext?.credentialId === null
+    && context.actorContext.actorId.startsWith("human://") ? context.actorContext : undefined;
+  if (actor && (!Number.isSafeInteger(actor.generation) || actor.generation < 1
+    || !Number.isSafeInteger(actor.expiresAt) || actor.expiresAt <= Date.now()))
+    throw new EnvironmentError("unavailable", 401);
+  const principal = actor || context.automatedExecution ? undefined : context.executionPrincipal;
   if (
     principal &&
     (!text(principal.provider) ||
@@ -74,7 +81,8 @@ export function environmentScopeRequest(
   )
     throw new EnvironmentError("unavailable", 401);
   return Object.freeze({
-    account: principal ? `${principal.provider}:${principal.subject}` : null,
+    account: actor ? `actor:${actor.actorId}` : principal ? `${principal.provider}:${principal.subject}` : null,
+    ...(actor ? { actorGeneration: actor.generation } : {}),
     hostId,
     threadId: text(params.threadId) ? params.threadId : null,
     projectId: params.projectId == null ? null : typeof params.projectId === "string" ? params.projectId : "",
@@ -179,9 +187,13 @@ export class EnvironmentMetadata {
     )
       throw new EnvironmentError("invalid");
     const { hostId, threadId, projectId } = request;
+    const human = request.actorGeneration !== undefined;
+    if (human && (!Number.isSafeInteger(request.actorGeneration) || request.actorGeneration! < 1
+      || !/^actor:human:\/\/[^/]+\/[^/]+$/u.test(request.account ?? "")))
+      throw new EnvironmentError("invalid");
     let selection;
     try {
-      selection = this.accounts && request.account !== null ? this.accounts.forLogin(request.account) : undefined;
+      selection = !human && this.accounts && request.account !== null ? this.accounts.forLogin(request.account) : undefined;
     } catch {
       throw new EnvironmentError("unavailable", 403);
     }

@@ -3,7 +3,7 @@ export function codexClearedPermissionStart(): { permissions: null; approvalPoli
   return { permissions: null, approvalPolicy: "on-request" };
 }
 
-export function codexInitiatorPermissionSelection(context: { executionPrincipal?: object } | null | undefined): string {
-  const selection = (context?.executionPrincipal as { permissionSelection?: unknown } | undefined)?.permissionSelection;
+export function codexInitiatorPermissionSelection(context: { permissionSelection?: string; executionPrincipal?: object } | null | undefined): string {
+  const selection = context?.permissionSelection ?? (context?.executionPrincipal as { permissionSelection?: unknown } | undefined)?.permissionSelection;
   return typeof selection === "string" ? selection : "";
 }

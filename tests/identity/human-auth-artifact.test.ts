@@ -71,6 +71,8 @@ test('real Headless and operator CLI bundles provision local login, preserve Act
   assert.equal((await (await browser.call('/__opencraft_actors/me')).json() as any).actor.id, first.actor.id);
   await app.close(); app = undefined;
   await run('revoke', 'admin'); app = await startHeadlessServer(options);
+  assert.equal((await browser.call('/')).status, 401, 'the cookie predates membership revocation');
+  assert.equal((await browser.call('/__opencraft_auth/local', { username: 'admin', password, mode: 'login' })).status, 200);
   assert.equal((await browser.call('/')).status, 403);
 });
 

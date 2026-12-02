@@ -191,10 +191,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         }>;
         admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, permissions?: unknown, publicThreadId?: string): void | Promise<void>;
         openStores?(): Promise<void>;
-        initiator?(nativeThreadId: string, inputId: string): { provider?: string; subject: string; actorId?: string } | null;
+        initiator?(nativeThreadId: string, inputId: string): { actorId: string } | null;
         prepareQueued?(nativeThreadId: string, inputId: string, publicThreadId: string): Promise<{
           environment: Readonly<Record<string, string>>;
           delivery?: CodexExecutionEnvironmentLaunch;
+          assertCurrent?: () => void;
           sessionMcp?: Record<string, unknown> | null;
           permissions?: Record<string, unknown>;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
@@ -409,18 +410,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const inputId = text(target.clientUserMessageId);
     const id = text(target.id);
     if (!inputId || !id) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
-    if (caller?.executionPrincipal || caller?.actorContext) {
+    if (caller) {
       const initiator = git.initiator?.(nativeThreadId, inputId) ?? git.initiator?.(threadId, inputId);
-      const sameActor = Boolean(
-        initiator?.actorId && caller.actorContext?.actorId && initiator.actorId === caller.actorContext.actorId,
-      );
-      const samePrincipal = Boolean(
-        initiator && caller.executionPrincipal
-        && initiator.subject === caller.executionPrincipal.subject
-        && (!initiator.provider || initiator.provider === caller.executionPrincipal.provider),
-      );
-      if (!initiator || !(sameActor || ((!initiator.actorId || !caller.actorContext) && samePrincipal)))
-        throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+      if (!initiator?.actorId || initiator.actorId !== caller.actorContext?.actorId)
+        throw Object.assign(Error("execution_authority_unavailable"), { kind: "explicit-reject" });
     }
     let preparation: Awaited<ReturnType<NonNullable<typeof git.prepareQueued>>>;
     try { preparation = await git.prepareQueued(nativeThreadId, inputId, threadId); }
@@ -433,6 +426,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
     }
     try {
+      caller?.resourceOwner?.assertCurrent();
+      preparation.assertCurrent?.();
       const started = object(await this.gateway.queue(threadId, "thread/queue/start", {
         queuedSubmissionId: id,
         gitEnvironment: preparation.environment,

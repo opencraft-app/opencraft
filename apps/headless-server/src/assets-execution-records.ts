@@ -105,6 +105,7 @@ export function createHeadlessExecutionRecords(options: {
           if (authority.unowned(input, "pending")) return null;
           throw Error("git_execution_unavailable");
         }
+        if (!current.personalCredentials) return null;
         return { scope: executionScope(input, current), native: { incarnation: current.incarnation } };
       },
       actor: (account) => authority.actor(account),

@@ -6,7 +6,7 @@ import type { IdentityProvider, IdentityRequest } from '@opencraft/identity-core
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import { loginAccountKeys, loginRequestKeys, memoryLoginAttemptLimiter, type LoginAttemptKey, type LoginAttemptLimiter } from '@opencraft/identity-core/login-attempts';
 import { HumanAccounts, type HumanLogin } from './human-accounts.js';
-import type { ActorStore } from './actors.js';
+import type { ActorStore, HumanBindingProof } from './actors.js';
 import type { IdentityWrites } from './identity-writes.js';
 import { secureUrl, type HumanAuthConfiguration, type OidcProviderConfiguration } from './human-auth-configuration.js';
 
@@ -22,7 +22,7 @@ function cookie(request: IdentityRequest, name: string): string | null {
   const matches = header.split(';').map(part => part.trim()).filter(part => part.startsWith(name + '='));
   return matches.length === 1 ? matches[0]!.slice(name.length + 1) : null;
 }
-interface Owner { context: ActorContext; binding: string; loginDigest: string | null; }
+interface Owner { context: ActorContext; binding: HumanBindingProof; loginDigest: string | null; }
 interface Flow {
   browser: string; provider: OidcProviderConfiguration; verifier: string; nonce: string;
   expiresAt: number; returnTo: string; owner: Owner | null; used: boolean;
@@ -76,17 +76,23 @@ export class HumanAuth implements IdentityProvider {
     if (request.headers.authorization !== undefined) return null;
     const token = cookie(request, SESSION), login = token ? this.accounts.authenticate(token) : null;
     if (login) return this.now() - login.createdAt <= 10 * 60_000
-      ? { context: login.context, binding: principalKey(login.principal), loginDigest: login.digest } : null;
+      ? { context: login.context, binding: login.binding, loginDigest: login.digest } : null;
     // An invalid/old browser cookie must not fall back to another identity.
-    if (token !== null) return null;
+    if (this.hasSessionCookie(request)) return null;
     const principal = this.externalHuman(request);
     const context = principal && this.actors.resolveHuman(principal);
-    return context && principal ? { context, binding: principalKey(principal), loginDigest: null } : null;
+    if (!context || !principal) return null;
+    const incarnation = this.actors.bindingIncarnation(principal, context.actorId);
+    return incarnation === null ? null : { context, loginDigest: null,
+      binding: { provider: principal.provider, subject: principal.subject, incarnation } };
   }
   #sameOwner(request: IdentityRequest, owner: Owner): boolean {
+    if (!this.actors.isCurrent(owner.context)
+      || this.actors.bindingIncarnation(owner.binding, owner.context.actorId) !== owner.binding.incarnation) return false;
     const current = this.#owner(request);
-    return !!current && this.actors.isCurrent(owner.context) && current.context.actorId === owner.context.actorId
-      && current.context.generation === owner.context.generation && current.binding === owner.binding && current.loginDigest === owner.loginDigest;
+    return !!current && current.context.actorId === owner.context.actorId
+      && current.context.generation === owner.context.generation && principalKey(current.binding) === principalKey(owner.binding)
+      && current.binding.incarnation === owner.binding.incarnation && current.loginDigest === owner.loginDigest;
   }
   #cookie(name: string, value: string, maxAge: number) {
     return `${name}=${value}; Path=${name === TRANSACTION ? BASE : '/'}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${this.configuration.origin.startsWith('https:') ? '; Secure' : ''}`;
@@ -126,9 +132,9 @@ export class HumanAuth implements IdentityProvider {
   #revoke(token: string): Promise<void> | void {
     return this.#writes ? this.#writes.revokeLogin(token) : this.accounts.revoke(token);
   }
-  #bind(owner: ActorContext, principal: Principal): Promise<void> | void {
-    if (this.#writes) return this.#writes.bindHuman(owner, principal);
-    this.actors.bindHuman(owner, principal);
+  #bind(owner: Owner, principal: Principal): Promise<void> | void {
+    if (this.#writes) return this.#writes.bindHuman(owner.context, principal, owner.binding);
+    this.actors.bindHuman(owner.context, principal, owner.binding);
   }
   /** Login routes under `/__opencraft_auth`; null for any other path. */
   async handle(request: HttpExchangeRequest): Promise<HttpExchangeResponse | null> {
@@ -169,7 +175,7 @@ export class HumanAuth implements IdentityProvider {
         const subject = digest(JSON.stringify([claims.iss, claims.sub]));
         const displayName = typeof claims.name === 'string' && claims.name.trim() && claims.name.length <= 256 && !/[\x00-\x1f]/u.test(claims.name) ? claims.name : flow.provider.label;
         const principal = parsePrincipal({ provider: 'oidc', subject, displayName, expiresAt: Math.min(claims.exp * 1000, this.now() + 8 * 3600_000) });
-        if (flow.owner) await this.#bind(flow.owner.context, principal);
+        if (flow.owner) await this.#bind(flow.owner, principal);
         const cookies = await this.#issue(principal, identity);
         const username = typeof claims.preferred_username === 'string' && claims.preferred_username.trim()
           && claims.preferred_username.length <= 256 && !/[\x00-\x1f]/u.test(claims.preferred_username) ? claims.preferred_username : displayName;
@@ -218,7 +224,7 @@ export class HumanAuth implements IdentityProvider {
         if (this.accounts.localAccounts !== localAccounts || localAccounts.verifiedVersion(principal) === null) throw new Error('Local account plugin changed');
         if (owner) {
           if (!this.#sameOwner(identity, owner)) throw new Error('Owner changed');
-          await this.#bind(owner.context, principal);
+          await this.#bind(owner, principal);
         }
         this.#cancel(identity); return send(200, { ok: true }, setCookies(await this.#issue(principal, identity)));
       }
@@ -226,10 +232,16 @@ export class HumanAuth implements IdentityProvider {
         const owner = this.#owner(identity);
         if (!owner) return send(401, { error: 'recent_login_required' });
         const binding = parsePrincipal({ provider: body.provider, subject: body.subject, displayName: 'binding', expiresAt: this.now() + 1000 });
-        if (this.#writes) await this.#writes.unbindHuman(owner.context, binding); else this.actors.unbindHuman(owner.context, binding);
-        const token = cookie(identity, SESSION); if (token) await this.#revoke(token);
+        if (this.#writes) await this.#writes.unbindHuman(owner.context, binding, owner.binding);
+        else this.actors.unbindHuman(owner.context, binding, owner.binding);
         this.#cancel(identity);
-        return send(200, { ok: true }, setCookies([this.#cookie(SESSION, '', 0), this.#cookie(TRANSACTION, '', 0)]));
+        const cookies = [this.#cookie(TRANSACTION, '', 0)];
+        if (principalKey(owner.binding) === principalKey(binding)) {
+          const token = cookie(identity, SESSION);
+          if (token) await this.#revoke(token);
+          cookies.push(this.#cookie(SESSION, '', 0));
+        }
+        return send(200, { ok: true }, setCookies(cookies));
       }
       if (path === BASE + '/oidc/start') {
         const provider = this.configuration.oidc.find(p => p.id === body.provider);

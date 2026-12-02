@@ -415,11 +415,13 @@ Shutdown stops the timer, waits for the in-flight tick, then releases storage.
 Failures use safe diagnostics without prompt, credentials or raw upstream errors;
 mutation failures appear through Workbench's non-blocking notice owner.
 
-Schedule management inherits the currently admitted shared Host authority. Creator
-identity is audit provenance only, not an authorization grant, credential cache or
-impersonation mechanism. This feature does not establish per-user tenant isolation.
-Scheduled prompts carry explicit scheduled-task provenance rather than fabricated
-employee sender metadata.
+Schedule management inherits the currently admitted Host authority. A Codex Host
+with Human admission records the schedule creator's Actor ID, generation and
+original expiry. At dispatch it rechecks that Human's current access to the
+Thread and execution delegation. Label-only schedules on these Hosts require
+recreation by an authorized Human. Scheduled prompts use system provenance
+and start with personal credentials disabled.
+
 
 ### Schedule catalog projection
 

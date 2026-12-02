@@ -12,7 +12,7 @@ const unavailable = (): never => {
 
 /** v2 Turn admission of a pending Codex input: Codex stages its Thread
  * configuration before it submits the input, so no native Turn exists yet.
- * `null` only for a pending input without a Human owner. */
+ * `null` for a verified pending input without personal credentials. */
 export function codexTurnAdmission(
   authority: GitExecutionAuthority,
   locator: { hostId: "local-codex"; threadId: string; inputId: string },
@@ -20,6 +20,7 @@ export function codexTurnAdmission(
   const input = { hostId: "local-codex" as const, threadId: locator.threadId, inputId: locator.inputId };
   const current = authority.reserve(input);
   if (!current) return authority.unowned(input, "pending") ? null : unavailable();
+  if (!current.personalCredentials) return null;
   return environmentLaunchAdmission({
     kind: "turn",
     account: current.account,

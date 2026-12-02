@@ -468,7 +468,7 @@ export const INSTALLATION_CORE_DO_SCENARIOS: readonly WorkerScenario[] = [
           "setup again",
           "logged out actor",
         ].map(status),
-        [200, 401, 200, 409, 200, 403, 401, 200, 200, 409, 200, 200, 200, 409, 200, 200, 403, 200, 403, 200, 409, 401],
+        [200, 401, 200, 409, 200, 403, 401, 200, 200, 409, 200, 200, 200, 409, 200, 200, 403, 200, 401, 200, 409, 401],
       );
     },
   },
@@ -494,7 +494,7 @@ export const INSTALLATION_CORE_DO_SCENARIOS: readonly WorkerScenario[] = [
           200,
         );
         await evict(object);
-        assert.equal((await member.call("/__opencraft_access/session")).status, 403);
+        assert.equal((await member.call("/__opencraft_access/session")).status, 401);
         assert.equal((await owner.call("/__opencraft_access/session")).status, 200);
       } finally {
         await object.close();

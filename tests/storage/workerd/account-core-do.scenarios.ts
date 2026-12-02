@@ -132,10 +132,23 @@ async function policySequence(backend: Backend) {
     owner.call("/__opencraft_access/members", { actorId: memberId, role: "member", enabled: false }),
   );
   await record("revoked member reads", member.call(POLICY));
+  await assertMemberLoginRecovery(owner, member, memberId, POLICY);
   await backend.restart();
   await record("owner reads after restart", owner.call(POLICY));
   await record("owner writes after restart", owner.call(POLICY, { revision: 1, rules: [] }));
   return seen;
+}
+
+async function assertMemberLoginRecovery(owner: Browser, member: Browser, actorId: string, path: string) {
+  const signIn = () => member.call("/__opencraft_auth/local", {
+    mode: "login", username: "member", password: MEMBER_PASSWORD,
+  });
+  assert.equal((await signIn()).status, 200);
+  assert.equal((await member.call(path)).status, 403, "a fresh login still needs enabled membership");
+  assert.equal((await owner.call("/__opencraft_access/members", { actorId, role: "member", enabled: true })).status, 200);
+  assert.equal((await member.call(path)).status, 401, "re-enabling membership retires logins issued during suspension");
+  assert.equal((await signIn()).status, 200);
+  assert.equal((await member.call(path)).status, 200, "a fresh login has restored member access");
 }
 
 const TOKEN = /oc_lease_[A-Za-z0-9_-]{43}/gu;
@@ -556,6 +569,7 @@ async function gatewaySequence(backend: Backend) {
     owner.call("/__opencraft_access/members", { actorId: memberId, role: "member", enabled: false }),
   );
   await record("revoked member reads", member.call(GATEWAY));
+  await assertMemberLoginRecovery(owner, member, memberId, GATEWAY);
   await backend.restart();
   await record("owner reads member after restart", owner.call(`${GATEWAY}?actor=${encodeURIComponent(memberId)}`));
   await record(
@@ -646,7 +660,7 @@ export const ACCOUNT_CORE_DO_SCENARIOS: readonly WorkerScenario[] = [
           "revoked member reads",
           "owner writes after restart",
         ].map(status),
-        [401, 403, 200, 409, 403, 200, 403, 403, 200],
+        [401, 403, 200, 409, 403, 200, 403, 401, 200],
       );
       const reread = nodeRun!.find((step) => step.label === "owner reads after restart")!.body as { revision: number };
       assert.equal(reread.revision, 1);
@@ -1169,7 +1183,7 @@ export const ACCOUNT_CORE_DO_SCENARIOS: readonly WorkerScenario[] = [
           "revoked member reads",
           "owner configures after restart",
         ].map(status),
-        [401, 403, 200, 200, 409, 403, 403, 403, 403, 403, 200, 200, 403, 200, 403, 200],
+        [401, 403, 200, 200, 409, 403, 403, 403, 403, 403, 200, 200, 403, 200, 401, 200],
       );
       const restarted = nodeRun.find((step) => step.label === "owner reads member after restart")!.body as {
         limit: { revision: number };
