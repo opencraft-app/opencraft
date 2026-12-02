@@ -1,7 +1,8 @@
 import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { StatefulComponent } from "valdi_core/src/Component";
+import { resolveEnvironment } from "./Environment";
 import { triggerHaptic } from "./haptics";
-import { radii, themeColors, themeMetrics } from "./tokens";
+import { radii } from "./tokens";
 
 type Props = {
   id: string;
@@ -51,9 +52,8 @@ export class Toggle extends StatefulComponent<Props, State> {
   }
 
   onRender(): void {
-    const { id, label, touch, disabled, dark } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { id, label, disabled } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const checked = this.state.checked;
     const trackW = m.sizes.switchWidth;
     const trackH = m.sizes.switchHeight;

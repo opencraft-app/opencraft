@@ -1,4 +1,5 @@
 #import "ValdiOverlayView.h"
+#import "ValdiIconImageLoader.h"
 
 #if defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) && OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK && __has_include(<OpenCraftValdi/SCValdiRuntime.h>)
 #define OPENCRAFT_HAS_VALDI_RUNTIME 1
@@ -38,6 +39,7 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     dispatch_once(&once, ^{
         manager = [SCValdiRuntimeManager new];
         [manager updateConfiguration:^(SCValdiConfiguration *configuration) {
+            configuration.imageLoaders = @[[ValdiIconImageLoader sharedLoader]];
 #if DEBUG
             BOOL enableHotReload = [[[NSProcessInfo processInfo] environment][@"OPENCRAFT_VALDI_HOTRELOAD"] isEqualToString:@"1"];
             configuration.enableDebuggerService = enableHotReload;
@@ -153,6 +155,15 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         });
         return YES;
     }];
+    vm[@"onScanQr"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && strongSelf.onScanQR) {
+                strongSelf.onScanQR();
+            }
+        });
+        return YES;
+    }];
     vm[@"onConfirmResult"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
         BOOL confirmed = SCValdiMarshallerGetBool(marshaller, 0);
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -238,6 +249,8 @@ floatingControlVisible:(BOOL)floatingControlVisible {
     _lastState = [state copy] ?: @{};
     _interactiveModal = interactiveModal;
     _floatingControlVisible = floatingControlVisible;
+    BOOL dark = [_lastState[@"dark"] respondsToSelector:@selector(boolValue)] && [_lastState[@"dark"] boolValue];
+    self.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 #if OPENCRAFT_HAS_VALDI_RUNTIME
     BOOL needsDisplay = interactiveModal || floatingControlVisible;
     if (needsDisplay) {

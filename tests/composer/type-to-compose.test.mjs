@@ -46,6 +46,11 @@ describe("embedded type-to-compose input ownership", () => {
     shadow.append(editor);
     assert.deepEqual(dispatch(paragraph), { result: false, observedTarget: host });
     assert.equal(dispatch(paragraph, { key: "s" }).result, false);
+
+    const valdiEditor = document.createElement("div");
+    valdiEditor.setAttribute("contenteditable", "plaintext-only");
+    shadow.append(valdiEditor);
+    assert.deepEqual(dispatch(valdiEditor, { key: "a" }), { result: false, observedTarget: host });
   });
 
   it("leaves shadow inputs, buttons, and menus in control of their keys", () => {

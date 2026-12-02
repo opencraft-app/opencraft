@@ -57,6 +57,8 @@
     "smoke:sidebar-execution-owner": "tsx scripts/smoke/shell/smoke-sidebar-execution-owner.ts",
     "smoke:sent-image-preview": "tsx scripts/smoke/resources/smoke-sent-image-preview.ts",
     "check:i18n": "node scripts/check/check-i18n.mjs",
+    "test:composer-parity": "tsx --test tests/composer/composer-text-projection.test.ts tests/composer/composer-engine-parity.test.tsx",
+    "test:timeline-parity": "tsx --test tests/chat/timeline-engine-parity.test.tsx",
     "test:i18n": "node --test tests/tooling/i18n-source.test.mjs && tsx --test tests/shell/i18n-runtime.test.ts tests/shell/i18n-controller.test.ts tests/shell/settings-menu-messages.test.ts tests/shell/web-voice-settings-i18n.test.tsx",
     "smoke:i18n": "tsx scripts/smoke/shell/smoke-i18n.ts",
     "postinstall": "node scripts/postinstall/patch-novnc-desktop-events.mjs && node scripts/postinstall/patch-remove-scroll-input-axis.mjs && node scripts/packaging/prepare-local-pty.mjs",

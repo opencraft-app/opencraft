@@ -37,7 +37,9 @@ xcodebuild \
 app_path="$derived_data/Build/Products/Debug-iphonesimulator/OpenCraft.app"
 if [[ -d "$PWD/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator/OpenCraftValdi.framework" ]]; then
   mkdir -p "$app_path/Frameworks"
-  rsync -a --delete "$PWD/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator/OpenCraftValdi.framework" "$app_path/Frameworks/"
+  rm -rf "$app_path/Frameworks/OpenCraftValdi.framework"
+  cp -R "$PWD/Vendor/OpenCraftValdi.xcframework/ios-arm64-simulator/OpenCraftValdi.framework" "$app_path/Frameworks/"
+  find "$app_path/Frameworks/OpenCraftValdi.framework" -exec touch {} +
 fi
 test -d "$app_path/WebBundle/mobile-resources"
 echo "Built Simulator app: $app_path"

@@ -507,11 +507,29 @@ function GroupMembersPanel({ client, group:initialGroup, reportError, busy, setB
   </GroupDialog>;
 }
 
-export function GroupMembersButton({ client, group, reportError, onRemoved, regions }: {
-  client: ChannelsClient; group: ChannelSummary; reportError: ReportError; onRemoved?:()=>void; regions?: ExtensionSettingsViewProps["regions"];
+export function GroupMembersButton({
+  client,
+  group,
+  reportError,
+  onRemoved,
+  regions,
+  externalOpen,
+  onExternalOpenChange,
+  hideTrigger = false,
+}: {
+  client: ChannelsClient;
+  group: ChannelSummary;
+  reportError: ReportError;
+  onRemoved?: () => void;
+  regions?: ExtensionSettingsViewProps["regions"];
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const intl = useIntl();
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = externalOpen ?? localOpen;
+  const setOpen = onExternalOpenChange ?? setLocalOpen;
   const [busy, setBusy] = useState(false);
   // Read the authorized native roster, never infer membership from message senders
   // or an external provider snapshot (which may only be observation-only).
@@ -531,7 +549,7 @@ export function GroupMembersButton({ client, group, reportError, onRemoved, regi
   const count = roster?.channelId === group.id ? roster.count : undefined;
   const description = count === undefined ? undefined : intl.formatMessage(labels.count, { count });
   return <Dialog.Root open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
-    <Dialog.Trigger asChild><IconButton size="chrome" aria-label={intl.formatMessage(labels.settings)} aria-description={description} title={intl.formatMessage(labels.settings)}><MoreIcon /></IconButton></Dialog.Trigger>
+    {!hideTrigger && <Dialog.Trigger asChild><IconButton size="chrome" aria-label={intl.formatMessage(labels.settings)} aria-description={description} title={intl.formatMessage(labels.settings)}><MoreIcon /></IconButton></Dialog.Trigger>}
     {open && <GroupMembersPanel regions={regions} client={client} group={group} reportError={reportError} busy={busy} setBusy={setBusy} onRemoved={()=>{setBusy(false);setOpen(false);onRemoved?.();}} />}
   </Dialog.Root>;
 }

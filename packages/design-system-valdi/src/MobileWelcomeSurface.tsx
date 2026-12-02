@@ -1,14 +1,18 @@
 import { StatefulComponent } from "valdi_core/src/Component";
 import { systemSemiboldFont } from "valdi_core/src/SystemFont";
+import { BrandMark } from "./BrandMark";
+import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
 import { registerHapticHandler } from "./haptics";
-import { ColorTokens, themeColors, themeMetrics } from "./tokens";
 
 export type MobileWelcomeProps = {
   dark?: boolean;
   touch?: boolean;
   safeAreaTop?: number;
+  safeAreaRight?: number;
   safeAreaBottom?: number;
+  safeAreaLeft?: number;
+  safeHeaderTop?: number;
   themePreference?: "light" | "dark" | "system";
   hasSourceSettings?: boolean;
   brandLabel?: string;
@@ -56,25 +60,29 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
 
   onCreate(): void {
     registerHapticHandler(this.viewModel.onHaptic);
+    if (this.viewModel.safeAreaTop !== undefined) {
+      provideValdiEnvironment(this, {
+        touch: this.viewModel.touch ?? true,
+        dark: Boolean(this.viewModel.dark),
+      });
+    }
   }
 
   onViewModelUpdate(): void {
     registerHapticHandler(this.viewModel.onHaptic);
-  }
-
-  private get c(): ColorTokens {
-    return themeColors(this.viewModel.dark);
+    if (this.viewModel.safeAreaTop !== undefined) {
+      provideValdiEnvironment(this, {
+        touch: this.viewModel.touch ?? true,
+        dark: Boolean(this.viewModel.dark),
+      });
+    }
   }
 
   onRender(): void {
     const vm = this.viewModel;
-    const dark = !!vm.dark;
-    const touch = vm.touch ?? true;
-    const safeTop = vm.safeAreaTop ?? 0;
-    const safeBottom = vm.safeAreaBottom ?? 0;
-    const c = this.c;
-    const m = themeMetrics(touch);
-    const emblem = "O";
+    const { touch, dark, safeArea, c, m } = resolveEnvironment(this);
+    const topClearance = Math.max(safeArea.edge.top, safeArea.header.top);
+    const brandName = vm.brandLabel ?? vm.heroBadge ?? "OpenCraft";
 
     const standaloneOverlay = vm.safeAreaTop !== undefined;
 
@@ -82,28 +90,19 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
       <scroll flexGrow={1} flexBasis={0} minHeight={0} bounces={true}>
         <view
           width="100%"
-          maxWidth={460}
+          maxWidth={500}
           alignSelf="center"
-          paddingLeft={20}
-          paddingRight={20}
-          paddingTop={safeTop + 36}
-          paddingBottom={safeBottom + 36}
-          gap={24}
+          paddingLeft={20 + safeArea.edge.left}
+          paddingRight={20 + safeArea.edge.right}
+          paddingTop={topClearance + 36}
+          paddingBottom={safeArea.edge.bottom + 36}
+          gap={26}
         >
           {/* OpenCraft Brand Header */}
-          <view gap={12}>
-            <view flexDirection="row" alignItems="center" gap={9}>
-              <view
-                width={30}
-                height={30}
-                borderRadius={8}
-                backgroundColor={c.primaryButton}
-                alignItems="center"
-                justifyContent="center"
-              >
-                <label value={emblem} font={systemSemiboldFont(15)} color={c.primaryButtonForeground} />
-              </view>
-              <label value={vm.brandLabel ?? vm.heroBadge ?? "OpenCraft"} font={systemSemiboldFont(15)} color={c.ink} />
+          <view gap={14}>
+            <view flexDirection="row" alignItems="center" gap={11}>
+              <BrandMark size={38} dark={dark} productName={brandName} />
+              <label value={brandName} font={systemSemiboldFont(16)} color={c.ink} />
             </view>
             <view gap={6}>
               <label
@@ -123,6 +122,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               <SettingsRow
                 id="welcome-scan-qr-row"
                 title={vm.scanQrTitle}
+                leadingIcon="qrCode"
                 accessibilityLabel={vm.scanQrTitle}
                 touch={touch}
                 dark={dark}
@@ -132,6 +132,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
             <SettingsRow
               id="welcome-connect-row"
               title={vm.connectServerTitle}
+              leadingIcon="server"
               accessibilityLabel={vm.connectServerTitle}
               detail={vm.connectServerDetail}
               divider={Boolean(vm.scanQrTitle && vm.onScanQr)}
@@ -142,6 +143,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
             <SettingsRow
               id="welcome-explore-row"
               title={vm.exploreOfflineTitle}
+              leadingIcon="sparkle"
               accessibilityLabel={vm.exploreOfflineTitle}
               detail={vm.exploreOfflineDetail}
               divider={true}
@@ -153,6 +155,7 @@ export class MobileWelcomeSurface extends StatefulComponent<MobileWelcomeProps, 
               <SettingsRow
                 id="welcome-source-row"
                 title={vm.sourceSettingsTitle}
+                leadingIcon="link"
                 accessibilityLabel={vm.sourceSettingsTitle}
                 detail={vm.sourceSettingsDetail}
                 divider={true}

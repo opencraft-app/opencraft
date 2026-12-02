@@ -1,6 +1,7 @@
 import { StatefulComponent } from "valdi_core/src/Component";
 import { Banner } from "./Banner";
 import { Button } from "./Button";
+import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { SegmentedControl } from "./SegmentedControl";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
@@ -12,8 +13,10 @@ export type AppearanceThemeCardItem = {
   readonly label: string;
   readonly description?: string;
   readonly sidebarBg: string;
+  readonly sidebarGradient?: string;
   readonly headerBg: string;
   readonly canvasBg: string;
+  readonly canvasGradient?: string;
   readonly pillBg: string;
   readonly previewBorder: string;
 };
@@ -106,27 +109,68 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
       alignItems="center"
       gap={12}
     >
-      {/* Mini Workbench Window Preview (86x56) */}
+      {/* Mini Workbench Window Preview (88x58) with real theme gradients & subtle depth */}
       <view
-        width={86}
-        height={56}
+        width={88}
+        height={58}
         flexShrink={0}
-        borderRadius={9}
+        borderRadius={10}
         borderWidth={0.5}
         borderColor={item.previewBorder}
-        backgroundColor={item.canvasBg}
+        background={item.canvasGradient}
+        backgroundColor={item.canvasGradient ? undefined : item.canvasBg}
+        boxShadow={dark ? "complex 0 2 8 rgba(0, 0, 0, 0.28)" : "complex 0 2 6 rgba(15, 23, 42, 0.06)"}
         flexDirection="row"
         slowClipping={true}
         accessibilityNavigation="ignored"
       >
-        <view width={25} height="100%" backgroundColor={item.sidebarBg} />
-        <view width={0.5} height="100%" backgroundColor={item.previewBorder} />
-        <view flexGrow={1} height="100%" justifyContent="space-between">
-          <view width="100%" height={14} backgroundColor={item.headerBg} justifyContent="flex-end">
-            <view width="100%" height={0.5} backgroundColor={item.previewBorder} />
-          </view>
-          <view width="100%" paddingBottom={8} alignItems="center">
-            <view width={31} height={8} borderRadius={4} backgroundColor={item.pillBg} />
+        <view
+          width={26}
+          height="100%"
+          background={item.sidebarGradient}
+          backgroundColor={item.sidebarGradient ? undefined : item.sidebarBg}
+          paddingTop={6}
+          paddingLeft={5}
+          gap={4}
+        >
+          <view width={8} height={8} borderRadius={4} backgroundColor={item.headerBg} opacity={0.85} />
+          <view width={15} height={3} borderRadius={1.5} backgroundColor={item.pillBg} opacity={0.35} />
+          <view width={12} height={3} borderRadius={1.5} backgroundColor={item.previewBorder} />
+        </view>
+        <view
+          flexGrow={1}
+          height="100%"
+          position="relative"
+        >
+          <view
+            position="absolute"
+            top={0}
+            bottom={0}
+            left={-5}
+            width={5}
+            background={
+              dark
+                ? "linear-gradient(270deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.34) 100%)"
+                : "linear-gradient(270deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.08) 100%)"
+            }
+          />
+          <view
+            width="100%"
+            height="100%"
+            borderRadius="7 0 0 7"
+            borderWidth={0.5}
+            borderColor={item.previewBorder}
+            background={item.canvasGradient}
+            backgroundColor={item.canvasGradient ? undefined : item.canvasBg}
+            slowClipping={true}
+            justifyContent="space-between"
+          >
+            <view width="100%" height={14} backgroundColor={item.headerBg} justifyContent="flex-end">
+              <view width="100%" height={0.5} backgroundColor={item.previewBorder} />
+            </view>
+            <view width="100%" paddingBottom={8} alignItems="center">
+              <view width={32} height={8} borderRadius={4} backgroundColor={item.pillBg} />
+            </view>
           </view>
         </view>
       </view>
@@ -158,7 +202,10 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
 
   onRender(): void {
     const vm = this.viewModel;
-    const dark = Boolean(vm.dark);
+    if (vm.touch !== undefined || vm.dark !== undefined) {
+      provideValdiEnvironment(this, { touch: vm.touch, dark: vm.dark });
+    }
+    const { dark } = resolveEnvironment(this);
     const singleColumn = Boolean(vm.narrow);
     const rows: Array<readonly AppearanceThemeCardItem[]> = [];
     if (singleColumn) {
@@ -170,19 +217,6 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
     }
 
     <view width="100%">
-      {this.state.languageMenuOpen && (
-        <view
-          position="absolute"
-          top={0}
-          left={0}
-          right={0}
-          bottom={0}
-          zIndex={30}
-          onTap={() => this.setState({ languageMenuOpen: false })}
-          accessibilityNavigation="ignored"
-        />
-      )}
-
       <view width="100%" gap={40}>
         <SettingsPageHeader title={vm.title} description={vm.subtitle} touch={vm.touch} dark={dark} />
 
@@ -242,7 +276,7 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
               title={vm.mobileSourceTitle}
               description={vm.mobileSourceDescription}
               divider={true}
-              stacked={singleColumn}
+              stacked={singleColumn && Boolean(vm.mobileSourceDescription)}
               touch={vm.touch}
               dark={dark}
             >
@@ -251,6 +285,9 @@ export class AppearanceSettingsSurface extends StatefulComponent<AppearanceSetti
                 title={vm.mobileSourceActionLabel}
                 variant="secondary"
                 size="sm"
+                leadingIcon="link"
+                trailingIcon="chevronRight"
+                justify={singleColumn && Boolean(vm.mobileSourceDescription) ? "space-between" : "center"}
                 touch={vm.touch}
                 dark={dark}
                 onPress={vm.onOpenMobileSource}

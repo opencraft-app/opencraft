@@ -166,14 +166,28 @@ export function ForwardedRecordCard({
   pictures,
   group,
   active,
+  externalOpen,
+  onExternalOpenChange,
+  hideTrigger = false,
 }: {
   message: ChannelMessage;
   pictures: ChannelPictures;
   group: string;
   active: boolean;
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const intl = useIntl(),
-    [open, setOpen] = useState(false),
+    [internalOpen, setInternalOpen] = useState(false),
+    open = externalOpen ?? internalOpen,
+    setOpen = useCallback(
+      (next: boolean) => {
+        setInternalOpen(next);
+        onExternalOpenChange?.(next);
+      },
+      [onExternalOpenChange],
+    ),
     [record, setRecord] = useState<ForwardedRecord>(),
     [failed, setFailed] = useState(false),
     [retry, setRetry] = useState(0),
@@ -216,22 +230,24 @@ export function ForwardedRecordCard({
   }, [open, active, typed, record, pictures, group, message.sequence, retry]);
   return (
     <Dialog.Root open={open && active} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>
-        <ObjectCardButton
-          className="im-record-card"
-          disabled={!active}
-          aria-label={title || intl.formatMessage(labels.record)}
-        >
-          <span className="im-record-card__title">
-            {title || intl.formatMessage(labels.record)}
-          </span>
-          <span className="im-record-card__preview">{preview.join('\n')}</span>
-          <span className="im-record-card__footer">
-            {intl.formatMessage(labels.record)}
-            <ChevronRightIcon />
-          </span>
-        </ObjectCardButton>
-      </Dialog.Trigger>
+      {!hideTrigger && (
+        <Dialog.Trigger asChild>
+          <ObjectCardButton
+            className="im-record-card"
+            disabled={!active}
+            aria-label={title || intl.formatMessage(labels.record)}
+          >
+            <span className="im-record-card__title">
+              {title || intl.formatMessage(labels.record)}
+            </span>
+            <span className="im-record-card__preview">{preview.join('\n')}</span>
+            <span className="im-record-card__footer">
+              {intl.formatMessage(labels.record)}
+              <ChevronRightIcon />
+            </span>
+          </ObjectCardButton>
+        </Dialog.Trigger>
+      )}
       {open && active && (
         <ModalContent
           className="modal-surface im-record"

@@ -3,15 +3,71 @@ import { ModalContent } from "@opencraft/design-system-web/modal-content";
 import * as ContextMenu from "@opencraft/design-system-web/context-menu";
 import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
 import * as Dialog from '@radix-ui/react-dialog';
-import { useState, useRef, useContext, type ReactNode } from 'react';
+import { useState, useRef, useContext, useMemo, type ContextType, type ReactNode } from 'react';
 import { CHANNEL_AVATAR_PARTICIPANT_LIMIT, type ChannelMessageSender, type ChannelSummary, type PersonalAssistantWorkSummary } from '@opencraft/appserver-protocol';
 import type { CompanionActivity } from '@opencraft/design-system/companion-motion';
 import { CompanionAvatar } from '@opencraft/design-system-web/companion-avatar';
 import { Button, IconButton, ObjectActionSurface, ObjectTitleButton } from '@opencraft/design-system-web/button';
 import { CheckIcon, SearchIcon, CloseIcon, MessageIcon, AddIcon, MoreIcon, ChevronRightIcon } from '@opencraft/design-system-web/action-icons';
+import {
+  ImChatSwitcherModalSurface,
+  ImChatSwitcherTriggerSurface,
+  type ImChatSwitcherCardItem,
+  type ImValdiAvatarMember,
+  ValdiSurface,
+  useTimelineEngineContext,
+} from '@opencraft/design-system-web/valdi';
 import { isCurrentAssistantWork } from '@opencraft/appserver-protocol/assistant-work';
 import { AvatarImage, IdentityAvatarContext, SettingsTextInput } from '@opencraft/extension-react';
 import { useIntl } from '@opencraft/i18n/react';
+import { ValdiModalHost, useValdiDarkTheme, useValdiTouch } from './inbox-valdi-modals';
+
+const SWITCHER_TRIGGER_STYLE = { width: 'auto', height: 'auto' } as const;
+const SWITCHER_MODAL_STYLE = { width: '100%', height: 'auto' } as const;
+
+export function initialFromDisplayName(label: string): string {
+  return Array.from(label.trim()).slice(0, 1).join('').toLocaleUpperCase() || '?';
+}
+
+export function resolveValdiAvatarMembers(
+  group: ChannelSummary,
+  provider: ContextType<typeof IdentityAvatarContext> | undefined,
+  options?: { readonly assistantActorId?: string; readonly legacyPeer?: ChannelMessageSender },
+): readonly ImValdiAvatarMember[] {
+  if (options?.assistantActorId) {
+    return [{ id: options.assistantActorId, initial: initialFromDisplayName(group.title), isBot: true }];
+  }
+  if (group.kind === 'direct') {
+    const peer = group.participants?.[0];
+    const old = group.participants === undefined ? options?.legacyPeer : undefined;
+    const isBot = (peer?.actorKind ?? old?.actorKind) === 'session';
+    const avatar = peer?.avatar ?? old?.avatar;
+    const avatarUrl = !isBot && avatar ? provider?.resolve(avatar.kind, avatar.name) ?? null : null;
+    return [
+      {
+        id: peer?.actorId ?? old?.id ?? group.id,
+        initial: initialFromDisplayName(group.title),
+        avatarUrl,
+        isBot,
+      },
+    ];
+  }
+  const members = group.participants?.slice(0, CHANNEL_AVATAR_PARTICIPANT_LIMIT) ?? [];
+  if (!members.length) {
+    return [{ id: group.id, initial: initialFromDisplayName(group.title) }];
+  }
+  return members.map((member) => {
+    const isBot = member.actorKind === 'session';
+    const avatarUrl =
+      !isBot && member.avatar ? provider?.resolve(member.avatar.kind, member.avatar.name) ?? null : null;
+    return {
+      id: member.actorId,
+      initial: initialFromDisplayName(member.displayName),
+      avatarUrl,
+      isBot,
+    };
+  });
+}
 
 export function ChatAvatar({id, label = id, bot = false, activity = 'rest', avatar}: {id: string; label?: string; bot?: boolean; activity?: CompanionActivity; avatar?: ChannelMessageSender['avatar']}) {
   const provider = useContext(IdentityAvatarContext);
@@ -53,12 +109,80 @@ function UtilityDialog({title, trigger, children, open, onOpenChange}: {
 
 export function ChatSwitcher({groups, selected, assistant, onSelect}: {groups: ChannelSummary[]; selected: string; assistant?: {channelId: string; actorId: string} | null; onSelect: (group: ChannelSummary) => void}) {
   const intl = useIntl(), [open, setOpen] = useState(false), [query, setQuery] = useState('');
+  const isValdi = useTimelineEngineContext() === 'valdi';
+  const dark = useValdiDarkTheme(isValdi);
+  const touch = useValdiTouch();
+  const avatarProvider = useContext(IdentityAvatarContext);
   const done = useRef<HTMLButtonElement>(null);
   const label = intl.formatMessage({id:'im.direct.switch',defaultMessage:'Switch chat'});
   const search = intl.formatMessage({id:'im.direct.searchChats',defaultMessage:'Search chats'});
   const filtered = groups.filter(group => group.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const changeOpen = (value: boolean) => { setOpen(value); if (!value) setQuery(''); };
   const select = (group: ChannelSummary) => { changeOpen(false); if (group.id !== selected) onSelect(group); };
+
+  const valdiItems = useMemo<readonly ImChatSwitcherCardItem[]>(() => {
+    if (!isValdi || !open) return [];
+    return filtered.map(group => {
+      const current = group.id === selected;
+      const bot = assistant?.channelId === group.id;
+      const peer = group.kind === 'direct' ? group.participants?.[0] : undefined;
+      const isBot = bot || peer?.actorKind === 'session';
+      const avatarUrl = !isBot && peer?.avatar ? avatarProvider?.resolve(peer.avatar.kind, peer.avatar.name) ?? null : null;
+      return {
+        id: group.id,
+        title: group.title,
+        preview: group.latestMessage?.text || intl.formatMessage({id:'im.shadow.emptyMessages',defaultMessage:'New messages will appear here.'}),
+        dateLabel: group.latestMessage ? intl.formatDate(group.latestMessage.at, { month: 'short', day: 'numeric' }) : undefined,
+        unreadBadge: group.unreadCount ? (group.unreadCount > 99 ? '99+' : String(group.unreadCount)) : undefined,
+        current,
+        isBot,
+        initial: initialFromDisplayName(group.title),
+        avatarUrl,
+      };
+    });
+  }, [assistant?.channelId, avatarProvider, filtered, intl, isValdi, open, selected]);
+
+  if (isValdi) {
+    return (
+      <>
+        <ValdiSurface
+          component={ImChatSwitcherTriggerSurface}
+          style={SWITCHER_TRIGGER_STYLE}
+          viewModel={{
+            dark,
+            touch,
+            label,
+            onPress: () => changeOpen(true),
+          }}
+        />
+        {open && (
+          <ValdiModalHost title={label} size="wide" onClose={() => changeOpen(false)}>
+            <ValdiSurface
+              component={ImChatSwitcherModalSurface}
+              style={SWITCHER_MODAL_STYLE}
+              viewModel={{
+                dark,
+                touch,
+                searchPlaceholder: search,
+                query,
+                emptyText: intl.formatMessage({id:'im.direct.noMatchingChats',defaultMessage:'No matching chats'}),
+                footerCountLabel: intl.formatMessage({id:'im.direct.chatCount',defaultMessage:'{count} chats'},{count:groups.length}),
+                doneLabel: intl.formatMessage({id:'common.done',defaultMessage:'Done'}),
+                items: valdiItems,
+                onChangeQuery: setQuery,
+                onSelectChat: (id) => {
+                  const found = groups.find(g => g.id === id);
+                  if (found) select(found);
+                },
+                onClose: () => changeOpen(false),
+              }}
+            />
+          </ValdiModalHost>
+        )}
+      </>
+    );
+  }
+
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
     <Dialog.Trigger asChild><IconButton size="navigation" surface="floating" aria-label={label} title={label}><MessageIcon /></IconButton></Dialog.Trigger>
     <ModalContent overlayClassName={"modal-surface__scrim"} overlayProps={{"data-layer":"nested"}} className="modal-surface im-chat-overview" data-layer="nested" aria-describedby={undefined}
@@ -94,7 +218,7 @@ export function ChatSwitcher({groups, selected, assistant, onSelect}: {groups: C
   </Dialog.Root>;
 }
 
-const workLabels = {
+export const workLabels = {
   queued: {id:'im.work.queued',defaultMessage:'Waiting to start'},
   running: {id:'im.work.running',defaultMessage:'Working in the background'},
   waiting_input: {id:'im.work.waitingInput',defaultMessage:'Waiting for your reply'},

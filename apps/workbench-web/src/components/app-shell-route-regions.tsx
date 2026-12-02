@@ -15,7 +15,7 @@ const WorkbenchConnectorLibrary = createDeferredView(async () =>
   (await import("./connectors/connector-library")).WorkbenchConnectorLibrary);
 const ExtensionLibrary = createDeferredView(async () =>
   (await import("./extensions/extension-library")).ExtensionLibrary);
-import { useAppServerHosts } from "../runtime/appserver-runtime-context";
+import { useWorkbenchCatalogServices } from "../runtime/appserver-runtime-context";
 import { useOptionalAsyncNotices } from "./async-notices";
 import { createPortal } from "react-dom";
 
@@ -109,7 +109,7 @@ export function AppShellRouteHeaderRegion({ children, suppressReturn = false }: 
 }
 
 function WorkbenchExtensionLibrary({ host }: { host?: PlatformViewHost }) {
-  const { extensionRuntime, extensionManager, platformViewRenderers } = useAppServerHosts();
+  const { extensionRuntime, extensionManager, platformViewRenderers } = useWorkbenchCatalogServices();
   const notices = useOptionalAsyncNotices();
   return <ExtensionLibrary supervisor={extensionRuntime} manager={extensionManager} settingsHost={host} renderers={platformViewRenderers} reportError={notices?.error} />;
 }

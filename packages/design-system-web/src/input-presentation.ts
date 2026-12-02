@@ -36,6 +36,12 @@ export function resolveUiDensity(preference: TouchFriendlyPreference, touchCapab
   return preference === "on" || (preference === "auto" && touchCapable) ? "touch" : "compact";
 }
 
+/** Reads the projected UI density when present (`undefined` before density binding). */
+export function readProjectedUiDensity(document: Document): UiDensity | undefined {
+  const raw = document.documentElement?.dataset?.[UI_DENSITY_KEY];
+  return raw === "touch" || raw === "compact" ? raw : undefined;
+}
+
 /** Whether the document currently presents touch-first controls. */
 export function isTouchPresentation(document: Document): boolean {
   return document.documentElement.dataset[UI_DENSITY_KEY] === "touch";
@@ -57,6 +63,13 @@ export function isTouchTextEntry(document: Document): boolean {
 }
 
 export function subscribeTouchPresentation(document: Document, onChange: () => void): () => void {
+  if (
+    typeof MutationObserver === "undefined" ||
+    typeof Node === "undefined" ||
+    !(document.documentElement instanceof Node)
+  ) {
+    return () => {};
+  }
   const observer = new MutationObserver(onChange);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: [UI_DENSITY_ATTRIBUTE] });
   return () => observer.disconnect();

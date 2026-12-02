@@ -1,7 +1,7 @@
 import { Component } from "valdi_core/src/Component";
+import { resolveEnvironment } from "./Environment";
 import { triggerHaptic } from "./haptics";
 import { Icon } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 type Props = {
   id: string;
@@ -30,13 +30,10 @@ export class Stepper extends Component<Props> {
       min = 0,
       max = 100,
       step = 1,
-      touch,
       disabled,
-      dark,
       onChange,
     } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { c, m } = resolveEnvironment(this);
     const canDecrement = !disabled && value - step >= min;
     const canIncrement = !disabled && value + step <= max;
     const width = m.touch ? 86 : 72;

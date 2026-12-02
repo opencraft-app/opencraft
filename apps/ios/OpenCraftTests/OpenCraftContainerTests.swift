@@ -311,6 +311,10 @@ final class OpenCraftContainerTests: XCTestCase {
             XCTAssertEqual(qrCapability, true, "Swift container should advertise QR scanner capability to bundled Web Workbench")
             let valdiCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.valdi === true") as? Bool
             XCTAssertEqual(valdiCapability, true, "Swift container should advertise Valdi capability to bundled Web Workbench")
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                let nativeChatCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.valdiNativeChat === true") as? Bool
+                XCTAssertEqual(nativeChatCapability, true, "Swift container should advertise 120fps Valdi native chat capability when OpenCraftValdi is linked")
+            }
             let notificationsCapability = try? await webView.evaluateJavaScript("window.opencraftMobile?.capabilities?.notifications === true") as? Bool
             XCTAssertEqual(notificationsCapability, true, "Swift container should advertise native notification capability to bundled Web Workbench")
 
@@ -451,7 +455,7 @@ final class OpenCraftContainerTests: XCTestCase {
 
     @MainActor
     func testLiveRuntimeModelPickerSheetMountsPureValdiUIViews() async throws {
-        let validPresent = ##"{"version":1,"runtimeId":"current-document","type":"model-picker-present","sessionId":"7","viewModel":{"dark":false,"touch":true,"layer":"models","reasoningLabel":"Reasoning","effortOptions":[],"currentModelLabel":"DeepSeek V4","changeModelAriaLabel":"Change model","machineTabs":[],"agentSectionLabel":"Agent","agentTabs":[{"id":"dsh","label":"DSH","icon":"sparkle","currentConversation":true}],"selectedAgentId":"dsh","searchLabel":"Search models","query":"","modelsHeading":"Model","families":[{"id":"deepseek-v4","label":"DeepSeek V4","selected":true}]}}"##
+        let validPresent = ##"{"version":1,"runtimeId":"current-document","type":"model-picker-present","sessionId":"7","viewModel":{"dark":false,"touch":true,"layer":"models","reasoningLabel":"Reasoning","activeEffortId":"high","activeEffortDisplayLabel":"High","effortOptions":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"max","label":"Max"}],"currentModelLabel":"GPT-5.2","changeModelAriaLabel":"Change model, GPT-5.2","fastModeAvailable":true,"fastModeActive":true,"fastModeLabel":"Fast mode","canResetEffort":true,"resetEffortLabel":"Reset reasoning","machineTabs":[],"agentSectionLabel":"Agent","agentTabs":[{"id":"codex","label":"Codex","icon":"brandCodex","currentConversation":true},{"id":"claude","label":"Claude","icon":"brandClaude"},{"id":"cursor","label":"Cursor","icon":"brandCursor"},{"id":"api","label":"API models","icon":"model"}],"selectedAgentId":"codex","searchLabel":"Search models","query":"","modelsHeading":"Model","families":[{"id":"gpt-5.2","label":"GPT-5.2","selected":true},{"id":"gpt-5.2-codex","label":"GPT-5.2 Codex"},{"id":"o4-mini","label":"o4-mini","backupLabel":"Backup"},{"id":"gpt-4.1","label":"GPT-4.1"}],"configureLabel":"Manage models…"}}"##
         guard case .modelPickerPresent(let sid, let vmJSON) = MobileContainerProtocol.parseRequest(validPresent, expectedRuntimeId: activeRuntime) else {
             XCTFail("Expected model-picker-present request to parse")
             return
@@ -473,13 +477,28 @@ final class OpenCraftContainerTests: XCTestCase {
         }
 
         let hostVC = UIViewController()
+        hostVC.view.backgroundColor = UIColor(red: 0.969, green: 0.969, blue: 0.969, alpha: 1.0)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
         if scene == nil {
             window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         }
+
+        var backdropChatView: ValdiChatView?
+        if ValdiChatView.isAvailable() {
+            let backdropJSON = ##"{"conversationKey":"thread:mac:sheet-bg","dark":false,"touch":true,"safeAreaTop":50,"safeAreaBottom":34,"header":{"title":"Native UIKit Chat","subtitle":"/workspace/opencraft","showSidebarButton":true,"showSearchButton":true,"showNewChatButton":true,"showRightPanelButton":true},"items":[{"kind":"user-message","key":"u1","id":"msg-u1","blocks":[{"kind":"paragraph","key":"p1","spans":[{"kind":"text","text":"切换推理强度或选择其他 Agent 模型。"}]}],"timestampText":"12:50"},{"kind":"assistant-text","key":"t1","id":"txt-1","blocks":[{"kind":"heading","key":"h1","depth":3,"spans":[{"kind":"text","text":"模型与推理深度面板已对齐"}]},{"kind":"paragraph","key":"p2","spans":[{"kind":"text","text":"支持多机器页签、真实 Agent 品牌图标、无边框搜索与胶囊推理滑块。"}]}]}],"composer":{"visible":true,"presentation":"workbench","value":"","bufferSync":{"seq":1,"text":"","selection":[0,0]},"placeholder":"输入消息…","isStreaming":false,"attachmentsEnabled":true,"addLabel":"Add","modelLabel":"GPT-5.2","effortLabel":"High","fastActive":true,"primaryAction":"send","primaryActionLabel":"Send","primaryDisabled":true},"labels":{"sidebarButton":"Sidebar","newChatButton":"New chat","searchButton":"Search","rightPanelButton":"Panel","loadOlder":"Load earlier","loadingOlder":"Loading…","backToLatest":"Back to latest","copyCode":"Copy","copied":"Copied","copyCommand":"Copy","copyOutput":"Copy","copyResponse":"Copy","copyMessage":"Copy","forkTurn":"Branch","retryTurn":"Retry","hooksLabel":"Hooks","hooksSummary":"Hooks","reviewDiff":"View","showMoreFiles":"More","showFewerFiles":"Fewer","writingPlan":"Writing…","copyPlan":"Copy","expandPlan":"Expand","collapsePlan":"Collapse","denyApproval":"Deny","otherOptionPlaceholder":"Other…","sendAnswer":"Send"}}"##
+            if let bgProps = try? JSONSerialization.jsonObject(with: Data(backdropJSON.utf8)) as? [String: Any] {
+                let cv = ValdiChatView(frame: window.bounds)
+                cv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                hostVC.view.addSubview(cv)
+                cv.presentSession("99", rawProps: bgProps, stageRect: window.bounds, hasStageRect: true)
+                backdropChatView = cv
+            }
+        }
+
         window.rootViewController = hostVC
         window.makeKeyAndVisible()
+        try await Task.sleep(nanoseconds: 250_000_000)
         hostVC.present(sheetVC, animated: false)
         try await Task.sleep(nanoseconds: 450_000_000)
 
@@ -490,6 +509,7 @@ final class OpenCraftContainerTests: XCTestCase {
         }
         XCTAssertFalse(containsWebView(sheetVC.view), "Native Valdi model picker sheet must inflate pure UIViews with zero WKWebViews")
         XCTAssertGreaterThan(sheetVC.view.subviews.count, 0, "Expected SCValdiRootView subview inside sheet")
+        XCTAssertLessThan(sheetVC.view.frame.height, window.bounds.height * 0.78, "Custom detent must fit model list height rather than stretching to full screen")
         XCTAssertNil(recordedAction)
 
         if let nativeSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_VALDI"] {
@@ -501,6 +521,738 @@ final class OpenCraftContainerTests: XCTestCase {
                 try? png.write(to: URL(fileURLWithPath: nativeSnapshotPath))
             }
         }
+
+        if let darkSheetPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_VALDI_DARK"] {
+            if let cv = backdropChatView {
+                let darkBgJSON = ##"{"conversationKey":"thread:mac:sheet-bg","dark":true,"touch":true,"safeAreaTop":50,"safeAreaBottom":34,"header":{"title":"Native UIKit Chat","subtitle":"/workspace/opencraft","showSidebarButton":true,"showSearchButton":true,"showNewChatButton":true,"showRightPanelButton":true},"items":[{"kind":"user-message","key":"u1","id":"msg-u1","blocks":[{"kind":"paragraph","key":"p1","spans":[{"kind":"text","text":"切换推理强度或选择其他 Agent 模型。"}]}],"timestampText":"12:50"},{"kind":"assistant-text","key":"t1","id":"txt-1","blocks":[{"kind":"heading","key":"h1","depth":3,"spans":[{"kind":"text","text":"模型与推理深度面板已对齐"}]},{"kind":"paragraph","key":"p2","spans":[{"kind":"text","text":"支持多机器页签、真实 Agent 品牌图标、无边框搜索与胶囊推理滑块。"}]}]}],"composer":{"visible":true,"presentation":"workbench","value":"","bufferSync":{"seq":1,"text":"","selection":[0,0]},"placeholder":"输入消息…","isStreaming":false,"attachmentsEnabled":true,"addLabel":"Add","modelLabel":"Claude Opus 4.6","effortLabel":"High","fastActive":false,"primaryAction":"send","primaryActionLabel":"Send","primaryDisabled":true},"labels":{"sidebarButton":"Sidebar","newChatButton":"New chat","searchButton":"Search","rightPanelButton":"Panel","loadOlder":"Load earlier","loadingOlder":"Loading…","backToLatest":"Back to latest","copyCode":"Copy","copied":"Copied","copyCommand":"Copy","copyOutput":"Copy","copyResponse":"Copy","copyMessage":"Copy","forkTurn":"Branch","retryTurn":"Retry","hooksLabel":"Hooks","hooksSummary":"Hooks","reviewDiff":"View","showMoreFiles":"More","showFewerFiles":"Fewer","writingPlan":"Writing…","copyPlan":"Copy","expandPlan":"Expand","collapsePlan":"Collapse","denyApproval":"Deny","otherOptionPlaceholder":"Other…","sendAnswer":"Send"}}"##
+                if let darkBgProps = try? JSONSerialization.jsonObject(with: Data(darkBgJSON.utf8)) as? [String: Any] {
+                    cv.updateSession("99", rawProps: darkBgProps, stageRect: window.bounds, hasStageRect: true)
+                }
+            }
+            var darkProps = rawProps
+            darkProps["dark"] = true
+            darkProps["machineTabs"] = [
+                ["id": "mac", "label": "MacBook Pro", "badgeLabel": "Local", "icon": "laptop", "activeTarget": true],
+                ["id": "cloud", "label": "Cloud Dev", "badgeLabel": "Remote", "icon": "cloud", "activeTarget": false]
+            ]
+            darkProps["selectedMachineId"] = "mac"
+            darkProps["selectedAgentId"] = "claude"
+            darkProps["families"] = [
+                ["id": "claude-opus-4.6", "label": "Claude Opus 4.6", "selected": true],
+                ["id": "claude-sonnet-4.6", "label": "Claude Sonnet 4.6"],
+                ["id": "claude-haiku-4.5", "label": "Claude Haiku 4.5", "backupLabel": "Backup"]
+            ]
+            sheetVC.update(withRawProps: darkProps)
+            try await Task.sleep(nanoseconds: 450_000_000)
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: darkSheetPath))
+            }
+        }
+
+        if let effortSheetPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_VALDI_EFFORT"] {
+            var effortProps = rawProps
+            effortProps["dark"] = true
+            effortProps["layer"] = "effort"
+            sheetVC.update(withRawProps: effortProps)
+            try await Task.sleep(nanoseconds: 450_000_000)
+            XCTAssertLessThan(sheetVC.view.frame.height, 260, "Effort capsule sheet must shrink to compact custom detent")
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: effortSheetPath))
+            }
+        }
+
         sheetVC.dismiss(animated: false)
+        backdropChatView?.dismissSession("99")
+    }
+
+    @MainActor
+    func testLiveRuntimeValdiChatViewMountsPureUIKitChatSurface() async throws {
+        let validPresent = ##"{"version":1,"runtimeId":"current-document","type":"native-chat-present","sessionId":"1","stageRect":{"x":0,"y":0,"width":393,"height":852},"viewModel":{"conversationKey":"thread:mac:demo-1","dark":false,"touch":true,"safeAreaTop":50,"safeAreaBottom":34,"hasOlderHistory":true,"loadingOlderHistory":false,"header":{"title":"Native UIKit Chat","subtitle":"/workspace/opencraft","isStreaming":false,"showSidebarButton":true,"showSearchButton":true,"showNewChatButton":true,"showRightPanelButton":true},"items":[{"kind":"user-message","key":"u1","id":"msg-u1","blocks":[{"kind":"paragraph","key":"p1","spans":[{"kind":"text","text":"请用原生 UIKit 挂载整页 Valdi Chat View，绕开 WKWebView 实现 120fps 聊天体验。"}]}],"timestampText":"10:42","copyText":"请用原生 UIKit 挂载整页 Valdi Chat View"},{"kind":"activity","key":"a1","id":"act-1","showOuterToggle":true,"initialOuterOpen":true,"outerWorking":false,"outerHeaderLabel":"Worked for 8s · 2 tools","preToggleGroups":[],"bodyGroups":[{"id":"g1","standalone":false,"headerText":"Edited 2 files","icon":"patch","running":false,"canExpand":true,"open":true,"rows":[{"kind":"patch","id":"r1","state":"completed","summary":"Edited ValdiChatView.m","files":[{"key":"f1","verb":"Edited","pathLabel":"ValdiChatView.m","targetPath":"apps/ios/OpenCraft/ValdiChatView.m","additions":245,"deletions":0}]}]}],"inlineSubagentRow":null},{"kind":"assistant-text","key":"t1","id":"txt-1","blocks":[{"kind":"heading","key":"h1","depth":3,"spans":[{"kind":"text","text":"120fps 原生 UIKit 聊天引擎已就绪"}]},{"kind":"paragraph","key":"p2","spans":[{"kind":"text","text":"主对话流已直接通过 "},{"kind":"code","text":"SCValdiRuntime"},{"kind":"text","text":" 渲染为纯正的 UIView / UIScrollView / UITextView 层级，完全脱离 WKWebView DOM。"}]},{"kind":"code-fence","key":"c1","language":"objc","code":"[runtime loadViewWithComponentPath:@\"MobileNativeChatSurface@opencraft_design_valdi/src/MobileNativeChatSurface\"];","tokens":[]}]},{"kind":"resource","key":"res1","id":"diff-1","turnId":"turn-1","card":{"kind":"turn-diff","id":"diff-1","headerTitle":"2 files changed","additions":318,"deletions":4,"statsAvailable":true,"canReview":true,"viewChangesLabel":"View changes","files":[{"path":"apps/ios/OpenCraft/ValdiChatView.m","additions":245,"deletions":0},{"path":"packages/design-system-valdi/src/MobileNativeChatSurface.tsx","additions":73,"deletions":4}]}},{"kind":"turn-actions","key":"ta1","id":"frame-1","turnId":"turn-1","visible":true,"canCopy":true,"copyText":"120fps 原生 UIKit 聊天引擎已就绪","showFork":true,"showRetry":false,"showHookStats":false,"timestampText":"10:43"}],"composer":{"visible":true,"presentation":"workbench","value":"","bufferSync":{"seq":1,"text":"","selection":[0,0]},"placeholder":"继续输入消息，体验零回显原生输入…","isStreaming":false,"attachmentsEnabled":true,"addLabel":"Add","attachFilesLabel":"Attach files","modelLabel":"DeepSeek V4","effortLabel":"High","fastActive":true,"showPermissions":true,"permissionsLabel":"Accept edits","stopVisible":false,"primaryAction":"send","primaryActionLabel":"Send message","stopLabel":"Stop response","primaryDisabled":true},"labels":{"sidebarButton":"Sidebar","newChatButton":"New chat","searchButton":"Search","rightPanelButton":"Panel","loadOlder":"Load earlier messages","loadingOlder":"Loading…","backToLatest":"Back to latest","copyCode":"Copy","copied":"Copied","copyCommand":"Copy command","copyOutput":"Copy output","copyResponse":"Copy response","copyMessage":"Copy message","forkTurn":"Branch","retryTurn":"Retry","hooksLabel":"Hooks","hooksSummary":"Hooks","reviewDiff":"View changes","showMoreFiles":"More","showFewerFiles":"Fewer","writingPlan":"Writing…","copyPlan":"Copy plan","expandPlan":"Expand","collapsePlan":"Collapse","denyApproval":"Deny","otherOptionPlaceholder":"Other…","sendAnswer":"Send answer"}}}"##
+
+        guard case .nativeChatPresent(let sid, let rect, let vmJSON) = MobileContainerProtocol.parseRequest(validPresent, expectedRuntimeId: activeRuntime) else {
+            XCTFail("Expected native-chat-present request to parse")
+            return
+        }
+        XCTAssertEqual(sid, "1")
+        XCTAssertEqual(rect, MobileAnchorRect(x: 0, y: 0, width: 393, height: 852))
+
+        let validDismiss = ##"{"version":1,"runtimeId":"current-document","type":"native-chat-dismiss","sessionId":"1"}"##
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(validDismiss, expectedRuntimeId: activeRuntime),
+            .nativeChatDismiss(sessionId: "1")
+        )
+
+        let actionEventJSON = MobileContainerEvent.nativeChatAction(
+            sessionId: "1",
+            action: "composer-open-model-picker",
+            payloadJSON: "{}"
+        ).serializedPayload(runtimeId: activeRuntime)
+        XCTAssertTrue(actionEventJSON?.contains("native-chat-action") == true)
+
+        guard ValdiChatView.isAvailable() else {
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                XCTFail("Expected ValdiChatView to be available when OpenCraftValdi is linked")
+            }
+            return
+        }
+
+        let rawProps = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(vmJSON.utf8)) as? [String: Any])
+        let hostVC = UIViewController()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        if scene == nil {
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        }
+        window.rootViewController = hostVC
+        window.makeKeyAndVisible()
+
+        let chatView = ValdiChatView(frame: window.bounds)
+        chatView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        hostVC.view.addSubview(chatView)
+
+        var emittedActions: [(String, String, String)] = []
+        chatView.onAction = { sessionId, action, payload in
+            emittedActions.append((sessionId, action, payload))
+        }
+        chatView.presentSession(sid, rawProps: rawProps, stageRect: window.bounds, hasStageRect: true)
+        chatView.setNeedsLayout()
+        chatView.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 500_000_000)
+
+        func containsWebView(_ view: UIView) -> Bool {
+            if view is WKWebView { return true }
+            for sub in view.subviews where containsWebView(sub) { return true }
+            return false
+        }
+        func containsScrollView(_ view: UIView) -> Bool {
+            if view is UIScrollView { return true }
+            for sub in view.subviews where containsScrollView(sub) { return true }
+            return false
+        }
+        func containsTextView(_ view: UIView) -> Bool {
+            if view is UITextView { return true }
+            for sub in view.subviews where containsTextView(sub) { return true }
+            return false
+        }
+
+        func findFirstScrollView(_ view: UIView) -> UIScrollView? {
+            if let sv = view as? UIScrollView { return sv }
+            for sub in view.subviews {
+                if let found = findFirstScrollView(sub) { return found }
+            }
+            return nil
+        }
+
+        func countValdiImageViews(_ view: UIView) -> Int {
+            let className = NSStringFromClass(type(of: view))
+            var count = (view is UIImageView || className.contains("ImageView")) ? 1 : 0
+            for sub in view.subviews {
+                count += countValdiImageViews(sub)
+            }
+            return count
+        }
+
+        func collectLabelTexts(_ view: UIView, into out: inout [String]) {
+            if let lbl = view as? UILabel, let text = lbl.text {
+                out.append(text)
+            }
+            for sub in view.subviews {
+                collectLabelTexts(sub, into: &out)
+            }
+        }
+
+        XCTAssertEqual(chatView.activeSessionId, sid)
+        XCTAssertFalse(chatView.isHidden, "ValdiChatView must become visible after presentSession")
+        XCTAssertFalse(containsWebView(chatView), "ValdiChatView must inflate 100% pure UIKit views with zero WKWebViews")
+        XCTAssertTrue(containsScrollView(chatView), "ValdiChatView must mount native UIScrollView (SCValdiScrollView)")
+        XCTAssertTrue(containsTextView(chatView), "ValdiChatView must mount native UITextView (SCValdiTextView) for composer")
+        XCTAssertGreaterThanOrEqual(countValdiImageViews(chatView), 10, "All header, activity, resource, turn-action, and composer icons must render as native SCValdiImageViews via ValdiIconImageLoader")
+        var renderedLabels: [String] = []
+        collectLabelTexts(chatView, into: &renderedLabels)
+        for forbiddenDingbat in ["\u{25A2}", "\u{2315}", "\u{2442}", "\u{29C9}"] {
+            XCTAssertFalse(renderedLabels.contains(forbiddenDingbat), "UIKit chat view must never render Unicode fallback dingbat \(forbiddenDingbat)")
+        }
+        if let primaryScroll = findFirstScrollView(chatView) {
+            XCTAssertGreaterThan(primaryScroll.bounds.height, 400, "Primary conversation scroll view must expand to fill viewport")
+            XCTAssertGreaterThan(primaryScroll.contentSize.height, 400, "Conversation items must lay out non-empty content height")
+            if primaryScroll.contentSize.height <= primaryScroll.bounds.height {
+                XCTAssertEqual(primaryScroll.contentOffset.y, 0, accuracy: 1.0, "Short conversations must not overscroll past top before viewport layout")
+            }
+        }
+        XCTAssertTrue(emittedActions.isEmpty)
+
+        if let chatSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_CHAT"] {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: chatSnapshotPath))
+            }
+        }
+
+        if let darkSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_CHAT_DARK"] {
+            var darkProps = rawProps
+            darkProps["dark"] = true
+            chatView.updateSession(sid, rawProps: darkProps, stageRect: window.bounds, hasStageRect: true)
+            try await Task.sleep(nanoseconds: 250_000_000)
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: darkSnapshotPath))
+            }
+        }
+
+        // Verify container-level ValdiEnvironment dual-density cascade (touch: true -> touch: false):
+        // GlassIconPill ("oc-native-chat-sidebar-btn") inherits 42pt in touch density and shrinks to 34pt in compact density without prop-drilling.
+        func findView(withAccessibilityId targetId: String, in root: UIView) -> UIView? {
+            if root.accessibilityIdentifier == targetId { return root }
+            for sub in root.subviews {
+                if let found = findView(withAccessibilityId: targetId, in: sub) { return found }
+            }
+            return nil
+        }
+
+        let sidebarPillTouch = try XCTUnwrap(findView(withAccessibilityId: "oc-native-chat-sidebar-btn", in: chatView))
+        XCTAssertEqual(sidebarPillTouch.bounds.height, 42.0, accuracy: 1.0, "Touch container density must render 42pt GlassIconPill header control via ValdiEnvironment")
+
+        var compactProps = rawProps
+        compactProps["dark"] = true
+        compactProps["touch"] = false
+        if var comp = compactProps["composer"] as? [String: Any] {
+            comp["value"] = "Inspect @App"
+            comp["suggestions"] = [
+                "kind": "mention",
+                "ariaLabel": "Workspace references",
+                "heading": "Files & Conversations",
+                "selectedIndex": 0,
+                "items": [
+                    ["id": "file:apps/ios/OpenCraft/WorkbenchWebView.swift", "kind": "mention", "prefix": "@", "label": "WorkbenchWebView.swift", "detail": "apps/ios/OpenCraft", "icon": "file"],
+                    ["id": "file:packages/design-system-valdi/src/Environment.tsx", "kind": "mention", "prefix": "@", "label": "Environment.tsx", "detail": "packages/design-system-valdi/src", "icon": "sparkle"],
+                    ["id": "thread:t-arch", "kind": "mention", "prefix": "@", "label": "Valdi 120fps Architecture", "detail": "Recent thread", "icon": "chat"]
+                ]
+            ]
+            compactProps["composer"] = comp
+        }
+        chatView.updateSession(sid, rawProps: compactProps, stageRect: window.bounds, hasStageRect: true)
+        try await Task.sleep(nanoseconds: 280_000_000)
+
+        let sidebarPillCompact = try XCTUnwrap(findView(withAccessibilityId: "oc-native-chat-sidebar-btn", in: chatView))
+        XCTAssertEqual(sidebarPillCompact.bounds.height, 34.0, accuracy: 1.0, "Compact container density (touch: false) must cascade through ValdiEnvironment and shrink GlassIconPill to 34pt")
+        let suggestionsCard = try XCTUnwrap(findView(withAccessibilityId: "oc-valdi-composer-suggestions", in: chatView), "Inline @ suggestions card must mount in native UIKit hierarchy")
+        XCTAssertGreaterThan(suggestionsCard.bounds.height, 80.0, "Native UIKit @ suggestions card must have non-zero interactive frame")
+
+        if let compactSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_NATIVE_CHAT_COMPACT"] {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: compactSnapshotPath))
+            }
+        }
+
+        // Verify interactive 1:1 drawer translation & spring cancel reset
+        chatView.setInteractiveDrawerTranslation(84.0)
+        XCTAssertGreaterThan(chatView.transform.tx, 60.0, "Interactive drawer edge pan must apply rubber-banded horizontal translation")
+        chatView.cancelInteractiveDrawerGesture()
+
+        chatView.dismissSession(sid)
+        XCTAssertNil(chatView.activeSessionId)
+        try await Task.sleep(nanoseconds: 240_000_000)
+        XCTAssertTrue(chatView.isHidden, "ValdiChatView must hide cleanly after animated dismissSession")
+    }
+
+    func testValdiIconImageLoaderRasterizesCrispVectorSVGs() throws {
+        let samples: [(String, String, CGFloat, String)] = [
+            (
+                "search",
+                #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M17.5 10.75a6.75 6.75 0 1 1-13.5 0 6.75 6.75 0 0 1 13.5 0ZM15.5 15.5l5 5" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                20,
+                "#303030"
+            ),
+            (
+                "diffFile",
+                #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M13.5 3.5h-6A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V9l-5.5-5.5Z" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.5 3.5v4A1.5 1.5 0 0 0 15 9h4" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 12.5h5m-2.5-2.5v5m-2.5 2.5h5" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                16,
+                "rgba(48, 48, 48, 0.695)"
+            ),
+            (
+                "panelRight",
+                #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none"><path transform="translate(20 0) scale(-1 1)" d="M4 4h12v12H4z" fill="black"/></svg>"#,
+                20,
+                "#ededed"
+            )
+        ]
+
+        for (name, svg, ptSize, color) in samples {
+            let img = try XCTUnwrap(
+                ValdiIconImageLoader.rasterizeSVG(svg, pointSize: ptSize, colorString: color, scale: 3.0),
+                "Expected non-nil @3x bitmap for \(name)"
+            )
+            XCTAssertEqual(img.size.width, ptSize, accuracy: 0.01)
+            XCTAssertEqual(img.size.height, ptSize, accuracy: 0.01)
+            XCTAssertEqual(img.scale, 3.0, accuracy: 0.01)
+            let cgImg = try XCTUnwrap(img.cgImage)
+            XCTAssertEqual(cgImg.width, Int(ptSize * 3))
+            XCTAssertEqual(cgImg.height, Int(ptSize * 3))
+            let data = try XCTUnwrap(cgImg.dataProvider?.data)
+            let ptr = CFDataGetBytePtr(data)!
+            let len = CFDataGetLength(data)
+            var opaquePixels = 0
+            for idx in stride(from: 3, to: len, by: 4) where ptr[idx] > 16 {
+                opaquePixels += 1
+            }
+            XCTAssertGreaterThan(opaquePixels, 20, "SVG icon \(name) must paint visible non-transparent vector strokes")
+        }
+    }
+
+    func testAppearanceProtocolSupportsOptionalUiDensity() {
+        let rid = "runtime-density-test-1"
+        let touchPayload = ##"{"version":1,"runtimeId":"runtime-density-test-1","type":"appearance","resolvedTheme":"dark","edgeBackgroundColor":"#181818","uiDensity":"touch"}"##
+        let compactPayload = ##"{"version":1,"runtimeId":"runtime-density-test-1","type":"appearance","resolvedTheme":"light","edgeBackgroundColor":"#ffffff","uiDensity":"compact"}"##
+        let legacyPayload = ##"{"version":1,"runtimeId":"runtime-density-test-1","type":"appearance","resolvedTheme":"dark","edgeBackgroundColor":"#181818"}"##
+        let invalidPayload = ##"{"version":1,"runtimeId":"runtime-density-test-1","type":"appearance","resolvedTheme":"dark","edgeBackgroundColor":"#181818","uiDensity":"bogus"}"##
+
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(touchPayload, expectedRuntimeId: rid),
+            .appearance(MobileAppearance(resolvedTheme: .dark, edgeBackgroundColor: "#181818", uiDensity: .touch))
+        )
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(compactPayload, expectedRuntimeId: rid),
+            .appearance(MobileAppearance(resolvedTheme: .light, edgeBackgroundColor: "#ffffff", uiDensity: .compact))
+        )
+        XCTAssertEqual(
+            MobileContainerProtocol.parseRequest(legacyPayload, expectedRuntimeId: rid),
+            .appearance(MobileAppearance(resolvedTheme: .dark, edgeBackgroundColor: "#181818", uiDensity: nil))
+        )
+        XCTAssertNil(MobileContainerProtocol.parseRequest(invalidPayload, expectedRuntimeId: rid))
+    }
+
+    @MainActor
+    func testValdiOverlaySourceSettingsRendersBrandMarkAndQrAction() async throws {
+        guard ValdiOverlayView.isRuntimeLinked() else {
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                XCTFail("Expected ValdiOverlayView to be linked")
+            }
+            return
+        }
+        let hostVC = UIViewController()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        if scene == nil {
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        }
+        window.rootViewController = hostVC
+        window.makeKeyAndVisible()
+
+        let overlay = ValdiOverlayView(frame: window.bounds)
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        hostVC.view.addSubview(overlay)
+
+        var didTriggerQr = false
+        overlay.onScanQR = { didTriggerQr = true }
+        XCTAssertNotNil(overlay.onScanQR)
+        XCTAssertFalse(didTriggerQr)
+
+        let strings = MobileStrings.current()
+        overlay.applyState([
+            "mode": "source-settings",
+            "dark": true,
+            "touch": true,
+            "sourceKind": "self-hosted",
+            "sourceUrl": "https://craft.internal.example",
+            "sourceLabel": strings.source,
+            "sourceDescription": strings.description,
+            "bundledLabel": strings.bundled,
+            "selfHostedLabel": strings.selfHosted,
+            "urlLabel": strings.url,
+            "urlPlaceholder": "https://opencraft.example.com",
+            "clearLabel": strings.clearInput,
+            "privacyHint": strings.privacy,
+            "scanQrLabel": strings.scanQR,
+            "applyLabel": strings.apply,
+            "cancelLabel": strings.cancel,
+        ], interactiveModal: true, floatingControlVisible: false)
+        overlay.setNeedsLayout()
+        overlay.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 350_000_000)
+
+        if let sourceSnapshotPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_SOURCE_SETTINGS"] {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let img = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: sourceSnapshotPath))
+            }
+        }
+
+        overlay.applyState(["mode": "idle", "dark": true, "touch": true], interactiveModal: false, floatingControlVisible: false)
+    }
+
+    @MainActor
+    func testPureNativeValdiWorkbenchMountsZeroWKWebViewsOnIPadAndIPhone() async throws {
+        guard ValdiNativeWorkbenchViewController.isAvailable() else {
+            if ProcessInfo.processInfo.environment["OPENCRAFT_EXPECT_VALDI_LINKED"] == "1" {
+                XCTFail("Expected ValdiNativeWorkbenchViewController to be available when OpenCraftValdi is linked")
+            }
+            return
+        }
+
+        func containsAnyWKWebView(_ view: UIView) -> Bool {
+            if view is WKWebView { return true }
+            return view.subviews.contains(where: containsAnyWKWebView)
+        }
+
+        func findByAccessibilityId(_ view: UIView, _ id: String) -> UIView? {
+            if view.accessibilityIdentifier == id { return view }
+            for sub in view.subviews {
+                if let hit = findByAccessibilityId(sub, id) { return hit }
+            }
+            return nil
+        }
+
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let ipadWindow = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 1032, height: 1376))
+        ipadWindow.frame = CGRect(x: 0, y: 0, width: 1032, height: 1376)
+
+        let nativeVC = ValdiNativeWorkbenchViewController()
+        ipadWindow.rootViewController = nativeVC
+        ipadWindow.makeKeyAndVisible()
+        nativeVC.view.frame = ipadWindow.bounds
+        nativeVC.view.setNeedsLayout()
+        nativeVC.view.layoutIfNeeded()
+
+        try await Task.sleep(nanoseconds: 450_000_000)
+
+        XCTAssertFalse(
+            containsAnyWKWebView(ipadWindow),
+            "Bundled pure native OpenCraft workbench must contain zero WKWebView instances"
+        )
+        let rootView = try XCTUnwrap(
+            findByAccessibilityId(nativeVC.view, "oc-pure-native-workbench-root"),
+            "Pure Valdi workbench root must mount on iPad"
+        )
+        XCTAssertGreaterThanOrEqual(rootView.bounds.width, 1000)
+
+        let splitSidebar = try XCTUnwrap(
+            findByAccessibilityId(nativeVC.view, "oc-native-split-sidebar"),
+            "Wide iPad viewport must mount persistent 288pt Valdi split sidebar"
+        )
+        XCTAssertEqual(splitSidebar.bounds.width, 288, accuracy: 1.5)
+
+        let basePlane = try XCTUnwrap(
+            findByAccessibilityId(nativeVC.view, "oc-native-shell-base-plane"),
+            "Split shell must mount a unified full-window base plane behind both sidebar and stage corner spandrels"
+        )
+        XCTAssertEqual(basePlane.bounds.width, rootView.bounds.width, accuracy: 1.5)
+
+        let resizeHandle = try XCTUnwrap(
+            findByAccessibilityId(nativeVC.view, "oc-sidebar-resize-handle"),
+            "Wide split layout must mount interactive horizontal sidebar resize handle"
+        )
+        XCTAssertEqual(resizeHandle.bounds.width, 22, accuracy: 1.5)
+
+        // Verify Composer <textview> hides SCValdiTextViewPlaceholder immediately on IME markedText and plain typing
+        do {
+            let composerVC = ValdiNativeWorkbenchViewController()
+            composerVC.initialRouteHint = "conversation"
+            ipadWindow.rootViewController = composerVC
+            composerVC.view.frame = ipadWindow.bounds
+            composerVC.view.setNeedsLayout()
+            composerVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 400_000_000)
+
+            let composerInputHost = try XCTUnwrap(
+                findByAccessibilityId(composerVC.view, "oc-valdi-composer-input"),
+                "Conversation route must mount Valdi composer <textview>"
+            )
+            let textViews = composerInputHost.subviews.compactMap { $0 as? UITextView }
+            let editableTV = try XCTUnwrap(textViews.first(where: { $0.isEditable }))
+            let placeholderTV = try XCTUnwrap(textViews.first(where: { !$0.isUserInteractionEnabled }))
+
+            XCTAssertFalse(placeholderTV.isHidden, "Placeholder must be visible when composer is empty")
+
+            editableTV.setMarkedText("....", selectedRange: NSRange(location: 4, length: 0))
+            XCTAssertTrue(placeholderTV.isHidden, "Placeholder must hide immediately during IME markedText composition")
+
+            editableTV.unmarkText()
+            editableTV.insertText("hello")
+            try await Task.sleep(nanoseconds: 120_000_000)
+            XCTAssertTrue(placeholderTV.isHidden, "Placeholder must stay hidden while typing with lineHeightAbsolute")
+
+            while editableTV.hasText {
+                editableTV.deleteBackward()
+            }
+            try await Task.sleep(nanoseconds: 80_000_000)
+            XCTAssertEqual(editableTV.text, "")
+            XCTAssertFalse(placeholderTV.isHidden, "Placeholder must reappear once all text is deleted")
+
+            ipadWindow.rootViewController = nativeVC
+        }
+
+        if let chatSnapPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_PURE_NATIVE_CHAT"] {
+            let chatVC = ValdiNativeWorkbenchViewController()
+            chatVC.initialRouteHint = "conversation"
+            ipadWindow.rootViewController = chatVC
+            chatVC.view.frame = ipadWindow.bounds
+            chatVC.view.setNeedsLayout()
+            chatVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 450_000_000)
+            XCTAssertFalse(containsAnyWKWebView(ipadWindow))
+            XCTAssertNotNil(findByAccessibilityId(chatVC.view, "oc-mobile-native-chat-root"))
+            let renderer = UIGraphicsImageRenderer(bounds: ipadWindow.bounds)
+            let img = renderer.image { _ in
+                ipadWindow.drawHierarchy(in: ipadWindow.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: chatSnapPath))
+            }
+        }
+
+        if let appearanceSnapPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_PURE_NATIVE_APPEARANCE"] {
+            let settingsVC = ValdiNativeWorkbenchViewController()
+            settingsVC.initialRouteHint = "settings:appearance"
+            ipadWindow.rootViewController = settingsVC
+            settingsVC.view.frame = ipadWindow.bounds
+            settingsVC.view.setNeedsLayout()
+            settingsVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 450_000_000)
+            XCTAssertFalse(containsAnyWKWebView(ipadWindow))
+            let renderer = UIGraphicsImageRenderer(bounds: ipadWindow.bounds)
+            let img = renderer.image { _ in
+                ipadWindow.drawHierarchy(in: ipadWindow.bounds, afterScreenUpdates: true)
+            }
+            if let png = img.pngData() {
+                try? png.write(to: URL(fileURLWithPath: appearanceSnapPath))
+            }
+            ipadWindow.rootViewController = nativeVC
+        }
+
+        // Verify SelectMenu ("oc-appearance-language") expands in-flow on UIKit with tappable option rows inside parent bounds
+        do {
+            let appearanceVC = ValdiNativeWorkbenchViewController()
+            appearanceVC.initialRouteHint = "settings:appearance"
+            ipadWindow.rootViewController = appearanceVC
+            appearanceVC.view.frame = ipadWindow.bounds
+            appearanceVC.view.setNeedsLayout()
+            appearanceVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 400_000_000)
+
+            let langTrigger = try XCTUnwrap(
+                findByAccessibilityId(appearanceVC.view, "oc-appearance-language"),
+                "Appearance settings must mount SelectMenu trigger oc-appearance-language"
+            )
+            XCTAssertNil(findByAccessibilityId(appearanceVC.view, "oc-appearance-language-option-en-US"))
+
+            // Verify real UIKit UIWindow.hitTest reaches langTrigger (not swallowed by any overlay)
+            let triggerCenterInWindow = langTrigger.convert(
+                CGPoint(x: langTrigger.bounds.midX, y: langTrigger.bounds.midY),
+                to: ipadWindow
+            )
+            let hitBeforeOpen = try XCTUnwrap(ipadWindow.hitTest(triggerCenterInWindow, with: nil))
+            XCTAssertTrue(
+                hitBeforeOpen === langTrigger || hitBeforeOpen.isDescendant(of: langTrigger),
+                "UIWindow.hitTest must reach SelectMenu trigger oc-appearance-language"
+            )
+
+            // Trigger SCValdiTapGestureRecognizer on langTrigger
+            XCTAssertTrue(ValdiNativeWorkbenchViewController.simulateValdiTap(on: langTrigger))
+            try await Task.sleep(nanoseconds: 350_000_000)
+            appearanceVC.view.layoutIfNeeded()
+
+            let enOption = try XCTUnwrap(
+                findByAccessibilityId(appearanceVC.view, "oc-appearance-language-option-en-US"),
+                "Tapping SelectMenu trigger on iPad UIKit must expand interactive option menu"
+            )
+            XCTAssertGreaterThan(enOption.bounds.height, 30, "Language menu option must lay out with touch-friendly height")
+
+            // Verify real UIKit UIWindow.hitTest reaches the expanded option (inside parent bounds, not occluded by sibling rows)
+            let optionCenterInWindow = enOption.convert(
+                CGPoint(x: enOption.bounds.midX, y: enOption.bounds.midY),
+                to: ipadWindow
+            )
+            let hitWhenOpen = try XCTUnwrap(ipadWindow.hitTest(optionCenterInWindow, with: nil))
+            XCTAssertTrue(
+                hitWhenOpen === enOption || hitWhenOpen.isDescendant(of: enOption),
+                "UIWindow.hitTest must reach expanded SelectMenu option oc-appearance-language-option-en-US"
+            )
+
+            if let menuSnapPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_LANGUAGE_MENU_OPEN"] {
+                let renderer = UIGraphicsImageRenderer(bounds: ipadWindow.bounds)
+                let img = renderer.image { _ in
+                    ipadWindow.drawHierarchy(in: ipadWindow.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: menuSnapPath))
+                }
+            }
+        }
+
+        // Verify Settings -> Chat renders bidirectional Web <-> Valdi Composer & Timeline engine switches + pure-native shell toggle
+        do {
+            let parsedSwitch = MobileContainerProtocol.parseRequest(
+                #"{"version":1,"runtimeId":"rt-1","type":"switch-bundled-shell","mode":"pure-native"}"#,
+                expectedRuntimeId: "rt-1"
+            )
+            XCTAssertEqual(parsedSwitch, .switchBundledShell(mode: "pure-native"))
+            XCTAssertNil(
+                MobileContainerProtocol.parseRequest(
+                    #"{"version":1,"runtimeId":"rt-1","type":"switch-bundled-shell","mode":"invalid"}"#,
+                    expectedRuntimeId: "rt-1"
+                )
+            )
+
+            let chatSettingsVC = ValdiNativeWorkbenchViewController()
+            chatSettingsVC.initialRouteHint = "settings:chat"
+            var switchedSelection: (String, String)?
+            chatSettingsVC.onSwitchToWebWorkbench = { comp, tl, _ in
+                switchedSelection = (comp, tl)
+            }
+            ipadWindow.rootViewController = chatSettingsVC
+            chatSettingsVC.view.frame = ipadWindow.bounds
+            chatSettingsVC.view.setNeedsLayout()
+            chatSettingsVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 400_000_000)
+
+            let composerSeg = try XCTUnwrap(
+                findByAccessibilityId(chatSettingsVC.view, "oc-chat-composer-engine"),
+                "Pure native Chat Settings must expose Composer Engine Web/Valdi switcher"
+            )
+            let timelineSeg = try XCTUnwrap(
+                findByAccessibilityId(chatSettingsVC.view, "oc-chat-timeline-engine"),
+                "Pure native Chat Settings must expose Message Timeline Engine Web/Valdi switcher"
+            )
+            let pureShellToggle = try XCTUnwrap(
+                findByAccessibilityId(chatSettingsVC.view, "oc-chat-pure-native-shell-toggle"),
+                "Pure native Chat Settings must expose 120fps pure-native shell toggle"
+            )
+            XCTAssertGreaterThan(composerSeg.bounds.height, 28)
+            XCTAssertGreaterThan(timelineSeg.bounds.height, 28)
+            XCTAssertGreaterThan(pureShellToggle.bounds.height, 24)
+            XCTAssertNil(switchedSelection)
+
+            if let chatSettingsSnapPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_PURE_NATIVE_CHAT_SETTINGS"] {
+                let renderer = UIGraphicsImageRenderer(bounds: ipadWindow.bounds)
+                let img = renderer.image { _ in
+                    ipadWindow.drawHierarchy(in: ipadWindow.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: chatSettingsSnapPath))
+                }
+            }
+
+            ipadWindow.rootViewController = nativeVC
+        }
+
+        // Verify shell top-left Liquid Glass sidebar toggle ("oc-shell-sidebar-toggle"), iPadOS 26 window-controls safe area, & See/Mist atmospheric gradient themes
+        do {
+            let seeAppearanceVC = ValdiNativeWorkbenchViewController()
+            seeAppearanceVC.initialRouteHint = "settings:appearance@see"
+            seeAppearanceVC.testSafeHeaderLeftOverride = 72.0
+            seeAppearanceVC.testSafeHeaderTopOverride = 50.0
+            ipadWindow.rootViewController = seeAppearanceVC
+            seeAppearanceVC.view.frame = ipadWindow.bounds
+            seeAppearanceVC.view.setNeedsLayout()
+            seeAppearanceVC.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 450_000_000)
+
+            let shellSidebarToggle = try XCTUnwrap(
+                findByAccessibilityId(seeAppearanceVC.view, "oc-shell-sidebar-toggle"),
+                "Expanded split sidebar must mount top-left circular Liquid Glass toggle pill"
+            )
+            XCTAssertEqual(shellSidebarToggle.bounds.height, 42.0, accuracy: 1.5)
+            let toggleFrameInWindow = shellSidebarToggle.convert(shellSidebarToggle.bounds, to: ipadWindow)
+            XCTAssertGreaterThanOrEqual(
+                toggleFrameInWindow.minX,
+                74.0,
+                "Expanded split sidebar toggle must shift right past iPadOS 26 top-left traffic-light window controls"
+            )
+            let stageShadowHost = try XCTUnwrap(
+                findByAccessibilityId(seeAppearanceVC.view, "oc-native-stage-shadow-host"),
+                "Expanded split layout must mount unclipped CALayer shadow caster for main stage seam"
+            )
+            XCTAssertFalse(stageShadowHost.clipsToBounds, "Stage shadow caster must never set clipsToBounds=true")
+            XCTAssertNil(stageShadowHost.layer.mask, "Stage shadow caster must use uniform cornerRadius without CAShapeLayer mask")
+            XCTAssertGreaterThan(stageShadowHost.layer.shadowOpacity, 0.05, "Stage shadow caster must apply non-zero CALayer shadowOpacity")
+            XCTAssertGreaterThanOrEqual(stageShadowHost.layer.shadowRadius, 12.0, "Stage shadow caster must apply diffuse CALayer shadowRadius")
+            XCTAssertNotNil(
+                findByAccessibilityId(seeAppearanceVC.view, "oc-theme-card-see"),
+                "Appearance palette must include See atmospheric gradient theme"
+            )
+            XCTAssertNotNil(
+                findByAccessibilityId(seeAppearanceVC.view, "oc-theme-card-mist"),
+                "Appearance palette must include Mist theme"
+            )
+
+            if let seeSnapPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_THEME_SEE_APPEARANCE"] {
+                let renderer = UIGraphicsImageRenderer(bounds: ipadWindow.bounds)
+                let img = renderer.image { _ in
+                    ipadWindow.drawHierarchy(in: ipadWindow.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: seeSnapPath))
+                }
+            }
+
+            // Tapping oc-shell-sidebar-toggle collapses the split sidebar and reveals oc-subpage-sidebar-btn,
+            // which must now inherit the 72pt iPadOS 26 window-controls leading clearance!
+            XCTAssertTrue(ValdiNativeWorkbenchViewController.simulateValdiTap(on: shellSidebarToggle))
+            try await Task.sleep(nanoseconds: 350_000_000)
+            seeAppearanceVC.view.layoutIfNeeded()
+            XCTAssertNil(findByAccessibilityId(seeAppearanceVC.view, "oc-native-split-sidebar"))
+            let collapsedSidebarBtn = try XCTUnwrap(findByAccessibilityId(seeAppearanceVC.view, "oc-subpage-sidebar-btn"))
+            let collapsedBtnFrameInWindow = collapsedSidebarBtn.convert(collapsedSidebarBtn.bounds, to: ipadWindow)
+            XCTAssertGreaterThanOrEqual(
+                collapsedBtnFrameInWindow.minX,
+                74.0,
+                "Collapsed-sidebar stage toggle must inherit iPadOS 26 top-left traffic-light clearance"
+            )
+
+            if let seeChatSnapPath = ProcessInfo.processInfo.environment["OPENCRAFT_SNAPSHOT_THEME_SEE_CHAT"] {
+                let seeChatVC = ValdiNativeWorkbenchViewController()
+                seeChatVC.initialRouteHint = "conversation@see"
+                ipadWindow.rootViewController = seeChatVC
+                seeChatVC.view.frame = ipadWindow.bounds
+                seeChatVC.view.setNeedsLayout()
+                seeChatVC.view.layoutIfNeeded()
+                try await Task.sleep(nanoseconds: 450_000_000)
+                let renderer = UIGraphicsImageRenderer(bounds: ipadWindow.bounds)
+                let img = renderer.image { _ in
+                    ipadWindow.drawHierarchy(in: ipadWindow.bounds, afterScreenUpdates: true)
+                }
+                if let png = img.pngData() {
+                    try? png.write(to: URL(fileURLWithPath: seeChatSnapPath))
+                }
+            }
+
+            ipadWindow.rootViewController = nativeVC
+        }
+
+        // Resize to compact iPhone width and verify split sidebar collapses cleanly
+        ipadWindow.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        nativeVC.view.frame = ipadWindow.bounds
+        nativeVC.view.setNeedsLayout()
+        nativeVC.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        XCTAssertFalse(containsAnyWKWebView(ipadWindow))
+        XCTAssertNil(
+            findByAccessibilityId(nativeVC.view, "oc-native-split-sidebar"),
+            "Compact iPhone viewport must hide persistent split sidebar in favor of drawer"
+        )
+
+        ipadWindow.rootViewController = nil
     }
 }

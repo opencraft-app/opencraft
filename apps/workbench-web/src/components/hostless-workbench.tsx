@@ -37,7 +37,10 @@ import {
   setThemePreference,
   useAppearanceTheme,
 } from "../appearance-theme";
-import type { HostlessWebWorkbenchApplicationSupervisor } from "../runtime/appserver-runtime-context";
+import {
+  HostlessServicesProvider,
+  type HostlessWebWorkbenchApplicationSupervisor,
+} from "../runtime/appserver-runtime-context";
 import { useExtensionWorkbenchProjection } from "../runtime/extension-workbench-projection";
 import { getWindowChromePolicy, useWindowChrome } from "../window-chrome";
 import { AppShell } from "./app-shell";
@@ -388,8 +391,9 @@ export function HostlessWorkbench({
   }
 
   return (
-    <QueryClientProvider client={supervisor.queryClient}>
-      <ScheduledTaskCatalogContext.Provider value={EMPTY_SCHEDULE_CATALOG}>
+    <HostlessServicesProvider supervisor={supervisor} profiles={profileSnapshot.profiles}>
+      <QueryClientProvider client={supervisor.queryClient}>
+        <ScheduledTaskCatalogContext.Provider value={EMPTY_SCHEDULE_CATALOG}>
       <InternalDeveloperModeGate />
       <AppShellRouteRegionsProvider
         controller={routeHeader.controller}
@@ -520,7 +524,8 @@ export function HostlessWorkbench({
       </AppShellRouteRegionsProvider>
       <ModalHost requests={modalRequests} />
       </ScheduledTaskCatalogContext.Provider>
-    </QueryClientProvider>
+      </QueryClientProvider>
+    </HostlessServicesProvider>
   );
 }
 import { useAuthenticationPresentation } from "../runtime/use-authentication-presentation";

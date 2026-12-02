@@ -1,7 +1,7 @@
 import { StatefulComponent } from "valdi_core/src/Component";
+import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { registerHapticHandler } from "./haptics";
 import { ModelPickerSurface, type ModelPickerSurfaceProps } from "./ModelPickerSurface";
-import { setValdiTouchDensity, themeColors } from "./tokens";
 
 export type MobileNativePageKind = "model-picker";
 
@@ -34,31 +34,36 @@ export class MobileNativePageShell extends StatefulComponent<MobileNativePageShe
   private syncEnvironment(): void {
     const vm = this.viewModel;
     registerHapticHandler(vm.onHaptic);
-    setValdiTouchDensity(vm.touch !== false);
+    provideValdiEnvironment(this, {
+      touch: vm.touch ?? true,
+      dark: Boolean(vm.dark),
+    });
   }
 
   onRender(): void {
     const vm = this.viewModel;
-    const dark = Boolean(vm.dark);
-    const c = themeColors(dark);
+    const { c } = resolveEnvironment(this);
     const safeTop = vm.safeAreaTop ?? 0;
     const safeBottom = vm.safeAreaBottom ?? 0;
     const keyboard = vm.keyboardHeight ?? 0;
-    const topPad = Math.max(14, safeTop + 6);
-    const bottomPad = Math.max(24, safeBottom + 16, keyboard + 16);
+    const isModelPicker = vm.page === "model-picker";
+    const hasMultiMachineWell =
+      isModelPicker && Boolean(vm.modelPickerProps && vm.modelPickerProps.machineTabs.length > 1 && vm.modelPickerProps.layer === "models");
+    const topPad = isModelPicker ? (hasMultiMachineWell ? 0 : Math.max(16, safeTop)) : Math.max(14, safeTop + 6);
+    const bottomPad = Math.max(16, safeBottom + 8, keyboard + 12);
 
     <view width="100%" height="100%" backgroundColor={c.surface}>
-      <scroll flexGrow={1} flexBasis={0} minHeight={0} bounces={true} dismissKeyboardOnDrag={true}>
+      <scroll flexGrow={1} flexBasis={0} minHeight={0} width="100%" bounces={true} dismissKeyboardOnDrag={true}>
         <view
           width="100%"
-          maxWidth={560}
+          maxWidth={isModelPicker ? 600 : 560}
           alignSelf="center"
-          paddingLeft={14}
-          paddingRight={14}
+          paddingLeft={isModelPicker ? 0 : 14}
+          paddingRight={isModelPicker ? 0 : 14}
           paddingTop={topPad}
           paddingBottom={bottomPad}
         >
-          {vm.page === "model-picker" && vm.modelPickerProps && <ModelPickerSurface {...vm.modelPickerProps} />}
+          {isModelPicker && vm.modelPickerProps && <ModelPickerSurface {...vm.modelPickerProps} />}
         </view>
       </scroll>
     </view>;

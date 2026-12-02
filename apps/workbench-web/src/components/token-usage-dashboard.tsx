@@ -19,9 +19,9 @@ import {
 } from "@opencraft/design-system-web/valdi";
 import { useAppearanceTheme } from "../appearance-theme";
 import {
-  useAppServerHosts,
   useHostActiveThreadId,
   useHostExtensionCapability,
+  useWorkbenchCatalogServices,
 } from "../runtime/appserver-runtime-context";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import {
@@ -82,7 +82,7 @@ export default function TokenUsageDashboard({
   readonly onManageModels?: () => void;
 }) {
   const intl = useIntl();
-  const { agentRuntimes, threadAttention, hosts, profiles } = useAppServerHosts();
+  const { agentRuntimes, threadAttention, hosts, profiles } = useWorkbenchCatalogServices();
   const readScope = useCallback(() => threadAttention.getScope() ?? "anonymous", [threadAttention]);
   const accountScope = useSyncExternalStore(threadAttention.subscribe, readScope, readScope);
 
@@ -159,7 +159,7 @@ export function TokenUsageDashboardView({
   readonly machines?: readonly UsageMachineOption[];
   readonly onSelectMachine?: (hostId: string) => void;
   readonly onManageModels?: () => void;
-  readonly agentRuntimes: ReturnType<typeof useAppServerHosts>["agentRuntimes"];
+  readonly agentRuntimes: ReturnType<typeof useWorkbenchCatalogServices>["agentRuntimes"];
   readonly locale?: string;
   readonly fetcher?: typeof fetch;
 }) {

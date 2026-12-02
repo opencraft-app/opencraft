@@ -1,8 +1,9 @@
 import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { StatefulComponent } from "valdi_core/src/Component";
+import { resolveEnvironment } from "./Environment";
 import { triggerHaptic } from "./haptics";
 import { Icon, IconName } from "./Icon";
-import { radii, themeColors, themeMetrics } from "./tokens";
+import { radii } from "./tokens";
 
 type Props = {
   id: string;
@@ -39,7 +40,7 @@ export class Slider extends StatefulComponent<Props, State> {
   }
 
   private knobSize(): number {
-    return themeMetrics(this.viewModel.touch).touch ? 22 : 18;
+    return resolveEnvironment(this).m.touch ? 22 : 18;
   }
 
   private resolveValue(x: number): number | undefined {
@@ -81,9 +82,8 @@ export class Slider extends StatefulComponent<Props, State> {
   }
 
   onRender(): void {
-    const { id, label, min = 0, max = 100, touch, disabled, dark, minIcon, maxIcon } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { id, label, min = 0, max = 100, disabled, minIcon, maxIcon } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const knob = m.touch ? 22 : 18;
     const hitHeight = m.touch ? 40 : 28;
     const ratio = max > min ? Math.max(0, Math.min(1, (this.state.displayedValue - min) / (max - min))) : 0;

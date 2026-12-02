@@ -5,7 +5,7 @@ import { SettingsPageHeader, type ProvisionHostInput } from "@opencraft/extensio
 import type { HostConnectionProfile } from "@opencraft/workbench-runtime";
 import { remoteServerOrigin } from "@opencraft/plugin-local-account/connections";
 import { useAppearanceTheme } from "../appearance-theme";
-import { canScanMobileQr, consumePendingMobilePairingUrl, openMobileQrScanner, subscribeMobilePairing } from "../runtime/mobile-container";
+import { canScanMobileQr, consumePendingMobilePairingUrl, mobileContainer, openMobileQrScanner, subscribeMobilePairing } from "../runtime/mobile-container";
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import { mobileConnectionMessages } from "./mobile-connection-messages";
 import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
@@ -63,7 +63,9 @@ export function MobileConnectionSettings({
       try {
         const trimmed = rawUrl.trim();
         const smartWs = resolveMobileServerWebSocketUrl(trimmed, {
-          allowInsecureLoopback: typeof window !== "undefined" && window.location.protocol === "http:",
+          allowInsecureLoopback:
+            typeof window !== "undefined" &&
+            (window.location.protocol === "http:" || mobileContainer(window) !== null),
         });
         let resolvedWsHref: string;
         if (smartWs) {

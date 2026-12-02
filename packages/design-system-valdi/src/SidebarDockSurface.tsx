@@ -1,11 +1,11 @@
 import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { Component, StatefulComponent } from "valdi_core/src/Component";
 import { systemFont, systemSemiboldFont } from "valdi_core/src/SystemFont";
+import { resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { ProgressBar } from "./ProgressBar";
 import { SegmentedControl } from "./SegmentedControl";
-import { themeColors, themeMetrics } from "./tokens";
 
 export type SidebarDockTabItem = {
   readonly id: string;
@@ -73,9 +73,7 @@ export class SidebarDockSurface extends StatefulComponent<SidebarDockProps, Dock
 
   onRender(): void {
     const vm = this.viewModel;
-    const dark = Boolean(vm.dark);
-    const c = themeColors(dark);
-    const m = themeMetrics(vm.touch);
+    const { c, m } = resolveEnvironment(this);
     const count = vm.items.length;
     const itemSize = m.sizes.dockHeight;
     const itemGap = 8;
@@ -172,9 +170,8 @@ export type SidebarOrbProps = {
  */
 export class SidebarOrbSurface extends Component<SidebarOrbProps> {
   onRender(): void {
-    const { dark = false, touch, chromeless = false, icon, active = false, badgeDot = false } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { chromeless = false, icon, active = false, badgeDot = false } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const iconSize = m.touch ? 23 : 20;
     const iconColor = active ? c.ink : c.muted;
 
@@ -304,9 +301,7 @@ export class TokenUsageSurface extends StatefulComponent<TokenUsageProps, { card
 
   onRender(): void {
     const vm = this.viewModel;
-    const dark = Boolean(vm.dark);
-    const c = themeColors(dark);
-    const m = themeMetrics(vm.touch);
+    const { dark, c, m } = resolveEnvironment(this);
     const glassClass = dark ? "oc-liquid-glass oc-dark" : "oc-liquid-glass";
 
     <view width="100%" paddingLeft={8} paddingRight={8} paddingTop={2} paddingBottom={2} gap={6}>

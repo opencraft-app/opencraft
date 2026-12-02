@@ -13,6 +13,9 @@
 #define OPENCRAFT_HAS_VALDI_SHEET 0
 #endif
 
+static NSString * const kOCDetentEffortIdentifier = @"com.opencraft.detent.modelpicker.effort";
+static NSString * const kOCDetentModelsFitIdentifier = @"com.opencraft.detent.modelpicker.modelsFit";
+
 static void TriggerSheetHaptic(NSString *style) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if ([style isEqualToString:@"warning"]) {
@@ -31,12 +34,55 @@ static void TriggerSheetHaptic(NSString *style) {
     });
 }
 
+static CGFloat EstimatePickerContentHeight(NSDictionary<NSString *, id> *rawProps) {
+    NSString *layer = [rawProps[@"layer"] isKindOfClass:[NSString class]] ? rawProps[@"layer"] : @"models";
+    if ([layer isEqualToString:@"effort"]) {
+        return 190.0;
+    }
+
+    CGFloat height = 18.0; // grabber + top inset
+    NSArray *machineTabs = [rawProps[@"machineTabs"] isKindOfClass:[NSArray class]] ? rawProps[@"machineTabs"] : nil;
+    if (machineTabs.count > 1) {
+        height += 48.0;
+    }
+    NSArray *agentTabs = [rawProps[@"agentTabs"] isKindOfClass:[NSArray class]] ? rawProps[@"agentTabs"] : nil;
+    if (agentTabs.count > 0) {
+        height += 53.0;
+    }
+    if ([rawProps[@"crossMachineNotice"] isKindOfClass:[NSString class]] && [rawProps[@"crossMachineNotice"] length] > 0) {
+        height += 54.0;
+    }
+    if ([rawProps[@"handoffNotice"] isKindOfClass:[NSString class]] && [rawProps[@"handoffNotice"] length] > 0) {
+        height += 54.0;
+    }
+    height += 47.0; // flush inline search row + divider
+
+    NSArray *families = [rawProps[@"families"] isKindOfClass:[NSArray class]] ? rawProps[@"families"] : nil;
+    NSUInteger familyCount = families.count;
+    if (familyCount > 0) {
+        height += 24.0 + (CGFloat)familyCount * 46.0;
+    } else {
+        height += 56.0;
+    }
+
+    if ([rawProps[@"statusMessage"] isKindOfClass:[NSString class]] && [rawProps[@"statusMessage"] length] > 0) {
+        height += 44.0;
+    }
+    if ([rawProps[@"configureLabel"] isKindOfClass:[NSString class]] && [rawProps[@"configureLabel"] length] > 0) {
+        height += 58.0;
+    }
+
+    height += 20.0; // bottom breathing room
+    return height;
+}
+
 @interface ValdiModelPickerSheetController () <UIAdaptivePresentationControllerDelegate>
 @end
 
 @implementation ValdiModelPickerSheetController {
     NSDictionary<NSString *, id> *_lastRawProps;
     CGFloat _keyboardHeight;
+    CGFloat _lastEstimatedHeight;
 #if OPENCRAFT_HAS_VALDI_SHEET
     UIView<SCValdiRootViewProtocol> *_valdiView;
 #endif
@@ -101,7 +147,7 @@ static void TriggerSheetHaptic(NSString *style) {
         _valdiView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self.view addSubview:_valdiView];
     }
-    [self configureDetentsForProps:_lastRawProps];
+    [self configureDetentsForProps:_lastRawProps animated:NO];
 #endif
 }
 
@@ -120,9 +166,10 @@ static void TriggerSheetHaptic(NSString *style) {
     NSString *prevLayer = [_lastRawProps[@"layer"] isKindOfClass:[NSString class]] ? _lastRawProps[@"layer"] : @"models";
     _lastRawProps = [rawProps copy] ?: @{};
     NSString *nextLayer = [_lastRawProps[@"layer"] isKindOfClass:[NSString class]] ? _lastRawProps[@"layer"] : @"models";
+    CGFloat nextEstimate = EstimatePickerContentHeight(_lastRawProps);
     [self applySheetAppearanceFromRawProps:_lastRawProps];
-    if (![prevLayer isEqualToString:nextLayer]) {
-        [self configureDetentsForProps:_lastRawProps];
+    if (![prevLayer isEqualToString:nextLayer] || fabs(nextEstimate - _lastEstimatedHeight) > 8.0) {
+        [self configureDetentsForProps:_lastRawProps animated:YES];
     }
     [self refreshValdiViewModel];
 }
@@ -130,27 +177,63 @@ static void TriggerSheetHaptic(NSString *style) {
 - (void)applySheetAppearanceFromRawProps:(NSDictionary<NSString *, id> *)rawProps {
     BOOL dark = [rawProps[@"dark"] respondsToSelector:@selector(boolValue)] && [rawProps[@"dark"] boolValue];
     self.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    // Match OpenCraft themeColors(dark).surface (#ffffff light / #242424 dark)
     self.view.backgroundColor = dark
-        ? [UIColor colorWithRed:0.13 green:0.13 blue:0.15 alpha:1.0]
+        ? [UIColor colorWithRed:36.0 / 255.0 green:36.0 / 255.0 blue:36.0 / 255.0 alpha:1.0]
         : [UIColor whiteColor];
 }
 
-- (void)configureDetentsForProps:(NSDictionary<NSString *, id> *)rawProps {
+- (void)configureDetentsForProps:(NSDictionary<NSString *, id> *)rawProps animated:(BOOL)animated {
     UISheetPresentationController *sheet = self.sheetPresentationController;
     if (!sheet) return;
+
     NSString *layer = [rawProps[@"layer"] isKindOfClass:[NSString class]] ? rawProps[@"layer"] : @"models";
+    CGFloat estimated = EstimatePickerContentHeight(rawProps);
+    _lastEstimatedHeight = estimated;
+
     sheet.prefersGrabberVisible = YES;
     sheet.prefersScrollingExpandsWhenScrolledToEdge = YES;
-    sheet.preferredCornerRadius = 24.0;
-    sheet.detents = @[
-        [UISheetPresentationControllerDetent mediumDetent],
-        [UISheetPresentationControllerDetent largeDetent],
-    ];
-    [sheet animateChanges:^{
-        sheet.selectedDetentIdentifier = [layer isEqualToString:@"effort"]
-            ? UISheetPresentationControllerDetentIdentifierMedium
-            : UISheetPresentationControllerDetentIdentifierLarge;
-    }];
+    sheet.preferredCornerRadius = 26.0;
+
+    BOOL isEffort = [layer isEqualToString:@"effort"];
+    NSArray *families = [rawProps[@"families"] isKindOfClass:[NSArray class]] ? rawProps[@"families"] : nil;
+    BOOL needsExpandableLarge = !isEffort && (families.count > 5 || _keyboardHeight > 0.0);
+    BOOL selectLarge = !isEffort && (_keyboardHeight > 0.0);
+
+    void (^applyBlock)(void) = ^{
+        if (isEffort) {
+            UISheetPresentationControllerDetent *effortDetent =
+                [UISheetPresentationControllerDetent customDetentWithIdentifier:kOCDetentEffortIdentifier
+                                                                       resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                return fmin(context.maximumDetentValue, 194.0);
+            }];
+            sheet.detents = @[effortDetent];
+            sheet.selectedDetentIdentifier = kOCDetentEffortIdentifier;
+        } else {
+            CGFloat targetHeight = estimated;
+            UISheetPresentationControllerDetent *fitDetent =
+                [UISheetPresentationControllerDetent customDetentWithIdentifier:kOCDetentModelsFitIdentifier
+                                                                       resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                CGFloat maxInitial = context.maximumDetentValue * 0.70;
+                return fmin(maxInitial, fmax(250.0, targetHeight));
+            }];
+            if (needsExpandableLarge) {
+                sheet.detents = @[fitDetent, [UISheetPresentationControllerDetent largeDetent]];
+            } else {
+                sheet.detents = @[fitDetent];
+            }
+            sheet.selectedDetentIdentifier = selectLarge
+                ? UISheetPresentationControllerDetentIdentifierLarge
+                : kOCDetentModelsFitIdentifier;
+        }
+        [sheet invalidateDetents];
+    };
+
+    if (animated && self.viewIfLoaded.window != nil) {
+        [sheet animateChanges:applyBlock];
+    } else {
+        applyBlock();
+    }
 }
 
 - (void)handleKeyboardNotification:(NSNotification *)note {
@@ -164,7 +247,11 @@ static void TriggerSheetHaptic(NSString *style) {
         }
     }
     if (fabs(_keyboardHeight - nextHeight) < 0.5) return;
+    BOOL keyboardVisibilityChanged = (_keyboardHeight <= 0.5) != (nextHeight <= 0.5);
     _keyboardHeight = nextHeight;
+    if (keyboardVisibilityChanged) {
+        [self configureDetentsForProps:_lastRawProps animated:YES];
+    }
     [self refreshValdiViewModel];
 }
 
@@ -254,8 +341,8 @@ static void TriggerSheetHaptic(NSString *style) {
         @"page": @"model-picker",
         @"dark": @(dark),
         @"touch": @(touch),
-        @"safeAreaTop": @(6.0),
-        @"safeAreaBottom": @(MAX(16.0, self.viewLoaded ? self.view.safeAreaInsets.bottom : 16.0)),
+        @"safeAreaTop": @(8.0),
+        @"safeAreaBottom": @(MAX(12.0, self.viewLoaded ? self.view.safeAreaInsets.bottom : 12.0)),
         @"keyboardHeight": @(_keyboardHeight),
         @"modelPickerProps": pickerProps,
         @"onHaptic": hapticFn,

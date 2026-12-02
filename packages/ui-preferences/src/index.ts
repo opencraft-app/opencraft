@@ -15,6 +15,9 @@ export interface UiPreferenceValues {
     Record<string, { readonly model: string; readonly effort: string | null; readonly serviceTier?: string | null }>
   >;
   readonly "chat.defaultFollowUpAction": "steer" | "queue";
+  readonly "chat.composerEngine": "web" | "valdi";
+  readonly "chat.timelineEngine": "web" | "valdi";
+  readonly "chat.mobileNativeChat": boolean;
   readonly "chat.openPagesInRightPanel": boolean;
   readonly "chat.turnNotifications": boolean;
   readonly "shell.toolbarDocks": Readonly<Record<string, readonly string[]>>;
@@ -205,6 +208,24 @@ export const uiPreferenceDefinitions = Object.freeze({
     scope: "installation",
     defaultValue: "queue",
     parse: (value: unknown): "steer" | "queue" | null => (value === "steer" || value === "queue" ? value : null),
+  },
+  "chat.composerEngine": {
+    key: "chat.composerEngine",
+    scope: "installation",
+    defaultValue: "web",
+    parse: (value: unknown): "web" | "valdi" | null => (value === "web" || value === "valdi" ? value : null),
+  },
+  "chat.timelineEngine": {
+    key: "chat.timelineEngine",
+    scope: "installation",
+    defaultValue: "web",
+    parse: (value: unknown): "web" | "valdi" | null => (value === "web" || value === "valdi" ? value : null),
+  },
+  "chat.mobileNativeChat": {
+    key: "chat.mobileNativeChat",
+    scope: "installation",
+    defaultValue: true,
+    parse: booleanValue,
   },
   "chat.openPagesInRightPanel": {
     key: "chat.openPagesInRightPanel",

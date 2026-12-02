@@ -36,6 +36,15 @@ public struct SourceKeychainStore: Sendable {
         if status == errSecItemNotFound {
             return .bundled
         }
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement {
+            let fallbackKey = "\(service).\(account)"
+            guard let raw = UserDefaults.standard.string(forKey: fallbackKey) else {
+                return .bundled
+            }
+            return try MobileContentSource.decode(raw)
+        }
+        #endif
         guard status == errSecSuccess,
               let data = result as? Data,
               let raw = String(data: data, encoding: .utf8)
@@ -63,12 +72,26 @@ public struct SourceKeychainStore: Sendable {
         if updateStatus == errSecSuccess {
             return
         }
+        #if targetEnvironment(simulator)
+        if updateStatus == errSecMissingEntitlement {
+            let fallbackKey = "\(service).\(account)"
+            UserDefaults.standard.set(encoded, forKey: fallbackKey)
+            return
+        }
+        #endif
         if updateStatus == errSecItemNotFound {
             var addQuery = baseQuery
             for (key, value) in attributes {
                 addQuery[key] = value
             }
             let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            #if targetEnvironment(simulator)
+            if addStatus == errSecMissingEntitlement {
+                let fallbackKey = "\(service).\(account)"
+                UserDefaults.standard.set(encoded, forKey: fallbackKey)
+                return
+            }
+            #endif
             guard addStatus == errSecSuccess else {
                 throw ContentSourceError.storageFailed
             }

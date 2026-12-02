@@ -34,3 +34,4 @@ export * from "./conversation-preview";
 export * from "./conversation-recovery";
 
 export * from "./execution-placement";
+export * from "./valdi-timeline-projection";

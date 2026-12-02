@@ -1,13 +1,54 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { isTouchPresentation, subscribeTouchPresentation } from "./input-presentation";
 import {
   ValdiWebRenderer,
+  ZERO_WINDOW_SAFE_AREA,
+  allocateSplitShellSafeArea,
+  buildHollowCapsuleRingPath,
+  clearScopeEnvironment,
+  parseIosMajorVersion,
   registerWebViewClass,
+  resolveRendererEnvironmentScopeId,
+  resolveStageHeaderPadding,
+  resolveWindowSafeArea,
+  setScopeEnvironment,
   setValdiThemeColors,
   setValdiTouchDensity,
+  shouldUseNativeIos26LiquidGlass,
   type ColorTokens,
+  type RawSafeAreaInput,
+  type SafeEdgeInsets,
+  type SafeHeaderControlsInsets,
+  type SplitShellSafeAreaAllocation,
+  type SplitShellSafeAreaOptions,
   type ValdiComponentConstructor,
+  type WindowSafeArea,
 } from "../vendor/valdi-web/valdi-web-bundle.mjs";
+
+export type TimelineEngineKind = "web" | "valdi";
+
+const TimelineEngineContext = createContext<TimelineEngineKind>("web");
+
+export function TimelineEngineProvider({
+  value,
+  children,
+}: {
+  readonly value: TimelineEngineKind;
+  readonly children: ReactNode;
+}) {
+  return <TimelineEngineContext.Provider value={value}>{children}</TimelineEngineContext.Provider>;
+}
+
+export function useTimelineEngineContext(): TimelineEngineKind {
+  return useContext(TimelineEngineContext);
+}
 
 export {
   ActionSheet,
@@ -18,13 +59,38 @@ export {
   AssetsSurface,
   AssistantsSurface,
   Banner,
+  BrandMark,
   Button,
+  ChatActivitySurface,
+  ChatAttachmentChipsView,
+  ChatCodeBlockView,
+  ChatDocumentView,
+  ChatInteractionSurface,
+  ChatMediaGridView,
+  ChatMessageSurface,
+  ChatQuoteCardView,
+  ChatReplyBannerSurface,
+  ChatResourceSurface,
+  ChatScrollToBottomSurface,
   ChatSettingsSurface,
+  ChatThinkingSurface,
+  ChatTurnActionsSurface,
+  ComposerSurface,
   ConfirmDialog,
   ConversationSearchSurface,
   EmptyState,
+  EdgeFadeScrim,
   Gallery,
+  GlassActionGroupPill,
+  GlassIconPill,
   Icon,
+  MediaLightbox,
+  PopoverMenu,
+  ImChannelHeaderSurface,
+  ImChatSwitcherModalSurface,
+  ImChatSwitcherTriggerSurface,
+  ImDockStatusSurface,
+  ImForwardModalSurface,
   InboxEmptySurface,
   InboxSurface,
   MachinesSettingsSurface,
@@ -34,6 +100,7 @@ export {
   CrewDeskModalSurface,
   TeamSettingsModalSurface,
   TeamStartModalSurface,
+  MobileNativeChatSurface,
   MobileWelcomeSurface,
   ModelPickerSurface,
   ModelServicesSurface,
@@ -61,20 +128,39 @@ export {
   Toggle,
   TokenUsageDashboardSurface,
   TokenUsageSurface,
+  ValdiEnvironmentScope,
   ValdiWebRenderer,
   VoiceInputSettingsSurface,
   WorkbenchSidebarSurface,
   RenameThreadModalSurface,
+  ZERO_WINDOW_SAFE_AREA,
+  allocateSplitShellSafeArea,
+  buildHollowCapsuleRingPath,
+  clearScopeEnvironment,
   colors,
   darkColors,
   lightColors,
+  parseIosMajorVersion,
+  provideValdiEnvironment,
   radii,
   registerHapticHandler,
+  resolveEnvironment,
+  resolveRendererEnvironmentScopeId,
+  resolveStageHeaderPadding,
+  resolveWindowSafeArea,
+  setScopeEnvironment,
   setValdiThemeColors,
   setValdiTouchDensity,
+  shouldUseNativeIos26LiquidGlass,
   themeColors,
   triggerHaptic,
   valdiTouch,
+  type RawSafeAreaInput,
+  type SafeEdgeInsets,
+  type SafeHeaderControlsInsets,
+  type SplitShellSafeAreaAllocation,
+  type SplitShellSafeAreaOptions,
+  type WindowSafeArea,
   type ActionSheetAction,
   type AddMachineProps,
   type AgentReadinessProps,
@@ -90,8 +176,67 @@ export {
   type AssistantActorCardItem,
   type AssistantPresetCardItem,
   type AssistantsSurfaceProps,
+  type BrandMarkProps,
+  type EdgeFadeScrimProps,
+  type GlassActionGroupItem,
+  type GlassActionGroupPillProps,
+  type GlassIconPillProps,
+  type MediaLightboxItem,
+  type MediaLightboxProps,
+  type PopoverMenuItem,
+  type PopoverMenuProps,
+  type ChatActivitySurfaceProps,
+  type ChatAttachmentChipsViewProps,
+  type ChatCodeBlockViewProps,
+  type ChatDocumentViewProps,
+  type ChatInteractionSurfaceProps,
+  type ChatMediaGridViewProps,
+  type ChatMessageSurfaceProps,
+  type ChatQuoteCardViewProps,
+  type ChatReplyBannerSurfaceProps,
+  type ChatResourceSurfaceProps,
+  type ChatScrollToBottomSurfaceProps,
   type ChatSettingsProps,
+  type ChatThinkingSurfaceProps,
+  type ChatTurnActionsSurfaceProps,
+  type ChatValdiActivityGroup,
+  type ChatValdiActivityPatchFile,
+  type ChatValdiActivityRow,
+  type ChatValdiActivityToolImageItem,
+  type ChatValdiApprovalDecision,
+  type ChatValdiAttachmentChip,
+  type ChatValdiCodeToken,
+  type ChatValdiCodeTokenRole,
+  type ChatValdiDocBlock,
+  type ChatValdiForwardedRecord,
+  type ChatValdiHookStatRow,
+  type ChatValdiInteractionModel,
+  type ChatValdiListItem,
+  type ChatValdiMediaItem,
+  type ChatValdiMessageAppearance,
+  type ChatValdiMessageMenuAction,
+  type ChatValdiReplyQuote,
+  type ChatValdiResourceCard,
+  type ChatValdiRichSpan,
+  type ChatValdiStatusBadge,
+  type ChatValdiSubagentMember,
+  type ChatValdiToolIcon,
   type ColorTokens,
+  type ComposerAttachmentCardItem,
+  type ComposerBufferSyncCommand,
+  type ComposerContextCardItem,
+  type ComposerContextChipItem,
+  type ComposerDictationViewModel,
+  type ComposerFocusCommand,
+  type ComposerInlineTokenSpan,
+  type ComposerLocalQueuedItem,
+  type ComposerPermissionItem,
+  type ComposerPrimaryActionKind,
+  type ComposerReplyBannerViewModel,
+  type ComposerServerQueuedItem,
+  type ComposerSuggestionItem,
+  type ComposerSuggestionsViewModel,
+  type ComposerSurfaceProps,
   type ConversationSearchResultItem,
   type ConversationSearchSourceRowItem,
   type ConversationSearchSurfaceProps,
@@ -100,6 +245,15 @@ export {
   type HubMachineDirectoryItem,
   type HubThreadPreviewItem,
   type IconName,
+  type ImChannelHeaderSurfaceProps,
+  type ImChatSwitcherCardItem,
+  type ImChatSwitcherModalProps,
+  type ImChatSwitcherTriggerProps,
+  type ImDockStatusSurfaceProps,
+  type ImForwardDestinationItem,
+  type ImForwardModalProps,
+  type ImValdiAvatarMember,
+  type ImValdiWorkTaskItem,
   type InboxAssistantItem,
   type InboxAssistantPresetItem,
   type InboxEmptyProps,
@@ -133,6 +287,12 @@ export {
   type ManagedBotItem,
   type MachineListRowItem,
   type MachinesSettingsProps,
+  type MobileNativeChatComposerData,
+  type MobileNativeChatEmptyModel,
+  type MobileNativeChatHeaderModel,
+  type MobileNativeChatLabels,
+  type MobileNativeChatSurfaceProps,
+  type MobileNativeChatTimelineItem,
   type MobileWelcomeProps,
   type ModelPickerAgentTab,
   type ModelPickerEffortOption,
@@ -182,6 +342,12 @@ export {
   type TokenUsageTurnRowItem,
   type TokenUsageWindowItem,
   type ValdiComponentConstructor,
+  type ValdiEnvironmentContext,
+  type ValdiEnvironmentPatch,
+  type ValdiEnvironmentScopeProps,
+  type ValdiEnvironmentState,
+  type ValdiUiDensity,
+  type ResolvedValdiEnvironment,
   type VoiceInputSettingsProps,
   type RenameThreadModalProps,
   type WorkbenchSidebarAccountModel,
@@ -252,6 +418,12 @@ const VALDI_SHADOW_STYLES = `
   cursor: default;
 }
 
+.oc-sidebar-resize-handle {
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
 [role="button"]:focus-visible,
 [role="radio"]:focus-visible {
   border-radius: 8px;
@@ -295,6 +467,32 @@ input {
 
 :host-context(:root[data-ui-density="touch"]) input {
   font-size: var(--typography-input-editable-size, 16px) !important;
+}
+
+.oc-valdi-composer-input {
+  position: relative;
+  min-width: 0;
+  overflow-y: auto !important;
+  outline: none !important;
+  box-shadow: none !important;
+  caret-color: var(--color-text-accent, var(--color-text, currentColor));
+}
+
+.oc-valdi-composer-input[data-valdi-empty="true"]::before {
+  content: attr(placeholder);
+  color: var(--valdi-textview-placeholder-color, var(--color-text-tertiary, rgba(128, 128, 128, 0.7)));
+  pointer-events: none;
+  user-select: none;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .oc-placeholder-shimmer[data-valdi-empty="true"]::before {
+    animation: oc-valdi-goal-pulse 2.4s ease-in-out infinite;
+  }
 }
 
 .oc-liquid-glass {
@@ -651,6 +849,26 @@ input {
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .oc-clear-liquid-glass {
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+    backdrop-filter: blur(12px) saturate(135%);
+    box-shadow:
+      inset 0.75px 1px 0.75px rgb(255 255 255 / 0.82),
+      inset -0.5px -0.75px 1px rgb(15 23 42 / 0.075),
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.44),
+      0 3px 10px -2px rgb(15 23 42 / 0.10),
+      0 0.5px 1.5px rgb(15 23 42 / 0.05);
+  }
+
+  .oc-clear-liquid-glass.oc-dark {
+    box-shadow:
+      inset 0.75px 1px 0.75px rgb(255 255 255 / 0.30),
+      inset -0.5px -0.75px 1px rgb(0 0 0 / 0.34),
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+      0 4px 12px -2px rgb(0 0 0 / 0.38),
+      0 1px 2px rgb(0 0 0 / 0.22);
+  }
+
   .oc-liquid-glass {
     background: var(--color-background-elevated-primary-opaque, #f7f7f7) !important;
     -webkit-backdrop-filter: none;
@@ -719,15 +937,88 @@ interface SegmentDragGesture {
   dragging: boolean;
 }
 
+let sharedValdiStyleSheet: CSSStyleSheet | null | false = null;
+
+function getSharedValdiStyleSheet(): CSSStyleSheet | null {
+  if (sharedValdiStyleSheet !== null) {
+    return sharedValdiStyleSheet === false ? null : sharedValdiStyleSheet;
+  }
+  if (typeof CSSStyleSheet !== "undefined" && typeof CSSStyleSheet.prototype.replaceSync === "function") {
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(VALDI_SHADOW_STYLES);
+      sharedValdiStyleSheet = sheet;
+      return sheet;
+    } catch {
+      // Fall back to <style> injection in non-constructable stylesheet environments (e.g. JSDOM).
+    }
+  }
+  sharedValdiStyleSheet = false;
+  return null;
+}
+
+const rootsWithOpenMenus = new Set<ShadowRoot>();
+let detachGlobalMenuListener: (() => void) | null = null;
+
+function syncOpenMenuRoot(root: ShadowRoot, hasOpenMenu: boolean): void {
+  if (hasOpenMenu) {
+    rootsWithOpenMenus.add(root);
+    if (!detachGlobalMenuListener && typeof document !== "undefined") {
+      const handler = (rawEvent: PointerEvent) => {
+        if (rootsWithOpenMenus.size === 0) return;
+        const path = typeof rawEvent.composedPath === "function" ? rawEvent.composedPath() : [];
+        for (const activeRoot of Array.from(rootsWithOpenMenus)) {
+          const openMenus = Array.from(activeRoot.querySelectorAll<HTMLElement>(".oc-select-menu"));
+          if (openMenus.length === 0) {
+            rootsWithOpenMenus.delete(activeRoot);
+            continue;
+          }
+          for (const menu of openMenus) {
+            const trigger = menu.parentElement?.querySelector<HTMLElement>(".oc-select-trigger");
+            if (path.includes(menu) || (trigger && path.includes(trigger))) continue;
+            trigger?.click();
+          }
+        }
+      };
+      document.addEventListener("pointerdown", handler, true);
+      detachGlobalMenuListener = () => {
+        document.removeEventListener("pointerdown", handler, true);
+        detachGlobalMenuListener = null;
+      };
+    }
+  } else {
+    rootsWithOpenMenus.delete(root);
+    if (rootsWithOpenMenus.size === 0 && detachGlobalMenuListener) {
+      detachGlobalMenuListener();
+    }
+  }
+}
+
+const COMPLEX_CONTROL_SELECTOR =
+  '.oc-switch, [aria-roledescription="checkbox"], .oc-slider-track, [aria-roledescription="adjustable"], .oc-segment-track, .oc-banner, .oc-select-menu, .oc-sidebar-floating-menu, .oc-sidebar-popover, .oc-dock-track, input[id]';
+
 /**
  * Attaches Shadow DOM focus styles, ARIA button/switch/radio/slider/dialog semantics,
  * roving tabIndex + arrow-key navigation, and smooth pointer-drag scrubbing.
  */
-export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
-  const styleEl = document.createElement("style");
-  styleEl.setAttribute("data-opencraft-valdi-styles", "");
-  styleEl.textContent = VALDI_SHADOW_STYLES;
-  root.append(styleEl);
+export function attachValdiWebEnhancements(root: ShadowRoot): {
+  readonly dispose: () => void;
+  readonly syncNow: () => void;
+} {
+  const adoptedSheet = getSharedValdiStyleSheet();
+  let styleEl: HTMLStyleElement | null = null;
+  const adoptableRoot = root as ShadowRoot & { adoptedStyleSheets?: CSSStyleSheet[] };
+  if (adoptedSheet && Array.isArray(adoptableRoot.adoptedStyleSheets)) {
+    adoptableRoot.adoptedStyleSheets = [
+      ...adoptableRoot.adoptedStyleSheets.filter((s) => s !== adoptedSheet),
+      adoptedSheet,
+    ];
+  } else {
+    styleEl = document.createElement("style");
+    styleEl.setAttribute("data-opencraft-valdi-styles", "");
+    styleEl.textContent = VALDI_SHADOW_STYLES;
+    root.append(styleEl);
+  }
 
   let openDialog: HTMLElement | null = null;
   let openDialogId: string | null = null;
@@ -741,14 +1032,14 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
     syncScheduled = false;
     if (disposed) return;
 
-    for (const heading of Array.from(root.querySelectorAll<HTMLElement>('[aria-roledescription="header"]'))) {
+    for (const heading of root.querySelectorAll<HTMLElement>('[aria-roledescription="header"]')) {
       setAttrIfChanged(heading, "role", "heading");
       if (!heading.hasAttribute("aria-level")) {
         setAttrIfChanged(heading, "aria-level", "2");
       }
     }
 
-    for (const element of Array.from(root.querySelectorAll<HTMLElement>(ACTION_SELECTOR))) {
+    for (const element of root.querySelectorAll<HTMLElement>(ACTION_SELECTOR)) {
       const isSegmentOption = element.classList.contains("oc-segment-option");
       setAttrIfChanged(element, "role", isSegmentOption ? "radio" : "button");
       if (!isSegmentOption && !element.classList.contains("oc-dock-item")) {
@@ -756,115 +1047,126 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
       }
       if (element.hasAttribute("aria-selected")) {
         const selectedVal = element.getAttribute("aria-selected") ?? "false";
-        setAttrIfChanged(element, isSegmentOption ? "aria-checked" : "aria-pressed", selectedVal);
+        const stateAttr = isSegmentOption
+          ? "aria-checked"
+          : element.classList.contains("oc-disclosure-toggle")
+            ? "aria-expanded"
+            : "aria-pressed";
+        setAttrIfChanged(element, stateAttr, selectedVal);
         removeAttrIfPresent(element, "aria-selected");
       }
     }
 
-    for (const sw of Array.from(root.querySelectorAll<HTMLElement>(SWITCH_SELECTOR))) {
-      setAttrIfChanged(sw, "role", "switch");
-      setTabIndexIfChanged(sw, sw.getAttribute("aria-disabled") === "true" ? -1 : 0);
-      if (sw.hasAttribute("aria-selected")) {
-        setAttrIfChanged(sw, "aria-checked", sw.getAttribute("aria-selected") ?? "false");
-        removeAttrIfPresent(sw, "aria-selected");
-      }
-    }
-
-    for (const slider of Array.from(root.querySelectorAll<HTMLElement>(SLIDER_SELECTOR))) {
-      setAttrIfChanged(slider, "role", "slider");
-      setTabIndexIfChanged(slider, slider.getAttribute("aria-disabled") === "true" ? -1 : 0);
-    }
-
-    for (const track of Array.from(root.querySelectorAll<HTMLElement>(".oc-segment-track"))) {
-      setAttrIfChanged(track, "role", "radiogroup");
-      const options = Array.from(track.querySelectorAll<HTMLElement>(".oc-segment-option"));
-      const selected = options.findIndex((option) => option.getAttribute("aria-checked") === "true");
-      const focusIdx =
-        selected >= 0 && options[selected]?.getAttribute("aria-disabled") !== "true"
-          ? selected
-          : options.findIndex((option) => option.getAttribute("aria-disabled") !== "true");
-      options.forEach((option, idx) => {
-        setTabIndexIfChanged(option, idx === focusIdx ? 0 : -1);
-      });
-      if (selected >= 0) {
-        const nextVal = String(selected);
-        if (track.style.getPropertyValue("--oc-segment-index") !== nextVal) {
-          track.style.setProperty("--oc-segment-index", nextVal);
+    if (root.querySelector(COMPLEX_CONTROL_SELECTOR) !== null) {
+      for (const sw of root.querySelectorAll<HTMLElement>(SWITCH_SELECTOR)) {
+        setAttrIfChanged(sw, "role", "switch");
+        setTabIndexIfChanged(sw, sw.getAttribute("aria-disabled") === "true" ? -1 : 0);
+        if (sw.hasAttribute("aria-selected")) {
+          setAttrIfChanged(sw, "aria-checked", sw.getAttribute("aria-selected") ?? "false");
+          removeAttrIfPresent(sw, "aria-selected");
         }
-      } else if (track.style.getPropertyValue("--oc-segment-index")) {
-        track.style.removeProperty("--oc-segment-index");
       }
-    }
 
-    for (const banner of Array.from(root.querySelectorAll<HTMLElement>(".oc-banner"))) {
-      setAttrIfChanged(banner, "role", banner.classList.contains("oc-banner-danger") ? "alert" : "status");
-    }
-
-    for (const menu of Array.from(root.querySelectorAll<HTMLElement>(".oc-select-menu"))) {
-      setAttrIfChanged(menu, "role", "menu");
-      for (const opt of Array.from(menu.querySelectorAll<HTMLElement>(".oc-settings-row"))) {
-        setAttrIfChanged(opt, "role", "menuitemradio");
-        setAttrIfChanged(
-          opt,
-          "aria-checked",
-          opt.getAttribute("aria-pressed") ?? opt.getAttribute("aria-selected") ?? "false",
-        );
+      for (const slider of root.querySelectorAll<HTMLElement>(SLIDER_SELECTOR)) {
+        setAttrIfChanged(slider, "role", "slider");
+        setTabIndexIfChanged(slider, slider.getAttribute("aria-disabled") === "true" ? -1 : 0);
       }
-      const trigger = menu.parentElement?.querySelector<HTMLElement>(".oc-select-trigger");
-      const menuRect = menu.getBoundingClientRect();
-      if (menuRect.height > 0 && menuRect.bottom > window.innerHeight - 16) {
-        const triggerRect = trigger?.getBoundingClientRect();
-        const triggerH = trigger?.offsetHeight || 30;
-        menu.style.top = "auto";
-        menu.style.bottom = `${triggerH + 6}px`;
-        menu.style.maxHeight = `${Math.max(140, (triggerRect?.top ?? 240) - 16)}px`;
-        menu.style.overflowY = "auto";
+
+      for (const track of root.querySelectorAll<HTMLElement>(".oc-segment-track")) {
+        setAttrIfChanged(track, "role", "radiogroup");
+        const options = Array.from(track.querySelectorAll<HTMLElement>(".oc-segment-option"));
+        const selected = options.findIndex((option) => option.getAttribute("aria-checked") === "true");
+        const focusIdx =
+          selected >= 0 && options[selected]?.getAttribute("aria-disabled") !== "true"
+            ? selected
+            : options.findIndex((option) => option.getAttribute("aria-disabled") !== "true");
+        options.forEach((option, idx) => {
+          setTabIndexIfChanged(option, idx === focusIdx ? 0 : -1);
+        });
+        if (selected >= 0) {
+          const nextVal = String(selected);
+          if (track.style.getPropertyValue("--oc-segment-index") !== nextVal) {
+            track.style.setProperty("--oc-segment-index", nextVal);
+          }
+        } else if (track.style.getPropertyValue("--oc-segment-index")) {
+          track.style.removeProperty("--oc-segment-index");
+        }
       }
-    }
 
-    for (const floatingMenu of Array.from(root.querySelectorAll<HTMLElement>(".oc-sidebar-floating-menu"))) {
-      setAttrIfChanged(floatingMenu, "role", "menu");
-      for (const item of Array.from(floatingMenu.querySelectorAll<HTMLElement>(".oc-sidebar-menu-item"))) {
-        setAttrIfChanged(item, "role", "menuitem");
+      for (const banner of root.querySelectorAll<HTMLElement>(".oc-banner")) {
+        setAttrIfChanged(banner, "role", banner.classList.contains("oc-banner-danger") ? "alert" : "status");
       }
-      const parentRect = floatingMenu.parentElement?.getBoundingClientRect();
-      const menuRect = floatingMenu.getBoundingClientRect();
-      if (parentRect && parentRect.height > 0) {
-        const activeRow = root.querySelector<HTMLElement>(".oc-sidebar-row.oc-row-menu-open");
-        const rowRect = activeRow?.getBoundingClientRect();
-        const desiredViewportY =
-          lastContextAnchorY !== null ? lastContextAnchorY : rowRect ? rowRect.bottom + 4 : parentRect.top + 96;
-        const menuHeight = menuRect.height || 210;
-        const maxTop = Math.max(8, parentRect.height - menuHeight - 10);
-        const clampedTop = Math.max(8, Math.min(maxTop, desiredViewportY - parentRect.top));
-        floatingMenu.style.top = `${Math.round(clampedTop)}px`;
+
+      const menus = Array.from(root.querySelectorAll<HTMLElement>(".oc-select-menu"));
+      syncOpenMenuRoot(root, menus.length > 0);
+      for (const menu of menus) {
+        setAttrIfChanged(menu, "role", "menu");
+        for (const opt of menu.querySelectorAll<HTMLElement>(".oc-settings-row")) {
+          setAttrIfChanged(opt, "role", "menuitemradio");
+          setAttrIfChanged(
+            opt,
+            "aria-checked",
+            opt.getAttribute("aria-pressed") ?? opt.getAttribute("aria-selected") ?? "false",
+          );
+        }
+        const trigger = menu.parentElement?.querySelector<HTMLElement>(".oc-select-trigger");
+        const menuRect = menu.getBoundingClientRect();
+        if (menuRect.height > 0 && menuRect.bottom > window.innerHeight - 16) {
+          const triggerRect = trigger?.getBoundingClientRect();
+          const triggerH = trigger?.offsetHeight || 30;
+          menu.style.top = "auto";
+          menu.style.bottom = `${triggerH + 6}px`;
+          menu.style.maxHeight = `${Math.max(140, (triggerRect?.top ?? 240) - 16)}px`;
+          menu.style.overflowY = "auto";
+        }
       }
-    }
 
-    for (const popover of Array.from(root.querySelectorAll<HTMLElement>(".oc-sidebar-popover"))) {
-      setAttrIfChanged(popover, "role", "dialog");
-    }
+      for (const floatingMenu of root.querySelectorAll<HTMLElement>(".oc-sidebar-floating-menu")) {
+        setAttrIfChanged(floatingMenu, "role", "menu");
+        for (const item of floatingMenu.querySelectorAll<HTMLElement>(".oc-sidebar-menu-item")) {
+          setAttrIfChanged(item, "role", "menuitem");
+        }
+        const parentRect = floatingMenu.parentElement?.getBoundingClientRect();
+        const menuRect = floatingMenu.getBoundingClientRect();
+        if (parentRect && parentRect.height > 0) {
+          const activeRow = root.querySelector<HTMLElement>(".oc-sidebar-row.oc-row-menu-open");
+          const rowRect = activeRow?.getBoundingClientRect();
+          const desiredViewportY =
+            lastContextAnchorY !== null ? lastContextAnchorY : rowRect ? rowRect.bottom + 4 : parentRect.top + 96;
+          const menuHeight = menuRect.height || 210;
+          const maxTop = Math.max(8, parentRect.height - menuHeight - 10);
+          const clampedTop = Math.max(8, Math.min(maxTop, desiredViewportY - parentRect.top));
+          floatingMenu.style.top = `${Math.round(clampedTop)}px`;
+        }
+      }
 
-    for (const dock of Array.from(root.querySelectorAll<HTMLElement>(".oc-dock-track"))) {
-      setAttrIfChanged(dock, "role", "toolbar");
-      const items = Array.from(dock.querySelectorAll<HTMLElement>(".oc-dock-item"));
-      const activeIdx = items.findIndex((item) => item.getAttribute("aria-pressed") === "true");
-      const focusIdx =
-        activeIdx >= 0 && items[activeIdx]?.getAttribute("aria-disabled") !== "true"
-          ? activeIdx
-          : items.findIndex((item) => item.getAttribute("aria-disabled") !== "true");
-      items.forEach((item, idx) => {
-        setTabIndexIfChanged(item, idx === focusIdx ? 0 : -1);
-      });
-    }
+      for (const popover of root.querySelectorAll<HTMLElement>(".oc-sidebar-popover")) {
+        setAttrIfChanged(popover, "role", "dialog");
+      }
 
-    for (const input of Array.from(root.querySelectorAll<HTMLInputElement>("input[id]"))) {
-      const id = input.id;
-      const error = root.getElementById(`${id}-error`);
-      const description = error ?? root.getElementById(`${id}-hint`);
-      setAttrIfChanged(input, "aria-invalid", String(Boolean(error)));
-      if (description) setAttrIfChanged(input, "aria-describedby", description.id);
-      else removeAttrIfPresent(input, "aria-describedby");
+      for (const dock of root.querySelectorAll<HTMLElement>(".oc-dock-track")) {
+        setAttrIfChanged(dock, "role", "toolbar");
+        const items = Array.from(dock.querySelectorAll<HTMLElement>(".oc-dock-item"));
+        const activeIdx = items.findIndex((item) => item.getAttribute("aria-pressed") === "true");
+        const focusIdx =
+          activeIdx >= 0 && items[activeIdx]?.getAttribute("aria-disabled") !== "true"
+            ? activeIdx
+            : items.findIndex((item) => item.getAttribute("aria-disabled") !== "true");
+        items.forEach((item, idx) => {
+          setTabIndexIfChanged(item, idx === focusIdx ? 0 : -1);
+        });
+      }
+
+      for (const input of root.querySelectorAll<HTMLInputElement>("input[id]")) {
+        const id = input.id;
+        const error = root.getElementById(`${id}-error`);
+        const description = error ?? root.getElementById(`${id}-hint`);
+        setAttrIfChanged(input, "aria-invalid", String(Boolean(error)));
+        if (description) setAttrIfChanged(input, "aria-describedby", description.id);
+        else removeAttrIfPresent(input, "aria-describedby");
+      }
+    } else {
+      syncOpenMenuRoot(root, false);
     }
 
     const dialog = root.querySelector<HTMLElement>(DIALOG_SELECTOR);
@@ -1118,6 +1420,20 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
     { capture: true, signal },
   );
 
+  // Keep Composer <textview> focus and mobile keyboard alive when tapping auxiliary/send/suggestion controls.
+  root.addEventListener(
+    "mousedown",
+    (rawEvent) => {
+      const event = rawEvent as MouseEvent;
+      if (event.button !== 0) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(".oc-composer-keep-focus")) {
+        event.preventDefault();
+      }
+    },
+    { capture: true, signal },
+  );
+
   const resetGesture = (active: SegmentDragGesture) => {
     active.track.removeAttribute("data-oc-pressing");
     active.track.removeAttribute("data-oc-dragging");
@@ -1203,21 +1519,6 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
     { signal },
   );
 
-  document.addEventListener(
-    "pointerdown",
-    (rawEvent) => {
-      const openMenus = Array.from(root.querySelectorAll<HTMLElement>(".oc-select-menu"));
-      if (openMenus.length === 0) return;
-      const path = typeof rawEvent.composedPath === "function" ? rawEvent.composedPath() : [];
-      for (const menu of openMenus) {
-        const trigger = menu.parentElement?.querySelector<HTMLElement>(".oc-select-trigger");
-        if (path.includes(menu) || (trigger && path.includes(trigger))) continue;
-        trigger?.click();
-      }
-    },
-    { capture: true, signal },
-  );
-
   for (const eventName of ["pointercancel", "lostpointercapture"] as const) {
     root.addEventListener(
       eventName,
@@ -1231,11 +1532,15 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
     );
   }
 
-  return () => {
-    disposed = true;
-    controller.abort();
-    observer.disconnect();
-    styleEl.remove();
+  return {
+    dispose: () => {
+      disposed = true;
+      syncOpenMenuRoot(root, false);
+      controller.abort();
+      observer.disconnect();
+      styleEl?.remove();
+    },
+    syncNow: synchronize,
   };
 }
 
@@ -1493,6 +1798,164 @@ function syncValdiHostTheme(force = false): boolean {
 }
 
 let unsubscribeTouchDensity: (() => void) | null = null;
+let unsubscribeHostWindowListeners: (() => void) | null = null;
+let safeAreaProbeEl: HTMLDivElement | null = null;
+
+const WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_SAFE_LEFT = 78;
+const WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_BAND_TOP = 38;
+
+function parseCssPx(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const n = Number.parseFloat(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function readWebCssEdgeSafeArea(): SafeEdgeInsets {
+  if (typeof document === "undefined" || typeof getComputedStyle !== "function" || !document.body) {
+    return ZERO_WINDOW_SAFE_AREA.edge;
+  }
+  if (!safeAreaProbeEl || !safeAreaProbeEl.isConnected) {
+    const probe = document.createElement("div");
+    probe.setAttribute("aria-hidden", "true");
+    probe.setAttribute("data-valdi-safe-area-probe", "");
+    probe.style.cssText = [
+      "position:fixed",
+      "top:0",
+      "left:0",
+      "width:0",
+      "height:0",
+      "visibility:hidden",
+      "pointer-events:none",
+      "padding-top:max(var(--safe-layout-inset-top, 0px), env(safe-area-inset-top, 0px))",
+      "padding-right:max(var(--safe-layout-inset-right, 0px), env(safe-area-inset-right, 0px))",
+      "padding-bottom:max(var(--safe-layout-inset-bottom, 0px), env(safe-area-inset-bottom, 0px))",
+      "padding-left:max(var(--safe-layout-inset-left, 0px), env(safe-area-inset-left, 0px))",
+    ].join(";");
+    document.body.appendChild(probe);
+    safeAreaProbeEl = probe;
+  }
+  const cs = getComputedStyle(safeAreaProbeEl);
+  return {
+    top: parseCssPx(cs.paddingTop),
+    right: parseCssPx(cs.paddingRight),
+    bottom: parseCssPx(cs.paddingBottom),
+    left: parseCssPx(cs.paddingLeft),
+  };
+}
+
+function resolveWebHostWindowSafeArea(hostEl?: HTMLElement | null): WindowSafeArea {
+  if (typeof document === "undefined" || typeof window === "undefined") {
+    return ZERO_WINDOW_SAFE_AREA;
+  }
+  const edge = readWebCssEdgeSafeArea();
+  const root = document.documentElement;
+  if (!root) {
+    return { edge, header: { left: 0, right: 0, top: edge.top } };
+  }
+
+  // 1. If mounted inside an ancestor providing --spacing-token-safe-header-left/right (e.g. ApplicationShellRoot),
+  //    or inspect window chrome directly for standalone Valdi Web Runtime in Browser / PWA / Electron / Mobile WebView.
+  if (hostEl && typeof getComputedStyle === "function") {
+    const hostCs = getComputedStyle(hostEl);
+    const tokenLeftRaw = hostCs.getPropertyValue("--spacing-token-safe-header-left").trim();
+    const tokenRightRaw = hostCs.getPropertyValue("--spacing-token-safe-header-right").trim();
+    if (tokenLeftRaw.length > 0 || tokenRightRaw.length > 0) {
+      const left = parseCssPx(tokenLeftRaw);
+      const right = parseCssPx(tokenRightRaw);
+      return {
+        edge,
+        header: {
+          left,
+          right,
+          top: left > 0 || right > 0 ? Math.max(edge.top, WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_BAND_TOP) : edge.top,
+        },
+      };
+    }
+  }
+
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "";
+  const kindOverride = root.dataset?.opencraftWindowType;
+  const isElectron =
+    kindOverride === "electron" || (kindOverride !== "browser" && /\bElectron\//i.test(ua));
+  const navWithMeta = (typeof navigator !== "undefined" ? navigator : {}) as Navigator & {
+    windowControlsOverlay?: {
+      readonly visible?: boolean;
+      getTitlebarAreaRect?: () => DOMRect;
+      addEventListener?: (type: string, cb: () => void) => void;
+      removeEventListener?: (type: string, cb: () => void) => void;
+    };
+    userAgentData?: { platform?: string };
+  };
+  const rawPlatform = (
+    root.dataset?.opencraftOs ??
+    navWithMeta.userAgentData?.platform ??
+    (typeof navigator !== "undefined" ? navigator.platform : "") ??
+    ua
+  ).toLowerCase();
+  const isDarwin = rawPlatform.includes("mac") || rawPlatform.includes("darwin");
+  const isElectronFullScreen =
+    isElectron && root.dataset?.opencraftWindowFullscreen === "true";
+
+  if (isElectronFullScreen) {
+    return { edge, header: { left: 0, right: 0, top: edge.top } };
+  }
+
+  const mobileBridge = (window as Window & { opencraftMobile?: { version?: unknown } }).opencraftMobile;
+  const isTrustedHostContainer =
+    isElectron || Boolean(mobileBridge && typeof mobileBridge === "object" && mobileBridge.version === 1);
+
+  if (
+    isTrustedHostContainer &&
+    (root.dataset?.opencraftSafeHeaderLeft !== undefined ||
+      root.dataset?.opencraftSafeHeaderRight !== undefined)
+  ) {
+    const left = parseCssPx(root.dataset.opencraftSafeHeaderLeft);
+    const right = parseCssPx(root.dataset.opencraftSafeHeaderRight);
+    const topHint = parseCssPx(root.dataset.opencraftSafeHeaderTop);
+    return {
+      edge,
+      header: {
+        left,
+        right,
+        top:
+          topHint > 0
+            ? Math.max(edge.top, topHint)
+            : left > 0 || right > 0
+              ? Math.max(edge.top, WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_BAND_TOP)
+              : edge.top,
+      },
+    };
+  }
+
+  const wco = navWithMeta.windowControlsOverlay;
+  if (wco?.visible === true && typeof wco.getTitlebarAreaRect === "function") {
+    const rect = wco.getTitlebarAreaRect();
+    const viewportWidth = window.innerWidth || rect.width;
+    const left = Math.max(0, Math.round(rect.x));
+    const right = Math.max(0, Math.round(viewportWidth - (rect.x + rect.width)));
+    return {
+      edge,
+      header: {
+        left,
+        right,
+        top: Math.max(edge.top, Math.round(rect.height || WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_BAND_TOP)),
+      },
+    };
+  }
+
+  if (isElectron && isDarwin) {
+    return {
+      edge,
+      header: {
+        left: WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_SAFE_LEFT,
+        right: 0,
+        top: Math.max(edge.top, WEB_MACOS_ELECTRON_TRAFFIC_LIGHT_BAND_TOP),
+      },
+    };
+  }
+
+  return { edge, header: { left: 0, right: 0, top: edge.top } };
+}
 
 function subscribeValdiHostTheme(listener: () => void): () => void {
   activeThemeListeners.add(listener);
@@ -1503,16 +1966,35 @@ function subscribeValdiHostTheme(listener: () => void): () => void {
     document.documentElement
   ) {
     const notify = () => {
-      if (syncValdiHostTheme()) {
-        for (const cb of Array.from(activeThemeListeners)) cb();
-      }
+      syncValdiHostTheme();
+      for (const cb of Array.from(activeThemeListeners)) cb();
     };
     hostThemeObserver = new MutationObserver(notify);
     hostThemeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-theme", "data-theme-id", "style", "class"],
+      attributeFilter: [
+        "data-theme",
+        "data-theme-id",
+        "data-opencraft-window-type",
+        "data-opencraft-os",
+        "data-opencraft-window-fullscreen",
+        "data-opencraft-safe-header-left",
+        "data-opencraft-safe-header-right",
+        "data-opencraft-safe-header-top",
+        "style",
+        "class",
+      ],
     });
     unsubscribeTouchDensity = subscribeTouchPresentation(document, notify);
+    if (typeof window !== "undefined") {
+      const wco = (navigator as Navigator & { windowControlsOverlay?: EventTarget }).windowControlsOverlay;
+      window.addEventListener("resize", notify);
+      wco?.addEventListener("geometrychange", notify);
+      unsubscribeHostWindowListeners = () => {
+        window.removeEventListener("resize", notify);
+        wco?.removeEventListener("geometrychange", notify);
+      };
+    }
   }
   return () => {
     activeThemeListeners.delete(listener);
@@ -1524,6 +2006,10 @@ function subscribeValdiHostTheme(listener: () => void): () => void {
       if (unsubscribeTouchDensity) {
         unsubscribeTouchDensity();
         unsubscribeTouchDensity = null;
+      }
+      if (unsubscribeHostWindowListeners) {
+        unsubscribeHostWindowListeners();
+        unsubscribeHostWindowListeners = null;
       }
     }
   };
@@ -1544,6 +2030,35 @@ function withResolvedHostTheme<TViewModel extends object>(viewModel: TViewModel)
   return { ...viewModel, dark: isHostDarkTheme() };
 }
 
+function resolveHostEnvironmentTraits(hostEl?: HTMLElement | null): {
+  readonly density: "touch" | "compact";
+  readonly dark: boolean;
+  readonly safeArea: WindowSafeArea;
+} {
+  const touch = typeof document !== "undefined" ? isTouchPresentation(document) : false;
+  return {
+    density: touch ? "touch" : "compact",
+    dark: isHostDarkTheme(),
+    safeArea: resolveWebHostWindowSafeArea(hostEl),
+  };
+}
+
+function mergeHostContext(
+  explicitContext: Record<string, unknown>,
+  traits: {
+    readonly density: "touch" | "compact";
+    readonly dark: boolean;
+    readonly safeArea: WindowSafeArea;
+  },
+): Record<string, unknown> {
+  return {
+    density: traits.density,
+    dark: traits.dark,
+    safeArea: traits.safeArea,
+    ...explicitContext,
+  };
+}
+
 /**
  * Mounts any Valdi cross-platform component inside an isolated Shadow DOM host
  * powered by `ValdiWebRenderer`.
@@ -1560,6 +2075,7 @@ export function ValdiSurface<TViewModel extends object>({
 }: ValdiSurfaceProps<TViewModel>) {
   const rendererHostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ValdiWebRenderer | null>(null);
+  const syncA11yRef = useRef<(() => void) | null>(null);
   const latestRef = useRef({ component, viewModel, componentProps, context });
   const lastRenderedRef = useRef<{
     component: unknown;
@@ -1575,40 +2091,79 @@ export function ValdiSurface<TViewModel extends object>({
     syncValdiHostTheme();
     // The renderer owns the ShadowRoot. React owns the light-DOM slot content.
     const renderer = new ValdiWebRenderer(rootElement);
+    const scopeId = resolveRendererEnvironmentScopeId(renderer);
     const shadowRoot = rootElement.shadowRoot;
-    const detachEnhancements = shadowRoot ? attachValdiWebEnhancements(shadowRoot) : () => {};
+    const enhancements = shadowRoot ? attachValdiWebEnhancements(shadowRoot) : null;
     rendererRef.current = renderer;
+    syncA11yRef.current = enhancements?.syncNow ?? null;
     const initial = latestRef.current;
     lastRenderedRef.current = initial;
+    const initialTraits = resolveHostEnvironmentTraits(rootElement);
+    const initialExplicitDensity =
+      typeof initial.context.density === "string" &&
+      (initial.context.density === "touch" || initial.context.density === "compact")
+        ? initial.context.density
+        : initialTraits.density;
+    const initialExplicitDark =
+      typeof initial.context.dark === "boolean" ? initial.context.dark : initialTraits.dark;
+    const initialExplicitSafeArea =
+      (initial.context.safeArea as WindowSafeArea | undefined) ?? initialTraits.safeArea;
+    setScopeEnvironment(
+      scopeId,
+      { density: initialExplicitDensity, dark: initialExplicitDark, safeArea: initialExplicitSafeArea },
+      renderer,
+    );
     renderer.renderRootComponent(
       component,
       initial.componentProps,
       withResolvedHostTheme(initial.viewModel),
-      initial.context,
+      mergeHostContext(initial.context, initialTraits),
     );
+    enhancements?.syncNow();
 
     const unsubscribeTheme = subscribeValdiHostTheme(() => {
       const current = latestRef.current;
       lastRenderedRef.current = current;
-      rendererRef.current?.renderRootComponent(
-        current.component,
-        current.componentProps,
-        withResolvedHostTheme(current.viewModel),
-        current.context,
-      );
+      const traits = resolveHostEnvironmentTraits(rendererHostRef.current);
+      const nextDensity =
+        typeof current.context.density === "string" &&
+        (current.context.density === "touch" || current.context.density === "compact")
+          ? current.context.density
+          : traits.density;
+      const nextDark = typeof current.context.dark === "boolean" ? current.context.dark : traits.dark;
+      const nextSafeArea =
+        (current.context.safeArea as WindowSafeArea | undefined) ?? traits.safeArea;
+      if (rendererRef.current) {
+        setScopeEnvironment(
+          scopeId,
+          { density: nextDensity, dark: nextDark, safeArea: nextSafeArea },
+          rendererRef.current,
+        );
+        rendererRef.current.renderRootComponent(
+          current.component,
+          current.componentProps,
+          withResolvedHostTheme(current.viewModel),
+          mergeHostContext(current.context, traits),
+        );
+      }
+      syncA11yRef.current?.();
     });
 
     return () => {
       unsubscribeTheme();
+      clearScopeEnvironment(scopeId);
       rendererRef.current = null;
+      syncA11yRef.current = null;
       lastRenderedRef.current = null;
-      detachEnhancements();
+      enhancements?.dispose();
       renderer.destroy();
       shadowRoot?.replaceChildren();
     };
   }, [component]);
 
-  useEffect(() => {
+  // Synchronous pre-paint commit: keeps Shadow DOM height mutations inside the
+  // same layout transaction as VirtualizedConversationTurns & reflow anchors.
+  useLayoutEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
     const prev = lastRenderedRef.current;
@@ -1622,7 +2177,22 @@ export function ValdiSurface<TViewModel extends object>({
       return;
     }
     lastRenderedRef.current = { component, viewModel, componentProps, context };
-    renderer.renderRootComponent(component, componentProps, withResolvedHostTheme(viewModel), context);
+    const traits = resolveHostEnvironmentTraits(rendererHostRef.current);
+    const scopeId = resolveRendererEnvironmentScopeId(renderer);
+    const nextDensity =
+      typeof context.density === "string" && (context.density === "touch" || context.density === "compact")
+        ? context.density
+        : traits.density;
+    const nextDark = typeof context.dark === "boolean" ? context.dark : traits.dark;
+    const nextSafeArea = (context.safeArea as WindowSafeArea | undefined) ?? traits.safeArea;
+    setScopeEnvironment(scopeId, { density: nextDensity, dark: nextDark, safeArea: nextSafeArea }, renderer);
+    renderer.renderRootComponent(
+      component,
+      componentProps,
+      withResolvedHostTheme(viewModel),
+      mergeHostContext(context, traits),
+    );
+    syncA11yRef.current?.();
   }, [component, componentProps, viewModel, context]);
 
   return <div className={className} style={style} data-valdi-surface="" data-testid={testId}>

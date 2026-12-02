@@ -11,39 +11,153 @@ interface TextSelection {
   readonly text: string;
   readonly range: Range;
   readonly rect: DOMRect;
+  readonly shadowRoot?: ShadowRoot;
+}
+
+function computeVisibleRangeRect(root: HTMLElement, range: Range): DOMRect | null {
+  const win = root.ownerDocument.defaultView!;
+  const bounds = root.getBoundingClientRect();
+  const left = Math.max(0, bounds.left);
+  const right = Math.min(win.innerWidth, bounds.right);
+  const top = Math.max(0, bounds.top);
+  const bottom = Math.min(win.innerHeight, bounds.bottom);
+  if (right <= left || bottom <= top) return null;
+  const rects = Array.from(range.getClientRects());
+  const candidates = rects.length > 0 ? rects : [range.getBoundingClientRect()];
+  const visible = candidates.find(
+    (rect) =>
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.right > left &&
+      rect.left < right &&
+      rect.bottom > top &&
+      rect.top < bottom,
+  );
+  if (!visible) return null;
+  const x = Math.max(left, visible.left);
+  const y = Math.max(top, visible.top);
+  return new DOMRect(x, y, Math.min(right, visible.right) - x, Math.min(bottom, visible.bottom) - y);
+}
+
+function readValdiShadowSelection(root: HTMLElement, docSelection: Selection | null): TextSelection | null {
+  const doc = root.ownerDocument;
+  const excluded =
+    'button, [role="button"], input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], [aria-hidden="true"]';
+  const elementFor = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
+
+  const hosts = root.querySelectorAll<HTMLElement>(
+    ".opencraft-chat-document--valdi [data-valdi-surface] > div, [data-valdi-chat-selectable] [data-valdi-surface] > div",
+  );
+  for (const host of hosts) {
+    if (host.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+    const sr = host.shadowRoot;
+    if (!sr) continue;
+
+    let liveRange: Range | null = null;
+    const shadowSel = (sr as unknown as { getSelection?: () => Selection | null }).getSelection?.();
+    if (
+      shadowSel &&
+      !shadowSel.isCollapsed &&
+      shadowSel.anchorNode &&
+      shadowSel.focusNode &&
+      sr.contains(shadowSel.anchorNode) &&
+      sr.contains(shadowSel.focusNode)
+    ) {
+      if (shadowSel.rangeCount > 0) {
+        liveRange = shadowSel.getRangeAt(0).cloneRange();
+      } else {
+        const r = doc.createRange();
+        r.setStart(shadowSel.anchorNode, shadowSel.anchorOffset);
+        r.setEnd(shadowSel.focusNode, shadowSel.focusOffset);
+        liveRange = r;
+      }
+    } else if (docSelection) {
+      const getComposed = (
+        docSelection as unknown as {
+          getComposedRanges?: (root: ShadowRoot) => Array<{
+            startContainer: Node;
+            startOffset: number;
+            endContainer: Node;
+            endOffset: number;
+            collapsed: boolean;
+          }>;
+        }
+      ).getComposedRanges;
+      if (typeof getComposed === "function") {
+        try {
+          const composed = getComposed.call(docSelection, sr)?.[0];
+          if (
+            composed &&
+            !composed.collapsed &&
+            sr.contains(composed.startContainer) &&
+            sr.contains(composed.endContainer)
+          ) {
+            const r = doc.createRange();
+            r.setStart(composed.startContainer, composed.startOffset);
+            r.setEnd(composed.endContainer, composed.endOffset);
+            liveRange = r;
+          }
+        } catch {
+          // Ignore unsupported signature variations across engines
+        }
+      }
+      if (!liveRange && !docSelection.isCollapsed && docSelection.rangeCount === 1) {
+        const raw = docSelection.getRangeAt(0);
+        if (sr.contains(raw.startContainer) && sr.contains(raw.endContainer)) {
+          liveRange = raw.cloneRange();
+        }
+      }
+    }
+
+    if (!liveRange || liveRange.collapsed) continue;
+    if (
+      elementFor(liveRange.startContainer)?.closest(excluded) ||
+      elementFor(liveRange.endContainer)?.closest(excluded)
+    ) {
+      continue;
+    }
+    const text = liveRange.toString().trim();
+    if (!text) continue;
+    const rect = computeVisibleRangeRect(root, liveRange);
+    if (!rect) continue;
+    return { text, range: liveRange, rect, shadowRoot: sr };
+  }
+  return null;
 }
 
 /** One selection owner per timeline; editor, sender labels and controls are excluded. */
 export function readConversationSelection(root: HTMLElement): TextSelection | null {
   const selection = root.ownerDocument.getSelection();
-  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0);
-  const elementFor = (node: Node) => node.nodeType === 1 ? node as Element : node.parentElement;
-  const excluded = 'button, input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], [data-markdown-copy="exclude"], [aria-hidden="true"]';
-  const start = elementFor(range.startContainer)?.closest(".opencraft-chat-document");
-  const end = elementFor(range.endContainer)?.closest(".opencraft-chat-document");
-  if (!start || start !== end || !root.contains(start)
-    || start.closest('[hidden], [inert], [aria-hidden="true"]')
-    || elementFor(range.startContainer)?.closest(excluded)
-    || elementFor(range.endContainer)?.closest(excluded)) return null;
-  const fragment = root.ownerDocument.createElement("div");
-  fragment.append(range.cloneContents());
-  // Cloned code metadata describes the full block; a quote must keep only the selection.
-  fragment.querySelectorAll("[data-markdown-copy-text]").forEach(element => element.removeAttribute("data-markdown-copy-text"));
-  const text = extractMarkdownElement(fragment).plainText;
-  if (!text) return null;
-  // A drag may scroll the beginning out of view. Anchor to selected text that
-  // is still visible in both the timeline and browser, never an offscreen line.
-  const win = root.ownerDocument.defaultView!;
-  const bounds = root.getBoundingClientRect();
-  const left = Math.max(0, bounds.left), right = Math.min(win.innerWidth, bounds.right);
-  const top = Math.max(0, bounds.top), bottom = Math.min(win.innerHeight, bounds.bottom);
-  const visible = Array.from(range.getClientRects()).find(rect => rect.width > 0 && rect.height > 0
-    && rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom);
-  if (!visible || right <= left || bottom <= top) return null;
-  const x = Math.max(left, visible.left), y = Math.max(top, visible.top);
-  const rect = new DOMRect(x, y, Math.min(right, visible.right) - x, Math.min(bottom, visible.bottom) - y);
-  return { text, range: range.cloneRange(), rect };
+  if (selection && !selection.isCollapsed && selection.rangeCount === 1) {
+    const range = selection.getRangeAt(0);
+    const elementFor = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
+    const excluded =
+      'button, input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], [data-markdown-copy="exclude"], [aria-hidden="true"]';
+    const start = elementFor(range.startContainer)?.closest(".opencraft-chat-document");
+    const end = elementFor(range.endContainer)?.closest(".opencraft-chat-document");
+    if (
+      start &&
+      start === end &&
+      !start.classList.contains("opencraft-chat-document--valdi") &&
+      root.contains(start) &&
+      !start.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      !elementFor(range.startContainer)?.closest(excluded) &&
+      !elementFor(range.endContainer)?.closest(excluded)
+    ) {
+      const fragment = root.ownerDocument.createElement("div");
+      fragment.append(range.cloneContents());
+      // Cloned code metadata describes the full block; a quote must keep only the selection.
+      fragment
+        .querySelectorAll("[data-markdown-copy-text]")
+        .forEach((element) => element.removeAttribute("data-markdown-copy-text"));
+      const text = extractMarkdownElement(fragment).plainText;
+      if (text) {
+        const rect = computeVisibleRangeRect(root, range);
+        if (rect) return { text, range: range.cloneRange(), rect };
+      }
+    }
+  }
+  return readValdiShadowSelection(root, selection);
 }
 
 export function ConversationSelectionMenu({ root, onAddToChat }: {
@@ -90,11 +204,18 @@ export function ConversationSelectionMenu({ root, onAddToChat }: {
   const activate = () => {
     if (isTouchPresentation(root.ownerDocument)) return;
     const current = readConversationSelection(root);
-    if (current && current.text === selection.text
-      && current.range.compareBoundaryPoints(Range.START_TO_START, selection.range) === 0
-      && current.range.compareBoundaryPoints(Range.END_TO_END, selection.range) === 0) {
+    const sameRange =
+      current !== null &&
+      current.text === selection.text &&
+      current.shadowRoot === selection.shadowRoot &&
+      current.range.compareBoundaryPoints(Range.START_TO_START, selection.range) === 0 &&
+      current.range.compareBoundaryPoints(Range.END_TO_END, selection.range) === 0;
+    if (sameRange) {
       // Clear first: focusing the editor must retain its newly placed caret.
       root.ownerDocument.getSelection()?.removeAllRanges();
+      (selection.shadowRoot as unknown as { getSelection?: () => Selection | null })
+        ?.getSelection?.()
+        ?.removeAllRanges();
       onAddToChat(selection.text);
     }
     dismiss();

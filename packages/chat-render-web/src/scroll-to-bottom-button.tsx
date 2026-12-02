@@ -1,5 +1,15 @@
-import { IconButton } from "@opencraft/design-system-web/button";
 import { ArrowUpIcon } from "@opencraft/design-system-web/action-icons";
+import { IconButton } from "@opencraft/design-system-web/button";
+import {
+  isTouchPresentation,
+  subscribeTouchPresentation,
+} from "@opencraft/design-system-web/input-presentation";
+import {
+  ChatScrollToBottomSurface,
+  type ChatScrollToBottomSurfaceProps,
+  ValdiSurface,
+  useTimelineEngineContext,
+} from "@opencraft/design-system-web/valdi";
 import * as React from "react";
 
 export interface ScrollToBottomButtonProps {
@@ -9,12 +19,78 @@ export interface ScrollToBottomButtonProps {
   readonly showWorkingDots?: boolean;
 }
 
+const AUTO_PILL_STYLE = { width: "auto", height: "auto" } as const;
+
+function readDocumentDarkTheme(): boolean {
+  if (typeof document === "undefined") return false;
+  return (
+    document.documentElement.dataset.theme === "dark" ||
+    document.documentElement.classList.contains("dark")
+  );
+}
+
+function useDocumentDarkTheme(enabled: boolean): boolean {
+  const [dark, setDark] = React.useState(readDocumentDarkTheme);
+  React.useEffect(() => {
+    if (!enabled || typeof document === "undefined") return undefined;
+    setDark(readDocumentDarkTheme());
+    const observer = new MutationObserver(() => {
+      setDark(readDocumentDarkTheme());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class"],
+    });
+    return () => observer.disconnect();
+  }, [enabled]);
+  return dark;
+}
+
 export function ScrollToBottomButton({
   label,
   onClick,
   show,
   showWorkingDots = false,
 }: ScrollToBottomButtonProps) {
+  const timelineEngine = useTimelineEngineContext();
+  const isValdi = timelineEngine === "valdi";
+  const dark = useDocumentDarkTheme(isValdi);
+  const touch = React.useSyncExternalStore(
+    (onChange) =>
+      typeof document === "undefined"
+        ? () => {}
+        : subscribeTouchPresentation(document, onChange),
+    () => (typeof document === "undefined" ? false : isTouchPresentation(document)),
+    () => false,
+  );
+  const viewModel = React.useMemo<ChatScrollToBottomSurfaceProps>(
+    () => ({
+      dark,
+      touch,
+      show,
+      label,
+      showWorkingDots,
+      onPress: onClick,
+    }),
+    [dark, label, onClick, show, showWorkingDots, touch],
+  );
+
+  if (isValdi) {
+    return (
+      <div
+        aria-hidden={!show || undefined}
+        className="thread-scroll-to-bottom-button thread-scroll-to-bottom-button--valdi"
+        data-visible={show}
+      >
+        <ValdiSurface
+          component={ChatScrollToBottomSurface}
+          style={AUTO_PILL_STYLE}
+          viewModel={viewModel}
+        />
+      </div>
+    );
+  }
+
   return (
     <IconButton surface="floating" size="toolbar"
       aria-hidden={!show}

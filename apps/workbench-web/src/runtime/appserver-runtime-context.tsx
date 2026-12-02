@@ -93,7 +93,13 @@ import { PlatformAccountContributionRegistry } from "./platform-account-contribu
 import { sidebarGoalActive, observeSidebarThreadGoals, sidebarGoalSignature, type SidebarGoalSource } from "./sidebar-thread-goals";
 
 
-import { ActiveWebWorkbenchApplicationSupervisor, AppServerHostCatalog, retryQuery } from './workbench-application-services';
+import {
+  ActiveWebWorkbenchApplicationSupervisor,
+  AppServerHostCatalog,
+  type HostlessWebWorkbenchApplicationSupervisor,
+  profileDescriptor,
+  retryQuery,
+} from './workbench-application-services';
 import { useHostThreadCatalogQueries } from "./use-host-thread-catalog-queries";
 import { cacheThreadCatalog, mergeCachedCatalogRows, threadCatalogDisplayRows, threadCatalogResource, useClientResourceSnapshots } from "./thread-catalog-cache";
 
@@ -412,6 +418,52 @@ export function useAppServerHosts(): AppServerHostCatalog {
   return value;
 }
 
+export interface WorkbenchSharedCatalogServices {
+  readonly extensionRuntime: AppServerHostCatalog["extensionRuntime"];
+  readonly extensionManager: AppServerHostCatalog["extensionManager"];
+  readonly platformViewRenderers: AppServerHostCatalog["platformViewRenderers"];
+  readonly connectorManager: AppServerHostCatalog["connectorManager"];
+  readonly agentRuntimes: AppServerHostCatalog["agentRuntimes"];
+  readonly threadAttention: AppServerHostCatalog["threadAttention"];
+  readonly hosts: AppServerHostCatalog["hosts"];
+  readonly profiles: AppServerHostCatalog["profiles"];
+}
+
+const HostlessServicesContext = createContext<WorkbenchSharedCatalogServices | null>(null);
+
+export function HostlessServicesProvider({
+  supervisor,
+  profiles,
+  children,
+}: {
+  readonly supervisor: HostlessWebWorkbenchApplicationSupervisor;
+  readonly profiles: AppServerHostCatalog["profiles"];
+  readonly children: ReactNode;
+}) {
+  const value = useMemo<WorkbenchSharedCatalogServices>(
+    () => ({
+      extensionRuntime: supervisor.extensions,
+      extensionManager: supervisor.extensionManager,
+      platformViewRenderers: supervisor.platformViewRenderers,
+      connectorManager: supervisor.connectorManager,
+      agentRuntimes: supervisor.agentRuntimes,
+      threadAttention: supervisor.threadAttention,
+      hosts: profiles.map(profileDescriptor),
+      profiles,
+    }),
+    [profiles, supervisor],
+  );
+  return <HostlessServicesContext.Provider value={value}>{children}</HostlessServicesContext.Provider>;
+}
+
+export function useWorkbenchCatalogServices(): WorkbenchSharedCatalogServices {
+  const active = useContext(ApplicationRuntimeContext);
+  const hostless = useContext(HostlessServicesContext);
+  const resolved = active ?? hostless;
+  if (resolved === null) throw new Error("AppServerRuntimeProvider is missing");
+  return resolved;
+}
+
 export function useOptionalPersonalMachines() {
   const [controller, setController] = useState<PersonalMachinesController | null>(null);
   useEffect(() => {
@@ -462,10 +514,10 @@ export function useHostExecutionState(hostId: string) {
 }
 function useHostStateValue<T>(hostId: string, select: (snapshot: ReturnType<AppServerWorkbenchRuntime["getSnapshot"]>) => T, fallback: T) {
   const application = useContext(ApplicationRuntimeContext);
-  if (application === null) throw new Error("AppServerRuntimeProvider is missing");
-  const registry = application.registry;
+  const registry = application?.registry ?? null;
   return useSyncExternalStore(
     (listener) => {
+      if (!registry) return () => {};
       let runtime = registry.peekRuntime(hostId);
       let unsubscribe = runtime?.subscribe(listener);
       const removeRegistry = registry.subscribe(() => {
@@ -479,7 +531,11 @@ function useHostStateValue<T>(hostId: string, select: (snapshot: ReturnType<AppS
       });
       return () => { removeRegistry(); unsubscribe?.(); };
     },
-    () => { const runtime = registry.peekRuntime(hostId); return runtime ? select(runtime.getSnapshot()) : fallback; },
+    () => {
+      if (!registry) return fallback;
+      const runtime = registry.peekRuntime(hostId);
+      return runtime ? select(runtime.getSnapshot()) : fallback;
+    },
     () => fallback,
   );
 }
@@ -1495,24 +1551,26 @@ export function useWorkInEngineCatalog(hostIds: readonly string[], activeHostId:
 
 export function useMachineConnectionPhase(hostIds: readonly string[]): string {
   const application = useContext(ApplicationRuntimeContext);
-  if (!application) throw new Error("AppServerRuntimeProvider is missing");
+  const registry = application?.registry ?? null;
   const signature = JSON.stringify(hostIds);
   const subscribe = useCallback((listener: () => void) => {
+    if (!registry) return () => {};
     let stops: (() => void)[] = [];
     const attach = () => {
       stops.forEach(stop => stop());
       stops = hostIds.flatMap(id => {
-        const runtime = application.registry.peekRuntime(id);
+        const runtime = registry.peekRuntime(id);
         return runtime ? [runtime.subscribe(listener)] : [];
       });
       listener();
     };
-    const stopRegistry = application.registry.subscribe(attach);
+    const stopRegistry = registry.subscribe(attach);
     attach();
     return () => { stopRegistry(); stops.forEach(stop => stop()); };
-  }, [application.registry, signature]);
+  }, [registry, signature]);
   const read = () => {
-    const phases = hostIds.map(id => application.registry.peekRuntime(id)?.getSnapshot().phase ?? "idle");
+    if (!registry) return "idle";
+    const phases = hostIds.map(id => registry.peekRuntime(id)?.getSnapshot().phase ?? "idle");
     return phases.includes("ready") ? "ready" : phases.includes("connecting") ? "connecting" : phases.includes("reconnecting") ? "reconnecting" : phases.includes("error") ? "error" : "idle";
   };
   return useSyncExternalStore(subscribe, read, read);

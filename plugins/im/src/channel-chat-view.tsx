@@ -19,30 +19,44 @@ import { recentGroups } from './people-directory';
 import { channelResource, parseChannelResource } from './channel-search';
 import { combineAbortSignals } from '@opencraft/appserver-client/transport';
 import { assistantVisualActivity, AssistantActivity, useAssistantObservation } from './assistant-activity';
-import { AssistantCurrentWork, ChatSwitcher, ChatAvatar, ConversationAvatar, ChatMenu, MessageMenu } from './channel-chat-ui';
-import {ChannelGallery, channelGalleryItems, isChannelImage} from './channel-gallery';
+import { AssistantCurrentWork, ChatSwitcher, ChatAvatar, ConversationAvatar, ChatMenu, MessageMenu, initialFromDisplayName, resolveValdiAvatarMembers, workLabels } from './channel-chat-ui';
+import {ChannelGallery, channelGalleryItems, isChannelImage, useChannelGallery} from './channel-gallery';
 import {ChannelMedia, channelMediaKind} from './channel-media';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { InboxEmptySurface, ValdiSurface } from '@opencraft/design-system-web/valdi';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  ChatMessageSurface,
+  type ChatMessageSurfaceProps,
+  ChatReplyBannerSurface,
+  type ChatValdiMessageMenuAction,
+  ImChannelHeaderSurface,
+  type ImChannelHeaderSurfaceProps,
+  ImDockStatusSurface,
+  type ImDockStatusSurfaceProps,
+  type ImValdiWorkTaskItem,
+  InboxEmptySurface,
+  ValdiSurface,
+  useTimelineEngineContext,
+} from '@opencraft/design-system-web/valdi';
 import { CrewDeskButton } from './crew-desk-button';
 import { formatAssistantDisplayName, normalizeAssistantActor } from './assistant-actors';
-import { ValdiCrewDeskModal, useValdiTouch } from './inbox-valdi-modals';
-import { CHANNELS_HOST_ID, type ChannelMessage, type ChannelSummary } from '@opencraft/appserver-protocol';
-import { createConversationKey, encodeConversationKey } from '@opencraft/chat-core';
+import { ValdiCrewDeskModal, useValdiDarkTheme, useValdiTouch } from './inbox-valdi-modals';
+import { CHANNELS_HOST_ID, FORWARDED_RECORD_MIME, type ChannelMessage, type ChannelSummary } from '@opencraft/appserver-protocol';
+import { isCurrentAssistantWork } from '@opencraft/appserver-protocol/assistant-work';
+import { compileMarkdownToValdiBlocks, createConversationKey, encodeConversationKey, renderValdiBlocksToHtml } from '@opencraft/chat-core';
 import { MessageTimeline } from '@opencraft/chat-render-web/message-timeline';
-import { WebChatDocument } from '@opencraft/chat-render-web';
+import { WebChatDocument, resolveStandardChatResource, writeToClipboard } from '@opencraft/chat-render-web';
 import { createEmptyComposerDocument, createClientId, createComposerController, type ComposerAttachment, type ComposerCatalog, type ComposerController, type ComposerSubmissionAcceptance, type SubmitIntent } from '@opencraft/composer-core';
-import { OpenCraftComposer, type OpenCraftComposerHandle } from '@opencraft/composer-editor';
+import { SwitchableOpenCraftComposer, useComposerEngineContext, type OpenCraftComposerHandle } from '@opencraft/composer-editor';
 import { CloseIcon } from '@opencraft/design-system-web/action-icons';
 import { Button, IconButton } from '@opencraft/design-system-web/button';
 import { NavigationGroup, NavigationItem, NavigationList } from '@opencraft/design-system-web/navigation';
 import { useIntl } from '@opencraft/i18n/react';
-import type { ExtensionSettingsViewProps } from '@opencraft/extension-react';
+import { IdentityAvatarContext, type ExtensionSettingsViewProps } from '@opencraft/extension-react';
 import { ImHttpError } from './client';
 import { GroupMembersButton } from './channel-group-controls';
 import { ChannelsClient, type ChannelRpc } from './channel-client';
 import { normalizeChannelAttachment } from './channel-attachment-file';
-import { createChannelPictures, type ChannelPictures } from './channel-pictures';
+import { createChannelPictures, useChannelPicture, type ChannelPictures, type ChannelPictureTarget } from './channel-pictures';
 import { CHANNEL_ATTACHMENT_LIMIT } from "@opencraft/appserver-protocol";
 import '@opencraft/composer-editor/message.web';
 import './channel-chat.scss';
@@ -157,6 +171,381 @@ function Picture({ pictures, group, message }: { pictures: ChannelPictures; grou
     target={state === 'ready' ? { group, sequence: message.sequence, kind: 'image' } : null} />;
 }
 
+const VALDI_IM_FULL_STYLE = { width: '100%' } as const;
+const VALDI_IM_SURFACE_STYLE = { width: '100%', height: 'auto' } as const;
+
+const ValdiImMessageContent = memo(function ValdiImMessageContent({
+  message,
+  direct,
+  group,
+  pictures,
+  authoritative,
+  dark,
+  touch,
+  timeDividerText,
+  senderAvatarUrl,
+  senderInitial,
+  senderIsBot,
+  showOutgoingAvatar,
+  menuTriggerLabel,
+  menuOpen,
+  menuActions,
+  onToggleMenu,
+  onSelectMenuAction,
+  onCopyFeedback,
+  t,
+}: {
+  readonly message: ChannelMessage;
+  readonly direct: boolean;
+  readonly group: string;
+  readonly pictures: ChannelPictures;
+  readonly authoritative: boolean;
+  readonly dark: boolean;
+  readonly touch: boolean;
+  readonly timeDividerText?: string;
+  readonly senderAvatarUrl?: string | null;
+  readonly senderInitial?: string;
+  readonly senderIsBot?: boolean;
+  readonly showOutgoingAvatar?: boolean;
+  readonly menuTriggerLabel?: string;
+  readonly menuOpen?: boolean;
+  readonly menuActions?: readonly ChatValdiMessageMenuAction[];
+  readonly onToggleMenu?: () => void;
+  readonly onSelectMenuAction?: (actionId: string) => void;
+  readonly onCopyFeedback?: (text: string) => void;
+  readonly t: (label: keyof typeof labels) => string;
+}) {
+  const intl = useIntl();
+  const gallery = useChannelGallery();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [filePreviewOpen, setFilePreviewOpen] = useState(false);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachFailed, setAttachFailed] = useState(false);
+  const dlAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => dlAbortRef.current?.abort(), []);
+
+  const isSelf = message.sender?.isSelf === true;
+  const isRecord = isRecordMessage(message);
+  const unreadSelfMention = Boolean(message.messageId && message.mentions?.some(m => m.isSelf && m.isUnread));
+  const validSpans = useMemo(
+    () => (message.mentions?.length ? channelMentionSpans(message) : []),
+    [message],
+  );
+  const mentionDecorations = useMemo(() => {
+    if (!validSpans.length || !message.mentions?.length) return undefined;
+    return message.mentions
+      .filter(m => validSpans.some(s => s.start === m.start && s.end === m.end))
+      .map(m => ({
+        start: m.start,
+        end: m.end,
+        actorId: m.actorId,
+        isSelf: m.isSelf === true,
+      }));
+  }, [message.mentions, validSpans]);
+
+  const blocks = useMemo(
+    () =>
+      !isRecord && message.text
+        ? compileMarkdownToValdiBlocks(message.text, {
+            dialect: message.sender?.actorKind === 'session' && !isSelf ? 'assistant' : 'user-message',
+            slotPrefix: `im-${group}-${message.sequence}`,
+            literalSpans: validSpans.length > 0 ? validSpans : undefined,
+            mentionDecorations,
+          })
+        : [],
+    [group, isRecord, isSelf, mentionDecorations, message.sender?.actorKind, message.sequence, message.text, validSpans],
+  );
+
+  const openRestrictedLink = useCallback((href: string) => {
+    const decision = resolveStandardChatResource(href, { externalResourcePolicy: 'restricted' });
+    if (decision.allowed && decision.target !== null && typeof window !== 'undefined') {
+      window.open(decision.target, '_blank', 'noopener,noreferrer');
+    }
+  }, []);
+
+  const attachMime = message.attachment?.type;
+  const attachMediaKind =
+    !isRecord && message.attachment ? channelMediaKind(message.attachment.name, attachMime) : null;
+  const attachPreviewable = useFilePreviewAvailable(message.attachment?.name ?? '');
+
+  const imageTarget: ChannelPictureTarget | null = useMemo(() => {
+    if (message.image) {
+      return message.image.state === 'ready' ? { group, sequence: message.sequence, kind: 'image' } : null;
+    }
+    if (!isRecord && message.attachment && attachMime && isChannelImage(attachMime)) {
+      return { group, sequence: message.sequence, kind: 'attachment', mime: attachMime };
+    }
+    return null;
+  }, [attachMime, group, isRecord, message.attachment, message.image, message.sequence]);
+
+  const hasInlinePicture = Boolean(message.image || (imageTarget && imageTarget.kind === 'attachment'));
+  const picSnapshot = useChannelPicture(pictures, imageTarget, hasInlinePicture);
+
+  const mediaItems = useMemo(() => {
+    if (!hasInlinePicture) return undefined;
+    return [
+      {
+        id: `${group}:${message.sequence}:img`,
+        src: picSnapshot.value?.source ?? null,
+        alt: t('previewImage'),
+        loading: imageTarget !== null && picSnapshot.isFetching,
+      },
+    ];
+  }, [group, hasInlinePicture, imageTarget, message.sequence, picSnapshot.isFetching, picSnapshot.value?.source, t]);
+
+  const fileTarget = useMemo(
+    () => ({ group, sequence: message.sequence, kind: 'attachment' as const }),
+    [group, message.sequence],
+  );
+  const loadAttachmentBlob = useCallback(
+    (signal: AbortSignal) => pictures.resources.read(fileTarget, signal).then(v => v.blob),
+    [fileTarget, pictures],
+  );
+  const downloadAttachment = useCallback(async () => {
+    if (attachBusy || !message.attachment) return;
+    const owner = new AbortController();
+    dlAbortRef.current = owner;
+    setAttachBusy(true);
+    setAttachFailed(false);
+    try {
+      const { blob } = await pictures.resources.read(fileTarget, owner.signal);
+      if (owner.signal.aborted) return;
+      downloadBlob(blob, message.attachment.name);
+    } catch {
+      if (!owner.signal.aborted) setAttachFailed(true);
+    } finally {
+      if (!owner.signal.aborted) setAttachBusy(false);
+    }
+  }, [attachBusy, fileTarget, message.attachment, pictures]);
+
+  const hasValdiFileChip = Boolean(message.attachment && !isRecord && !hasInlinePicture && !attachMediaKind);
+  const attachments = useMemo(() => {
+    if (!hasValdiFileChip || !message.attachment) return undefined;
+    return [
+      {
+        id: `${group}:${message.sequence}:att`,
+        kind: 'file' as const,
+        label: attachFailed ? t('retryAttachment') : message.attachment.name,
+        detail: attachPreviewable
+          ? intl.formatMessage({ id: 'panel.markdownPreview', defaultMessage: 'Preview' })
+          : undefined,
+        target: message.attachment.name,
+      },
+    ];
+  }, [attachFailed, attachPreviewable, group, hasValdiFileChip, intl, message.attachment, message.sequence, t]);
+
+  const forwardedRecord = useMemo(() => {
+    if (!isRecord) return undefined;
+    const typed = message.attachment?.type === FORWARDED_RECORD_MIME;
+    const lines = message.text.split('\n');
+    const recTitle = typed
+      ? message.attachment!.name.replace(/\.chat-record\.json$/u, '')
+      : lines[0]?.replace(/^\[聊天记录\]\s*/u, '') ?? '';
+    const previewLines = lines
+      .slice(1)
+      .filter(s => !s.includes('资料编号 '))
+      .slice(0, 3)
+      .map(s => s.replace(/^\d{2}-\d{2} \d{2}:\d{2} /u, ''));
+    return {
+      id: `${group}:${message.sequence}`,
+      title: recTitle || intl.formatMessage({ id: 'im.record.title', defaultMessage: 'Chat history' }),
+      summaryLines: previewLines,
+      countLabel: intl.formatMessage({ id: 'im.record.title', defaultMessage: 'Chat history' }),
+    };
+  }, [group, intl, isRecord, message.attachment, message.sequence, message.text]);
+
+  const statusBadge = useMemo(
+    () =>
+      message.status === 'rejected'
+        ? {
+            label: t(
+              message.image?.attribution === 'delivered'
+                ? 'imagePartial'
+                : message.image?.attribution === 'unknown'
+                  ? 'imageLabelUnknown'
+                  : 'sendFailed',
+            ),
+            tone: 'danger' as const,
+          }
+        : message.status === 'unknown'
+          ? { label: t('unknown'), tone: 'warning' as const }
+          : undefined,
+    [message.image?.attribution, message.status, t],
+  );
+
+  const replyQuote = useMemo(
+    () => (message.replyTo ? { author: message.replyTo.author, preview: message.replyTo.text } : undefined),
+    [message.replyTo],
+  );
+
+  const handleOpenForwardedRecord = useMemo(
+    () => (isRecord && authoritative ? () => setRecordOpen(true) : undefined),
+    [authoritative, isRecord],
+  );
+
+  const handleOpenMedia = useCallback(() => {
+    if (!imageTarget) return;
+    if (picSnapshot.status === 'unavailable') {
+      void pictures.retry(imageTarget);
+      return;
+    }
+    if (wrapperRef.current) {
+      gallery?.(imageTarget, wrapperRef.current);
+    }
+  }, [gallery, imageTarget, picSnapshot.status, pictures]);
+
+  const handleOpenAttachment = useCallback(() => {
+    if (attachPreviewable) {
+      setFilePreviewOpen(true);
+    } else {
+      void downloadAttachment();
+    }
+  }, [attachPreviewable, downloadAttachment]);
+
+  const handleCloseFilePreview = useCallback(() => {
+    setFilePreviewOpen(false);
+  }, []);
+
+  const returnFocusToWrapper = useCallback(() => wrapperRef.current, []);
+
+  const handleMenuAction = useCallback(
+    (actionId: string) => {
+      if (actionId === 'copyMessage') {
+        const plain = message.text ?? '';
+        const html = blocks.length > 0 ? renderValdiBlocksToHtml(blocks) : '';
+        const payload = html ? { 'text/plain': plain, 'text/html': html } : plain;
+        void writeToClipboard(payload, wrapperRef.current)
+          .then(() => {
+            onCopyFeedback?.(intl.formatMessage({ id: 'common.copied', defaultMessage: 'Copied' }));
+          })
+          .catch(() => {
+            onCopyFeedback?.(
+              intl.formatMessage({
+                id: 'browser.input.copyFailed',
+                defaultMessage: 'Could not copy. Try again.',
+              }),
+            );
+          });
+        return;
+      }
+      onSelectMenuAction?.(actionId);
+    },
+    [blocks, intl, message.text, onCopyFeedback, onSelectMenuAction],
+  );
+
+  const hasBubbleBody = Boolean(
+    timeDividerText ||
+      replyQuote ||
+      blocks.length > 0 ||
+      forwardedRecord ||
+      statusBadge ||
+      mediaItems?.length ||
+      attachments?.length,
+  );
+
+  const viewModel = useMemo<ChatMessageSurfaceProps>(
+    () => ({
+      id: `${group}-${message.sequence}`,
+      dark,
+      touch,
+      appearance: isSelf ? 'im-outgoing' : 'im-incoming',
+      timeDividerText,
+      senderName: !direct && !isSelf ? (message.sender?.displayName ?? message.author) : undefined,
+      senderAvatarUrl: senderAvatarUrl ?? undefined,
+      senderInitial,
+      senderIsBot,
+      showOutgoingAvatar,
+      senderBadge: unreadSelfMention
+        ? intl.formatMessage({ id: 'im.channels.mentionedMe', defaultMessage: 'Mentioned you' })
+        : undefined,
+      replyQuote,
+      forwardedRecord,
+      blocks,
+      mediaItems,
+      attachments,
+      statusBadge,
+      menuTriggerLabel,
+      menuOpen,
+      menuActions,
+      onToggleMenu,
+      onSelectMenuAction: menuActions && menuActions.length > 0 ? handleMenuAction : undefined,
+      onOpenLink: openRestrictedLink,
+      onOpenForwardedRecord: handleOpenForwardedRecord,
+      onOpenMedia: handleOpenMedia,
+      onOpenAttachment: handleOpenAttachment,
+    }),
+    [
+      attachments,
+      blocks,
+      dark,
+      direct,
+      forwardedRecord,
+      group,
+      handleMenuAction,
+      handleOpenAttachment,
+      handleOpenForwardedRecord,
+      handleOpenMedia,
+      intl,
+      isSelf,
+      mediaItems,
+      menuActions,
+      menuOpen,
+      menuTriggerLabel,
+      message.author,
+      message.sender?.displayName,
+      message.sequence,
+      onToggleMenu,
+      openRestrictedLink,
+      replyQuote,
+      senderAvatarUrl,
+      senderInitial,
+      senderIsBot,
+      showOutgoingAvatar,
+      statusBadge,
+      timeDividerText,
+      touch,
+      unreadSelfMention,
+    ],
+  );
+
+  return (
+    <div ref={wrapperRef} style={VALDI_IM_FULL_STYLE}>
+      {hasBubbleBody && (
+        <ValdiSurface
+          component={ChatMessageSurface}
+          style={VALDI_IM_SURFACE_STYLE}
+          viewModel={viewModel}
+        />
+      )}
+      {isRecord && (
+        <ForwardedRecordCard
+          pictures={pictures}
+          key={`${group}:${message.sequence}:modal`}
+          message={message}
+          active={authoritative}
+          group={group}
+          externalOpen={recordOpen}
+          onExternalOpenChange={setRecordOpen}
+          hideTrigger
+        />
+      )}
+      {filePreviewOpen && message.attachment && (
+        <FilePreviewDialog
+          resource={`${group}:${message.sequence}`}
+          name={message.attachment.name}
+          load={loadAttachmentBlob}
+          onClose={handleCloseFilePreview}
+          returnFocus={returnFocusToWrapper}
+        />
+      )}
+      {attachMediaKind && message.attachment && !isRecord ? (
+        <ChannelFile active={authoritative} pictures={pictures} group={group} message={message} />
+      ) : null}
+    </div>
+  );
+});
+
 
 function GroupTimeline({ group, client, runtime:channelRuntime, display, pictures, draft, images, groupTools, reportError, host, regions, groups, focusSequence, assistant, onSelect, directoryCurrent, directoryFailed, onJumpToMention, onDeparted }: {
   onJumpToMention(sequence:number):void;
@@ -180,6 +569,8 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
   reportError: ExtensionSettingsViewProps['reportError'];
 }) {
   const intl = useIntl();
+  const timelineEngine = useTimelineEngineContext();
+  const isValdiTimeline = timelineEngine === 'valdi';
   const t = (label: keyof typeof labels) => intl.formatMessage(labels[label]);
   const cached=focusSequence?undefined:display.get(group.id);
   const cursorRef=useRef(cached?.cursor);
@@ -506,6 +897,13 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
     }
   }
 
+  const valdiTouch = useValdiTouch();
+  const valdiDark = useValdiDarkTheme(isValdiTimeline);
+  const composerEngine = useComposerEngineContext();
+  const avatarProvider = useContext(IdentityAvatarContext);
+  const [groupMembersOpen, setGroupMembersOpen] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState('');
+
   const entries = useMemo(() => [
     { timelineKey: 'history:' + (messages?.[0]?.sequence ?? 'empty'), estimatedHeightPx: hasEarlier ? 48 : 1, index: -1, message: undefined as ChannelMessage | undefined, previousAt: undefined as number | undefined },
     ...(messages ?? []).map((message, index) => ({ timelineKey: 'message:' + message.sequence, index, message, previousAt: messages?.[index - 1]?.at })),
@@ -514,44 +912,435 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
   function renderMessage(message: ChannelMessage, previousAt?: number) {
     const canReply=groupTools&&group.canSend&&!!message.messageId;
     const menuEnabled=authoritative&&(canReply||!!message.text||!!message.attachment);
-    return <MessageMenu key={message.sequence} enabled={menuEnabled} copyText={message.attachment&&message.text.startsWith('[Attachment:')?undefined:message.text||undefined} onForward={canForwardMessage(message)?()=>actions.begin('forward',message):undefined} onDownload={message.attachment||message.image?.state==='ready'?()=>actions.begin('download',message):undefined} onCopyImage={typeof ClipboardItem!=='undefined'&&!!navigator.clipboard?.write&&(message.image?.state==='ready'||/^image\/(png|jpeg|webp|gif)$/u.test(message.attachment?.type??''))?()=>actions.begin('copyImage',message):undefined} onShare={(message.attachment||message.image?.state==='ready')&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'?()=>actions.begin('share',message):undefined} open={menuSequence === message.sequence} onOpenChange={open => setMenuSequence(current => open ? message.sequence : current === message.sequence ? null : current)} onReply={canReply ? () => chooseReply(message) : undefined}><div role="listitem" tabIndex={menuEnabled ? 0 : undefined} data-self={message.sender?.isSelf === true} data-direct={direct} data-search-match={focusSequence===message.sequence}>
-            {(previousAt === undefined || message.at - previousAt > 300000) && <time className="im-channel-chat__time" dateTime={new Date(message.at).toISOString()}>{intl.formatDate(message.at, {month:"short",day:"numeric"})} · {intl.formatTime(message.at)}</time>}
+    const hasUnreadSelfMention = Boolean(message.messageId && message.mentions?.some(m => m.isSelf && m.isUnread));
+    const showTimeDivider = previousAt === undefined || message.at - previousAt > 300000;
+    const timeDividerText = showTimeDivider
+      ? `${intl.formatDate(message.at, { month: 'short', day: 'numeric' })} · ${intl.formatTime(message.at)}`
+      : undefined;
+    const copyText = message.attachment && message.text.startsWith('[Attachment:') ? undefined : message.text || undefined;
+    const canForward = canForwardMessage(message);
+    const canDownload = Boolean(message.attachment || message.image?.state === 'ready');
+    const canCopyImage =
+      typeof ClipboardItem !== 'undefined' &&
+      !!navigator.clipboard?.write &&
+      (message.image?.state === 'ready' || /^image\/(png|jpeg|webp|gif)$/u.test(message.attachment?.type ?? ''));
+    const canShare = Boolean(
+      canDownload && typeof navigator.share === 'function' && typeof navigator.canShare === 'function',
+    );
+
+    if (isValdiTimeline) {
+      const valdiMenuActions: ChatValdiMessageMenuAction[] = [];
+      if (menuEnabled) {
+        if (canReply) {
+          valdiMenuActions.push({
+            id: 'reply',
+            label: intl.formatMessage({ id: 'im.channels.reply', defaultMessage: 'Reply' }),
+            icon: 'reply',
+          });
+        }
+        if (canForward) {
+          valdiMenuActions.push({
+            id: 'forward',
+            label: intl.formatMessage({ id: 'im.actions.forward', defaultMessage: 'Forward' }),
+            icon: 'forward',
+          });
+        }
+        if (canCopyImage) {
+          valdiMenuActions.push({
+            id: 'copyImage',
+            label: intl.formatMessage({ id: 'im.actions.copyImage', defaultMessage: 'Copy image' }),
+            icon: 'copy',
+          });
+        }
+        if (canDownload) {
+          valdiMenuActions.push({
+            id: 'download',
+            label: intl.formatMessage({ id: 'im.actions.download', defaultMessage: 'Download attachment' }),
+            icon: 'download',
+          });
+        }
+        if (canShare) {
+          valdiMenuActions.push({
+            id: 'share',
+            label: intl.formatMessage({ id: 'im.actions.share', defaultMessage: 'Share attachment…' }),
+            icon: 'share',
+          });
+        }
+        if (copyText) {
+          valdiMenuActions.push({
+            id: 'copyMessage',
+            label: intl.formatMessage({ id: 'chat.message.copy', defaultMessage: 'Copy message' }),
+            icon: 'copy',
+          });
+        }
+      }
+      const senderLabel = message.sender?.displayName ?? message.author;
+      const senderIsBot = Boolean((direct && observation?.assistant && !message.sender?.isSelf) || message.sender?.actorKind === 'session');
+      const senderAvatarUrl =
+        !senderIsBot && message.sender?.avatar
+          ? avatarProvider?.resolve(message.sender.avatar.kind, message.sender.avatar.name) ?? null
+          : null;
+
+      return (
+        <div
+          key={message.sequence}
+          role="listitem"
+          data-valdi-row="true"
+          tabIndex={menuEnabled ? 0 : undefined}
+          data-self={message.sender?.isSelf === true}
+          data-direct={direct}
+          data-search-match={focusSequence === message.sequence}
+          onContextMenu={
+            menuEnabled && valdiMenuActions.length > 0
+              ? (event) => {
+                  event.preventDefault();
+                  setMenuSequence(message.sequence);
+                }
+              : undefined
+          }
+        >
+          <div
+            className="im-channel-chat__message im-channel-chat__message--valdi"
+            data-record={isRecordMessage(message) || undefined}
+            data-unread-mention-message={hasUnreadSelfMention ? message.messageId : undefined}
+            data-image-only={
+              (!!message.image &&
+                !message.text &&
+                !message.replyTo &&
+                !message.attachment &&
+                message.status !== 'rejected' &&
+                message.status !== 'unknown') ||
+              undefined
+            }
+          >
+            <ValdiImMessageContent
+              message={message}
+              direct={direct}
+              group={group.id}
+              pictures={pictures}
+              authoritative={authoritative}
+              dark={valdiDark}
+              touch={valdiTouch}
+              timeDividerText={timeDividerText}
+              senderAvatarUrl={senderAvatarUrl}
+              senderInitial={initialFromDisplayName(senderLabel)}
+              senderIsBot={senderIsBot}
+              showOutgoingAvatar={true}
+              menuTriggerLabel={intl.formatMessage({ id: 'im.direct.more', defaultMessage: 'More options' })}
+              menuOpen={menuSequence === message.sequence}
+              menuActions={valdiMenuActions.length > 0 ? valdiMenuActions : undefined}
+              onToggleMenu={
+                valdiMenuActions.length > 0
+                  ? () =>
+                      setMenuSequence((current) =>
+                        current === message.sequence ? null : message.sequence,
+                      )
+                  : undefined
+              }
+              onSelectMenuAction={(actionId) => {
+                setMenuSequence((current) => (current === message.sequence ? null : current));
+                if (actionId === 'reply') chooseReply(message);
+                else if (actionId === 'forward') actions.begin('forward', message);
+                else if (actionId === 'copyImage') actions.begin('copyImage', message);
+                else if (actionId === 'download') actions.begin('download', message);
+                else if (actionId === 'share') actions.begin('share', message);
+              }}
+              onCopyFeedback={setCopyFeedback}
+              t={t}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return <MessageMenu key={message.sequence} enabled={menuEnabled} copyText={copyText} onForward={canForward?()=>actions.begin('forward',message):undefined} onDownload={canDownload?()=>actions.begin('download',message):undefined} onCopyImage={canCopyImage?()=>actions.begin('copyImage',message):undefined} onShare={canShare?()=>actions.begin('share',message):undefined} open={menuSequence === message.sequence} onOpenChange={open => setMenuSequence(current => open ? message.sequence : current === message.sequence ? null : current)} onReply={canReply ? () => chooseReply(message) : undefined}><div role="listitem" tabIndex={menuEnabled ? 0 : undefined} data-self={message.sender?.isSelf === true} data-direct={direct} data-search-match={focusSequence===message.sequence}>
+            {showTimeDivider && <time className="im-channel-chat__time" dateTime={new Date(message.at).toISOString()}>{timeDividerText}</time>}
             {<div className="im-channel-chat__avatar"><ChatAvatar id={direct && observation?.assistant ? avatarId : message.sender?.id ?? message.author} label={message.sender?.displayName ?? message.author} avatar={message.sender?.avatar} bot={message.sender?.actorKind === "session"} /></div>}
             <div className="im-channel-chat__message" data-record={isRecordMessage(message)||undefined}
               data-image-only={!!message.image && !message.text && !message.replyTo && !message.attachment
                 && message.status !== 'rejected' && message.status !== 'unknown' || undefined}>
-            {!direct && !message.sender?.isSelf && <div className="im-channel-chat__sender">{message.sender?.displayName ?? message.author}</div>}
-            {message.messageId&&message.mentions?.some(m=>m.isSelf&&m.isUnread)&&<small className="im-channel-mention-unread" data-unread-mention-message={message.messageId}>{intl.formatMessage({id:'im.channels.mentionedMe',defaultMessage:'Mentioned you'})}</small>}
-            {message.replyTo && <blockquote className="im-channel-chat__quote"><strong>{message.replyTo.author}</strong><span>{message.replyTo.text}</span></blockquote>}
-            {isRecordMessage(message) ? <ForwardedRecordCard pictures={pictures} key={group.id+":"+message.sequence} message={message} active={authoritative} group={group.id} /> : message.text ? <WebChatDocument literalSpans={message.mentions?.length ? channelMentionSpans(message) : undefined} renderText={message.mentions?.length ? channelMentionRenderer(message) : undefined} dialect={message.sender?.actorKind === "session" && !message.sender.isSelf ? "assistant" : "user-message"} documentId={`${conversationId}:${message.sequence}`}
-              conversationId={conversationId} source={message.text} externalResourcePolicy="restricted" /> : null}
-            {message.attachment && !isRecordMessage(message) ? <ChannelFile active={authoritative} pictures={pictures} group={group.id} message={message} /> : null}
-            {message.image ? <Picture pictures={pictures} group={group.id} message={message} /> : null}
-            {message.status === 'rejected' ? <small>{t(message.image?.attribution === 'delivered' ? 'imagePartial'
-              : message.image?.attribution === 'unknown' ? 'imageLabelUnknown' : 'sendFailed')}</small> : null}
-            {message.status === 'unknown' ? <small>{t('unknown')}</small> : null}
+              {!direct && !message.sender?.isSelf && <div className="im-channel-chat__sender">{message.sender?.displayName ?? message.author}</div>}
+              {hasUnreadSelfMention&&<small className="im-channel-mention-unread" data-unread-mention-message={message.messageId}>{intl.formatMessage({id:'im.channels.mentionedMe',defaultMessage:'Mentioned you'})}</small>}
+              {message.replyTo && <blockquote className="im-channel-chat__quote"><strong>{message.replyTo.author}</strong><span>{message.replyTo.text}</span></blockquote>}
+              {isRecordMessage(message) ? <ForwardedRecordCard pictures={pictures} key={group.id+":"+message.sequence} message={message} active={authoritative} group={group.id} /> : message.text ? <WebChatDocument literalSpans={message.mentions?.length ? channelMentionSpans(message) : undefined} renderText={message.mentions?.length ? channelMentionRenderer(message) : undefined} dialect={message.sender?.actorKind === "session" && !message.sender.isSelf ? "assistant" : "user-message"} documentId={`${conversationId}:${message.sequence}`}
+                conversationId={conversationId} source={message.text} externalResourcePolicy="restricted" /> : null}
+              {message.attachment && !isRecordMessage(message) ? <ChannelFile active={authoritative} pictures={pictures} group={group.id} message={message} /> : null}
+              {message.image ? <Picture pictures={pictures} group={group.id} message={message} /> : null}
+              {message.status === 'rejected' ? <small>{t(message.image?.attribution === 'delivered' ? 'imagePartial'
+                : message.image?.attribution === 'unknown' ? 'imageLabelUnknown' : 'sendFailed')}</small> : null}
+              {message.status === 'unknown' ? <small>{t('unknown')}</small> : null}
             </div>
           </div></MessageMenu>;
   }
 
-  const dock = group.canSend && loadState !== 'denied' ? <div className="im-channel-chat__dock">{group.firstUnreadMentionSequence!==undefined&&!!group.mentionUnreadCount&&<Button variant="secondary" disabled={!directoryCurrent} onClick={()=>onJumpToMention(group.firstUnreadMentionSequence!)} aria-label={intl.formatMessage({id:'im.channels.jumpUnreadMention',defaultMessage:'Next unread mention'})}>{intl.formatMessage({id:'im.channels.unreadMentionCount',defaultMessage:'@ you · {count} unread'},{count:group.mentionUnreadCount})}</Button>}{direct && runtime?.works && <AssistantCurrentWork works={runtime.works} />}{uploadProgress!==null && <small role="status">{intl.formatMessage(labels.uploading,{percent:uploadProgress})}</small>}{persistenceError && <small role="status">{t('draftSaveFailed')}</small>}{mentionPayload.nativeOnlyActorIds.length>0&&<small role="status">{intl.formatMessage({id:'im.channels.nativeOnlyMentionHint',defaultMessage:'Some mentions stay in this app; the external service has no verified matching account.'})}</small>}{mentionPayload.referenceOnlyBotIds.length>0&&<small role="status">{intl.formatMessage({id:'im.channels.botMentionOnlyHint',defaultMessage:"This mention refers to a bot but won't start it; you don't currently have wake permission or it is unavailable."})}</small>}<OpenCraftComposer ref={composerHandle} controller={draft.controller}
+  const replyBannerModel = useMemo(
+    () =>
+      reply
+        ? {
+            authorLabel: intl.formatMessage(labels.replyTo, { name: reply.author }),
+            preview: reply.text,
+            cancelLabel: t('cancelReply'),
+          }
+        : null,
+    [intl, reply, t],
+  );
+
+  const valdiDockStatusModel = useMemo<ImDockStatusSurfaceProps | null>(() => {
+    if (!isValdiTimeline) return null;
+    if (!group.canSend || loadState === 'denied') {
+      return {
+        dark: valdiDark,
+        touch: valdiTouch,
+        readonlyBannerText:
+          group.lifecycle?.state === 'dissolved'
+            ? intl.formatMessage({
+                id: 'im.channels.group.lifecycle.readonly',
+                defaultMessage: 'Group dissolved · Read-only history',
+              })
+            : null,
+      };
+    }
+    const currentWorks = direct && runtime?.works ? runtime.works.filter((w) => isCurrentAssistantWork(w.status)) : [];
+    const firstWork =
+      currentWorks.find((w) => w.status === 'waiting_input' || w.status === 'blocked') ?? currentWorks[0];
+    const workTitleLabel = intl.formatMessage({ id: 'im.work.title', defaultMessage: 'Tasks' });
+    const workItems: ImValdiWorkTaskItem[] = currentWorks.map((w) => ({
+      id: w.id,
+      title: w.title,
+      statusLabel: intl.formatMessage(workLabels[w.status]),
+    }));
+    const notices: { key: string; text: string; tone?: 'neutral' | 'warning' }[] = [];
+    if (uploadProgress !== null) {
+      notices.push({
+        key: 'upload',
+        text: intl.formatMessage(labels.uploading, { percent: uploadProgress }),
+      });
+    }
+    if (persistenceError) {
+      notices.push({ key: 'draft', text: t('draftSaveFailed'), tone: 'warning' });
+    }
+    if (mentionPayload.nativeOnlyActorIds.length > 0) {
+      notices.push({
+        key: 'native-mention',
+        text: intl.formatMessage({
+          id: 'im.channels.nativeOnlyMentionHint',
+          defaultMessage:
+            'Some mentions stay in this app; the external service has no verified matching account.',
+        }),
+      });
+    }
+    if (mentionPayload.referenceOnlyBotIds.length > 0) {
+      notices.push({
+        key: 'bot-mention',
+        text: intl.formatMessage({
+          id: 'im.channels.botMentionOnlyHint',
+          defaultMessage:
+            "This mention refers to a bot but won't start it; you don't currently have wake permission or it is unavailable.",
+        }),
+        tone: 'warning',
+      });
+    }
+    const hasUnreadMention = group.firstUnreadMentionSequence !== undefined && Boolean(group.mentionUnreadCount);
+    return {
+      dark: valdiDark,
+      touch: valdiTouch,
+      unreadMentionLabel: hasUnreadMention
+        ? intl.formatMessage(
+            { id: 'im.channels.unreadMentionCount', defaultMessage: '@ you · {count} unread' },
+            { count: group.mentionUnreadCount },
+          )
+        : null,
+      unreadMentionAriaLabel: intl.formatMessage({
+        id: 'im.channels.jumpUnreadMention',
+        defaultMessage: 'Next unread mention',
+      }),
+      unreadMentionDisabled: !directoryCurrent,
+      workSummaryStatus: firstWork ? intl.formatMessage(workLabels[firstWork.status]) : workTitleLabel,
+      workSummaryTitle: firstWork?.title ?? null,
+      workCount: currentWorks.length,
+      workModalTitle: workTitleLabel,
+      workEmptyLabel: intl.formatMessage({ id: 'im.work.noneCurrent', defaultMessage: 'No current tasks' }),
+      workItems,
+      notices,
+      onJumpUnreadMention: hasUnreadMention
+        ? () => onJumpToMention(group.firstUnreadMentionSequence!)
+        : undefined,
+    };
+  }, [
+    direct,
+    directoryCurrent,
+    group.canSend,
+    group.firstUnreadMentionSequence,
+    group.lifecycle?.state,
+    group.mentionUnreadCount,
+    intl,
+    isValdiTimeline,
+    loadState,
+    mentionPayload.nativeOnlyActorIds.length,
+    mentionPayload.referenceOnlyBotIds.length,
+    onJumpToMention,
+    persistenceError,
+    runtime?.works,
+    t,
+    uploadProgress,
+    valdiDark,
+    valdiTouch,
+  ]);
+
+  const dock = group.canSend && loadState !== 'denied' ? <div className="im-channel-chat__dock">{isValdiTimeline ? (
+      valdiDockStatusModel ? (
+        <ValdiSurface
+          component={ImDockStatusSurface}
+          style={VALDI_IM_SURFACE_STYLE}
+          viewModel={valdiDockStatusModel}
+        />
+      ) : null
+    ) : <>{group.firstUnreadMentionSequence!==undefined&&!!group.mentionUnreadCount&&<Button variant="secondary" disabled={!directoryCurrent} onClick={()=>onJumpToMention(group.firstUnreadMentionSequence!)} aria-label={intl.formatMessage({id:'im.channels.jumpUnreadMention',defaultMessage:'Next unread mention'})}>{intl.formatMessage({id:'im.channels.unreadMentionCount',defaultMessage:'@ you · {count} unread'},{count:group.mentionUnreadCount})}</Button>}{direct && runtime?.works && <AssistantCurrentWork works={runtime.works} />}{uploadProgress!==null && <small role="status">{intl.formatMessage(labels.uploading,{percent:uploadProgress})}</small>}{persistenceError && <small role="status">{t('draftSaveFailed')}</small>}{mentionPayload.nativeOnlyActorIds.length>0&&<small role="status">{intl.formatMessage({id:'im.channels.nativeOnlyMentionHint',defaultMessage:'Some mentions stay in this app; the external service has no verified matching account.'})}</small>}{mentionPayload.referenceOnlyBotIds.length>0&&<small role="status">{intl.formatMessage({id:'im.channels.botMentionOnlyHint',defaultMessage:"This mention refers to a bot but won't start it; you don't currently have wake permission or it is unavailable."})}</small>}</>}<SwitchableOpenCraftComposer ref={composerHandle} controller={draft.controller}
       presentation="message"
       isRecovering={historyPresentation.endsWith("-loading")} isUnstable={loadState==='stale'||directoryFailed}
       submissionDisabled={!authoritative||!group.canSend} placeholderPending={historyPresentation.endsWith("-loading")}
       navigationActions={<ChatSwitcher assistant={assistant} groups={groups} selected={group.id} onSelect={onSelect} />}
       entryActions={undefined}
       endActions={ComposerActions ? <ComposerActions controller={draft.controller} disabled={composer.draft.lifecycle.phase === 'submitting'} platform={host.platform} /> : undefined}
-      chromeHeader={reply && <div className="im-channel-chat__reply">
-        <div className="im-channel-chat__quote"><strong>{intl.formatMessage(labels.replyTo, { name: reply.author })}</strong><span>{reply.text}</span></div>
-        <IconButton aria-label={t('cancelReply')} title={t('cancelReply')} onClick={() => chooseReply()}><CloseIcon size={16} /></IconButton>
-      </div>}
+      replyBanner={replyBannerModel}
+      onCancelReply={() => chooseReply()}
+      chromeHeader={
+        isValdiTimeline
+          ? composerEngine === 'web' && replyBannerModel
+            ? (
+              <ValdiSurface
+                component={ChatReplyBannerSurface}
+                style={VALDI_IM_SURFACE_STYLE}
+                viewModel={{
+                  dark: valdiDark,
+                  touch: valdiTouch,
+                  authorLabel: replyBannerModel.authorLabel,
+                  preview: replyBannerModel.preview,
+                  cancelLabel: replyBannerModel.cancelLabel,
+                  onCancel: () => chooseReply(),
+                }}
+              />
+            )
+            : undefined
+          : reply && (
+              <div className="im-channel-chat__reply">
+                <div className="im-channel-chat__quote">
+                  <strong>{intl.formatMessage(labels.replyTo, { name: reply.author })}</strong>
+                  <span>{reply.text}</span>
+                </div>
+                <IconButton aria-label={t('cancelReply')} title={t('cancelReply')} onClick={() => chooseReply()}>
+                  <CloseIcon size={16} />
+                </IconButton>
+              </div>
+            )
+      }
       placeholder={historyPresentation.endsWith('-loading') ? intl.formatMessage({id:'chat.composer.loading',defaultMessage:'Loading…'}) : intl.formatMessage({id:'im.direct.compose',defaultMessage:'Message…'})} modelSelectionPolicy="host-default" mentionSuggestionsEnabled={groupActions}
       mentionTarget={groupActions ? 'person' : undefined} catalog={mentionCatalog}
       isStreaming={false} onSubmit={send} onCancel={() => {}}
       attachmentsEnabled={images} sendLabel={composer.draft.attachments.length ? t('sendAttachment') : undefined}
       onResolveAttachment={images ? resolveAttachment : undefined}
-      onRemoveAttachment={attachment => removeFile(draft, attachment.id)} /></div> : <div className="im-channel-chat__dock im-channel-chat__dock--readonly">{group.lifecycle?.state==='dissolved'&&<p role="status">{intl.formatMessage({id:'im.channels.group.lifecycle.readonly',defaultMessage:'Group dissolved · Read-only history'})}</p>}<ChatSwitcher assistant={assistant} groups={groups} selected={group.id} onSelect={onSelect} /></div>;
-  const heading = <div className="im-channel-chat__heading">
+      onRemoveAttachment={attachment => removeFile(draft, attachment.id)} /></div> : <div className="im-channel-chat__dock im-channel-chat__dock--readonly">{isValdiTimeline ? (
+        valdiDockStatusModel?.readonlyBannerText ? (
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <ValdiSurface
+              component={ImDockStatusSurface}
+              style={VALDI_IM_SURFACE_STYLE}
+              viewModel={valdiDockStatusModel}
+            />
+          </div>
+        ) : null
+      ) : group.lifecycle?.state==='dissolved'&&<p role="status">{intl.formatMessage({id:'im.channels.group.lifecycle.readonly',defaultMessage:'Group dissolved · Read-only history'})}</p>}<ChatSwitcher assistant={assistant} groups={groups} selected={group.id} onSelect={onSelect} /></div>;
+
+  const valdiHeaderModel = useMemo<ImChannelHeaderSurfaceProps | null>(() => {
+    if (!isValdiTimeline) return null;
+    const avatarMembers = resolveValdiAvatarMembers(group, avatarProvider, {
+      assistantActorId: direct && observation?.assistant ? avatarId : undefined,
+      legacyPeer: direct ? peer : undefined,
+    });
+    const showCrewDesk = Boolean(!focusSequence && isTeamSessionPeer && directPeerActorId);
+    const showLatest = Boolean(focusSequence);
+    const showAssistantMenu = Boolean(!focusSequence && direct && observation?.assistant);
+    const showGroupMembers = Boolean(groupActions && authoritative);
+    return {
+      dark: valdiDark,
+      touch: valdiTouch,
+      title: titleText,
+      avatarMembers,
+      assistantOnline: Boolean(direct && runtime?.phase === 'running' && runtime.reception),
+      assistantOnlineLabel: intl.formatMessage({
+        id: 'im.direct.available',
+        defaultMessage: 'Assistant available',
+      }),
+      statusText: loadState === 'stale' ? t('stale') : null,
+      crewDeskLabel: showCrewDesk
+        ? intl.formatMessage({ id: 'crew.desk.open', defaultMessage: 'Open {name}’s desk' }, { name: titleText })
+        : null,
+      latestMessagesLabel: showLatest
+        ? intl.formatMessage({ id: 'im.search.latest', defaultMessage: 'Latest messages' })
+        : null,
+      groupMembersLabel: showGroupMembers
+        ? intl.formatMessage({ id: 'im.channels.group.settings', defaultMessage: 'Group settings' })
+        : null,
+      moreOptionsLabel: showAssistantMenu
+        ? intl.formatMessage({ id: 'im.direct.more', defaultMessage: 'More options' })
+        : null,
+      settingsMenuLabel: showAssistantMenu
+        ? intl.formatMessage({ id: 'im.direct.settings', defaultMessage: 'Agents and assistant settings' })
+        : null,
+      onOpenCrewDesk: showCrewDesk ? () => setDeskOpen(true) : undefined,
+      onJumpLatestMessages: showLatest ? () => onSelect(group) : undefined,
+      onOpenGroupMembers: showGroupMembers ? () => setGroupMembersOpen(true) : undefined,
+      onOpenAssistantSettings: showAssistantMenu ? openPeople : undefined,
+    };
+  }, [
+    authoritative,
+    avatarId,
+    avatarProvider,
+    direct,
+    directPeerActorId,
+    focusSequence,
+    group,
+    groupActions,
+    intl,
+    isTeamSessionPeer,
+    isValdiTimeline,
+    loadState,
+    observation?.assistant,
+    onSelect,
+    openPeople,
+    peer,
+    runtime?.phase,
+    runtime?.reception,
+    t,
+    titleText,
+    valdiDark,
+    valdiTouch,
+  ]);
+
+  const heading = isValdiTimeline && valdiHeaderModel ? (
+    <>
+      <ValdiSurface
+        component={ImChannelHeaderSurface}
+        style={VALDI_IM_SURFACE_STYLE}
+        viewModel={valdiHeaderModel}
+      />
+      {groupActions && authoritative && (
+        <GroupMembersButton
+          hideTrigger
+          externalOpen={groupMembersOpen}
+          onExternalOpenChange={setGroupMembersOpen}
+          regions={regions}
+          client={client}
+          group={group}
+          reportError={reportError}
+          onRemoved={() => {
+            onDeparted?.();
+            host.openView('opencraft.im.people');
+          }}
+        />
+      )}
+    </>
+  ) : <div className="im-channel-chat__heading">
     <ConversationAvatar group={group} assistantActorId={direct && observation?.assistant ? avatarId : undefined}
       legacyPeer={direct ? peer : undefined} activity={direct ? assistantVisualActivity(runtime) : 'rest'} />
     <h2>{titleText}</h2>
@@ -568,13 +1357,12 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
       {focusSequence ? <Button variant="secondary" onClick={()=>onSelect(group)}>{intl.formatMessage({id:'im.search.latest',defaultMessage:'Latest messages'})}</Button> : direct && observation?.assistant ? <ChatMenu onSettings={openPeople} /> : null}
       {groupActions && authoritative && <GroupMembersButton regions={regions} client={client} group={group} reportError={reportError} onRemoved={()=>{onDeparted?.();host.openView('opencraft.im.people');}} />}
     </div></div>;
-  const valdiTouch = useValdiTouch();
   const emptyAssistantNeedsModel = direct && runtime?.phase === 'config_required';
   const emptyAssistantHint =
     direct && messages?.length === 0 && authoritative && runtime?.phase === 'config_required'
       ? intl.formatMessage({ id: 'im.assistant.model', defaultMessage: 'Choose an assistant model in Agents' })
       : '';
-  return <ChannelGallery pictures={pictures} items={channelGalleryItems(group.id,messages??[])} active={authoritative}><section tabIndex={-1} className="im-channel-chat__conversation" data-presentation={direct ? 'direct' : 'group'} aria-label={titleText}>
+  return <ChannelGallery pictures={pictures} items={channelGalleryItems(group.id,messages??[])} active={authoritative}><section tabIndex={-1} className="im-channel-chat__conversation" data-presentation={direct ? 'direct' : 'group'} data-timeline-engine={timelineEngine} aria-label={titleText}>
     {deskOpen && directPeerActorId ? (
       <ValdiCrewDeskModal
         rpc={channelRuntime.rpc}
@@ -586,7 +1374,8 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
       />
     ) : null}
     {actions.dialog}{actions.feedback?<p className="im-message-action-feedback" role="status">{actions.feedback}</p>:null}
-    {Header ? <Header>{heading}</Header> : <header>{heading}</header>}
+    {copyFeedback ? <span className="sr-only" role="status">{copyFeedback}</span> : null}
+    {Header ? <Header>{heading}</Header> : <header className={isValdiTimeline ? 'im-channel-chat__header--valdi' : undefined}>{heading}</header>}
     {loadState === 'denied' ? <div className="message-timeline-plane"><div className="im-channel-chat__timeline"><p>{t('denied')}</p></div><div className="thread-scroll-footer message-timeline-dock">{dock}</div></div>
       : <MessageTimeline historyPresentation={historyPresentation} footer={dock} latestLabel={intl.formatMessage({id: 'chat.backToLatest', defaultMessage: 'Back to latest'})} className="im-channel-chat__timeline" label={titleText} entries={entries}
         retainedKeys={menuSequence === null ? [] : ['message:' + menuSequence]}
@@ -623,9 +1412,23 @@ function GroupTimeline({ group, client, runtime:channelRuntime, display, picture
 
 function PendingChannelConversation({ title, regions, failed=false, denied=false }: { title: string; regions: ExtensionSettingsViewProps['regions']; failed?: boolean; denied?: boolean }) {
   const intl=useIntl(), Header=regions?.Header;
-  const heading=<div className="im-channel-chat__heading"><ChatAvatar id={title} label={title}/><h2>{title}</h2></div>;
+  const isValdiTimeline = useTimelineEngineContext() === 'valdi';
+  const valdiDark = useValdiDarkTheme(isValdiTimeline);
+  const valdiTouch = useValdiTouch();
+  const heading = isValdiTimeline ? (
+    <ValdiSurface
+      component={ImChannelHeaderSurface}
+      style={VALDI_IM_SURFACE_STYLE}
+      viewModel={{
+        dark: valdiDark,
+        touch: valdiTouch,
+        title,
+        avatarMembers: [{ id: title || 'pending', initial: initialFromDisplayName(title) }],
+      }}
+    />
+  ) : <div className="im-channel-chat__heading"><ChatAvatar id={title} label={title}/><h2>{title}</h2></div>;
   return <section className="im-channel-chat__conversation" aria-label={title}>
-    {Header ? <Header>{heading}</Header> : <header>{heading}</header>}
+    {Header ? <Header>{heading}</Header> : <header className={isValdiTimeline ? 'im-channel-chat__header--valdi' : undefined}>{heading}</header>}
     <div className="message-timeline-plane"><div className="im-channel-chat__timeline">
       <ConversationHistoryStatus presentation={denied?'cold-error':failed?'cold-error':'cold-loading'}>{denied?intl.formatMessage(labels.denied):failed?intl.formatMessage(labels.stale):null}</ConversationHistoryStatus>
     </div></div>

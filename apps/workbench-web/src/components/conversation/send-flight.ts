@@ -3,6 +3,12 @@
  * the Composer's last visible text box is recorded at the moment of sending and
  * the next live user bubble that matches it animates from there (FLIP).
  */
+import {
+  closestAcrossShadow,
+  findComposerEditorElement,
+  matchComposerSubmitEvent,
+} from "../../runtime/composer-dom-probe";
+
 interface SendOrigin { readonly rect: DOMRect; readonly text: string; readonly at: number }
 let origin: SendOrigin | null = null;
 let installed = false;
@@ -11,11 +17,13 @@ const FRESH_MS = 2_000;
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function capture(target: EventTarget | null) {
-  const element = target instanceof Element ? target : null;
-  const composer = element?.closest(".opencraft-composer");
-  const editor = composer?.querySelector<HTMLElement>(".opencraft-composer-editor-mount .ProseMirror, .opencraft-composer-editor-mount");
+  const composer = closestAcrossShadow<HTMLElement>(
+    target,
+    ".opencraft-composer, .opencraft-composer-stack",
+  );
+  const editor = findComposerEditorElement(composer);
   if (!editor) return;
-  const text = normalize(editor.innerText ?? "");
+  const text = normalize(editor.innerText || editor.textContent || "");
   if (!text) return;
   // Record only. Nothing moves until a matching bubble is actually inserted,
   // so a consumed Enter (command menu, rejection) leaves the field untouched.
@@ -27,10 +35,11 @@ export function installSendFlight() {
   installed = true;
   document.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-    capture(event.target);
+    const deepTarget = typeof event.composedPath === "function" ? (event.composedPath()[0] ?? event.target) : event.target;
+    capture(deepTarget);
   }, true);
   document.addEventListener("pointerdown", event => {
-    const button = event.target instanceof Element ? event.target.closest(".opencraft-composer-submit:not(.is-stop)") : null;
+    const button = matchComposerSubmitEvent(event);
     if (button) capture(button);
   }, true);
 }

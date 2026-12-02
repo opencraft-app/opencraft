@@ -1,3 +1,4 @@
+import { isMobileContainerIdentity } from "@opencraft/client-product/mobile-container";
 import { useEffect, useState } from "react";
 
 export type WindowChromeKind = "browser" | "electron";
@@ -47,6 +48,13 @@ interface WindowChromeInput {
     left?: string | number;
     right?: string | number;
   };
+  /**
+   * True when a trusted native container (e.g. iPadOS 26 `WKWebView` with
+   * `window.opencraftMobile`) projects system window-control insets onto the
+   * document root, while ordinary untrusted browsers continue to ignore
+   * host-only `safeAreaOverride` attributes.
+   */
+  trustedHostChrome?: boolean;
   overlay?: WindowControlsOverlayLike;
 }
 
@@ -112,7 +120,10 @@ export function resolveWindowChrome(input: WindowChromeInput): WindowChromeSnaps
   const platform = normalizePlatform(input.platformOverride ?? input.navigatorPlatform ?? input.userAgent);
   const isFullScreen = kind === "electron" && readFullscreenOverride(input.fullscreenOverride);
   const overlayInsets = readOverlayInsets(input.overlay, input.viewportWidth);
-  const hostInsets = kind === "electron" ? readSafeAreaOverride(input.safeAreaOverride) : null;
+  const hostInsets =
+    kind === "electron" || input.trustedHostChrome === true
+      ? readSafeAreaOverride(input.safeAreaOverride)
+      : null;
 
   // Native fullscreen removes the traffic-light reservation. The Electron
   // Main process owns this state and publishes it atomically; platform alone
@@ -176,6 +187,9 @@ function readWindowChrome(): WindowChromeSnapshot {
           left: root.dataset.opencraftSafeHeaderLeft,
           right: root.dataset.opencraftSafeHeaderRight,
         },
+    trustedHostChrome: isMobileContainerIdentity(
+      (window as Window & { opencraftMobile?: unknown }).opencraftMobile,
+    ),
     overlay: navigatorWithOverlay.windowControlsOverlay,
   });
   applyWindowChromeDocumentAttributes(root, snapshot);

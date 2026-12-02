@@ -251,8 +251,51 @@ export class WebConversationContentWindow {
 export function hasTimelineInteraction(element: HTMLElement): boolean {
   const document = element.ownerDocument;
   const selection = document.getSelection();
-  return element.contains(document.activeElement)
+  if (
+    element.contains(document.activeElement)
     || Boolean(selection && !selection.isCollapsed && selection.rangeCount > 0
       && selection.getRangeAt(0).intersectsNode(element))
-    || element.querySelector('[aria-expanded="true"], [data-open="true"], [data-mcp-app-expanded="true"]') !== null;
+    || element.querySelector('[aria-expanded="true"], [data-open="true"], [data-mcp-app-expanded="true"]') !== null
+  ) {
+    return true;
+  }
+
+  const valdiHosts = element.querySelectorAll<HTMLElement>("[data-valdi-surface] > div");
+  for (let i = 0; i < valdiHosts.length; i += 1) {
+    const sr = valdiHosts[i]?.shadowRoot;
+    if (!sr) continue;
+    if (sr.querySelector('[aria-expanded="true"], [data-open="true"]') !== null) {
+      return true;
+    }
+    const shadowSel = (sr as ShadowRoot & { getSelection?: () => Selection | null }).getSelection?.();
+    if (shadowSel && !shadowSel.isCollapsed && shadowSel.anchorNode && sr.contains(shadowSel.anchorNode)) {
+      return true;
+    }
+    const getComposedRanges = (
+      selection as (Selection & {
+        getComposedRanges?: (...roots: Array<ShadowRoot | { shadowRoots?: ShadowRoot[] }>) => StaticRange[];
+      }) | null
+    )?.getComposedRanges;
+    if (typeof getComposedRanges === "function") {
+      try {
+        const composed = getComposedRanges.call(selection, sr)[0];
+        if (composed && !composed.collapsed && (sr.contains(composed.startContainer) || sr.contains(composed.endContainer))) {
+          return true;
+        }
+      } catch {
+        try {
+          const composed = getComposedRanges.call(selection, { shadowRoots: [sr] })[0];
+          if (composed && !composed.collapsed && (sr.contains(composed.startContainer) || sr.contains(composed.endContainer))) {
+            return true;
+          }
+        } catch {
+          // Ignore unsupported getComposedRanges signature
+        }
+      }
+    }
+    if (selection && !selection.isCollapsed && selection.anchorNode && sr.contains(selection.anchorNode)) {
+      return true;
+    }
+  }
+  return false;
 }

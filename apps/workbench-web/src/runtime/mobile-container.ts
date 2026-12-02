@@ -38,6 +38,16 @@ export function mobileContainerSupportsValdi(target: Window = window): boolean {
 export function mobileContainerSupportsValdiNativeOverlay(target: Window = window): boolean {
   return mobileContainer(target)?.capabilities?.valdiNativeOverlay === true;
 }
+export function hasPureNativeValdiShellCapability(target: Window = window): boolean {
+  return mobileContainer(target)?.capabilities?.valdiPureNativeShell === true;
+}
+export function requestPureNativeValdiShell(target: Window = window): boolean {
+  const identity = mobileContainer(target);
+  const transport = resolveMobileContainerTransport(target);
+  if (!identity || !transport || identity.capabilities?.valdiPureNativeShell !== true) return false;
+  transport.postMessage(JSON.stringify({ ...identity, type: "switch-bundled-shell", mode: "pure-native" }));
+  return true;
+}
 export function openMobileSourceSettings(target: Window = window): void {
   const identity = mobileContainer(target);
   const transport = resolveMobileContainerTransport(target);

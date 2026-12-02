@@ -1,5 +1,6 @@
 import { Component } from "valdi_core/src/Component";
-import { radii, themeColors, themeMetrics } from "./tokens";
+import { resolveEnvironment } from "./Environment";
+import { radii } from "./tokens";
 
 type Props = {
   id?: string;
@@ -14,9 +15,8 @@ type Props = {
 /** Adaptive linear progress indicator with optional status detail. */
 export class ProgressBar extends Component<Props> {
   onRender(): void {
-    const { id, label, progress, detail, tone, touch, dark } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { id, label, progress, detail, tone } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const clamped = Math.max(0, Math.min(1, progress));
     const percent = `${Math.round(clamped * 100)}%`;
     <view accessibilityId={id} accessibilityLabel={`${label} ${percent}`} gap={5}>

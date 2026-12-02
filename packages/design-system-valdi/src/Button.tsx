@@ -1,6 +1,9 @@
+import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { StatefulComponent } from "valdi_core/src/Component";
+import { TouchEventState, type TouchEvent } from "valdi_tsx/src/GestureEvents";
+import { resolveEnvironment } from "./Environment";
+import { triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 type Props = {
   id: string;
@@ -9,6 +12,8 @@ type Props = {
   variant?: "primary" | "secondary" | "quiet" | "ghost" | "danger";
   size?: "sm" | "md";
   leadingIcon?: IconName;
+  trailingIcon?: IconName;
+  justify?: "center" | "space-between";
   loading?: boolean;
   touch?: boolean;
   disabled?: boolean;
@@ -18,14 +23,20 @@ type Props = {
 
 type State = { pressing: boolean };
 
-/** Adaptive OpenCraft control button (macOS desktop compact + iPadOS touch density). */
+/**
+ * Adaptive OpenCraft control button (macOS desktop compact + touch density)
+ * with tactile micro-scale press feedback and touch-cancel safety.
+ */
 export class Button extends StatefulComponent<Props, State> {
   state: State = { pressing: false };
 
-  private setPressing(pressing: boolean): void {
+  private handleTouch = (event: TouchEvent): void => {
+    const pressing = event.state === TouchEventState.Started || event.state === TouchEventState.Changed;
     if (this.state.pressing === pressing) return;
-    this.setState({ pressing });
-  }
+    this.animate({ duration: 0.11, curve: AnimationCurve.EaseOut, beginFromCurrentState: true }, () => {
+      this.setState({ pressing });
+    });
+  };
 
   onRender(): void {
     const {
@@ -35,14 +46,13 @@ export class Button extends StatefulComponent<Props, State> {
       variant = "primary",
       size = "md",
       leadingIcon,
+      trailingIcon,
+      justify = "center",
       loading = false,
-      touch,
       disabled,
-      dark,
       onPress,
     } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { c, m } = resolveEnvironment(this);
     const isDisabled = Boolean(disabled || loading);
     const pressing = this.state.pressing && !isDisabled;
     const isSmall = size === "sm";
@@ -51,14 +61,20 @@ export class Button extends StatefulComponent<Props, State> {
     const padX = isGhost ? 8 : isSmall ? 11 : m.sizes.buttonPaddingX;
     const radius = isSmall ? m.radii.control - 1 : m.radii.control;
     const background = isGhost
-      ? undefined
+      ? pressing
+        ? c.trackSoft
+        : undefined
       : variant === "primary"
         ? c.primaryButton
         : variant === "danger"
           ? c.dangerSurface
-          : c.trackSoft;
+          : pressing
+            ? c.navCurrent
+            : c.trackSoft;
     const foreground = isGhost
-      ? c.muted
+      ? pressing
+        ? c.ink
+        : c.muted
       : variant === "primary"
         ? c.primaryButtonForeground
         : variant === "danger"
@@ -73,36 +89,50 @@ export class Button extends StatefulComponent<Props, State> {
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityCategory="button"
       accessibilityStateDisabled={isDisabled}
-      onTouchStart={isDisabled ? undefined : () => this.setPressing(true)}
-      onTouchEnd={isDisabled ? undefined : () => this.setPressing(false)}
-      onTap={isDisabled ? undefined : onPress}
+      onTouch={isDisabled ? undefined : this.handleTouch}
+      onTap={
+        isDisabled
+          ? undefined
+          : () => {
+              triggerHaptic(variant === "danger" ? "warning" : "light");
+              onPress();
+            }
+      }
       minHeight={minHeight}
       paddingLeft={padX}
       paddingRight={padX}
       paddingTop={4}
       paddingBottom={4}
       flexDirection="row"
-      justifyContent="center"
+      justifyContent={justify}
       alignItems="center"
       gap={6}
       borderRadius={radius}
       borderWidth={borderWidth}
       borderColor={borderColor}
-      opacity={isDisabled ? 0.48 : pressing ? 0.86 : 1}
+      scaleX={pressing ? 0.975 : 1}
+      scaleY={pressing ? 0.975 : 1}
+      opacity={isDisabled ? 0.48 : pressing ? 0.9 : 1}
       backgroundColor={background}
     >
-      {loading ? (
-        <Icon name="refresh" size={isSmall ? 13 : 14} color={foreground} />
-      ) : leadingIcon ? (
-        <Icon name={leadingIcon} size={isSmall ? 13 : 14} color={foreground} />
-      ) : null}
-      <label
-        value={title}
-        color={foreground}
-        font={isSmall ? m.fonts.controlCompact : m.fonts.control}
-        textAlign="center"
-        numberOfLines={0}
-      />
+      <layout flexDirection="row" alignItems="center" gap={6} flexShrink={1} minWidth={0}>
+        {loading ? (
+          <Icon name="refresh" size={isSmall ? 13 : 14} color={foreground} />
+        ) : leadingIcon ? (
+          <Icon name={leadingIcon} size={isSmall ? 13 : 14} color={foreground} />
+        ) : null}
+        <label
+          value={title}
+          color={foreground}
+          font={isSmall ? m.fonts.controlCompact : m.fonts.control}
+          textAlign={justify === "space-between" ? "left" : "center"}
+          numberOfLines={0}
+          flexShrink={1}
+        />
+      </layout>
+      {trailingIcon && (
+        <Icon name={trailingIcon} size={isSmall ? 13 : 14} color={variant === "primary" ? foreground : c.muted} />
+      )}
     </view>;
   }
 }

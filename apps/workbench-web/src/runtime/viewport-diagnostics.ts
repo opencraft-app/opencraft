@@ -1,3 +1,11 @@
+import {
+  closestAcrossShadow,
+  findComposerShellElement,
+  findComposerSubmitElement,
+  isEditableComposerElement,
+  isPointHittingElement,
+  resolveDeepActiveElement,
+} from "./composer-dom-probe";
 import { isLocalDiagnosticsEnabled, getLocalDiagnosticsState } from "./local-diagnostics";
 import { recordViewportDiagnostic } from "./viewport-history";
 import { measureViewportProbes } from "./viewport-probes";
@@ -46,8 +54,8 @@ export function createViewportDiagnostics() {
       lastSourceRevision = sourceRevision;
     }
     const rect = shell.getBoundingClientRect();
-    const active = document.activeElement;
-    const editing = active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA)$/.test(active.tagName));
+    const active = resolveDeepActiveElement(document);
+    const editing = isEditableComposerElement(active);
     const editorRect = editing ? active.getBoundingClientRect() : null;
     observations = Math.min(100_000, observations + 1);
     if (editorRect) {
@@ -66,15 +74,17 @@ export function createViewportDiagnostics() {
     const bodyRect = document.body.getBoundingClientRect();
     const fixedRect = document.querySelector("[data-timeline-fixed-reference]")?.getBoundingClientRect();
     const style = window.getComputedStyle(shell);
-    const composer = editing ? active.closest(".opencraft-composer-shell") : null;
-    const sendElement = composer?.querySelector(".opencraft-composer-submit")
-      ?? (editing ? null : document.querySelector(".opencraft-composer-submit"));
+    const composer = editing ? findComposerShellElement(active) : null;
+    const sendElement =
+      findComposerSubmitElement(composer) ??
+      (editing ? null : findComposerSubmitElement(document));
     const send = sendElement?.getBoundingClientRect();
     const composerRect = composer?.getBoundingClientRect();
-    const draft = editing ? active.closest<HTMLElement>(".new-thread-draft-main") : null;
-    const sendHit = send && send.width > 0 && send.height > 0
-      ? sendElement?.contains(document.elementFromPoint(send.left + send.width / 2, send.top + send.height / 2))
-      : false;
+    const draft = editing ? closestAcrossShadow<HTMLElement>(active, ".new-thread-draft-main") : null;
+    const sendHit =
+      send && send.width > 0 && send.height > 0 && sendElement
+        ? isPointHittingElement(sendElement, send.left + send.width / 2, send.top + send.height / 2)
+        : false;
     const row = shell.querySelector<HTMLElement>(".app-shell-row");
     const header = shell.querySelector<HTMLElement>(".app-shell-header");
     const rowRect = row?.getBoundingClientRect();

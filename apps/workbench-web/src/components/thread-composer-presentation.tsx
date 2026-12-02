@@ -1,4 +1,9 @@
 import { usePanelComposerChrome } from './panel-composer-chrome';
+import {
+  blurComposerWithin,
+  findComposerEditorElement,
+  resolveFocusedElementWithin,
+} from '../runtime/composer-dom-probe';
 import { usePresentationCompletion } from './use-presentation-completion';
 import { usePanelOverviewPresentation } from './panel-overview-presentation';
 import { Button, IconButton } from '@opencraft/design-system-web/button';
@@ -290,9 +295,7 @@ export function ThreadComposerPresentation({
   ]);
 
   useLayoutEffect(() => {
-    const focused = composerElement.contains(document.activeElement)
-      ? (document.activeElement as HTMLElement)
-      : null;
+    const focused = resolveFocusedElementWithin(composerElement);
     switching.current = true;
     (overlay ? overlaySlot.current : inline.current)?.append(composerElement);
     if (focused && !overlay) focused.focus({ preventScroll: true });
@@ -302,8 +305,7 @@ export function ThreadComposerPresentation({
   useEffect(() => () => registry.release(routeScope), [registry, routeScope]);
   useLayoutEffect(() => {
     switching.current = true;
-    if (overlay && composerElement.contains(document.activeElement))
-      (document.activeElement as HTMLElement).blur();
+    if (overlay) blurComposerWithin(composerElement);
     store.focus(null);
     store.settle();
     setExpanded(false);
@@ -413,8 +415,7 @@ export function ThreadComposerPresentation({
     (keyboard = false) => {
       setExpanded(false);
       store.hide(activeTabId, reduced || keyboard);
-      if (composerElement.contains(document.activeElement))
-        (document.activeElement as HTMLElement).blur();
+      blurComposerWithin(composerElement);
       setHandoff(true);
       clearTimeout(handoffTimer.current);
       handoffTimer.current = setTimeout(() => setHandoff(false), 150);
@@ -500,16 +501,14 @@ export function ThreadComposerPresentation({
         preview.current?.contains(event.target)
       )
         return;
-      const editor = composerElement.querySelector<HTMLElement>(
-        ".opencraft-composer-editor"
-      );
+      const editor = findComposerEditorElement(composerElement);
       if (!editor) return;
       if (view.density === "compact") {
         if (event.deltaY > 0) {
           event.preventDefault();
           event.stopPropagation();
           swipe.current.beginSwipe(event, "composer");
-          editor.focus();
+          controller.focus();
         }
         return;
       }
@@ -538,6 +537,7 @@ export function ThreadComposerPresentation({
     view.interactive,
     view.density,
     composerElement,
+    controller,
     state.focusedTab,
     activeTabId,
     latest,
