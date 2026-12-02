@@ -640,7 +640,7 @@ export class Collaboration {
       nextCursor: result.nextCursor };
   }
   sendConversation(context: ActorContext, body: Record<string, unknown>, source: ConversationRef | null = null, delegationId: string | null = null, countBudget = true, automationRunKey?: string,
-    options: { captureDirectHumanExecution?: boolean; externalInput?: boolean } = {}) {
+    captureDirectHumanExecution = true, options: { externalInput?: boolean } = {}) {
     fields(body, ['reference', 'content', 'idempotencyKey', 'execution']);
     const ref = this.#conversation(context, body.reference, 'message.send'), content = text(body.content, 16384);
     const intent = body.execution === undefined ? {mode: 'queue' as const} : executionIntent(body.execution);
@@ -657,7 +657,7 @@ export class Collaboration {
         .run(requestId,context.actorId,context.generation,target,ref.threadId,intent.mode,intent.mode === 'steer' ? intent.expectedTurnId ?? null : null,now,now,null,ref.serverId,context.credentialId,context.expiresAt);
       this.database.prepare('INSERT INTO actor_execution_inputs VALUES(?,?,0)').run(requestId,messageId);
       const inputId=ACTOR_INPUT_PREFIX+requestId, automated=source!==null || this.actors.get(context.actorId)?.kind==='session';
-      const directHuman = options.captureDirectHumanExecution !== false && !automated && !automationRunKey
+      const directHuman = captureDirectHumanExecution && !automated && !automationRunKey
         && delegationId === null && context.credentialId === null;
       this.recordInputOrigin(ref.threadId,inputId,{kind:automationRunKey?'system':automated?'agent':'user',clientMessageId:inputId,authorActorId:automated?null:context.actorId,
         delegatorActorId:delegationId?context.actorId:null,delegationId,senderConversation:source,senderTurnId:null,operationId:automationRunKey??null,replyExpectation:'none',
@@ -685,7 +685,7 @@ export class Collaboration {
       const owner={...g.context,expiresAt:Math.min(c.expiresAt,this.now()+86_400_000)};
       // Assistant input keeps its Bot origin and separate Human grant; it is
       // not a direct Human takeover of the destination Thread.
-      const sent=this.sendConversation(owner,{reference:p.reference,content:p.content,idempotencyKey:'assistant:'+p.id,execution:p.execution},null,null,true,undefined,{captureDirectHumanExecution:false});
+      const sent=this.sendConversation(owner,{reference:p.reference,content:p.content,idempotencyKey:'assistant:'+p.id,execution:p.execution},null,null,true,undefined,false);
       const inputId=ACTOR_INPUT_PREFIX+sent.requestId;
       this.recordInputOrigin(p.reference.threadId,inputId,{kind:'agent',clientMessageId:inputId,authorActorId:c.actorId,delegatorActorId:owner.actorId,delegationId:null,senderConversation:null,senderTurnId:null,operationId:p.id,replyExpectation:'none',delegationRevision:owner.generation,usageSourceKind:'system',createdAtMs:this.now(),assistantGrant:{actor:c,profile:p.profile,revision:p.revision,epoch:p.epoch}});
       this.authorizeExecution(owner,p.reference.threadId,inputId,[],p.reference.serverId);

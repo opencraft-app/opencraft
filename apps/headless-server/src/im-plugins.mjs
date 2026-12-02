@@ -72,7 +72,7 @@ export function createImExecution({actors,collaboration,getAppHost,prepareCapabi
       authorize(context,ref);
       const receipt = collaboration.sendConversation(context,
         {reference:encodeConversationRef(ref),content:text,idempotencyKey:'im:'+messageId},
-        null,null,true,undefined,{externalInput:chatType!=='direct'});
+        null,null,true,undefined,undefined,{externalInput:chatType!=='direct'});
       void collaboration.pump().catch(() => {});
       return receipt.requestId;
     },

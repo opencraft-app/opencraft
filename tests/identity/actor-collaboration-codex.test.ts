@@ -20,8 +20,8 @@ import { ExecutionEnvironmentTransport } from "../../apps/headless-server/src/ex
 import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
 import { openServerDatabase } from '@opencraft/storage-node/server';
 import { ThreadAccessStore } from '../../packages/access-control/src/thread-access';
-import { AutomationLedger } from '../../packages/access-control/src/automation-ledger';
-import type { Automation, AutomationGrant } from '../../packages/access-control/src/automation';
+import { AutomationLedger, type AutomationGrant } from '../../packages/access-control/src/automation-ledger';
+import type { Automation } from '../../packages/access-control/src/automation';
 import { sendMessage } from '../../apps/opencraft-cli/src/send';
 import { createImExecution } from '../../apps/headless-server/src/im-plugins.mjs';
 import { encodeConversationRef } from '@opencraft/appserver-protocol/collaboration';
