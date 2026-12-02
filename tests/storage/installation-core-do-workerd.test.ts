@@ -250,5 +250,5 @@ test("Workbench assets and SPA routes pass real InstallationCore admission in wo
   assert.equal(upgrade.status, 404);
   assert.equal((await member.call("/settings/theme.dark", {})).status, 405);
   assert.equal((await owner.call("/__opencraft_access/members", { actorId: memberId, role: "member", enabled: false })).status, 200);
-  assert.equal((await member.call(asset)).status, 403);
+  assert.equal((await member.call(asset)).status, 401);
 });

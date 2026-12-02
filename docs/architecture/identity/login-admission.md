@@ -58,9 +58,12 @@ counts.
   decision per subject, keyed by the exact attributes. `allows` only reads that
   cache; a principal whose attributes changed is refused until re-evaluated.
 - The verified attributes of each sign-in are recorded so a new publication
-  re-decides every known identity and durable work (`allowsBinding`) keeps a
-  decision without a live login, also after a restart. An identity never seen
-  is refused for durable work until it signs in.
+  re-decides every known identity. For Human membership still under the legacy
+  compatibility rules, `allowsBinding` carries that decision into durable
+  work without a live login, including after restart. An unknown bound identity
+  cannot satisfy that gate. Confirming Actor membership through the explicit
+  Actor administration path removes this legacy dependency for durable work.
+  Each new sign-in still goes through the configured login policy.
 - Refusal, not admission, is the answer whenever the policy cannot decide: the
   storage Worker failed or the policy is closing (every principal of the
   provider is refused), the function threw, timed out, exceeded memory or

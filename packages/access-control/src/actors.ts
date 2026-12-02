@@ -11,6 +11,27 @@ export { humanActorPolicy, assistantMemberPolicy, actorPolicyFromEnvironment, AC
 
 
 const TOKEN_PREFIX = 'oc_actor_v1.';
+export const BINDING_RETIRED_ACTION = 'unbind-identity-incarnation';
+type Binding = Pick<Principal, 'provider' | 'subject'>;
+export type HumanBindingProof = Binding & { readonly incarnation: string };
+
+function bindingRow(db: Pick<SqlDatabase, 'prepare'>, binding: Binding) {
+  return db.prepare(`SELECT b.actor_id, COALESCE(
+    (SELECT MAX(a.id) FROM actor_audit a WHERE a.action=? AND a.resource=b.binding),0) AS incarnation
+    FROM actor_bindings b WHERE b.binding=?`).get(BINDING_RETIRED_ACTION, principalKey(binding));
+}
+
+/** The exact current attachment, scoped to its Human. The audit event that
+ * removed the previous attachment remains after reattachment or restart. */
+export function readBindingIncarnation(db: Pick<SqlDatabase, 'prepare'>, binding: Binding, actorId: string): string | null {
+  const row = bindingRow(db, binding);
+  return row?.actor_id === actorId ? String(row.incarnation) : null;
+}
+
+export function retiredMembershipBindingKeys(db: Pick<SqlDatabase, 'prepare'>, actorId: string): string[] {
+  return db.prepare('SELECT DISTINCT resource FROM actor_audit WHERE action=? AND actor_id=?')
+    .all(BINDING_RETIRED_ACTION, actorId).map(row => String(row.resource));
+}
 function name(value: string) {
   if (typeof value !== 'string' || !value.trim() || value.length > 256 || /[\x00-\x1f]/u.test(value)) throw new Error('Invalid actor name');
   return value;
@@ -25,6 +46,14 @@ function actor(row: Record<string, unknown>): Actor {
   return Object.freeze({ id: row.id as string, kind: row.kind as ActorKind, displayName: row.display_name as string,
     enabled: row.enabled === 1, generation: row.generation as number, createdAt: row.created_at as number,
     createdBy: row.created_by as string | null });
+}
+
+function activeBindingRows(db: Pick<SqlDatabase, 'prepare'>, actorId: string) {
+  return db.prepare('SELECT binding FROM actor_bindings WHERE actor_id=? ORDER BY binding').all(actorId);
+}
+
+export function legacyMembershipBindingKeys(db: Pick<SqlDatabase, 'prepare'>, actorId: string): string[] {
+  return [...new Set([...activeBindingRows(db, actorId).map(row => String(row.binding)), ...retiredMembershipBindingKeys(db, actorId)])];
 }
 
 /** Server-owned identity authority. Mutation methods are trusted local operations;
@@ -120,11 +149,20 @@ export class ActorStore {
   *#permissionRows(): Iterable<readonly [string, unknown]> {
     for (const row of this.#db.prepare('SELECT * FROM actors').iterate()) yield [JSON.stringify(["actor", row.id]), row];
     const bindings = new Map<string, Record<string, unknown>[]>();
-    for (const row of this.#db.prepare('SELECT binding,actor_id FROM actor_bindings').iterate()) {
+    for (const row of this.#db.prepare(`SELECT b.binding,b.actor_id,COALESCE(a.incarnation,0) AS incarnation
+      FROM actor_bindings b LEFT JOIN (
+        SELECT resource, MAX(id) AS incarnation FROM actor_audit WHERE action=? GROUP BY resource
+      ) a ON a.resource=b.binding`).iterate(BINDING_RETIRED_ACTION)) {
       yield [JSON.stringify(["binding", row.binding]), row];
       const list = bindings.get(String(row.actor_id)) ?? []; list.push(row); bindings.set(String(row.actor_id), list);
     }
     for (const [id, rows] of bindings) yield [JSON.stringify(["bindings", id]), rows];
+    const retired = new Map<string, string[]>();
+    for (const row of this.#db.prepare('SELECT DISTINCT actor_id,resource FROM actor_audit WHERE action=?').iterate(BINDING_RETIRED_ACTION)) {
+      const id = String(row.actor_id), keys = retired.get(id) ?? [];
+      keys.push(String(row.resource)); retired.set(id, keys);
+    }
+    for (const [id, keys] of retired) yield [JSON.stringify(["retired-bindings", id]), keys];
     for (const row of this.#db.prepare('SELECT id,actor_id,generation,expires_at,enabled FROM actor_credentials').iterate())
       yield [JSON.stringify(["credential", row.id]), row];
     for (const row of this.#db.prepare('SELECT actor_id,resource,action FROM actor_grants WHERE enabled=1').iterate())
@@ -138,20 +176,35 @@ export class ActorStore {
   list(): Actor[] { return this.#db.prepare('SELECT * FROM actors ORDER BY created_at,id').all().map(actor); }
   /** Lookup only: an unrecognized verified identity is not registered by a read. */
   findHuman(verified: Pick<Principal, 'provider' | 'subject'>): Actor | null {
-    const binding = principalKey(verified);
-    const row = this.#readCache.get(JSON.stringify(['binding',binding]), () => this.#db.prepare('SELECT actor_id FROM actor_bindings WHERE binding=?').get(binding));
+    const row = this.#binding(verified);
     return row ? this.get(row.actor_id as string) : null;
   }
+  #binding(binding: Binding) {
+    return this.#readCache.get(JSON.stringify(['binding', principalKey(binding)]), () => bindingRow(this.#db, binding));
+  }
   bindings(actorId: string): Pick<Principal, 'provider' | 'subject'>[] {
-    return (this.#readCache.get(JSON.stringify(['bindings',actorId]), () => this.#db.prepare('SELECT binding FROM actor_bindings WHERE actor_id=? ORDER BY binding').all(actorId)) ?? [])
+    return (this.#readCache.get(JSON.stringify(['bindings',actorId]), () => activeBindingRows(this.#db, actorId)) ?? [])
       .map(row => { const [provider, subject] = JSON.parse(row.binding as string); return { provider, subject }; });
   }
+  bindingIncarnation(binding: Binding, actorId: string): string | null {
+    const row = this.#binding(binding);
+    return row?.actor_id === actorId ? String(row.incarnation) : null;
+  }
+  /** Retired aliases can only constrain compatibility admission. */
+  retiredMembershipBindings(actorId: string): Binding[] {
+    const keys = this.#readCache.get(JSON.stringify(['retired-bindings', actorId]), () => retiredMembershipBindingKeys(this.#db, actorId));
+    return (keys ?? []).map(key => { const [provider, subject] = JSON.parse(key); return { provider, subject }; });
+  }
+  private currentHuman(owner: ActorContext, proof?: HumanBindingProof): boolean {
+    return this.isCurrent(owner) && this.get(owner.actorId)?.kind === 'human'
+      && (!proof || this.bindingIncarnation(proof, owner.actorId) === proof.incarnation);
+  }
   /** Both arguments must come from trusted, independently verified authentication. */
-  bindHuman(owner: ActorContext, verified: Principal): boolean {
+  bindHuman(owner: ActorContext, verified: Principal, proof?: HumanBindingProof): boolean {
     const p = parsePrincipal(verified);
     let changed = false;
     this.#transaction(() => {
-      if (!this.isCurrent(owner) || this.get(owner.actorId)?.kind !== 'human' || p.expiresAt <= this.now()) throw new Error('Human verification required');
+      if (!this.currentHuman(owner, proof) || p.expiresAt <= this.now()) throw new Error('Human verification required');
       const existing = this.findHuman(p);
       if (existing && existing.id !== owner.actorId) throw new Error('Identity already belongs to another human');
       if (!existing) {
@@ -187,15 +240,12 @@ export class ActorStore {
     if (changed) this.#identityChanged(owner.actorId);
     return changed;
   }
-  unbindHuman(owner: ActorContext, binding: Pick<Principal, 'provider' | 'subject'>): void {
+  unbindHuman(owner: ActorContext, binding: Binding, proof?: HumanBindingProof): void {
     this.#transaction(() => {
-      if (!this.isCurrent(owner) || this.get(owner.actorId)?.kind !== 'human'
-        || this.findHuman(binding)?.id !== owner.actorId) throw new Error('Human verification required');
+      if (!this.currentHuman(owner, proof) || this.findHuman(binding)?.id !== owner.actorId) throw new Error('Human verification required');
       if (this.bindings(owner.actorId).length <= 1) throw new Error('Cannot remove the last login identity');
       this.#db.prepare('DELETE FROM actor_bindings WHERE binding=? AND actor_id=?').run(principalKey(binding), owner.actorId);
-      // Fence every cached context, including open sockets and browser sessions.
-      this.#db.prepare('UPDATE actors SET generation=generation+1 WHERE id=?').run(owner.actorId);
-      this.#audit(owner.actorId, owner.actorId, 'unbind-identity', principalKey(binding));
+      this.#audit(owner.actorId, owner.actorId, BINDING_RETIRED_ACTION, principalKey(binding));
     });
     this.#identityChanged(owner.actorId);
   }
@@ -224,8 +274,7 @@ export class ActorStore {
     let registered = false;
     const context = this.#transaction(() => {
       const key = principalKey(p);
-      const binding = this.#db.prepare('SELECT actor_id FROM actor_bindings WHERE binding=?').get(key);
-      const existing = binding ? this.get(binding.actor_id as string)! : null;
+      const existing = this.findHuman(p);
       if (existing && (!existing.enabled || existing.kind !== 'human')) return null;
       let reserved: Actor | null = null;
       if (!existing && this.#reservationResolvers.size) {
