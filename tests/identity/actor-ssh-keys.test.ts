@@ -639,3 +639,112 @@ test("the registration parser accepts exactly what the ingress verifier parses, 
       assert.equal(parsePersonalPublicKey(theirs.type + " " + blob.toString("base64")), null);
   }
 });
+
+test("multi-binding actor SSH authorization uses selectIdentity without guessing bindings[0]", async (t) => {
+  const f = await fixture(t);
+  const alice = f.human("alice");
+  const aliceContext = f.actors.resolveHuman({
+    provider: "local",
+    subject: "alice",
+    displayName: "alice",
+    expiresAt: Date.now() + 60_000,
+  })!;
+  f.actors.bindHuman(aliceContext, {
+    provider: "tencentoa",
+    subject: "1001",
+    displayName: "Alice OA",
+    expiresAt: Date.now() + 60_000,
+  });
+  f.actors.bindHuman(aliceContext, {
+    provider: "wecom",
+    subject: "wx_alice",
+    displayName: "Alice WeCom",
+    expiresAt: Date.now() + 60_000,
+  });
+  const key = generateEd25519KeyPair();
+  await f.keys.add(alice, { name: "work", publicKey: key.public }, sshKeyOperator.self(alice));
+
+  // Without selectIdentity, a multi-binding actor never guesses bindings[0].
+  const withoutSelector = f.keys.authorize("opencraft", blobOf(key.public))!;
+  assert.equal(withoutSelector.submissionContext.actorContext?.actorId, alice);
+  assert.equal(withoutSelector.submissionContext.executionPrincipal, undefined);
+
+  // With selectIdentity (e.g. Join's workspaceOutputIdentity), the unique verified binding is selected and fenced.
+  const selectIdentity = (
+    context: { readonly actorId: string },
+    actors: { bindings(actorId: string): { provider: string; subject: string }[] },
+  ) => {
+    const matches = actors.bindings(context.actorId).filter((b) => b.provider === "tencentoa");
+    if (matches.length !== 1) throw new Error("Workspace output identity unavailable");
+    const subject = matches[0]!.subject;
+    return {
+      principal: { provider: "tencentoa", subject },
+      assertCurrent() {
+        const current = actors.bindings(context.actorId).filter((b) => b.provider === "tencentoa");
+        if (current.length !== 1 || current[0]!.subject !== subject) throw new Error("Workspace output authority revoked");
+      },
+    };
+  };
+  const withSelector = await ActorSshKeys.open(
+    f.storage.call,
+    installationSshKeyAuthority({
+      actors: f.actors,
+      access: { admitsActor: () => true, store: f.members },
+      selectIdentity,
+    }),
+  );
+  t.after(() => withSelector.close());
+
+  const session = withSelector.authorize("opencraft", blobOf(key.public))!;
+  assert.deepEqual(session.submissionContext.executionPrincipal, { provider: "tencentoa", subject: "1001" });
+  assert.equal(session.isCurrent(), true);
+  session.submissionContext.resourceOwner?.assertCurrent();
+
+  // Unbinding the selected provider immediately retires the live SSH session authority.
+  f.actors.unbindHuman(aliceContext, { provider: "tencentoa", subject: "1001" });
+  assert.equal(session.isCurrent(), false);
+  assert.throws(() => session.submissionContext.resourceOwner?.assertCurrent(), /revoked/);
+  // A multi-binding actor without the selected provider omits executionPrincipal instead of guessing wecom/local.
+  const bob = f.human("bob");
+  const bobContext = f.actors.resolveHuman({
+    provider: "local",
+    subject: "bob",
+    displayName: "bob",
+    expiresAt: Date.now() + 60_000,
+  })!;
+  f.actors.bindHuman(bobContext, {
+    provider: "wecom",
+    subject: "wx_bob",
+    displayName: "Bob WeCom",
+    expiresAt: Date.now() + 60_000,
+  });
+  const bobKey = generateEd25519KeyPair();
+  await withSelector.add(bob, { name: "bob-work", publicKey: bobKey.public }, sshKeyOperator.self(bob));
+  const degraded = withSelector.authorize("opencraft", blobOf(bobKey.public))!;
+  assert.equal(degraded.submissionContext.actorContext?.actorId, bob);
+  assert.equal(degraded.submissionContext.executionPrincipal, undefined);
+
+  // A single-binding actor whose sole provider is outside selectIdentity keeps its unique verified binding.
+  const carol = f.human("carol");
+  const carolContext = f.actors.resolveHuman({
+    provider: "local",
+    subject: "carol",
+    displayName: "carol",
+    expiresAt: Date.now() + 60_000,
+  })!;
+  const carolKey = generateEd25519KeyPair();
+  await withSelector.add(carol, { name: "carol-work", publicKey: carolKey.public }, sshKeyOperator.self(carol));
+  const singleSession = withSelector.authorize("opencraft", blobOf(carolKey.public))!;
+  assert.deepEqual(singleSession.submissionContext.executionPrincipal, { provider: "local", subject: "carol" });
+  assert.equal(singleSession.isCurrent(), true);
+  // Replacing the sole binding immediately retires the live SSH session authority.
+  f.actors.bindHuman(carolContext, {
+    provider: "wecom",
+    subject: "wx_carol",
+    displayName: "Carol WeCom",
+    expiresAt: Date.now() + 60_000,
+  });
+  f.actors.unbindHuman(carolContext, { provider: "local", subject: "carol" });
+  assert.equal(singleSession.isCurrent(), false);
+  assert.throws(() => singleSession.submissionContext.resourceOwner?.assertCurrent(), /revoked/);
+});

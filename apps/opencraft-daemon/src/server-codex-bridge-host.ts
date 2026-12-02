@@ -644,8 +644,14 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                 executionLeases.capture(publicThreadId, inputId, recorded, "accepted", "queue");
             },
             initiator: (nativeThreadId, inputId) => {
-              const subject = executionLeases?.getSubmission(nativeThreadId, inputId)?.principal?.subject;
-              return typeof subject === "string" ? { subject } : null;
+              const principal = executionLeases?.getSubmission(nativeThreadId, inputId)?.principal;
+              return typeof principal?.subject === "string"
+                ? {
+                    provider: principal.provider,
+                    subject: principal.subject,
+                    ...(typeof principal.actorId === "string" ? { actorId: principal.actorId } : {}),
+                  }
+                : null;
             },
             prepareQueued: async (nativeThreadId, inputId, publicThreadId) => {
               const prepared = await prepareTurnExecution(
