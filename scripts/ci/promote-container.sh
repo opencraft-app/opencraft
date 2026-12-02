@@ -40,11 +40,13 @@ else
   grep -Eqi 'manifest unknown|not found' /tmp/container-inspect-error || { cat /tmp/container-inspect-error >&2; exit 1; }
   docker buildx imagetools create --tag "$sha_tag" "$image@$digest"
 fi
-# Promotion is serialized. An older run may publish its SHA but never move edge backwards.
-head=$(git ls-remote origin refs/heads/main | cut -f1)
-if [[ "$head" == "$GITHUB_SHA" ]]; then
-  docker buildx imagetools create --tag "$image:edge" "$image@$digest"
-else
-  echo 'Main has advanced; leaving edge unchanged.'
+# Only the current main tip can update edge.
+if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+  head=$(git ls-remote origin refs/heads/main | cut -f1)
+  if [[ "$head" == "$GITHUB_SHA" ]]; then
+    docker buildx imagetools create --tag "$image:edge" "$image@$digest"
+  else
+    echo 'Main has advanced; leaving edge unchanged.'
+  fi
 fi
 printf '### Container distribution\nSource: `%s`\nPinned image: `%s@%s`\n\n```sh\ndocker pull %s@%s\n```\n' "$GITHUB_SHA" "$image" "$digest" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
