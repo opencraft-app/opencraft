@@ -519,6 +519,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       authorize: () => {},
       topology: (id) =>
         id.startsWith("bridge:codex:orch-") ? { parentThreadId: "bridge:codex:parent", visibility: "visible" } : null,
+      restoreScheduledSubmission: (_thread, actorContext) => {
+        assert.equal(actorContext.actorId, "human://fixture/alice");
+        return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true };
+      },
       restoreWorkspaceSubmission: async (_thread: string, _inputId: string, submission: { human?: { actorId: string } } | undefined) => {
         const context = submission?.human?.actorId === "human://fixture/bob" ? bobContext : aliceContext;
         return {

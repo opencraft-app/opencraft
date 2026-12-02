@@ -237,17 +237,6 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
     const row = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND l.turn_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 1`).get(threadId, turnId);
     return row ? { inputId: String(row.input_id), submission: executionSubmissionFromRow(row) } : null;
   }
-  /** A schedule pins the creator's Actor epoch. Old display labels carry
-   * no proof of who configured the schedule, even if one lease matches. */
-  humanSubmissionForSchedule(threadId: string, creator: string): { inputId: string; submission: ExecutionSubmission } | null {
-    text(threadId); text(creator);
-    if (!creator.startsWith("[")) return null;
-    const [actorId, generation] = JSON.parse(creator);
-    const row = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND s.ownership='human' AND s.admission='accepted'
-      AND json_extract(s.principal_json,'$.actorId')=? AND json_extract(s.principal_json,'$.actorGeneration')=?
-      ORDER BY l.generation DESC LIMIT 1`).get(threadId, text(actorId), generation);
-    return row ? { inputId: String(row.input_id), submission: executionSubmissionFromRow(row) } : null;
-  }
   begin(threadId: string, inputId: string, engineIncarnation?: string): string {
     text(threadId); text(inputId);
     // Explicit internal starts have no employee authority. No last-sender lookup.

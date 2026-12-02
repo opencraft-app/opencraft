@@ -54,7 +54,7 @@ import { CodexNativeStorage } from "./codex-native-storage.js";
 import { readInputCompletion } from "./input-completion.js";
 import { CodexOrchestrationControl, OrchestrationControlError } from "./codex-orchestration-control.js";
 import { CodexProviderBridge } from "./codex-provider-bridge.js";
-import { codexSchedulesService } from "./codex-schedules-service.js";
+import { codexSchedulesService, scheduleCreatorAuthority } from "./codex-schedules-service.js";
 import {
   ExecutionLeaseStore,
   originalExecutionInputIds,
@@ -128,6 +128,7 @@ export interface ServerCodexBridgeHostOptions {
       input: readonly unknown[],
     ): Promise<unknown>;
     topology?(threadId: string): { parentThreadId: string | null; visibility: "visible" | "hidden" } | null;
+    restoreScheduledSubmission?(threadId: string, actor: import("@opencraft/identity-core/actors").ActorContext): TransportSubmissionContext;
     restoreWorkspaceSubmission?(
       threadId: string,
       inputId: string,
@@ -756,12 +757,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
         },
         forRun: async (publicThreadId: string, createdBy: string | null) => {
-          if (!createdBy) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-          const nativeThread = identities.toNative(publicThreadId);
-          const restore = options.collaboration?.restoreWorkspaceSubmission;
-          const found = nativeThread && executionLeases ? executionLeases.humanSubmissionForSchedule(nativeThread, createdBy) : null;
-          if (!found || !restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-          return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
+          const actor = scheduleCreatorAuthority(createdBy);
+          const restored = options.collaboration?.restoreScheduledSubmission?.(publicThreadId, actor);
+          if (!restored) throw Object.assign(Error("schedule_authority_unavailable"), { permanent: true });
+          return restored;
         },
       }
     : undefined;

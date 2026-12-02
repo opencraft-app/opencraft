@@ -791,6 +791,17 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               authorize: (context, threadId, inputId, input) => actorCollaboration.authorizeExecution(context, threadId, inputId, input),
               prepare: (context, input) => actorCollaboration.referenceContext(context, input),
               topology: threadId => actorCollaboration.threadTopology(threadId),
+              restoreScheduledSubmission: (threadId, actorContext) => {
+                const assertCurrent = () => {
+                  const serverId = conversationExecution.serverForThread(threadId);
+                  if (!serverId || !actorStore.isCurrent(actorContext)
+                    || !actorCollaboration.conversationAllowed(actorContext, { serverId, threadId }, "execution.delegate"))
+                    throw Error("Schedule Human authority revoked");
+                };
+                assertCurrent();
+                return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true,
+                  resourceOwner: { id: actorContext.actorId, assertCurrent } };
+              },
               restoreWorkspaceSubmission: async (thread, inputId, submission) => {
                 const admitted = submission === undefined && inputId.startsWith('actor-input:')
                   && actorCollaboration.authorizeInput(thread, inputId, 'queue');
