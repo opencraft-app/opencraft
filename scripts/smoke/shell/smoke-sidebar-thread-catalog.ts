@@ -49,7 +49,8 @@ const liveRuntime={getSnapshot:()=>({phase:'ready'}),resources:{threads:{async l
 }}}};
 const liveRegistry={peekRuntime:()=>liveRuntime,ensureConnected:async()=>liveRuntime};
 function LiveApp(){const[q]=useHostThreadCatalogQueries([{profile:liveProfile,currentProfile:()=>liveProfile,management:null,registry:liveRegistry,enabled:true,queryKey:liveKey}]);
-window.fixture={get waiting(){return liveWaiting},get reads(){return liveReads},get ready(){return !q.isFetching&&!q.hasNextPage},setThemePreference,
+window.fixture={get waiting(){return liveWaiting},get reads(){return liveReads},get ready(){return Boolean(q.data)&&!q.isFetching},setThemePreference,
+ loadMore(){void q.fetchNextPage()},get idle(){return !q.isFetching},
  refetch(){liveHold=true;void liveQuery.invalidateQueries({queryKey:liveKey})},release(){liveHold=false;liveRelease?.()},
  create(){const thread={...liveRows[0],id:'live-new',name:'New live conversation',updatedAt:1000,turns:[]};liveRows=[thread,...liveRows];liveReceive({method:'opencraft/thread-catalog/changed',params:{version:1,source:'synthetic-server',revision:++liveSequence,change:{type:'upsert',thread}}})},
  remove(){liveRows=liveRows.filter(row=>row.id!=='live-new');liveReceive({method:'opencraft/thread-catalog/changed',params:{version:1,source:'synthetic-server',revision:++liveSequence,change:{type:'remove',threadId:'live-new'}}})}};
@@ -131,13 +132,17 @@ try {
       const context=await browser.newContext({viewport:{width:1000,height:800},hasTouch:touch,isMobile:touch,reducedMotion:'reduce'});
       const page=await context.newPage();const errors:string[]=[];page.on('pageerror',(error:Error)=>errors.push(error.message));
       await page.goto(`${origin}?live-catalog`);
+      await page.waitForFunction(()=> (window as any).fixture?.idle);
+      await page.evaluate(()=> (window as any).fixture.loadMore());
+      await page.waitForFunction(()=> (window as any).fixture?.idle);
+      await page.evaluate(()=> (window as any).fixture.loadMore());
       await page.waitForFunction(()=> (window as any).fixture?.ready);
       await page.evaluate(theme=>(window as any).fixture.setThemePreference(theme),theme);
       const draft=page.locator('#live-draft');await draft.fill('unsent local text');await draft.focus();
       await page.evaluate(()=>{(window as any).originalDraft=document.querySelector('#live-draft');(window as any).fixture.refetch()});
       await page.waitForFunction(()=>(window as any).fixture.waiting);
       await page.evaluate(()=>(window as any).fixture.create());
-      const created=page.locator('.sidebar-activity-item__title').filter({hasText:'New live conversation'});
+      const created=page.locator('.oc-sidebar-row').filter({hasText:'New live conversation'});
       await created.waitFor({state:'visible'});
       assert.equal(await page.evaluate(()=>(window as any).fixture.waiting),true,'new row paints while an old second page remains blocked');
       assert.equal(await draft.inputValue(),'unsent local text');

@@ -101,7 +101,7 @@ export interface SidebarProjectedChildOverflowItem {
 export interface SidebarProjectedPaginationItem {
   readonly kind: "pagination";
   readonly key: string;
-  readonly sectionId: "pinned" | "recent" | "scheduled" | "mine" | "project";
+  readonly sectionId: "pinned" | "recent" | "scheduled" | "mine" | "project" | "custom";
   readonly projectKey?: string;
   readonly total: number;
   readonly visibleCount: number;
@@ -742,10 +742,16 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
         });
         const items: SidebarProjectedItem[] = [];
         if (!collapsed) {
-          for (const thread of groupThreads) {
+          for (const thread of groupThreads.slice(0, limits.projects[gKey] ?? SIDEBAR_RECENT_PAGE_SIZE)) {
             const node = nodes.get(sidebarThreadIdentity(thread));
             if (node) appendTreeNodes(items, node, `custom_${group.id}`, 0, false, false, true);
           }
+        }
+        const limit = limits.projects[gKey] ?? SIDEBAR_RECENT_PAGE_SIZE;
+        if (!collapsed && groupThreads.length > SIDEBAR_RECENT_PAGE_SIZE) {
+          items.push({ kind: "pagination", key: `${gKey}:pagination`, sectionId: "custom", projectKey: gKey,
+            total: groupThreads.length, visibleCount: Math.min(limit, groupThreads.length), pageSize: SIDEBAR_RECENT_PAGE_SIZE,
+            initialCount: SIDEBAR_RECENT_PAGE_SIZE, canShowMore: limit < groupThreads.length, canShowLess: limit > SIDEBAR_RECENT_PAGE_SIZE });
         }
         sections.push({
           key: gKey,
