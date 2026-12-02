@@ -11890,6 +11890,12 @@ html[data-window-host="browser"] body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  .opencraft-composer-valdi-model-picker {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 0 1 auto;
+  }
   &[data-multi-machine="true"] {
     background: var(--color-background-elevated-primary-opaque);
   }

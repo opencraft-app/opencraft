@@ -85,7 +85,18 @@ export type IconName =
   | "database"
   | "sidebar"
   | "sidebarCollapsed"
-  | "sidebarEmpty";
+  | "sidebarEmpty"
+  | "cloud"
+  | "model"
+  | "lightning"
+  | "lightningFilled"
+  | "reset"
+  | "brandCodex"
+  | "brandClaude"
+  | "brandCursor"
+  | "brandCodebuddy"
+  | "brandGemini"
+  | "brandPi";
 
 export type HapticStyle = "selection" | "light" | "medium" | "warning";
 
@@ -2573,6 +2584,7 @@ export type ModelPickerEffortOption = {
 export type ModelPickerSurfaceProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly presentation?: "popover" | "sheet";
   readonly layer: "models" | "effort";
   readonly reasoningLabel: string;
   readonly activeEffortId?: string | null;
@@ -2584,6 +2596,7 @@ export type ModelPickerSurfaceProps = {
   readonly fastModeActive?: boolean;
   readonly fastModeLabel?: string;
   readonly canResetEffort?: boolean;
+  readonly effortAtDefault?: boolean;
   readonly resetEffortLabel?: string;
   readonly effortDisabled?: boolean;
   readonly machineSectionLabel?: string;
@@ -2594,15 +2607,21 @@ export type ModelPickerSurfaceProps = {
   readonly selectedAgentId?: string;
   readonly crossMachineNotice?: string;
   readonly handoffNotice?: string;
+  readonly readiness?: AgentReadinessProps;
   readonly searchLabel: string;
   readonly clearSearchLabel?: string;
   readonly query: string;
   readonly modelsHeading: string;
   readonly families: readonly ModelPickerFamilyItem[];
+  readonly loading?: boolean;
+  readonly loadingLabel?: string;
   readonly emptySearchText?: string;
+  readonly emptyCatalogTitle?: string;
+  readonly emptyCatalogHint?: string;
   readonly statusMessage?: string;
   readonly statusError?: boolean;
   readonly retryLabel?: string;
+  readonly manageAgentsLabel?: string;
   readonly configureLabel?: string;
   readonly busy?: boolean;
   readonly onSwitchToModels: () => void;
@@ -2614,6 +2633,7 @@ export type ModelPickerSurfaceProps = {
   readonly onQueryChange: (query: string) => void;
   readonly onSelectFamily: (familyId: string) => void;
   readonly onRetry?: () => void;
+  readonly onManageAgents?: () => void;
   readonly onConfigure?: () => void;
   readonly onHaptic?: (style: string) => void;
 };

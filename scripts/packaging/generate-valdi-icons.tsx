@@ -21,6 +21,7 @@ import {
   ChevronUpIcon,
   ClockIcon,
   CloseIcon,
+  CloudIcon,
   ComposeIcon,
   CopyIcon,
   DatabaseIcon,
@@ -37,6 +38,7 @@ import {
   KeyboardIcon,
   LaptopIcon,
   LayersIcon,
+  LightningIcon,
   LinkIcon,
   ListIcon,
   LoadingRingIcon,
@@ -44,11 +46,13 @@ import {
   LogoutIcon,
   MicrophoneIcon,
   MinusIcon,
+  ModelIcon,
   MoreIcon,
   PermissionShieldIcon,
   PersonIcon,
   PinIcon,
   RefreshIcon,
+  ResetIcon,
   SearchIcon,
   ServerIcon,
   SettingsGearIcon,
@@ -62,6 +66,7 @@ import {
   WarningIcon,
   ExtensionsIcon,
 } from "../../packages/design-system-web/src/action-icons";
+import { agentBrandArtwork } from "../../packages/design-system-web/src/agent-brand-artwork";
 
 // StyleLab-only control preview glyphs rendered through the shared ActionGlyph frame.
 const styleLabGlyphs = {
@@ -190,6 +195,35 @@ const canonicalGlyphs: Record<string, ReactElement> = {
   sidebar: <SidebarToggleIcon sidebarOpen={true} />,
   sidebarCollapsed: <SidebarToggleIcon sidebarOpen={false} />,
   sidebarEmpty: <SidebarEmptyIcon />,
+  cloud: <CloudIcon />,
+  model: <ModelIcon />,
+  lightning: <LightningIcon filled={false} />,
+  lightningFilled: <LightningIcon filled={true} />,
+  reset: <ResetIcon />,
+};
+
+function normalizeBrandDataUri(dataUri: string): string {
+  const prefix = "data:image/svg+xml;base64,";
+  const rawSvg = dataUri.startsWith(prefix) ? Buffer.from(dataUri.slice(prefix.length), "base64").toString("utf8") : dataUri;
+  let svg = rawSvg
+    .replace(/<title>[\s\S]*?<\/title>/gu, "")
+    .replace(/\s+style="[^"]*"/gu, "")
+    .replace(/\bwidth="[^"]*"/u, 'width="72"')
+    .replace(/\bheight="[^"]*"/u, 'height="72"')
+    .replaceAll("currentColor", "#000000");
+  if (!svg.includes('xmlns="http://www.w3.org/2000/svg"')) {
+    svg = svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
+  }
+  return `${prefix}${Buffer.from(svg, "utf8").toString("base64")}`;
+}
+
+const brandDataUris: Record<string, string> = {
+  brandCodex: normalizeBrandDataUri(agentBrandArtwork.codex),
+  brandClaude: normalizeBrandDataUri(agentBrandArtwork.claude),
+  brandCursor: normalizeBrandDataUri(agentBrandArtwork.cursor),
+  brandCodebuddy: normalizeBrandDataUri(agentBrandArtwork.codebuddy),
+  brandGemini: normalizeBrandDataUri(agentBrandArtwork.gemini),
+  brandPi: normalizeBrandDataUri(agentBrandArtwork.pi),
 };
 
 function serializeSkiaCompatibleSvg(name: string, element: ReactElement): string {
@@ -216,7 +250,11 @@ function serializeSkiaCompatibleSvg(name: string, element: ReactElement): string
   return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
 }
 
-const iconNames = Object.keys(canonicalGlyphs);
+const serializedIcons: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(canonicalGlyphs).map(([name, el]) => [name, serializeSkiaCompatibleSvg(name, el)])),
+  ...brandDataUris,
+};
+const iconNames = Object.keys(serializedIcons);
 const output = new URL("../../packages/design-system-valdi/src/icons.generated.ts", import.meta.url);
 
 const lines = [
@@ -227,9 +265,7 @@ const lines = [
   ...iconNames.map((name, idx) => `  | ${JSON.stringify(name)}${idx === iconNames.length - 1 ? ";" : ""}`),
   "",
   "export const VALDI_ICON_DATA_URIS: Record<IconName, string> = {",
-  ...iconNames.map(
-    (name) => `  ${JSON.stringify(name)}: ${JSON.stringify(serializeSkiaCompatibleSvg(name, canonicalGlyphs[name]!))},`,
-  ),
+  ...iconNames.map((name) => `  ${JSON.stringify(name)}: ${JSON.stringify(serializedIcons[name]!)},`),
   "};",
   "",
 ];

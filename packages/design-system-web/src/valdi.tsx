@@ -372,9 +372,34 @@ input {
 
 .oc-apple-input-capsule input,
 .oc-apple-input-capsule input:focus,
-.oc-apple-input-capsule input:focus-visible {
+.oc-apple-input-capsule input:focus-visible,
+.oc-model-search-row input,
+.oc-model-search-row input:focus,
+.oc-model-search-row input:focus-visible {
   outline: none !important;
   box-shadow: none !important;
+}
+
+.oc-model-list-scroll {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.oc-model-tab,
+.oc-model-choice-row {
+  border-radius: 8px;
+}
+
+:host-context(:root[data-ui-density="touch"]) .oc-model-tab,
+:host-context(:root[data-ui-density="touch"]) .oc-model-choice-row {
+  border-radius: 10px;
+}
+
+.oc-model-tab:focus-visible,
+.oc-model-choice-row:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--color-border-focus, rgba(48, 48, 48, 0.62));
+  outline-offset: -2px;
 }
 
 :host-context(:root:not([data-touch-interaction])) .oc-apple-input-capsule:has(input:focus-visible) {
@@ -759,14 +784,19 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
 
     for (const element of Array.from(root.querySelectorAll<HTMLElement>(ACTION_SELECTOR))) {
       const isSegmentOption = element.classList.contains("oc-segment-option");
-      setAttrIfChanged(element, "role", isSegmentOption ? "radio" : "button");
-      if (!isSegmentOption && !element.classList.contains("oc-dock-item")) {
+      const isModelTab = element.classList.contains("oc-model-tab");
+      setAttrIfChanged(element, "role", isSegmentOption ? "radio" : isModelTab ? "tab" : "button");
+      if (!isSegmentOption && !isModelTab && !element.classList.contains("oc-dock-item")) {
         setTabIndexIfChanged(element, element.getAttribute("aria-disabled") === "true" ? -1 : 0);
       }
       if (element.hasAttribute("aria-selected")) {
         const selectedVal = element.getAttribute("aria-selected") ?? "false";
-        setAttrIfChanged(element, isSegmentOption ? "aria-checked" : "aria-pressed", selectedVal);
-        removeAttrIfPresent(element, "aria-selected");
+        if (isModelTab) {
+          setAttrIfChanged(element, "aria-selected", selectedVal);
+        } else {
+          setAttrIfChanged(element, isSegmentOption ? "aria-checked" : "aria-pressed", selectedVal);
+          removeAttrIfPresent(element, "aria-selected");
+        }
       }
     }
 
@@ -867,6 +897,39 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
       });
     }
 
+    for (const tablist of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-tablist"))) {
+      setAttrIfChanged(tablist, "role", "tablist");
+      const tabs = Array.from(tablist.querySelectorAll<HTMLElement>(".oc-model-tab"));
+      const activeIdx = tabs.findIndex(
+        (tab) => tab.classList.contains("oc-model-tab-selected") || tab.getAttribute("aria-selected") === "true",
+      );
+      const focusIdx =
+        activeIdx >= 0 && tabs[activeIdx]?.getAttribute("aria-disabled") !== "true"
+          ? activeIdx
+          : tabs.findIndex((tab) => tab.getAttribute("aria-disabled") !== "true");
+      tabs.forEach((tab, idx) => {
+        setAttrIfChanged(tab, "role", "tab");
+        setAttrIfChanged(tab, "aria-selected", String(idx === activeIdx));
+        setTabIndexIfChanged(tab, idx === focusIdx ? 0 : -1);
+      });
+    }
+
+    for (const list of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-list"))) {
+      setAttrIfChanged(list, "role", "group");
+    }
+
+    for (const row of Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-row"))) {
+      const isActionItem = row.id === "oc-model-configure" || row.id === "oc-model-manage-agents";
+      setAttrIfChanged(row, "role", "menuitem");
+      if (!isActionItem) {
+        const explicitState = row.getAttribute("aria-pressed") ?? row.getAttribute("aria-selected");
+        const checked = explicitState !== null ? explicitState === "true" : row.hasAttribute("data-selected");
+        if (checked) setAttrIfChanged(row, "data-selected", "true");
+        else removeAttrIfPresent(row, "data-selected");
+      }
+      removeAttrIfPresent(row, "aria-pressed");
+    }
+
     for (const input of Array.from(root.querySelectorAll<HTMLInputElement>("input[id]"))) {
       const id = input.id;
       const error = root.getElementById(`${id}-error`);
@@ -964,13 +1027,82 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
 
       const target = event.target instanceof Element ? event.target : null;
 
-      // Roving radiogroup / toolbar arrow-key navigation (SegmentedControl + SidebarDock)
+      if (
+        target instanceof HTMLInputElement &&
+        target.id === "oc-model-search" &&
+        event.key === "Enter" &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        target.value.trim().length > 0
+      ) {
+        const firstChoice = Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-row")).find(
+          (el) =>
+            el.id !== "oc-model-configure" &&
+            el.id !== "oc-model-manage-agents" &&
+            el.getAttribute("aria-disabled") !== "true",
+        );
+        if (firstChoice) {
+          event.preventDefault();
+          event.stopPropagation();
+          firstChoice.click();
+          return;
+        }
+      }
+
+      // Roving radiogroup / toolbar arrow-key navigation (SegmentedControl + SidebarDock + ModelPicker)
       if (
         !event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&
         ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
       ) {
+        if (
+          target instanceof HTMLInputElement &&
+          target.id === "oc-model-search" &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")
+        ) {
+          const items = Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-row")).filter(
+            (el) => el.getAttribute("aria-disabled") !== "true",
+          );
+          if (items.length > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            const dest = event.key === "ArrowUp" ? items[items.length - 1] : items[0];
+            dest?.scrollIntoView({ block: "nearest" });
+            dest?.focus({ preventScroll: true });
+            return;
+          }
+        }
+
+        const modelChoice = target?.closest<HTMLElement>(".oc-model-choice-row");
+        if (
+          modelChoice &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End")
+        ) {
+          const items = Array.from(root.querySelectorAll<HTMLElement>(".oc-model-choice-row")).filter(
+            (el) => el.getAttribute("aria-disabled") !== "true",
+          );
+          if (items.length > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            const currentIdx = items.indexOf(modelChoice);
+            const nextIdx =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? items.length - 1
+                  : event.key === "ArrowUp"
+                    ? currentIdx <= 0
+                      ? items.length - 1
+                      : currentIdx - 1
+                    : (currentIdx + 1) % items.length;
+            const dest = items[nextIdx];
+            dest?.scrollIntoView({ block: "nearest" });
+            dest?.focus({ preventScroll: true });
+            return;
+          }
+        }
+
         // Open SelectMenu / Sidebar floating menu keyboard navigation (ArrowUp/ArrowDown/Home/End)
         const openMenu = root.querySelector<HTMLElement>(".oc-select-menu, .oc-sidebar-floating-menu");
         if (
@@ -998,6 +1130,37 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
                       : currentIdx - 1
                     : (currentIdx + 1) % items.length;
             items[nextIdx]?.focus({ preventScroll: true });
+            return;
+          }
+        }
+
+        const tablist = target?.closest<HTMLElement>(".oc-model-tablist");
+        if (
+          tablist &&
+          (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End")
+        ) {
+          const items = Array.from(tablist.querySelectorAll<HTMLElement>(".oc-model-tab")).filter(
+            (el) => el.getAttribute("aria-disabled") !== "true",
+          );
+          const active = (
+            root.activeElement instanceof HTMLElement ? root.activeElement : null
+          )?.closest<HTMLElement>(".oc-model-tab");
+          const index = active ? items.indexOf(active) : -1;
+          if (index >= 0 && items.length > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            const rtl = getComputedStyle(tablist).direction === "rtl";
+            const isPrev = event.key === (rtl ? "ArrowRight" : "ArrowLeft");
+            const nextIdx =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? items.length - 1
+                  : (index + (isPrev ? -1 : 1) + items.length) % items.length;
+            const nextEl = items[nextIdx]!;
+            items.forEach((el, idx) => setTabIndexIfChanged(el, idx === nextIdx ? 0 : -1));
+            nextEl.focus({ preventScroll: true });
+            nextEl.click();
             return;
           }
         }
@@ -1080,7 +1243,9 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
           }
         }
         if (target instanceof HTMLInputElement && target.value.length > 0) {
-          const clearBtn = target.parentElement?.parentElement?.querySelector<HTMLElement>('[id$="-clear"]');
+          const clearBtn =
+            target.closest(".oc-model-search-row")?.querySelector<HTMLElement>('[id$="-clear"]') ??
+            target.parentElement?.parentElement?.querySelector<HTMLElement>('[id$="-clear"]');
           if (clearBtn) {
             event.preventDefault();
             clearBtn.click();
@@ -1091,7 +1256,7 @@ export function attachValdiWebEnhancements(root: ShadowRoot): () => void {
 
       if (event.key !== "Enter" && event.key !== " ") return;
       const control = target?.closest<HTMLElement>(
-        '[role="button"], [role="switch"], [role="radio"], [role="menuitem"], [role="menuitemradio"]',
+        '[role="button"], [role="tab"], [role="switch"], [role="radio"], [role="menuitem"], [role="menuitemradio"]',
       );
       if (!control || control.getAttribute("aria-disabled") === "true" || event.repeat) return;
       event.preventDefault();
