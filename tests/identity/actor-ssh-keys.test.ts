@@ -704,7 +704,7 @@ test("multi-binding actor SSH authorization uses selectIdentity without guessing
   f.actors.unbindHuman(aliceContext, { provider: "tencentoa", subject: "1001" });
   assert.equal(session.isCurrent(), false);
   assert.throws(() => session.submissionContext.resourceOwner?.assertCurrent(), /revoked/);
-  // An actor without the selected provider omits executionPrincipal instead of guessing wecom/local.
+  // A multi-binding actor without the selected provider omits executionPrincipal instead of guessing wecom/local.
   const bob = f.human("bob");
   const bobContext = f.actors.resolveHuman({
     provider: "local",
@@ -723,4 +723,28 @@ test("multi-binding actor SSH authorization uses selectIdentity without guessing
   const degraded = withSelector.authorize("opencraft", blobOf(bobKey.public))!;
   assert.equal(degraded.submissionContext.actorContext?.actorId, bob);
   assert.equal(degraded.submissionContext.executionPrincipal, undefined);
+
+  // A single-binding actor whose sole provider is outside selectIdentity keeps its unique verified binding.
+  const carol = f.human("carol");
+  const carolContext = f.actors.resolveHuman({
+    provider: "local",
+    subject: "carol",
+    displayName: "carol",
+    expiresAt: Date.now() + 60_000,
+  })!;
+  const carolKey = generateEd25519KeyPair();
+  await withSelector.add(carol, { name: "carol-work", publicKey: carolKey.public }, sshKeyOperator.self(carol));
+  const singleSession = withSelector.authorize("opencraft", blobOf(carolKey.public))!;
+  assert.deepEqual(singleSession.submissionContext.executionPrincipal, { provider: "local", subject: "carol" });
+  assert.equal(singleSession.isCurrent(), true);
+  // Replacing the sole binding immediately retires the live SSH session authority.
+  f.actors.bindHuman(carolContext, {
+    provider: "wecom",
+    subject: "wx_carol",
+    displayName: "Carol WeCom",
+    expiresAt: Date.now() + 60_000,
+  });
+  f.actors.unbindHuman(carolContext, { provider: "local", subject: "carol" });
+  assert.equal(singleSession.isCurrent(), false);
+  assert.throws(() => singleSession.submissionContext.resourceOwner?.assertCurrent(), /revoked/);
 });

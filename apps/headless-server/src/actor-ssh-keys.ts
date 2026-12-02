@@ -321,6 +321,7 @@ export class ActorSshKeys {
     const bindings = this.#authority.bindings(actorId);
     let executionPrincipal: { provider: string; subject: string } | undefined;
     let assertSelectedIdentity: (() => void) | undefined;
+    let selectorMatchedRevoked = false;
     if (this.#authority.selectIdentity) {
       try {
         const selected = this.#authority.selectIdentity(actorContext);
@@ -334,7 +335,9 @@ export class ActorSshKeys {
         ) {
           const matching = bindings.filter((b) => b.provider === selected.principal.provider);
           if (matching.length === 1 && matching[0]!.subject === selected.principal.subject) {
+            selectorMatchedRevoked = true;
             selected.assertCurrent();
+            selectorMatchedRevoked = false;
             const captured = {
               provider: selected.principal.provider,
               subject: selected.principal.subject,
@@ -353,9 +356,17 @@ export class ActorSshKeys {
         executionPrincipal = undefined;
         assertSelectedIdentity = undefined;
       }
-    } else if (bindings.length === 1) {
+    }
+    if (!executionPrincipal && !selectorMatchedRevoked && bindings.length === 1) {
       // A person with one verified identity executes under it, as their Web login would.
-      executionPrincipal = { provider: bindings[0]!.provider, subject: bindings[0]!.subject };
+      const captured = { provider: bindings[0]!.provider, subject: bindings[0]!.subject };
+      executionPrincipal = captured;
+      assertSelectedIdentity = () => {
+        const current = this.#authority.bindings(actorId).filter((b) => b.provider === captured.provider);
+        if (current.length !== 1 || current[0]!.subject !== captured.subject) {
+          throw new Error("SSH key execution identity changed");
+        }
+      };
     }
     const isCurrent = () => {
       if (this.#now() >= expiresAt || !this.#usable(row)) return false;

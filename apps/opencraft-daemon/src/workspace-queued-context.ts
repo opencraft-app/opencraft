@@ -31,17 +31,25 @@ export async function restoreWorkspaceQueuedContext(threadId: string, inputId: s
     if (recorded && typeof recorded.provider === 'string' && recorded.provider
       && typeof recorded.subject === 'string' && recorded.subject) {
       original = { provider: recorded.provider, subject: recorded.subject, actorId: actorContext.actorId, actorGeneration: actorContext.generation };
-    } else if (dependencies.selectIdentity) {
-      const candidate = dependencies.selectIdentity(actorContext, dependencies.actors);
-      if (!candidate || typeof candidate.assertCurrent !== 'function'
-        || typeof candidate.principal?.provider !== 'string' || !candidate.principal.provider
-        || typeof candidate.principal?.subject !== 'string' || !candidate.principal.subject)
-        throw Error('Workspace queued execution identity unavailable');
-      selected = candidate;
-      original = { provider: candidate.principal.provider, subject: candidate.principal.subject, actorId: actorContext.actorId, actorGeneration: actorContext.generation };
     } else {
-      const bindings = dependencies.actors.bindings(actorContext.actorId);
-      if (bindings.length === 1) original = { ...bindings[0]!, actorId: actorContext.actorId, actorGeneration: actorContext.generation };
+      if (dependencies.selectIdentity) {
+        let candidate: { principal: { provider: string; subject: string }; assertCurrent(): void } | undefined;
+        try {
+          candidate = dependencies.selectIdentity(actorContext, dependencies.actors);
+        } catch {
+          candidate = undefined;
+        }
+        if (candidate && typeof candidate.assertCurrent === 'function'
+          && typeof candidate.principal?.provider === 'string' && candidate.principal.provider
+          && typeof candidate.principal?.subject === 'string' && candidate.principal.subject) {
+          selected = candidate;
+          original = { provider: candidate.principal.provider, subject: candidate.principal.subject, actorId: actorContext.actorId, actorGeneration: actorContext.generation };
+        }
+      }
+      if (!original) {
+        const bindings = dependencies.actors.bindings(actorContext.actorId);
+        if (bindings.length === 1) original = { ...bindings[0]!, actorId: actorContext.actorId, actorGeneration: actorContext.generation };
+      }
     }
   }
   if (!original || (submission && submission.ownership !== 'human'))

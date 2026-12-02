@@ -123,9 +123,32 @@ test("multi-binding actor without recorded binding uses installation selectIdent
   restored.resourceOwner?.assertCurrent();
   selectorLive = false;
   assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority revoked/);
-  // Missing or duplicate selected-provider bindings fail closed.
+  // Single-binding actor outside selectIdentity keeps its unambiguous sole binding (no regression).
   selectorLive = true;
   f.bindings.splice(1, 1);
+  const soleRestored = await restoreWorkspaceQueuedContext(
+    "thread",
+    "actor-input:request",
+    undefined,
+    { ...f.dependencies, selectIdentity },
+    true,
+  );
+  assert.equal(soleRestored.executionPrincipal?.provider, "wecom");
+  assert.equal(soleRestored.executionPrincipal?.subject, "wx_alice");
+  soleRestored.resourceOwner?.assertCurrent();
+
+  // Ambiguous multi-binding without a matching selected provider fails closed.
+  f.bindings.push({ provider: "local", subject: "alice-local" });
+  await assert.rejects(
+    restoreWorkspaceQueuedContext("thread", "actor-input:request", undefined, { ...f.dependencies, selectIdentity }, true),
+    /identity unavailable/,
+  );
+
+  // Duplicate selected-provider bindings also fail closed.
+  f.bindings.splice(0, f.bindings.length,
+    { provider: "tencentoa", subject: "1001" },
+    { provider: "tencentoa", subject: "1002" },
+  );
   await assert.rejects(
     restoreWorkspaceQueuedContext("thread", "actor-input:request", undefined, { ...f.dependencies, selectIdentity }, true),
     /identity unavailable/,
