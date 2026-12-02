@@ -649,6 +649,18 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.ok(nativeParent.env?.SHARED_KEY && nativeParent.env.SHARED_KEY.length > "synthetic-personal".length);
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 8);
 
+  // A new turn in the existing Bridge session refreshes the current values.
+  aliceValueLength = 13;
+  await rpc(
+    "env-refresh",
+    "turn/start",
+    { threadId: parentId, clientUserMessageId: "msg-alice-refresh", input: [{ type: "text", text: "again" }] },
+    aliceContext,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(nativeParent.env?.OWNER_KEY?.length, 13);
+  assert.equal(nativeParent.mcp?.url, "http://127.0.0.1:9/alice-session");
+  assert.equal(nativeParent.permissions, "alice-sandbox");
   // A bounded scheduled Turn uses the same Human but clears the preceding
   // Turn's personal environment, even if the caller still has a login hint.
   await rpc("save-schedule", "opencraft/schedules/save", {
@@ -662,18 +674,6 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(nativeParent.env?.PERSONAL_ONLY, undefined);
   assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
 
-  // A new turn in the existing Bridge session refreshes the current values.
-  aliceValueLength = 13;
-  await rpc(
-    "env-refresh",
-    "turn/start",
-    { threadId: parentId, clientUserMessageId: "msg-alice-refresh", input: [{ type: "text", text: "again" }] },
-    aliceContext,
-  );
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(nativeParent.env?.OWNER_KEY?.length, 13);
-  assert.equal(nativeParent.mcp?.url, "http://127.0.0.1:9/alice-session");
-  assert.equal(nativeParent.permissions, "alice-sandbox");
   const bobQueued = await rpc("bob-queue", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-bob-queue", permissions: "bob-sandbox",
     input: [{ type: "text", text: "bob-queued" }],
@@ -981,7 +981,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.equal(nativeParent.env?.ALICE_ONLY, "alice-only-value");
     assert.equal(nativeParent.env?.BOB_ONLY, undefined);
     const continued = { entries: (await log()).entries };
-    assert.deepEqual(continued.entries.slice(0, prefix.length), prefix);
+    // The transcript window retains ten Turns. A new Turn advances it one.
+    assert.deepEqual(continued.entries.slice(0, -2), prefix.slice(2));
     assert.ok(continued.entries.some(item => item.role === "user" && item.text === "continued"));
     const deliveredQueue = await rpc("continued-queue-list", "thread/queue/list", { threadId: parentId }, aliceContext);
     assert.equal(deliveredQueue.data?.find((row: any) => row.id === add.queuedSubmission.id), undefined);

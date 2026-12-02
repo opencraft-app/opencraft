@@ -496,13 +496,7 @@ test("disable/enable cycles cannot revive an older Actor execution capability", 
       capability: value.OPENCRAFT_GIT_CAPABILITY,
     });
   assert.equal((await open(env)).status, "expired");
-  const current = await f.execution.prepare(f.locator);
-  assert.notEqual(current.key, snapshot.key);
-  assert.equal((await open(current.overlay())).status, "configured");
-  f.actors.setEnabled(f.actorId, false, "fixture");
-  f.actors.setEnabled(f.actorId, true, "fixture");
-  assert.equal((await open(current.overlay())).status, "expired");
-  await assert.rejects(f.execution.prepare(f.locator), "a new Actor generation needs a newly admitted native input");
+  await assert.rejects(f.execution.prepare(f.locator), "membership restore requires a newly admitted Actor generation");
 });
 
 test("native Pi bash consumes the original admitted input and creates a signed commit through the async Git port", async (t) => {
@@ -600,6 +594,10 @@ test("retirement during native inspection cannot start an orphan broker after cl
 test("a verified legacy binding grant still follows core membership admission without a duplicate Actor-only rule", async (t) => {
   const f = await fixture(t);
   f.storage.database.prepare("DELETE FROM actor_members WHERE actor_id=?").run(f.actorId);
+  // Make the fixture match a pre-Human-membership installation: its
+  // access audit has no explicit Actor authority decision.
+  f.storage.database.prepare("UPDATE access_audit SET action=json_remove(action,'$.actorAuthority') WHERE binding=? AND json_valid(action)")
+    .run(f.actorId);
   f.members.set({ provider: f.principal.provider, subject: f.principal.subject }, "member", true, "fixture");
   assert.equal(f.access.admitsActor(f.actorId), true);
   const snapshot = await f.execution.prepare(f.locator);

@@ -50,7 +50,7 @@ type TerminalOwner = { directory: string; endpoint: string; tokenFile: string };
 async function fixture(t: test.TestContext, terminalOwner?: TerminalOwner, sharedViews = false) {
   const directory = await mkdtemp(join(tmpdir(), "workspace-native-owner-"));
   const open = () =>
-    WorkerOwner.open<Port, { actorId: string; generation: number }>(
+    WorkerOwner.open<Port, { actorId: string; generation: number; membershipRevision: number }>(
       new URL("../fixtures/assets-workspace-execution.worker.ts", import.meta.url),
       {
         name: "Synthetic workspace owner",
@@ -70,7 +70,7 @@ async function fixture(t: test.TestContext, terminalOwner?: TerminalOwner, share
   const access = (): WorkspaceActorAdmission => ({
     actorId: ready.actorId,
     generation: ready.generation,
-    membershipRevision: 0,
+    membershipRevision: ready.membershipRevision,
     expiresAt: Date.now() + 60000,
     requestPermit: flag(),
     resourcePermit: flag(),
@@ -378,7 +378,6 @@ test("trusted Native admission separates login/request expiry from monotonic Act
           ? { id, kind: "human", enabled, generation, displayName: "Fixture", createdAt: 0, createdBy: null }
           : null,
       isCurrent: (context) => enabled && context.generation === generation && context.expiresAt > Date.now(),
-      bindings: () => [{ provider: "local", subject: "fixture" }],
       onAuthorityChanged: subscribe,
     },
     access: {
@@ -634,10 +633,9 @@ test("Gateway workspace service composes the existing Worker catalog and scoped 
         context.actorId === actor.actorId &&
         context.generation === actor.generation &&
         context.expiresAt > Date.now(),
-      bindings: () => [{ provider: "local", subject: "fixture" }],
       onAuthorityChanged: () => () => {},
     },
-    access: { admitsActor: () => true, store: { revocationRevision: () => 0, onAuthorityChanged: () => () => {} } },
+    access: { admitsActor: () => true, store: { revocationRevision: () => actor.membershipRevision, onAuthorityChanged: () => () => {} } },
     onCleanupUnconfirmed() {},
   });
   t.after(async () => {
@@ -1213,10 +1211,9 @@ for (const withLifecycle of [false, true])
             : null,
         isCurrent: (ctx) =>
           ctx.actorId === access.actorId && ctx.generation === access.generation && ctx.expiresAt > Date.now(),
-        bindings: () => [{ provider: "local", subject: "fixture" }],
         onAuthorityChanged: () => () => {},
       },
-      access: { admitsActor: () => true, store: { revocationRevision: () => 0, onAuthorityChanged: () => () => {} } },
+      access: { admitsActor: () => true, store: { revocationRevision: () => access.membershipRevision, onAuthorityChanged: () => () => {} } },
       assertThreadActive: (threadId) => lifecycle?.assertActive("local-codex", threadId),
       onCleanupUnconfirmed() {},
     });
@@ -1550,7 +1547,7 @@ test("a late positive Native creation is persisted after archive, but cannot pub
     port: f.port,
     socketPath: join(directory, "authority.sock"),
     token: "synthetic-late-native-authority-123456",
-    actors: { get: () => null, isCurrent: () => false, bindings: () => [], onAuthorityChanged: () => () => {} },
+    actors: { get: () => null, isCurrent: () => false, onAuthorityChanged: () => () => {} },
     access: { admitsActor: () => false, store: { revocationRevision: () => 0, onAuthorityChanged: () => () => {} } },
     onCleanupUnconfirmed() {},
   });
