@@ -15,6 +15,101 @@
 #import <OpenCraftValdi/SCValdiRuntime.h>
 #import <OpenCraftValdi/SCValdiRuntimeManager.h>
 #import <OpenCraftValdi/UIView+ValdiObjects.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+
+static BOOL OpenCraftViewHasValdiTapRecognizer(UIView *view) {
+    for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
+        NSString *className = NSStringFromClass([recognizer class]);
+        if ([className hasPrefix:@"SCValdi"]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL OpenCraftSubtreeHasInteractiveControl(UIView *root, UIView *candidate) {
+    if (candidate != root) {
+        if ([candidate isKindOfClass:[UIControl class]] ||
+            [candidate isKindOfClass:[UITextField class]] ||
+            [candidate isKindOfClass:[UITextView class]] ||
+            OpenCraftViewHasValdiTapRecognizer(candidate)) {
+            return YES;
+        }
+    }
+    for (UIView *subview in candidate.subviews) {
+        if (OpenCraftSubtreeHasInteractiveControl(root, subview)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void OpenCraftNormalizeGlassHierarchy(UIView *view) {
+    if (!view) return;
+    Class glassEffectClass = NSClassFromString(@"UIGlassEffect");
+    if (glassEffectClass && [view isKindOfClass:[UIVisualEffectView class]]) {
+        UIVisualEffectView *effectView = (UIVisualEffectView *)view;
+        UIVisualEffect *effect = effectView.effect;
+        if (effect && [effect isKindOfClass:glassEffectClass] &&
+            !OpenCraftViewHasValdiTapRecognizer(effectView) &&
+            OpenCraftSubtreeHasInteractiveControl(effectView, effectView)) {
+            @try {
+                id currentInteractive = [effect valueForKey:@"interactive"];
+                if ([currentInteractive respondsToSelector:@selector(boolValue)] && [currentInteractive boolValue]) {
+                    UIVisualEffect *updated = [effect copy];
+                    [updated setValue:@NO forKey:@"interactive"];
+                    effectView.effect = updated;
+                }
+            } @catch (__unused NSException *exception) {
+                // Keep compatibility across SDK builds where UIGlassEffect keys differ.
+            }
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        OpenCraftNormalizeGlassHierarchy(subview);
+    }
+}
+
+static void OpenCraftInstallValdiGlassCoexistenceOnClass(NSString *className) {
+    Class targetClass = NSClassFromString(className);
+    if (!targetClass) return;
+    SEL selector = @selector(gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:);
+    Method existingMethod = class_getInstanceMethod(targetClass, selector);
+    BOOL (*originalImp)(id, SEL, UIGestureRecognizer *, UIGestureRecognizer *) = NULL;
+    if (existingMethod) {
+        originalImp = (BOOL (*)(id, SEL, UIGestureRecognizer *, UIGestureRecognizer *))method_getImplementation(existingMethod);
+    }
+    IMP replacement = imp_implementationWithBlock(^BOOL(id selfObj, UIGestureRecognizer *gestureRecognizer, UIGestureRecognizer *otherGestureRecognizer) {
+        UIView *ownView = gestureRecognizer.view;
+        UIView *otherView = otherGestureRecognizer.view;
+        if (ownView && otherView && ownView != otherView && [ownView isDescendantOfView:otherView]) {
+            if ([otherView isKindOfClass:[UIVisualEffectView class]] ||
+                [NSStringFromClass([otherView class]) containsString:@"Glass"]) {
+                return YES;
+            }
+        }
+        if (originalImp) {
+            return originalImp(selfObj, selector, gestureRecognizer, otherGestureRecognizer);
+        }
+        return NO;
+    });
+    if (existingMethod) {
+        if (!class_addMethod(targetClass, selector, replacement, method_getTypeEncoding(existingMethod))) {
+            method_setImplementation(existingMethod, replacement);
+        }
+    } else {
+        class_addMethod(targetClass, selector, replacement, "B@:@@");
+    }
+}
+
+static void OpenCraftInstallValdiGlassGestureCompatibility(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        OpenCraftInstallValdiGlassCoexistenceOnClass(@"SCValdiTapGestureRecognizer");
+        OpenCraftInstallValdiGlassCoexistenceOnClass(@"SCValdiFastDoubleTapGestureRecognizer");
+    });
+}
 
 static void PerformSystemHaptic(NSString *style) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -38,6 +133,7 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     static SCValdiRuntimeManager *manager;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        OpenCraftInstallValdiGlassGestureCompatibility();
         manager = [SCValdiRuntimeManager new];
         [manager updateConfiguration:^(SCValdiConfiguration *configuration) {
 #if DEBUG
@@ -79,6 +175,15 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
 
 - (UIView *)mountedValdiView {
     return _valdiContent;
+}
+
++ (void)normalizeGlassContainersInView:(UIView *)rootView {
+    if (!rootView) return;
+    OpenCraftNormalizeGlassHierarchy(rootView);
+    __weak UIView *weakRoot = rootView;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        OpenCraftNormalizeGlassHierarchy(weakRoot);
+    });
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -290,6 +395,9 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
     if (_valdiContent) {
         _valdiContent.valdiContext.viewModel = [self buildMergedViewModel];
         _valdiContent.hidden = !needsDisplay;
+        if (needsDisplay) {
+            [ValdiOverlayView normalizeGlassContainersInView:_valdiContent];
+        }
     }
     self.userInteractionEnabled = needsDisplay;
 }

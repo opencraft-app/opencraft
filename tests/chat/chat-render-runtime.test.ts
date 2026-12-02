@@ -694,6 +694,28 @@ test("fade timeline caps cumulative waiting and does not replay delay on remount
   assert.equal(timeline.delayFor("after-idle-gap", 1_000), 0);
 });
 
+test("fade timeline retains active animation across non-entering streaming commits and computes signed remount offsets", () => {
+  const timeline = new ChatFadeTimeline({ segmentDelayMs: 30, maximumDelayMs: 300, animationDurationMs: 280 });
+  assert.equal(timeline.isAnimating("historical-segment", false, 100), false, "never-entered segments stay static");
+
+  assert.equal(timeline.isAnimating("seg-0", true, 100), true);
+  assert.equal(timeline.isAnimating("seg-1", true, 100), true);
+  assert.equal(timeline.mountDelayFor("seg-0", 100), 0);
+  assert.equal(timeline.mountDelayFor("seg-1", 100), 30);
+
+  // Next streaming batch arrives 32ms later with entering=false on prior segments.
+  assert.equal(timeline.isAnimating("seg-0", false, 132), true);
+  assert.equal(timeline.isAnimating("seg-1", false, 132), true);
+  assert.equal(timeline.mountDelayFor("seg-0", 180), -80, "remount resumes mid-animation via negative delay");
+  assert.equal(timeline.mountDelayFor("seg-1", 115), 15);
+
+  assert.equal(timeline.isAnimating("seg-0", false, 379), true);
+  assert.equal(timeline.isAnimating("seg-0", false, 380), false, "animation class releases after duration elapses");
+
+  timeline.settle("seg-1");
+  assert.equal(timeline.isAnimating("seg-1", false, 200), false, "animationend settles immediately");
+});
+
 test("compiler service reuses a document session across virtualized remounts", async () => {
   const runtime = await createChatRenderRuntime();
   const first = runtime.documents.session("stable");

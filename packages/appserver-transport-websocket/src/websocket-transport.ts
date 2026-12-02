@@ -45,8 +45,12 @@ export interface WebSocketTransportOptions {
   url: string;
   protocols?: string | string[];
   createSocket?: WebSocketFactory;
+  /** Maximum time to wait for the WebSocket upgrade handshake before failing. */
+  handshakeTimeoutMs?: number;
   /** Maximum time to wait for a peer's close frame before disposing locally. */
   closeTimeoutMs?: number;
+  /** Optional foreground/network return hint source for retry owners. */
+  subscribeRecoveryHint?: (listener: () => void) => () => void;
 }
 
 function abortError(message: string): Error {
@@ -95,12 +99,17 @@ export class WebSocketTransport implements DuplexTransport {
     // Publish ownership before any observer or factory can cancel/reenter.
     const generation = ++this.socketGeneration;
     let socket: AppServerWebSocket | null = null;
+    let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
     let settled = false;
     let resolve!: () => void;
     let reject!: (error: Error) => void;
     const connectionPromise = new Promise<void>((a, b) => { resolve = a; reject = b; });
     const isCurrentSocket = () => socket !== null && this.socket === socket && this.socketGeneration === generation;
     const cleanupConnectListeners = () => {
+      if (handshakeTimer !== null) {
+        globalThis.clearTimeout(handshakeTimer);
+        handshakeTimer = null;
+      }
       socket?.removeEventListener("open", handleOpen);
       signal?.removeEventListener("abort", handleAbort);
       if (this.cancelConnect === failConnect) this.cancelConnect = null;
@@ -150,6 +159,18 @@ export class WebSocketTransport implements DuplexTransport {
     this.outgoing = new WebSocketSendProgress(socket);
     this.socket = socket;
     this.inboundQueue = Promise.resolve();
+    const handshakeTimeoutMs = this.options.handshakeTimeoutMs;
+    if (handshakeTimeoutMs !== undefined && handshakeTimeoutMs > 0 && socket.readyState === 0) {
+      handshakeTimer = globalThis.setTimeout(() => {
+        if (settled || !isCurrentSocket()) return;
+        const activeSocket = socket;
+        this.socket = null;
+        const error = new Error("WebSocket handshake timed out");
+        failConnect(error);
+        if (this.socketGeneration === generation) this.setStatus({ state: "failed", reason: error.message });
+        try { activeSocket?.close(1000, "handshake timeout"); } catch { activeSocket?.terminate?.(); }
+      }, handshakeTimeoutMs);
+    }
     socket.addEventListener("open", handleOpen);
     socket.addEventListener("message", (event) => {
       if (!isCurrentSocket()) return;
@@ -201,6 +222,10 @@ export class WebSocketTransport implements DuplexTransport {
 
   subscribeStatus(listener: (status: TransportStatus) => void): () => void {
     return this.statusListeners.subscribe(listener, this.currentStatus);
+  }
+
+  subscribeRecoveryHint(listener: () => void): () => void {
+    return this.options.subscribeRecoveryHint?.(listener) ?? (() => undefined);
   }
 
   async close(): Promise<void> {

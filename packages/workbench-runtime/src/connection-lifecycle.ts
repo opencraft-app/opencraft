@@ -91,11 +91,14 @@ export class ConnectionLifecycleOwner<T> {
     previous?.controller.abort(error);
     return previous !== null;
   }
-  connect(force = false): Promise<void> {
+  connect(force = false, preempt = false): Promise<void> {
     if (this.state.phase === "disposed") return Promise.reject(new Error("Connection owner is disposed"));
     // Explicit demand can arrive before overdue timers on a resumed page.
     // Retiring may synchronously dispose us or admit a successor via observers.
-    if (this.attempt && this.expired(this.attempt)) this.lost(this.timeoutError(this.attempt));
+    if (this.attempt) {
+      if (preempt) this.retire(new Error("Connection attempt was superseded"), () => this.input.invalidate());
+      else if (this.expired(this.attempt)) this.lost(this.timeoutError(this.attempt));
+    }
     if (this.snapshot.phase === "disposed") return Promise.reject(new Error("Connection owner is disposed"));
     if (this.attempt) return this.attempt.promise;
     if (!force && this.state.phase === "usable" && this.state.binding !== null && this.input.valid(this.state.binding)) {
@@ -170,6 +173,7 @@ export class ConnectionLifecycleOwner<T> {
     });
     return promise;
   }
+  reconnect(): Promise<void> { return this.connect(true, true); }
   lost(cause: unknown, manual = false, plannedRestart = false): void {
     if (this.state.phase === "disposed") return;
     // Later ordinary close events cannot downgrade an explicit manual block.

@@ -177,6 +177,7 @@ import {
 } from "./components/conversation";
 import {
   composerConnectionFeedback,
+  composerStreamingState,
   ConversationRecoveryNotice,
   ConversationRecoveryEmptyState,
   conversationArchivePresentation,
@@ -1086,6 +1087,10 @@ export function App({
   const isStreaming =
     snapshot.conversation?.activeTurn !== null &&
     snapshot.conversation?.activeTurn !== undefined;
+  const composerStreaming = composerStreamingState(
+    snapshot.phase,
+    snapshot.conversation?.activeTurn,
+  );
   const stopOwnerRef = useRef(activeThreadLease);
   stopOwnerRef.current = activeThreadLease;
   const cancelStream = useCallback((context: {
@@ -3098,8 +3103,8 @@ export function App({
                         portalContainer={portalContainer}
                         isUnstable={connectionFeedback.warning}
                         isRecovering={connectionFeedback.pending}
-                        isStreaming={draft === null && isStreaming}
-                        isStopping={snapshot.conversation?.activeTurn?.status === "interrupting"}
+                        isStreaming={draft === null && composerStreaming.isStreaming}
+                        isStopping={composerStreaming.isStopping}
                         awaitSubmission
                         submissionDisabled={draft !== null || (activeThreadLease === null && localOutbox === null)}
                         loadQueuedImage={loadQueuedImage}

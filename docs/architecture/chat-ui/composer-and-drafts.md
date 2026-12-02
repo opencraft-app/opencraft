@@ -130,7 +130,11 @@ Background open conversations remain resident for recovery.
 ### Draft and submitted local-message presentation
 
 Unsubmitted content stays in the Composer and never sends because a connection
-recovers. Locally admitted messages render as separate user-message bubbles above
+recovers. Stop and interrupting primary-action states require `phase === "ready"`:
+while a Host is reconnecting or offline, retained streaming Turn projections stay
+readable in the transcript without exposing an inoperable Stop button, keeping
+the Composer ready for local drafts and outbox admission. Locally admitted
+messages render as separate user-message bubbles above
 the editable surface, with per-message waiting/sending status. They do not share
 the Host queue's paused banner, warning avatar or disabled send/edit controls.
 The existing delivery-reconciliation owner handles uncertain outcomes once;
