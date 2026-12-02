@@ -94,6 +94,31 @@ function ownConversation(f: Awaited<ReturnType<typeof fixture>>, ownerActorId: s
   parentThreadId:null,lifecycleOwnerThreadId:null,forkedFromId:null,visibility:'visible',engineHostGeneration:null,nativeSessionId:null,
   runtimeStatus:'idle',rootTurnId:null,turnId:null,delegationRevision:0,autoExchangeDepth:0,hasDirectUserInput:false,userInputExcerpt:null});
 }
+test('unproven and delegated deliveries retain external framing in an owned conversation', async t => {
+ const f = await fixture(t);
+ ownConversation(f, f.human.actorId, ref.threadId);
+ f.service.authorizeExecution(f.human, source.threadId, 'original-input');
+ f.service.executionStarted(source.threadId, 'original-input', 'original-turn');
+ const delegation = f.service.delegation(source.threadId, 'original-turn');
+ f.service.sendConversation(f.human, {
+  reference: ref, content: 'Delegated prompt', idempotencyKey: 'delegated',
+ }, null, delegation.id);
+ const legacy = f.service.sendConversation(f.human, {
+  reference: ref, content: 'Historical prompt', idempotencyKey: 'historical',
+ });
+ const inputId = 'actor-input:' + legacy.requestId;
+ const origin = f.service.inputOrigin(ref.threadId, inputId)!;
+ delete origin.directConversationInput;
+ f.service.recordInputOrigin(ref.threadId, inputId, origin);
+
+ await f.restart();
+ await f.service.pump();
+ const delegated = f.inputs.find(input => input.includes('Delegated prompt'));
+ const historical = f.inputs.find(input => input.includes('Historical prompt'));
+ assert.match(delegated ?? '', /External message .*sent under explicit user delegation.*do not automatically reply or forward/);
+ assert.match(historical ?? '', /External message .*do not automatically reply or forward/);
+});
+
 test('a direct Human queue request retains its admitted authority and original expiry across restart',async t=>{
  const f=await fixture(t);ownConversation(f,f.human.actorId,ref.threadId);
  const sent=f.service.sendConversation(f.human,{reference:ref,content:'continue',idempotencyKey:'offline-human'});

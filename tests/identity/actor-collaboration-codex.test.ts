@@ -18,18 +18,27 @@ import { ConversationResourceTransport } from '../../apps/headless-server/src/co
 import { createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
 import { ExecutionEnvironmentTransport } from "../../apps/headless-server/src/execution-environment-transport";
 import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
+import { openServerDatabase } from '@opencraft/storage-node/server';
+import { ThreadAccessStore } from '../../packages/access-control/src/thread-access';
+import { AutomationLedger, type AutomationGrant } from '../../packages/access-control/src/automation-ledger';
+import type { Automation } from '../../packages/access-control/src/automation';
+import { sendMessage } from '../../apps/opencraft-cli/src/send';
+import { createImExecution } from '../../apps/headless-server/src/im-plugins.mjs';
+import { encodeConversationRef } from '@opencraft/appserver-protocol/collaboration';
 
-async function fixture(t: any, { useExecutionEnvironment = false, archive = false,
+async function fixture(t: any, { useExecutionEnvironment = false, archive = false, managedHuman = false,
   readArchiveOwner = async (): Promise<{ serverId: string; ownerActorId: string } | null> => null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'actor-codex-'));
   const executionEnvironment = useExecutionEnvironment
     ? await ExecutionEnvironmentRuntime.open(root, { create: true })
     : undefined;
-  const actors = new ActorStore(join(root, 'actors.sqlite'));
+  const storage = managedHuman ? await openServerDatabase(root) : undefined;
+  const actors = new ActorStore(storage ?? join(root, 'actors.sqlite'));
+  const threadAccess = storage && new ThreadAccessStore(storage, actors);
   const a = actors.createSession('source', 'operator'), b = actors.createSession('target', 'operator');
   const credential = actors.issueCredential(a.id, Date.now() + 60_000, 'operator');
   const context = actors.authenticateSession(credential.token)!;
-  const creator = executionEnvironment ? actors.resolveHuman({
+  const creator = executionEnvironment || managedHuman ? actors.resolveHuman({
     provider: 'local', subject: 'creator', displayName: 'Creator', expiresAt: Date.now() + 60_000,
   })! : undefined;
   let service!: Collaboration;
@@ -67,9 +76,13 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
     } });
   const execution = archive ? createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: ['pi'] })
     : createConversationExecution(() => host, {serverId:"fixture",hostId:"local-codex"});
-  service = new Collaboration(join(root, 'collaboration.sqlite'), actors, execution,
-    Date.now, () => true, undefined, undefined, undefined, archive ? readArchiveOwner : undefined);
-  t.after(async () => { await service.close(); await host.close(); executionEnvironment?.close(); actors.close(); await rm(root, { recursive: true, force: true }); });
+  service = new Collaboration(storage ?? join(root, 'collaboration.sqlite'), actors, execution,
+    Date.now, () => true, undefined, undefined, undefined, archive ? readArchiveOwner : undefined,
+    threadAccess && ((serverId, threadId) => threadAccess.read(serverId, threadId).creatorActorId));
+  t.after(async () => {
+    await service.close(); await host.close(); executionEnvironment?.close(); threadAccess?.close();
+    actors.close(); await storage?.close(); await rm(root, { recursive: true, force: true });
+  });
   await host.ensureHostConnected('local-codex');
   let next = 0;
   const rpc = async (method: string, params: any = {}, trusted?: string, raw = false, actor?: any) => {
@@ -85,6 +98,7 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
   const started = await rpc('thread/start', { cwd: root, testNoServerRequest: true },
     undefined, false, creator);
   const threadId = started.result.thread.id;
+  threadAccess?.created('fixture', threadId, creator);
   await service.bind(b.id, threadId, 0, () => {});
   for (const action of ['message.send', 'execution.queue', 'execution.steer']) actors.setGrant(a.id, b.id, action, true, 'operator');
   let key = 0;
@@ -94,7 +108,7 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
     while (Date.now() < deadline) { await service.pump(); if (service.getRequest(context, id).state === state) return; await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.equal(service.getRequest(context, id).state, state);
   };
-  return { root, actors, a, b, context, service, host, rpc, threadId, send, settle, executionEnvironment, creator, archiveStates };
+  return { root, actors, a, b, context, service, host, rpc, threadId, send, settle, executionEnvironment, creator, archiveStates, storage };
 }
 
 test('real AppHost lane dispatches once, waits behind a busy Turn, and fences revocation before queue claim', async t => {
@@ -137,6 +151,85 @@ test('wire fields cannot forge trusted Actor queue admission or mutate a managed
   assert.ok((await f.rpc('turn/start', { threadId: f.threadId, clientUserMessageId: 'actor-input:forged', input: [] })).error);
   await f.service.cancel(f.context, sent.requestId!, () => {});
   assert.equal(f.service.getRequest(f.context, sent.requestId!).state, 'cancelled');
+});
+
+test('the owner’s CLI and scheduled prompts reach Codex as user input and produce a reply', async t => {
+  const f = await fixture(t, { managedHuman: true });
+  const actor = f.creator!;
+  const ref = { serverId: 'fixture', threadId: f.threadId };
+  const gateway = await createSshNativeRpcGateway(f.host, { submissionContext: { sender: null, actorContext: actor } });
+  const client = new CollaborationClient(new WebSocketTransport({
+    url: 'ws://127.0.0.1/rpc',
+    createSocket: url => new WebSocket(url, { createConnection: () => gateway.connect() }),
+  }));
+  t.after(async () => { await client.close(); await gateway.close(); });
+  await client.connect();
+
+  const finish = async (requestId: string, author = actor) => {
+    const deadline = Date.now() + 5_000;
+    let receipt = f.service.getRequest(author, requestId);
+    while (receipt.state !== 'injected' && Date.now() < deadline) {
+      await f.service.pump();
+      await new Promise(resolve => setTimeout(resolve, 10));
+      receipt = f.service.getRequest(author, requestId);
+    }
+    assert.equal(receipt.state, 'injected', JSON.stringify(receipt));
+    const inputId = 'actor-input:' + requestId;
+    const sent = (await f.rpc('test/readAcceptedInputs')).result.data.find((row: any) => row.params.clientUserMessageId === inputId);
+    assert.ok(sent);
+    await f.rpc('test/completeTurn', { threadId: ref.threadId, replyToInput: inputId });
+    const { thread } = (await f.rpc('thread/read', { threadId: ref.threadId, includeTurns: true })).result;
+    const turn = thread.turns.find((row: any) => row.id === receipt.turn_id);
+    assert.equal(turn.status, 'completed');
+    return { method: sent.method, text: sent.params.input[0].text, reply: turn.items.find((item: any) => item.type === 'agentMessage')?.text };
+  };
+  const send = (content: string, execution: { mode: 'queue' } | { mode: 'steer'; expectedTurnId: string }) =>
+    sendMessage(client, ref, { content, operationKey: content, generated: false, timeoutMs: null, execution },
+      { instanceId: 'fixture', actorId: actor.actorId, recordsDirectory: f.root });
+
+  const queued = await send('Reply to the queued prompt', { mode: 'queue' });
+  assert.deepEqual(await finish(queued.requestId), {
+    method: 'turn/start', text: 'Reply to the queued prompt', reply: 'Fixture replied: Reply to the queued prompt',
+  });
+  const active = (await f.rpc('turn/start', { threadId: ref.threadId, input: [] })).result.turn;
+  const steered = await send('Reply to the steering prompt', { mode: 'steer', expectedTurnId: active.id });
+  assert.deepEqual(await finish(steered.requestId), {
+    method: 'turn/steer', text: 'Reply to the steering prompt', reply: 'Fixture replied: Reply to the steering prompt',
+  });
+
+  const ledger = new AutomationLedger(f.storage!.database, Date.now());
+  const caller = { context: actor };
+  const grant = ledger.grantCommand(caller, 'create', { serverId: ref.serverId, projectId: 'fixture-project',
+    target: { kind: 'cron', threadId: ref.threadId, environment: 'local-codex', prompt: 'Reply to the scheduled prompt' },
+    permissionProfile: 'read-only', permissionSnapshot: 'fixture' }, 'cron-grant') as AutomationGrant;
+  const automation = ledger.command(caller, 'create', { grantId: grant.id,
+    schedule: { kind: 'cron', expression: '* * * * *', timezone: 'UTC' } }, 'cron-definition') as Automation;
+  const { run } = ledger.claim(automation.id, automation.revision, 'scheduled-occurrence');
+  const delegation = ledger.delegation(run.key, ref.threadId);
+  const scheduled = ledger.enqueue(run.key, delegation.id, ref.threadId);
+  const live = ledger.projection();
+  f.service.automationAuthorityAllowed = id => live.some(value => value.authorityId === id && value.valid);
+  assert.deepEqual(await finish(scheduled.requestId), {
+    method: 'turn/start', text: 'Reply to the scheduled prompt', reply: 'Fixture replied: Reply to the scheduled prompt',
+  });
+
+  const guest = f.actors.resolveHuman({ provider: 'local', subject: 'guest', displayName: 'Creator', expiresAt: actor.expiresAt })!;
+  for (const action of ['message.send', 'execution.queue', 'execution.delegate'])
+    f.actors.setGrant(guest.actorId, encodeConversationRef(ref), action, true, 'operator');
+  const thirdParty = f.service.sendConversation(guest, { reference: ref, content: 'Third-party prompt', idempotencyKey: 'third-party' });
+  const incoming = await finish(thirdParty.requestId!, guest);
+  assert.match(incoming.text, /External message .* do not automatically reply or forward/);
+  assert.equal(incoming.reply, undefined);
+
+  const im = createImExecution({ actors: f.actors, collaboration: f.service, getAppHost: () => f.host });
+  const group = await im.submit(im.human(actor.actorId), ref, 'group-event', 'Group prompt', 'group');
+  const groupInput = await finish(group!);
+  assert.match(groupInput.text, /External message .* do not automatically reply or forward/);
+  assert.equal(groupInput.reply, undefined);
+  const direct = await im.submit(im.human(actor.actorId), ref, 'direct-event', 'Direct IM prompt', 'direct');
+  assert.deepEqual(await finish(direct!), {
+    method: 'turn/start', text: 'Direct IM prompt', reply: 'Fixture replied: Direct IM prompt',
+  });
 });
 
 test('actual Headless bundle persists authenticated messages, binds execution and recovers request status', { timeout: 30_000 }, async t => {
