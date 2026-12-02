@@ -1583,6 +1583,7 @@ export type ValdiGroupCandidateItem = {
   readonly displayName: string;
   readonly kindLabel: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly selected: boolean;
   readonly disabled?: boolean;
 };
@@ -1737,6 +1738,7 @@ export class CreateGroupModalSurface extends StatefulComponent<CreateGroupModalP
                 key={member.actorId}
                 id={`oc-create-group-selected-${member.actorId}`}
                 icon={member.isBot ? "bot" : "user"}
+                avatarUrl={member.avatarUrl}
                 title={member.displayName}
                 description={member.kindLabel}
                 divider={idx > 0}
@@ -1805,8 +1807,11 @@ export class CreateGroupModalSurface extends StatefulComponent<CreateGroupModalP
               </view>
             ) : (
               vm.candidates.forEach((candidate, idx) => {
-                <SettingsFormRow
+                <SettingsListItem
                   key={candidate.actorId}
+                  id={`oc-create-group-cand-row-${candidate.actorId}`}
+                  icon={candidate.isBot ? "bot" : "user"}
+                  avatarUrl={candidate.avatarUrl}
                   title={candidate.displayName}
                   description={candidate.kindLabel}
                   divider={idx > 0}
@@ -1822,7 +1827,7 @@ export class CreateGroupModalSurface extends StatefulComponent<CreateGroupModalP
                     dark={dark}
                     onChange={(next) => vm.onToggleCandidate(candidate.actorId, next)}
                   />
-                </SettingsFormRow>;
+                </SettingsListItem>;
               })
             )}
           </SettingsGroup>
@@ -1858,6 +1863,7 @@ export type ValdiDeskConversationItem = {
   readonly actorId: string;
   readonly displayName: string;
   readonly isBot?: boolean;
+  readonly avatarUrl?: string;
   readonly selected?: boolean;
 };
 
@@ -2062,6 +2068,7 @@ export class CrewDeskModalSurface extends StatefulComponent<CrewDeskModalProps, 
                     key={conv.actorId}
                     id={`oc-crew-desk-conv-${conv.actorId}`}
                     icon={conv.isBot ? "bot" : "user"}
+                    avatarUrl={conv.avatarUrl}
                     statusTone={!vm.auditing && conv.selected ? "active" : undefined}
                     title={conv.displayName}
                     divider={idx > 0}

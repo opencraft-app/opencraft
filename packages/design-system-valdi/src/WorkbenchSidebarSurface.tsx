@@ -302,6 +302,7 @@ type SidebarInternalState = {
   filterOpen: boolean;
   accountOpen: boolean;
   usageCardVisible: boolean;
+  failedAccountAvatarUrl?: string;
 };
 
 /**
@@ -318,6 +319,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     filterOpen: false,
     accountOpen: false,
     usageCardVisible: false,
+    failedAccountAvatarUrl: undefined,
   };
 
   private resolveDockIndex(): number {
@@ -337,6 +339,9 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
 
   onViewModelUpdate(previous?: Readonly<WorkbenchSidebarProps>): void {
     registerHapticHandler(this.viewModel.onHaptic);
+    if (previous?.dock?.account?.avatarUrl !== this.viewModel.dock?.account?.avatarUrl && this.state.failedAccountAvatarUrl) {
+      this.setState({ failedAccountAvatarUrl: undefined });
+    }
     const nextIdx = this.resolveDockIndex();
     if (
       nextIdx >= 0 &&
@@ -1552,13 +1557,20 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   >
                     {vm.dock.account.anonymous ? (
                       <Icon name="login" size={m.touch ? 20 : 18} color={c.muted} />
-                    ) : vm.dock.account.avatarUrl ? (
+                    ) : vm.dock.account.avatarUrl &&
+                      this.state.failedAccountAvatarUrl !== vm.dock.account.avatarUrl ? (
                       <image
                         src={vm.dock.account.avatarUrl}
                         width={m.touch ? 26 : 22}
                         height={m.touch ? 26 : 22}
                         borderRadius={999}
                         objectFit="cover"
+                        onAssetLoad={(loaded: boolean) => {
+                          const avatarUrl = vm.dock?.account?.avatarUrl;
+                          if (!loaded && avatarUrl && this.state.failedAccountAvatarUrl !== avatarUrl) {
+                            this.setState({ failedAccountAvatarUrl: avatarUrl });
+                          }
+                        }}
                       />
                     ) : (
                       <view
@@ -2175,20 +2187,37 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   alignItems="center"
                   gap={10}
                 >
-                  <view
-                    width={28}
-                    height={28}
-                    borderRadius={14}
-                    backgroundColor={c.primaryButton}
-                    alignItems="center"
-                    justifyContent="center"
-                  >
-                    <label
-                      value={vm.dock.account.avatarInitial || "U"}
-                      font={systemSemiboldFont(12.5)}
-                      color={c.primaryButtonForeground}
+                  {vm.dock.account.avatarUrl &&
+                  this.state.failedAccountAvatarUrl !== vm.dock.account.avatarUrl ? (
+                    <image
+                      src={vm.dock.account.avatarUrl}
+                      width={28}
+                      height={28}
+                      borderRadius={14}
+                      objectFit="cover"
+                      onAssetLoad={(loaded: boolean) => {
+                        const avatarUrl = vm.dock?.account?.avatarUrl;
+                        if (!loaded && avatarUrl && this.state.failedAccountAvatarUrl !== avatarUrl) {
+                          this.setState({ failedAccountAvatarUrl: avatarUrl });
+                        }
+                      }}
                     />
-                  </view>
+                  ) : (
+                    <view
+                      width={28}
+                      height={28}
+                      borderRadius={14}
+                      backgroundColor={c.primaryButton}
+                      alignItems="center"
+                      justifyContent="center"
+                    >
+                      <label
+                        value={vm.dock.account.avatarInitial || "U"}
+                        font={systemSemiboldFont(12.5)}
+                        color={c.primaryButtonForeground}
+                      />
+                    </view>
+                  )}
                   <view flexGrow={1} flexShrink={1} minWidth={0} gap={1}>
                     <label
                       value={vm.dock.account.label}

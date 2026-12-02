@@ -1042,6 +1042,17 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           ? projectThreadTopologyResult(pending.method, projected, this.policy.topology)
           : projected;
       }
+      if (this.policy.exclusive && "result" in frame) {
+        if (["thread/read", "thread/resume", "thread/turns/list", "thread/items/list", "thread/delete"].includes(pending.method)) {
+          this.policy.observeIdentityResult?.(pending.method, pending.params ?? {}, frame.result, null);
+        }
+        if (
+          this.policy.projectHistory &&
+          ["thread/read", "thread/resume", "thread/turns/list", "thread/items/list"].includes(pending.method)
+        ) {
+          frame.result = this.policy.projectHistory(pending.method, pending.params ?? {}, frame.result);
+        }
+      }
     }
     this.emit(frame);
   }

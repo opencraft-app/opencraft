@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ModalContent } from "@opencraft/design-system-web/modal-content";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
@@ -37,7 +37,7 @@ import type {
   PersonalAssistantBinding,
   PersonalAssistantMethodMap,
 } from "@opencraft/appserver-protocol";
-import type { ExtensionSettingsViewProps } from "@opencraft/extension-react";
+import { IdentityAvatarContext, type ExtensionSettingsViewProps } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
 import type { ChannelRpc, ChannelsClient } from "./channel-client";
 import { clearMemoryDrafts, memoryDraft, type MemoryDraft } from "./assistant-memory-drafts";
@@ -708,6 +708,7 @@ export function ValdiCreateGroupModal({
   onClose: () => void;
 }) {
   const intl = useIntl();
+  const avatars = useContext(IdentityAvatarContext);
   const touch = useValdiTouch();
   const [title, setTitle] = useState("");
   const [query, setQuery] = useState("");
@@ -771,14 +772,21 @@ export function ValdiCreateGroupModal({
   const rawCandidates = result?.query === search ? result.candidates : undefined;
   const selectedIds = new Set(selected.map((s) => s.actorId));
 
-  const mapCandidate = (actor: ChannelInviteCandidate): ValdiGroupCandidateItem => ({
-    actorId: actor.actorId,
-    displayName: formatActorName(actor),
-    kindLabel: intl.formatMessage(actor.actorKind === "session" ? groupMessages.bot : groupMessages.person),
-    isBot: actor.actorKind === "session",
-    selected: selectedIds.has(actor.actorId),
-    disabled: busy || (!selectedIds.has(actor.actorId) && selected.length >= 63),
-  });
+  const mapCandidate = (actor: ChannelInviteCandidate): ValdiGroupCandidateItem => {
+    const avatarUrl =
+      actor.actorKind === "human" && actor.avatar
+        ? avatars?.resolve(actor.avatar.kind, actor.avatar.name) ?? undefined
+        : undefined;
+    return {
+      actorId: actor.actorId,
+      displayName: formatActorName(actor),
+      kindLabel: intl.formatMessage(actor.actorKind === "session" ? groupMessages.bot : groupMessages.person),
+      isBot: actor.actorKind === "session",
+      ...(avatarUrl ? { avatarUrl } : {}),
+      selected: selectedIds.has(actor.actorId),
+      disabled: busy || (!selectedIds.has(actor.actorId) && selected.length >= 63),
+    };
+  };
 
   const optionItems: ValdiGroupOptionItem[] = options.map((opt) => ({
     id: opt.id,
@@ -916,6 +924,7 @@ export function ValdiCrewDeskModal({
   onOpenChange(open: boolean): void;
 }) {
   const intl = useIntl();
+  const avatars = useContext(IdentityAvatarContext);
   const touch = useValdiTouch();
   const f = (key: keyof typeof deskMessages, values?: Record<string, string | number>) =>
     intl.formatMessage(deskMessages[key], values);
@@ -993,12 +1002,19 @@ export function ValdiCrewDeskModal({
       ? f("empty")
       : undefined;
 
-  const conversationItems: ValdiDeskConversationItem[] = (desk?.conversations ?? []).map((c) => ({
-    actorId: c.actor.actorId,
-    displayName: c.actor.displayName,
-    isBot: c.actor.kind === "session",
-    selected: c.actor.actorId === selected?.actor.actorId,
-  }));
+  const conversationItems: ValdiDeskConversationItem[] = (desk?.conversations ?? []).map((c) => {
+    const avatarUrl =
+      c.actor.kind === "human" && c.actor.avatar
+        ? avatars?.resolve(c.actor.avatar.kind, c.actor.avatar.name) ?? undefined
+        : undefined;
+    return {
+      actorId: c.actor.actorId,
+      displayName: c.actor.displayName,
+      isBot: c.actor.kind === "session",
+      ...(avatarUrl ? { avatarUrl } : {}),
+      selected: c.actor.actorId === selected?.actor.actorId,
+    };
+  });
 
   const taskItems: ValdiDeskTaskItem[] = (selected?.works ?? []).map((w) => ({
     id: w.id,
