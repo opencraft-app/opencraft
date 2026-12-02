@@ -165,13 +165,14 @@ test("original Actor identity and generation survive restart and cannot be reass
   const original = { principal: { ...A.principal, actorId: "human://fixture/original", actorGeneration: 3 }, ownership: "human" as const };
   f.store.capture("t", "original", original);
   f.restart();
-  assert.deepEqual(f.store.getSubmission("t", "original"), original);
+  const persisted = { ...original, human: { actorId: original.principal.actorId, generation: 3 }, personalCredentials: false };
+  assert.deepEqual(f.store.getSubmission("t", "original"), persisted);
   for (const principal of [
     { ...original.principal, actorId: "human://fixture/successor" },
     { ...original.principal, actorGeneration: 4 },
   ]) assert.throws(() => f.store.capture("t", "original", { ...original, principal }), /Actor is immutable/);
   f.store.capture("t", "original", A);
-  assert.deepEqual(f.store.getSubmission("t", "original"), original, "a legacy replay cannot remove existing Actor provenance");
+  assert.deepEqual(f.store.getSubmission("t", "original"), persisted, "a legacy replay cannot remove existing Actor provenance");
   f.store.capture("t", "legacy", A);
   f.store.capture("t", "legacy", original);
   assert.deepEqual(f.store.getSubmission("t", "legacy"), A, "a retry cannot backfill historical Actor authority");

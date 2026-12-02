@@ -244,27 +244,18 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   )
                   .get(payload.threadId, turnId, payload.threadId, turnId)
               : null;
-          let executionPrincipal: { provider: string; subject: string } | undefined;
-          if (row && inputId) {
+          let directHuman = false;
+          if (row && (inputId || row.input_id)) {
             const originRow = db
               .prepare("SELECT origin_json FROM opencraft_input_origins WHERE thread_id=? AND input_id=?")
-              .get(payload.threadId, inputId);
+              .get(payload.threadId, inputId ?? row.input_id);
             if (originRow && typeof originRow.origin_json === "string") {
               try {
-                const origin = JSON.parse(originRow.origin_json) as {
-                  kind?: unknown;
-                  executionPrincipal?: { provider?: unknown; subject?: unknown };
-                };
-                const principal = origin?.kind === "user" ? origin.executionPrincipal : undefined;
-                if (
-                  typeof principal?.provider === "string" &&
-                  principal.provider &&
-                  typeof principal?.subject === "string" &&
-                  principal.subject
-                ) {
-                  executionPrincipal = { provider: principal.provider, subject: principal.subject };
-                }
-              } catch { /* Ignore malformed provenance; restoration fails closed without a verified binding. */ }
+                const origin = JSON.parse(originRow.origin_json);
+                directHuman = origin?.kind === "user" && origin.authorActorId === row.actor_id
+                  && origin.delegationId === row.id && origin.senderConversation === null && origin.operationId === null
+                  && origin.usageSourceKind === "human";
+              } catch { /* Unverified provenance carries no personal credential authority. */ }
             }
           }
           result =
@@ -280,7 +271,7 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   ...row,
                   turn_id: turnId ?? row.turn_id,
                   execution_relation: ledger.relation(payload.threadId),
-                  ...(executionPrincipal ? { execution_principal: executionPrincipal } : {}),
+                  direct_human: directHuman,
                 }
               : null;
           break;

@@ -312,7 +312,6 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (composition.createServiceIngress !== undefined && typeof composition.createServiceIngress !== "function") throw new Error("Invalid Headless service ingress factory");
   if (composition.selectHostTerminalService !== undefined && typeof composition.selectHostTerminalService !== "function") throw new Error("Invalid Headless terminal selector");
   if (composition.selectHostFiles !== undefined && typeof composition.selectHostFiles !== "function") throw new Error("Invalid Headless workspace file selector");
-  if(composition.workspaceOutputIdentity!==undefined&&typeof composition.workspaceOutputIdentity!=='function')throw Error('Invalid Headless workspace output identity selector');
   validateCodexWorkspaceHooks(composition);
   const workspaceExecution = configuredWorkspaceExecution(options);
   if (composition.close !== undefined && typeof composition.close !== "function") throw new Error("Invalid Headless disposer");
@@ -743,7 +742,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               // as the deployment operator, which this admission then authorizes as it would a login.
               const actor=context.actorContext??operator.context();
               if(!actor)throw Error('Execution admission required');
-              actorCollaboration.authorizeExecution(actor,threadId,inputId,input);
+              actorCollaboration.authorizeExecution(actor,threadId,inputId,input,undefined,context.automatedExecution === true);
             }
             // Continuation uses the previous Turn's recorded delegation.
             await actorCollaboration.admittedExecution(threadId,inputId);
@@ -800,7 +799,6 @@ export async function startHeadlessServer(options = {}, composition = {}) {
                   actors: actorStore,
                   executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
                   authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
-                  selectIdentity: composition.workspaceOutputIdentity,
                 }, admitted);
               },
             },
@@ -877,7 +875,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             submission: (threadId,inputId) => actorCollaboration.usageSubmission(threadId,inputId),
           },
           collaboration: {
-            workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId,selectIdentity:composition.workspaceOutputIdentity}),
+            workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId}),
             restoreWorkspaceSubmission: async (thread, inputId, submission) => {
               const admitted = submission === undefined && inputId.startsWith('actor-input:')
                 && actorCollaboration.authorizeInput(thread, inputId, 'queue');
@@ -886,7 +884,6 @@ export async function startHeadlessServer(options = {}, composition = {}) {
                 actors: actorStore,
                 executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
                 authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
-                selectIdentity: composition.workspaceOutputIdentity,
               }, admitted);
             },
             modelExecutionAuthority: (thread,inputId) => actorCollaboration.modelExecutionAuthority(thread,inputId),
@@ -970,7 +967,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       },
       hostTransports, remoteServers, sshManagement: lateSshManagement });
     const { serverInformationService } = installation.openServerInformation(fileStateDocumentStore(dataDirectory));
-    const { accountModelDefaultsService, threadReadReceiptsService, personalSshKeys, actorSshKeysService } = await installation.openPersonalServices({ sshLogin: !!ingressConfiguration, workspaceOutputIdentity: composition.workspaceOutputIdentity });
+    const { accountModelDefaultsService, threadReadReceiptsService, personalSshKeys, actorSshKeysService } = await installation.openPersonalServices({ sshLogin: !!ingressConfiguration });
     const turnPush = lateTurnPush.bind(await installation.openTurnPush({
       openStore: () => openPushStore(join(dataDirectory, 'web-push.sqlite')),
       createService: (store, pushOptions) => new TurnPushService(store, { ...pushOptions, wake: ownerWake }),

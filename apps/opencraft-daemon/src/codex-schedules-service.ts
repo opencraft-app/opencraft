@@ -148,7 +148,12 @@ export function codexSchedulesService(options: CodexSchedulesOptions): CodexHost
     handles: (method) => method.startsWith("opencraft/schedules/"),
     request: async (method, params, context) => {
       try {
-        return method === CONVERSATION_SCHEDULES.list ? schedules.list() : await schedules.handle(method, params, context.sender?.loginName ?? null);
+        if (method === CONVERSATION_SCHEDULES.list) return schedules.list();
+        context.resourceOwner?.assertCurrent();
+        const actor = context.actorContext;
+        const creator = actor?.credentialId === null && actor.actorId.startsWith("human://")
+          ? JSON.stringify([actor.actorId, actor.generation]) : context.sender?.loginName ?? null;
+        return await schedules.handle(method, params, creator);
       } catch (error) {
         throw Object.assign(
           new Error(error instanceof ScheduleFault ? error.message : "Schedule request could not be completed"),

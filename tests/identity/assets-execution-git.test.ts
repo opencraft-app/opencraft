@@ -650,7 +650,7 @@ test("a held GitHub verification cannot starve a live command authorization read
   assert.equal(retired.status, "expired", "committed credential rotation still retires the old command revision");
 });
 
-test("a provider binding reassignment cannot lend the successor Human credentials to an old native input", async (t) => {
+test("reassignment of a login binding never changes the exact native input’s Human Git account", async (t) => {
   const f = await fixture(t);
   const other = f.actors.resolveHuman({
     provider: "synthetic-other",
@@ -663,7 +663,9 @@ test("a provider binding reassignment cannot lend the successor Human credential
   f.storage.database
     .prepare("UPDATE actor_bindings SET actor_id=? WHERE binding=?")
     .run(other.actorId, JSON.stringify([f.principal.provider, f.principal.subject]));
-  await assert.rejects(f.assets.executionGitGrant(f.locator));
+  const grant = await f.assets.executionGitGrant(f.locator);
+  assert.equal(grant?.scope.account, `actor:${f.actorId}`);
+  assert.notEqual(grant?.scope.account, `actor:${other.actorId}`);
 });
 
 test("historical leases without captured Actor provenance never acquire today's bound Human credentials", async (t) => {

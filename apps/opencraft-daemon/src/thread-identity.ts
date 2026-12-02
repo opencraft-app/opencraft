@@ -11,13 +11,17 @@ const string = (value: unknown): string => typeof value === "string" ? value : "
 export type ThreadMetadataFactory = (database: DatabaseSync, context: ThreadMetadataContext) => ThreadMetadataExtension;
 
 export function assertSubmissionIdentity(context: TransportSubmissionContext): void {
-  snapshotExecutionSubmission(context);
-  if (context.sender && (!Number.isFinite(context.validUntil) || Date.now() >= context.validUntil!)) {
-    throw new Error("Employee identity expired; reconnect before sending");
-  }
-  if (context.sender && (context.sender.kind !== "employee" || !/^[A-Za-z0-9._-]{1,128}$/u.test(context.sender.loginName))) {
-    throw new Error("Invalid verified sender");
-  }
+  const submission = snapshotExecutionSubmission(context);
+  context.resourceOwner?.assertCurrent();
+  // Legacy connections may have only the installation's signed employee
+  // context. A Human admission is independent of this display projection.
+  if (!submission.human && context.sender && !currentSender(context)) throw Error("Invalid verified sender");
+}
+
+function currentSender(context: TransportSubmissionContext): MessageSender | null {
+  const sender = context.sender;
+  return sender?.kind === "employee" && /^[A-Za-z0-9._-]{1,128}$/u.test(sender.loginName)
+    && Number.isFinite(context.validUntil) && context.validUntil! > Date.now() ? sender : null;
 }
 
 /** Host-owned verified sender metadata never enters model input. */
@@ -43,8 +47,9 @@ export class ThreadIdentity {
   recordSubmission(params: IdentityRecord, context: TransportSubmissionContext): void {
     assertSubmissionIdentity(context);
     const threadId = string(params.threadId), messageId = string(params.clientUserMessageId);
-    if (!messageId && !context.sender) return;
-    this.senders.record(threadId, messageId, context.sender);
+    const sender = currentSender(context);
+    if (!messageId) return;
+    this.senders.record(threadId, messageId, sender);
   }
   observeResult(method: string, params: IdentityRecord, result: unknown, sender?: MessageSender | null): void {
     if (method === "thread/fork" && params.excludeTurns !== true) {

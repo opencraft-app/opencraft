@@ -638,7 +638,7 @@ export class Collaboration {
     return { conversations: result.conversations.filter(row => this.conversationAllowed(context, row.ref, 'conversation.discover')),
       nextCursor: result.nextCursor };
   }
-  sendConversation(context: ActorContext, body: Record<string, unknown>, source: ConversationRef | null = null, delegationId: string | null = null, countBudget = true, automationRunKey?: string, captureDirectHumanExecution = true, submission?: TransportSubmissionContext) {
+  sendConversation(context: ActorContext, body: Record<string, unknown>, source: ConversationRef | null = null, delegationId: string | null = null, countBudget = true, automationRunKey?: string, captureDirectHumanExecution = true) {
     fields(body, ['reference', 'content', 'idempotencyKey', 'execution']);
     const ref = this.#conversation(context, body.reference, 'message.send'), content = text(body.content, 16384);
     const intent = body.execution === undefined ? {mode: 'queue' as const} : executionIntent(body.execution);
@@ -656,21 +656,10 @@ export class Collaboration {
       this.database.prepare('INSERT INTO actor_execution_inputs VALUES(?,?,0)').run(requestId,messageId);
       const inputId=ACTOR_INPUT_PREFIX+requestId, automated=source!==null || this.actors.get(context.actorId)?.kind==='session';
       const directHuman = captureDirectHumanExecution && !automated && !automationRunKey && delegationId === null && context.credentialId === null;
-      let executionPrincipal: { provider: string; subject: string } | undefined;
-      if (directHuman && submission?.executionPrincipal) {
-        const claimed = submission.executionPrincipal;
-        if (typeof claimed.provider === 'string' && claimed.provider && typeof claimed.subject === 'string' && claimed.subject) {
-          const matching = this.actors.bindings(context.actorId).filter(b => b.provider === claimed.provider);
-          if (matching.length === 1 && matching[0]!.subject === claimed.subject) {
-            executionPrincipal = { provider: claimed.provider, subject: claimed.subject };
-          }
-        }
-      }
       this.recordInputOrigin(ref.threadId,inputId,{kind:automationRunKey?'system':automated?'agent':'user',clientMessageId:inputId,authorActorId:automated?null:context.actorId,
         delegatorActorId:delegationId?context.actorId:null,delegationId,senderConversation:source,senderTurnId:null,operationId:automationRunKey??null,replyExpectation:'none',
-        delegationRevision:context.generation,usageSourceKind:automated||automationRunKey?'system':'human',createdAtMs:now,
-        ...(executionPrincipal ? { executionPrincipal } : {})});
-      // A direct human input records its already-authorized execution identity
+        delegationRevision:context.generation,usageSourceKind:automated||automationRunKey?'system':'human',createdAtMs:now});
+      // A direct human input records its bounded Human delegation
       // with the durable request, before a background Host receives it.
       // Incoming Bot/automation work never inherits its sender's identity.
       if (directHuman && this.conversationAllowed(context, ref, 'execution.delegate')) {
@@ -700,7 +689,7 @@ export class Collaboration {
     });
   }
   /** Explicit, bounded delegation from the authenticated user input, never the current viewer. */
-  authorizeExecution(context: ActorContext, threadId: string, inputId: string, input: readonly unknown[] = [], serverId = this.execution.serverForThread?.(threadId) ?? this.execution.serverId) {
+  authorizeExecution(context: ActorContext, threadId: string, inputId: string, input: readonly unknown[] = [], serverId = this.execution.serverForThread?.(threadId) ?? this.execution.serverId, automatedExecution = false) {
     const ref = this.#conversation(context, {serverId, threadId}, 'execution.delegate');
     const existing = this.database.prepare('SELECT * FROM conversation_authorities WHERE thread_id=? AND input_id=?').get(ref.threadId,inputId);
     if (existing) {
@@ -712,12 +701,10 @@ export class Collaboration {
     const human=this.actors.get(context.actorId)?.kind==='human';
     const priorOrigin=this.inputOrigin(threadId,inputId);
     const assistantInput=priorOrigin?.assistantGrant;
-    const priorPrincipal=human&&priorOrigin?.kind==='user'&&priorOrigin.authorActorId===context.actorId?priorOrigin.executionPrincipal:undefined;
-    if(!assistantInput)this.recordInputOrigin(threadId,inputId,{kind:human?'user':'agent',clientMessageId:inputId,authorActorId:context.actorId,delegatorActorId:context.actorId,
-      delegationId:id,senderConversation:null,senderTurnId:null,operationId:null,replyExpectation:'none',delegationRevision:context.generation,usageSourceKind:human?'human':'system',createdAtMs:this.now(),
-      ...(priorPrincipal?{executionPrincipal:priorPrincipal}:{}),
+    if(!assistantInput)this.recordInputOrigin(threadId,inputId,{kind:automatedExecution?'system':human?'user':'agent',clientMessageId:inputId,authorActorId:automatedExecution?null:context.actorId,delegatorActorId:context.actorId,
+      delegationId:id,senderConversation:null,senderTurnId:null,operationId:null,replyExpectation:'none',delegationRevision:context.generation,usageSourceKind:human&&!automatedExecution?'human':'system',createdAtMs:this.now(),
       ...(human?{userInputExcerpt:input.filter((part):part is Record<string,unknown>=>!!part&&typeof part==='object'&&!Array.isArray(part)).filter(part=>part.type==='text' && typeof part.text==='string').map(part=>part.text).join('\n').slice(0,512)}:{})});
-    if(human&&!assistantInput){this.assistantThreads?.invalidate(threadId);this.orchestration.directUserInput(threadId,null);}
+    if(human&&!assistantInput&&!automatedExecution){this.assistantThreads?.invalidate(threadId);this.orchestration.directUserInput(threadId,null);}
     this.#audit('execution.delegate',context.actorId,ref.threadId,JSON.stringify({delegationId:id,inputId,scope:ref.serverId,actions:['conversation.read','message.send','execution.queue'],expiresAt:Math.min(context.expiresAt,this.now()+86_400_000)}));
   }
   executionStarted(threadId: string, inputId: string, turnId: string) {
@@ -840,13 +827,8 @@ export class Collaboration {
     const relation=row.execution_relation as {serverId:string;ownerActorId:string}|null;
     if(!serverId||!this.#conversationBaseAllowed(context,{serverId,threadId})
       || !this.#conversationOwnerAllowed(context,{serverId,threadId},'execution.delegate',relation))throw new CollaborationError(403,'conversation_action_denied');
-    const rawPrincipal = row.execution_principal as { provider?: unknown; subject?: unknown } | undefined;
-    const executionPrincipal = rawPrincipal
-      && typeof rawPrincipal.provider === 'string' && rawPrincipal.provider
-      && typeof rawPrincipal.subject === 'string' && rawPrincipal.subject
-      ? Object.freeze({ provider: rawPrincipal.provider, subject: rawPrincipal.subject })
-      : undefined;
-    return {context,authorityId:String(row.id),turnId:typeof row.turn_id==='string'?row.turn_id:null,...(executionPrincipal?{executionPrincipal}:{})};
+    return { context, authorityId: String(row.id), turnId: typeof row.turn_id === "string" ? row.turn_id : null,
+      directHuman: row.direct_human === true };
   }
   #consumeToolBudget(authorityId: string): void {
     const root=this.database.prepare('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?').get(authorityId)?.root_authority_id??authorityId;
@@ -1043,7 +1025,7 @@ export class Collaboration {
       return this.discover(context,args.search === undefined ? '' : args.search as string,args.cursor == null ? null : text(args.cursor,2048),
         args.suggestions === true ? { limit: Number(args.limit), ...(args.sourceThreadId === undefined ? {} : {sourceThreadId: text(args.sourceThreadId,256)}) } : undefined);
     }
-    if (action === 'send') { const result = this.sendConversation(context, args, null, null, true, undefined, true, submission); void this.pump().catch(()=>{}); return result; }
+    if (action === 'send') { const result = this.sendConversation(context, args); void this.pump().catch(()=>{}); return result; }
     if (action === 'lookup') { fields(args, ['reference', 'idempotencyKey']); return this.lookupConversation(context, args.reference, text(args.idempotencyKey, 128)); }
     if (action === 'delivery' && args.metadataOnly === true) {
       fields(args, ['reference', 'requestId', 'metadataOnly']);

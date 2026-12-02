@@ -67,7 +67,7 @@ export class ExecutionEnvironmentRuntime {
   rememberProjects(hostId: string, projects: readonly { id: string; name: string }[]) { this.metadata.rememberProjects(hostId, projects); }
   projects(hostIds?: string[]): { id: string; name: string }[] { return this.metadata.projects(hostIds); }
   scope(context: TransportSubmissionContext, hostId: string, params: Record<string, unknown>): EnvironmentExecutionScope {
-    return this.metadata.admit(environmentScopeRequest(context, hostId, params));
+    return this.metadata.admit(environmentScopeRequest(context, hostId, params, "human"));
   }
   seal(scope: EnvironmentExecutionScope, method: string, processHandle?: unknown): string {
     return this.vault.sealExecutionContext({ version: 1, scope, method, processHandle: processHandle ?? null, expires: Date.now() + 60_000, nonce: randomUUID() });

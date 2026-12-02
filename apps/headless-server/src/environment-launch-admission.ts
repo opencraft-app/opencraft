@@ -20,6 +20,7 @@ export function codexTurnAdmission(
   const input = { hostId: "local-codex" as const, threadId: locator.threadId, inputId: locator.inputId };
   const current = authority.reserve(input);
   if (!current) return authority.unowned(input, "pending") ? null : unavailable();
+  if (!current.personalCredentials) return null;
   return environmentLaunchAdmission({
     kind: "turn",
     account: current.account,
