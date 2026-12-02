@@ -8,6 +8,7 @@ type CachedThread = {
   id: string; title: string; project: string; lineage: "root" | "fork" | "subagent";
   updatedAt: number; createdAt: number | null; pinned: boolean;
   accessMode?: "shared" | "private";
+  engineServerId?: string;
   nativeProject?: NativeConversationProject;
   parentThreadId: string | null; visibility: "visible" | "hidden";
 };
@@ -41,6 +42,8 @@ export const threadCatalogResource: ClientResourceDefinition<CachedThreadCatalog
       return { id, title: text(row.title, 512), project: text(row.project, 256), lineage: row.lineage as CachedThread["lineage"],
         ...(parseNativeConversationProject(row.nativeProject) ? { nativeProject: parseNativeConversationProject(row.nativeProject)! } : {}),
         ...(row.accessMode === "private" || row.accessMode === "shared" ? {accessMode:row.accessMode} : {}),
+        ...(typeof row.engineServerId === "string" && row.engineServerId.length > 0 && row.engineServerId.length <= 4096
+          ? { engineServerId: row.engineServerId } : {}),
         updatedAt: timestamp(row.updatedAt), createdAt: row.createdAt === null ? null : timestamp(row.createdAt), pinned: row.pinned,
         parentThreadId: row.parentThreadId === null ? null : text(row.parentThreadId, 512), visibility: row.visibility };
     }) };
@@ -53,6 +56,7 @@ export function cacheThreadCatalog(rows: readonly WorkbenchThread[], complete: b
     ...(row.nativeProject ? { nativeProject: { ...row.nativeProject } } : {}),
     id: row.id, title: row.title.slice(0, 512), project: row.project.slice(0, 256), lineage: row.lineage,
     ...(row.accessMode === undefined ? {} : { accessMode: row.accessMode }),
+    ...(row.engineServerId === undefined ? {} : { engineServerId: row.engineServerId }),
     updatedAt: row.updatedAt, createdAt: row.createdAt ?? null, pinned: row.pinned === true,
     parentThreadId: row.parentThreadId ?? null, visibility: row.visibility ?? "visible",
   })) };
