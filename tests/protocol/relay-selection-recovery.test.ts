@@ -3,10 +3,48 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { HubNetworkSnapshot } from '@opencraft/hub-network';
+import { SelectionDirectory } from '../../apps/relay-server/src/selection-directory';
 import { openServerPresentation } from '../../apps/relay-server/src/selection-presentation';
 import { selectorFixture, waitFor } from '../fixtures/server-selector';
 
 const state = (html: string) => JSON.parse(/<script id="server-selection-state" type="application\/json">([^<]*)<\/script>/u.exec(html)![1]!);
+
+test('stale replicas cannot erase or restore shared Hub labels after an enrollment changes', async () => {
+  const origin = 'https://team.test';
+  const transit = 'hub-' + 'a'.repeat(40);
+  const destination = 'hub-' + 'b'.repeat(40);
+  let shared: string | null = null;
+  const redis = {
+    async read() { return shared; },
+    async evaluate(_script: string, _keys: string[], [expected, value]: (string | number)[]) {
+      if (expected !== (shared ?? '')) return 0;
+      shared = String(value);
+      return 1;
+    },
+  };
+  const primary = new SelectionDirectory(redis);
+  const replica = new SelectionDirectory(redis);
+  const empty = {
+    revision: 1, schemaVersion: 1, hubId: 'hub-' + 'c'.repeat(40), name: 'Entry', endpoint: '', origin: '',
+    authority: null, accepting: true, forwarding: true, localService: false, peers: [], invitations: [], routes: [], audit: [],
+  } satisfies HubNetworkSnapshot;
+  const enrolled = {
+    ...empty, revision: 2,
+    peers: [{ id: 'transit', hubId: transit, name: 'Transit', endpoint: null, direction: 'incoming', connected: true, allowTransit: true, origins: [origin] }],
+  } satisfies HubNetworkSnapshot;
+  const published = {
+    ...enrolled, routes: [{ hubId: destination, origin, path: [empty.hubId, transit, destination], nextHop: transit }],
+  };
+  await primary.offlineHubs(published, [{ id: destination, name: 'Team', origin }]);
+  assert.deepEqual(await replica.offlineHubs(empty, []), []);
+  assert.deepEqual(await primary.offlineHubs(enrolled, []), [{ id: destination, name: 'Team' }]);
+
+  assert.deepEqual(await primary.offlineHubs({ ...empty, revision: 3 }, []), []);
+  await replica.offlineHubs(published, [{ id: destination, name: 'Team', origin }]);
+  assert.deepEqual((await primary.offlineHubs({ ...enrolled, revision: 4 }, [])).map(row => row.name), ['team.test']);
+});
+
 test('server discovery distinguishes transient target failure from explicit denied admission', async t => {
   let fault: number | undefined = 503;
   const fixture = await selectorFixture({ admissionFault: id => id === 'join' ? fault : undefined });

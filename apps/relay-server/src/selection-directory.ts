@@ -16,10 +16,11 @@ export interface ServerObservation {
 type ServerLabel = Pick<SelectionServer, "id" | "name">;
 type PublishedServer = ServerLabel & { origin: string };
 type KnownServer = PublishedServer & { nextHop: string };
+type DirectoryState = { revision: number; servers: KnownServer[] };
 
 /** Remember labels for enrolled Hub origins across disconnects and relay replicas. */
 export class SelectionDirectory {
-  #memory: KnownServer[] = [];
+  #memory: DirectoryState = { revision: -1, servers: [] };
 
   constructor(readonly redis?: Pick<RelayRedis, "read" | "evaluate">) {}
 
@@ -42,7 +43,7 @@ export class SelectionDirectory {
         ? [{ ...server, nextHop: route.nextHop }]
         : [];
     });
-    const known = await this.#remember(live, enrollment).catch(() => new Map<string, KnownServer>());
+    const known = await this.#remember(snapshot.revision, live, enrollment).catch(() => new Map<string, KnownServer>());
     const usedIds = new Set(routes.map((server) => server.id));
     const offline: ServerLabel[] = [];
     for (const [origin, peers] of enrollment) {
@@ -60,13 +61,14 @@ export class SelectionDirectory {
     return offline;
   }
 
-  async #remember(live: KnownServer[], enrollment: ReadonlyMap<string, HubPeerView[]>) {
+  async #remember(revision: number, live: KnownServer[], enrollment: ReadonlyMap<string, HubPeerView[]>) {
     const key = "selection-directory";
     for (let attempt = 0; attempt < 3; attempt++) {
       const raw = this.redis ? await this.redis.read(key) : null;
-      const previous: KnownServer[] = raw ? JSON.parse(raw) : this.#memory;
+      const stored: DirectoryState | KnownServer[] = raw ? JSON.parse(raw) : this.#memory;
+      const previous = Array.isArray(stored) ? { revision: -1, servers: stored } : stored;
       const next = new Map(
-        previous
+        previous.servers
           .filter((server) =>
             enrollment
               .get(server.origin)
@@ -74,20 +76,22 @@ export class SelectionDirectory {
           )
           .map((server) => [server.origin, server]),
       );
+      // A delayed request can still hold a snapshot from before an enrollment change.
+      if (previous.revision > revision) return next;
       for (const server of live) next.set(server.origin, server);
-      const records = [...next.values()];
+      const state: DirectoryState = { revision, servers: [...next.values()] };
       if (!this.redis) {
-        this.#memory = records;
+        this.#memory = state;
         return next;
       }
-      const encoded = JSON.stringify(records);
-      if (encoded === (raw ?? "[]")) return next;
-      const stored = await this.redis.evaluate(
+      const encoded = JSON.stringify(state);
+      if (encoded === raw) return next;
+      const written = await this.redis.evaluate(
         "local current=redis.call('GET',KEYS[1]) or ''; if current~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1",
         [key],
         [raw ?? "", encoded],
       );
-      if (stored === 1) return next;
+      if (written === 1) return next;
     }
     return new Map<string, KnownServer>();
   }

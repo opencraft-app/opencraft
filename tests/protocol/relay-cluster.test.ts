@@ -231,7 +231,8 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   const revoked = await live[0]!.cluster.hub.command({ revision: live[0]!.cluster.hub.snapshot().revision, action: 'revoke', id: invitationId }, 'test');
   assert.equal(revoked.snapshot.invitations.length, 0);
   for (const r of live) assert.equal((await get(r.base, peerPath, { cookie: session })).status, 404, 'revoked Hub route disappears on every replica');
-  assert.equal((await getChooser(live[1]!)).includes('team.test'), false, 'revoking the enrollment removes the offline row');
+  const afterRevocation = await getChooser(live[1]!);
+  assert.equal(afterRevocation.includes(peerId) || afterRevocation.includes('team.test'), false, 'revoking the enrollment removes the offline row');
   const retained = new WebSocket(live[0]!.base.replace('http:', 'ws:') + '/socket', { headers: { host:'entry.test', origin:scope.origin, cookie:session } });
   retained.on('error', () => {}); await once(retained,'open');
   t.after(() => retained.terminate());
