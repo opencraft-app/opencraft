@@ -800,6 +800,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
                   actors: actorStore,
                   executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
                   authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+                  selectIdentity: composition.workspaceOutputIdentity,
                 }, admitted);
               },
             },
@@ -885,6 +886,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
                 actors: actorStore,
                 executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
                 authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
+                selectIdentity: composition.workspaceOutputIdentity,
               }, admitted);
             },
             modelExecutionAuthority: (thread,inputId) => actorCollaboration.modelExecutionAuthority(thread,inputId),
@@ -968,7 +970,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       },
       hostTransports, remoteServers, sshManagement: lateSshManagement });
     const { serverInformationService } = installation.openServerInformation(fileStateDocumentStore(dataDirectory));
-    const { accountModelDefaultsService, threadReadReceiptsService, personalSshKeys, actorSshKeysService } = await installation.openPersonalServices({ sshLogin: !!ingressConfiguration });
+    const { accountModelDefaultsService, threadReadReceiptsService, personalSshKeys, actorSshKeysService } = await installation.openPersonalServices({ sshLogin: !!ingressConfiguration, workspaceOutputIdentity: composition.workspaceOutputIdentity });
     const turnPush = lateTurnPush.bind(await installation.openTurnPush({
       openStore: () => openPushStore(join(dataDirectory, 'web-push.sqlite')),
       createService: (store, pushOptions) => new TurnPushService(store, { ...pushOptions, wake: ownerWake }),

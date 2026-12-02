@@ -221,3 +221,20 @@ test('tool reads and queued reference previews use bounded history and retain co
  f.port.readBounded=undefined;
  await assert.rejects(f.service.tool(source.threadId,'bounded-turn','read_thread',{reference:encodeConversationRef(ref)}),/unsupported_capability/);
 });
+
+test('direct human collaboration send persists verified request executionPrincipal for multi-binding actors', async t => {
+ const f=await fixture(t);
+ f.actors.bindHuman(f.human,{provider:'tencentoa',subject:'1001',displayName:'Human',expiresAt:Date.now()+60_000});
+ f.actors.bindHuman(f.human,{provider:'wecom',subject:'wx_human',displayName:'Human',expiresAt:Date.now()+60_000});
+ const sent:any=await f.service.command(f.human,{action:'send',reference:ref,content:'multi-binding queue',idempotencyKey:'mb-verified'},{
+  sender:null,actorContext:f.human,executionPrincipal:{provider:'tencentoa',subject:'1001'},validUntil:f.human.expiresAt,
+ });
+ const verifiedContext=await f.service.executionContext(ref.threadId,{inputId:'actor-input:'+sent.requestId});
+ assert.deepEqual(verifiedContext.executionPrincipal,{provider:'tencentoa',subject:'1001'});
+ // A claimed binding that does not belong to the actor is never persisted.
+ const spoofed:any=await f.service.command(f.human,{action:'send',reference:ref,content:'spoofed principal',idempotencyKey:'mb-spoofed'},{
+  sender:null,actorContext:f.human,executionPrincipal:{provider:'tencentoa',subject:'9999'},validUntil:f.human.expiresAt,
+ });
+ const spoofedContext=await f.service.executionContext(ref.threadId,{inputId:'actor-input:'+spoofed.requestId});
+ assert.equal(spoofedContext.executionPrincipal,undefined);
+});
