@@ -1,4 +1,4 @@
-import { parseNativeConversationProject } from "@opencraft/appserver-protocol";
+import { parseNativeConversationProject, type ThreadViewerProjection } from "@opencraft/appserver-protocol";
 import type { Thread } from "@opencraft/appserver-protocol/generated/v2";
 
 import type { WorkbenchThread } from "./models";
@@ -52,7 +52,7 @@ function relativeTime(timestampSeconds: number, nowMs: number): string {
 
 /** Pure Thread catalog projection shared by Vite, Expo Web and iPad. */
 export function projectAppServerThread(
-  thread: Thread & { pinned?: boolean; visibility?: "visible" | "hidden"; accessMode?: "shared" | "private"; createdByViewer?: boolean },
+  thread: Thread & ThreadViewerProjection & { pinned?: boolean; visibility?: "visible" | "hidden"; accessMode?: "shared" | "private" },
   nowMs = Date.now(),
 ): WorkbenchThread {
   const nativeProject = parseNativeConversationProject((thread as Thread & { nativeProject?: unknown }).nativeProject);
@@ -73,6 +73,8 @@ export function projectAppServerThread(
     ...(thread.visibility === undefined ? {} : { visibility: thread.visibility }),
     ...(thread.accessMode === "private" || thread.accessMode === "shared" ? {accessMode:thread.accessMode} : {}),
     ...(typeof thread.createdByViewer === "boolean" ? { createdByViewer: thread.createdByViewer } : {}),
+    ...(typeof thread.engineServerId === "string" && thread.engineServerId.length > 0 && thread.engineServerId.length <= 4096
+      ? { engineServerId: thread.engineServerId } : {}),
     time: relativeTime(thread.updatedAt, nowMs),
     updatedAt: thread.recencyAt ?? thread.updatedAt,
     createdAt: thread.createdAt,

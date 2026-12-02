@@ -236,6 +236,8 @@ export class ThreadAccessSession {
     const projectViewer = (target: Value, id: string, serverId?: string) => {
       // Never trust an engine or a different reader's cached relationship.
       delete target.createdByViewer;
+      delete target.engineServerId;
+      if (this.context) target.engineServerId = serverFor(id);
       const policy = policyFor(id,serverId);
       if (policy?.creatorActorId && this.context) target.createdByViewer = policy.creatorActorId === this.context.actorId;
     };
