@@ -1,4 +1,4 @@
-import type { MessageSender } from "@opencraft/appserver-protocol";
+import type { HumanThreadCreator, MessageSender } from "@opencraft/appserver-protocol";
 import type { ThreadMetadataContext, ThreadMetadataExtension } from "@opencraft/appserver-client";
 import { WorkerOwner, WorkerOwnerUnavailable, ownerEntry } from "@opencraft/worker-owner";
 import {
@@ -139,21 +139,22 @@ export class ThreadParticipantsMetadata implements ThreadMetadataExtension {
       }
     } else this.#available();
     const data: ThreadParticipants[] = ids.map((id) => {
-      const { threadId, revision, participants, creator } = this.#cache.get(id) ?? loaded.get(id)!;
-      return { threadId, revision, participants, creator };
+      const { threadId, revision, participants, creator, humanCreator } = this.#cache.get(id) ?? loaded.get(id)!;
+      return { threadId, revision, participants, creator, ...(humanCreator ? { humanCreator: { ...humanCreator } } : {}) };
     });
     return { data, errors: [] };
   }
 
-  observeResult(method: string, params: Value, result: unknown, sender?: MessageSender | null): void {
+  observeResult(method: string, params: Value, result: unknown, sender?: MessageSender | null, creator?: HumanThreadCreator): void {
     const value = record(result),
       thread = record(value.thread);
-    const threadId = string(thread.id) || string(params.threadId);
+    const creation = method === "thread/start" || method === "thread/fork";
+    const threadId = string(thread.id) || (creation ? "" : string(params.threadId));
     if (!threadId || this.#stopped()) return;
-    if ((method === "thread/start" || method === "thread/fork") && sender !== undefined) {
+    if (creation && (sender !== undefined || creator !== undefined)) {
       if (sender && (sender.kind !== "employee" || !isParticipantName(sender.loginName)))
         throw new Error("Invalid creation identity");
-      this.#write(threadId, this.#call("recordCreator", threadId, sender?.loginName ?? null));
+      this.#write(threadId, this.#call("recordCreator", threadId, sender?.loginName ?? null, creator));
     }
     if (method === "thread/delete") {
       this.#write(threadId, this.#call("forget", threadId), true);

@@ -1,8 +1,11 @@
+import type { HumanThreadCreator } from "@opencraft/appserver-protocol";
+
 /** Committed participant state of one Thread, as the storage Worker read it after its write. */
 export interface ParticipantProjection {
   readonly threadId: string;
   readonly revision: number;
   readonly creator: string | null;
+  readonly humanCreator?: HumanThreadCreator;
   readonly participants: readonly string[];
 }
 
@@ -21,7 +24,7 @@ export interface ParticipantApply extends ParticipantWrite {
 export interface ParticipantStoreMethods {
   load(threadIds: readonly string[]): ParticipantProjection[];
   apply(threadId: string, messageIds: readonly string[], replace: boolean): ParticipantApply;
-  recordCreator(threadId: string, loginName: string | null): ParticipantWrite;
+  recordCreator(threadId: string, loginName: string | null, creator?: HumanThreadCreator): ParticipantWrite;
   forget(threadId: string): ParticipantWrite;
 }
 

@@ -164,14 +164,17 @@ test('published generated migrations freeze SQL, snapshots, journal identity and
   const temporary = mkdtempSync(join(tmpdir(), 'oc-publication-'));
   const source = await withSyntheticTail('thread-identity-database', temporary);
   freezeStore(source);
-  assert.equal(JSON.parse(readFileSync(join(source, 'published.json'), 'utf8')).length, 2);
+  const entries = readJournal(join(source, 'migrations')).entries;
+  const synthetic = entries.at(-1)!;
+  const stem = String(synthetic.idx).padStart(4, '0');
+  assert.equal(JSON.parse(readFileSync(join(source, 'published.json'), 'utf8')).length, entries.length);
   const fixture = () => { const directory = join(temporary, String(Math.random())); cpSync(source, directory, { recursive: true }); return directory; };
   try {
     for (const alter of [
-      (directory: string) => { const sql = join(directory, 'migrations', SYNTHETIC_TAG + '.sql'); writeFileSync(sql, readFileSync(sql, 'utf8') + '\n-- edited\n'); },
-      (directory: string) => { const snapshot = join(directory, 'migrations/meta/0001_snapshot.json'); writeFileSync(snapshot, readFileSync(snapshot, 'utf8') + '\n'); },
-      (directory: string) => { const file = join(directory, 'migrations/meta/_journal.json'); const journal = readJournal(join(directory, 'migrations')); journal.entries[1].when++; writeFileSync(file, JSON.stringify(journal)); },
-      (directory: string) => { const file = join(directory, 'migrations/meta/_journal.json'); const journal = readJournal(join(directory, 'migrations')); const previous = journal.entries[1].tag; journal.entries[1].tag = '0001_renamed'; renameSync(join(directory, 'migrations', previous + '.sql'), join(directory, 'migrations/0001_renamed.sql')); writeFileSync(file, JSON.stringify(journal)); },
+      (directory: string) => { const sql = join(directory, 'migrations', synthetic.tag + '.sql'); writeFileSync(sql, readFileSync(sql, 'utf8') + '\n-- edited\n'); },
+      (directory: string) => { const snapshot = join(directory, `migrations/meta/${stem}_snapshot.json`); writeFileSync(snapshot, readFileSync(snapshot, 'utf8') + '\n'); },
+      (directory: string) => { const file = join(directory, 'migrations/meta/_journal.json'); const journal = readJournal(join(directory, 'migrations')); journal.entries.at(-1)!.when++; writeFileSync(file, JSON.stringify(journal)); },
+      (directory: string) => { const file = join(directory, 'migrations/meta/_journal.json'); const journal = readJournal(join(directory, 'migrations')); const entry = journal.entries.at(-1)!; entry.tag = `${stem}_renamed`; renameSync(join(directory, 'migrations', synthetic.tag + '.sql'), join(directory, 'migrations', entry.tag + '.sql')); writeFileSync(file, JSON.stringify(journal)); },
       (directory: string) => { const file = join(directory, 'baseline.json'); const baseline = JSON.parse(readFileSync(file, 'utf8')); baseline.tableOptions.synthetic_rollout_notes = { strict: false, withoutRowid: false }; writeFileSync(file, JSON.stringify(baseline)); },
       (directory: string) => { const file = join(directory, 'baseline.json'); const baseline = JSON.parse(readFileSync(file, 'utf8')); baseline.legacy.pop(); writeFileSync(file, JSON.stringify(baseline)); },
     ]) {
