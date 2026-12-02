@@ -1,4 +1,11 @@
 {
+  "relay.selection.description": "Setiap pelayan mengurus aksesnya sendiri. Pilihan anda akan diingati untuk lain kali.",
+  "relay.selection.empty": "Tiada pelayan tersedia untuk anda buat masa ini. Hubungi pentadbir pelayan anda.",
+  "relay.selection.heading": "Pilih pelayan",
+  "relay.selection.maintenance": "Dalam penyelenggaraan",
+  "relay.selection.offline": "Luar talian",
+  "relay.selection.online": "Dalam talian",
+  "relay.selection.unavailable": "Pelayan terakhir anda tidak tersedia. Pilih pelayan lain.",
   "account.remaining": "{remaining, number, percent} tinggal",
   "account.signIn": "Log masuk",
   "account.signingIn": "Menyediakan masuk…",

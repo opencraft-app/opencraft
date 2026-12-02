@@ -3,7 +3,7 @@ import { createServer, request } from 'node:http';
 import { Readable } from 'node:stream';
 import { once } from 'node:events';
 import { generateKeyPairSync, randomBytes, createHash } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -13,6 +13,7 @@ import { MembershipStore, InstanceAccess } from '../../packages/access-control/s
 import type { EntryOriginResolver } from '../../apps/relay-server/src/authentication';
 import { createRelayServer } from '../../apps/relay-server/src/server';
 import { selectionIdentity, type ServerPaths } from '../../apps/relay-server/src/selection';
+import type { ServerPresentation } from '../../apps/relay-server/src/selection-presentation';
 import { connectRelay } from '../../plugins/relay-connect/src/server';
 import { SshManagement } from '../../apps/opencraft-daemon/src/ssh-management';
 import { FixtureRequestIdentity } from './request-identity';
@@ -30,7 +31,7 @@ export async function virtualFetch(url:string, init:{headers?:Record<string,stri
     });req.on('error',reject);req.end(init.body);
   });
 }
-export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;appServerTarget?:string;webRoot?:string;appHost?:()=>unknown;defaultUsers?:readonly string[];legacyDefaultUsers?:readonly string[];entryName?:string;sshPublicAccess?:boolean;admissionFault?:(id:string)=>number|undefined;serverPaths?:ServerPaths;fileDownloads?:()=>HostFileDownloads;entryProtocol?:'http'|'https'}={}) {
+export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;appServerTarget?:string;webRoot?:string;appHost?:()=>unknown;defaultUsers?:readonly string[];legacyDefaultUsers?:readonly string[];entryName?:string;sshPublicAccess?:boolean;admissionFault?:(id:string)=>number|undefined;serverPaths?:ServerPaths;serverPresentation?: () => Promise<ReadonlyMap<string, ServerPresentation>>;fixtureHead?:(id:string)=>string;fileDownloads?:()=>HostFileDownloads;entryProtocol?:'http'|'https'}={}) {
   const directory=await mkdtemp(join(tmpdir(),'server-selector-')),cleanup:(()=>unknown)[]=[];
   cleanup.push(()=>rm(directory,{recursive:true,force:true}));
   const pair=generateKeyPairSync('ed25519'),privateKey=pair.privateKey.export({format:'pem',type:'pkcs8'}).toString(),publicKey=pair.publicKey.export({format:'pem',type:'spki'}).toString();
@@ -46,7 +47,13 @@ export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;
     const grants=id==='join'?{alice:'admin',bob:'member'}:{alice:'member',carol:'admin'};
     for(const [subject,role] of Object.entries(grants))store.set(principals[subject]!,role as 'admin'|'member',true,'fixture-administrator');
     const access=new InstanceAccess(store,[new AssertionProvider(scope,publicKey)]);
-    const root=options.webRoot??join(directory,id);if(!options.webRoot){await mkdir(root);await writeFile(join(root,'index.html'),`<!doctype html><html><head><title>${id}</title></head><body><h1>${id}</h1><a id="switch" href="/servers">切换服务器</a></body></html>`);}
+    const root=options.webRoot??join(directory,id);if(!options.webRoot){
+      await mkdir(root);
+      const head = options.fixtureHead?.(id) ?? '';
+      const image = options.fixtureHead ? '<img src="/fixture-inert-body">' : '';
+      await writeFile(join(root,'index.html'),`<!doctype html><html><head><title>${id}</title>${head}</head><body><h1>${id}</h1><a id="switch" href="/servers">切换服务器</a>${image}</body></html>`);
+      if(options.fixtureHead) await copyFile(new URL('../../apps/workbench-web/public/opencraft-icon.svg', import.meta.url), join(root, 'fixture-logo.svg'));
+    }
     const oa=new FixtureRequestIdentity(req=>access.authenticate(req));cleanup.push(()=>oa.close());
     const appHost=options.appHost?.();if(appHost)cleanup.push(()=>(appHost as any).close());
     const sshManagement=options.sshPublicAccess !== true ? null : await SshManagement.open({directory:join(directory,id+'-ssh'),publicAccess:options.sshPublicAccess,resetConnection:async()=>{},connectConnection:async()=>{}});
@@ -74,7 +81,7 @@ export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;
     target.listen(0,'127.0.0.1');await once(target,'listening');cleanup.push(()=>new Promise<void>(r=>{target.close(()=>r());target.closeAllConnections();}));
     const route={...scope,name:id==='join'?(options.entryName??'Server'):'Lighthouse',credential:randomBytes(32).toString('base64url'),signer:new AssertionSigner(scope,privateKey),identityProvider:provider};routes.push(route);targets.push((target.address() as any).port);
   }
-  const relay=createRelayServer(routes,{authentication:{origin,provider},serverSelection:true,entryOrigin:options.entryOrigin,serverPaths:options.serverPaths,selectionDefaults:new Map([...(options.defaultUsers??[]).map(name=>[selectionIdentity(principals[name]!), 'join'] as const),...(options.legacyDefaultUsers??[]).map(name=>[selectionIdentity({provider:'enterprise-identity',subject:'login:'+name}), 'join'] as const)])});relay.server.listen(reserve);await once(relay.server,'listening');cleanup.push(()=>relay.close());
+  const relay=createRelayServer(routes,{authentication:{origin,provider},serverSelection:true,entryOrigin:options.entryOrigin,serverPaths:options.serverPaths,serverPresentation:options.serverPresentation,selectionDefaults:new Map([...(options.defaultUsers??[]).map(name=>[selectionIdentity(principals[name]!), 'join'] as const),...(options.legacyDefaultUsers??[]).map(name=>[selectionIdentity({provider:'enterprise-identity',subject:'login:'+name}), 'join'] as const)])});relay.server.listen(reserve);await once(relay.server,'listening');cleanup.push(()=>relay.close());
   for(let i=0;i<routes.length;i++)clients.push(connectRelay({relay:base,credential:routes[i]!.credential,targetPort:targets[i],allowLoopbackInsecure:true}));cleanup.push(()=>clients.forEach(c=>c.close()));
   await waitFor(()=>routes.every(r=>relay.connected(r.instanceId)));
   const get=(path:string,headers:Record<string,string>={},method='GET',body?:Buffer)=>virtualFetch(base+path,{headers:{host,...headers},method,body});

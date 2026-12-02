@@ -22,13 +22,15 @@ import {
 import { NodeMuxRelayBridge, matchRouteSecret } from "./mux-bridge.js";
 import { RelayAuthentication, type EntryOriginResolver } from './authentication.js';
 import type { RelayClusterPort, RelayHub } from './cluster-port.js';
-import { SERVERS_PATH, LEGACY_SERVERS_PATH, isServerPath, selectedPath, serverBase, selectorPage, scopedHtml, targetCookies, scopedCookies, selectionDefault, parseServerPaths, type ServerPaths } from './selection.js';
+import { SERVERS_PATH, LEGACY_SERVERS_PATH, isServerPath, selectedPath, serverBase, selectorPage, scopedHtml, targetCookies, scopedCookies, selectionDefault, parseServerPaths, type SelectorRow, type ServerPaths } from './selection.js';
+import { SelectionDirectory, type SelectionServer, type ServerObservation } from './selection-directory.js';
+import type { ServerPresentation } from './selection-presentation.js';
 import type { Principal } from '@opencraft/identity-core';
 import type { HubService } from '@opencraft/hub-network';
 import { HUB_CONTROL_PATH, HUB_DATA_PATH } from '@opencraft/hub-network';
 
 export interface RelayEntryIdentity { principal: Principal; origin: string; }
-export interface RelayServerDirectory { servers: { id: string; name: string; route: string }[]; pending: boolean; }
+export interface RelayServerDirectory { servers: SelectionServer[]; pending: boolean; }
 export interface RelayIngress { (request: IncomingMessage, response: ServerResponse): boolean; close?: () => Promise<void>; }
 /**
  * Trusted pre-routing extension. Returning `true` means the handler owns the
@@ -64,7 +66,8 @@ export const identityHeaders: ReadonlySet<string> = new Set(['timestamp', 'signa
 export function createRelayServer(routes: readonly RelayRoute[], options: { authentication?: { origin: string; provider: IdentityProvider }; entryOrigin?: EntryOriginResolver; build?: { sourceRevision: string | null; buildId: string | null };
   ingress?: RelayIngress; requestHandlers?: readonly RelayRequestHandler[]; upgradeHandlers?: readonly RelayUpgradeHandler[];
   machineGateway?: { credential: string; origin: string };
-  hub?: RelayHub; cluster?: RelayClusterPort; networkRoute?: (service: HubService) => RelayRoute | null; operator?: { credential: string }; serverSelection?: boolean; selectionDefaults?: ReadonlyMap<string, string>; serverPaths?: ServerPaths } = {}) {
+  hub?: RelayHub; cluster?: RelayClusterPort; networkRoute?: (service: HubService) => RelayRoute | null; operator?: { credential: string }; serverSelection?: boolean; selectionDefaults?: ReadonlyMap<string, string>; serverPaths?: ServerPaths;
+  selectionDirectory?: SelectionDirectory; serverPresentation?: () => Promise<ReadonlyMap<string, ServerPresentation>> } = {}) {
   if ((!routes.length && !options.hub && !options.machineGateway) || routes.length > 1000) throw new Error('Relay requires explicit routes');
   if (options.machineGateway && (!/^[A-Za-z0-9_-]{43}$/u.test(options.machineGateway.credential) || new URL(options.machineGateway.origin).origin !== options.machineGateway.origin)) throw new Error('Invalid machine gateway');
   const gatewayRoute = options.machineGateway ? { instanceId: 'personal-machine-owner', ...options.machineGateway } : undefined;
@@ -87,6 +90,7 @@ export function createRelayServer(routes: readonly RelayRoute[], options: { auth
     && !routes.some(r => r.instanceId === paths.defaultServer && r.origin === options.authentication?.origin))
     || Object.entries(paths.aliases ?? {}).some(([id, label]) => routes.some(r => r.instanceId === label && r.instanceId !== id)))) throw new Error('Ambiguous or invalid server paths');
   const routeLabel = (id: string) => paths?.aliases && Object.hasOwn(paths.aliases, id) ? paths.aliases[id]! : id;
+  const selectionDirectory = options.selectionDirectory ?? new SelectionDirectory();
   const canonicalBase = (id: string) => paths?.defaultServer === id ? '' : serverBase(routeLabel(id));
   const resolveRoute = (key: string) => {
     const matches = availableRoutes().filter(r => routeLabel(r.instanceId) === key);
@@ -100,7 +104,9 @@ export function createRelayServer(routes: readonly RelayRoute[], options: { auth
     const route = options.networkRoute?.(r.service); return route && !byHost.has(new URL(route.origin).host) && !byId.has(route.instanceId)
       && (!options.authentication || new URL(route.origin).host !== new URL(options.authentication.origin).host) ? [route] : [];
   })];
-  const names = () => new Map((options.hub?.snapshot().peers ?? []).filter(p => p.hubId).map(p => [p.hubId!, p.name]));
+  const names = (snapshot = options.hub?.snapshot()) => new Map((snapshot?.peers ?? []).filter(p => p.hubId).map(p => [p.hubId!, p.name]));
+  const serverName = (route: RelayRoute, labels: ReadonlyMap<string, string>) =>
+    route.name ?? (labels.get(route.hubId ?? '')?.trim() || new URL(route.origin).hostname);
   const selected = new WeakMap<IncomingMessage, { route: RelayRoute; principal: Principal; base: string; name: string; canonicalPath?: string }>();
   const authentication = options.authentication ? new RelayAuthentication(options.authentication.origin, options.authentication.provider, availableRoutes, options.entryOrigin, options.cluster?.sessions) : null;
   const findRoute = (request: IncomingMessage) => {
@@ -295,21 +301,50 @@ export function createRelayServer(routes: readonly RelayRoute[], options: { auth
     if (req.headers.origin !== undefined && req.headers.origin !== entry.origin) { failure(res,403); return true; }
     const principal = await authentication.authenticate(req, entry);
     if (!principal || principal.expiresAt <= Date.now()) { await authentication.begin(req,res,entry); return true; }
-    const {servers:visible,pending}=await listServers(principal);
-    res.writeHead(200, {'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer','x-frame-options':'DENY'});
-    res.end(selectorPage(principal,visible,url.pathname === '/',selectionDefault(principal,options.selectionDefaults) ?? paths?.defaultServer, pending)); return true;
+    const candidates = availableRoutes(), snapshot = options.hub?.snapshot(), labels = names(snapshot);
+    const [observations, presentation, offlineHubs] = await Promise.all([
+      probeServers(principal, candidates, labels),
+      options.serverPresentation?.(),
+      snapshot ? selectionDirectory.offlineHubs(snapshot, candidates.map(route => ({
+        id: route.instanceId, name: serverName(route, labels), origin: route.origin,
+      }))) : [],
+    ]);
+    const rows: SelectorRow[] = [];
+    let pending = false;
+    const add = (server: Pick<SelectionServer, 'id' | 'name'>, route?: string) => {
+      const display = presentation?.get(server.id);
+      const status = display?.maintenance ? 'maintenance' : route ? 'online' : 'offline';
+      rows.push({ id: server.id, name: server.name, status, ...(status === 'online' ? { route } : {}), logoUrl: display?.logoUrl });
+      pending ||= status === 'offline';
+    };
+    for (const { server, admission } of observations) {
+      if (admission === 'admitted') add(server, server.route);
+      if (admission === 'unavailable') add(server);
+    }
+    for (const server of offlineHubs) add(server);
+    const html = await selectorPage(principal, rows, url.pathname === '/', selectionDefault(principal, options.selectionDefaults) ?? paths?.defaultServer, pending, req.headers['accept-language']);
+    res.writeHead(200, {'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer','x-frame-options':'DENY','vary':'accept-language'});
+    res.end(html); return true;
   }
   /** Trusted composition port. Every query checks current target admission. */
   async function listServers(principal: Principal): Promise<RelayServerDirectory> {
+    const observations = await probeServers(principal);
+    return {
+      servers: observations.filter(row => row.admission === 'admitted').map(row => row.server),
+      pending: observations.some(row => row.admission === 'unavailable'),
+    };
+  }
+  async function probeServers(principal: Principal, routes = availableRoutes(), labels = names()): Promise<ServerObservation[]> {
     if (principal.expiresAt <= Date.now()) throw Error('authentication_required');
-    let pending = false;
-    const candidates = availableRoutes().slice(0,128), visible: RelayServerDirectory['servers'] = [], labels = names();
+    const candidates = routes.slice(0,128), observations: ServerObservation[] = [];
     for (let i=0; i<candidates.length; i+=8) {
-      const group = candidates.slice(i,i+8), access = await Promise.all(group.map(route => admitted(route,principal)));
-      pending ||= access.includes('unavailable');
-      for (let j=0; j<group.length; j++) if (access[j] === 'admitted') { const route=group[j]!; visible.push({id:route.instanceId,route:routeLabel(route.instanceId),name:route.name ?? (labels.get(route.hubId ?? '')?.trim() || new URL(route.origin).hostname)}); }
+      const group = candidates.slice(i,i+8);
+      observations.push(...await Promise.all(group.map(async route => ({
+        server: { id: route.instanceId, route: routeLabel(route.instanceId), name: serverName(route, labels) },
+        admission: await admitted(route, principal),
+      }))));
     }
-    return {servers:visible,pending};
+    return observations;
   }
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     if (req.url === '/__opencraft_relay/live' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end('{"ok":true}'); return; }
