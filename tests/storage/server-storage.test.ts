@@ -19,7 +19,8 @@ import { ThreadNoteStore } from "../../plugins/thread-summary/src/note-store.js"
 import { ActorStore } from "@opencraft/access-control/actors";
 import { HumanAccounts } from "@opencraft/access-control/human-accounts";
 import { HumanAccountManagement } from "@opencraft/access-control/account-management";
-import { MembershipStore } from "@opencraft/access-control";
+import { InstanceAccess, MembershipStore } from "@opencraft/access-control";
+import { WorkspaceActorProjection } from "../../packages/access-control/src/workspace-actor-projection.js";
 import { Collaboration } from "../../packages/access-control/src/collaboration.js";
 import { CapabilityBindings } from "@opencraft/session-capabilities/bindings";
 import { LocalAccountServerPlugin } from "../../plugins/local-account/src/server.js";
@@ -38,6 +39,56 @@ function fixture(t: test.TestContext) {
 }
 const execution = { hostId: "test-host", async validate() {}, async receipt() { return null; }, async add() { return null; }, async steer() {}, async cancel() { return false; } };
 const password = "Synthetic-password-for-migration-42";
+
+test("pre-upgrade cookie proof stays pinned across binding retirement and Actor suspension after restart", async t => {
+  const root = fixture(t);
+  const primary = { provider: "sso", subject: "one", displayName: "One", expiresAt: Date.now() + 60_000 };
+  const alternate = { ...primary, provider: "oidc" };
+  const initial = await openServerDatabase(root);
+  let oldToken: string, revokedToken: string, actorId: string, generation: number;
+  try {
+    const actors = new ActorStore(initial), accounts = new HumanAccounts(initial, actors), members = new MembershipStore(initial);
+    const first = accounts.issue(primary);
+    ({ actorId, generation } = first.login.context);
+    actors.bindHuman(first.login.context, alternate);
+    const second = accounts.issue(alternate);
+    oldToken = second.token;
+    // A cookie emitted by an older binary has no attachment stamp.
+    initial.database.prepare("UPDATE human_logins SET principal=json_remove(principal,'$.bindingIncarnation')").run();
+    assert.equal(accounts.authenticate(oldToken)?.context.actorId, actorId);
+    actors.unbindHuman(first.login.context, alternate);
+    actors.bindHuman(first.login.context, alternate);
+    assert.equal(accounts.authenticate(oldToken), null);
+    assert.equal(accounts.authenticate(first.token)?.context.actorId, actorId);
+    members.setActor(actorId, "member", true, "operator");
+    members.setActor(actorId, "member", false, "operator");
+    members.setActor(actorId, "member", true, "operator");
+    revokedToken = first.token;
+    actors.close(); accounts.close(); members.close();
+  } finally { await initial.close(); }
+  const reopened = await openServerDatabase(root);
+  try {
+    const actors = new ActorStore(reopened), accounts = new HumanAccounts(reopened, actors), members = new MembershipStore(reopened);
+    const access = new InstanceAccess(members, [], actors);
+    assert.equal(accounts.authenticate(oldToken), null);
+    assert.equal(accounts.authenticate(revokedToken), null);
+    assert.equal(actors.isCurrent({ actorId, generation, credentialId: null, expiresAt: primary.expiresAt }), false);
+    const current = accounts.issue(alternate).login.context;
+    const claim = { ...current, membershipRevision: members.revocationRevision(actorId) };
+    // A provisioned Human may have no login bindings at all. The interactive
+    // unbind endpoint still refuses to remove its final login.
+    reopened.database.prepare("DELETE FROM actor_bindings WHERE actor_id=?").run(actorId);
+    actors.ownerCommitted();
+    assert.deepEqual(actors.bindings(actorId), []);
+    assert.equal(access.admitsActor(actorId), true);
+    assert.equal(new WorkspaceActorProjection(reopened.database).current(claim), true);
+    actors.setEnabled(actorId, false, "operator");
+    actors.setEnabled(actorId, true, "operator");
+    assert.equal(actors.isCurrent(current), false);
+    assert.equal(new WorkspaceActorProjection(reopened.database).current(claim), false);
+    actors.close(); accounts.close(); members.close();
+  } finally { await reopened.close(); }
+});
 async function seed(root: string) {
   const actors = new ActorStore(join(root, "actors.sqlite"));
   const members = new MembershipStore(join(root, "memberships.sqlite"));

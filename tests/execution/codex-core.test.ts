@@ -1289,7 +1289,7 @@ test("physical workspace admission rechecks revoked resource authority after asy
    }};
   }});
   await a.rpc('view','initialize');
-  const request=a.rpc('view','thread/start',{}, {sender:null,resourceOwner:{id:'verified-owner',assertCurrent(){if(!current)throw Error('resource revoked')}}});
-  const rejected=assert.rejects(request,/resource revoked/);await ready;current=false;release();await rejected;assert.equal(forwarded,false);
+  const request=a.rpc('view','thread/start',{}, {sender:null,resourceOwner:{id:'verified-owner',assertCurrent(){if(!current)throw Error('private revocation reason')}}});
+  const rejected=assert.rejects(request,{ message: "App resource authority revoked" });await ready;current=false;release();await rejected;assert.equal(forwarded,false);
  }finally{release?.();await f.close()}
 });

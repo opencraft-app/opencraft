@@ -129,18 +129,34 @@ test('password reset/disable revoke local sessions; logout retires established W
   assert.throws(() => f.accounts.issue(p2!), 'a stale password proof cannot mint a new session after reset/re-enable');
 });
 
-test('unbind preserves Actor, refuses last identity and fences all old contexts', async t => {
-  const f = await humanAuthFixture(t, false), browser = f.browser();
+test('unbind retires the removed login across rebind while preserving Actor and other cookies', async t => {
+  const f = await humanAuthFixture(t, false), browser = f.browser(), retained = f.browser();
   const p = await f.localAccounts.create('alice', 'Alice', password); await local(browser);
   const id = f.actors.findHuman(p)!.id;
   assert.equal((await browser.call('/__opencraft_auth/unbind', { provider: p.provider, subject: p.subject })).status, 400);
+  await local(retained);
   await browser.call(await browser.start('link'));
-  const old = f.accounts.authenticate(browser.cookies.get('oc_human')!)!.context;
+  const oldCookie = browser.cookie, oldToken = browser.cookies.get('oc_human')!;
+  const old = f.accounts.authenticate(oldToken)!.context;
+  const cached = { headers: { cookie: oldCookie } };
+  const lease = f.actorAccess.lease(cached)!;
+  const principal = f.access.authenticate(cached)!;
+  assert.equal(lease.isCurrent(), true);
   const oidc = f.actors.bindings(id).find(p => p.provider === 'oidc')!;
-  assert.equal((await browser.call('/__opencraft_auth/unbind', oidc)).status, 200);
-  assert.equal(f.actors.isCurrent(old), false);
+  assert.equal((await retained.call('/__opencraft_auth/unbind', oidc)).status, 200);
+  assert.equal(f.actors.isCurrent(old), true);
   assert.equal(f.actors.findHuman(oidc), null);
-  await local(browser); assert.equal((await (await browser.call('/__opencraft_auth/session')).json() as any).actor.id, id);
+  assert.equal((await browser.call('/', undefined, { cookie: oldCookie })).status, 401);
+  assert.equal((await retained.call('/__opencraft_actors/me')).status, 200);
+  assert.equal(lease.isCurrent(), false);
+  assert.equal(f.access.isCurrent(principal), false);
+  assert.equal((await retained.call(await retained.start('link'))).status, 303);
+  assert.equal(f.actors.findHuman(oidc)?.id, id);
+  assert.equal(f.actorAccess.authenticate(cached), null);
+  assert.equal(f.actorAccess.legacyAdmissionStatus({ headers: { cookie: oldCookie } }), 403);
+  assert.equal(f.accounts.authenticate(oldToken), null);
+  assert.equal((await browser.call('/__opencraft_actors/me', undefined, { cookie: oldCookie })).status, 401);
+  assert.equal((await retained.call('/__opencraft_actors/me')).status, 200);
 });
 
 test('same-origin JSON, size limits, bearer separation and attempt budget apply before mutations', async t => {

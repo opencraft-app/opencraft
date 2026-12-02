@@ -42,27 +42,31 @@ class SegmentedText extends Component<SegmentedTextProps, object, TextSelectionS
 
   render() {
     const { node, props: { context } } = this.props;
-    return <>{node.segments.map((segment, index) => (
-      <span
-        key={segment.key}
-        className={segment.entering && !context.fadeTimeline?.isSettled(segment.key, performance.now()) ? "chat-stream-fade-in" : undefined}
-        data-chat-stream-enter={segment.entering || undefined}
-        data-chat-text-segment=""
-        ref={index === 0 || index === node.segments.length - 1 || (segment.entering && context.fadeTimeline !== undefined) ? element => {
-          if (index === 0) this.first = element;
-          if (index === node.segments.length - 1) this.last = element;
-          if (element === null || !segment.entering || context.fadeTimeline === undefined) return;
-          const delayMs = context.fadeTimeline.delayFor(segment.key, performance.now()) ?? 0;
-          element.style.setProperty("--fade-delay", `${delayMs}ms`);
-        } : undefined}
-        style={segment.entering ? { "--fade-delay": `${context.fadeTimeline?.cachedDelayFor(segment.key, performance.now()) ?? Math.min(index * 16, 96)}ms` } as CSSProperties : undefined}
-        onAnimationEnd={event => {
-          if (event.target !== event.currentTarget) return;
-          context.fadeTimeline?.settle(segment.key);
-          context.requestMeasurement?.({ geometryChanged: false, reason: "stream-animation" });
-        }}
-      >{segment.text}</span>
-    ))}</>;
+    const nowMs = performance.now();
+    return <>{node.segments.map((segment, index) => {
+      const animating = context.fadeTimeline
+        ? context.fadeTimeline.isAnimating(segment.key, segment.entering, nowMs)
+        : segment.entering;
+      return (
+        <span
+          key={segment.key}
+          className={animating ? "chat-stream-fade-in" : undefined}
+          data-chat-stream-enter={segment.entering || undefined}
+          data-chat-text-segment=""
+          ref={index === 0 || index === node.segments.length - 1 || context.fadeTimeline !== undefined ? element => {
+            if (index === 0) this.first = element;
+            if (index === node.segments.length - 1) this.last = element;
+            context.fadeTimeline?.apply(element, segment.key, animating, performance.now());
+          } : undefined}
+          style={context.fadeTimeline === undefined && segment.entering ? { "--fade-delay": `${Math.min(index * 16, 96)}ms` } as CSSProperties : undefined}
+          onAnimationEnd={event => {
+            if (event.target !== event.currentTarget) return;
+            context.fadeTimeline?.settle(segment.key);
+            context.requestMeasurement?.({ geometryChanged: false, reason: "stream-animation" });
+          }}
+        >{segment.text}</span>
+      );
+    })}</>;
   }
 }
 

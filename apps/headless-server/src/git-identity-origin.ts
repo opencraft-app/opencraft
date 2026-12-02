@@ -15,7 +15,7 @@ export interface GitOriginLeaseReader {
   resolveJobOrigin(input: { threadId: string; engineIncarnation: string; startedAtMs: number; uncertaintyMs: number; bootId?: string; startedAtBootMs?: number }):
     GitOriginLeaseResolution | Promise<GitOriginLeaseResolution>;
 }
-export type GitOriginLeaseResolution = { status: 'unknown' } | { status: 'active' | 'expired' | 'unowned'; lease: { principal: { provider: string; subject: string } | null; executionId: string } };
+export type GitOriginLeaseResolution = { status: 'unknown' } | { status: 'active' | 'expired' | 'unowned'; lease: { principal: { provider: string; subject: string } | null; executionId: string; human?: object; personalCredentials?: boolean } };
 const verifiedExecutables = new WeakMap<DatabaseSync, Map<string, string>>();
 const executableChecks = new WeakMap<DatabaseSync, Map<string, Promise<boolean>>>();
 /** Resolve only the official persistent npm transport's unique direct child.
@@ -204,6 +204,7 @@ export function createGitOriginResolver(options: {
         || (await readGitProcess(job.pid)).startTicks !== job.startTicks
         || (await readFile(`/proc/${job.pid}/environ`, 'utf8')).split('\0').filter(item => item.startsWith(`${found.threadEnvironment}=`)).join('\0') !== bindings[0]) return { status: 'unknown' };
       if (result.status === 'unknown' || result.status === 'expired' || result.status === 'unowned') return { status: result.status };
+      if (result.lease.human && !result.lease.personalCredentials) return { status: "unowned" };
       const account = result.lease.principal && options.account(result.lease.principal);
       return account ? { status: 'active', account, executionId: result.lease.executionId } : { status: 'unknown' };
     } catch { return { status: 'unknown' }; }

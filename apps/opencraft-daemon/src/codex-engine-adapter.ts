@@ -1805,7 +1805,7 @@ export class CodexEngineAdapter implements DuplexTransport {
             const threadId = string(params.threadId), inputId = string(params.clientUserMessageId);
             await this.admitModelExecution("start", params, context);
             const executionId = await this.beginExecution(threadId, inputId);
-            await this.prepareSessionMcp(threadId, inputId, executionId);
+            await this.prepareSessionMcp(threadId, inputId, executionId, context);
           } catch (cause) {
             this.retireGatewayAdmission(params);
             this.emit({ id, error: this.sessionMcpFailure(cause) }, clientId);
@@ -1901,10 +1901,15 @@ export class CodexEngineAdapter implements DuplexTransport {
         }
         if (pending.historyTiming) pending.historyTiming.nativeStarted = performance.now();
         const archiving = message.method === "thread/archive" || message.method === "thread/unarchive";
+        const turnInput = message.method === "turn/start" || message.method === "turn/steer";
         try {
           const assertWrite = archiving ? await context.resourceOwner?.authorizeWrite?.() : undefined;
           await this.writePhysical({ ...message, id: physicalId }, () => {
-            this.validateSubmissionContext(context);
+            try { this.validateSubmissionContext(context); }
+            catch (cause) {
+              if (!turnInput) throw cause;
+              throw new RecoveryNotSubmitted(errorMessage(cause), { cause });
+            }
             if (archiving) {
               if (assertWrite) assertWrite();
               else context.resourceOwner?.assertCurrent();
@@ -1918,9 +1923,17 @@ export class CodexEngineAdapter implements DuplexTransport {
           });
           resumeStage("native-dispatch", "written");
         } catch (error) {
-          if (archiving) this.pending.delete(physicalId);
+          const unsentTurn = turnInput && error instanceof RecoveryNotSubmitted;
+          if (archiving || unsentTurn) {
+            this.pending.delete(physicalId);
+            if (pending.timer) clearTimeout(pending.timer);
+          }
+          if (unsentTurn && message.method === "turn/start") {
+            this.retireGatewayAdmission(params);
+            this.executionLeases?.outcome(string(params.threadId), string(params.clientUserMessageId), true);
+          }
           resumeStage("native-dispatch", "failed");
-          if (pending.usageAttemptId) this.tokenUsage?.attemptOutcome(pending.usageAttemptId, "unknown");
+          if (pending.usageAttemptId) this.tokenUsage?.attemptOutcome(pending.usageAttemptId, unsentTurn ? "rejected" : "unknown");
           throw error;
         }
       };
@@ -3454,10 +3467,22 @@ export class CodexEngineAdapter implements DuplexTransport {
       params = { ...params, clientUserMessageId: inputId };
       await this.admitModelExecution("start", params, context);
       const executionId = await this.beginExecution(threadId, inputId);
-      try { await this.prepareSessionMcp(threadId, inputId, executionId); }
+      try { await this.prepareSessionMcp(threadId, inputId, executionId, context); }
       catch (cause) { this.retireGatewayAdmission(params);throw new RecoveryNotSubmitted(string(this.sessionMcpFailure(cause).message), { cause }); }
     }
     if (signal?.aborted) {if(method==="turn/start")this.retireGatewayAdmission(params);throw new RecoveryNotSubmitted("Codex preparation was cancelled before submission");}
+    const turnInput = method === "turn/start" || method === "turn/steer";
+    if (turnInput && context) {
+      const stillAdmitted = admit;
+      admit = () => {
+        try { this.validateSubmissionContext(context); }
+        catch (cause) {
+          if (method === "turn/start") this.retireGatewayAdmission(params);
+          throw new RecoveryNotSubmitted(errorMessage(cause), { cause });
+        }
+        return stillAdmitted?.() !== false;
+      };
+    }
     // Internal creation has no browser principal. Bind its explicit unowned
     // environment just like an anonymous normal start; never borrow parent secrets.
     const runtime=this.options.executionEnvironment;
@@ -4975,14 +5000,14 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
     return { ...result, thread: { ...thread, turns: [], creationPhase: "created" } };
   }
-  private async prepareSessionMcp(threadId: string, inputId?: string, executionId?: string): Promise<void> {
-    try { await this.prepareSessionMcpInternal(threadId, inputId, executionId); }
+  private async prepareSessionMcp(threadId: string, inputId?: string, executionId?: string, context?: TransportSubmissionContext): Promise<void> {
+    try { await this.prepareSessionMcpInternal(threadId, inputId, executionId, context); }
     catch (cause) {
       throw cause instanceof SessionMcpPreparationFailure ? cause
         : new SessionMcpPreparationFailure("initial-preparation", cause, threadId, inputId);
     }
   }
-  private async prepareSessionMcpInternal(threadId: string, inputId?: string, executionId?: string): Promise<void> {
+  private async prepareSessionMcpInternal(threadId: string, inputId?: string, executionId?: string, context?: TransportSubmissionContext): Promise<void> {
     if (!threadId || !this.options.sessionMcp && !this.options.executionEnvironment && !this.executionGit) return;
     if (this.ephemeralThreads.has(threadId)) {
       if (this.executionGit && inputId) {
@@ -5005,7 +5030,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     // refresh before dispatch instead of assuming the creation environment survived.
     if (keepInitialEnvironment) {
       const runtime = this.options.executionEnvironment!;
-      const currentScope = runtime.execution('local-codex', threadId, inputId);
+      const currentScope = runtime.execution('local-codex', threadId, inputId, undefined, undefined, context);
       const current = { owner: executionEnvironmentOwner(currentScope), account: currentScope.account };
       if (current.owner !== this.executionEnvironments.get(threadId)?.owner || this.executionEnvironments.get(threadId)?.needsGitAdmission) {
         // The first admitted participant may differ from the creator. Retire the
@@ -5042,7 +5067,7 @@ export class CodexEngineAdapter implements DuplexTransport {
         continue;
       }
       const generation = this.sessionMcpGeneration;
-      const operation = Promise.resolve().then(() => this.refreshSessionMcp(threadId, generation, inputId, executionId)).finally(() => {
+      const operation = Promise.resolve().then(() => this.refreshSessionMcp(threadId, generation, inputId, executionId, context)).finally(() => {
         if (this.sessionMcpRefreshes.get(threadId) === operation) this.sessionMcpRefreshes.delete(threadId);
       });
       this.sessionMcpRefreshes.set(threadId, operation);
@@ -5050,7 +5075,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
   }
 
-  private async refreshSessionMcp(threadId: string, generation: number, inputId?: string, executionId?: string): Promise<void> {
+  private async refreshSessionMcp(threadId: string, generation: number, inputId?: string, executionId?: string, context?: TransportSubmissionContext): Promise<void> {
     let stage: SessionMcpStage = "resolve-tools";
     let rpcFailure: SessionMcpRpcFailureDiagnostic | undefined;
     let nativeStatus: string | undefined;
@@ -5064,13 +5089,17 @@ export class CodexEngineAdapter implements DuplexTransport {
       let environment = this.executionGit && inputId
         ? await this.executionGit.reserve({hostId: 'local-codex', threadId, inputId})
         // A separate vault owner signs the Git grant asynchronously here.
-        : await this.options.executionEnvironment?.prepare(this.options.executionEnvironment.execution('local-codex', threadId, inputId));
+        : await this.options.executionEnvironment?.prepare(this.options.executionEnvironment.execution('local-codex', threadId, inputId, undefined, undefined, context));
       if (environment && !await this.canInjectEnvironment()) {
         // An empty requested environment does not prove that an independent
         // Native owner has cleared credentials installed by a previous owner.
         throw new Error("Environment variables require a Codex owner handoff");
       }
-      if (environment) { await environment.ready(); environment.apply(process.env); }
+      if (environment) {
+        await environment.ready();
+        if (context) this.validateSubmissionContext(context);
+        environment.apply(process.env);
+      }
       current();
       // Delivered values are staged in Codex Core against this pending input's
       // own lease; only their opaque digest decides whether a reload is needed.
@@ -5248,8 +5277,14 @@ export class CodexEngineAdapter implements DuplexTransport {
       const inputId = string(params.clientUserMessageId) || `internal-input:${randomUUID()}`;
       message = { ...message, params: { ...params, clientUserMessageId: inputId } };
       const executionId = await this.beginExecution(threadId, inputId);
-      try { await this.prepareSessionMcp(threadId, inputId, executionId); }
-      catch (cause) { this.retireGatewayAdmission(params);throw new RecoveryNotSubmitted(string(this.sessionMcpFailure(cause).message), { cause }); }
+      try {
+        const pending = this.pending?.get(String(message.id)) ?? this.internalRequests?.get(String(message.id));
+        const context = this.options.executionEnvironment && !this.executionGit ? pending?.nativeAdmission?.context() : undefined;
+        await this.prepareSessionMcp(threadId, inputId, executionId, context);
+      } catch (cause) {
+        this.retireGatewayAdmission(params);
+        throw new RecoveryNotSubmitted(string(this.sessionMcpFailure(cause).message), { cause });
+      }
     }
     if (this.nativeCore?.supportsOrchestration && (message.method === "turn/start" || message.method === "turn/steer")) {
       const params=record(message.params),delegationId=this.options.collaboration?.inputDelegation?.(string(params.threadId),string(params.clientUserMessageId),string(params.expectedTurnId)||undefined);

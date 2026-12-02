@@ -239,7 +239,7 @@ test("SSH authentication resolves the key's Actor; disabled or revoked people ar
   assert.ok(session);
   assert.equal(session.submissionContext.actorContext?.actorId, alice);
   assert.equal(session.submissionContext.actorContext?.credentialId, null);
-  assert.deepEqual(session.submissionContext.executionPrincipal, { provider: "local", subject: "alice" });
+  assert.equal(session.submissionContext.executionPrincipal, undefined);
   assert.deepEqual(session.submissionContext.tokenUsageAuthority?.(), { actorId: alice, administrator: false });
   assert.equal(session.isCurrent(), true);
   assert.equal(f.keys.authorize("opencraft", blobOf(bobKey.public))?.submissionContext.actorContext?.actorId, bob);
@@ -638,4 +638,29 @@ test("the registration parser accepts exactly what the ingress verifier parses, 
     if (theirs.type.startsWith("ecdsa"))
       assert.equal(parsePersonalPublicKey(theirs.type + " " + blob.toString("base64")), null);
   }
+});
+
+test("SSH authority survives unbinding a provider and is fenced by Human revocation", async (t) => {
+  const f = await fixture(t);
+  const alice = f.human("alice");
+  const context = f.actors.resolveHuman({
+    provider: "local", subject: "alice", displayName: "Alice", expiresAt: Date.now() + 60_000,
+  })!;
+  const binding = {
+    provider: "tencentoa", subject: "1001", displayName: "Alice OA", expiresAt: Date.now() + 60_000,
+  };
+  f.actors.bindHuman(context, binding);
+  const key = generateEd25519KeyPair();
+  await f.keys.add(alice, { name: "work", publicKey: key.public }, sshKeyOperator.self(alice));
+  const session = f.keys.authorize("opencraft", blobOf(key.public))!;
+  assert.equal(session.submissionContext.actorContext?.actorId, alice);
+  assert.equal(session.submissionContext.executionPrincipal, undefined);
+  f.actors.unbindHuman(context, binding);
+  assert.equal(session.isCurrent(), true);
+  assert.equal(f.keys.authorize("opencraft", blobOf(key.public))?.submissionContext.actorContext?.actorId, alice);
+
+  f.actors.setEnabled(alice, false, "fixture");
+  assert.equal(session.isCurrent(), false);
+  assert.throws(() => session.submissionContext.resourceOwner?.assertCurrent(), /revoked/);
+  assert.equal(f.keys.authorize("opencraft", blobOf(key.public)), null);
 });

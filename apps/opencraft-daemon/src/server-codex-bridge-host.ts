@@ -54,7 +54,7 @@ import { CodexNativeStorage } from "./codex-native-storage.js";
 import { readInputCompletion } from "./input-completion.js";
 import { CodexOrchestrationControl, OrchestrationControlError } from "./codex-orchestration-control.js";
 import { CodexProviderBridge } from "./codex-provider-bridge.js";
-import { codexSchedulesService } from "./codex-schedules-service.js";
+import { codexSchedulesService, scheduleCreatorAuthority } from "./codex-schedules-service.js";
 import {
   ExecutionLeaseStore,
   originalExecutionInputIds,
@@ -128,6 +128,7 @@ export interface ServerCodexBridgeHostOptions {
       input: readonly unknown[],
     ): Promise<unknown>;
     topology?(threadId: string): { parentThreadId: string | null; visibility: "visible" | "hidden" } | null;
+    restoreScheduledSubmission?(threadId: string, actor: import("@opencraft/identity-core/actors").ActorContext): TransportSubmissionContext;
     restoreWorkspaceSubmission?(
       threadId: string,
       inputId: string,
@@ -156,14 +157,11 @@ export interface ServerCodexBridgeHostOptions {
  * Host queue / recovery / schedule loops underneath.
  */
 function withCapturedPermission(context: TransportSubmissionContext, submission: ExecutionSubmission): TransportSubmissionContext {
-  if (!context.executionPrincipal) return context;
-  const selection = submission.principal?.permissionSelection;
   return {
     ...context,
-    executionPrincipal: Object.freeze({
-      ...context.executionPrincipal,
-      permissionSelection: typeof selection === "string" ? selection : "",
-    }),
+    automatedExecution: true,
+    executionPrincipal: undefined,
+    permissionSelection: submission.permissionSelection ?? "",
   };
 }
 
@@ -267,7 +265,6 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const assertEnvironmentCurrent = (context: TransportSubmissionContext) => {
     if (closed) throw Error("environment_launch_unavailable");
     assertSubmissionIdentity(context);
-    context.resourceOwner?.assertCurrent();
   };
 
   const attachments = codexAttachmentsService({
@@ -479,8 +476,17 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     }
     const executionId = executionLeases.begin(nativeThreadId, inputId, incarnation);
     try {
-      const snapshot = await executionGit!.reserve({ hostId: "local-codex", threadId: nativeThreadId, inputId });
-      await snapshot.ready();
+      // Git broker setup is optional for the Turn. The ENV stage and the
+      // dispatch guard independently recheck the Human's execution authority.
+      const environment = context.automatedExecution ? {} : await (async () => {
+        try {
+          const snapshot = await executionGit!.reserve({ hostId: "local-codex", threadId: nativeThreadId, inputId });
+          await snapshot.ready();
+          return snapshot.overlay();
+        } catch {
+          return {};
+        }
+      })();
       const current = () => assertEnvironmentCurrent(context);
       current();
       let delivery;
@@ -491,8 +497,9 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       }
       return {
         delivery,
+        assertCurrent: current,
         executionId,
-        environment: snapshot.overlay(),
+        environment,
         settle: (outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) => {
           try {
             if (outcome === "accepted" && nativeTurnId) executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
@@ -535,13 +542,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         assertSubmissionIdentity(context);
         return attachments.prepareInput(threadId, undefined, input);
       }
-      if (clientId || context.sender) {
-        if (!identity) {
-          if (context.sender) throw new Error("Message sender storage is unavailable");
-        } else {
-          identity.recordSubmission({ threadId, clientUserMessageId: clientId ?? "" }, context);
-        }
-      }
+      assertSubmissionIdentity(context);
+      try {
+        identity?.recordSubmission({ threadId, clientUserMessageId: clientId ?? "" }, context);
+      } catch { /* Display metadata does not own message custody. */ }
       return attachments.prepareInput(threadId, clientId, input);
     },
     projectHistory: (method, params, result) => {
@@ -593,7 +597,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           if (nativeThreadId !== publicThreadId) await metadata.bind("local-codex", nativeThreadId, project);
         };
         const actor = context.actorContext;
-        if (!actor || actor.credentialId !== null || !actor.actorId.startsWith("human://"))
+        if (context.automatedExecution || !actor || actor.credentialId !== null || !actor.actorId.startsWith("human://"))
           return { settle() {}, bind };
         const current = () => assertEnvironmentCurrent(context);
         current();
@@ -624,28 +628,25 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             openStores: () => ensureStoresOpen(),
             admitQueued: async (nativeThreadId, inputId, context, permissions, publicThreadId) => {
               if (!executionLeases) throw new Error("git_execution_unavailable");
-              const admitted = !context.executionPrincipal && context.collaborationRequestId
+              const admitted = !context.actorContext && context.collaborationRequestId
                 && inputId === `actor-input:${context.collaborationRequestId}` && publicThreadId
                 ? await options.collaboration?.restoreWorkspaceSubmission?.(publicThreadId, inputId, undefined)
                 : context;
               if (!admitted) throw new Error("git_execution_unavailable");
               admitted.resourceOwner?.assertCurrent();
               const submission = snapshotExecutionSubmission(admitted);
-              if (submission.ownership !== "human" || !submission.principal) throw new Error("git_execution_unavailable");
+              if (submission.ownership !== "human" || !submission.human) throw new Error("execution_authority_unavailable");
               const recorded = {
                 ...submission,
-                principal: Object.freeze({
-                  ...submission.principal,
-                  permissionSelection: typeof permissions === "string" ? permissions : "",
-                }),
+                permissionSelection: typeof permissions === "string" ? permissions : "",
               };
               executionLeases.capture(nativeThreadId, inputId, recorded, "accepted", "queue");
               if (publicThreadId && publicThreadId !== nativeThreadId)
                 executionLeases.capture(publicThreadId, inputId, recorded, "accepted", "queue");
             },
             initiator: (nativeThreadId, inputId) => {
-              const subject = executionLeases?.getSubmission(nativeThreadId, inputId)?.principal?.subject;
-              return typeof subject === "string" ? { subject } : null;
+              const human = executionLeases?.getSubmission(nativeThreadId, inputId)?.human;
+              return human ? { actorId: human.actorId } : null;
             },
             prepareQueued: async (nativeThreadId, inputId, publicThreadId) => {
               const prepared = await prepareTurnExecution(
@@ -660,7 +661,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                     })
                   : null;
                 const selection = (executionLeases?.getSubmission(nativeThreadId, inputId)
-                  ?? executionLeases?.getSubmission(publicThreadId, inputId))?.principal?.permissionSelection;
+                  ?? executionLeases?.getSubmission(publicThreadId, inputId))?.permissionSelection;
                 const read = selection
                   ? object(await reader.request("thread/read", { threadId: nativeThreadId, includeTurns: false }))
                   : undefined;
@@ -755,12 +756,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
           return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
         },
         forRun: async (publicThreadId: string, createdBy: string | null) => {
-          if (!createdBy) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-          const nativeThread = identities.toNative(publicThreadId);
-          const restore = options.collaboration?.restoreWorkspaceSubmission;
-          const found = nativeThread && executionLeases ? executionLeases.humanSubmissionForLogin(nativeThread, createdBy) : null;
-          if (!found || !restore) throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-          return withCapturedPermission(await restore(publicThreadId, found.inputId, found.submission), found.submission);
+          const actor = scheduleCreatorAuthority(createdBy);
+          const restored = options.collaboration?.restoreScheduledSubmission?.(publicThreadId, actor);
+          if (!restored) throw Object.assign(Error("schedule_authority_unavailable"), { permanent: true });
+          return restored;
         },
       }
     : undefined;
@@ -907,6 +906,8 @@ function codexThreadMetadataService(getIdentity: () => ThreadIdentity | undefine
   let inFlight = 0;
   return {
     handles: (method) => getIdentity()?.metadata?.supports(method) === true,
+    capabilities: () => getIdentity()?.metadata?.capabilities ?? {},
+    methods: () => getIdentity()?.metadata?.methods ?? [],
     request: async (method, params) => {
       const metadata = getIdentity()?.metadata;
       if (!metadata) throw Object.assign(new Error("Thread metadata is unavailable"), { code: -32000 });

@@ -86,7 +86,13 @@
 // keeping `cloud-relay-banner-state` and Valdi bundles lazy-loaded. Reserve
 // ~996 B for chunk-hash variance; JS/CSS/chunk limits and demand-only
 // boundaries remain unchanged.
-export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_241_500 });
+// Preemptive reconnect aborts, bounded WebSocket handshake/route timeouts,
+// foreground recovery hints, and persistent stream-fade compositor isolation
+// live on the required connection/transcript startup graph, measuring
+// 1,241,695 B gzip in `build:web` (1,222,577 B in `build:web:release`).
+// Reserve ~805 B for chunk-hash variance; JS/CSS/chunk limits and demand-only
+// boundaries remain unchanged.
+export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_242_500 });
 export const startupJavaScriptChunkBudget = 126;
 export const requiredStartupModule = /\/(?:apps\/workbench-web\/src\/(?:workbench-entry|main)\.tsx?|plugins\/(?:builtin-agents|headless-model-services)\/src\/runtime-entry\.tsx?|plugins\/builtin-agents\/src\/index\.tsx?)$/;
 /** Trusted build owners may add roots and exclusions without relaxing core limits. */

@@ -32,6 +32,15 @@ export function composerConnectionFeedback(
   };
 }
 
+/** Interrupting a Turn requires an active Host connection; retained offline projections cannot be stopped. */
+export function composerStreamingState(
+  phase: AppServerWorkbenchSnapshot["phase"],
+  activeTurn: { readonly status?: string } | null | undefined,
+) {
+  const isStreaming = phase === "ready" && activeTurn != null;
+  return { isStreaming, isStopping: isStreaming && activeTurn.status === "interrupting" };
+}
+
 function ClientUpdateRequired() {
   return <FormattedMessage id="chat.reconnect.updateRequired" defaultMessage="Update or reload to reconnect" />;
 }

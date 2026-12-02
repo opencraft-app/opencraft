@@ -821,7 +821,7 @@ test("the packaged local operator changes live admission and audits writes witho
             return async (...change) => {
               const prepare = beforeMembershipCommit;
               beforeMembershipCommit = undefined;
-              if (prepare) await prepare();
+              if (prepare) await prepare(call);
               return call.setMembership(...change);
             };
           },
@@ -835,11 +835,11 @@ test("the packaged local operator changes live admission and audits writes witho
     provider: "example-identity", subject: "operator-fixture-user",
     displayName: "Fixture User", expiresAt: Date.now() + 60_000,
   };
-  const web = (path, payload, principal = identity) => new Promise((resolve, reject) => {
+  const web = (path, payload) => new Promise((resolve, reject) => {
     const method = payload === undefined ? "GET" : "POST";
     const req = request(server.url + path, { method, headers: {
       host: "fixture.test",
-      [ASSERTION_HEADER]: signer.issue(principal, method, path),
+      [ASSERTION_HEADER]: signer.issue(identity, method, path),
       ...(payload === undefined ? {} : { origin: scope.origin, "content-type": "application/json" }),
     } }, (res) => {
       let body = "";
@@ -868,16 +868,21 @@ test("the packaged local operator changes live admission and audits writes witho
   const actor = JSON.parse((await web("/__opencraft_actors/me")).body).actor;
   assert.equal(actor.kind, "human");
   const newcomer = { ...identity, subject: "newcomer" };
-  // The verified user's first request creates a Human after the CLI selected the unbound subject.
-  beforeMembershipCommit = async () => {
-    const response = await web("/__opencraft_actors/me", undefined, newcomer);
-    assert.equal(response.status, 200);
-    assert.equal(JSON.parse(response.body).actor.kind, "human");
+  const initialMemberships = await command("list");
+  assert.deepEqual(initialMemberships, { members: [], actors: [{ actor_id: actor.id, role: "member", enabled: 1 }] });
+  const initialAudit = await command("audit");
+  assert.equal(initialAudit.events.length, 1);
+  assert.equal(initialAudit.events[0].operator, "verified-provider");
+  // The owner claims the verified subject after target selection and before the
+  // membership write reaches it. The Gateway still has its original projection.
+  beforeMembershipCommit = async (call) => {
+    const { login } = await call.issueLogin(newcomer, null);
+    assert.match(login.context.actorId, /^human:\/\//);
   };
   await assert.rejects(command("grant", "admin", "--binding", newcomer.provider, newcomer.subject),
     /\(409\).*membership_target_changed/);
-  assert.deepEqual(await command("list"), { members: [], actors: [] });
-  assert.deepEqual(await command("audit"), { events: [] });
+  assert.deepEqual(await command("list"), initialMemberships);
+  assert.deepEqual(await command("audit"), initialAudit);
   assert.equal((await web("/__opencraft_access/members", {
     actorId: actor.id, role: "admin", enabled: true,
   })).status, 403);
@@ -899,8 +904,8 @@ test("the packaged local operator changes live admission and audits writes witho
   assert.equal((await web("/__opencraft_access/admission")).status, 403, "explicit revoke trumps implicit admission");
   assert.deepEqual((await command("list")).actors, [{ actor_id: actor.id, role: "member", enabled: 0 }]);
   const { events } = await command("audit");
-  assert.equal(events.length, 5);
-  assert.ok(events.every((event) => event.operator === "local-access-operator"));
+  assert.equal(events.length, initialAudit.events.length + 5);
+  assert.ok(events.slice(0, 5).every((event) => event.operator === "local-access-operator"));
   assert.ok(events.every((event) => event.binding !== session.id), "rejected writes make no audit record");
   await server.close();
   await assert.rejects(access(socket), { code: "ENOENT" });

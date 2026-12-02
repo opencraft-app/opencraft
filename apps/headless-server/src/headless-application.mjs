@@ -312,7 +312,6 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (composition.createServiceIngress !== undefined && typeof composition.createServiceIngress !== "function") throw new Error("Invalid Headless service ingress factory");
   if (composition.selectHostTerminalService !== undefined && typeof composition.selectHostTerminalService !== "function") throw new Error("Invalid Headless terminal selector");
   if (composition.selectHostFiles !== undefined && typeof composition.selectHostFiles !== "function") throw new Error("Invalid Headless workspace file selector");
-  if(composition.workspaceOutputIdentity!==undefined&&typeof composition.workspaceOutputIdentity!=='function')throw Error('Invalid Headless workspace output identity selector');
   validateCodexWorkspaceHooks(composition);
   const workspaceExecution = configuredWorkspaceExecution(options);
   if (composition.close !== undefined && typeof composition.close !== "function") throw new Error("Invalid Headless disposer");
@@ -743,7 +742,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               // as the deployment operator, which this admission then authorizes as it would a login.
               const actor=context.actorContext??operator.context();
               if(!actor)throw Error('Execution admission required');
-              actorCollaboration.authorizeExecution(actor,threadId,inputId,input);
+              actorCollaboration.authorizeExecution(actor,threadId,inputId,input,undefined,context.automatedExecution === true);
             }
             // Continuation uses the previous Turn's recorded delegation.
             await actorCollaboration.admittedExecution(threadId,inputId);
@@ -792,6 +791,17 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               authorize: (context, threadId, inputId, input) => actorCollaboration.authorizeExecution(context, threadId, inputId, input),
               prepare: (context, input) => actorCollaboration.referenceContext(context, input),
               topology: threadId => actorCollaboration.threadTopology(threadId),
+              restoreScheduledSubmission: (threadId, actorContext) => {
+                const assertCurrent = () => {
+                  const serverId = conversationExecution.serverForThread(threadId);
+                  if (!serverId || !actorStore.isCurrent(actorContext)
+                    || !actorCollaboration.conversationAllowed(actorContext, { serverId, threadId }, "execution.delegate"))
+                    throw Error("Schedule Human authority revoked");
+                };
+                assertCurrent();
+                return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true,
+                  resourceOwner: { id: actorContext.actorId, assertCurrent } };
+              },
               restoreWorkspaceSubmission: async (thread, inputId, submission) => {
                 const admitted = submission === undefined && inputId.startsWith('actor-input:')
                   && actorCollaboration.authorizeInput(thread, inputId, 'queue');
@@ -876,7 +886,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             submission: (threadId,inputId) => actorCollaboration.usageSubmission(threadId,inputId),
           },
           collaboration: {
-            workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId,selectIdentity:composition.workspaceOutputIdentity}),
+            workspaceTurnContext: (threadId,turnId) => workspaceTurnOutputContext({collaboration:actorCollaboration,actors:actorStore,threadId,turnId}),
             restoreWorkspaceSubmission: async (thread, inputId, submission) => {
               const admitted = submission === undefined && inputId.startsWith('actor-input:')
                 && actorCollaboration.authorizeInput(thread, inputId, 'queue');

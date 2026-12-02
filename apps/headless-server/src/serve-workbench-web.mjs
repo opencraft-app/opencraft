@@ -912,15 +912,26 @@ export async function createWorkbenchWebServer({
         localAdmission = local;
         if (!local) await accessService?.prepare?.(request);
         admissionStatus = local ? 204 : authService?.invalidSession(request) ? 401 : accessService?.admissionStatus(request) ?? identityService?.admissionStatus(request) ?? 204;
-        submissionContext = local ? { sender: null } : identityService ? identityService.connectionContext(request) : { sender: null };
         principal = local ? null : accessService?.authenticate(request);
-        if (principal && submissionContext) {
-          const claimed = submissionContext.executionPrincipal;
-          if (claimed && (claimed.provider !== principal.provider || claimed.subject !== principal.subject)) throw new Error("Conflicting execution principal");
-          submissionContext = { ...submissionContext,
+        if (principal) {
+          // The authenticated request owns admission. The plugin's optional
+          // display projection may be absent, expired or unavailable.
+          let sender = null, validUntil = principal.expiresAt;
+          try {
+            const projected = identityService?.connectionContext(request);
+            const claimed = projected?.executionPrincipal;
+            if (!claimed || (claimed.provider === principal.provider && claimed.subject === principal.subject)) {
+              if (Number.isFinite(projected?.validUntil)) validUntil = Math.min(validUntil, projected.validUntil);
+              if (validUntil > Date.now() && projected?.sender?.kind === "employee"
+                && /^[A-Za-z0-9._-]{1,128}$/u.test(projected.sender.loginName)) sender = projected.sender;
+            }
+          } catch { /* Display attribution is optional. */ }
+          submissionContext = { sender,
             executionPrincipal: { provider: principal.provider, subject: principal.subject,
-              ...(submissionContext.sender ? { loginName: submissionContext.sender.loginName } : {}) },
-            validUntil: Math.min(submissionContext.validUntil ?? Infinity, principal.expiresAt) };
+              ...(sender ? { loginName: sender.loginName } : {}) },
+            validUntil };
+        } else {
+          submissionContext = local ? { sender: null } : identityService ? identityService.connectionContext(request) : { sender: null };
         }
       }
       if (submissionContext !== null && (typeof submissionContext !== 'object'
@@ -952,6 +963,12 @@ export async function createWorkbenchWebServer({
     };
     const actor = channelSession?.context ?? actorService?.authenticate(request);
     const ownerId = actor?.actorId ?? (principal ? JSON.stringify([principal.provider, principal.subject]) : submissionContext.sender ? `employee:${submissionContext.sender.loginName}` : "local-anonymous");
+    // The synchronous legacy environment can still open a verified login's
+    // existing vault partition. Human-admitted hosts use canonical Actor scope.
+    if (principal && actor?.actorId.startsWith("human://") && !identityService?.executionEnvironment) {
+      const { executionPrincipal: _credential, ...humanSubmission } = submissionContext;
+      submissionContext = humanSubmission;
+    }
     submissionContext = { ...submissionContext, tokenUsageAuthority: () => {
       if (route.socket.destroyed || !actorAllowed() || (submissionContext.validUntil !== undefined && submissionContext.validUntil <= Date.now())) return null;
       const current = actorService?.usageAuthority(route.request);
@@ -1048,7 +1065,7 @@ export async function createWorkbenchWebServer({
           registry: appHostResume,
           // Exact route, Actor, credential and execution identity; no renderer authority.
           identity: JSON.stringify([pathname, ownerId, actor ?? null,
-            channelSession?.context.credentialId ?? null, submissionContext.executionPrincipal ?? null,
+            channelSession?.context.credentialId ?? null, principal ? [principal.provider, principal.subject] : null,
             submissionContext.sender ?? null, submissionContext.validUntil ?? null, localAdmission]),
           route, authority, deadline: admissionDeadline,
         } }));

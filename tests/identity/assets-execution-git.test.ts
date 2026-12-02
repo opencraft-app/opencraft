@@ -496,13 +496,7 @@ test("disable/enable cycles cannot revive an older Actor execution capability", 
       capability: value.OPENCRAFT_GIT_CAPABILITY,
     });
   assert.equal((await open(env)).status, "expired");
-  const current = await f.execution.prepare(f.locator);
-  assert.notEqual(current.key, snapshot.key);
-  assert.equal((await open(current.overlay())).status, "configured");
-  f.actors.setEnabled(f.actorId, false, "fixture");
-  f.actors.setEnabled(f.actorId, true, "fixture");
-  assert.equal((await open(current.overlay())).status, "expired");
-  await assert.rejects(f.execution.prepare(f.locator), "a new Actor generation needs a newly admitted native input");
+  await assert.rejects(f.execution.prepare(f.locator), "membership restore requires a newly admitted Actor generation");
 });
 
 test("native Pi bash consumes the original admitted input and creates a signed commit through the async Git port", async (t) => {
@@ -600,6 +594,10 @@ test("retirement during native inspection cannot start an orphan broker after cl
 test("a verified legacy binding grant still follows core membership admission without a duplicate Actor-only rule", async (t) => {
   const f = await fixture(t);
   f.storage.database.prepare("DELETE FROM actor_members WHERE actor_id=?").run(f.actorId);
+  // Make the fixture match a pre-Human-membership installation: its
+  // access audit has no explicit Actor authority decision.
+  f.storage.database.prepare("UPDATE access_audit SET action=json_remove(action,'$.actorAuthority') WHERE binding=? AND json_valid(action)")
+    .run(f.actorId);
   f.members.set({ provider: f.principal.provider, subject: f.principal.subject }, "member", true, "fixture");
   assert.equal(f.access.admitsActor(f.actorId), true);
   const snapshot = await f.execution.prepare(f.locator);
@@ -650,7 +648,7 @@ test("a held GitHub verification cannot starve a live command authorization read
   assert.equal(retired.status, "expired", "committed credential rotation still retires the old command revision");
 });
 
-test("a provider binding reassignment cannot lend the successor Human credentials to an old native input", async (t) => {
+test("reassignment of a login binding never changes the exact native input’s Human Git account", async (t) => {
   const f = await fixture(t);
   const other = f.actors.resolveHuman({
     provider: "synthetic-other",
@@ -663,7 +661,9 @@ test("a provider binding reassignment cannot lend the successor Human credential
   f.storage.database
     .prepare("UPDATE actor_bindings SET actor_id=? WHERE binding=?")
     .run(other.actorId, JSON.stringify([f.principal.provider, f.principal.subject]));
-  await assert.rejects(f.assets.executionGitGrant(f.locator));
+  const grant = await f.assets.executionGitGrant(f.locator);
+  assert.equal(grant?.scope.account, `actor:${f.actorId}`);
+  assert.notEqual(grant?.scope.account, `actor:${other.actorId}`);
 });
 
 test("historical leases without captured Actor provenance never acquire today's bound Human credentials", async (t) => {

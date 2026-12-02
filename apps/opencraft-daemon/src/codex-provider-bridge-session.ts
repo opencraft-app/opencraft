@@ -191,10 +191,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         }>;
         admitQueued?(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, permissions?: unknown, publicThreadId?: string): void | Promise<void>;
         openStores?(): Promise<void>;
-        initiator?(nativeThreadId: string, inputId: string): { subject: string } | null;
+        initiator?(nativeThreadId: string, inputId: string): { actorId: string } | null;
         prepareQueued?(nativeThreadId: string, inputId: string, publicThreadId: string): Promise<{
           environment: Readonly<Record<string, string>>;
           delivery?: CodexExecutionEnvironmentLaunch;
+          assertCurrent?: () => void;
           sessionMcp?: Record<string, unknown> | null;
           permissions?: Record<string, unknown>;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
@@ -409,10 +410,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const inputId = text(target.clientUserMessageId);
     const id = text(target.id);
     if (!inputId || !id) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
-    if (caller?.executionPrincipal) {
+    if (caller) {
       const initiator = git.initiator?.(nativeThreadId, inputId) ?? git.initiator?.(threadId, inputId);
-      if (!initiator || initiator.subject !== caller.executionPrincipal.subject)
-        throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
+      if (!initiator?.actorId || initiator.actorId !== caller.actorContext?.actorId)
+        throw Object.assign(Error("execution_authority_unavailable"), { kind: "explicit-reject" });
     }
     let preparation: Awaited<ReturnType<NonNullable<typeof git.prepareQueued>>>;
     try { preparation = await git.prepareQueued(nativeThreadId, inputId, threadId); }
@@ -425,6 +426,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
     }
     try {
+      caller?.resourceOwner?.assertCurrent();
+      preparation.assertCurrent?.();
       const started = object(await this.gateway.queue(threadId, "thread/queue/start", {
         queuedSubmissionId: id,
         gitEnvironment: preparation.environment,
@@ -1038,6 +1041,17 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         frame.result = this.policy.topology
           ? projectThreadTopologyResult(pending.method, projected, this.policy.topology)
           : projected;
+      }
+      if (this.policy.exclusive && "result" in frame) {
+        if (["thread/read", "thread/resume", "thread/turns/list", "thread/items/list", "thread/delete"].includes(pending.method)) {
+          this.policy.observeIdentityResult?.(pending.method, pending.params ?? {}, frame.result, null);
+        }
+        if (
+          this.policy.projectHistory &&
+          ["thread/read", "thread/resume", "thread/turns/list", "thread/items/list"].includes(pending.method)
+        ) {
+          frame.result = this.policy.projectHistory(pending.method, pending.params ?? {}, frame.result);
+        }
       }
     }
     this.emit(frame);

@@ -112,7 +112,11 @@ async function dispatch(adapter: HermesAppServerAdapter, request: JsonRpcRequest
       };
     }
     case "turn/start": {
-      const turn = await adapter.startTurn(String(value.threadId ?? ""), value.input);
+      const turn = await adapter.startTurn(
+        String(value.threadId ?? ""),
+        value.input,
+        typeof value.clientUserMessageId === "string" ? value.clientUserMessageId : null,
+      );
       return { turn };
     }
     case "turn/steer":

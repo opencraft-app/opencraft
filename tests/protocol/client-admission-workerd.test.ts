@@ -14,6 +14,7 @@ import { miniflareRuntime } from "../cloudflare/miniflare-runtime.ts";
 import type { TestWebSocket, WorkerInstance, WorkerSpec } from "../cloudflare/worker-runtime.ts";
 import {
   LOCAL_ORIGIN,
+  MEMBER_PASSWORD,
   OWNER_PASSWORD,
   PROOF,
   Browser,
@@ -184,7 +185,9 @@ test(
 
     const memberClient = await open(member, "other-account");
     assert.equal((await memberClient.wire.take()).type, "ready");
-    assert.notEqual((await identify(memberClient.wire)).value, original.value);
+    const originalMember = await identify(memberClient.wire);
+    assert.notEqual(originalMember.value, original.value);
+    const retiredHeaders = headers(member);
     const revoked = new Promise<number>((resolveCode) =>
       memberClient.socket.addEventListener("close", ({ code }) => resolveCode(code)),
     );
@@ -194,7 +197,23 @@ test(
     );
     memberClient.wire.send({ type: "connection/probe", requestId: "revoked" });
     assert.equal(await revoked, 1008);
-    assert.equal((await worker.upgrade(socketUrl("revoked"), headers(member))).status, 403);
+    assert.equal((await worker.upgrade(socketUrl("revoked"), retiredHeaders)).status, 401);
+    const signInMember = () => member.call("/__opencraft_auth/local", {
+      mode: "login", username: "member", password: MEMBER_PASSWORD,
+    });
+    assert.equal((await signInMember()).status, 200);
+    assert.equal((await worker.upgrade(socketUrl("suspended"), headers(member))).status, 403);
+    assert.equal(
+      (await owner.call("/__opencraft_access/members", { actorId: memberId, role: "member", enabled: true })).status,
+      200,
+    );
+    assert.equal((await worker.upgrade(socketUrl("old-after-restore"), retiredHeaders)).status, 401);
+    assert.equal((await worker.upgrade(socketUrl("suspended-after-restore"), headers(member))).status, 401);
+    assert.equal((await signInMember()).status, 200);
+    const restoredMember = await open(member, "restored-member");
+    assert.equal((await restoredMember.wire.take()).type, "ready");
+    assert.notEqual((await identify(restoredMember.wire)).value, originalMember.value);
+    restoredMember.socket.close();
 
     replacement.socket.close();
     await backend.restart();

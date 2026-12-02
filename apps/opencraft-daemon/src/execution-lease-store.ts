@@ -10,9 +10,16 @@ export type ExecutionPrincipal = NonNullable<TransportSubmissionContext["executi
   /** Permission mode captured with a queued input. Empty means the initiator chose none. */
   readonly permissionSelection?: string;
 };
+export interface ExecutionHuman {
+  readonly actorId: string;
+  readonly generation: number;
+}
 export type ExecutionInputKind = "start" | "queue" | "steer" | "system";
 export interface ExecutionSubmission {
   readonly principal: ExecutionPrincipal | null;
+  readonly human?: ExecutionHuman;
+  readonly personalCredentials?: boolean;
+  readonly permissionSelection?: string;
   readonly ownership: "human" | "unowned" | "unknown";
 }
 export interface ExecutionLease extends ExecutionSubmission {
@@ -46,25 +53,62 @@ function text(value: unknown): string {
   return value;
 }
 export function snapshotExecutionSubmission(context: TransportSubmissionContext): ExecutionSubmission {
-  const principal = context.executionPrincipal;
-  if (!principal) return Object.freeze({ principal: null, ownership: context.sender ? "unknown" : "unowned" });
-  text(principal.provider); text(principal.subject);
-  if (!Number.isFinite(context.validUntil) || context.validUntil! <= Date.now()) throw new Error("Execution identity expired");
-  const actor=context.actorContext;
-  const human=actor?.credentialId===null&&actor.actorId.startsWith('human://');
-  if(human&&(!Number.isSafeInteger(actor.generation)||actor.generation<1||!Number.isFinite(actor.expiresAt)||actor.expiresAt<=Date.now()))throw Error('Execution Actor expired');
-  return Object.freeze({ principal: Object.freeze({ provider: principal.provider, subject: principal.subject,
-    ...(principal.loginName ? { loginName: text(principal.loginName) } : {}),
-    ...(human?{actorId:text(actor.actorId),actorGeneration:actor.generation}:{}) }), ownership: "human" });
+  const actor = context.actorContext;
+  const human = actor?.credentialId === null && actor.actorId.startsWith("human://")
+    ? Object.freeze({ actorId: text(actor.actorId), generation: actor.generation })
+    : undefined;
+  if (human && (!Number.isSafeInteger(human.generation) || human.generation < 1
+    || !Number.isSafeInteger(actor!.expiresAt) || actor!.expiresAt <= Date.now()
+    || (context.validUntil !== undefined && (!Number.isFinite(context.validUntil) || context.validUntil <= Date.now()))))
+    throw Error("Execution Actor expired");
+  const candidate = context.automatedExecution ? undefined : context.executionPrincipal;
+  let principal: ExecutionPrincipal | null = null;
+  if (candidate && Number.isFinite(context.validUntil) && context.validUntil! > Date.now()) {
+    try {
+      principal = Object.freeze({
+        provider: text(candidate.provider),
+        subject: text(candidate.subject),
+        ...(candidate.loginName ? { loginName: text(candidate.loginName) } : {}),
+        ...(human ? { actorId: human.actorId, actorGeneration: human.generation } : {}),
+      });
+    } catch (error) {
+      if (!human) throw error;
+    }
+  } else if (candidate && !human) throw Error("Execution identity expired");
+  return Object.freeze({
+    principal,
+    ownership: human || principal ? "human" : context.sender ? "unknown" : "unowned",
+    ...(human ? { human, personalCredentials: !context.automatedExecution } : {}),
+    ...(context.permissionSelection !== undefined ? { permissionSelection: context.permissionSelection } : {}),
+  });
 }
-function submission(row: Record<string, unknown>): ExecutionSubmission {
-  const p = row.principal_json === null ? null : JSON.parse(String(row.principal_json)) as ExecutionPrincipal;
-  return { principal: p ? Object.freeze({ ...p }) : null, ownership: row.ownership as ExecutionSubmission["ownership"] };
+
+/** The historical column keeps the Actor epoch of old rows. A missing
+ * credential marker does not establish that the run was a direct Human input. */
+export function executionSubmissionFromRow(row: Record<string, unknown>): ExecutionSubmission {
+  const record = row.principal_json === null ? null : JSON.parse(String(row.principal_json));
+  const human = typeof record?.actorId === "string" && Number.isSafeInteger(record.actorGeneration)
+    ? Object.freeze({ actorId: record.actorId, generation: record.actorGeneration })
+    : undefined;
+  const principal = typeof record?.provider === "string" && typeof record.subject === "string"
+    ? Object.freeze({
+        provider: record.provider, subject: record.subject,
+        ...(typeof record.loginName === "string" ? { loginName: record.loginName } : {}),
+        ...(typeof record.permissionSelection === "string" ? { permissionSelection: record.permissionSelection } : {}),
+        ...(human ? { actorId: human.actorId, actorGeneration: human.generation } : {}),
+      })
+    : null;
+  return {
+    principal,
+    ownership: row.ownership as ExecutionSubmission["ownership"],
+    ...(human ? { human, personalCredentials: record.personalCredentials === true } : {}),
+    ...(typeof record?.permissionSelection === "string" ? { permissionSelection: record.permissionSelection } : {}),
+  };
 }
 export const executionLeaseSelect = `SELECT l.*,s.principal_json,s.ownership,s.admission FROM execution_leases l
   JOIN execution_submissions s ON s.thread_id=l.thread_id AND s.input_id=l.input_id`;
 export function executionLeaseFromRow(row: Record<string, unknown>): ExecutionLease {
-  return Object.freeze({ ...submission(row), threadId: String(row.thread_id), inputId: String(row.input_id),
+  return Object.freeze({ ...executionSubmissionFromRow(row), threadId: String(row.thread_id), inputId: String(row.input_id),
     executionId: String(row.execution_id), generation: Number(row.generation), turnId: row.turn_id as string | null,
     engineIncarnation: row.engine_incarnation as string | null, admittedAtMs: Number(row.admitted_at_ms),
     endedAtMs: row.ended_at_ms === null ? null : Number(row.ended_at_ms) });
@@ -140,27 +184,44 @@ export class ExecutionLeaseReader {
 export class ExecutionLeaseStore extends ExecutionLeaseReader {
   capture(threadId: string, inputId: string, value: ExecutionSubmission, admission: "pending" | "accepted" = "accepted", kind: ExecutionInputKind = "start"): void {
     text(threadId); text(inputId);
-    if (!["human", "unowned", "unknown"].includes(value.ownership) || (value.ownership === "human") !== (value.principal !== null))
-      throw new Error("Invalid execution ownership");
+    const human = value.human ?? (value.principal?.actorId && value.principal.actorGeneration !== undefined
+      ? { actorId: value.principal.actorId, generation: value.principal.actorGeneration }
+      : undefined);
+    if (!["human", "unowned", "unknown"].includes(value.ownership)
+      || (value.ownership === "human") !== Boolean(value.principal || human))
+      throw Error("Invalid execution ownership");
     if (value.principal) { text(value.principal.provider); text(value.principal.subject); }
-    if(value.principal&&(value.principal.actorId!==undefined||value.principal.actorGeneration!==undefined)
-      &&(!/^human:\/\/[^/]+\/[^/]+$/u.test(value.principal.actorId??'')||!Number.isSafeInteger(value.principal.actorGeneration)||value.principal.actorGeneration!<1))throw Error('Invalid execution Actor');
+    if ((value.principal?.actorId !== undefined || value.principal?.actorGeneration !== undefined)
+      && (!human || human.actorId !== value.principal.actorId || human.generation !== value.principal.actorGeneration))
+      throw Error("Invalid execution Actor");
+    if (human && (!/^human:\/\/[^/]+\/[^/]+$/u.test(human.actorId)
+      || !Number.isSafeInteger(human.generation) || human.generation < 1))
+      throw Error("Invalid execution Actor");
+    const selection = value.permissionSelection ?? value.principal?.permissionSelection;
     const existing = this.getSubmission(threadId, inputId);
     if (existing) {
-      if (existing.ownership !== value.ownership || existing.principal?.provider !== value.principal?.provider
-        || existing.principal?.subject !== value.principal?.subject || (this.inputKind(threadId, inputId) === "steer") !== (kind === "steer")) throw new Error("Submission execution principal is immutable");
-      if(existing.principal?.actorId&&value.principal?.actorId
-        &&(existing.principal.actorId!==value.principal.actorId||existing.principal.actorGeneration!==value.principal.actorGeneration))throw Error('Submission execution Actor is immutable');
-      const incomingSelection = value.principal && Object.hasOwn(value.principal, "permissionSelection")
-        ? value.principal.permissionSelection ?? ""
-        : undefined;
-      if (incomingSelection !== undefined && incomingSelection !== (existing.principal?.permissionSelection ?? ""))
-        throw new Error("Submission permission selection is immutable");
-      // Legacy provenance is never backfilled by a later operator or browser.
-      return; // A renamed display label cannot change or invalidate the original binding.
+      if (existing.ownership !== value.ownership
+        || (this.inputKind(threadId, inputId) === "steer") !== (kind === "steer"))
+        throw Error("Submission execution ownership is immutable");
+      if (existing.human && human) {
+        if (existing.human.actorId !== human.actorId || existing.human.generation !== human.generation)
+          throw Error("Submission execution Actor is immutable");
+      } else if (existing.principal?.provider !== value.principal?.provider
+        || existing.principal?.subject !== value.principal?.subject) {
+        throw Error("Submission execution principal is immutable");
+      }
+      if (selection !== undefined && selection !== (existing.permissionSelection ?? ""))
+        throw Error("Submission permission selection is immutable");
+      return;
     }
+    const record = value.principal || human ? {
+      ...value.principal,
+      ...(human ? { actorId: human.actorId, actorGeneration: human.generation,
+        ...(value.personalCredentials !== undefined ? { personalCredentials: value.personalCredentials } : {}) } : {}),
+      ...(selection !== undefined ? { permissionSelection: selection } : {}),
+    } : null;
     this.db.prepare(`INSERT INTO execution_submissions(thread_id,input_id,principal_json,ownership,submitted_at_ms,admission,input_kind,admission_token) VALUES(?,?,?,?,?,?,?,?)`)
-      .run(threadId, inputId, value.principal ? JSON.stringify(value.principal) : null, value.ownership, Date.now(), admission, kind, admission === "pending" ? randomUUID() : null);
+      .run(threadId, inputId, record ? JSON.stringify(record) : null, value.ownership, Date.now(), admission, kind, admission === "pending" ? randomUUID() : null);
   }
   private inputKind(threadId: string, inputId: string): ExecutionInputKind | null {
     const row = this.db.prepare("SELECT input_kind FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
@@ -168,23 +229,13 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
   }
   getSubmission(threadId: string, inputId: string): ExecutionSubmission | null {
     const row = this.db.prepare("SELECT * FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
-    return row ? submission(row) : null;
+    return row ? executionSubmissionFromRow(row) : null;
   }
   /** Human provenance of one Turn, including after that Turn has ended. */
   humanSubmissionForTurn(threadId: string, turnId: string): { inputId: string; submission: ExecutionSubmission } | null {
     text(threadId); text(turnId);
     const row = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND l.turn_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 1`).get(threadId, turnId);
-    return row ? { inputId: String(row.input_id), submission: submission(row) } : null;
-  }
-  /** Latest accepted Human submission on a Thread whose captured login matches. */
-  humanSubmissionForLogin(threadId: string, loginName: string): { inputId: string; submission: ExecutionSubmission } | null {
-    text(threadId); text(loginName);
-    const rows = this.db.prepare(`${executionLeaseSelect} WHERE l.thread_id=? AND s.ownership='human' AND s.admission='accepted' ORDER BY l.generation DESC LIMIT 32`).all(threadId);
-    for (const row of rows) {
-      const value = submission(row);
-      if (value.principal?.loginName === loginName) return { inputId: String(row.input_id), submission: value };
-    }
-    return null;
+    return row ? { inputId: String(row.input_id), submission: executionSubmissionFromRow(row) } : null;
   }
   begin(threadId: string, inputId: string, engineIncarnation?: string): string {
     text(threadId); text(inputId);

@@ -17,7 +17,7 @@ export interface CapabilityContextOwners {
   /** Host and engine that core routes this server/thread to, or undefined. */
   route(serverId: string, threadId: string): { hostId: string; engine: string } | undefined;
   /** Admitted Actor authority for the run; rejects when none is admitted. */
-  source(serverId: string, threadId: string, execution: Execution): Promise<{ context: ActorContext }>;
+  source(serverId: string, threadId: string, execution: Execution): Promise<{ context: ActorContext; directHuman?: boolean }>;
   /** Current-standing check: enabled human, same generation, still admitted. */
   current(context: ActorContext, serverId: string, threadId: string): boolean;
   bindings(actorId: string): readonly { provider: string; subject: string }[];
@@ -37,19 +37,20 @@ export function createCapabilityContextResolver(owners: CapabilityContextOwners)
     const execution = session.execution;
     if (!execution || (!execution.inputId && !execution.turnId)) return { host };
     const selector = execution.inputId ? { inputId: execution.inputId } : { turnId: execution.turnId! };
-    let context: ActorContext;
+    let source: Awaited<ReturnType<CapabilityContextOwners["source"]>>;
     try {
-      context = (await owners.source(session.serverId, session.threadId, selector)).context;
+      source = await owners.source(session.serverId, session.threadId, selector);
     } catch {
       return { host };
     }
+    const { context, directHuman } = source;
     if (!owners.current(context, session.serverId, session.threadId)) return { host };
     const actor: CapabilityActor = {
       id: context.actorId,
       generation: context.generation,
-      bindings: owners.bindings(context.actorId).map(({ provider, subject }) => ({ provider, subject })),
+      bindings: directHuman === false ? [] : owners.bindings(context.actorId).map(({ provider, subject }) => ({ provider, subject })),
     };
-    const lease = await activeLease(owners, route.hostId, session.threadId, selector, actor, execution);
+    const lease = directHuman === false ? undefined : await activeLease(owners, route.hostId, session.threadId, selector, actor, execution);
     // Authority may be revoked while the lease owner answers.
     if (!owners.current(context, session.serverId, session.threadId)) return { host };
     return { host, actor, ...(lease ? { lease } : {}) } satisfies CapabilityExecutionContext;

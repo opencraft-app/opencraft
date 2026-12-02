@@ -622,7 +622,7 @@ export function connectWebSocketAppHost(
     url.searchParams.set("attempt", attemptId);
     return url.href;
   };
-  let current: { port: WebSocketAppHostPort; client: MessagePortAppHostClient } | null = null;
+  let current: { port: WebSocketAppHostPort; client: MessagePortAppHostClient; leases: number } | null = null;
   let disposed = false;
   let closing = false;
   let recoveryDetached = false;
@@ -666,7 +666,7 @@ export function connectWebSocketAppHost(
     if (!old || old.port.isClosed || old.port.probeAgeMs < 15_000 || validation
       || Date.now() - lastValidationAt < 60_000 || Date.now() < retryAt) return;
     lastValidationAt = Date.now();
-    let candidate: { port: WebSocketAppHostPort; client: MessagePortAppHostClient } | undefined;
+    let candidate: { port: WebSocketAppHostPort; client: MessagePortAppHostClient; leases: number } | undefined;
     let stopped = false;
     const token = { cancel() {
       if (stopped) return;
@@ -699,7 +699,7 @@ export function connectWebSocketAppHost(
           token.cancel();
           for (const transport of [...transports]) transport.notifyRecoveryHint();
         });
-      candidate = {port, client:new MessagePortAppHostClient(port,id)};
+      candidate = {port, client:new MessagePortAppHostClient(port,id), leases:0};
       port.addEventListener("message", event => {
         if ((event.data as {type?:unknown})?.type === "ready") {
           queueMicrotask(() => { if (!stopped && !port.isClosed) port.probeReachability(); });
@@ -800,7 +800,9 @@ export function connectWebSocketAppHost(
         } while ((!current || current.port.isClosed) && Date.now() < retryAt);
         assertCurrent();
         if (disposed) throw new Error("App Host connection is closed");
-        if (current?.port.isClosed && !retireCurrent()) throw new Error("App Host Socket cleanup is in progress");
+        const orphanedHandshake = current !== null && !current.port.isReady && current.leases === 0;
+        if ((current?.port.isClosed || orphanedHandshake) && !retireCurrent())
+          throw new Error("App Host Socket cleanup is in progress");
         // A raw provider callback can synchronously dispose the whole factory.
         if (disposed) throw new Error("App Host connection is closed");
         if (current === null || current.port.isClosed) {
@@ -824,11 +826,22 @@ export function connectWebSocketAppHost(
           port.addEventListener("message", event => {
             if ((event.data as { type?: unknown })?.type === "ready") readyAt = Date.now();
           });
-          try { current = { port, client: new MessagePortAppHostClient(port, id) }; }
+          try { current = { port, client: new MessagePortAppHostClient(port, id), leases: 0 }; }
           catch (error) { port.close(); throw error; }
         }
         const leaseOwner = current;
-        return { transport: leaseOwner.client.createTransport(hostId), attemptId: leaseOwner.port.attemptId,
+        const channel = leaseOwner.client.createTransport(hostId);
+        leaseOwner.leases += 1;
+        let leaseReleased = false;
+        const closeChannel = channel.close.bind(channel);
+        channel.close = () => {
+          if (!leaseReleased) {
+            leaseReleased = true;
+            leaseOwner.leases = Math.max(0, leaseOwner.leases - 1);
+          }
+          return closeChannel();
+        };
+        return { transport: channel, attemptId: leaseOwner.port.attemptId,
           diagnostic: () => leaseOwner.port.failureDiagnostic,
           subscribeStage(listener) {
             const ready = (event: MessageEvent<unknown>) => {

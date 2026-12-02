@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
+import { MemoryTransport } from "@opencraft/appserver-transport-memory";
+import { COLLABORATION_CAPABILITIES } from "@opencraft/appserver-protocol/collaboration";
+import { sendMessage } from "../../apps/opencraft-cli/src/send.js";
+import { ActorStore } from "@opencraft/access-control/actors";
+import { Collaboration, type ConversationExecutionPort, type ExecutionReceipt } from "../../packages/access-control/src/collaboration.js";
+import { ExecutionLeaseStore, snapshotExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
+import { OpenCraftHostStateDatabase } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { restoreWorkspaceQueuedContext } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
 
 function fixture() {
@@ -9,55 +20,136 @@ function fixture() {
     credentialId: null,
     expiresAt: Date.now() + 60_000,
   };
-  const binding = { provider: "local", subject: "alice" };
   let current = true;
-  const bindings = [binding];
-  const dependencies = {
-    actors: { isCurrent: () => current, bindings: () => bindings },
-    executionContext: async () => ({ context, authorityId: "original-admission" }),
-    authority: () => ({ authorizer: context.actorId, expiresAt: context.expiresAt, authorityId: "original-admission" }),
-  };
+  let authorityId = "original-admission";
   return {
     context,
-    bindings,
-    dependencies,
-    revoke: () => {
-      current = false;
+    dependencies: {
+      actors: { isCurrent: () => current && context.expiresAt > Date.now() },
+      executionContext: async () => ({ context, authorityId: "original-admission" }),
+      authority: () => ({ authorizer: context.actorId, expiresAt: context.expiresAt, authorityId }),
     },
+    revoke: () => { current = false; },
+    replaceAuthority: () => { authorityId = "new-admission"; },
   };
 }
 
-test("an admitted offline human input restores its original identity and expiry", async () => {
+test("a queued automation uses its Human authority and cannot inherit personal credentials", async () => {
   const f = fixture();
-  const restored = await restoreWorkspaceQueuedContext(
-    "thread",
-    "actor-input:request",
-    undefined,
-    f.dependencies,
-    true,
-  );
-  assert.equal(restored.executionPrincipal?.subject, "alice");
-  assert.equal(restored.executionPrincipal?.actorId, f.context.actorId);
+  const restored = await restoreWorkspaceQueuedContext("thread", "actor-input:request", undefined, f.dependencies, true);
   assert.equal(restored.validUntil, f.context.expiresAt);
+  assert.equal(restored.executionPrincipal, undefined);
+  const submission = snapshotExecutionSubmission(restored);
+  assert.equal(submission.ownership, "human");
+  assert.equal(submission.personalCredentials, false);
   restored.resourceOwner?.assertCurrent();
-  f.revoke();
-  assert.throws(() => restored.resourceOwner?.assertCurrent());
+  f.replaceAuthority();
+  assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority changed/);
 });
 
-for (const scenario of ["not-admitted", "ordinary-input", "ambiguous", "revoked", "expired", "bot"] as const)
-  test(`offline queue identity refuses ${scenario}`, async () => {
+for (const scenario of ["not-admitted", "ordinary-input", "revoked", "expired", "bot", "old-generation"] as const)
+  test(`queue restoration refuses ${scenario}`, async () => {
     const f = fixture();
-    if (scenario === "ambiguous") f.bindings.push({ provider: "other", subject: "other" });
     if (scenario === "revoked") f.revoke();
     if (scenario === "expired") f.context.expiresAt = Date.now() - 1;
     if (scenario === "bot") f.context.actorId = "session://fixture/bot";
-    await assert.rejects(
-      restoreWorkspaceQueuedContext(
-        "thread",
-        scenario === "ordinary-input" ? "ordinary" : "actor-input:request",
-        undefined,
-        f.dependencies,
-        scenario !== "not-admitted",
-      ),
-    );
+    await assert.rejects(restoreWorkspaceQueuedContext(
+      "thread",
+      scenario === "ordinary-input" ? "ordinary" : "actor-input:request",
+      scenario === "old-generation" ? {
+        ownership: "human", principal: null, human: { actorId: f.context.actorId, generation: 2 },
+      } : undefined,
+      f.dependencies,
+      scenario !== "not-admitted",
+    ));
   });
+
+test("Human conversation sends reach the Host queue across multiple providers and after unbinding", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "human-queue-"));
+  const actors = new ActorStore(join(root, "actors.sqlite"));
+  const hostState = new OpenCraftHostStateDatabase(root);
+  const leases = new ExecutionLeaseStore(hostState.database);
+  const ref = { serverId: "server:fixture:codex", threadId: "bridge:codex:human-queue" };
+  const receipts = new Map<string, ExecutionReceipt>();
+  const admitted: string[] = [];
+  let collaboration!: Collaboration;
+  const port: ConversationExecutionPort = {
+    serverId: ref.serverId,
+    hostId: "local-codex",
+    async discover() { return { conversations: [], nextCursor: null }; },
+    async read() { return { entries: [], watermark: "w0" }; },
+    async readBounded() { return { entries: [], watermark: "w0" }; },
+    async validate() {},
+    async receipt(_binding, id) { return receipts.get(id) ?? null; },
+    async add(binding, id) {
+      const inputId = `actor-input:${id}`;
+      if (!collaboration.authorizeInput(binding.threadId, inputId, "queue")) throw Error("Queue not authorized");
+      const dependencies = {
+        actors,
+        executionContext: (threadId: string, execution: { inputId: string }) => collaboration.executionContext(threadId, execution),
+        authority: (threadId: string, inputId: string) => collaboration.modelExecutionAuthority(threadId, inputId),
+      };
+      await collaboration.admittedExecution(binding.threadId, inputId);
+      const restored = await restoreWorkspaceQueuedContext(binding.threadId, inputId, undefined, dependencies, true);
+      leases.capture(binding.threadId, inputId, snapshotExecutionSubmission(restored), "accepted", "queue");
+      const durable = leases.getSubmission(binding.threadId, inputId)!;
+      const prepared = await restoreWorkspaceQueuedContext(binding.threadId, inputId, durable, dependencies);
+      prepared.resourceOwner?.assertCurrent();
+      assert.equal(durable.ownership, "human");
+      assert.equal(durable.personalCredentials, true);
+      assert.equal(prepared.executionPrincipal, undefined);
+      admitted.push(id);
+      const receipt: ExecutionReceipt = { id: `queue-${id}`, state: "queued", targetTurnId: null };
+      receipts.set(id, receipt);
+      return receipt;
+    },
+    async steer() {},
+    async cancel() { return false; },
+  };
+  collaboration = new Collaboration(join(root, "collaboration.sqlite"), actors, port, Date.now, () => true);
+  t.after(async () => {
+    await collaboration.close();
+    hostState.close();
+    actors.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const expiresAt = Date.now() + 300_000;
+  const human = actors.resolveHuman({ provider: "local", subject: "alice", displayName: "Alice", expiresAt })!;
+  const marker = { provider: "wecom.fixture", subject: "wx_alice", displayName: "Alice", expiresAt };
+  const external = { provider: "external", subject: "1001", displayName: "Alice", expiresAt };
+  const cli = new CollaborationClient(new MemoryTransport({ server: {
+    async receive(raw, peer) {
+      const rpc = JSON.parse(raw);
+      if (rpc.id === undefined) return;
+      try {
+        const result = rpc.method === "initialize"
+          ? { capabilities: { extensions: { "opencraft/collaboration": COLLABORATION_CAPABILITIES } } }
+          : await collaboration.command(human, rpc.params, { sender: null, actorContext: human });
+        peer.send(JSON.stringify({ id: rpc.id, result }));
+      } catch {
+        peer.send(JSON.stringify({ id: rpc.id, error: { code: -32003, message: "Conversation access revoked" } }));
+      }
+    },
+  } }));
+  t.after(() => cli.close());
+  await cli.connect();
+  async function send(key: string) {
+    const result = await sendMessage(cli, ref, {
+      content: key, operationKey: key, generated: false, timeoutMs: null, execution: { mode: "queue" },
+    }, { instanceId: "fixture", actorId: human.actorId, recordsDirectory: root });
+    await collaboration.pump();
+    assert.ok(admitted.includes(result.requestId), "the admitted CLI send is observable at the Host queue");
+  }
+  await send("zero-external");
+  actors.bindHuman(human, marker);
+  actors.bindHuman(human, external);
+  await send("different-providers");
+  const ambiguous = { ...external, subject: "1002" };
+  actors.bindHuman(human, ambiguous);
+  await send("same-provider");
+  actors.unbindHuman(human, external);
+  await send("after-unbind");
+  actors.setEnabled(human.actorId, false, "fixture");
+  await assert.rejects(send("disabled-human"));
+});

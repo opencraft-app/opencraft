@@ -115,3 +115,64 @@ describe("Hermes image submission", () => {
     expect(calls.at(-1)?.params).toEqual({ session_id: "live-1", path: "/tmp/upload.png" });
   });
 });
+
+describe("Hermes clientId reconciliation and active-turn resume", () => {
+  test("reconciles clientUserMessageId across startTurn, queued submissions, and loadThread reloads", async () => {
+    let historyMessages: Array<Record<string, unknown>> = [{ role: "user", text: "repeat", row_id: 1 }, { role: "assistant", text: "ok", row_id: 2 }];
+    const gateway = {
+      onEvent: () => () => undefined,
+      async call(method: string) {
+        if (method === "session.resume") return { session_id: "live-1", stored_session_id: "stored-1", message_count: historyMessages.length, messages: [] };
+        if (method === "session.history") return { count: historyMessages.length, messages: historyMessages };
+        if (method === "session.list") return { sessions: [{ id: "stored-1", title: "Session", preview: "", started_at: 1000, message_count: historyMessages.length, source: "desktop" }] };
+        if (method === "prompt.submit") return { status: "streaming" };
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    const adapter = new HermesAppServerAdapter(gateway as never, "/tmp");
+    const started = await adapter.startTurn("stored-1", [{ type: "text", text: "repeat" }], "client-live-1");
+    expect(started.items[0]?.clientId).toBe("client-live-1");
+
+    historyMessages = [
+      ...historyMessages,
+      { role: "user", text: "repeat", row_id: 3 },
+      { role: "assistant", text: "done", row_id: 4 },
+    ];
+    const reloaded = await adapter.loadThread("stored-1", true);
+    expect(reloaded.turns[0]?.items[0]?.clientId).toBeNull();
+    expect(reloaded.turns[1]?.items[0]?.clientId).toBe("client-live-1");
+  });
+
+  test("seeds activeByLive when resuming a running Hermes session so streaming deltas and completion emit", async () => {
+    let eventHandler: ((event: Record<string, unknown>) => void) | null = null;
+    const gateway = {
+      onEvent(listener: (event: Record<string, unknown>) => void) {
+        eventHandler = listener;
+        return () => { eventHandler = null; };
+      },
+      async call(method: string) {
+        if (method === "session.resume") return { session_id: "live-run", stored_session_id: "stored-run", running: true, message_count: 1, messages: [] };
+        if (method === "session.history") return { count: 1, messages: [{ role: "user", text: "hello", row_id: 1 }] };
+        if (method === "session.list") return { sessions: [{ id: "stored-run", title: "Run", preview: "hello", started_at: 1000, message_count: 1, source: "desktop" }] };
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    const adapter = new HermesAppServerAdapter(gateway as never, "/tmp");
+    const notifications: Array<{ method: string; params: unknown }> = [];
+    adapter.subscribeNotification((method, params) => notifications.push({ method, params }));
+
+    const thread = await adapter.loadThread("stored-run", true);
+    expect(thread.status.type).toBe("active");
+    expect(thread.turns[0]?.status).toBe("inProgress");
+
+    eventHandler?.({ type: "message.delta", session_id: "live-run", payload: { text: "streamed " } });
+    eventHandler?.({ type: "message.complete", session_id: "live-run", payload: { text: "streamed reply", status: "complete" } });
+
+    expect(notifications.map((entry) => entry.method)).toEqual([
+      "item/started",
+      "item/agentMessage/delta",
+      "item/completed",
+      "turn/completed",
+    ]);
+  });
+});

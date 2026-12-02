@@ -11,6 +11,8 @@ export interface OrchestrationMessageOrigin {
   senderConversation: ConversationRef|null; senderTurnId: string|null; operationId: string|null;
   replyExpectation: 'required'|'none'; delegationRevision: number; usageSourceKind: 'human'|'system'; createdAtMs: number;
   assistantGrant?: {actor:ActorContext;profile:string;revision:number;epoch:string};
+  /** Authenticated conversation ingress recorded before handing custody to the Host. */
+  directConversationInput?: true;
   userInputExcerpt?: string;
   childBatchSize?: number;
 }

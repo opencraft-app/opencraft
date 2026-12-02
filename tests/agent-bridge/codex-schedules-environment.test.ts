@@ -4,7 +4,7 @@ import type { ConversationScheduleRun } from "@opencraft/appserver-protocol";
 import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { routedCodexScheduleExecution } from "../../apps/opencraft-daemon/src/codex-schedules-service.js";
 
-test("a schedule without its creator's environment is refused instead of starting empty", async () => {
+test("a schedule without its creator’s Human authority is refused", async () => {
   const sent: string[] = [];
   const run: ConversationScheduleRun = {
     id: "schedule:plan:1",
@@ -35,7 +35,7 @@ test("a schedule without its creator's environment is refused instead of startin
 });
 
 test("a schedule turn carries the creator's permission selection or clears it", async () => {
-  const starts: Record<string, unknown>[] = [];
+  const starts: { params: Record<string, unknown>; context?: TransportSubmissionContext }[] = [];
   const thread = { id: "thread-1", cwd: "/work", status: { type: "idle" } };
   const run: ConversationScheduleRun = {
     id: "schedule:plan:2",
@@ -49,12 +49,14 @@ test("a schedule turn carries the creator's permission selection or clears it", 
   };
   const creator = {
     sender: null,
-    executionPrincipal: { provider: "local", subject: "alice", permissionSelection: "alice-sandbox" },
+    actorContext: { actorId: "human://fixture/alice", generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 },
+    automatedExecution: true,
+    permissionSelection: "alice-sandbox",
     validUntil: Date.now() + 60_000,
   } satisfies TransportSubmissionContext;
   const port = routedCodexScheduleExecution(
-    async (method, params) => {
-      if (method === "turn/start") starts.push(params);
+    async (method, params, _timeout, context) => {
+      if (method === "turn/start") starts.push({ params, context });
       if (method === "thread/read") return { thread };
       if (method === "thread/queue/list") return { data: [] };
       return {};
@@ -65,11 +67,14 @@ test("a schedule turn carries the creator's permission selection or clears it", 
     { forRun: async () => creator },
   );
   assert.equal((await port.submit(run, "do the thing", () => true, "alice")).state, "running");
-  assert.equal(starts[0]?.permissions, "alice-sandbox");
+  assert.equal(starts[0]?.params.permissions, "alice-sandbox");
+  assert.equal(starts[0]?.context?.actorContext?.actorId, creator.actorContext.actorId);
+  assert.equal(starts[0]?.context?.automatedExecution, true);
+  assert.equal(starts[0]?.context?.executionPrincipal, undefined);
   starts.length = 0;
   const cleared = routedCodexScheduleExecution(
-    async (method, params) => {
-      if (method === "turn/start") starts.push(params);
+    async (method, params, _timeout, context) => {
+      if (method === "turn/start") starts.push({ params, context });
       if (method === "thread/read") return { thread };
       if (method === "thread/queue/list") return { data: [] };
       return {};
@@ -79,13 +84,12 @@ test("a schedule turn carries the creator's permission selection or clears it", 
     undefined,
     {
       forRun: async () => ({
-        sender: null,
-        executionPrincipal: { provider: "local", subject: "alice" },
-        validUntil: Date.now() + 60_000,
+        ...creator,
+        permissionSelection: undefined,
       }),
     },
   );
   assert.equal((await cleared.submit(run, "do the thing", () => true, "alice")).state, "running");
-  assert.equal(starts[0]?.permissions, null);
-  assert.equal(starts[0]?.approvalPolicy, "on-request");
+  assert.equal(starts[0]?.params.permissions, null);
+  assert.equal(starts[0]?.params.approvalPolicy, "on-request");
 });

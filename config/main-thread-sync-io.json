@@ -183,7 +183,7 @@
       "SQL statement": 15
     },
     "packages/access-control/src/index.ts": {
-      "SQL statement": 22
+      "SQL statement": 19
     },
     "packages/access-control/src/membership-revocation.ts": {
       "SQL statement": 1

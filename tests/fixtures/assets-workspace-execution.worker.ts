@@ -35,7 +35,7 @@ serveWorkerOwner<FixtureData>(async ({ directory, terminalOwner, sharedViews }) 
   const server = await openServerDatabase(directory),
     actors = new ActorStore(server),
     members = new MembershipStore(server);
-  let actor;
+  let actor, membershipRevision: number;
   try {
     const login = actors.resolveHuman({
       provider: "local",
@@ -46,6 +46,7 @@ serveWorkerOwner<FixtureData>(async ({ directory, terminalOwner, sharedViews }) 
     if (!login) throw Error("Synthetic Actor unavailable");
     actor = actors.get(login.actorId)!;
     if (!members.actorMembership(actor.id)) members.setActor(actor.id, "member", true, "fixture");
+    membershipRevision = members.revocationRevision(actor.id);
   } finally {
     members.close();
     actors.close();
@@ -409,7 +410,7 @@ serveWorkerOwner<FixtureData>(async ({ directory, terminalOwner, sharedViews }) 
         hands?.close();
       }
     },
-    ready: { ...storage.ready, actorId: actor.id, generation: actor.generation },
+    ready: { ...storage.ready, actorId: actor.id, generation: actor.generation, membershipRevision },
     methods: {
       ...storage.methods,
       fixtureBeginFork: (threadId: string) => {

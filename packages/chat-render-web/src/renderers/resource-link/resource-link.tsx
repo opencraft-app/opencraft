@@ -195,25 +195,28 @@ export function createReferenceRenderer(resources: ChatResourcePolicyService) {
     if (node.kind !== "reference") return null;
     const referenceTarget = chatReferenceTarget(node);
     const decision = referenceTarget === null ? null : resources.resolve(referenceTarget, context);
-    const contents = node.segments.map((segment, index) => (
-      <span
-        className={segment.entering && !context.fadeTimeline?.isSettled(segment.key, performance.now()) ? "chat-stream-fade-in" : undefined}
-        key={segment.key}
-        onAnimationEnd={(event) => {
-          if (event.target !== event.currentTarget) return;
-          context.fadeTimeline?.settle(segment.key);
-          context.requestMeasurement?.({
-            geometryChanged: false,
-            reason: "stream-animation",
-          });
-        }}
-        ref={segment.entering && context.fadeTimeline !== undefined ? (element) => {
-          if (element === null) return;
-          element.style.setProperty("--fade-delay", `${context.fadeTimeline?.delayFor(segment.key, performance.now()) ?? 0}ms`);
-        } : undefined}
-        style={segment.entering ? { "--fade-delay": `${context.fadeTimeline?.cachedDelayFor(segment.key, performance.now()) ?? Math.min(index * 16, 96)}ms` } as CSSProperties : undefined}
-      >{segment.text}</span>
-    ));
+    const nowMs = performance.now();
+    const contents = node.segments.map((segment, index) => {
+      const animating = context.fadeTimeline
+        ? context.fadeTimeline.isAnimating(segment.key, segment.entering, nowMs)
+        : segment.entering;
+      return (
+        <span
+          className={animating ? "chat-stream-fade-in" : undefined}
+          key={segment.key}
+          onAnimationEnd={(event) => {
+            if (event.target !== event.currentTarget) return;
+            context.fadeTimeline?.settle(segment.key);
+            context.requestMeasurement?.({
+              geometryChanged: false,
+              reason: "stream-animation",
+            });
+          }}
+          ref={context.fadeTimeline ? (element) => context.fadeTimeline?.apply(element, segment.key, animating, performance.now()) : undefined}
+          style={context.fadeTimeline === undefined && segment.entering ? { "--fade-delay": `${Math.min(index * 16, 96)}ms` } as CSSProperties : undefined}
+        >{segment.text}</span>
+      );
+    });
     if (decision === null || !decision.allowed || decision.target === null) {
       return <span className="chat-inline-code" data-markdown-copy="inline-code" dir="ltr">{contents}</span>;
     }
