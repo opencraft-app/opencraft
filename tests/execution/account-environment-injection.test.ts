@@ -10,7 +10,7 @@ import { EmployeeGitVaultStore } from '@opencraft/execution-environment/employee
 import { AccountEnvironment } from '@opencraft/execution-environment/account-environment';
 import { ExecutionEnvironmentRuntime, environmentProjectId, type EnvironmentExecutionScope } from '@opencraft/execution-environment';
 import { ThreadIdentityDatabase } from '../../apps/opencraft-daemon/src/thread-identity-database.js';
-import { ExecutionLeaseStore } from '../../apps/opencraft-daemon/src/execution-lease-store.js';
+import { ExecutionLeaseStore, snapshotExecutionSubmission } from '../../apps/opencraft-daemon/src/execution-lease-store.js';
 import { HostProcessService } from '../../apps/local-agent-host/src/process-service.js';
 import { PiShellWorker, shellText } from '../../plugins/pi-engine/src/shell.js';
 import { AcpEngine } from '../../plugins/acp-engine/src/index.js';
@@ -81,6 +81,36 @@ test('durable queued execution retains each admitted sender without replacing cr
   assert.equal(restored.snapshot(restored.execution('opencraft-server', 'bound-task', 'other-input')).overlay().SERVICE_KEY, 'bob-global');
   assert.deepEqual(restored.creator('opencraft-server', 'bound-task'), { account: 'employee:alice' });
   assert.deepEqual(restored.snapshot(restored.execution('opencraft-server', 'bound-task', 'unknown-input')).overlay(), {});
+});
+
+test('ENV replay uses current Human credential eligibility and clears historical or automated personal values', async t => {
+  const f = await fixture(t);
+  const human = { actorId: 'human://fixture/alice', generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 };
+  const account = `actor:${human.actorId}`;
+  f.environment.replace(account, { projectId: null }, 0, [entry('human-personal')]);
+  f.runtime.bindCreator(scope('employee:alice'), 'human-thread');
+  const thread = 'human-thread';
+  const direct = snapshotExecutionSubmission({ sender: null, actorContext: human });
+  const automation = snapshotExecutionSubmission({
+    sender: null, actorContext: human, automatedExecution: true,
+    executionPrincipal: { provider: 'employee', subject: 'alice' }, validUntil: human.expiresAt,
+  });
+  const historical = {
+    ownership: 'human' as const,
+    principal: { provider: 'employee', subject: 'alice', actorId: human.actorId, actorGeneration: human.generation },
+  };
+  for (const [inputId, submission, expected] of [
+    ['direct', direct, { SERVICE_KEY: 'human-personal' }],
+    ['historical', historical, {}],
+    ['automated', automation, {}],
+  ] as const) {
+    f.leases.capture(thread, inputId, submission);
+    f.leases.begin(thread, inputId);
+    f.leases.started(thread, inputId, inputId);
+    const replay = f.runtime.execution('opencraft-server', thread, inputId);
+    assert.deepEqual(f.runtime.snapshot(replay).overlay(), expected);
+    f.leases.finished(thread, inputId);
+  }
 });
 
 test('Workbench PTYs use employee/project snapshots and refuse another employee or project control', async t => {

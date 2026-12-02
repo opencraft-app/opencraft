@@ -1,5 +1,5 @@
 import { membershipRevocationRevision } from "@opencraft/access-control/membership-revocation";
-import { executionSubmissionFromRow } from "@opencraft/opencraft-daemon/execution-lease-store";
+import { executionSubmissionFromRow, type ExecutionPrincipal } from "@opencraft/opencraft-daemon/execution-lease-store";
 import { ownedDatabasePath } from "@opencraft/opencraft-daemon/owned-database-path";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -64,6 +64,7 @@ export class GitExecutionAuthority {
     phase: "active" | "pending",
   ): {
     account: string;
+    principal: ExecutionPrincipal | null;
     personalCredentials: boolean;
     authority: string;
     generation: number;
@@ -128,8 +129,9 @@ export class GitExecutionAuthority {
         const principal = submission.principal;
         if (!principal) return null;
         const binding = JSON.stringify([principal.provider, principal.subject]);
+        const generation = submission.human ? "a.generation" : "NULL";
         const actor = actorDb.prepare(
-          `SELECT a.id,a.kind,a.enabled,a.generation,h.enabled AS actor_member_enabled,m.enabled AS binding_member_enabled
+          `SELECT a.id,a.kind,a.enabled,${generation} AS generation,h.enabled AS actor_member_enabled,m.enabled AS binding_member_enabled
            FROM actor_bindings b JOIN actors a ON a.id=b.actor_id
            LEFT JOIN actor_members h ON h.actor_id=a.id LEFT JOIN members m ON m.binding=b.binding WHERE b.binding=?`,
         ).get(binding);
@@ -143,6 +145,7 @@ export class GitExecutionAuthority {
       return {
         ...actorEpoch,
         account,
+        principal: submission.principal,
         personalCredentials: this.accountMode === "principal" || submission.personalCredentials === true,
         inputId: String(row.input_id),
         executionId: String(row.execution_id),

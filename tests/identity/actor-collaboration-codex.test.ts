@@ -248,7 +248,7 @@ test('Human receiving a message in a shared conversation cancels through the rea
   const f=await fixture(t, { useExecutionEnvironment: true });
   const sender=f.actors.resolveHuman({provider:'local',subject:'sender-human',displayName:'Sender',expiresAt:Date.now()+60000})!;
   const receiver=f.actors.resolveHuman({provider:'local',subject:'receiver-human',displayName:'Receiver',expiresAt:Date.now()+60000})!;
-  assert.equal(f.executionEnvironment!.creator('local-codex', f.threadId)?.account, `actor:${f.creator!.actorId}`);
+  assert.equal(f.executionEnvironment!.creator('local-codex', f.threadId)?.account, `local:${f.creator!.actorId}`);
   const started = await f.rpc('turn/start', { threadId:f.threadId, input:[], clientUserMessageId:'initial' }, undefined, false, f.creator);
   assert.ok(started.result, JSON.stringify(started.error));
   const sent=f.service.sendConversation(sender,{reference:{serverId:'fixture',threadId:f.threadId},content:'incoming shared message',idempotencyKey:'shared-incoming'});

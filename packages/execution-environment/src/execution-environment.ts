@@ -67,7 +67,7 @@ export class ExecutionEnvironmentRuntime {
   rememberProjects(hostId: string, projects: readonly { id: string; name: string }[]) { this.metadata.rememberProjects(hostId, projects); }
   projects(hostIds?: string[]): { id: string; name: string }[] { return this.metadata.projects(hostIds); }
   scope(context: TransportSubmissionContext, hostId: string, params: Record<string, unknown>): EnvironmentExecutionScope {
-    return this.metadata.admit(environmentScopeRequest(context, hostId, params, "human"));
+    return this.metadata.admit(environmentScopeRequest(context, hostId, params));
   }
   seal(scope: EnvironmentExecutionScope, method: string, processHandle?: unknown): string {
     return this.vault.sealExecutionContext({ version: 1, scope, method, processHandle: processHandle ?? null, expires: Date.now() + 60_000, nonce: randomUUID() });
@@ -104,8 +104,22 @@ export class ExecutionEnvironmentRuntime {
           JOIN execution_submissions s ON s.thread_id=l.thread_id AND s.input_id=l.input_id
           WHERE l.thread_id=? ${inputId ? 'AND l.input_id=?' : turnId ? 'AND l.turn_id=?' : ''} ORDER BY l.generation DESC LIMIT 1`).get(...(inputId || turnId ? [threadId, inputId ?? turnId!] : [threadId]));
         if (row?.ownership === 'human' && (row.admission === 'accepted' || inputId && row.admission === 'pending') && ['active', 'pending'].includes(String(row.state))) {
-          const principal = JSON.parse(String(row.principal_json));
-          if (text(principal?.provider) && text(principal?.subject)) { account = `${principal.provider}:${principal.subject}`; activeInput = String(row.input_id); activeExecution = String(row.execution_id); leaseGeneration = Number(row.generation); }
+          const identity = JSON.parse(String(row.principal_json));
+          const hasActor = identity?.actorId !== undefined || identity?.actorGeneration !== undefined;
+          if (hasActor) {
+            if (identity.personalCredentials === true && /^human:\/\/[^/]+\/[^/]+$/u.test(identity.actorId ?? "")
+              && Number.isSafeInteger(identity.actorGeneration) && identity.actorGeneration > 0)
+              account = `actor:${identity.actorId}`;
+          } else if (identity?.personalCredentials !== false && text(identity?.provider) && text(identity?.subject)) {
+            // Standalone legacy installations record an authenticated login
+            // but have no Human owner or background Human delegation.
+            account = `${identity.provider}:${identity.subject}`;
+          }
+          if (account !== null) {
+            activeInput = String(row.input_id);
+            activeExecution = String(row.execution_id);
+            leaseGeneration = Number(row.generation);
+          }
         }
       } finally { db.close(); }
     }

@@ -66,7 +66,7 @@ export function environmentScopeRequest(
   identity: "login" | "human" = "login",
 ): EnvironmentScopeRequest {
   context.resourceOwner?.assertCurrent();
-  const actor = identity === "human" && context.actorContext?.credentialId === null
+  const actor = (identity === "human" || !context.executionPrincipal) && context.actorContext?.credentialId === null
     && context.actorContext.actorId.startsWith("human://") ? context.actorContext : undefined;
   if (actor && (!Number.isSafeInteger(actor.generation) || actor.generation < 1
     || !Number.isSafeInteger(actor.expiresAt) || actor.expiresAt <= Date.now()))

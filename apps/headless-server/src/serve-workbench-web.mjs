@@ -916,18 +916,20 @@ export async function createWorkbenchWebServer({
         if (principal) {
           // The authenticated request owns admission. The plugin's optional
           // display projection may be absent, expired or unavailable.
-          let sender = null;
+          let sender = null, validUntil = principal.expiresAt;
           try {
             const projected = identityService?.connectionContext(request);
             const claimed = projected?.executionPrincipal;
-            if ((!claimed || (claimed.provider === principal.provider && claimed.subject === principal.subject))
-              && projected?.validUntil > Date.now() && projected?.sender?.kind === "employee"
-              && /^[A-Za-z0-9._-]{1,128}$/u.test(projected.sender.loginName)) sender = projected.sender;
+            if (!claimed || (claimed.provider === principal.provider && claimed.subject === principal.subject)) {
+              if (Number.isFinite(projected?.validUntil)) validUntil = Math.min(validUntil, projected.validUntil);
+              if (validUntil > Date.now() && projected?.sender?.kind === "employee"
+                && /^[A-Za-z0-9._-]{1,128}$/u.test(projected.sender.loginName)) sender = projected.sender;
+            }
           } catch { /* Display attribution is optional. */ }
           submissionContext = { sender,
             executionPrincipal: { provider: principal.provider, subject: principal.subject,
               ...(sender ? { loginName: sender.loginName } : {}) },
-            validUntil: principal.expiresAt };
+            validUntil };
         } else {
           submissionContext = local ? { sender: null } : identityService ? identityService.connectionContext(request) : { sender: null };
         }
@@ -961,7 +963,9 @@ export async function createWorkbenchWebServer({
     };
     const actor = channelSession?.context ?? actorService?.authenticate(request);
     const ownerId = actor?.actorId ?? (principal ? JSON.stringify([principal.provider, principal.subject]) : submissionContext.sender ? `employee:${submissionContext.sender.loginName}` : "local-anonymous");
-    if (actor?.actorId.startsWith("human://")) {
+    // The synchronous legacy environment can still open a verified login's
+    // existing vault partition. Human-admitted hosts use canonical Actor scope.
+    if (principal && actor?.actorId.startsWith("human://") && !identityService?.executionEnvironment) {
       const { executionPrincipal: _credential, ...humanSubmission } = submissionContext;
       submissionContext = humanSubmission;
     }

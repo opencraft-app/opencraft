@@ -15,7 +15,7 @@ export interface GitOriginLeaseReader {
   resolveJobOrigin(input: { threadId: string; engineIncarnation: string; startedAtMs: number; uncertaintyMs: number; bootId?: string; startedAtBootMs?: number }):
     GitOriginLeaseResolution | Promise<GitOriginLeaseResolution>;
 }
-export type GitOriginLeaseResolution = { status: 'unknown' } | { status: 'active' | 'expired' | 'unowned'; lease: { principal: { provider: string; subject: string } | null; executionId: string } };
+export type GitOriginLeaseResolution = { status: 'unknown' } | { status: 'active' | 'expired' | 'unowned'; lease: { principal: { provider: string; subject: string } | null; executionId: string; human?: object; personalCredentials?: boolean } };
 const verifiedExecutables = new WeakMap<DatabaseSync, Map<string, string>>();
 const executableChecks = new WeakMap<DatabaseSync, Map<string, Promise<boolean>>>();
 /** Resolve only the official persistent npm transport's unique direct child.
