@@ -2883,6 +2883,28 @@ test('detail disclosures reserve two readers and cancel queued work without send
   } finally { await h.close(); }
 });
 
+test('An inline Item detail is streamed in chunks of at most 1 MiB that rejoin to the whole Item', async () => {
+  const body = Buffer.from(Array.from({ length: 2.7 * 1024 * 1024 }, (_, index) => 97 + (index % 26)));
+  const preview = { id: 'inline', type: 'agentMessage', sender: { actorId: 'verified' },
+    historyDetail: { cursor: 'inline-detail', byteLength: body.length, sha256: 'inline-body' } };
+  const full = { id: 'inline', type: 'agentMessage', sender: { actorId: 'verified' }, text: body.toString('latin1') };
+  const h = await createHarness({ historyMode: 'paginated', readHistory: true, itemDetails: true, turnsPages: {
+    null: { data: [{ id: 'tail', items: [preview] }], nextCursor: null },
+    'inline-detail': { data: [{ id: 'tail', items: [full] }], nextCursor: null },
+  } });
+  try {
+    await h.runtime.resume.read('thread-one');
+    const received: Uint8Array[] = [];
+    await h.runtime.resume.streamItemDetail('thread-one', 'inline', (bytes, metadata) => {
+      assert.ok(bytes.length <= 1024 * 1024, `chunk of ${bytes.length} bytes exceeds 1 MiB`);
+      assert.deepEqual(metadata.sender, { actorId: 'verified' });
+      received.push(bytes);
+    });
+    assert.ok(received.length >= 3);
+    assert.deepEqual(JSON.parse(Buffer.concat(received).toString('utf8')), full);
+  } finally { await h.close(); }
+});
+
 test('Items beyond the inline budget expose a bounded streaming API and retain projected metadata', async () => {
   const length = 70 * 1024 * 1024, preview = { id: 'large', type: 'agentMessage', sender: { actorId: 'verified' },
     historyDetail: { cursor: 'large-detail', byteLength: length, sha256: 'same-body' } };
