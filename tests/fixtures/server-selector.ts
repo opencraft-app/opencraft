@@ -3,7 +3,7 @@ import { createServer, request } from 'node:http';
 import { Readable } from 'node:stream';
 import { once } from 'node:events';
 import { generateKeyPairSync, randomBytes, createHash } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -31,7 +31,7 @@ export async function virtualFetch(url:string, init:{headers?:Record<string,stri
     });req.on('error',reject);req.end(init.body);
   });
 }
-export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;appServerTarget?:string;webRoot?:string;appHost?:()=>unknown;defaultUsers?:readonly string[];legacyDefaultUsers?:readonly string[];entryName?:string;sshPublicAccess?:boolean;admissionFault?:(id:string)=>number|undefined;serverPaths?:ServerPaths;serverPresentation?: () => Promise<ReadonlyMap<string, ServerPresentation>>;fileDownloads?:()=>HostFileDownloads;entryProtocol?:'http'|'https'}={}) {
+export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;appServerTarget?:string;webRoot?:string;appHost?:()=>unknown;defaultUsers?:readonly string[];legacyDefaultUsers?:readonly string[];entryName?:string;sshPublicAccess?:boolean;admissionFault?:(id:string)=>number|undefined;serverPaths?:ServerPaths;serverPresentation?: () => Promise<ReadonlyMap<string, ServerPresentation>>;fixtureHead?:(id:string)=>string;fileDownloads?:()=>HostFileDownloads;entryProtocol?:'http'|'https'}={}) {
   const directory=await mkdtemp(join(tmpdir(),'server-selector-')),cleanup:(()=>unknown)[]=[];
   cleanup.push(()=>rm(directory,{recursive:true,force:true}));
   const pair=generateKeyPairSync('ed25519'),privateKey=pair.privateKey.export({format:'pem',type:'pkcs8'}).toString(),publicKey=pair.publicKey.export({format:'pem',type:'spki'}).toString();
@@ -47,7 +47,13 @@ export async function selectorFixture(options:{entryOrigin?:EntryOriginResolver;
     const grants=id==='join'?{alice:'admin',bob:'member'}:{alice:'member',carol:'admin'};
     for(const [subject,role] of Object.entries(grants))store.set(principals[subject]!,role as 'admin'|'member',true,'fixture-administrator');
     const access=new InstanceAccess(store,[new AssertionProvider(scope,publicKey)]);
-    const root=options.webRoot??join(directory,id);if(!options.webRoot){await mkdir(root);await writeFile(join(root,'index.html'),`<!doctype html><html><head><title>${id}</title></head><body><h1>${id}</h1><a id="switch" href="/servers">切换服务器</a></body></html>`);}
+    const root=options.webRoot??join(directory,id);if(!options.webRoot){
+      await mkdir(root);
+      const head = options.fixtureHead?.(id) ?? '';
+      const image = options.fixtureHead ? '<img src="/fixture-inert-body">' : '';
+      await writeFile(join(root,'index.html'),`<!doctype html><html><head><title>${id}</title>${head}</head><body><h1>${id}</h1><a id="switch" href="/servers">切换服务器</a>${image}</body></html>`);
+      if(options.fixtureHead) await copyFile(new URL('../../apps/workbench-web/public/opencraft-icon.svg', import.meta.url), join(root, 'fixture-logo.svg'));
+    }
     const oa=new FixtureRequestIdentity(req=>access.authenticate(req));cleanup.push(()=>oa.close());
     const appHost=options.appHost?.();if(appHost)cleanup.push(()=>(appHost as any).close());
     const sshManagement=options.sshPublicAccess !== true ? null : await SshManagement.open({directory:join(directory,id+'-ssh'),publicAccess:options.sshPublicAccess,resetConnection:async()=>{},connectConnection:async()=>{}});

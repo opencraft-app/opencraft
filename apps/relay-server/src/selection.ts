@@ -79,30 +79,55 @@ export function parseSelectionDefaults(input: unknown): ReadonlyMap<string, stri
   return new Map(entries as [string,string][]);
 }
 const selectionLogos = String.raw`function(root) {
+  async function readHead(response) {
+    const reader = response.body?.getReader();
+    if (!reader) return '';
+    const decoder = new TextDecoder();
+    let html = '', remaining = 64 * 1024;
+    try {
+      while (remaining > 0) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        html += decoder.decode(value.subarray(0, remaining), { stream: true });
+        remaining -= value.byteLength;
+        const end = html.search(/<\/head\s*>/iu);
+        if (end >= 0) return html.slice(0, end);
+      }
+      return '';
+    } finally {
+      void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
   for (const image of root.querySelectorAll('img[data-logo-source]:not([data-logo-started])')) {
     image.dataset.logoStarted = 'true';
     const fallback = image.previousElementSibling;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const timedOut = new Promise(resolve => controller.signal.addEventListener('abort', () => {
+      image.removeAttribute('src');
+      resolve(false);
+    }, { once: true }));
     const show = async url => {
+      if (controller.signal.aborted || !image.isConnected) return false;
       image.src = url;
-      try { await image.decode(); } catch { return false; }
+      const decoded = await Promise.race([image.decode().then(() => true, () => false), timedOut]);
+      if (!decoded || controller.signal.aborted) return false;
       image.hidden = false;
       fallback.hidden = true;
       return true;
     };
     const source = image.dataset.logoSource;
-    if (source) { show(source); continue; }
+    if (source) { void show(source).catch(() => {}).finally(() => clearTimeout(timer)); continue; }
     const base = image.closest('a[data-server]').getAttribute('href');
-    const timeout = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(5000) : undefined;
     fetch(base, {
-      credentials: 'same-origin', headers: { accept: 'text/html' }, redirect: 'error', signal: timeout
-    }).then(response => response.ok && response.headers.get('content-type')?.includes('text/html') ? response.text() : '').then(async html => {
-      if (!image.isConnected) return;
-      const headEnd = html.search(/<\/head\s*>/iu);
-      if (headEnd < 0) return;
+      credentials: 'same-origin', headers: { accept: 'text/html' }, redirect: 'error', signal: controller.signal
+    }).then(response => response.ok && response.headers.get('content-type')?.includes('text/html') ? readHead(response) : '').then(async html => {
+      if (!html || !image.isConnected) return;
       // Template content is inert. Inspect the Workbench head without starting
       // its scripts, requesting embedded resources, or committing a choice.
       const head = document.createElement('template');
-      head.innerHTML = html.slice(0, headEnd);
+      head.innerHTML = html;
       const candidates = [];
       const installed = head.content.querySelector('script#opencraft-user-plugins[type="application/json"]');
       const deployment = head.content.querySelector('script#opencraft-deployment-config[type="application/json"]');
@@ -115,17 +140,20 @@ const selectionLogos = String.raw`function(root) {
         }
       } catch { /* A Workbench with no readable plug-in metadata can still publish an icon. */ }
       candidates.push(...Array.from(head.content.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]'),
-        link => link.getAttribute('href')));
+        link => link.getAttribute('href')).slice(0, 4));
+      const tried = new Set();
       for (const asset of candidates) {
+        if (controller.signal.aborted || !image.isConnected) break;
         if (typeof asset !== 'string' || !asset || asset.startsWith('//')) continue;
         const ownPath = asset.startsWith('/') && !asset.startsWith(base) ? base + asset.slice(1) : asset;
         let url;
         try { url = new URL(ownPath, location.origin + base); } catch { continue; }
         if (url.origin !== location.origin || url.username || url.password || !url.pathname.startsWith(base)
-          || url.pathname === base + 'opencraft-icon.svg') continue;
+          || url.pathname === base + 'opencraft-icon.svg' || tried.has(url.href)) continue;
+        tried.add(url.href);
         if (await show(url.href)) break;
       }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => clearTimeout(timer));
   }
 }`;
 

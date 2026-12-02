@@ -76,8 +76,10 @@ test("real browser, Headless and Relay builds resolve public core exports and pr
     assert.equal(module.verified.node.type, "span");
     assert.equal(module.verified.node.fake, undefined);
     const nodeEntry = path.join(temporary, "entry.mjs");
+    const selectorSource = path.join(core, "apps/relay-server/src/selection.ts");
     await writeFile(nodeEntry, `import {createBrowserHistory} from "@opencraft/browser-core";
       import {readFileSync} from "node:fs"; import {value} from ${JSON.stringify(packageName)};
+      export { selectorPage } from ${JSON.stringify(selectorSource)};
       export const result = { size: createBrowserHistory().entries.length, value, node: typeof readFileSync };`);
     const bundle = path.join(temporary, "out.mjs");
     await buildHeadlessBundle(bundle, { headlessEntry: nodeEntry });
@@ -97,6 +99,11 @@ test("real browser, Headless and Relay builds resolve public core exports and pr
     const managedIcon = await readFile(path.join(managed.packageRoot, "runtime/default-server.webp"));
     assert.equal(managedIcon.toString("ascii", 8, 12), "WEBP");
     assert.deepEqual(managedIcon, standaloneIcon);
+    for (const bundle of [path.join(relay.output, "relay.mjs"), path.join(managed.packageRoot, "runtime/relay.mjs")]) {
+      const { selectorPage } = await import(pathToFileURL(bundle).href);
+      const html = await selectorPage({ provider: "test", subject: "member" }, [{ id: "team", name: "Team", status: "offline" }], false);
+      assert.ok(html.includes("data:image/webp;base64," + standaloneIcon.toString("base64")));
+    }
     for (const relative of ["runtime/relay.mjs", "execution/gateway.mjs"]) {
       assert.deepEqual((await import(pathToFileURL(path.join(managed.packageRoot, relative)).href)).result,
         { size: 0, value: "product", node: "function" });
