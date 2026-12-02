@@ -73,6 +73,8 @@ export const table_ioa_presence_sync = sqliteTable("ioa_presence_sync", {
 export const table_ioa_thread_creators = sqliteTable("ioa_thread_creators", {
   "thread_id": text("thread_id").notNull(),
   "login_name": text("login_name"),
+  "creator_actor_id": text("creator_actor_id"),
+  "creator_display_name": text("creator_display_name"),
 }, table => [
   primaryKey({ columns: [table["thread_id"]] }),
 ]);

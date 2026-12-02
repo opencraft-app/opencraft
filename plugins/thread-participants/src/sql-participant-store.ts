@@ -3,6 +3,7 @@
 // Worker in `participant-store.ts`) and on the SQL of the object that owns the
 // thread identity tables. The tables and their migrations belong to that owner.
 import type { SqlDatabase, SqlStatement } from "@opencraft/sql";
+import { parseHumanThreadCreator, type HumanThreadCreator } from "@opencraft/appserver-protocol";
 import { isParticipantName } from "./contract";
 import type { ParticipantApply, ParticipantProjection, ParticipantWrite } from "./store-protocol";
 
@@ -52,12 +53,12 @@ export class SqlParticipantStore {
       participants: database.prepare(`SELECT login_name FROM ioa_message_presence
         WHERE thread_id=? GROUP BY login_name ORDER BY MAX(rowid) ASC`),
       revision: database.prepare("SELECT revision FROM ioa_participant_state WHERE thread_id=?"),
-      creator: database.prepare("SELECT login_name FROM ioa_thread_creators WHERE thread_id=?"),
+      creator: database.prepare("SELECT login_name, creator_actor_id, creator_display_name FROM ioa_thread_creators WHERE thread_id=?"),
       bump: database.prepare(`INSERT INTO ioa_participant_state VALUES(?,1)
         ON CONFLICT(thread_id) DO UPDATE SET revision=revision+1`),
       insertPresence: database.prepare("INSERT OR IGNORE INTO ioa_message_presence VALUES(?,?,?)"),
       clearPresence: database.prepare("DELETE FROM ioa_message_presence WHERE thread_id=?"),
-      insertCreator: database.prepare("INSERT OR IGNORE INTO ioa_thread_creators VALUES(?,?)"),
+      insertCreator: database.prepare("INSERT OR IGNORE INTO ioa_thread_creators(thread_id,login_name,creator_actor_id,creator_display_name) VALUES(?,?,?,?)"),
       clearCreator: database.prepare("DELETE FROM ioa_thread_creators WHERE thread_id=?"),
       clearSync: database.prepare("DELETE FROM ioa_presence_sync WHERE thread_id=?"),
       sender: database.prepare("SELECT sender_json FROM message_senders WHERE thread_id=? AND client_message_id=?"),
@@ -91,10 +92,11 @@ export class SqlParticipantStore {
   }
 
   /** The first creation record wins, including an anonymous one. */
-  recordCreator(threadId: string, loginName: string | null): ParticipantWrite {
+  recordCreator(threadId: string, loginName: string | null, creator?: HumanThreadCreator): ParticipantWrite {
     if (loginName !== null && !isParticipantName(loginName)) throw new Error("Invalid creation identity");
+    const human = parseHumanThreadCreator(creator);
     const changed = this.#transaction(() => {
-      if (!Number(this.#statements.insertCreator.run(threadId, loginName).changes)) return false;
+      if (!Number(this.#statements.insertCreator.run(threadId, loginName, human?.actorId ?? null, human?.displayName ?? null).changes)) return false;
       this.#statements.bump.run(threadId);
       return true;
     });
@@ -129,11 +131,13 @@ export class SqlParticipantStore {
   }
 
   #projection(threadId: string): ParticipantProjection {
-    const creator = this.#statements.creator.get(threadId)?.login_name;
+    const row = this.#statements.creator.get(threadId);
+    const humanCreator = parseHumanThreadCreator({ actorId: row?.creator_actor_id, displayName: row?.creator_display_name });
     return {
       threadId,
       revision: Number(this.#statements.revision.get(threadId)?.revision ?? 0),
-      creator: typeof creator === "string" ? creator : null,
+      creator: typeof row?.login_name === "string" ? row.login_name : null,
+      ...(humanCreator ? { humanCreator } : {}),
       participants: this.#participants(threadId),
     };
   }

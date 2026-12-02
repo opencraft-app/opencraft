@@ -1,3 +1,4 @@
+import type { HumanThreadCreator } from "@opencraft/appserver-protocol";
 import type { ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
 
 /** Engine identity is independent of the gateway connection and native protocol. */
@@ -17,7 +18,7 @@ export interface AgentDriverCreation {
 export interface AgentDriverContract {
   setTitle?(operationId: string, threadId: string, title: string, canAdmit: () => boolean): Promise<void>;
   prepare?(operationId: string, sourceThreadId: string, args: Record<string, unknown>, canAdmit: () => boolean, callbackIncarnation?: string): Promise<Record<string, unknown>>;
-  create(operationId: string, sourceThreadId: string, settings: Record<string, unknown>, canAdmit: () => boolean): Promise<AgentDriverCreation | {
+  create(operationId: string, sourceThreadId: string, settings: Record<string, unknown>, canAdmit: () => boolean, creator?: HumanThreadCreator): Promise<AgentDriverCreation | {
     rejected: { status: number; allocation?: AgentDriverCreation };
   }>;
   createRoot?(operationId: string, settings: Record<string, unknown>, canAdmit: () => boolean): Promise<AgentDriverCreation | { rejected: { status: number } }>;

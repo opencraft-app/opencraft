@@ -1,4 +1,4 @@
-import type { MessageSender } from "@opencraft/appserver-protocol";
+import type { HumanThreadCreator, MessageSender } from "@opencraft/appserver-protocol";
 
 /** Host-owned history access for optional product metadata. Never model input. */
 export interface ThreadMetadataContext {
@@ -27,7 +27,7 @@ export interface ThreadMetadataExtension {
   readonly capabilities: Readonly<Record<string, unknown>>;
   supports(method: string): boolean;
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
-  observeResult(method: string, params: Record<string, unknown>, result: unknown, sender?: MessageSender | null): void;
+  observeResult(method: string, params: Record<string, unknown>, result: unknown, sender?: MessageSender | null, creator?: HumanThreadCreator): void;
   observeNotification(message: Record<string, unknown>): void;
   /** Server-owned catalog discovery can refresh derived metadata without mounted rows. */
   observeCatalog?(threadIds: readonly string[]): void;

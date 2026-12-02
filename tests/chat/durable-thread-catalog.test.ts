@@ -33,18 +33,23 @@ test("v4 to v5 migration preserves every existing row and checksum history; tamp
       INSERT INTO ioa_participant_state VALUES('t',7); INSERT INTO message_sender_origins VALUES('t','m','parent');
       INSERT INTO codex_host_queue VALUES('q','t','client','[]',1,1,1,'queued',NULL,NULL);`);
     const oldTables = ["message_senders", "ioa_thread_creators", "ioa_message_presence", "ioa_participant_state", "message_sender_origins", "codex_host_queue"];
-    const tables = oldTables.map(table => table === "codex_host_queue" ? "opencraft_host_queue" : table);
+    const migratedRows = (db: DatabaseSync) => oldTables.map(table => table === "ioa_thread_creators"
+      ? db.prepare("SELECT thread_id,login_name FROM ioa_thread_creators").all()
+      : db.prepare(`SELECT * FROM ${table === "codex_host_queue" ? "opencraft_host_queue" : table}`).all());
     const before = oldTables.map(table => old.prepare(`SELECT * FROM ${table}`).all());
     const history = old.prepare("SELECT * FROM schema_migrations ORDER BY version").all(); old.close();
     let owner = new OpenCraftHostStateDatabase(root);
     assert.equal(owner.outcome.status, "migrated"); assert.ok(owner.outcome.backupPath); assert.deepEqual(owner.outcome.movedAsidePaths, []);
-    assert.deepEqual(tables.map(table => owner.database.prepare(`SELECT * FROM ${table}`).all()), before);
+    assert.deepEqual(migratedRows(owner.database), before);
+    const creator = owner.database.prepare("SELECT creator_actor_id,creator_display_name FROM ioa_thread_creators WHERE thread_id='t'").get();
+    assert.equal(creator?.creator_actor_id, null);
+    assert.equal(creator?.creator_display_name, null);
     assert.deepEqual(owner.database.prepare("SELECT * FROM schema_migrations WHERE version<=4 ORDER BY version").all(), history);
     assert.equal(owner.database.prepare("SELECT MAX(version) AS n FROM schema_migrations").get()?.n, resolveStoreMigrations("opencraft-host-state-database", OPENCRAFT_HOST_STATE_MIGRATIONS).at(-1)!.version);
     owner.close(); owner = new OpenCraftHostStateDatabase(root); assert.equal(owner.outcome.status, "up-to-date"); owner.close();
     const tamper = new DatabaseSync(path); tamper.exec("UPDATE schema_migrations SET checksum='tampered' WHERE version=4"); tamper.close();
     assert.throws(() => new OpenCraftHostStateDatabase(root), e => e instanceof SqliteLifecycleError && e.kind === "history-mismatch");
-    const read = new DatabaseSync(path, {readOnly: true}); assert.deepEqual(tables.map(table => read.prepare(`SELECT * FROM ${table}`).all()), before); read.close();
+    const read = new DatabaseSync(path, {readOnly: true}); assert.deepEqual(migratedRows(read), before); read.close();
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 

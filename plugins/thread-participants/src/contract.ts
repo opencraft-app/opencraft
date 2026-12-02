@@ -1,3 +1,5 @@
+import { parseHumanThreadCreator, type HumanThreadCreator } from "@opencraft/appserver-protocol";
+
 /** Batch read of verified Thread participants. Params: `{ threadIds: string[] }` (1..100). */
 export const THREAD_PARTICIPANTS_LIST = "opencraft/thread-participants/list";
 /** Host notification after a Thread's participant projection changed: `{ threadId, revision }`. */
@@ -24,6 +26,8 @@ export interface ThreadParticipants {
   readonly pending?: boolean;
   /** Absent on older Hosts; null means no verified creation identity is known. */
   readonly creator?: string | null;
+  /** Original Human who authorized creation, when an Actor admission recorded it. */
+  readonly humanCreator?: HumanThreadCreator;
 }
 
 /** The verified sender name grammar the Host accepts for submissions. */
@@ -49,6 +53,7 @@ export function parseThreadParticipantsResponse(value: unknown, threadIds: reado
   };
   for (const outcome of value.data) {
     const row = claim(outcome);
+    const humanCreator = parseHumanThreadCreator(row.humanCreator);
     if (
       typeof row.revision !== "number" ||
       !Number.isSafeInteger(row.revision) ||
@@ -58,7 +63,8 @@ export function parseThreadParticipantsResponse(value: unknown, threadIds: reado
       !row.participants.every(isParticipantName) ||
       new Set(row.participants).size !== row.participants.length ||
       (row.pending !== undefined && typeof row.pending !== "boolean") ||
-      (row.creator != null && !isParticipantName(row.creator))
+      (row.creator != null && !isParticipantName(row.creator)) ||
+      (row.humanCreator !== undefined && !humanCreator)
     ) {
       throw new Error("Invalid participant row");
     }
@@ -68,6 +74,7 @@ export function parseThreadParticipantsResponse(value: unknown, threadIds: reado
       participants: row.participants as string[],
       ...(row.pending !== undefined ? { pending: row.pending as boolean } : {}),
       ...(row.creator !== undefined ? { creator: row.creator as string | null } : {}),
+      ...(humanCreator ? { humanCreator } : {}),
     });
   }
   for (const outcome of value.errors ?? []) errors.add(claim(outcome).threadId);
