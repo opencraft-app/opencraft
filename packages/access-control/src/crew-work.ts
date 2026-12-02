@@ -2,6 +2,7 @@ import { encodeBase64, randomUUID } from "./portable-crypto.js";
 import type { SqlDatabase } from '@opencraft/sql';
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { ActorStore } from "./actors.js";
+import type { AvatarReadScope } from "./native-channels.js";
 import { CrewContact } from "./crew-contact.js";
 
 /** Bot-to-Bot hand-offs allowed under one root before the work must be escalated. */
@@ -346,17 +347,24 @@ export class CrewWork {
     const model = row.model_selection
       ? (JSON.parse(String(row.model_selection)) as { providerId: string; modelId: string })
       : null;
+    const scope: AvatarReadScope = new Map();
     const members = this.db
       .prepare(
         `SELECT a.id AS actorId,a.display_name AS displayName,a.kind FROM collaboration_space_members m
       JOIN actors a ON a.id=m.actor_id WHERE m.space_id=?`,
       )
       .all(space)
-      .map((r) => ({
-        actorId: String(r.actorId),
-        displayName: String(r.displayName),
-        kind: r.kind === "human" ? ("human" as const) : ("session" as const),
-      }));
+      .map((r) => {
+        const actorId = String(r.actorId);
+        const kind = r.kind === "human" ? ("human" as const) : ("session" as const);
+        const avatar = kind === "human" ? this.crew.avatarFor(actorId, scope) : null;
+        return {
+          actorId,
+          displayName: String(r.displayName),
+          kind,
+          ...(avatar ? { avatar } : {}),
+        };
+      });
     return {
       botId: String(row.bot_id),
       epoch: String(row.epoch),

@@ -906,6 +906,8 @@ function codexThreadMetadataService(getIdentity: () => ThreadIdentity | undefine
   let inFlight = 0;
   return {
     handles: (method) => getIdentity()?.metadata?.supports(method) === true,
+    capabilities: () => getIdentity()?.metadata?.capabilities ?? {},
+    methods: () => getIdentity()?.metadata?.methods ?? [],
     request: async (method, params) => {
       const metadata = getIdentity()?.metadata;
       if (!metadata) throw Object.assign(new Error("Thread metadata is unavailable"), { code: -32000 });

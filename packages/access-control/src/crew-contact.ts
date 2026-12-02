@@ -1,6 +1,8 @@
 import type { SqlDatabase } from '@opencraft/sql';
 import type { ActorContext } from "@opencraft/identity-core/actors";
+import type { ChannelIdentityAvatar } from "@opencraft/appserver-protocol";
 import type { ActorStore } from "./actors.js";
+import type { AvatarReadScope, ChannelAvatar, ChannelAvatarSubject } from "./native-channels.js";
 
 /** A phonebook entry lets a Bot find someone and hand them work; both travel together. */
 export const PHONEBOOK_ACTIONS = ["message.send", "execution.queue"] as const;
@@ -8,6 +10,7 @@ export interface PhonebookEntry {
   actorId: string;
   displayName: string;
   kind: "human" | "session";
+  avatar?: ChannelIdentityAvatar;
 }
 /** What a member sees when opening a Bot's phonebook: its entries, who could be added, and whether they may edit. */
 export interface PhonebookView {
@@ -46,6 +49,8 @@ const invalid = (): never => {
 export class CrewContact {
   /** A standalone collaboration repository has no spaces; crew rules then stand aside entirely. */
   readonly #spaces: boolean;
+  avatarForSender?: (subject: ChannelAvatarSubject, scope: AvatarReadScope) => ChannelAvatar | null;
+  admittedActor: (actorId: string) => boolean = () => true;
   constructor(
     private readonly db: SqlDatabase,
     private readonly actors: ActorStore,
@@ -103,8 +108,44 @@ export class CrewContact {
     return this.#role(space, target) !== null && this.actors.can(context, target, action);
   }
 
+  /** Presentation-only avatar key for an enabled, admitted human member. */
+  avatarFor(actorId: string, scope: AvatarReadScope): ChannelIdentityAvatar | null {
+    if (!this.avatarForSender) return null;
+    const actor = this.actors.get(actorId);
+    if (!actor || actor.kind !== "human" || !actor.enabled || !this.admittedActor(actor.id)) return null;
+    try {
+      const value = this.avatarForSender({ actorId: actor.id }, scope);
+      if (
+        !value ||
+        typeof value.kind !== "string" ||
+        !value.kind ||
+        value.kind.length > 64 ||
+        typeof value.name !== "string" ||
+        !value.name ||
+        value.name.length > 256 ||
+        /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value.kind + value.name)
+      )
+        return null;
+      return { kind: value.kind, name: value.name };
+    } catch {
+      return null;
+    }
+  }
+
+  #entry(row: Record<string, unknown>, scope: AvatarReadScope): PhonebookEntry {
+    const actorId = String(row.actorId);
+    const kind = row.kind === "human" ? ("human" as const) : ("session" as const);
+    const avatar = kind === "human" ? this.avatarFor(actorId, scope) : null;
+    return {
+      actorId,
+      displayName: String(row.displayName),
+      kind,
+      ...(avatar ? { avatar } : {}),
+    };
+  }
+
   /** Any member of the Bot's space may read its phonebook; it is part of how the team works. */
-  phonebook(context: ActorContext, botId: unknown): PhonebookEntry[] {
+  phonebook(context: ActorContext, botId: unknown, scope: AvatarReadScope = new Map()): PhonebookEntry[] {
     const space = this.#botFor(botId);
     if (!this.#role(space, context.actorId)) denied();
     return this.db
@@ -115,18 +156,21 @@ export class CrewContact {
       WHERE g.actor_id=? AND g.action='message.send' AND g.enabled=1 AND a.enabled=1
       ORDER BY a.display_name,a.id`,
       )
-      .all(space, String(botId)) as unknown as PhonebookEntry[];
+      .all(space, String(botId))
+      .map((row) => this.#entry(row as Record<string, unknown>, scope));
   }
 
   view(context: ActorContext, botId: unknown): PhonebookView {
-    const entries = this.phonebook(context, botId),
+    const scope: AvatarReadScope = new Map();
+    const entries = this.phonebook(context, botId, scope),
       space = this.#botFor(botId);
     const members = this.db
       .prepare(
         `SELECT a.id AS actorId,a.display_name AS displayName,a.kind FROM collaboration_space_members m
       JOIN actors a ON a.id=m.actor_id WHERE m.space_id=? AND m.actor_id<>? AND a.enabled=1 ORDER BY a.display_name,a.id`,
       )
-      .all(space, String(botId)) as unknown as PhonebookEntry[];
+      .all(space, String(botId))
+      .map((row) => this.#entry(row as Record<string, unknown>, scope));
     const operator = this.actors.get(context.actorId);
     return { entries, members, editable: operator?.kind === "human" && this.#role(space, context.actorId) === "owner" };
   }
@@ -134,6 +178,7 @@ export class CrewContact {
   /** The spaces the caller belongs to, with their members; the instance-wide default space is left out. */
   teams(context: ActorContext): CrewTeam[] {
     if (!this.#spaces) return [];
+    const scope: AvatarReadScope = new Map();
     const spaces = this.db
       .prepare(
         `SELECT s.id,s.name,s.open_contact,m.role FROM collaboration_spaces s
@@ -153,9 +198,7 @@ export class CrewContact {
         )
         .all(String(space.id))
         .map((r) => ({
-          actorId: String(r.actorId),
-          displayName: String(r.displayName),
-          kind: r.kind === "human" ? ("human" as const) : ("session" as const),
+          ...this.#entry(r as Record<string, unknown>, scope),
           role: r.role === "owner" ? ("owner" as const) : ("member" as const),
         })),
     }));
