@@ -884,7 +884,7 @@ export function useMultiHostThreadCatalog(): {
   const goalSources = useMemo(() => hosts.flatMap((host, index): SidebarGoalSource[] => {
     const profile = application.profiles.find(value => value.hostId === host.hostId)!;
     const runtime = application.registry.peekRuntime(host.hostId);
-    if (!runtime || !admitted[index] || !displayable[index] || phases[index] !== "ready" || queries[index]?.hasNextPage) return [];
+    if (!runtime || !admitted[index] || !displayable[index] || phases[index] !== "ready") return [];
     const epoch = profile.hostKind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : undefined;
     return [{
       goals: runtime.resources.goals,
@@ -908,7 +908,7 @@ export function useMultiHostThreadCatalog(): {
   useEffect(() => {
     const scope = application.threadAttention.getScope();
     for (const [index, host] of hosts.entries()) {
-      if (!admitted[index] || !displayable[index] || queries[index]?.hasNextPage) continue;
+      if (!admitted[index] || !displayable[index]) continue;
       const profile = application.profiles.find(value => value.hostId === host.hostId)!;
       void application.threadAttention.catchUp(profile, queries[index]?.data?.data ?? [], () => {
         const current = application.hostProfiles.getSnapshot().profiles.find(value => value.hostId === host.hostId);
