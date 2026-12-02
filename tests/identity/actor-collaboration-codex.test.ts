@@ -76,7 +76,7 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
     const id = `controller-${next++}`, frame = JSON.stringify({ id, method, params, collaborationRequestId: trusted, [LOGICAL_CLIENT_FIELD]: 'controller' });
     if (raw || (!trusted && !actor)) await adapter.send(frame);
     else await adapter.sendWithContext(frame, { sender: null, collaborationRequestId: trusted, actorContext:actor,
-      ...(actor ? { executionPrincipal: { provider: 'local', subject: actor.actorId }, validUntil: Date.now() + 60_000 } : {}) });
+      ...(actor ? { validUntil: actor.expiresAt } : {}) });
     const deadline = Date.now() + 5_000;
     while (Date.now() < deadline) { const result = frames.find(f => f.id === id); if (result) return result; await new Promise(resolve => setTimeout(resolve, 5)); }
     throw new Error('RPC timeout: ' + method);
@@ -248,7 +248,7 @@ test('Human receiving a message in a shared conversation cancels through the rea
   const f=await fixture(t, { useExecutionEnvironment: true });
   const sender=f.actors.resolveHuman({provider:'local',subject:'sender-human',displayName:'Sender',expiresAt:Date.now()+60000})!;
   const receiver=f.actors.resolveHuman({provider:'local',subject:'receiver-human',displayName:'Receiver',expiresAt:Date.now()+60000})!;
-  assert.equal(f.executionEnvironment!.creator('local-codex', f.threadId)?.account, `local:${f.creator!.actorId}`);
+  assert.equal(f.executionEnvironment!.creator('local-codex', f.threadId)?.account, `actor:${f.creator!.actorId}`);
   const started = await f.rpc('turn/start', { threadId:f.threadId, input:[], clientUserMessageId:'initial' }, undefined, false, f.creator);
   assert.ok(started.result, JSON.stringify(started.error));
   const sent=f.service.sendConversation(sender,{reference:{serverId:'fixture',threadId:f.threadId},content:'incoming shared message',idempotencyKey:'shared-incoming'});

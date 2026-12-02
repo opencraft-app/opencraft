@@ -113,6 +113,31 @@ test('ENV replay uses current Human credential eligibility and clears historical
   }
 });
 
+test('a Human lease needs a live matching login to use a legacy ENV partition', async t => {
+  const f = await fixture(t);
+  const host = 'opencraft-server', threadId = 'legacy-human', inputId = 'input';
+  const expiresAt = Date.now() + 60_000;
+  const actorContext = { actorId: 'human://fixture/alice', generation: 1, credentialId: null, expiresAt };
+  let revoked = false;
+  const context = {
+    sender: null, actorContext, validUntil: expiresAt,
+    executionPrincipal: { provider: 'employee', subject: 'alice' },
+    resourceOwner: { id: actorContext.actorId, assertCurrent() { if (revoked) throw Error('revoked'); } },
+  };
+  f.environment.replace(`actor:${actorContext.actorId}`, { projectId: null }, 0, [entry('human-personal')]);
+  f.leases.capture(threadId, inputId, snapshotExecutionSubmission(context));
+  f.leases.begin(threadId, inputId);
+  f.leases.started(threadId, 'turn', inputId);
+  const replay = (live?: typeof context) =>
+    f.runtime.snapshot(f.runtime.execution(host, threadId, inputId, undefined, undefined, live)).overlay();
+  assert.deepEqual(f.runtime.snapshot(f.runtime.scope(context, host, { threadId })).overlay(), { SERVICE_KEY: 'alice-global' });
+  assert.deepEqual(replay(context), { SERVICE_KEY: 'alice-global' });
+  assert.deepEqual(replay(), { SERVICE_KEY: 'human-personal' });
+  assert.deepEqual(replay({ ...context, executionPrincipal: { provider: 'employee', subject: 'bob' } }), { SERVICE_KEY: 'human-personal' });
+  revoked = true;
+  assert.deepEqual(replay(context), { SERVICE_KEY: 'human-personal' });
+});
+
 test('Workbench PTYs use employee/project snapshots and refuse another employee or project control', async t => {
   const f = await fixture(t), service = new HostProcessService(f.runtime); t.after(() => service.close());
   const launch = async (id: string, execution: EnvironmentExecutionScope) => {

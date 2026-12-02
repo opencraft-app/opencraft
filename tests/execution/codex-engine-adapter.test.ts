@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
-import { AppServerRpcError } from "@opencraft/appserver-client";
+import { AppServerRpcError, type TransportSubmissionContext } from "@opencraft/appserver-client";
 import { AccountPoolStore, ModelGatewayStore } from "@opencraft/account-pool-host";
 import { OPENCRAFT_ATTACHMENT_STAGING_EXTENSION, OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, OPENCRAFT_THREAD_QUEUE_EXTENSION, OPENCRAFT_THREAD_START_DURABILITY_EXTENSION, OPENCRAFT_PERMISSION_MODES_EXTENSION } from "@opencraft/appserver-protocol";
 import { CodexEngineAdapter } from "../../apps/opencraft-daemon/src/codex-engine-adapter.js";
@@ -2441,6 +2441,54 @@ const temporaryHistoryFailure = new AppServerRpcError({
   data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true },
 });
 
+test("revocation during the final tool refresh prevents native Turn dispatch", { timeout: 10_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "codex-revoked-dispatch-"));
+  const frames: Record<string, unknown>[] = [];
+  const preparing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let refreshes = 0;
+  let revoked = false;
+  const adapter = createRoutingAdapter(root, frames, 0, undefined, undefined, undefined, false, undefined, async () => {
+    if (++refreshes === 2) {
+      preparing.resolve();
+      await release.promise;
+    }
+    return null;
+  });
+  t.after(async () => {
+    release.resolve();
+    await adapter.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await adapter.connect();
+  await initializeClient(adapter, frames, "writer");
+  const rpc = (id: string, method: string, params: object) =>
+    JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: "writer" });
+  await adapter.send(rpc("create", "thread/start", { cwd: root, testNoServerRequest: true }));
+  const { result } = await waitFor(frames, frame => frame.id === "create") as any;
+  const submission = adapter.sendWithContext(rpc("turn", "turn/start", {
+    threadId: result.thread.id, clientUserMessageId: "revoked-input", input: [{ type: "text", text: "fixture" }],
+  }), {
+    sender: { kind: "employee", loginName: "alice" },
+    validUntil: Date.now() + 60_000,
+    resourceOwner: { id: "fixture", assertCurrent() { if (revoked) throw Error("private diagnostic"); } },
+  });
+  await preparing.promise;
+  revoked = true;
+  release.resolve();
+  await assert.rejects(submission, { message: "App resource authority revoked" });
+  await adapter.send(rpc("read", "test/readAcceptedInputs", {}));
+  const native = await waitFor(frames, frame => frame.id === "read") as any;
+  assert.deepEqual(native.result.data, []);
+  await adapter.send(rpc("queue", "thread/queue/add", {
+    threadId: result.thread.id, clientUserMessageId: "next-input", input: [{ type: "text", text: "next input" }],
+  }));
+  await waitFor(frames, frame => frame.method === "turn/started");
+  await adapter.send(rpc("read-next", "test/readAcceptedInputs", {}));
+  const next = await waitFor(frames, frame => frame.id === "read-next") as any;
+  assert.deepEqual(next.result.data.map((row: any) => row.params.clientUserMessageId), ["next-input"]);
+});
+
 for (const fixture of [
   { name: "closed connection", transient: true, error: new Error("Codex AppServer closed") },
   { name: "busy history reader", transient: true, error: temporaryHistoryFailure },
@@ -2834,16 +2882,42 @@ async function sharedCredentialAdapter(t: test.TestContext, withMcp = false) {
   const write = internal.writePhysical.bind(internal);
   internal.writePhysical = async (message: any, ...args: any[]) => { writes.push(structuredClone(message)); return write(message, ...args); };
   let sequence = 0;
-  const request = async (method: string, params: Record<string, unknown>, user: string | null = null) => {
+  const request = async (method: string, params: Record<string, unknown>, user: string | TransportSubmissionContext | null = null) => {
     const id = 'credential-case:' + ++sequence;
     await adapter.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: 'viewer' }),
-      { sender: null, ...(user ? { executionPrincipal: { provider: 'employee', subject: user }, validUntil: Date.now() + 60_000 } : {}) });
+      typeof user === 'object' && user !== null ? user : {
+        sender: null, ...(user ? { executionPrincipal: { provider: 'employee', subject: user }, validUntil: Date.now() + 60_000 } : {}),
+      });
     return await waitFor(frames, row => row.id === id) as any;
   };
   await adapter.connect(); await initializeClient(adapter, frames, 'viewer');
   t.after(async () => { await adapter.close(); runtime.close(); vault.close(); await rm(root, { recursive: true, force: true }); });
   return { request, runtime, writes, internal, root, frames, reservations, reservation };
 }
+
+test('legacy Human first Turn retains the verified login environment installed at creation', async t => {
+  const f = await sharedCredentialAdapter(t);
+  const expiresAt = Date.now() + 60_000;
+  const context = {
+    sender: null,
+    actorContext: { actorId: 'human://fixture/alice', credentialId: null, generation: 1, expiresAt },
+    executionPrincipal: { provider: 'employee', subject: 'alice' },
+    validUntil: expiresAt,
+    resourceOwner: { id: 'human://fixture/alice', assertCurrent() {} },
+  };
+  const created = await f.request('thread/start', { cwd: f.root, testNoServerRequest: true }, context);
+  assert.ok(created.result, JSON.stringify(created.error));
+  const threadId = created.result.thread.id;
+  assert.deepEqual(f.runtime.creator('local-codex', threadId), { account: 'employee:alice' });
+  // This Native owner can retain its creation configuration but cannot switch
+  // environments through a handoff before the first input.
+  f.internal.canInjectEnvironment = async () => false;
+  const started = await f.request('turn/start', {
+    threadId, input: [{ type: 'text', text: 'first input' }], clientUserMessageId: 'human-first',
+  }, context);
+  assert.ok(started.result, JSON.stringify(started.error));
+  assert.equal(((await f.request('test/readAcceptedInputs', {})).result as any).data.length, 1);
+});
 
 test('unsupported empty environment rejects a shared participant before Native receives input', async t => {
   const f = await sharedCredentialAdapter(t);

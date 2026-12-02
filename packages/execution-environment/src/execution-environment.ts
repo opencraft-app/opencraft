@@ -67,7 +67,9 @@ export class ExecutionEnvironmentRuntime {
   rememberProjects(hostId: string, projects: readonly { id: string; name: string }[]) { this.metadata.rememberProjects(hostId, projects); }
   projects(hostIds?: string[]): { id: string; name: string }[] { return this.metadata.projects(hostIds); }
   scope(context: TransportSubmissionContext, hostId: string, params: Record<string, unknown>): EnvironmentExecutionScope {
-    return this.metadata.admit(environmentScopeRequest(context, hostId, params));
+    // Mixed legacy sessions may use a login partition under their live guard.
+    // Without that guard, a Human scope only selects its Actor partition.
+    return this.metadata.admit(environmentScopeRequest(context, hostId, params, context.resourceOwner ? 'login' : 'human'));
   }
   seal(scope: EnvironmentExecutionScope, method: string, processHandle?: unknown): string {
     return this.vault.sealExecutionContext({ version: 1, scope, method, processHandle: processHandle ?? null, expires: Date.now() + 60_000, nonce: randomUUID() });
@@ -87,9 +89,11 @@ export class ExecutionEnvironmentRuntime {
     this.consumed.set(value.nonce, value.expires);
     return this.admittedScope(Object.freeze({ ...scope }));
   }
-  /** Durable original execution provenance, also used for scheduler/recovery
-   * launches. A reconnecting browser never replaces its principal. */
-  execution(hostId: string, threadId: string, inputId?: string, projectId?: string | null, turnId?: string): EnvironmentExecutionScope {
+  /** Durable execution provenance. A live direct submission can still use
+   * the verified legacy login it was admitted with. Recovery cannot infer a
+   * login from a historical lease. */
+  execution(hostId: string, threadId: string, inputId?: string, projectId?: string | null, turnId?: string,
+    submission?: TransportSubmissionContext): EnvironmentExecutionScope {
     let account: string | null = null;
     let activeInput: string | undefined, activeExecution: string | undefined, leaseGeneration: number | undefined;
     const codex = hostId === 'local-codex';
@@ -108,8 +112,18 @@ export class ExecutionEnvironmentRuntime {
           const hasActor = identity?.actorId !== undefined || identity?.actorGeneration !== undefined;
           if (hasActor) {
             if (identity.personalCredentials === true && /^human:\/\/[^/]+\/[^/]+$/u.test(identity.actorId ?? "")
-              && Number.isSafeInteger(identity.actorGeneration) && identity.actorGeneration > 0)
+              && Number.isSafeInteger(identity.actorGeneration) && identity.actorGeneration > 0) {
               account = `actor:${identity.actorId}`;
+              const actor = submission?.actorContext;
+              const principal = submission?.executionPrincipal;
+              if (inputId && submission?.resourceOwner && !submission.automatedExecution
+                && actor?.credentialId === null && actor.actorId === identity.actorId
+                && actor.generation === identity.actorGeneration && actor.expiresAt > Date.now()
+                && principal && principal.provider === identity.provider && principal.subject === identity.subject) {
+                try { account = environmentScopeRequest(submission, hostId, {}).account; }
+                catch { /* A retired login cannot select its legacy vault partition. */ }
+              }
+            }
           } else if (identity?.personalCredentials !== false && text(identity?.provider) && text(identity?.subject)) {
             // Standalone legacy installations record an authenticated login
             // but have no Human owner or background Human delegation.

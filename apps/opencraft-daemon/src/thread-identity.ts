@@ -12,6 +12,8 @@ export type ThreadMetadataFactory = (database: DatabaseSync, context: ThreadMeta
 
 export function assertSubmissionIdentity(context: TransportSubmissionContext): void {
   const submission = snapshotExecutionSubmission(context);
+  try { context.resourceOwner?.assertCurrent(); }
+  catch { throw new Error("App resource authority revoked"); }
   // Legacy connections may have only the installation's signed employee
   // context. A Human admission is independent of this display projection.
   if (!submission.human && context.sender) {

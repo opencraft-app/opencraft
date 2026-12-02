@@ -265,7 +265,6 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const assertEnvironmentCurrent = (context: TransportSubmissionContext) => {
     if (closed) throw Error("environment_launch_unavailable");
     assertSubmissionIdentity(context);
-    context.resourceOwner?.assertCurrent();
   };
 
   const attachments = codexAttachmentsService({
@@ -544,7 +543,6 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         return attachments.prepareInput(threadId, undefined, input);
       }
       assertSubmissionIdentity(context);
-      context.resourceOwner?.assertCurrent();
       try {
         identity?.recordSubmission({ threadId, clientUserMessageId: clientId ?? "" }, context);
       } catch { /* Display metadata does not own message custody. */ }
