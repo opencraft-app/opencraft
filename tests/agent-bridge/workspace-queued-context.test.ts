@@ -61,3 +61,73 @@ for (const scenario of ["not-admitted", "ordinary-input", "ambiguous", "revoked"
       ),
     );
   });
+
+test("multi-binding actor restores the exact authenticated binding recorded at admission", async () => {
+  const f = fixture();
+  f.bindings.splice(0, f.bindings.length,
+    { provider: "tencentoa", subject: "1001" },
+    { provider: "wecom", subject: "wx_alice" },
+  );
+  const restored = await restoreWorkspaceQueuedContext(
+    "thread",
+    "actor-input:request",
+    undefined,
+    {
+      ...f.dependencies,
+      executionContext: async () => ({
+        context: f.context,
+        authorityId: "original-admission",
+        executionPrincipal: { provider: "wecom", subject: "wx_alice" },
+      }),
+    },
+    true,
+  );
+  assert.equal(restored.executionPrincipal?.provider, "wecom");
+  assert.equal(restored.executionPrincipal?.subject, "wx_alice");
+  assert.equal(restored.executionPrincipal?.actorId, f.context.actorId);
+  restored.resourceOwner?.assertCurrent();
+  // Unbinding the recorded provider revokes the restored authority immediately.
+  f.bindings.splice(1, 1);
+  assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority changed/);
+});
+
+test("multi-binding actor without recorded binding uses installation selectIdentity and enforces its fence", async () => {
+  const f = fixture();
+  f.bindings.splice(0, f.bindings.length,
+    { provider: "wecom", subject: "wx_alice" },
+    { provider: "tencentoa", subject: "1001" },
+  );
+  let selectorLive = true;
+  const selectIdentity = (context: { actorId: string }, actors: { bindings(id: string): { provider: string; subject: string }[] }) => {
+    const matches = actors.bindings(context.actorId).filter((b) => b.provider === "tencentoa");
+    if (matches.length !== 1) throw Error("Workspace output identity unavailable");
+    const subject = matches[0]!.subject;
+    return {
+      principal: { provider: "tencentoa", subject },
+      assertCurrent() {
+        const current = actors.bindings(context.actorId).filter((b) => b.provider === "tencentoa");
+        if (!selectorLive || current.length !== 1 || current[0]!.subject !== subject)
+          throw Error("Workspace output authority revoked");
+      },
+    };
+  };
+  const restored = await restoreWorkspaceQueuedContext(
+    "thread",
+    "actor-input:request",
+    undefined,
+    { ...f.dependencies, selectIdentity },
+    true,
+  );
+  assert.equal(restored.executionPrincipal?.provider, "tencentoa");
+  assert.equal(restored.executionPrincipal?.subject, "1001");
+  restored.resourceOwner?.assertCurrent();
+  selectorLive = false;
+  assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority revoked/);
+  // Missing or duplicate selected-provider bindings fail closed.
+  selectorLive = true;
+  f.bindings.splice(1, 1);
+  await assert.rejects(
+    restoreWorkspaceQueuedContext("thread", "actor-input:request", undefined, { ...f.dependencies, selectIdentity }, true),
+    /identity unavailable/,
+  );
+});

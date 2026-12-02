@@ -244,6 +244,29 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   )
                   .get(payload.threadId, turnId, payload.threadId, turnId)
               : null;
+          let executionPrincipal: { provider: string; subject: string } | undefined;
+          if (row && inputId) {
+            const originRow = db
+              .prepare("SELECT origin_json FROM opencraft_input_origins WHERE thread_id=? AND input_id=?")
+              .get(payload.threadId, inputId);
+            if (originRow && typeof originRow.origin_json === "string") {
+              try {
+                const origin = JSON.parse(originRow.origin_json) as {
+                  kind?: unknown;
+                  executionPrincipal?: { provider?: unknown; subject?: unknown };
+                };
+                const principal = origin?.kind === "user" ? origin.executionPrincipal : undefined;
+                if (
+                  typeof principal?.provider === "string" &&
+                  principal.provider &&
+                  typeof principal?.subject === "string" &&
+                  principal.subject
+                ) {
+                  executionPrincipal = { provider: principal.provider, subject: principal.subject };
+                }
+              } catch { /* Ignore malformed provenance; restoration fails closed without a verified binding. */ }
+            }
+          }
           result =
             row &&
             (!turnId ||
@@ -253,7 +276,12 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   "SELECT 1 FROM conversation_turn_authorities WHERE thread_id=? AND turn_id=? AND authority_id=?",
                 )
                 .get(payload.threadId, turnId, row.id))
-              ? { ...row, turn_id: turnId ?? row.turn_id, execution_relation: ledger.relation(payload.threadId) }
+              ? {
+                  ...row,
+                  turn_id: turnId ?? row.turn_id,
+                  execution_relation: ledger.relation(payload.threadId),
+                  ...(executionPrincipal ? { execution_principal: executionPrincipal } : {}),
+                }
               : null;
           break;
         }

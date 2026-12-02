@@ -28,6 +28,15 @@ export interface ActorSshKeyAuthority {
   /** An explicit, durable membership revocation (not a transient admission refusal). */
   revoked(actorId: string): boolean;
   bindings(actorId: string): readonly { readonly provider: string; readonly subject: string }[];
+  selectIdentity?(context: {
+    readonly actorId: string;
+    readonly generation: number;
+    readonly credentialId: null;
+    readonly expiresAt: number;
+  }): {
+    readonly principal: { readonly provider: string; readonly subject: string };
+    assertCurrent(): void;
+  };
   administrator(actorId: string): boolean;
   /** Subscribes to committed Actor and membership changes; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
@@ -308,17 +317,63 @@ export class ActorSshKeys {
     if (expected.length !== offered.length || !timingSafeEqual(expected, offered)) return null;
     const actorId = row.actorId;
     const expiresAt = this.#now() + SSH_AUTHORIZATION_TTL_MS;
-    const isCurrent = () => this.#now() < expiresAt && this.#usable(row);
+    const actorContext = { actorId, generation: row.actorGeneration, credentialId: null as null, expiresAt };
     const bindings = this.#authority.bindings(actorId);
+    let executionPrincipal: { provider: string; subject: string } | undefined;
+    let assertSelectedIdentity: (() => void) | undefined;
+    if (this.#authority.selectIdentity) {
+      try {
+        const selected = this.#authority.selectIdentity(actorContext);
+        if (
+          selected &&
+          typeof selected.assertCurrent === "function" &&
+          typeof selected.principal?.provider === "string" &&
+          selected.principal.provider &&
+          typeof selected.principal?.subject === "string" &&
+          selected.principal.subject
+        ) {
+          const matching = bindings.filter((b) => b.provider === selected.principal.provider);
+          if (matching.length === 1 && matching[0]!.subject === selected.principal.subject) {
+            selected.assertCurrent();
+            const captured = {
+              provider: selected.principal.provider,
+              subject: selected.principal.subject,
+            };
+            executionPrincipal = captured;
+            assertSelectedIdentity = () => {
+              const current = this.#authority.bindings(actorId).filter((b) => b.provider === captured.provider);
+              if (current.length !== 1 || current[0]!.subject !== captured.subject) {
+                throw new Error("SSH key execution identity changed");
+              }
+              selected.assertCurrent();
+            };
+          }
+        }
+      } catch {
+        executionPrincipal = undefined;
+        assertSelectedIdentity = undefined;
+      }
+    } else if (bindings.length === 1) {
+      // A person with one verified identity executes under it, as their Web login would.
+      executionPrincipal = { provider: bindings[0]!.provider, subject: bindings[0]!.subject };
+    }
+    const isCurrent = () => {
+      if (this.#now() >= expiresAt || !this.#usable(row)) return false;
+      if (assertSelectedIdentity) {
+        try {
+          assertSelectedIdentity();
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    };
     return {
       isCurrent,
       submissionContext: {
         sender: null,
-        // A person with one verified identity executes under it, as their Web login would.
-        ...(bindings.length === 1
-          ? { executionPrincipal: { provider: bindings[0]!.provider, subject: bindings[0]!.subject } }
-          : {}),
-        actorContext: { actorId, generation: row.actorGeneration, credentialId: null, expiresAt },
+        ...(executionPrincipal ? { executionPrincipal } : {}),
+        actorContext,
         validUntil: expiresAt,
         resourceOwner: {
           id: actorId,
@@ -348,6 +403,7 @@ export class ActorSshKeys {
 export function installationSshKeyAuthority({
   actors,
   access,
+  selectIdentity,
 }: {
   actors: {
     get(actorId: string): { kind: string; enabled: boolean; generation: number } | null;
@@ -362,6 +418,10 @@ export function installationSshKeyAuthority({
       onAuthorityChanged(listener: () => void): () => void;
     };
   } | null;
+  selectIdentity?: (
+    context: { readonly actorId: string; readonly generation: number; readonly credentialId: null; readonly expiresAt: number },
+    actors: { bindings(actorId: string): { provider: string; subject: string }[] },
+  ) => { readonly principal: { readonly provider: string; readonly subject: string }; assertCurrent(): void };
 }): ActorSshKeyAuthority {
   const administrator = (actorId: string) => {
     const member = access?.store.actorMembership(actorId);
@@ -375,6 +435,7 @@ export function installationSshKeyAuthority({
       (access.store.actorMembership(actorId)?.enabled === false ||
         actors.bindings(actorId).some((binding) => access.store.membership(binding)?.enabled === false)),
     bindings: (actorId) => actors.bindings(actorId),
+    ...(selectIdentity ? { selectIdentity: (context) => selectIdentity(context, actors) } : {}),
     administrator,
     subscribe: (listener) => {
       const releases = [

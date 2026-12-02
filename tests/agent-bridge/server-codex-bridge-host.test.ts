@@ -584,14 +584,25 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const aliceContext = {
     sender: { kind: "employee" as const, loginName: "alice" },
     executionPrincipal: { provider: "local", subject: "alice", loginName: "alice" },
-    validUntil: Date.now() + 60_000,
-    actorContext: { actorId: "human://fixture/alice", generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 },
+    validUntil: Date.now() + 300_000,
+    actorContext: { actorId: "human://fixture/alice", generation: 1, credentialId: null, expiresAt: Date.now() + 300_000 },
+  };
+  const aliceAltBindingContext = {
+    sender: null,
+    executionPrincipal: { provider: "wecom", subject: "wx_alice" },
+    validUntil: Date.now() + 300_000,
+    actorContext: { actorId: "human://fixture/alice", generation: 1, credentialId: null, expiresAt: Date.now() + 300_000 },
   };
   const bobContext = {
     sender: { kind: "employee" as const, loginName: "bob" },
     executionPrincipal: { provider: "local", subject: "bob", loginName: "bob" },
-    validUntil: Date.now() + 60_000,
-    actorContext: { actorId: "human://fixture/bob", generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 },
+    validUntil: Date.now() + 300_000,
+    actorContext: { actorId: "human://fixture/bob", generation: 1, credentialId: null, expiresAt: Date.now() + 300_000 },
+  };
+  const bobActorOnlyContext = {
+    sender: null,
+    validUntil: Date.now() + 300_000,
+    actorContext: { actorId: "human://fixture/bob", generation: 1, credentialId: null, expiresAt: Date.now() + 300_000 },
   };
 
   const init = await rpc(
@@ -723,6 +734,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await assert.rejects(rpc("bob-start-alice", "thread/queue/start", {
     threadId: parentId, queuedSubmissionId: recoverAdd.queuedSubmission.id,
   }, bobContext));
+  await assert.rejects(rpc("bob-actor-only-start-alice", "thread/queue/start", {
+    threadId: parentId, queuedSubmissionId: recoverAdd.queuedSubmission.id,
+  }, bobActorOnlyContext));
   await assert.rejects(rpc("client-fail", "thread/queue/fail", {
     threadId: parentId, queuedSubmissionId: recoverAdd.queuedSubmission.id,
   }, aliceContext));
@@ -734,9 +748,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const beforeResume = await rpc("recover-before", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
   assert.ok(!beforeResume.thread.turns.some((turn: { items: { type: string; content?: { text?: string }[] }[] }) =>
     turn.items.some((item) => item.type === "userMessage" && item.content?.some((part) => part.text === "recover-me"))));
+  // The same Human Actor may retry their own held row from another verified login binding.
   await rpc("recover-retry", "thread/queue/retry", {
     threadId: parentId, queuedSubmissionId: recoverAdd.queuedSubmission.id, expectedTurnId: "unknown",
-  }, aliceContext);
+  }, aliceAltBindingContext);
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(nativeParent.env?.OWNER_KEY?.length, aliceValueLength);
   assert.equal(nativeParent.env?.ALICE_ONLY, "alice-only-value");
