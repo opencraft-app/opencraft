@@ -312,6 +312,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
           threadAccess?.allows(ref.serverId, ref.threadId, execution?.operator.owns(context.actorId) ? undefined : context) ?? false,
         serverStorage.call,
         serverStorage.call.readConversationOwner,
+        (serverId, threadId) => threadAccess?.read(serverId, threadId).creatorActorId ?? null,
       );
       // Inbox team commands go to the Server space ledger, the only writer of team membership.
       if (serverSpaces) actorCollaboration.attachSpaces({ command: (context, command) => serverSpaces.command(context, command) });

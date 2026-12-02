@@ -68,9 +68,11 @@ export function createImExecution({actors,collaboration,getAppHost,prepareCapabi
       const result = await invoke(context,ref,'thread/read',{includeTurns:false},signal);
       if (result.thread?.id !== ref.threadId || result.thread.ephemeral === true) throw new Error('IM requires a durable conversation');
     },
-    async submit(context,ref,messageId,text) {
+    async submit(context,ref,messageId,text,chatType) {
       authorize(context,ref);
-      const receipt = collaboration.sendConversation(context,{reference:encodeConversationRef(ref),content:text,idempotencyKey:'im:'+messageId});
+      const receipt = collaboration.sendConversation(context,
+        {reference:encodeConversationRef(ref),content:text,idempotencyKey:'im:'+messageId},
+        null,null,true,undefined,undefined,{externalInput:chatType!=='direct'});
       void collaboration.pump().catch(() => {});
       return receipt.requestId;
     },
