@@ -102,7 +102,7 @@ import { readPrivateJson } from '@opencraft/identity-core/node';
 import { createCommitFenceBuffer, sharedMemoryCommitFence } from '@opencraft/access-control/commit-fence/shared-memory';
 import { CommitFenceDenied } from '@opencraft/access-control/commit-fence';
 import { nodeRootInputs } from './assembly/root-inputs-node.mjs';
-import { validateLoginAdmission, environmentLaunchOwner, environmentDeliveryOptions } from "./headless-identity.mjs";
+import { validateAdmissionDefaultSpaceId, validateLoginAdmission, environmentLaunchOwner, environmentDeliveryOptions } from "./headless-identity.mjs";
 import { openLoginAdmissionPolicy } from '@opencraft/plugin-login-admission/server';
 import { startHeadlessRuntimePlugins, validateRuntimePluginOptions } from "./runtime-plugins.mjs";
 import { installHeadlessExtensions, loadHeadlessExtensions, validateHeadlessExtensions } from "./headless-extensions.mjs";
@@ -318,9 +318,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (composition.isHuman !== undefined && typeof composition.isHuman !== "function") throw new Error("Invalid Headless human qualification");
   const loginAdmissionScope = validateLoginAdmission(composition.loginAdmission);
   const runtimePluginConfiguration = validateRuntimePluginOptions(composition.runtimePlugins);
-  const defaultSpaceId = composition.admissionDefaultSpaceId;
-  if (defaultSpaceId !== undefined && (typeof defaultSpaceId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/u.test(defaultSpaceId)))
-    throw new Error('Invalid admission default space id');
+  const defaultSpaceId = validateAdmissionDefaultSpaceId(composition.admissionDefaultSpaceId);
   if (composition.shouldEnrollDefaultSpace !== undefined && typeof composition.shouldEnrollDefaultSpace !== 'function')
     throw new Error('Invalid admission default space selector');
   const migrationComposition = prepareProductServerMigrations(composition.serverMigrations);
