@@ -294,8 +294,19 @@ required by the 3.x OTLP transformer while the 2.x SDK packages still declare
 peers below 1.10.0; the frozen `npm ci` that CI runs succeeds from the committed
 lock.
 
-`npm ci --ignore-scripts --no-audit --no-fund` exits 0 and leaves the lockfile
-unchanged. `npm ls cross-spawn minimatch sharp tar undici ws glob
+`node-pty@1.1.0` invokes node-gyp from its install script, and node-gyp 12.4.0
+still uses tar 7's stream-destination extraction API. The root package denies
+the node-pty install script in `allowScripts`; its `postinstall` first applies
+`scripts/postinstall/patch-node-gyp-tar.mjs` (guarded by node-gyp 12.4.0 and tar
+8) and then runs `scripts/postinstall/build-node-pty.mjs`. Linux builds node-pty
+from source against the patched node-gyp, while macOS and Windows keep their
+published prebuilds. This keeps a single tar 8.1.0 copy instead of accepting a
+vulnerable tar 7 build-tool copy.
+
+Both `npm ci --ignore-scripts --no-audit --no-fund` (the dependency-audit path)
+and `npm ci --no-audit --no-fund` (the build/test path, which applies the
+node-gyp patch and rebuilds node-pty with a fresh headers cache) exit 0 and
+leave the lockfile unchanged. `npm ls cross-spawn minimatch sharp tar undici ws glob
 @opentelemetry/core --all` exits 0. An OSV query over the installed target
 versions reports no hits. The personal-assistant suite passes 522 of 568 tests
 with 46 skipped, its integration suite passes 28 of 31 with 3 skipped, the
