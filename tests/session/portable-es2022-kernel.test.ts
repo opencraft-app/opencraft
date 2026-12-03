@@ -14,13 +14,8 @@ import {
   portableRandomUuid,
   portableStructuredClone,
 } from "@opencraft/appserver-protocol/portable-runtime";
-import {
-  PortableSessionStateMachine,
-  createPortableSessionKernel,
-} from "@opencraft/appserver-session/portable-kernel";
-import {
-  PortableSessionStateMachine as ValdiPortableSessionStateMachine,
-} from "../../packages/design-system-valdi/src/presenters/PortableSessionStateMachine.generated";
+import { PortableSessionStateMachine, createPortableSessionKernel } from "@opencraft/appserver-session/portable-kernel";
+import { PortableSessionStateMachine as ValdiPortableSessionStateMachine } from "../../packages/design-system-valdi/src/presenters/PortableSessionStateMachine.generated";
 
 test("@opencraft/appserver-session and its protocol/client/replica closure compile strictly under lib: [ES2022] with zero DOM/Node types", () => {
   const cfgPath = path.resolve("packages/appserver-session/tsconfig.json");
@@ -43,9 +38,7 @@ test("@opencraft/appserver-session and its protocol/client/replica closure compi
   assert.equal(
     diagnostics.length,
     0,
-    diagnostics
-      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, " "))
-      .join("\n"),
+    diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ")).join("\n"),
   );
 });
 
@@ -98,16 +91,23 @@ test("Pure-ES2022 portable runtime fallbacks execute accurately when WinterCG/DO
     // 3. Fallback AbortController + once listener + reason + throwIfAborted
     const ctrl = createPortableAbortController();
     let fired = 0;
-    ctrl.signal.addEventListener("abort", () => {
-      fired += 1;
-    }, { once: true });
+    ctrl.signal.addEventListener(
+      "abort",
+      () => {
+        fired += 1;
+      },
+      { once: true },
+    );
     const reason = createPortableAbortError("QuickJS cancelled");
     ctrl.abort(reason);
     ctrl.abort(new Error("ignored second abort"));
     assert.equal(ctrl.signal.aborted, true);
     assert.equal(ctrl.signal.reason, reason);
     assert.equal(fired, 1);
-    assert.throws(() => ctrl.signal.throwIfAborted(), (err) => err === reason);
+    assert.throws(
+      () => ctrl.signal.throwIfAborted(),
+      (err) => err === reason,
+    );
 
     // 4. UUID v4 format, monotonic clock, structuredClone, and HTTP URL parser
     const id1 = portableRandomUuid();
@@ -130,11 +130,8 @@ test("Pure-ES2022 portable runtime fallbacks execute accurately when WinterCG/DO
 
 test("createPortableSessionKernel drives unified four-platform session state machine (initialize, resume, streaming delta, plan updates, older pagination, server approvals, and disconnect fencing) with globals stripped", async () => {
   await withStrippedHostGlobals(async () => {
-
     const outboundFrames: Array<Record<string, unknown>> = [];
     const seenApprovals: string[] = [];
-
-    let kernelRef!: Awaited<ReturnType<typeof createPortableSessionKernel>>;
 
     const kernel = await createPortableSessionKernel({
       hostId: "portable-host-1",
@@ -156,7 +153,7 @@ test("createPortableSessionKernel drives unified four-platform session state mac
           const method = parsed.method as string | undefined;
           if (id !== undefined && method === "initialize") {
             queueMicrotask(() => {
-              kernelRef.receiveFrame(
+              kernel.receiveFrame(
                 JSON.stringify({
                   jsonrpc: "2.0",
                   id,
@@ -169,7 +166,7 @@ test("createPortableSessionKernel drives unified four-platform session state mac
             });
           } else if (id !== undefined && method === "thread/resume") {
             queueMicrotask(() => {
-              kernelRef.receiveFrame(
+              kernel.receiveFrame(
                 JSON.stringify({
                   jsonrpc: "2.0",
                   id,
@@ -217,7 +214,7 @@ test("createPortableSessionKernel drives unified four-platform session state mac
             });
           } else if (id !== undefined && method === "thread/read") {
             queueMicrotask(() => {
-              kernelRef.receiveFrame(
+              kernel.receiveFrame(
                 JSON.stringify({
                   jsonrpc: "2.0",
                   id,
@@ -258,7 +255,7 @@ test("createPortableSessionKernel drives unified four-platform session state mac
             });
           } else if (id !== undefined && method === "thread/turns/list") {
             queueMicrotask(() => {
-              kernelRef.receiveFrame(
+              kernel.receiveFrame(
                 JSON.stringify({
                   jsonrpc: "2.0",
                   id,
@@ -286,7 +283,6 @@ test("createPortableSessionKernel drives unified four-platform session state mac
         },
       },
     });
-    kernelRef = kernel;
 
     // 1. Connect & initialize
     const initRes = await kernel.connectAndInitialize();

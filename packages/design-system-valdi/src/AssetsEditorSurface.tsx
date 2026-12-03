@@ -112,11 +112,7 @@ export class AssetsEditorSurface extends Component<AssetsEditorSurfaceProps> {
     const { touch, dark, c, m } = resolveEnvironment(this);
     const busy = Boolean(vm.busy);
 
-    <view
-      width="100%"
-      gap={20}
-      accessibilityId={`oc-assets-editor-${vm.kind}`}
-    >
+    <view width="100%" gap={20} accessibilityId={`oc-assets-editor-${vm.kind}`}>
       {/* Back action bar */}
       <view flexDirection="row" alignItems="center">
         <Button
@@ -135,9 +131,7 @@ export class AssetsEditorSurface extends Component<AssetsEditorSurfaceProps> {
 
       {vm.kind === "variables" || vm.kind === "git" ? (
         <view width="100%" gap={12}>
-          {vm.subtleHint && (
-            <label value={vm.subtleHint} font={m.fonts.caption} color={c.muted} numberOfLines={0} />
-          )}
+          {vm.subtleHint && <label value={vm.subtleHint} font={m.fonts.caption} color={c.muted} numberOfLines={0} />}
           {isWeb ? (
             <custom-view webClass="OpenCraftNamedSlot" name="contributed-editor" />
           ) : vm.emptyContributedTitle ? (
@@ -278,11 +272,7 @@ export class AssetsEditorSurface extends Component<AssetsEditorSurfaceProps> {
             </SettingsGroup>
 
             {vm.connectionNoticeText && (
-              <Banner
-                tone={vm.connectionNoticeTone ?? "info"}
-                title={vm.connectionNoticeText}
-                dark={dark}
-              />
+              <Banner tone={vm.connectionNoticeTone ?? "info"} title={vm.connectionNoticeText} dark={dark} />
             )}
 
             {vm.sectionFooterHint && (
@@ -320,11 +310,7 @@ export class AssetsEditorSurface extends Component<AssetsEditorSurfaceProps> {
                   vm.onToggleEndpoints?.(!vm.endpointsOpen);
                 }}
               >
-                <Icon
-                  name={vm.endpointsOpen ? "chevronDown" : "chevronRight"}
-                  size={13}
-                  color={c.muted}
-                />
+                <Icon name={vm.endpointsOpen ? "chevronDown" : "chevronRight"} size={13} color={c.muted} />
                 <label value={vm.endpointSettingsLabel} font={m.fonts.rowTitle} color={c.ink} />
               </view>
 
@@ -376,12 +362,7 @@ export class AssetsEditorSurface extends Component<AssetsEditorSurfaceProps> {
           {vm.kind === "environment" && (
             <view width="100%" gap={8}>
               {vm.environmentSaveHint && (
-                <label
-                  value={vm.environmentSaveHint}
-                  font={m.fonts.caption}
-                  color={c.muted}
-                  numberOfLines={0}
-                />
+                <label value={vm.environmentSaveHint} font={m.fonts.caption} color={c.muted} numberOfLines={0} />
               )}
               {vm.usageNotesLabel && (
                 <view width="100%" gap={6}>
@@ -404,11 +385,7 @@ export class AssetsEditorSurface extends Component<AssetsEditorSurfaceProps> {
                       vm.onToggleUsageNotes?.(!vm.usageNotesOpen);
                     }}
                   >
-                    <Icon
-                      name={vm.usageNotesOpen ? "chevronDown" : "chevronRight"}
-                      size={13}
-                      color={c.muted}
-                    />
+                    <Icon name={vm.usageNotesOpen ? "chevronDown" : "chevronRight"} size={13} color={c.muted} />
                     <label value={vm.usageNotesLabel} font={m.fonts.rowTitle} color={c.ink} />
                   </view>
                   {vm.usageNotesOpen && vm.runtimeHintText && (

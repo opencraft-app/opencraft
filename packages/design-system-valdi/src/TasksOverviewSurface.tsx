@@ -60,11 +60,7 @@ export class TasksRecycleBinSurface extends Component<TasksRecycleBinSurfaceProp
               key={item.id}
               id={`oc-task-recycle-row-${item.id}`}
               title={item.title}
-              description={
-                item.description
-                  ? `${item.metadataText}\n${item.description}`
-                  : item.metadataText
-              }
+              description={item.description ? `${item.metadataText}\n${item.description}` : item.metadataText}
               dark={dark}
               touch={touch}
             >
@@ -183,12 +179,7 @@ export class TasksOverviewSurface extends Component<TasksOverviewSurfaceProps> {
       </view>
 
       {vm.items.length === 0 ? (
-        <EmptyState
-          title={vm.emptyTitle}
-          description={vm.emptyDescription}
-          dark={dark}
-          touch={touch}
-        />
+        <EmptyState title={vm.emptyTitle} description={vm.emptyDescription} dark={dark} touch={touch} />
       ) : (
         <SettingsGroup title="" dark={dark} touch={touch}>
           {vm.items.forEach((item) => {
@@ -232,9 +223,7 @@ export class TasksOverviewSurface extends Component<TasksOverviewSurfaceProps> {
                 <label value={item.title} font={m.fonts.rowTitle} color={c.ink} numberOfLines={2} />
                 {(item.assigneeLabel || item.priorityLabel || item.updatedLabel) && (
                   <label
-                    value={[item.priorityLabel, item.assigneeLabel, item.updatedLabel]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    value={[item.priorityLabel, item.assigneeLabel, item.updatedLabel].filter(Boolean).join(" · ")}
                     font={m.fonts.caption}
                     color={c.muted}
                     numberOfLines={1}

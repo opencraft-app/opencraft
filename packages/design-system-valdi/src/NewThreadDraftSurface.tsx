@@ -63,18 +63,9 @@ export class NewThreadDraftSurface extends Component<NewThreadDraftSurfaceProps>
     const headingFont = systemFont(m.typographyScales.headingOne.sizePx);
     const pillHeight = touch ? 36 : 28;
     const statusDotColor =
-      vm.hostStatusTone === "offline"
-        ? c.danger
-        : vm.hostStatusTone === "connecting"
-          ? c.warning
-          : c.success;
+      vm.hostStatusTone === "offline" ? c.danger : vm.hostStatusTone === "connecting" ? c.warning : c.success;
 
-    <view
-      width="100%"
-      alignItems="center"
-      gap={touch ? 14 : 12}
-      accessibilityId="oc-new-thread-draft-surface"
-    >
+    <view width="100%" alignItems="center" gap={touch ? 14 : 12} accessibilityId="oc-new-thread-draft-surface">
       {/* Hero Title + Optional Subtitle */}
       <view width="100%" maxWidth={760} gap={6}>
         <label
@@ -85,26 +76,12 @@ export class NewThreadDraftSurface extends Component<NewThreadDraftSurfaceProps>
           color={c.ink}
           numberOfLines={3}
         />
-        {vm.subtitle && (
-          <label
-            value={vm.subtitle}
-            font={m.fonts.pageSummary}
-            color={c.muted}
-            numberOfLines={2}
-          />
-        )}
+        {vm.subtitle && <label value={vm.subtitle} font={m.fonts.pageSummary} color={c.muted} numberOfLines={2} />}
       </view>
 
       {/* Cross-platform Execution Context Pills (Native standalone / optional Web) */}
       {vm.showExecutionPills && (vm.hostLabel || vm.workspaceLabel) && (
-        <view
-          width="100%"
-          maxWidth={760}
-          flexDirection="row"
-          alignItems="center"
-          flexWrap="wrap"
-          gap={8}
-        >
+        <view width="100%" maxWidth={760} flexDirection="row" alignItems="center" flexWrap="wrap" gap={8}>
           {vm.hostLabel && (
             <view
               class="oc-pill-button"
@@ -129,12 +106,7 @@ export class NewThreadDraftSurface extends Component<NewThreadDraftSurfaceProps>
                 vm.onTapHostPill?.();
               }}
             >
-              <view
-                width={6}
-                height={6}
-                borderRadius={3}
-                backgroundColor={statusDotColor}
-              />
+              <view width={6} height={6} borderRadius={3} backgroundColor={statusDotColor} />
               <Icon name={resolveHostIcon(vm.hostRole)} size={13} color={c.muted} />
               <label value={vm.hostLabel} font={m.fonts.controlCompact} color={c.ink} numberOfLines={1} />
               <Icon name="chevronDown" size={11} color={c.muted} />
@@ -175,14 +147,7 @@ export class NewThreadDraftSurface extends Component<NewThreadDraftSurfaceProps>
 
       {/* Optional Starter Prompts */}
       {vm.starterPrompts && vm.starterPrompts.length > 0 && (
-        <view
-          width="100%"
-          maxWidth={760}
-          flexDirection="row"
-          alignItems="center"
-          flexWrap="wrap"
-          gap={8}
-        >
+        <view width="100%" maxWidth={760} flexDirection="row" alignItems="center" flexWrap="wrap" gap={8}>
           {vm.starterPrompts.forEach((starter) => {
             <view
               key={starter.id}

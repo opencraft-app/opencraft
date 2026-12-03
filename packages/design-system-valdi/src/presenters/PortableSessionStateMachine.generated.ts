@@ -73,9 +73,7 @@ export type PortableNotificationEffect =
     };
 
 function asObj(val: unknown): Record<string, unknown> | null {
-  return typeof val === "object" && val !== null && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : null;
+  return typeof val === "object" && val !== null && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
 }
 
 export function parseUnifiedDiffFiles(unifiedDiff: string): readonly PortableDiffFileEntry[] {
@@ -232,9 +230,7 @@ export class PortableSessionStateMachine {
 
     let mergedTurns: Record<string, unknown>[];
     if (options?.prependOlder) {
-      const existingIds = new Set(
-        prev.turns.map((t) => (typeof t.id === "string" ? t.id : "")).filter(Boolean),
-      );
+      const existingIds = new Set(prev.turns.map((t) => (typeof t.id === "string" ? t.id : "")).filter(Boolean));
       const uniqueOlder = normalizedIncoming.filter((t) => {
         const id = typeof t.id === "string" ? t.id : "";
         return !id || !existingIds.has(id);
@@ -282,11 +278,7 @@ export class PortableSessionStateMachine {
     for (const turn of mergedTurns) {
       const turnId = typeof turn.id === "string" ? turn.id : "";
       const diffStr =
-        typeof turn.diff === "string"
-          ? turn.diff
-          : typeof turn.unifiedDiff === "string"
-            ? turn.unifiedDiff
-            : "";
+        typeof turn.diff === "string" ? turn.diff : typeof turn.unifiedDiff === "string" ? turn.unifiedDiff : "";
       if (turnId && diffStr && !nextDiffs[turnId]) {
         nextDiffs[turnId] = {
           turnId,
@@ -411,11 +403,12 @@ export class PortableSessionStateMachine {
           ...oldTurn,
           ...turnObj,
           status: "inProgress",
-          items: Array.isArray(turnObj.items) && turnObj.items.length > 0
-            ? [...turnObj.items]
-            : Array.isArray(oldTurn.items)
-              ? [...oldTurn.items]
-              : [],
+          items:
+            Array.isArray(turnObj.items) && turnObj.items.length > 0
+              ? [...turnObj.items]
+              : Array.isArray(oldTurn.items)
+                ? [...oldTurn.items]
+                : [],
         };
       } else {
         nextTurns.push({
@@ -445,11 +438,7 @@ export class PortableSessionStateMachine {
     if (method === "turn/completed") {
       const turnObj = asObj(params.turn);
       const turnId =
-        typeof turnObj?.id === "string"
-          ? turnObj.id
-          : typeof params.turnId === "string"
-            ? params.turnId
-            : "";
+        typeof turnObj?.id === "string" ? turnObj.id : typeof params.turnId === "string" ? params.turnId : "";
       const nextTurns = prev.turns.slice();
       for (let i = nextTurns.length - 1; i >= 0; i -= 1) {
         const rec = nextTurns[i]!;
@@ -485,18 +474,14 @@ export class PortableSessionStateMachine {
       const itemObj = asObj(params.item);
       if (!itemObj || typeof itemObj.id !== "string") return { kind: "ignored" };
       const nextTurns = prev.turns.slice();
-      const targetTurnId = typeof params.turnId === "string" ? params.turnId : prev.activeTurnId ?? "turn-live";
+      const targetTurnId = typeof params.turnId === "string" ? params.turnId : (prev.activeTurnId ?? "turn-live");
       let turnIdx = nextTurns.findIndex((t) => t.id === targetTurnId);
       if (turnIdx < 0 && nextTurns.length > 0) {
         turnIdx = nextTurns.length - 1;
       }
       const baseTurn: Record<string, unknown> =
-        turnIdx >= 0
-          ? { ...nextTurns[turnIdx]! }
-          : { id: targetTurnId, status: "inProgress", items: [] };
-      const itemsArr = Array.isArray(baseTurn.items)
-        ? (baseTurn.items as Record<string, unknown>[]).slice()
-        : [];
+        turnIdx >= 0 ? { ...nextTurns[turnIdx]! } : { id: targetTurnId, status: "inProgress", items: [] };
+      const itemsArr = Array.isArray(baseTurn.items) ? (baseTurn.items as Record<string, unknown>[]).slice() : [];
       const itemIdx = itemsArr.findIndex((x) => x.id === itemObj.id);
       if (itemIdx >= 0) {
         itemsArr[itemIdx] = { ...itemsArr[itemIdx]!, ...itemObj };
@@ -537,18 +522,14 @@ export class PortableSessionStateMachine {
       if (!delta) return { kind: "ignored" };
 
       const nextTurns = prev.turns.slice();
-      const targetTurnId = typeof params.turnId === "string" ? params.turnId : prev.activeTurnId ?? "turn-live";
+      const targetTurnId = typeof params.turnId === "string" ? params.turnId : (prev.activeTurnId ?? "turn-live");
       let turnIdx = nextTurns.findIndex((t) => t.id === targetTurnId);
       if (turnIdx < 0 && nextTurns.length > 0) {
         turnIdx = nextTurns.length - 1;
       }
       const baseTurn: Record<string, unknown> =
-        turnIdx >= 0
-          ? { ...nextTurns[turnIdx]! }
-          : { id: targetTurnId, status: "inProgress", items: [] };
-      const itemsArr = Array.isArray(baseTurn.items)
-        ? (baseTurn.items as Record<string, unknown>[]).slice()
-        : [];
+        turnIdx >= 0 ? { ...nextTurns[turnIdx]! } : { id: targetTurnId, status: "inProgress", items: [] };
+      const itemsArr = Array.isArray(baseTurn.items) ? (baseTurn.items as Record<string, unknown>[]).slice() : [];
       const itemIdx = itemsArr.findIndex((x) => x.id === itemId);
       const inferredType =
         method === "item/agentMessage/delta"
@@ -596,9 +577,7 @@ export class PortableSessionStateMachine {
     if (method === "turn/diff/updated") {
       const unifiedDiff = typeof params.diff === "string" ? params.diff : "";
       const turnId =
-        typeof params.turnId === "string" && params.turnId
-          ? params.turnId
-          : prev.activeTurnId ?? "turn-latest";
+        typeof params.turnId === "string" && params.turnId ? params.turnId : (prev.activeTurnId ?? "turn-latest");
       if (!unifiedDiff) return { kind: "ignored" };
       const files = parseUnifiedDiffFiles(unifiedDiff);
       const diffRecord: PortableTurnDiffRecord = {
@@ -643,7 +622,12 @@ export class PortableSessionStateMachine {
         return {
           id: `todo-${idx}`,
           text: typeof sr.step === "string" ? sr.step : typeof sr.title === "string" ? sr.title : "",
-          status: st === "completed" || st === "done" ? "complete" : st === "inProgress" || st === "in_progress" ? "in-progress" : "pending",
+          status:
+            st === "completed" || st === "done"
+              ? "complete"
+              : st === "inProgress" || st === "in_progress"
+                ? "in-progress"
+                : "pending",
         };
       });
       const nextState: PortableThreadSessionState = {
@@ -708,9 +692,7 @@ export class PortableSessionStateMachine {
           modelId: typeof o.modelId === "string" ? o.modelId : "gpt-5.4",
           effort: typeof o.effort === "string" ? o.effort : "medium",
           permissionMode:
-            o.permissionMode === "never" || o.permissionMode === "auto-edit"
-              ? o.permissionMode
-              : "on-request",
+            o.permissionMode === "never" || o.permissionMode === "auto-edit" ? o.permissionMode : "on-request",
           createdAtMs: typeof o.createdAtMs === "number" ? o.createdAtMs : Date.now(),
         });
       }

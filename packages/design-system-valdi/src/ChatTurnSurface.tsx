@@ -7,18 +7,9 @@ import {
   type ChatResourceSurfaceProps,
   type ChatThinkingSurfaceProps,
 } from "./ChatActivitySurface";
-import {
-  ChatTurnActionsSurface,
-  type ChatTurnActionsSurfaceProps,
-} from "./ChatChromeSurface";
-import {
-  ChatInteractionSurface,
-  type ChatInteractionSurfaceProps,
-} from "./ChatInteractionSurface";
-import {
-  ChatMessageSurface,
-  type ChatMessageSurfaceProps,
-} from "./ChatMessageSurface";
+import { ChatTurnActionsSurface, type ChatTurnActionsSurfaceProps } from "./ChatChromeSurface";
+import { ChatInteractionSurface, type ChatInteractionSurfaceProps } from "./ChatInteractionSurface";
+import { ChatMessageSurface, type ChatMessageSurfaceProps } from "./ChatMessageSurface";
 import { registerHapticHandler } from "./haptics";
 
 function isWebRuntime(): boolean {
@@ -144,12 +135,7 @@ export class ChatTurnSurface extends StatefulComponent<ChatTurnSurfaceProps, Sta
     const gap = vm.gap ?? 12;
     const onWeb = isWebRuntime();
 
-    <view
-      class="oc-chat-turn oc-chat-doc"
-      accessibilityId={`oc-turn-${vm.id}`}
-      width="100%"
-      gap={gap}
-    >
+    <view class="oc-chat-turn oc-chat-doc" accessibilityId={`oc-turn-${vm.id}`} width="100%" gap={gap}>
       {vm.segments.forEach((seg) => {
         const searchIds =
           onWeb && seg.kind !== "turn-actions" && seg.searchItemIds && seg.searchItemIds.length > 0
@@ -163,12 +149,7 @@ export class ChatTurnSurface extends StatefulComponent<ChatTurnSurfaceProps, Sta
         >
           {searchIds !== null &&
             searchIds.forEach((itemId) => {
-              <view
-                key={`s-${itemId}`}
-                accessibilityId={`oc-search-item-${itemId}`}
-                width={0}
-                height={0}
-              />;
+              <view key={`s-${itemId}`} accessibilityId={`oc-search-item-${itemId}`} width={0} height={0} />;
             })}
           {this.renderSegmentBody(seg)}
         </view>;

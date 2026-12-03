@@ -10,10 +10,7 @@ let pendingSlots: Promise<Slots> | null = null;
 export function loadValdiTimelineSlots(): Promise<Slots> {
   if (cachedSlots) return Promise.resolve(cachedSlots);
   if (!pendingSlots) {
-    pendingSlots = Promise.all([
-      import("./valdi-timeline-slots"),
-      preloadValdiRuntimeModule(),
-    ]).then(([mod]) => {
+    pendingSlots = Promise.all([import("./valdi-timeline-slots"), preloadValdiRuntimeModule()]).then(([mod]) => {
       cachedSlots = mod;
       return mod;
     });

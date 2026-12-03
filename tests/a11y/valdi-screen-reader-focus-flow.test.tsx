@@ -14,16 +14,48 @@ const bootDom = new JSDOM("<!doctype html><html><body></body></html>", {
 Object.defineProperty(globalThis, "window", { value: bootDom.window, configurable: true, writable: true });
 Object.defineProperty(globalThis, "document", { value: bootDom.window.document, configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: bootDom.window.navigator, configurable: true, writable: true });
-Object.defineProperty(globalThis, "HTMLElement", { value: bootDom.window.HTMLElement, configurable: true, writable: true });
-Object.defineProperty(globalThis, "HTMLInputElement", { value: bootDom.window.HTMLInputElement, configurable: true, writable: true });
+Object.defineProperty(globalThis, "HTMLElement", {
+  value: bootDom.window.HTMLElement,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "HTMLInputElement", {
+  value: bootDom.window.HTMLInputElement,
+  configurable: true,
+  writable: true,
+});
 Object.defineProperty(globalThis, "Element", { value: bootDom.window.Element, configurable: true, writable: true });
 Object.defineProperty(globalThis, "Node", { value: bootDom.window.Node, configurable: true, writable: true });
-Object.defineProperty(globalThis, "MutationObserver", { value: bootDom.window.MutationObserver, configurable: true, writable: true });
-Object.defineProperty(globalThis, "KeyboardEvent", { value: bootDom.window.KeyboardEvent, configurable: true, writable: true });
-Object.defineProperty(globalThis, "MouseEvent", { value: bootDom.window.MouseEvent, configurable: true, writable: true });
-Object.defineProperty(globalThis, "AbortController", { value: bootDom.window.AbortController, configurable: true, writable: true });
-Object.defineProperty(globalThis, "AbortSignal", { value: bootDom.window.AbortSignal, configurable: true, writable: true });
-Object.defineProperty(globalThis, "getComputedStyle", { value: bootDom.window.getComputedStyle.bind(bootDom.window), configurable: true, writable: true });
+Object.defineProperty(globalThis, "MutationObserver", {
+  value: bootDom.window.MutationObserver,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "KeyboardEvent", {
+  value: bootDom.window.KeyboardEvent,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "MouseEvent", {
+  value: bootDom.window.MouseEvent,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "AbortController", {
+  value: bootDom.window.AbortController,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "AbortSignal", {
+  value: bootDom.window.AbortSignal,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "getComputedStyle", {
+  value: bootDom.window.getComputedStyle.bind(bootDom.window),
+  configurable: true,
+  writable: true,
+});
 class StubObserver {
   observe() {}
   unobserve() {}
@@ -34,8 +66,16 @@ class StubObserver {
 }
 Object.defineProperty(globalThis, "IntersectionObserver", { value: StubObserver, configurable: true, writable: true });
 Object.defineProperty(globalThis, "ResizeObserver", { value: StubObserver, configurable: true, writable: true });
-Object.defineProperty(globalThis, "requestAnimationFrame", { value: bootDom.window.requestAnimationFrame.bind(bootDom.window), configurable: true, writable: true });
-Object.defineProperty(globalThis, "cancelAnimationFrame", { value: bootDom.window.cancelAnimationFrame.bind(bootDom.window), configurable: true, writable: true });
+Object.defineProperty(globalThis, "requestAnimationFrame", {
+  value: bootDom.window.requestAnimationFrame.bind(bootDom.window),
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "cancelAnimationFrame", {
+  value: bootDom.window.cancelAnimationFrame.bind(bootDom.window),
+  configurable: true,
+  writable: true,
+});
 
 test("Screen-reader landmarks, ARIA roles, live regions, and error descriptions synchronize inside Valdi Shadow DOM", () => {
   const host = document.createElement("div");

@@ -204,10 +204,7 @@ export function tokenizeValdiCodeLine(line: string, isDiff: boolean): ValdiCompi
   return tokens;
 }
 
-export function tokenizeValdiCodeBlock(
-  code: string,
-  language: string | null,
-): readonly ValdiCompiledCodeToken[] {
+export function tokenizeValdiCodeBlock(code: string, language: string | null): readonly ValdiCompiledCodeToken[] {
   const isDiff = language === "diff" || language === "patch";
   const lines = code.split("\n");
   const out: ValdiCompiledCodeToken[] = [];
@@ -378,10 +375,7 @@ function parseGfmTableAlignRow(line: string): Array<"left" | "center" | "right" 
 const markdownBlockCache = new Map<string, readonly ValdiCompiledDocBlock[]>();
 const MAX_MARKDOWN_CACHE = 256;
 
-export function compileMarkdownToValdiDocBlocks(
-  markdown: string,
-  keyPrefix: string,
-): readonly ValdiCompiledDocBlock[] {
+export function compileMarkdownToValdiDocBlocks(markdown: string, keyPrefix: string): readonly ValdiCompiledDocBlock[] {
   const normalized = markdown.replace(/\r\n/g, "\n").trim();
   if (!normalized) {
     return [];

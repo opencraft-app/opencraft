@@ -65,12 +65,7 @@ export class TurnDiffReviewSurface extends Component<TurnDiffReviewSurfaceProps>
     const monoFont = systemFont(12);
     const isIncomplete = Boolean(vm.loading || vm.unavailable);
 
-    <view
-      width="100%"
-      height="100%"
-      flexDirection="column"
-      accessibilityId="oc-turn-diff-review-surface"
-    >
+    <view width="100%" height="100%" flexDirection="column" accessibilityId="oc-turn-diff-review-surface">
       {/* Review Header */}
       <view
         width="100%"
@@ -89,23 +84,14 @@ export class TurnDiffReviewSurface extends Component<TurnDiffReviewSurfaceProps>
           accessibilityCategory="header"
           numberOfLines={1}
         />
-        <label
-          value={vm.readOnlyLabel}
-          font={m.fonts.caption}
-          color={c.muted}
-          numberOfLines={1}
-        />
+        <label value={vm.readOnlyLabel} font={m.fonts.caption} color={c.muted} numberOfLines={1} />
       </view>
       <view width="100%" height={1} backgroundColor={c.border} />
 
       {/* Horizontal File Selector Strip */}
       {vm.files.length > 1 && (
         <view width="100%">
-          <scroll
-            horizontal={true}
-            showsHorizontalScrollIndicator={false}
-            width="100%"
-          >
+          <scroll horizontal={true} showsHorizontalScrollIndicator={false} width="100%">
             <view
               class="oc-sidebar-nav"
               accessibilityLabel={vm.filesNavLabel}
@@ -184,12 +170,7 @@ export class TurnDiffReviewSurface extends Component<TurnDiffReviewSurfaceProps>
       )}
 
       {/* Diff Body or Deferred Loading / Retry State */}
-      <view
-        width="100%"
-        flexGrow={1}
-        flexShrink={1}
-        minHeight={0}
-      >
+      <view width="100%" flexGrow={1} flexShrink={1} minHeight={0}>
         {isIncomplete ? (
           <view
             class="oc-live-status"
@@ -202,11 +183,7 @@ export class TurnDiffReviewSurface extends Component<TurnDiffReviewSurfaceProps>
             gap={12}
           >
             <label
-              value={
-                vm.loading
-                  ? (vm.loadingLabel ?? "")
-                  : (vm.unavailableLabel ?? "")
-              }
+              value={vm.loading ? (vm.loadingLabel ?? "") : (vm.unavailableLabel ?? "")}
               font={m.fonts.body}
               color={c.muted}
               textAlign="center"

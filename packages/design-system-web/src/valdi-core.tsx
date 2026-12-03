@@ -1,9 +1,4 @@
-import {
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { isTouchPresentation, subscribeTouchPresentation } from "./input-presentation";
 import {
   TimelineEngineProvider,
@@ -19,24 +14,14 @@ export { TimelineEngineProvider, extractValdiShadowRangeText, useTimelineEngineC
 import {
   ValdiWebRenderer,
   ZERO_WINDOW_SAFE_AREA,
-  allocateSplitShellSafeArea,
-  buildHollowCapsuleRingPath,
   clearScopeEnvironment,
-  parseIosMajorVersion,
   registerWebViewClass,
   resolveRendererEnvironmentScopeId,
-  resolveStageHeaderPadding,
-  resolveWindowSafeArea,
   setScopeEnvironment,
   setValdiThemeColors,
   setValdiTouchDensity,
-  shouldUseNativeIos26LiquidGlass,
   type ColorTokens,
-  type RawSafeAreaInput,
   type SafeEdgeInsets,
-  type SafeHeaderControlsInsets,
-  type SplitShellSafeAreaAllocation,
-  type SplitShellSafeAreaOptions,
   type ValdiComponentConstructor,
   type WindowSafeArea,
 } from "../vendor/valdi-web/valdi-web-core.mjs";
@@ -1125,9 +1110,7 @@ export function attachValdiWebEnhancements(root: ShadowRoot): {
       setAttrIfChanged(dialog, "aria-modal", "true");
       const msgEl = root.getElementById(`${dialog.id}-message`);
       if (msgEl) setAttrIfChanged(dialog, "aria-describedby", msgEl.id);
-      for (const hiddenRegion of root.querySelectorAll<HTMLElement & { inert?: boolean }>(
-        '[aria-hidden="true"]',
-      )) {
+      for (const hiddenRegion of root.querySelectorAll<HTMLElement & { inert?: boolean }>('[aria-hidden="true"]')) {
         if (!hiddenRegion.contains(dialog) && !dialog.contains(hiddenRegion)) {
           hiddenRegion.setAttribute("inert", "");
           hiddenRegion.inert = true;
@@ -1178,11 +1161,7 @@ export function attachValdiWebEnhancements(root: ShadowRoot): {
       const event = rawEvent as ClipboardEvent;
       if (!event.clipboardData) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]',
-        )
-      ) {
+      if (target?.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]')) {
         return;
       }
       if (!root.querySelector(".oc-chat-doc")) return;
@@ -1428,9 +1407,9 @@ export function attachValdiWebEnhancements(root: ShadowRoot): {
           const items = Array.from(tablist.querySelectorAll<HTMLElement>(".oc-model-tab")).filter(
             (el) => el.getAttribute("aria-disabled") !== "true",
           );
-          const active = (
-            root.activeElement instanceof HTMLElement ? root.activeElement : null
-          )?.closest<HTMLElement>(".oc-model-tab");
+          const active = (root.activeElement instanceof HTMLElement ? root.activeElement : null)?.closest<HTMLElement>(
+            ".oc-model-tab",
+          );
           const index = active ? items.indexOf(active) : -1;
           if (index >= 0 && items.length > 0) {
             event.preventDefault();
@@ -2031,10 +2010,9 @@ function resolveWebHostWindowSafeArea(hostEl?: HTMLElement | null): WindowSafeAr
     }
   }
 
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "";
+  const ua = typeof navigator !== "undefined" ? (navigator.userAgent ?? "") : "";
   const kindOverride = root.dataset?.opencraftWindowType;
-  const isElectron =
-    kindOverride === "electron" || (kindOverride !== "browser" && /\bElectron\//i.test(ua));
+  const isElectron = kindOverride === "electron" || (kindOverride !== "browser" && /\bElectron\//i.test(ua));
   const navWithMeta = (typeof navigator !== "undefined" ? navigator : {}) as Navigator & {
     windowControlsOverlay?: {
       readonly visible?: boolean;
@@ -2051,8 +2029,7 @@ function resolveWebHostWindowSafeArea(hostEl?: HTMLElement | null): WindowSafeAr
     ua
   ).toLowerCase();
   const isDarwin = rawPlatform.includes("mac") || rawPlatform.includes("darwin");
-  const isElectronFullScreen =
-    isElectron && root.dataset?.opencraftWindowFullscreen === "true";
+  const isElectronFullScreen = isElectron && root.dataset?.opencraftWindowFullscreen === "true";
 
   if (isElectronFullScreen) {
     return { edge, header: { left: 0, right: 0, top: edge.top } };
@@ -2064,8 +2041,7 @@ function resolveWebHostWindowSafeArea(hostEl?: HTMLElement | null): WindowSafeAr
 
   if (
     isTrustedHostContainer &&
-    (root.dataset?.opencraftSafeHeaderLeft !== undefined ||
-      root.dataset?.opencraftSafeHeaderRight !== undefined)
+    (root.dataset?.opencraftSafeHeaderLeft !== undefined || root.dataset?.opencraftSafeHeaderRight !== undefined)
   ) {
     const left = parseCssPx(root.dataset.opencraftSafeHeaderLeft);
     const right = parseCssPx(root.dataset.opencraftSafeHeaderRight);
@@ -2262,10 +2238,8 @@ export function ValdiSurface<TViewModel extends object>({
       (initial.context.density === "touch" || initial.context.density === "compact")
         ? initial.context.density
         : initialTraits.density;
-    const initialExplicitDark =
-      typeof initial.context.dark === "boolean" ? initial.context.dark : initialTraits.dark;
-    const initialExplicitSafeArea =
-      (initial.context.safeArea as WindowSafeArea | undefined) ?? initialTraits.safeArea;
+    const initialExplicitDark = typeof initial.context.dark === "boolean" ? initial.context.dark : initialTraits.dark;
+    const initialExplicitSafeArea = (initial.context.safeArea as WindowSafeArea | undefined) ?? initialTraits.safeArea;
     setScopeEnvironment(
       scopeId,
       { density: initialExplicitDensity, dark: initialExplicitDark, safeArea: initialExplicitSafeArea },
@@ -2289,8 +2263,7 @@ export function ValdiSurface<TViewModel extends object>({
           ? current.context.density
           : traits.density;
       const nextDark = typeof current.context.dark === "boolean" ? current.context.dark : traits.dark;
-      const nextSafeArea =
-        (current.context.safeArea as WindowSafeArea | undefined) ?? traits.safeArea;
+      const nextSafeArea = (current.context.safeArea as WindowSafeArea | undefined) ?? traits.safeArea;
       if (rendererRef.current) {
         setScopeEnvironment(
           scopeId,
@@ -2353,7 +2326,11 @@ export function ValdiSurface<TViewModel extends object>({
     syncA11yRef.current?.();
   }, [component, componentProps, viewModel, context]);
 
-  return <div className={className} style={style} data-valdi-surface="" data-testid={testId}>
-    <div ref={rendererHostRef} style={VALDI_MOUNT_STYLE}>{children}</div>
-  </div>;
+  return (
+    <div className={className} style={style} data-valdi-surface="" data-testid={testId}>
+      <div ref={rendererHostRef} style={VALDI_MOUNT_STYLE}>
+        {children}
+      </div>
+    </div>
+  );
 }

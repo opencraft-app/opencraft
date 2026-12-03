@@ -131,13 +131,7 @@ export class RightPanelLauncherSurface extends Component<RightPanelLauncherSurfa
     >
       <view width="100%" maxWidth={440} gap={6}>
         {vm.emptyHint && (
-          <label
-            value={vm.emptyHint}
-            font={m.fonts.body}
-            color={c.muted}
-            numberOfLines={0}
-            marginBottom={4}
-          />
+          <label value={vm.emptyHint} font={m.fonts.body} color={c.muted} numberOfLines={0} marginBottom={4} />
         )}
 
         {actions.length > 0 ? (
@@ -166,23 +160,13 @@ export class RightPanelLauncherSurface extends Component<RightPanelLauncherSurfa
               >
                 <Icon name={action.icon} size={16} color={c.muted} />
                 <view flexGrow={1} flexShrink={1}>
-                  <label
-                    value={action.creationLabel}
-                    font={m.fonts.body}
-                    color={c.ink}
-                    numberOfLines={1}
-                  />
+                  <label value={action.creationLabel} font={m.fonts.body} color={c.ink} numberOfLines={1} />
                 </view>
               </view>;
             })}
           </view>
         ) : vm.noActionsText ? (
-          <label
-            value={vm.noActionsText}
-            font={m.fonts.body}
-            color={c.muted}
-            numberOfLines={0}
-          />
+          <label value={vm.noActionsText} font={m.fonts.body} color={c.muted} numberOfLines={0} />
         ) : null}
 
         {vm.errorText && (
@@ -231,13 +215,7 @@ export class RightPanelHeaderSurface extends Component<RightPanelHeaderSurfacePr
       backgroundColor={c.canvas}
       accessibilityId="oc-right-panel-header"
     >
-      <scroll
-        horizontal={true}
-        showsHorizontalScrollIndicator={false}
-        flexGrow={1}
-        flexShrink={1}
-        height="100%"
-      >
+      <scroll horizontal={true} showsHorizontalScrollIndicator={false} flexGrow={1} flexShrink={1} height="100%">
         <view height="100%" flexDirection="row" alignItems="center" gap={2}>
           {vm.tabs.forEach((tab) => {
             <view
@@ -260,9 +238,7 @@ export class RightPanelHeaderSurface extends Component<RightPanelHeaderSurfacePr
                 vm.onActivateTab?.(tab.id);
               }}
             >
-              {tab.icon && (
-                <Icon name={tab.icon} size={13} color={tab.active ? c.ink : c.muted} />
-              )}
+              {tab.icon && <Icon name={tab.icon} size={13} color={tab.active ? c.ink : c.muted} />}
               <label
                 value={tab.title}
                 font={tab.active ? m.fonts.control : m.fonts.detail}

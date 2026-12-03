@@ -6,6 +6,7 @@
  * Executes identically across Browser, Electron, Node, JavaScriptCore (iOS), and QuickJS (Android).
  */
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- ambient interface merge must unify ES2022, DOM, Node, and Workers AbortSignal/AbortController */
 declare global {
   interface AbortSignal {
     readonly aborted: boolean;
@@ -21,6 +22,7 @@ declare global {
     abort(reason?: any): void;
   }
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export interface Utf8DecodeOptions {
   readonly fatal?: boolean;
@@ -91,10 +93,15 @@ export function createPortableAbortController(): AbortController {
     dispatchEvent(event: unknown) {
       const ev = event ?? { type: "abort", target: signal };
       if (typeof signal.onabort === "function") {
-        try { signal.onabort.call(signal, ev); } catch {}
+        try {
+          signal.onabort.call(signal, ev);
+        } catch {}
       }
       for (const e of entries.slice()) {
-        if (e.once) signal.removeEventListener("abort", e.raw);
+        if (e.once) {
+          const idx = entries.indexOf(e);
+          if (idx >= 0) entries.splice(idx, 1);
+        }
         e.fn(ev);
       }
       return true;
@@ -187,7 +194,10 @@ export function decodeUtf8(bytes: Uint8Array, options: Utf8DecodeOptions = {}): 
     let ok = true;
     for (let k = 1; k < len; k += 1) {
       const cont = bytes[i + k]!;
-      if ((cont & 0xc0) !== 0x80) { ok = false; break; }
+      if ((cont & 0xc0) !== 0x80) {
+        ok = false;
+        break;
+      }
       cp = (cp << 6) | (cont & 0x3f);
     }
     const min = len === 2 ? 0x80 : len === 3 ? 0x800 : 0x10000;
@@ -260,7 +270,9 @@ export function portableNowMs(): number {
 export function portableSetTimeout(callback: () => void, delayMs: number): unknown {
   if (typeof host.setTimeout === "function") return host.setTimeout(callback, delayMs);
   const t = { c: false };
-  void Promise.resolve().then(() => { if (!t.c) callback(); });
+  void Promise.resolve().then(() => {
+    if (!t.c) callback();
+  });
   return t;
 }
 

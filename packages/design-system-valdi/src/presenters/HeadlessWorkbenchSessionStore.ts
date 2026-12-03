@@ -36,10 +36,7 @@ export type HeadlessConnectResolution =
     }
   | {
       readonly kind: "cloud-relay";
-      readonly match: Extract<
-        ValdiInboundLinkMatch,
-        { readonly kind: "cloud-relay-pair" | "cloud-relay-share" }
-      >;
+      readonly match: Extract<ValdiInboundLinkMatch, { readonly kind: "cloud-relay-pair" | "cloud-relay-share" }>;
     }
   | {
       readonly kind: "self-hosted";
@@ -122,11 +119,7 @@ function resolveDefaultOriginAppServerWs(trimmed: string): string | null {
   return null;
 }
 
-export function computeValdiReconnectDelayMs(
-  attempt: number,
-  baseMs = 800,
-  maxMs = 24000,
-): number {
+export function computeValdiReconnectDelayMs(attempt: number, baseMs = 800, maxMs = 24000): number {
   const clampedAttempt = Math.max(0, Math.min(10, Math.floor(attempt)));
   const raw = baseMs * Math.pow(2, clampedAttempt);
   return Math.min(maxMs, Math.round(raw));
@@ -155,18 +148,12 @@ export interface HeadlessJsonRpcMultiplexerCallbacks {
     method: string,
     params: Record<string, unknown>,
   ) => void;
-  readonly onNotification?: (
-    serverId: string,
-    method: string,
-    params: Record<string, unknown>,
-  ) => void;
+  readonly onNotification?: (serverId: string, method: string, params: Record<string, unknown>) => void;
   readonly defaultTimeoutMs?: number;
 }
 
 function asObj(val: unknown): Record<string, unknown> | null {
-  return typeof val === "object" && val !== null && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : null;
+  return typeof val === "object" && val !== null && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
 }
 
 /**
@@ -250,12 +237,7 @@ export class HeadlessJsonRpcMultiplexer {
     return this.pendingCalls.size;
   }
 
-  request(
-    serverId: string,
-    method: string,
-    params: Record<string, unknown>,
-    timeoutMs?: number,
-  ): Promise<unknown> {
+  request(serverId: string, method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
     const connId = this.connIdByServer.get(serverId);
     if (!connId) {
       return Promise.reject(new Error("Socket not connected"));
@@ -309,11 +291,7 @@ export class HeadlessJsonRpcMultiplexer {
     return true;
   }
 
-  respond(
-    serverId: string,
-    requestId: string | number,
-    result: Record<string, unknown>,
-  ): boolean {
+  respond(serverId: string, requestId: string | number, result: Record<string, unknown>): boolean {
     const connId = this.connIdByServer.get(serverId);
     if (!connId) return false;
     this.callbacks.sendFrame(connId, JSON.stringify({ jsonrpc: "2.0", id: requestId, result }));
@@ -332,11 +310,7 @@ export class HeadlessJsonRpcMultiplexer {
     }
     if (!msg) return;
 
-    if (
-      msg.id !== undefined &&
-      (msg.result !== undefined || msg.error !== undefined) &&
-      !msg.method
-    ) {
+    if (msg.id !== undefined && (msg.result !== undefined || msg.error !== undefined) && !msg.method) {
       const rpcKey = `${connId}:${String(msg.id)}`;
       const pending = this.pendingCalls.get(rpcKey);
       if (pending) {
@@ -345,8 +319,7 @@ export class HeadlessJsonRpcMultiplexer {
         if (msg.error) {
           const errObj = asObj(msg.error);
           const codeSuffix = typeof errObj?.code === "number" ? ` [${errObj.code}]` : "";
-          const errMsg =
-            typeof errObj?.message === "string" ? errObj.message : `RPC Error${codeSuffix}`;
+          const errMsg = typeof errObj?.message === "string" ? errObj.message : `RPC Error${codeSuffix}`;
           pending.reject(new Error(errMsg));
         } else {
           pending.resolve(msg.result);
@@ -420,10 +393,7 @@ export function parseServerInboundInteraction(
   const threadId = typeof params.threadId === "string" ? params.threadId : "";
   if (!threadId) return null;
 
-  if (
-    method === "item/commandExecution/requestApproval" ||
-    method === "item/fileChange/requestApproval"
-  ) {
+  if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") {
     const isCommand = method === "item/commandExecution/requestApproval";
     return {
       kind: "approval",
@@ -460,11 +430,7 @@ export function parseServerInboundInteraction(
       if (!qObj) return;
       const qId = typeof qObj.id === "string" && qObj.id ? qObj.id : `q-${qIdx}`;
       const prompt =
-        typeof qObj.question === "string"
-          ? qObj.question
-          : typeof qObj.prompt === "string"
-            ? qObj.prompt
-            : "";
+        typeof qObj.question === "string" ? qObj.question : typeof qObj.prompt === "string" ? qObj.prompt : "";
       if (!prompt) return;
       const rawOpts = Array.isArray(qObj.options) ? qObj.options : [];
       const options: HeadlessQuestionOptionSpec[] = [];
@@ -476,11 +442,7 @@ export function parseServerInboundInteraction(
         const optObj = asObj(rawOpt);
         if (!optObj) return;
         const label =
-          typeof optObj.label === "string"
-            ? optObj.label
-            : typeof optObj.title === "string"
-              ? optObj.title
-              : "";
+          typeof optObj.label === "string" ? optObj.label : typeof optObj.title === "string" ? optObj.title : "";
         if (!label) return;
         options.push({
           id: typeof optObj.id === "string" && optObj.id ? optObj.id : `opt-${oIdx}`,
@@ -526,9 +488,7 @@ export function buildApprovalServerReply(
 
 export function buildUserInputQuestionServerReply(
   questions: readonly HeadlessQuestionItemSpec[],
-  draftsByQuestionId: Readonly<
-    Record<string, { readonly selectedIds: readonly string[]; readonly otherText: string }>
-  >,
+  draftsByQuestionId: Readonly<Record<string, { readonly selectedIds: readonly string[]; readonly otherText: string }>>,
 ): Record<string, unknown> {
   const answers: Record<string, { answers: string[] }> = {};
   for (const q of questions) {
@@ -581,10 +541,7 @@ export function parseThreadReadPage(res: unknown): ParsedThreadReadPage {
   return { turns, nextCursor, hasOlder, activeTurnId, running };
 }
 
-export function mergeOlderThreadTurns(
-  olderTurns: readonly unknown[],
-  existingTurns: readonly unknown[],
-): unknown[] {
+export function mergeOlderThreadTurns(olderTurns: readonly unknown[], existingTurns: readonly unknown[]): unknown[] {
   if (olderTurns.length === 0) return [...existingTurns];
   const seenIds = new Set<string>();
   const merged: unknown[] = [];

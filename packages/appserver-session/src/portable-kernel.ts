@@ -100,11 +100,7 @@ export class PortableFrameDuplexTransport implements DuplexTransport {
     }
   }
 
-  async send(
-    frame: string,
-    signal?: AbortSignal,
-    progress?: TransportSendProgressOptions,
-  ): Promise<void> {
+  async send(frame: string, signal?: AbortSignal, progress?: TransportSendProgressOptions): Promise<void> {
     if (this.closedPermanently || this.currentStatus.state !== "open" || this.activeEpoch === 0) {
       throw new Error("Portable transport is not open");
     }
@@ -207,9 +203,7 @@ export interface PortableSessionKernel {
  * Creates the four-platform (`Web` / `Electron` / `iOS JSCore` / `Android QuickJS`)
  * pure-ES2022 session state-machine kernel backed by `@opencraft/appserver-session`.
  */
-export async function createPortableSessionKernel(
-  config: PortableSessionKernelConfig,
-): Promise<PortableSessionKernel> {
+export async function createPortableSessionKernel(config: PortableSessionKernelConfig): Promise<PortableSessionKernel> {
   const transport = new PortableFrameDuplexTransport(config.channel);
   const client = new JsonRpcAppServerClient({
     hostId: config.hostId,
@@ -221,9 +215,7 @@ export async function createPortableSessionKernel(
   let removeServerHandler: (() => void) | null = null;
   if (config.onServerRequest) {
     const handler = config.onServerRequest;
-    removeServerHandler = client.interceptServerRequest((req, _next, ctx) =>
-      handler(req.params, req, ctx),
-    );
+    removeServerHandler = client.interceptServerRequest((req, _next, ctx) => handler(req.params, req, ctx));
   }
 
   const session = await createCordisThreadSessionRuntime({

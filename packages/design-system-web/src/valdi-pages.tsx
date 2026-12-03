@@ -1,9 +1,4 @@
-export {
-  ValdiSurface,
-  triggerBrowserHaptic,
-  type IconName,
-  type ValdiSurfaceProps,
-} from "./valdi-core";
+export { ValdiSurface, triggerBrowserHaptic, type IconName, type ValdiSurfaceProps } from "./valdi-core";
 
 export {
   AppearanceSettingsSurface,

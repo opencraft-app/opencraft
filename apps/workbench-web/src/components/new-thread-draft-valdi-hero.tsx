@@ -1,8 +1,4 @@
-import {
-  NewThreadDraftSurface,
-  ValdiSurface,
-  triggerBrowserHaptic,
-} from "@opencraft/design-system-web/valdi-pages";
+import { NewThreadDraftSurface, ValdiSurface, triggerBrowserHaptic } from "@opencraft/design-system-web/valdi-pages";
 
 export interface NewThreadDraftValdiHeroProps {
   readonly heading: string;

@@ -27,9 +27,7 @@ register(
   )}`,
 );
 
-const { projectTimelineForMobileNativeChat } = await import(
-  "../../apps/workbench-web/src/runtime/native-chat-bridge"
-);
+const { projectTimelineForMobileNativeChat } = await import("../../apps/workbench-web/src/runtime/native-chat-bridge");
 
 function buildLongTimelineSnapshot(turnCount: number, streamingTailText: string): TimelineSnapshot {
   const frames: TimelineFrame[] = [];
@@ -134,18 +132,12 @@ function buildLongTimelineSnapshot(turnCount: number, streamingTailText: string)
 }
 
 test("200-turn (400-frame) long-session incremental streaming & scroll-window expansion maintain >=120fps (<8.33ms p95) projection budget", () => {
-  const intl = createIntl(
-    { locale: "en-US", defaultLocale: "en-US", messages: enMessages },
-    createIntlCache(),
-  );
+  const intl = createIntl({ locale: "en-US", defaultLocale: "en-US", messages: enMessages }, createIntlCache());
   const settledTurnCache = new WeakMap<object, CachedNativeTurnProjection>();
   const streamingSessions = new Map<string, ChatDocumentStreamingSession>();
 
   // 1. Seed settled cache across 200 turns (window = 96 turns)
-  const initialSnapshot = buildLongTimelineSnapshot(
-    200,
-    "### Live Turn 200\n\nStreaming token 0:",
-  );
+  const initialSnapshot = buildLongTimelineSnapshot(200, "### Live Turn 200\n\nStreaming token 0:");
   const warmStart = performance.now();
   const initialProjected = projectTimelineForMobileNativeChat({
     timeline: initialSnapshot,
@@ -297,8 +289,7 @@ test("observeWebScrollFrames pierces Valdi Shadow DOM turns across a 120Hz scrol
     viewport.appendChild(turnWrapper);
 
     // Provide shadowRoot.elementFromPoint just like Chromium/WebKit
-    (sr as ShadowRoot & { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint = () =>
-      label;
+    (sr as ShadowRoot & { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint = () => label;
     shadowLabels.push({ index: i, host: valdiHost, label });
   }
 

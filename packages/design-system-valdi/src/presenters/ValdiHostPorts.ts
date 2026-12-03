@@ -9,13 +9,7 @@
 export type ValdiHostPlatform = "web" | "electron" | "ios" | "android";
 
 export type ValdiEmbeddedCapabilityKind =
-  | "mermaid-diagram"
-  | "math-formula"
-  | "diff-review"
-  | "file-preview"
-  | "terminal"
-  | "remote-desktop"
-  | "web-widget";
+  "mermaid-diagram" | "math-formula" | "diff-review" | "file-preview" | "terminal" | "remote-desktop" | "web-widget";
 
 export interface ValdiEmbeddedCapabilityRequest {
   readonly slotId: string;
