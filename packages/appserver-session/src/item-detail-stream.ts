@@ -98,8 +98,13 @@ export async function streamHistoryItem(
     detail = projected?.historyDetail;
   if (first.data[0]?.id !== params.detailTurnId || !projected) throw new Error("History Item detail is unavailable");
   if (!detail) {
-    await write(new TextEncoder().encode(JSON.stringify(projected)), projected);
-    assertSource();
+    // An inline detail keeps the same contract as the range branch: chunks of at most HISTORY_ITEM_CHUNK_BYTES,
+    // with the source checked between them.
+    const bytes = new TextEncoder().encode(JSON.stringify(projected));
+    for (let offset = 0; offset < bytes.length; offset += HISTORY_ITEM_CHUNK_BYTES) {
+      await write(bytes.subarray(offset, offset + HISTORY_ITEM_CHUNK_BYTES), projected);
+      assertSource();
+    }
     return;
   }
   if (!Number.isSafeInteger(detail.byteLength) || !detail.byteLength || !detail.sha256)
