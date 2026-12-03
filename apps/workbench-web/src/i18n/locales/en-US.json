@@ -2298,6 +2298,7 @@
   "serverSpaces.owner": "Owner",
   "serverSpaces.remove": "Remove",
   "serverSpaces.retry": "Try again",
+  "serverSpaces.noMembership": "You haven’t joined a space yet.",
   "serverSpaces.scopeUnavailable": "This Server is unavailable. Start a new conversation in an available Server.",
   "serverSpaces.sharing": "Members can access the Agents and shared conversations in this Server.",
   "serverSpaces.title": "Servers",

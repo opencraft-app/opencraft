@@ -17,28 +17,16 @@ export const accessOperatorSocket = (directory: string) => {
   return path;
 };
 
-type Change = {
-  role: MemberRole;
-  enabled: boolean;
-  target: { actorId: string } | { provider: string; subject: string };
-};
+type Target = { actorId: string } | { provider: string; subject: string };
+type Change = { role: MemberRole; enabled: boolean; target: Target };
 
-function parseChange(value: unknown): Change {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid membership change");
-  const input = value as Record<string, unknown>;
-  const { role, enabled } = input;
-  if ((role !== "admin" && role !== "member") || typeof enabled !== "boolean")
-    throw new Error("Invalid membership change");
+function parseTarget(input: Record<string, unknown>): Target {
   if (Object.hasOwn(input, "actorId")) {
-    if (
-      typeof input.actorId !== "string" ||
-      input.actorId.length > 512 ||
-      Object.keys(input).some((key) => !["actorId", "role", "enabled"].includes(key))
-    )
-      throw new Error("Invalid Actor target");
-    return { role, enabled, target: { actorId: input.actorId } };
+    if (typeof input.actorId !== "string" || !input.actorId
+      || input.actorId.length > 512 || Object.keys(input).length !== 1) throw new Error("Invalid Actor target");
+    return { actorId: input.actorId };
   }
-  if (Object.keys(input).some((key) => !["provider", "subject", "role", "enabled"].includes(key)))
+  if (Object.keys(input).some(key => key !== "provider" && key !== "subject"))
     throw new Error("Invalid binding target");
   const { provider, subject } = parsePrincipal({
     provider: input.provider,
@@ -46,7 +34,15 @@ function parseChange(value: unknown): Change {
     displayName: input.subject,
     expiresAt: 0,
   });
-  return { role, enabled, target: { provider, subject } };
+  return { provider, subject };
+}
+
+function parseChange(value: unknown): Change {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid membership change");
+  const { role, enabled, ...input } = value as Record<string, unknown>;
+  if ((role !== "admin" && role !== "member") || typeof enabled !== "boolean")
+    throw new Error("Invalid membership change");
+  return { role, enabled, target: parseTarget(input) };
 }
 
 const send = (status: number, body: unknown) =>
@@ -61,7 +57,7 @@ export async function startAccessOperator(
   directory: string,
   ports: {
     actors: Pick<ActorStore, "get" | "findHuman">;
-    writes: Pick<IdentityWrites, "setMembership" | "setActorMembership">;
+    writes: Pick<IdentityWrites, "setMembership" | "setActorMembership" | "setSpaceMembership" | "listSpaceMembers">;
     listInstanceMemberships(): Promise<unknown>;
     readInstanceAccessAudit(): Promise<unknown>;
   },
@@ -97,6 +93,41 @@ export async function startAccessOperator(
             return send(200, await ports.listInstanceMemberships());
           if (request.method === "GET" && request.path === "/audit")
             return send(200, await ports.readInstanceAccessAudit());
+          const url = new URL(request.path, "http://operator.invalid");
+          if (url.pathname === "/space-members") {
+            const [spaceId, duplicate] = url.searchParams.getAll("space");
+            if (!spaceId || duplicate !== undefined || !/^[a-zA-Z0-9._-]{1,128}$/u.test(spaceId)
+              || [...url.searchParams.keys()].some(key => key !== "space"))
+              return send(400, { error: "invalid_space" });
+            if (request.method === "GET") return send(200, { members: await ports.writes.listSpaceMembers(spaceId) });
+            if (request.method !== "POST") return send(404, { error: "missing" });
+            if (request.headers["content-type"] !== "application/json") return send(415, { error: "json_required" });
+            let action: "add" | "remove";
+            let target: Target;
+            try {
+              const value: unknown = JSON.parse(decodeUtf8(await request.readBody(4096)));
+              if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid change");
+              const { action: verb, ...selection } = value as Record<string, unknown>;
+              if (verb !== "add" && verb !== "remove") throw new Error("Invalid action");
+              action = verb;
+              target = parseTarget(selection);
+            } catch (error) {
+              return error instanceof HttpBodyTooLarge
+                ? send(413, { error: "too_large" })
+                : send(400, { error: "invalid_space_membership_change" });
+            }
+            const lookup = () => "actorId" in target ? ports.actors.get(target.actorId) : ports.actors.findHuman(target);
+            const actor = lookup();
+            if (actor?.kind !== "human" || (action === "add" && !actor.enabled))
+              return send(400, { error: "human_actor_required" });
+            const authorize = () => {
+              const current = lookup();
+              return !request.signal.aborted && current?.kind === "human" && current.id === actor.id
+                && (action === "remove" || current.enabled);
+            };
+            const changed = await ports.writes.setSpaceMembership(authorize, spaceId, actor.id, action === "add", operator);
+            return send(200, { ok: true, changed });
+          }
           if (request.method !== "POST" || request.path !== "/members") return send(404, { error: "missing" });
           if (request.headers["content-type"] !== "application/json") return send(415, { error: "json_required" });
           let change: Change;
@@ -131,6 +162,11 @@ export async function startAccessOperator(
           return send(200, { ok: true });
         } catch (error) {
           if (error instanceof CommitFenceDenied) return send(409, { error: "membership_target_changed" });
+          if (error instanceof Error && error.name === "ServerSpaceError" && "reason" in error) {
+            if (error.reason === "owner") return send(409, { error: "space_owner_required" });
+            if (error.reason === "unavailable") return send(404, { error: "space_unavailable" });
+            if (error.reason === "invalid") return send(400, { error: "invalid_space_membership_change" });
+          }
           return send(503, { error: "membership_owner_unavailable" });
         }
       })

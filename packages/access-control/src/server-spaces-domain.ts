@@ -52,8 +52,7 @@ export type ServerSpacesReply =
  * standalone server-spaces Worker. Each mutation commits in its own
  * transaction before the reply carries the new projection.
  */
-export function serverSpacesDomain(db: SqlDatabase, bootstrap: ServerSpacesBootstrap, localContext?: ActorContext) {
-  const ledger = new ServerSpacesLedger(db);
+export function serverSpacesDomain(db: SqlDatabase, bootstrap: ServerSpacesBootstrap, localContext?: ActorContext, ledger = new ServerSpacesLedger(db)) {
   if (localContext) ledger.bootstrap(localContext.actorId);
   else if (bootstrap.ownerActorId) ledger.bootstrap(bootstrap.ownerActorId, bootstrap.members ?? []);
   else if (bootstrap.bootstrapInstance) {
@@ -133,10 +132,12 @@ export function serverSpacesDomain(db: SqlDatabase, bootstrap: ServerSpacesBoots
  */
 export function serverSpacesOwnerMethods(owner: { readonly database: SqlDatabase }) {
   let domain: ReturnType<typeof serverSpacesDomain> | undefined;
+  const ledger = new ServerSpacesLedger(owner.database);
   return {
+    ledger,
     methods: {
       serverSpacesOpen: (bootstrap: ServerSpacesBootstrap = {}) => ({
-        projection: (domain ??= serverSpacesDomain(owner.database, bootstrap)).projection(),
+        projection: (domain ??= serverSpacesDomain(owner.database, bootstrap, undefined, ledger)).projection(),
       }),
       // Owner entry for `ServerSpacesRuntime` on this in-process owner port.
       serverSpaces: (message: unknown) => {

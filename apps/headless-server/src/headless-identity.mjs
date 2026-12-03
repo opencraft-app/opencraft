@@ -92,6 +92,13 @@ export function environmentDeliveryOptions(env) {
     ...(publish ? { publish } : {}), ...(generation ? { generation } : {}) } } : {}) };
 }
 
+/** Stable space ID supplied by the trusted deployment composition. */
+export function validateAdmissionDefaultSpaceId(value) {
+  if (value !== undefined && (typeof value !== "string" || !/^[a-zA-Z0-9._-]{1,128}$/u.test(value)))
+    throw new Error("Invalid admission default space id");
+  return value;
+}
+
 /** Composition `loginAdmission: { provider, attribute }` enables the core login
  * admission policy for that provider. Only the scope is configurable here; a
  * composition that needs a custom function input supplies the policy itself as

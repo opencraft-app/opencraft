@@ -1025,3 +1025,102 @@ test("headless Hub target is an explicit nonzero loopback port", async () => {
     await assert.rejects(startHeadlessServer({ hubTargetPort: value }));
   }
 });
+
+test("new implicit Humans join the configured space and the live operator can manage their grants", { skip: process.platform === "win32" }, async (t) => {
+  const cleanup = ownedCleanup(t);
+  const dir = await mkdtemp(join(tmpdir(), "oc-default-space-"));
+  cleanup.last(() => rm(dir, { recursive: true, force: true }));
+  const dataDirectory = join(dir, "data"), webRoot = join(dir, "web");
+  await mkdir(webRoot);
+  await writeFile(join(webRoot, "index.html"), "<!doctype html><html><body>fixture</body></html>");
+  await writeHeadlessVersion(webRoot);
+  const { openServerDatabase } = await import("@opencraft/storage-node/server");
+  const { ActorStore } = await import("@opencraft/access-control/actors");
+  const { MembershipStore } = await import("@opencraft/access-control");
+  const provider = "synthetic";
+  const identify = subject => ({ provider, subject, displayName: subject, expiresAt: Date.now() + 60_000 });
+  const seed = await openServerDatabase(dataDirectory);
+  try {
+    const actors = new ActorStore(seed);
+    const membership = new MembershipStore(seed);
+    const owner = actors.resolveHuman(identify("owner")).actorId;
+    membership.setActor(owner, "admin", true, "fixture");
+    membership.set(identify("explicit"), "member", true, "fixture");
+    seed.database.prepare("INSERT INTO collaboration_spaces VALUES ('shared','Shared',?,1,0)").run(owner);
+    seed.database.prepare("INSERT INTO collaboration_space_members VALUES ('shared',?,'owner',1)").run(owner);
+    membership.close();
+    actors.close();
+  } finally { await seed.close(); }
+
+  const options = {
+    root: dir, webRoot, dataDirectory, port: 0, accessOperator: true, accessControl: true,
+    accessMemberProviders: [provider],
+    startAgentHost: async () => ({ websocketUrl: "ws://127.0.0.1:1", close: async () => {} }),
+  };
+  const identity = {
+    createIdentity: () => ({
+      providers: [{ authenticate: request => request.headers["x-fixture-human"] ? identify(request.headers["x-fixture-human"]) : null }],
+      admissionPolicy: {
+        prepare: async () => {},
+        allows: principal => principal.subject !== "denied",
+        allowsBinding: binding => binding.subject !== "denied",
+      },
+      close() {},
+    }),
+  };
+  const start = enabled => startHeadlessServer(options, {
+    ...identity, ...(enabled ? { admissionDefaultSpaceId: "shared" } : {}),
+  });
+  let server = await start(true);
+  cleanup.own(() => server.close());
+  const web = async (subject, path = "/__opencraft_actors/me") => fetch(server.url + path, {
+    headers: { "x-fixture-human": subject },
+  });
+  const human = async subject => {
+    const response = await web(subject);
+    assert.equal(response.status, 200);
+    return (await response.json()).actor.id;
+  };
+  const run = promisify(execFile);
+  const cli = join(dir, "access-operator.mjs");
+  await buildHumanAccountBundle(cli, "access-operator");
+  const command = async (...args) => JSON.parse((await run(process.execPath, [cli, dataDirectory, ...args])).stdout);
+  const list = async () => (await command("space", "member", "list", "shared")).members.map(row => row.actorId);
+  const change = (action, actorId) => command("space", "member", action, "shared", "--actor", actorId);
+  const [first, repeated] = await Promise.all([human("new-hire"), human("new-hire")]);
+  assert.equal(first, repeated);
+  const independent = await human("independent");
+  const explicit = await human("explicit");
+  assert.equal((await web("denied", "/__opencraft_access/admission")).status, 403);
+  assert.ok((await list()).includes(first));
+  assert.ok((await list()).includes(independent));
+  assert.ok(!(await list()).includes(explicit));
+  assert.deepEqual(await change("add", independent), { ok: true, changed: true });
+  assert.deepEqual(await change("add", independent), { ok: true, changed: false });
+  await assert.rejects(change("remove", await human("owner")), /\(409\).*space_owner_required/);
+  await assert.rejects(command("space", "member", "list", "unknown"), /\(404\).*space_unavailable/);
+  await command("revoke", "member", "--actor", first);
+  await command("revoke", "member", "--binding", provider, "independent");
+  assert.equal((await web("new-hire", "/__opencraft_access/admission")).status, 403);
+  assert.ok(!(await list()).includes(first));
+  assert.ok((await list()).includes(independent), "explicit space grant survives admission revocation");
+  assert.deepEqual(await change("remove", independent), { ok: true, changed: true });
+  assert.deepEqual(await change("remove", independent), { ok: true, changed: false });
+  const events = (await command("audit")).events
+    .filter(event => event.action.startsWith('{"action":"space-member-') && JSON.parse(event.action).spaceId === "shared")
+    .map(event => [event.operator, event.binding, JSON.parse(event.action).action]);
+  assert.deepEqual(events.slice(0, 3), [
+    ["local-access-operator", independent, "space-member-remove"],
+    ["local-access-operator", first, "space-member-auto-remove"],
+    ["local-access-operator", independent, "space-member-add"],
+  ]);
+  assert.equal(events.filter(event => event[1] === first && event[2] === "space-member-auto-add").length, 1);
+  await command("grant", "member", "--actor", first);
+  await human("new-hire");
+  assert.ok(!(await list()).includes(first));
+  await server.close();
+
+  server = await start(false);
+  const unconfigured = await human("no-default");
+  assert.ok(!(await list()).includes(unconfigured));
+});

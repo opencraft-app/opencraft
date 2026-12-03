@@ -2391,6 +2391,7 @@
   "serverSpaces.owner": "所有者",
   "serverSpaces.remove": "移除",
   "serverSpaces.retry": "重试",
+  "serverSpaces.noMembership": "你还没有加入任何空间。",
   "serverSpaces.scopeUnavailable": "当前 Server 不可用，请在可访问的 Server 中开始新会话。",
   "serverSpaces.sharing": "成员可以使用这个 Server 中的 Agent，查看并参与共享会话。",
   "serverSpaces.title": "Server",

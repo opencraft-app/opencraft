@@ -523,6 +523,9 @@ bin/node runtime/access-operator.mjs /srv/opencraft-data list
 bin/node runtime/access-operator.mjs /srv/opencraft-data grant member --binding example-identity STABLE_SUBJECT
 bin/node runtime/access-operator.mjs /srv/opencraft-data grant admin --actor 'human://AUTHORITY/ACTOR_ID'
 bin/node runtime/access-operator.mjs /srv/opencraft-data revoke member --binding example-identity STABLE_SUBJECT
+bin/node runtime/access-operator.mjs /srv/opencraft-data space member list SPACE_ID
+bin/node runtime/access-operator.mjs /srv/opencraft-data space member add SPACE_ID --binding example-identity STABLE_SUBJECT
+bin/node runtime/access-operator.mjs /srv/opencraft-data space member remove SPACE_ID --actor 'human://AUTHORITY/ACTOR_ID'
 bin/node runtime/access-operator.mjs /srv/opencraft-data audit
 ```
 
@@ -538,6 +541,14 @@ Human, and any configured provider admission policy.
 `list` returns explicit binding and Actor memberships; implicit provider
 membership does not create a row. `audit` returns the latest access audit
 events, with CLI changes marked `local-access-operator`.
+
+A Headless composition can set `admissionDefaultSpaceId` to an existing space ID.
+A newly admitted Human using verified provider-default admission joins that space
+as a member after passing any applicable policy. An instance membership
+revocation removes a space grant made by this feature. Explicitly adding that
+Human to the space or accepting a space invitation makes the membership
+independent. An explicit space removal takes effect on later logins as well.
+
 
 ### Offline recovery
 

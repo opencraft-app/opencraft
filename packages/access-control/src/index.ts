@@ -182,6 +182,10 @@ export class InstanceAccess {
   #writes: IdentityWrites | null = null;
   /** Membership administration writes go to the Server owner from now on. */
   useOwnerWrites(writes: IdentityWrites): void { this.#writes = writes; }
+  #defaultSpace?: { id: string; processed: (actorId: string) => boolean; isHuman: (identity: Principal) => boolean };
+  useDefaultSpace(id: string, processed: (actorId: string) => boolean, isHuman: (identity: Principal) => boolean): void {
+    this.#defaultSpace = { id, processed, isHuman };
+  }
   #wake: OwnerWake | null = null;
   /**
    * The owner wake-up that drives `watch` rechecks (gateway-split §4.2 "G5 定时器"). Defaults to the runtime's
@@ -310,10 +314,22 @@ export class InstanceAccess {
       // The first policy decision may enable the verified-login Actor step.
       this.prepareActorMembership(identity);
       this.pinLoginActor(identity);
-      return;
     }
     const actorId = this.#loginActors.get(identity)?.actorId;
     if (!actorId || !this.#writes) return;
+    const space = this.#defaultSpace;
+    if (space && !space.processed(actorId)) {
+      const authorize = () => this.authenticatedMemberProviders.has(identity.provider) && space.isHuman(identity)
+        && this.role(identity) === 'member' && this.admitsActor(actorId)
+        && !this.store.actorMembership(actorId) && !this.legacyRole(actorId);
+      if (authorize()) {
+        try {
+          if (!await this.#writes.enrollDefaultSpace(authorize, actorId, space.id) && !space.processed(actorId)) return;
+        } catch (error) {
+          if (authorize()) throw error;
+        }
+      }
+    }
     const role = this.migrationRole(identity, actorId);
     if (!role) return;
     const authorize = () => this.migrationRole(identity, actorId) === role;

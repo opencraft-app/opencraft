@@ -1227,6 +1227,13 @@ export function App({
       if(intent.target.type==='new-thread'&&intent.target.execution.hostId===serverSpaces.hostId) {
         const spaceId=intent.target.execution.collaborationSpaceId??'myself';
         const supported=runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.['opencraft/server-spaces'];
+        if (serverSpaces.directory?.spaces.length === 0) {
+          composerController.dispatch({
+            type: 'set-lifecycle', phase: 'failed',
+            error: intl.formatMessage({ id: 'serverSpaces.noMembership', defaultMessage: 'You haven’t joined a space yet.' }),
+          });
+          return false;
+        }
         if((!supported&&spaceId!=='myself')||(serverSpaces.directory&&!serverSpaces.directory.spaces.some(space=>space.id===spaceId))){
           composerController.dispatch({type:'set-lifecycle',phase:'failed',error:intl.formatMessage({id:'serverSpaces.scopeUnavailable',defaultMessage:'This Server is unavailable. Start a new conversation in an available Server.'})});return false;
         }
