@@ -1,5 +1,4 @@
 import type { Thread } from "./generated/v2";
-import { encodeUtf8 } from "./portable-runtime";
 
 export const CATALOG_MERKLE_CURSOR = "opencraft-catalog-snapshot-v1:merkle:";
 export const THREAD_DIRECTORY_MERKLE = "opencraft/thread-directory-merkle";
@@ -37,8 +36,26 @@ export function createCatalogMerkle() {
     if (initial.length < 8) initial.push((Math.sqrt(p) % 1 * 0x100000000) | 0);
     constants.push((Math.cbrt(p) % 1 * 0x100000000) | 0);
   }
+  function utf8(text: string): Uint8Array {
+    const out: number[] = [];
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+        const d = text.charCodeAt(i + 1);
+        if (d >= 0xdc00 && d <= 0xdfff) {
+          const cp = 0x10000 + (((c - 0xd800) << 10) | (d - 0xdc00));
+          out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+          i++;
+        } else out.push(0xef, 0xbf, 0xbd);
+      } else if (c >= 0xdc00 && c <= 0xdfff) out.push(0xef, 0xbf, 0xbd);
+      else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+    return new Uint8Array(out);
+  }
   function hash(text: string): string {
-    const bytes = encodeUtf8(text), size = Math.ceil((bytes.length + 9) / 64) * 64;
+    const bytes = utf8(text), size = Math.ceil((bytes.length + 9) / 64) * 64;
     const data = new Uint8Array(size); data.set(bytes); data[bytes.length] = 128;
     const view = new DataView(data.buffer);
     view.setUint32(size - 8, Math.floor(bytes.length / 0x20000000));

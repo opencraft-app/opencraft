@@ -76,6 +76,17 @@ function asObj(val: unknown): Record<string, unknown> | null {
   return typeof val === "object" && val !== null && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
 }
 
+function extractGitDiffHeaderTargetPath(line: string): string {
+  const rest = line.slice("diff --git ".length).trim();
+  if (rest.startsWith("a/")) {
+    const sep = rest.lastIndexOf(" b/");
+    if (sep > 2 && sep + 3 < rest.length) {
+      return rest.slice(sep + 3).trim();
+    }
+  }
+  return rest;
+}
+
 export function parseUnifiedDiffFiles(unifiedDiff: string): readonly PortableDiffFileEntry[] {
   if (!unifiedDiff) return [];
   const byPath = new Map<string, { additions: number; deletions: number }>();
@@ -83,8 +94,7 @@ export function parseUnifiedDiffFiles(unifiedDiff: string): readonly PortableDif
 
   for (const line of unifiedDiff.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const m = /^diff --git a\/(.+?) b\/(.+)$/u.exec(line);
-      const nextPath = m ? m[2]! : line.slice("diff --git ".length).trim();
+      const nextPath = extractGitDiffHeaderTargetPath(line);
       currentPath = nextPath;
       if (!byPath.has(nextPath)) {
         byPath.set(nextPath, { additions: 0, deletions: 0 });

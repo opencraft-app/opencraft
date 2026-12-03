@@ -5629,8 +5629,16 @@ var require_MarkdownValdiCompiler = __commonJS({
       "sealed",
       "override"
     ]);
+    function isIdentStart(code) {
+      return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code === 95;
+    }
+    function isIdentPart(code) {
+      return isIdentStart(code) || code >= 48 && code <= 57;
+    }
+    function isAsciiDigit(code) {
+      return code >= 48 && code <= 57;
+    }
     function tokenizeValdiCodeLine(line, isDiff) {
-      var _a, _b;
       if (isDiff) {
         if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@"))
           return [{ text: line, role: "diff-meta" }];
@@ -5642,13 +5650,55 @@ var require_MarkdownValdiCompiler = __commonJS({
       let trimmed = line.trimStart();
       if (trimmed.startsWith("//") || trimmed.startsWith("# "))
         return [{ text: line, role: "comment" }];
-      let tokens = [], pattern = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g, cursor = 0, match = pattern.exec(line);
-      for (; match !== null; ) {
-        match.index > cursor && tokens.push({ text: line.slice(cursor, match.index), role: "plain" });
-        let word = match[0], first = (_a = word[0]) !== null && _a !== void 0 ? _a : "", afterChar = (_b = line[match.index + word.length]) !== null && _b !== void 0 ? _b : "";
-        first === '"' || first === "'" || first === "`" ? tokens.push({ text: word, role: "string" }) : first >= "0" && first <= "9" ? tokens.push({ text: word, role: "number" }) : CODE_KEYWORDS.has(word) ? tokens.push({ text: word, role: "keyword" }) : first >= "A" && first <= "Z" ? tokens.push({ text: word, role: "type" }) : afterChar === "(" ? tokens.push({ text: word, role: "function" }) : tokens.push({ text: word, role: "plain" }), cursor = match.index + word.length, match = pattern.exec(line);
+      let tokens = [], len = line.length, plainStart = 0, i = 0;
+      for (; i < len; ) {
+        let ch = line.charCodeAt(i);
+        if (ch === 34 || ch === 39 || ch === 96) {
+          let end = i + 1, closed = !1;
+          for (; end < len; ) {
+            let c = line.charCodeAt(end);
+            if (c === 92) {
+              end += 2;
+              continue;
+            }
+            if (c === ch) {
+              end += 1, closed = !0;
+              break;
+            }
+            end += 1;
+          }
+          if (closed) {
+            i > plainStart && tokens.push({ text: line.slice(plainStart, i), role: "plain" }), tokens.push({ text: line.slice(i, end), role: "string" }), i = end, plainStart = i;
+            continue;
+          }
+          i += 1;
+          continue;
+        }
+        let prevIdent = i > 0 && isIdentPart(line.charCodeAt(i - 1));
+        if (!prevIdent && isAsciiDigit(ch)) {
+          let end = i + 1;
+          for (; end < len && isAsciiDigit(line.charCodeAt(end)); )
+            end += 1;
+          if (end + 1 < len && line.charCodeAt(end) === 46 && isAsciiDigit(line.charCodeAt(end + 1)))
+            for (end += 2; end < len && isAsciiDigit(line.charCodeAt(end)); )
+              end += 1;
+          if (end === len || !isIdentPart(line.charCodeAt(end))) {
+            i > plainStart && tokens.push({ text: line.slice(plainStart, i), role: "plain" }), tokens.push({ text: line.slice(i, end), role: "number" }), i = end, plainStart = i;
+            continue;
+          }
+        }
+        if (!prevIdent && isIdentStart(ch)) {
+          let end = i + 1;
+          for (; end < len && isIdentPart(line.charCodeAt(end)); )
+            end += 1;
+          i > plainStart && tokens.push({ text: line.slice(plainStart, i), role: "plain" });
+          let word = line.slice(i, end), afterChar = end < len ? line[end] : "";
+          CODE_KEYWORDS.has(word) ? tokens.push({ text: word, role: "keyword" }) : ch >= 65 && ch <= 90 ? tokens.push({ text: word, role: "type" }) : afterChar === "(" ? tokens.push({ text: word, role: "function" }) : tokens.push({ text: word, role: "plain" }), i = end, plainStart = i;
+          continue;
+        }
+        i += 1;
       }
-      return cursor < line.length && tokens.push({ text: line.slice(cursor), role: "plain" }), tokens;
+      return (plainStart < len || tokens.length === 0) && tokens.push({ text: line.slice(plainStart), role: "plain" }), tokens;
     }
     exports.tokenizeValdiCodeLine = tokenizeValdiCodeLine;
     function tokenizeValdiCodeBlock(code, language) {
@@ -5728,7 +5778,7 @@ var require_MarkdownValdiCompiler = __commonJS({
       let out = raw.trim();
       for (let [cmd, sym] of Object.entries(INLINE_MATH_SYMBOLS))
         out = out.split(cmd).join(sym);
-      return out = out.replace(/\^\{([0-9+-ni]+)\}|\^([0-9ni])/g, (_m, g1, g2) => {
+      return out = out.replace(/\^\{([0-9ni+-]+)\}|\^([0-9ni])/g, (_m, g1, g2) => {
         var _a;
         let src = (_a = g1 ?? g2) !== null && _a !== void 0 ? _a : "";
         return Array.from(src).map((ch) => {
@@ -5745,30 +5795,113 @@ var require_MarkdownValdiCompiler = __commonJS({
       }), out;
     }
     exports.formatValdiInlineMath = formatValdiInlineMath;
+    function isPriceLikeDollarContent(inner) {
+      if (inner.length === 0)
+        return !0;
+      let seenDigit = !1, seenSep = !1;
+      for (let i = 0; i < inner.length; i += 1) {
+        let c = inner.charCodeAt(i);
+        if (c >= 48 && c <= 57)
+          seenDigit = !0;
+        else if ((c === 46 || c === 44) && seenDigit && !seenSep && i + 1 < inner.length)
+          seenSep = !0;
+        else
+          return !1;
+      }
+      return seenDigit;
+    }
+    function isMentionChar(code) {
+      return isIdentPart(code) || code === 46 || code === 45;
+    }
     function parseValdiInlineRichSpans(text) {
       if (!text)
         return [{ text: "" }];
-      let spans = [], pattern = /(\\\((?:[^\\]|\\[^)])+\\\)|\$(?!\s)(?:[^$\\]|\\.)+(?<!\s)\$|\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|\*[^*\s][^*]*\*|@[A-Za-z0-9_.-]+)/g, cursor = 0, match = pattern.exec(text);
-      for (; match !== null; ) {
-        match.index > cursor && spans.push({ text: text.slice(cursor, match.index) });
-        let token = match[0];
-        if (token.startsWith("\\(") && token.endsWith("\\)") && token.length > 4)
-          spans.push({ text: formatValdiInlineMath(token.slice(2, -2)), italic: !0 });
-        else if (token.startsWith("$") && token.endsWith("$") && token.length > 2 && !/^\$\d+(?:[.,]\d+)?\$$/.test(token))
-          spans.push({ text: formatValdiInlineMath(token.slice(1, -1)), italic: !0 });
-        else if (token.startsWith("**") && token.endsWith("**") && token.length > 4)
-          spans.push({ text: token.slice(2, -2), bold: !0 });
-        else if (token.startsWith("~~") && token.endsWith("~~") && token.length > 4)
-          spans.push({ text: token.slice(2, -2), strikethrough: !0 });
-        else if (token.startsWith("`") && token.endsWith("`") && token.length > 2)
-          spans.push({ text: token.slice(1, -1), code: !0 });
-        else if (token.startsWith("[") && match[2]) {
-          let closeBracket = token.indexOf("]("), label = closeBracket > 1 ? token.slice(1, closeBracket) : match[2];
-          spans.push({ text: label, linkHref: match[2] });
-        } else token.startsWith("*") && token.endsWith("*") && token.length > 2 ? spans.push({ text: token.slice(1, -1), italic: !0 }) : token.startsWith("@") && token.length > 1 ? spans.push({ text: token, mentionActorId: token.slice(1) }) : spans.push({ text: token });
-        cursor = match.index + token.length, match = pattern.exec(text);
+      let spans = [], len = text.length, plainStart = 0, i = 0, flushPlain = (upTo) => {
+        upTo > plainStart && spans.push({ text: text.slice(plainStart, upTo) });
+      };
+      for (; i < len; ) {
+        if (text[i] === "\\" && text[i + 1] === "(") {
+          let close = text.indexOf("\\)", i + 2);
+          if (close > i + 2) {
+            flushPlain(i), spans.push({ text: formatValdiInlineMath(text.slice(i + 2, close)), italic: !0 }), i = close + 2, plainStart = i;
+            continue;
+          }
+        }
+        if (text[i] === "$" && i + 1 < len && !/\s/.test(text[i + 1])) {
+          let scan = i + 1, close = -1;
+          for (; scan < len; ) {
+            if (text[scan] === "\\") {
+              scan += 2;
+              continue;
+            }
+            if (text[scan] === "$") {
+              close = scan;
+              break;
+            }
+            scan += 1;
+          }
+          if (close > i + 1 && !/\s/.test(text[close - 1])) {
+            let inner = text.slice(i + 1, close);
+            if (!isPriceLikeDollarContent(inner)) {
+              flushPlain(i), spans.push({ text: formatValdiInlineMath(inner), italic: !0 }), i = close + 1, plainStart = i;
+              continue;
+            }
+          }
+        }
+        if (text[i] === "*" && text[i + 1] === "*") {
+          let close = text.indexOf("**", i + 2);
+          if (close > i + 2 && !text.slice(i + 2, close).includes("*")) {
+            flushPlain(i), spans.push({ text: text.slice(i + 2, close), bold: !0 }), i = close + 2, plainStart = i;
+            continue;
+          }
+        }
+        if (text[i] === "~" && text[i + 1] === "~") {
+          let close = text.indexOf("~~", i + 2);
+          if (close > i + 2 && !text.slice(i + 2, close).includes("~")) {
+            flushPlain(i), spans.push({ text: text.slice(i + 2, close), strikethrough: !0 }), i = close + 2, plainStart = i;
+            continue;
+          }
+        }
+        if (text[i] === "`") {
+          let close = text.indexOf("`", i + 1);
+          if (close > i + 1) {
+            flushPlain(i), spans.push({ text: text.slice(i + 1, close), code: !0 }), i = close + 1, plainStart = i;
+            continue;
+          }
+        }
+        if (text[i] === "[") {
+          let closeBracket = text.indexOf("](", i + 1);
+          if (closeBracket > i + 1 && !text.slice(i + 1, closeBracket).includes("]")) {
+            let urlStart = closeBracket + 2;
+            if (text.startsWith("http://", urlStart) || text.startsWith("https://", urlStart)) {
+              let urlEnd = urlStart;
+              for (; urlEnd < len && text[urlEnd] !== ")" && !/\s/.test(text[urlEnd]); )
+                urlEnd += 1;
+              if (urlEnd < len && text[urlEnd] === ")") {
+                let label = text.slice(i + 1, closeBracket), href = text.slice(urlStart, urlEnd);
+                flushPlain(i), spans.push({ text: label, linkHref: href }), i = urlEnd + 1, plainStart = i;
+                continue;
+              }
+            }
+          }
+        }
+        if (text[i] === "*" && i + 1 < len && text[i + 1] !== "*" && !/\s/.test(text[i + 1])) {
+          let close = text.indexOf("*", i + 1);
+          if (close > i + 1) {
+            flushPlain(i), spans.push({ text: text.slice(i + 1, close), italic: !0 }), i = close + 1, plainStart = i;
+            continue;
+          }
+        }
+        if (text[i] === "@" && i + 1 < len && isMentionChar(text.charCodeAt(i + 1))) {
+          let end = i + 1;
+          for (; end < len && isMentionChar(text.charCodeAt(end)); )
+            end += 1;
+          flushPlain(i), spans.push({ text: text.slice(i, end), mentionActorId: text.slice(i + 1, end) }), i = end, plainStart = i;
+          continue;
+        }
+        i += 1;
       }
-      return cursor < text.length && spans.push({ text: text.slice(cursor) }), spans.length > 0 ? spans : [{ text }];
+      return flushPlain(len), spans.length > 0 ? spans : [{ text }];
     }
     exports.parseValdiInlineRichSpans = parseValdiInlineRichSpans;
     function splitGfmTableRow(line) {
@@ -6025,17 +6158,23 @@ var require_HeadlessWorkbenchSessionStore = __commonJS({
       return { kind: "invalid", error: "Invalid WebSocket or OpenCraft server URL" };
     }
     exports.classifyConnectInput = classifyConnectInput;
+    function stripTrailingSlashes(input) {
+      let end = input.length;
+      for (; end > 0 && input.charCodeAt(end - 1) === 47; )
+        end -= 1;
+      return input.slice(0, end);
+    }
     function resolveDefaultOriginAppServerWs(trimmed) {
       var _a;
       if (/^https?:\/\//iu.test(trimmed)) {
-        let secure = /^https:\/\//iu.test(trimmed), rest = trimmed.replace(/^https?:\/\//iu, "").replace(/\/+$/u, "");
+        let secure = /^https:\/\//iu.test(trimmed), rest = stripTrailingSlashes(trimmed.replace(/^https?:\/\//iu, ""));
         if (!rest || rest.includes("?") || rest.includes("#") || rest.includes("@"))
           return null;
         let wsScheme = secure ? "wss" : "ws";
         return rest.includes("/") ? `${wsScheme}://${rest}` : `${wsScheme}://${rest}/appserver`;
       }
       if (/^[A-Za-z0-9.-]+(?::\d+)?(?:\/[A-Za-z0-9._/-]*)?$/u.test(trimmed)) {
-        let clean = trimmed.replace(/\/+$/u, ""), hostPart = (_a = clean.split("/")[0]) !== null && _a !== void 0 ? _a : "", wsScheme = hostPart.startsWith("127.0.0.1") || hostPart.startsWith("localhost") || hostPart.startsWith("10.") || hostPart.startsWith("192.168.") ? "ws" : "wss";
+        let clean = stripTrailingSlashes(trimmed), hostPart = (_a = clean.split("/")[0]) !== null && _a !== void 0 ? _a : "", wsScheme = hostPart.startsWith("127.0.0.1") || hostPart.startsWith("localhost") || hostPart.startsWith("10.") || hostPart.startsWith("192.168.") ? "ws" : "wss";
         return clean.includes("/") ? `${wsScheme}://${clean}` : `${wsScheme}://${clean}/appserver`;
       }
       return null;
@@ -6375,6 +6514,15 @@ var require_PortableSessionStateMachine_generated = __commonJS({
     function asObj(val) {
       return typeof val == "object" && val !== null && !Array.isArray(val) ? val : null;
     }
+    function extractGitDiffHeaderTargetPath(line) {
+      let rest = line.slice(11).trim();
+      if (rest.startsWith("a/")) {
+        let sep = rest.lastIndexOf(" b/");
+        if (sep > 2 && sep + 3 < rest.length)
+          return rest.slice(sep + 3).trim();
+      }
+      return rest;
+    }
     function parseUnifiedDiffFiles(unifiedDiff) {
       if (!unifiedDiff)
         return [];
@@ -6382,7 +6530,7 @@ var require_PortableSessionStateMachine_generated = __commonJS({
       for (let line of unifiedDiff.split(`
 `)) {
         if (line.startsWith("diff --git ")) {
-          let m = /^diff --git a\/(.+?) b\/(.+)$/u.exec(line), nextPath = m ? m[2] : line.slice(11).trim();
+          let nextPath = extractGitDiffHeaderTargetPath(line);
           currentPath = nextPath, byPath.has(nextPath) || byPath.set(nextPath, { additions: 0, deletions: 0 });
           continue;
         }
@@ -9877,10 +10025,11 @@ ${rawDraft}` : rawDraft, nextErrors = Object.assign({}, this.state.composerError
         let lines = [], rawLines = rawDiff.split(`
 `), currentPath = null;
         for (let idx = 0; idx < rawLines.length; idx += 1) {
-          let line = rawLines[idx], gitMatch = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
-          if (gitMatch)
-            currentPath = gitMatch[2].trim();
-          else if (line.startsWith("+++ ")) {
+          let line = rawLines[idx];
+          if (line.startsWith("diff --git a/")) {
+            let sep = line.lastIndexOf(" b/");
+            sep > 13 && sep + 3 < line.length && (currentPath = line.slice(sep + 3).trim());
+          } else if (line.startsWith("+++ ")) {
             let cleaned = line.slice(4).trim().replace(/^b\//, "");
             cleaned && cleaned !== "/dev/null" && (currentPath = cleaned);
           }

@@ -268,9 +268,15 @@ export interface ComposerExecutionTarget {
 type SelectionPicker = "intelligence" | "permissions";
 
 export function readableModelIdentifier(value: string): string | null {
-  const body = value.replace(/^:/, "");
+  const body = value.startsWith(":") ? value.slice(1) : value;
   const colon = body.lastIndexOf(":");
-  const rest = (colon >= 0 ? body.slice(colon + 1) : body).replace(/\[[^\]]+\]$/u, "");
+  let rest = colon >= 0 ? body.slice(colon + 1) : body;
+  if (rest.endsWith("]")) {
+    const open = rest.lastIndexOf("[");
+    if (open >= 0 && open < rest.length - 2) {
+      rest = rest.slice(0, open);
+    }
+  }
   if (!/[A-Za-z]/u.test(rest)) return null;
   const label = rest.split(/[-_\s]+/u).filter(Boolean)
     .map(part => /^gpt$/iu.test(part) ? "GPT" : /^\d/u.test(part) ? part : `${part[0]?.toUpperCase() ?? ""}${part.slice(1).toLowerCase()}`)

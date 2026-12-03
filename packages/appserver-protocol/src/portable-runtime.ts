@@ -321,10 +321,22 @@ export function portableStructuredClone<T>(value: T): T {
 }
 
 export function parsePortableHttpUrl(raw: string): PortableParsedHttpUrl | null {
-  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/iu.exec(raw.trim());
-  if (!m) return null;
-  const protocol = `${m[1]!.toLowerCase()}:` as "http:" | "https:";
-  const auth = m[2]!;
+  const input = raw.trim();
+  const schemeSep = input.indexOf("://");
+  if (schemeSep < 4 || schemeSep > 5) return null;
+  const schemeLower = input.slice(0, schemeSep).toLowerCase();
+  if (schemeLower !== "http" && schemeLower !== "https") return null;
+  const protocol = `${schemeLower}:` as "http:" | "https:";
+  const remainder = input.slice(schemeSep + 3);
+  const hashIdx = remainder.indexOf("#");
+  const beforeHash = hashIdx >= 0 ? remainder.slice(0, hashIdx) : remainder;
+  const h = hashIdx >= 0 ? remainder.slice(hashIdx + 1) : "";
+  const queryIdx = beforeHash.indexOf("?");
+  const authorityAndPath = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
+  const q = queryIdx >= 0 ? beforeHash.slice(queryIdx + 1) : "";
+  const slashIdx = authorityAndPath.indexOf("/");
+  const auth = slashIdx >= 0 ? authorityAndPath.slice(0, slashIdx) : authorityAndPath;
+  const rawPath = slashIdx >= 0 ? authorityAndPath.slice(slashIdx) : "";
   if (!auth || auth.includes("\\") || /\s/u.test(auth)) return null;
   const at = auth.lastIndexOf("@");
   const userinfo = at >= 0 ? auth.slice(0, at) : "";
@@ -353,9 +365,7 @@ export function parsePortableHttpUrl(raw: string): PortableParsedHttpUrl | null 
     if (n < 1 || n > 65535) return null;
     if ((protocol === "http:" && n === 80) || (protocol === "https:" && n === 443)) port = "";
   }
-  const pathname = m[3] ? (m[3].startsWith("/") ? m[3] : `/${m[3]}`) : "/";
-  const q = m[4] ?? "";
-  const h = m[5] ?? "";
+  const pathname = rawPath ? (rawPath.startsWith("/") ? rawPath : `/${rawPath}`) : "/";
   return {
     protocol,
     username,

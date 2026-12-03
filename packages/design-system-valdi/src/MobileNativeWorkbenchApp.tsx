@@ -4033,9 +4033,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     let currentPath: string | null = null;
     for (let idx = 0; idx < rawLines.length; idx += 1) {
       const line = rawLines[idx]!;
-      const gitMatch = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
-      if (gitMatch) {
-        currentPath = gitMatch[2]!.trim();
+      if (line.startsWith("diff --git a/")) {
+        const sep = line.lastIndexOf(" b/");
+        if (sep > 13 && sep + 3 < line.length) {
+          currentPath = line.slice(sep + 3).trim();
+        }
       } else if (line.startsWith("+++ ")) {
         const cleaned = line
           .slice(4)

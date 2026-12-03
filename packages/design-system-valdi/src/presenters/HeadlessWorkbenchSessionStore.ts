@@ -95,10 +95,18 @@ export function classifyConnectInput(
   return { kind: "invalid", error: "Invalid WebSocket or OpenCraft server URL" };
 }
 
+function stripTrailingSlashes(input: string): string {
+  let end = input.length;
+  while (end > 0 && input.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return input.slice(0, end);
+}
+
 function resolveDefaultOriginAppServerWs(trimmed: string): string | null {
   if (/^https?:\/\//iu.test(trimmed)) {
     const secure = /^https:\/\//iu.test(trimmed);
-    const rest = trimmed.replace(/^https?:\/\//iu, "").replace(/\/+$/u, "");
+    const rest = stripTrailingSlashes(trimmed.replace(/^https?:\/\//iu, ""));
     if (!rest || rest.includes("?") || rest.includes("#") || rest.includes("@")) {
       return null;
     }
@@ -106,7 +114,7 @@ function resolveDefaultOriginAppServerWs(trimmed: string): string | null {
     return rest.includes("/") ? `${wsScheme}://${rest}` : `${wsScheme}://${rest}/appserver`;
   }
   if (/^[A-Za-z0-9.-]+(?::\d+)?(?:\/[A-Za-z0-9._/-]*)?$/u.test(trimmed)) {
-    const clean = trimmed.replace(/\/+$/u, "");
+    const clean = stripTrailingSlashes(trimmed);
     const hostPart = clean.split("/")[0] ?? "";
     const isLoopback =
       hostPart.startsWith("127.0.0.1") ||

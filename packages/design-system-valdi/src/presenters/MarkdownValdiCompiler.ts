@@ -154,6 +154,18 @@ const CODE_KEYWORDS = new Set([
   "override",
 ]);
 
+function isIdentStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isIdentPart(code: number): boolean {
+  return isIdentStart(code) || (code >= 48 && code <= 57);
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
 export function tokenizeValdiCodeLine(line: string, isDiff: boolean): ValdiCompiledCodeToken[] {
   if (isDiff) {
     if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")) {
@@ -172,34 +184,87 @@ export function tokenizeValdiCodeLine(line: string, isDiff: boolean): ValdiCompi
   }
 
   const tokens: ValdiCompiledCodeToken[] = [];
-  const pattern = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g;
-  let cursor = 0;
-  let match = pattern.exec(line);
-  while (match !== null) {
-    if (match.index > cursor) {
-      tokens.push({ text: line.slice(cursor, match.index), role: "plain" });
+  const len = line.length;
+  let plainStart = 0;
+  let i = 0;
+
+  while (i < len) {
+    const ch = line.charCodeAt(i);
+    if (ch === 34 || ch === 39 || ch === 96) {
+      let end = i + 1;
+      let closed = false;
+      while (end < len) {
+        const c = line.charCodeAt(end);
+        if (c === 92) {
+          end += 2;
+          continue;
+        }
+        if (c === ch) {
+          end += 1;
+          closed = true;
+          break;
+        }
+        end += 1;
+      }
+      if (closed) {
+        if (i > plainStart) {
+          tokens.push({ text: line.slice(plainStart, i), role: "plain" });
+        }
+        tokens.push({ text: line.slice(i, end), role: "string" });
+        i = end;
+        plainStart = i;
+        continue;
+      }
+      i += 1;
+      continue;
     }
-    const word = match[0];
-    const first = word[0] ?? "";
-    const afterChar = line[match.index + word.length] ?? "";
-    if (first === '"' || first === "'" || first === "`") {
-      tokens.push({ text: word, role: "string" });
-    } else if (first >= "0" && first <= "9") {
-      tokens.push({ text: word, role: "number" });
-    } else if (CODE_KEYWORDS.has(word)) {
-      tokens.push({ text: word, role: "keyword" });
-    } else if (first >= "A" && first <= "Z") {
-      tokens.push({ text: word, role: "type" });
-    } else if (afterChar === "(") {
-      tokens.push({ text: word, role: "function" });
-    } else {
-      tokens.push({ text: word, role: "plain" });
+
+    const prevIdent = i > 0 && isIdentPart(line.charCodeAt(i - 1));
+    if (!prevIdent && isAsciiDigit(ch)) {
+      let end = i + 1;
+      while (end < len && isAsciiDigit(line.charCodeAt(end))) end += 1;
+      if (end + 1 < len && line.charCodeAt(end) === 46 && isAsciiDigit(line.charCodeAt(end + 1))) {
+        end += 2;
+        while (end < len && isAsciiDigit(line.charCodeAt(end))) end += 1;
+      }
+      if (end === len || !isIdentPart(line.charCodeAt(end))) {
+        if (i > plainStart) {
+          tokens.push({ text: line.slice(plainStart, i), role: "plain" });
+        }
+        tokens.push({ text: line.slice(i, end), role: "number" });
+        i = end;
+        plainStart = i;
+        continue;
+      }
     }
-    cursor = match.index + word.length;
-    match = pattern.exec(line);
+
+    if (!prevIdent && isIdentStart(ch)) {
+      let end = i + 1;
+      while (end < len && isIdentPart(line.charCodeAt(end))) end += 1;
+      if (i > plainStart) {
+        tokens.push({ text: line.slice(plainStart, i), role: "plain" });
+      }
+      const word = line.slice(i, end);
+      const afterChar = end < len ? line[end] : "";
+      if (CODE_KEYWORDS.has(word)) {
+        tokens.push({ text: word, role: "keyword" });
+      } else if (ch >= 65 && ch <= 90) {
+        tokens.push({ text: word, role: "type" });
+      } else if (afterChar === "(") {
+        tokens.push({ text: word, role: "function" });
+      } else {
+        tokens.push({ text: word, role: "plain" });
+      }
+      i = end;
+      plainStart = i;
+      continue;
+    }
+
+    i += 1;
   }
-  if (cursor < line.length) {
-    tokens.push({ text: line.slice(cursor), role: "plain" });
+
+  if (plainStart < len || tokens.length === 0) {
+    tokens.push({ text: line.slice(plainStart), role: "plain" });
   }
   return tokens;
 }
@@ -289,7 +354,7 @@ export function formatValdiInlineMath(raw: string): string {
   for (const [cmd, sym] of Object.entries(INLINE_MATH_SYMBOLS)) {
     out = out.split(cmd).join(sym);
   }
-  out = out.replace(/\^\{([0-9+-ni]+)\}|\^([0-9ni])/g, (_m, g1?: string, g2?: string) => {
+  out = out.replace(/\^\{([0-9ni+-]+)\}|\^([0-9ni])/g, (_m, g1?: string, g2?: string) => {
     const src = g1 ?? g2 ?? "";
     return Array.from(src)
       .map((ch) => SUPERSCRIPTS[ch] ?? ch)
@@ -304,50 +369,168 @@ export function formatValdiInlineMath(raw: string): string {
   return out;
 }
 
+function isPriceLikeDollarContent(inner: string): boolean {
+  if (inner.length === 0) return true;
+  let seenDigit = false;
+  let seenSep = false;
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      seenDigit = true;
+    } else if ((c === 46 || c === 44) && seenDigit && !seenSep && i + 1 < inner.length) {
+      seenSep = true;
+    } else {
+      return false;
+    }
+  }
+  return seenDigit;
+}
+
+function isMentionChar(code: number): boolean {
+  return isIdentPart(code) || code === 46 || code === 45;
+}
+
 export function parseValdiInlineRichSpans(text: string): readonly ValdiCompiledRichSpan[] {
   if (!text) return [{ text: "" }];
   const spans: ValdiCompiledRichSpan[] = [];
-  const pattern =
-    /(\\\((?:[^\\]|\\[^)])+\\\)|\$(?!\s)(?:[^$\\]|\\.)+(?<!\s)\$|\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|\*[^*\s][^*]*\*|@[A-Za-z0-9_.-]+)/g;
-  let cursor = 0;
-  let match = pattern.exec(text);
-  while (match !== null) {
-    if (match.index > cursor) {
-      spans.push({ text: text.slice(cursor, match.index) });
+  const len = text.length;
+  let plainStart = 0;
+  let i = 0;
+
+  const flushPlain = (upTo: number): void => {
+    if (upTo > plainStart) {
+      spans.push({ text: text.slice(plainStart, upTo) });
     }
-    const token = match[0];
-    if (token.startsWith("\\(") && token.endsWith("\\)") && token.length > 4) {
-      spans.push({ text: formatValdiInlineMath(token.slice(2, -2)), italic: true });
-    } else if (
-      token.startsWith("$") &&
-      token.endsWith("$") &&
-      token.length > 2 &&
-      !/^\$\d+(?:[.,]\d+)?\$$/.test(token)
-    ) {
-      spans.push({ text: formatValdiInlineMath(token.slice(1, -1)), italic: true });
-    } else if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
-      spans.push({ text: token.slice(2, -2), bold: true });
-    } else if (token.startsWith("~~") && token.endsWith("~~") && token.length > 4) {
-      spans.push({ text: token.slice(2, -2), strikethrough: true });
-    } else if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
-      spans.push({ text: token.slice(1, -1), code: true });
-    } else if (token.startsWith("[") && match[2]) {
-      const closeBracket = token.indexOf("](");
-      const label = closeBracket > 1 ? token.slice(1, closeBracket) : match[2];
-      spans.push({ text: label, linkHref: match[2] });
-    } else if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
-      spans.push({ text: token.slice(1, -1), italic: true });
-    } else if (token.startsWith("@") && token.length > 1) {
-      spans.push({ text: token, mentionActorId: token.slice(1) });
-    } else {
-      spans.push({ text: token });
+  };
+
+  while (i < len) {
+    // 1. `\(...\)` inline math
+    if (text[i] === "\\" && text[i + 1] === "(") {
+      const close = text.indexOf("\\)", i + 2);
+      if (close > i + 2) {
+        flushPlain(i);
+        spans.push({ text: formatValdiInlineMath(text.slice(i + 2, close)), italic: true });
+        i = close + 2;
+        plainStart = i;
+        continue;
+      }
     }
-    cursor = match.index + token.length;
-    match = pattern.exec(text);
+
+    // 2. `$...$` inline math (ignoring currency literals like `$100` followed by prose)
+    if (text[i] === "$" && i + 1 < len && !/\s/.test(text[i + 1]!)) {
+      let scan = i + 1;
+      let close = -1;
+      while (scan < len) {
+        if (text[scan] === "\\") {
+          scan += 2;
+          continue;
+        }
+        if (text[scan] === "$") {
+          close = scan;
+          break;
+        }
+        scan += 1;
+      }
+      if (close > i + 1 && !/\s/.test(text[close - 1]!)) {
+        const inner = text.slice(i + 1, close);
+        if (!isPriceLikeDollarContent(inner)) {
+          flushPlain(i);
+          spans.push({ text: formatValdiInlineMath(inner), italic: true });
+          i = close + 1;
+          plainStart = i;
+          continue;
+        }
+      }
+    }
+
+    // 3. `**...**` bold
+    if (text[i] === "*" && text[i + 1] === "*") {
+      const close = text.indexOf("**", i + 2);
+      if (close > i + 2 && !text.slice(i + 2, close).includes("*")) {
+        flushPlain(i);
+        spans.push({ text: text.slice(i + 2, close), bold: true });
+        i = close + 2;
+        plainStart = i;
+        continue;
+      }
+    }
+
+    // 4. `~~...~~` strikethrough
+    if (text[i] === "~" && text[i + 1] === "~") {
+      const close = text.indexOf("~~", i + 2);
+      if (close > i + 2 && !text.slice(i + 2, close).includes("~")) {
+        flushPlain(i);
+        spans.push({ text: text.slice(i + 2, close), strikethrough: true });
+        i = close + 2;
+        plainStart = i;
+        continue;
+      }
+    }
+
+    // 5. `` `...` `` inline code
+    if (text[i] === "`") {
+      const close = text.indexOf("`", i + 1);
+      if (close > i + 1) {
+        flushPlain(i);
+        spans.push({ text: text.slice(i + 1, close), code: true });
+        i = close + 1;
+        plainStart = i;
+        continue;
+      }
+    }
+
+    // 6. `[label](https://...)` link
+    if (text[i] === "[") {
+      const closeBracket = text.indexOf("](", i + 1);
+      if (closeBracket > i + 1 && !text.slice(i + 1, closeBracket).includes("]")) {
+        const urlStart = closeBracket + 2;
+        if (text.startsWith("http://", urlStart) || text.startsWith("https://", urlStart)) {
+          let urlEnd = urlStart;
+          while (urlEnd < len && text[urlEnd] !== ")" && !/\s/.test(text[urlEnd]!)) {
+            urlEnd += 1;
+          }
+          if (urlEnd < len && text[urlEnd] === ")") {
+            const label = text.slice(i + 1, closeBracket);
+            const href = text.slice(urlStart, urlEnd);
+            flushPlain(i);
+            spans.push({ text: label, linkHref: href });
+            i = urlEnd + 1;
+            plainStart = i;
+            continue;
+          }
+        }
+      }
+    }
+
+    // 7. `*...*` italic
+    if (text[i] === "*" && i + 1 < len && text[i + 1] !== "*" && !/\s/.test(text[i + 1]!)) {
+      const close = text.indexOf("*", i + 1);
+      if (close > i + 1) {
+        flushPlain(i);
+        spans.push({ text: text.slice(i + 1, close), italic: true });
+        i = close + 1;
+        plainStart = i;
+        continue;
+      }
+    }
+
+    // 8. `@mention`
+    if (text[i] === "@" && i + 1 < len && isMentionChar(text.charCodeAt(i + 1))) {
+      let end = i + 1;
+      while (end < len && isMentionChar(text.charCodeAt(end))) {
+        end += 1;
+      }
+      flushPlain(i);
+      spans.push({ text: text.slice(i, end), mentionActorId: text.slice(i + 1, end) });
+      i = end;
+      plainStart = i;
+      continue;
+    }
+
+    i += 1;
   }
-  if (cursor < text.length) {
-    spans.push({ text: text.slice(cursor) });
-  }
+
+  flushPlain(len);
   return spans.length > 0 ? spans : [{ text }];
 }
 

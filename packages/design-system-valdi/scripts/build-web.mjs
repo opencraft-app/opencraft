@@ -627,7 +627,7 @@ if (existsSync(dtsPath)) {
   }
   const dtsSource = readFileSync(dtsPath, "utf8");
   const missingExports = [];
-  for (const m of dtsSource.matchAll(/^export\s+declare\s+(?:const|function|class)\s+([A-Za-z09_A-Za-z0-9_]+)/gm)) {
+  for (const m of dtsSource.matchAll(/^export\s+declare\s+(?:const|function|class)\s+([A-Za-z0-9_]+)/gm)) {
     const name = m[1];
     if (!emittedExports.has(name)) {
       missingExports.push(name);
