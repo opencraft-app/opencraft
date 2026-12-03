@@ -1,17 +1,13 @@
 import { useCallback, useEffect } from "react";
 import { createDeferredView } from "@opencraft/extension-react";
-import { useIntl } from "@opencraft/i18n/react";
-import { ModalSurface } from "./modal/modal-surface";
-import "./conversation-search.scss";
-import "./valdi-surfaces.scss";
 import type { SidebarThread } from "./sidebar";
 import type { ConversationSearchSource } from "../runtime/conversation-content-search";
 import { canHandleWorkbenchShortcut } from "../workbench-shortcuts";
 import { conversationSearchShortcut } from "./conversation-search-shortcut";
 
 const NO_SOURCES: readonly ConversationSearchSource[] = [];
-const ConversationSearchContent = createDeferredView(
-  async () => (await import("./conversation-search-dialog")).ConversationSearchDialogContent,
+const ConversationSearchModal = createDeferredView(
+  async () => (await import("./conversation-search-dialog")).ConversationSearchDialogModal,
 );
 
 export interface ConversationSearchTarget {
@@ -60,26 +56,16 @@ export function ConversationSearch({
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, [enabled, onOpenChange]);
-  const intl = useIntl();
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
   return enabled && open ? (
-    <ModalSurface
-      label={intl.formatMessage({ id: "sidebar.search", defaultMessage: "Search conversations" })}
-      appearance="utility"
-      size="wide"
-      showCloseButton={false}
-      className="conversation-search valdi-modal-host-surface valdi-conversation-search-modal"
-      onDismiss={close}
-    >
-      <ConversationSearchContent
-        threads={threads}
-        loading={loading}
-        incomplete={incomplete}
-        sources={sources}
-        onClose={close}
-        onSelectView={onSelectView}
-        onSelectThread={onSelectThread}
-      />
-    </ModalSurface>
+    <ConversationSearchModal
+      threads={threads}
+      loading={loading}
+      incomplete={incomplete}
+      sources={sources}
+      onClose={close}
+      onSelectView={onSelectView}
+      onSelectThread={onSelectThread}
+    />
   ) : null;
 }

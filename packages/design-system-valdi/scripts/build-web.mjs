@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,17 +64,67 @@ try {
     readFileSync(path.join(valdiWorkspace, "bzl/valdi/app_templates/web_path_browserify_shim.js.tpl"), "utf8"),
   );
 
+  const CORE_MODULES = new Set([
+    "tokens",
+    "Environment",
+    "SafeArea",
+    "haptics",
+    "Icon",
+    "BrandMark",
+    "Button",
+    "TextField",
+    "Toggle",
+    "SegmentedControl",
+    "SelectMenu",
+    "Slider",
+    "Stepper",
+    "ProgressBar",
+    "PageControl",
+    "TabBar",
+    "Banner",
+    "EmptyState",
+    "FloatingChrome",
+    "PopoverMenu",
+    "ActionSheet",
+    "ConfirmDialog",
+    "MediaLightbox",
+    "WorkbenchSidebarSurface",
+    "SidebarDockSurface",
+    "SidebarThreadsSurface",
+    "ConversationSearchSurface",
+    "AddMachineSurface",
+    "ModelPickerSurface",
+    "AgentReadinessSurface",
+  ]);
+  const CHAT_MODULES = new Set([
+    "ChatDocumentView",
+    "ChatActivitySurface",
+    "ChatChromeSurface",
+    "ChatInteractionSurface",
+    "ChatMessageSurface",
+    "ChatTurnSurface",
+    "ComposerSurface",
+    "MobileNativeChatSurface",
+  ]);
+
   const indexSource = readFileSync(path.join(packageDir, "src/index.ts"), "utf8");
-  const runtimeExportNames = [];
-  for (const blockMatch of indexSource.matchAll(/export\s*\{([^}]+)\}\s*from\s*['"][^'"]+['"]/g)) {
+  const exportsByModule = new Map();
+  const seenExportNames = new Set();
+  for (const blockMatch of indexSource.matchAll(/export\s*\{([^}]+)\}\s*from\s*['"]\.\/([^'"]+)['"]/g)) {
+    const moduleName = blockMatch[2].trim();
     const specifiers = blockMatch[1].split(",");
     for (const rawSpec of specifiers) {
       const spec = rawSpec.trim();
       if (!spec || spec.startsWith("type ")) continue;
       const asParts = spec.split(/\s+as\s+/);
+      const localName = asParts[0].trim();
       const exportedName = (asParts[1] ?? asParts[0]).trim();
-      if (exportedName && !runtimeExportNames.includes(exportedName)) {
-        runtimeExportNames.push(exportedName);
+      if (exportedName && !seenExportNames.has(exportedName)) {
+        seenExportNames.add(exportedName);
+        if (!exportsByModule.has(moduleName)) {
+          exportsByModule.set(moduleName, []);
+        }
+        exportsByModule.get(moduleName).push({ localName, exportedName });
       }
     }
   }
@@ -256,6 +306,9 @@ function renderTextViewContent(element, context, attributeName) {
     element.replaceChildren();
     if (parsedAttributedText) {
       const container = (0, parseAttributedText_1.renderAttributedText)(parsedAttributedText, context);
+      if (container.lastChild && container.lastChild.nodeType === 1 && container.lastChild.style && container.lastChild.style.backgroundColor) {
+        container.appendChild(document.createTextNode(""));
+      }
       applyBackgroundEffect(container, state);
       const renderedContent = state.backgroundEffectColor ? wrapBackgroundEffectContent(container, state) : container;
       element.appendChild(renderedContent);
@@ -383,19 +436,48 @@ function renderTextViewContent(element, context, attributeName) {
     writeFileSync(stagedPostInitPath, postInitSource.replace(isWebRe, "const isWeb = true;"), "utf8");
   }
 
-  const entryFile = path.join(scratch, "valdi-stage/entry.mjs");
-  writeFileSync(
-    entryFile,
-    [
-      `import "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js";`,
-      `import webRendererModule from "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js";`,
-      `import designModule from "./opencraft_valdi_web_npm/src/opencraft_design_valdi/src/index.js";`,
-      `import webViewRegistryModule from "./opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js";`,
-      `export const ValdiWebRenderer = webRendererModule.ValdiWebRenderer;`,
-      `export const registerWebViewClass = webViewRegistryModule.registerWebViewClass;`,
-      ...runtimeExportNames.map((name) => `export const ${name} = designModule.${name};`),
-    ].join("\n") + "\n",
-  );
+  function buildSliceEntrySource(moduleNames, includeRendererBootstrap) {
+    const lines = [];
+    if (includeRendererBootstrap) {
+      lines.push(
+        `import "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js";`,
+        `import webRendererModule from "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRenderer.js";`,
+        `import webViewRegistryModule from "./opencraft_valdi_web_npm/src/web_renderer/src/WebViewClassRegistry.js";`,
+        `export const ValdiWebRenderer = webRendererModule.ValdiWebRenderer;`,
+        `export const registerWebViewClass = webViewRegistryModule.registerWebViewClass;`,
+      );
+    } else {
+      lines.push(`import "./opencraft_valdi_web_npm/src/web_renderer/src/ValdiWebRuntime.js";`);
+    }
+    let idx = 0;
+    for (const modName of moduleNames) {
+      const bindings = exportsByModule.get(modName);
+      if (!bindings || bindings.length === 0) continue;
+      const alias = `mod_${idx++}`;
+      lines.push(`import ${alias} from "./opencraft_valdi_web_npm/src/opencraft_design_valdi/src/${modName}.js";`);
+      for (const { localName, exportedName } of bindings) {
+        lines.push(`export const ${exportedName} = ${alias}.${localName};`);
+      }
+    }
+    return lines.join("\n") + "\n";
+  }
+
+  const coreModules = [];
+  const chatModules = [];
+  const pagesModules = [];
+  for (const modName of exportsByModule.keys()) {
+    if (CORE_MODULES.has(modName)) coreModules.push(modName);
+    else if (CHAT_MODULES.has(modName)) chatModules.push(modName);
+    else pagesModules.push(modName);
+  }
+
+  const stageEntryDir = path.join(scratch, "valdi-stage");
+  const coreEntryFile = path.join(stageEntryDir, "entry-core.mjs");
+  const chatEntryFile = path.join(stageEntryDir, "entry-chat.mjs");
+  const pagesEntryFile = path.join(stageEntryDir, "entry-pages.mjs");
+  writeFileSync(coreEntryFile, buildSliceEntrySource(coreModules, true), "utf8");
+  writeFileSync(chatEntryFile, buildSliceEntrySource(chatModules, false), "utf8");
+  writeFileSync(pagesEntryFile, buildSliceEntrySource(pagesModules, false), "utf8");
 
   const nodeModuleDirs = [
     path.join(bazelOutBin, "bzl/valdi/npm/node_modules"),
@@ -403,11 +485,35 @@ function renderTextViewContent(element, context, attributeName) {
     path.join(bazelOutBin, "external/valdi+/bzl/valdi/npm/node_modules"),
   ].filter(existsSync);
 
-  mkdirSync(path.dirname(outFile), { recursive: true });
+  const outDir = path.dirname(outFile);
+  mkdirSync(outDir, { recursive: true });
+  for (const existing of readdirSync(outDir)) {
+    if (
+      existing.startsWith("valdi-web-shared-") ||
+      existing.startsWith("valdi-web-core-shared-") ||
+      existing.startsWith("valdi-web-chat-shared-") ||
+      existing === "valdi-web-core.mjs" ||
+      existing === "valdi-web-chat.mjs" ||
+      existing === "valdi-web-pages.mjs"
+    ) {
+      rmSync(path.join(outDir, existing), { force: true });
+    }
+  }
+
+  const bannerComment =
+    "// Generated by packages/design-system-valdi/scripts/build-web.mjs (Snap Valdi MIT — see NOTICE)\n";
+
   await build({
     absWorkingDir: scratch,
-    entryPoints: [entryFile],
-    outfile: outFile,
+    entryPoints: {
+      "valdi-web-core": coreEntryFile,
+      "valdi-web-chat": chatEntryFile,
+      "valdi-web-pages": pagesEntryFile,
+    },
+    outdir: outDir,
+    outExtension: { ".js": ".mjs" },
+    splitting: true,
+    chunkNames: "valdi-web-shared-[hash]",
     bundle: true,
     format: "esm",
     platform: "browser",
@@ -433,25 +539,92 @@ function renderTextViewContent(element, context, attributeName) {
       ".webp": "dataurl",
     },
     banner: {
-      js: "// Generated by packages/design-system-valdi/scripts/build-web.mjs (Snap Valdi MIT — see NOTICE)\n",
+      js: bannerComment,
     },
   });
+
+  // Partition esbuild shared chunks into `valdi-web-core-shared-*` (transitively needed by core)
+  // vs `valdi-web-chat-shared-*` (shared only between chat and pages, never needed by core!).
+  const coreReachableShared = new Set();
+  const bfsQueue = ["valdi-web-core.mjs"];
+  while (bfsQueue.length > 0) {
+    const curFile = bfsQueue.shift();
+    const src = readFileSync(path.join(outDir, curFile), "utf8");
+    for (const m of src.matchAll(/from\s*["']\.\/(valdi-web-shared-[^"']+\.mjs)["']/g)) {
+      const dep = m[1];
+      if (!coreReachableShared.has(dep)) {
+        coreReachableShared.add(dep);
+        bfsQueue.push(dep);
+      }
+    }
+  }
+  const renameMap = new Map();
+  for (const f of readdirSync(outDir)) {
+    if (!f.startsWith("valdi-web-shared-") || !f.endsWith(".mjs")) continue;
+    const nextName = coreReachableShared.has(f)
+      ? f.replace(/^valdi-web-shared-/, "valdi-web-core-shared-")
+      : f.replace(/^valdi-web-shared-/, "valdi-web-chat-shared-");
+    renameMap.set(f, nextName);
+  }
+  for (const [oldName, newName] of renameMap.entries()) {
+    writeFileSync(path.join(outDir, newName), readFileSync(path.join(outDir, oldName)));
+    rmSync(path.join(outDir, oldName), { force: true });
+  }
+  for (const f of readdirSync(outDir)) {
+    if (!f.endsWith(".mjs")) continue;
+    const full = path.join(outDir, f);
+    let content = readFileSync(full, "utf8");
+    let changed = false;
+    for (const [oldName, newName] of renameMap.entries()) {
+      if (content.includes(`./${oldName}`)) {
+        content = content.split(`./${oldName}`).join(`./${newName}`);
+        changed = true;
+      }
+    }
+    if (content.includes("navigator.vibrate && navigator.vibrate(")) {
+      content = content.replaceAll(
+        "navigator.vibrate && navigator.vibrate(",
+        'Reflect.get(navigator, "vibrate")?.call(navigator, ',
+      );
+      changed = true;
+    }
+    if (changed) writeFileSync(full, content, "utf8");
+  }
+
+  writeFileSync(
+    outFile,
+    [
+      bannerComment.trimEnd(),
+      `export * from "./valdi-web-core.mjs";`,
+      `export * from "./valdi-web-chat.mjs";`,
+      `export * from "./valdi-web-pages.mjs";`,
+      "",
+    ].join("\n"),
+    "utf8",
+  );
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
 
-const bundleSource = readFileSync(outFile, "utf8");
+const outDirFinal = path.dirname(outFile);
 const emittedExports = new Set();
-for (const block of bundleSource.matchAll(/\bexport\s*\{([^}]+)\}/g)) {
-  for (const part of block[1].split(",")) {
-    const tokens = part.trim().split(/\s+as\s+/);
-    const exported = (tokens[1] ?? tokens[0]).trim();
-    if (exported) emittedExports.add(exported);
+for (const sliceName of ["valdi-web-core.mjs", "valdi-web-chat.mjs", "valdi-web-pages.mjs"]) {
+  const sliceSource = readFileSync(path.join(outDirFinal, sliceName), "utf8");
+  for (const block of sliceSource.matchAll(/\bexport\s*\{([^}]+)\}/g)) {
+    for (const part of block[1].split(",")) {
+      const tokens = part.trim().split(/\s+as\s+/);
+      const exported = (tokens[1] ?? tokens[0]).trim();
+      if (exported) emittedExports.add(exported);
+    }
   }
 }
 
 const dtsPath = outFile.replace(/\.mjs$/, ".d.mts");
 if (existsSync(dtsPath)) {
+  const dtsBanner = `export * from "./${path.basename(outFile)}";\n`;
+  for (const sliceDts of ["valdi-web-core.d.mts", "valdi-web-chat.d.mts", "valdi-web-pages.d.mts"]) {
+    writeFileSync(path.join(outDirFinal, sliceDts), dtsBanner, "utf8");
+  }
   const dtsSource = readFileSync(dtsPath, "utf8");
   const missingExports = [];
   for (const m of dtsSource.matchAll(/^export\s+declare\s+(?:const|function|class)\s+([A-Za-z0-9_]+)/gm)) {
@@ -467,4 +640,6 @@ if (existsSync(dtsPath)) {
   }
 }
 
-console.log(`Built & verified Valdi Web ESM bundle (${emittedExports.size} exports) -> ${outFile}`);
+console.log(
+  `Built & verified split Valdi Web ESM packs (core + chat + pages, ${emittedExports.size} exports) -> ${outFile}`,
+);

@@ -5,8 +5,8 @@ import {isTouchPresentation,subscribeTouchPresentation} from '@opencraft/design-
 import {SettingsButton,type ExtensionSettingsViewProps} from '@opencraft/extension-react';
 
 const LazyValdiModelServicesSurface = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
-  function ValdiModelServicesMount({ viewModel }: { readonly viewModel: import("@opencraft/design-system-web/valdi").ModelServicesSurfaceProps }) {
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
+  function ValdiModelServicesMount({ viewModel }: { readonly viewModel: import("@opencraft/design-system-web/valdi-pages").ModelServicesSurfaceProps }) {
     return <mod.ValdiSurface component={mod.ModelServicesSurface} viewModel={viewModel} style={{ width: "100%" }} />;
   }
   return { default: ValdiModelServicesMount };

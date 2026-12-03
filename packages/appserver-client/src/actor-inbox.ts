@@ -1,10 +1,16 @@
 import type { ActorInboxItem, ActorInboxPage } from '@opencraft/appserver-protocol/collaboration';
+import { createPortableAbortController, portableStructuredClone } from '@opencraft/appserver-protocol/portable-runtime';
 
 export interface ActorInboxTransport {
   /** Bound to one authenticated Server. Never send actorId as client authority. */
   sync(cursor: string | undefined, signal: AbortSignal): Promise<unknown>;
 }
-export function createActorInboxHttpTransport(request: (path: string, init: RequestInit) => Promise<Response>): ActorInboxTransport {
+export function createActorInboxHttpTransport(
+  request: (
+    path: string,
+    init: { readonly signal: AbortSignal; readonly cache: 'no-store' },
+  ) => Promise<{ readonly ok: boolean; readonly status: number; json(): Promise<unknown> }>,
+): ActorInboxTransport {
   return { async sync(cursor, signal) {
     const query = cursor === undefined ? '' : '?cursor=' + encodeURIComponent(cursor);
     const response = await request('/__opencraft_actors/collaboration/inbox/sync' + query, { signal, cache: 'no-store' });
@@ -50,14 +56,14 @@ function parsePage(value: unknown, actorId: string): ActorInboxPage {
  * own it. The application decides when to refresh (connect, foreground, hint).
  * No implicit background polling, execution, or credential persistence. */
 export class ActorInboxClient {
-  private readonly lifetime = new AbortController();
+  private readonly lifetime = createPortableAbortController();
   private readonly rows = new Map<string, { revision: bigint; item: ActorInboxItem | null }>();
   private cursor?: string;
   private pending?: Promise<void>;
   private dirty = false;
   constructor(readonly actorId: string, private readonly transport: ActorInboxTransport) {}
   get items(): readonly ActorInboxItem[] {
-    return [...this.rows.values()].flatMap(row => row.item ? [structuredClone(row.item)] : [])
+    return [...this.rows.values()].flatMap(row => row.item ? [portableStructuredClone(row.item)] : [])
       .sort((a, b) => (b.latestMessage?.at ?? 0) - (a.latestMessage?.at ?? 0) || a.channelId.localeCompare(b.channelId));
   }
   refresh(): Promise<void> {

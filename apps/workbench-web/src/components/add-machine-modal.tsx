@@ -8,13 +8,15 @@ import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import type { PersonalMachinesController } from "../runtime/personal-machine-environment-source";
 import type { OperationNotice } from "./notice-history";
 import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
-import "./valdi-surfaces.scss";
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const NULL_DIRECTORY = (): PersonalMachinesDirectory | null => null;
 
 const LazyValdiAddMachine = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const [mod] = await Promise.all([
+    import("@opencraft/design-system-web/valdi-core"),
+    import("./valdi-surfaces.scss"),
+  ]);
   function ValdiAddMachineMount({
     viewModel,
   }: {

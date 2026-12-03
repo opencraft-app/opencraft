@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 import { buildOpenCraftThemeCssProperties, porcelainThemePalette } from "../../design-system/src/theme-engine.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(root, "../..");
 const target = resolve(root, "src/tokens.ts");
+const typographyRegistry = JSON.parse(
+  readFileSync(resolve(repoRoot, "packages/design-system/src/typography/typography.tokens.json"), "utf8"),
+);
 
 function renderPalette(mode) {
   const isDark = mode === "dark";
@@ -47,8 +51,42 @@ function renderPalette(mode) {
   };
 }
 
+function buildTypographyScales(platformKey) {
+  const s = typographyRegistry.platforms[platformKey].scales;
+  return {
+    body: s.body,
+    chat: s.chat,
+    composer: s.composer,
+    code: s.code,
+    proseCode: s.proseCode,
+    inlineCode: s.inlineCode,
+    headingOne: s.proseHeadingOne,
+    headingTwo: s.proseHeadingTwo,
+    headingThree: s.modeTitle,
+    headingSmall: s.proseHeadingSmall,
+    settingsTitle: s.settingsTitle,
+    metadata: s.metadata,
+    caption: s.caption,
+    toolbarTitle: s.toolbarTitle,
+  };
+}
+
+function formatScaleMap(scaleMap, indent = "    ") {
+  return (
+    "{\n" +
+    Object.entries(scaleMap)
+      .map(([k, v]) => `${indent}${k}: { sizePx: ${v.fontSize}, linePx: ${v.lineHeight} },`)
+      .join("\n") +
+    `\n${indent.slice(2)}}`
+  );
+}
+
 const light = renderPalette("light");
 const dark = renderPalette("dark");
+const webScales = typographyRegistry.platforms.web.scales;
+const nativeScales = typographyRegistry.platforms.native.scales;
+const desktopScales = buildTypographyScales("web");
+const touchScales = buildTypographyScales("native");
 
 function formatObject(obj) {
   return (
@@ -60,7 +98,7 @@ function formatObject(obj) {
   );
 }
 
-const expected = `// Generated from @opencraft/design-system/theme-engine via scripts/sync-tokens.mjs.
+const expected = `// Generated from @opencraft/design-system/theme-engine & typography.tokens.json via scripts/sync-tokens.mjs.
 import { systemFont, systemMediumFont, systemSemiboldFont } from 'valdi_core/src/SystemFont';
 
 export const lightColors = ${formatObject(light)};
@@ -95,6 +133,11 @@ export function themeColors(dark = false): ColorTokens {
   return dark ? activeDarkColors : activeLightColors;
 }
 
+export interface TypographyScaleEntry {
+  readonly sizePx: number;
+  readonly linePx: number;
+}
+
 export const desktopMetrics = {
   touch: false,
   radii: {
@@ -127,16 +170,17 @@ export const desktopMetrics = {
     dockHeight: 38,
     dockRadius: 9,
   },
+  typographyScales: ${formatScaleMap(desktopScales)},
   fonts: {
-    pageTitle: systemSemiboldFont(20),
-    pageSummary: systemFont(15),
-    sectionTitle: systemSemiboldFont(14),
-    rowTitle: systemMediumFont(14),
-    body: systemFont(14),
-    control: systemMediumFont(13),
-    controlCompact: systemMediumFont(12.5),
-    detail: systemFont(12),
-    caption: systemFont(11.5),
+    pageTitle: systemSemiboldFont(${webScales.settingsTitle.fontSize}),
+    pageSummary: systemFont(${webScales.menu.fontSize}),
+    sectionTitle: systemSemiboldFont(${webScales.body.fontSize}),
+    rowTitle: systemMediumFont(${webScales.body.fontSize}),
+    body: systemFont(${webScales.body.fontSize}),
+    control: systemMediumFont(${webScales.toolbarTitle.fontSize}),
+    controlCompact: systemMediumFont(${webScales.toolbarTitle.fontSize - 0.5}),
+    detail: systemFont(${webScales.metadata.fontSize}),
+    caption: systemFont(${webScales.caption.fontSize - 0.5}),
   },
 };
 
@@ -174,16 +218,17 @@ export const touchMetrics: DensityMetrics = {
     dockHeight: 44,
     dockRadius: 11,
   },
+  typographyScales: ${formatScaleMap(touchScales)},
   fonts: {
-    pageTitle: systemSemiboldFont(22),
-    pageSummary: systemFont(16),
-    sectionTitle: systemSemiboldFont(14.5),
-    rowTitle: systemMediumFont(15),
-    body: systemFont(15),
-    control: systemMediumFont(14),
-    controlCompact: systemMediumFont(13),
-    detail: systemFont(13),
-    caption: systemFont(12),
+    pageTitle: systemSemiboldFont(${nativeScales.verificationCode.fontSize}),
+    pageSummary: systemFont(${nativeScales.settingsSummary.fontSize}),
+    sectionTitle: systemSemiboldFont(${nativeScales.proseHeadingSmall.fontSize - 0.5}),
+    rowTitle: systemMediumFont(${nativeScales.proseHeadingSmall.fontSize}),
+    body: systemFont(${nativeScales.proseHeadingSmall.fontSize}),
+    control: systemMediumFont(${nativeScales.control.fontSize}),
+    controlCompact: systemMediumFont(${nativeScales.toolbarTitle.fontSize}),
+    detail: systemFont(${nativeScales.metadata.fontSize}),
+    caption: systemFont(${nativeScales.caption.fontSize}),
   },
 };
 
@@ -194,11 +239,11 @@ export function themeMetrics(touch?: boolean): DensityMetrics {
 export const radii = { group: 14, control: 8, pill: 999, alert: 16 };
 
 export const type = {
-  body: systemFont(14),
-  detail: systemFont(12),
-  button: systemMediumFont(13),
-  section: systemSemiboldFont(14),
-  display: systemSemiboldFont(20),
+  body: systemFont(${webScales.body.fontSize}),
+  detail: systemFont(${webScales.metadata.fontSize}),
+  button: systemMediumFont(${webScales.toolbarTitle.fontSize}),
+  section: systemSemiboldFont(${webScales.body.fontSize}),
+  display: systemSemiboldFont(${webScales.settingsTitle.fontSize}),
 };
 `;
 
@@ -210,7 +255,7 @@ if (process.argv.includes("--check")) {
     );
     process.exit(1);
   }
-  console.log("Valdi design tokens match @opencraft/design-system.");
+  console.log("Valdi design tokens match @opencraft/design-system & typography.tokens.json.");
 } else {
   writeFileSync(target, expected);
   console.log("Wrote packages/design-system-valdi/src/tokens.ts");

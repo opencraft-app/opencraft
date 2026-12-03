@@ -156,7 +156,7 @@ export function createWorkbenchChunkGroups(
     },
     {
       name: "shell-helpers",
-      test: /(?:\/runtime\/(?:selection-preferences|mobile-valdi-bridge|valdi-touch-density|use-touch-layout|ui-preferences-runtime|page-lifecycle|token-usage-manifest|workbench-location-url|cloud-relay-banner-state|app-host-admission)\.tsx?|\/components\/(?:panel-navigation|shell-presentation|applications-sidebar|agent-usage|agent-usage-machines|workbench-tool-navigation|use-sidebar-calendar-day|sidebar-return-to-app|workspace-directory-model|valdi-surfaces)\.(?:tsx?|scss)|\/components\/conversation\/search-target\.tsx$|\/components\/shell-navigation\/(?:navigation-content|navigation-labels|navigation-action)\.tsx?|\/src\/(?:internal-developer-mode|appearance-theme)\.ts)$/,
+      test: /(?:\/runtime\/(?:selection-preferences|mobile-valdi-bridge|valdi-touch-density|use-mobile-native-chat|use-composer-engine|use-timeline-engine|use-touch-layout|ui-preferences-runtime|page-lifecycle|token-usage-manifest|workbench-location-url|cloud-relay-banner-state|app-host-admission|composer-dom-probe|server-context|optional-feature-startup|web-host-definition)\.tsx?|\/components\/(?:panel-navigation|shell-presentation|applications-sidebar|application-brand|agent-usage|agent-usage-machines|workbench-tool-navigation|use-sidebar-calendar-day|use-touch-browser-layout|sidebar-return-to-app|workspace-directory-model|valdi-surfaces)\.(?:tsx?|scss)|\/components\/conversation\/(?:search-target|message-timestamp|valdi-timeline-slots-lazy)\.tsx$|\/components\/conversation-renderers\/render-contexts\.tsx$|\/components\/shell-navigation\/(?:navigation-content|navigation-labels|navigation-action)\.tsx?|\/src\/(?:internal-developer-mode|appearance-theme)\.ts)$/,
       includeDependenciesRecursively: false,
     },
     // Keep demand-loaded history out of small shared startup chunks as consumers change.
@@ -171,15 +171,29 @@ export function createWorkbenchChunkGroups(
       test: /\/packages\/design-system-web\/src\/liquid-glass-map\.tsx$/,
       includeDependenciesRecursively: false,
     },
-    // Valdi Web runtime stays demand-loaded; small-module merging must never hoist it into bootstrap.
+    // Valdi Web split packs stay behind their demand-loaded boundaries:
+    // 1) `valdi-web-core` loads only the Shadow DOM renderer, core primitives, sidebar, modals & model picker.
+    // 2) `valdi-model-menu` isolates composer model-menu helpers from sidebar & chat bundles.
+    // 3) `valdi-chat-projections` holds chat timeline & composer surfaces alongside their projections.
+    // 4) `valdi-web-pages` holds Settings, Assets, Inbox, Assistants, Token Usage & Style Lab surfaces.
     {
-      name: "valdi-web-runtime",
-      test: /(?:\/packages\/design-system-web\/(?:src\/valdi\.tsx|vendor\/valdi-web\/)|\/packages\/design-system-valdi\/)/,
+      name: "valdi-web-core",
+      test: /\/packages\/design-system-web\/(?:src\/(?:valdi-core\.tsx|valdi-selection\.ts)|vendor\/valdi-web\/(?:valdi-web-core\.mjs|valdi-web-core-shared-[^/]+\.mjs))$/,
       includeDependenciesRecursively: false,
     },
     {
-      name: "composer-model-menu",
+      name: "valdi-model-menu",
       test: /\/packages\/composer-editor\/src\/composer-model-menu\.tsx$/,
+      includeDependenciesRecursively: false,
+    },
+    {
+      name: "valdi-chat-projections",
+      test: /(?:\/packages\/design-system-web\/(?:src\/valdi-chat\.tsx|vendor\/valdi-web\/(?:valdi-web-chat\.mjs|valdi-web-chat-shared-[^/]+\.mjs))|\/packages\/composer-editor\/src\/valdi-composer-editor\.tsx|\/packages\/composer-core\/src\/text-projection\.ts|\/packages\/chat-document\/src\/valdi-projection\.ts|\/packages\/chat-core\/src\/valdi-timeline-projection\.ts)$/,
+      includeDependenciesRecursively: false,
+    },
+    {
+      name: "valdi-web-pages",
+      test: /\/packages\/design-system-web\/(?:src\/(?:valdi-pages\.tsx|valdi\.tsx)|vendor\/valdi-web\/(?:valdi-web-pages\.mjs|valdi-web-bundle\.mjs))$/,
       includeDependenciesRecursively: false,
     },
     // Optional document engines also import server rendering helpers; keep those

@@ -10,11 +10,11 @@ import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
 import "./valdi-surfaces.scss";
 
 const LazyValdiArchivedThreads = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function ArchivedThreadsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").ArchivedThreadsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").ArchivedThreadsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -94,7 +94,7 @@ export function ArchivedThreadsSettings({ hostId, load, restore }: ArchivedThrea
   );
 
   const viewModel = useMemo(
-    (): import("@opencraft/design-system-web/valdi").ArchivedThreadsProps => ({
+    (): import("@opencraft/design-system-web/valdi-pages").ArchivedThreadsProps => ({
       dark: appearance.resolvedTheme === "dark",
       touch,
       title,

@@ -1,3 +1,4 @@
+import "@opencraft/appserver-protocol/portable-runtime";
 import type { HumanThreadCreator } from "@opencraft/appserver-protocol";
 import type { ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
 

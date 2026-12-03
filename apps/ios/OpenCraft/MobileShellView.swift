@@ -76,7 +76,7 @@ struct MobileShellView: View {
     @State private var reloadTrigger = 0
     @State private var pairingDelivery: WorkbenchPairingDelivery?
     @State private var prefillSourceDelivery: WorkbenchPairingDelivery?
-    @State private var bundledShellMode: String = UserDefaults.standard.string(forKey: "opencraft.bundled.shellMode.v1") ?? "pure-native"
+    @State private var bundledShellMode: String = UserDefaults.standard.string(forKey: "opencraft.bundled.shellMode.v1") ?? "web"
     @State private var initialWebEngineQuery: String? = nil
     @State private var nativeRouteHint: String? = nil
 

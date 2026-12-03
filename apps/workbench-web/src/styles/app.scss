@@ -1965,9 +1965,11 @@ svg[data-sidebar-toggle-icon-state] {
     min-height: 0;
   }
 
-  h1 {
+  h1,
+  .new-thread-draft-hero__valdi {
     flex: 0 0 auto;
     width: min(100%, var(--thread-content-max-width));
+    height: auto;
     margin: 0;
     color: var(--color-text);
     font: var(--typography-display-title-font);
@@ -3532,7 +3534,8 @@ svg[data-sidebar-toggle-icon-state] {
     justify-content: flex-start;
     // Margin remains inside the shrinkable, clipped welcome region. Padding
     // here would impose a minimum that competes with the input on short screens.
-    h1 { margin-block-start: var(--height-toolbar); }
+    h1,
+    .new-thread-draft-hero__valdi { margin-block-start: var(--height-toolbar); }
     &::after { display: none; }
   }
 }

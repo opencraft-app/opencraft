@@ -85,7 +85,7 @@ type ValdiBannerViewModel = {
 };
 
 const LazyValdiPairingBanner = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-core");
   function PairingBannerMount({ viewModel }: { readonly viewModel: ValdiBannerViewModel }) {
     return <mod.ValdiSurface component={mod.Banner} viewModel={viewModel} />;
   }

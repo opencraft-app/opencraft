@@ -2,8 +2,15 @@ import { StatefulComponent } from "valdi_core/src/Component";
 import { TouchEventState, type DragEvent } from "valdi_tsx/src/GestureEvents";
 import { AppearanceSettingsSurface, type AppearanceThemeCardItem } from "./AppearanceSettingsSurface";
 import { ArchivedThreadsSurface, type ArchivedThreadItem } from "./ArchivedThreadsSurface";
-import { AssetsSurface, type AssetTabId } from "./AssetsSurface";
-import { AssistantsSurface } from "./AssistantsSurface";
+import { AssetsEditorSurface } from "./AssetsEditorSurface";
+import {
+  AssetsSurface,
+  type AssetConnectionItem,
+  type AssetEnvironmentItem,
+  type AssetLibraryItem,
+  type AssetTabId,
+} from "./AssetsSurface";
+import { AssistantsSurface, type AssistantActorCardItem } from "./AssistantsSurface";
 import { Button } from "./Button";
 import { ChatSettingsSurface } from "./ChatSettingsSurface";
 import type { ChatValdiResourceCard } from "./ChatActivitySurface";
@@ -20,9 +27,18 @@ import {
 import { GlassIconPill } from "./FloatingChrome";
 import { Gallery } from "./Gallery";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
+import { Icon } from "./Icon";
+import {
+  AssistantEditorModalSurface,
+  AssistantMemoryModalSurface,
+  type ValdiMemoryRowItem,
+} from "./InboxModalsSurface";
 import { InboxSurface, type InboxTabId } from "./InboxSurface";
 import { MachinesSettingsSurface, type MachineListRowItem } from "./MachinesSettingsSurface";
-import { MobileNativeChatSurface, type MobileNativeChatTimelineItem } from "./MobileNativeChatSurface";
+import {
+  MobileNativeChatSurface,
+  type MobileNativeChatTimelineItem,
+} from "./MobileNativeChatSurface";
 import { MobileWelcomeSurface } from "./MobileWelcomeSurface";
 import type { ModelPickerSurfaceProps } from "./ModelPickerSurface";
 import {
@@ -35,7 +51,6 @@ import {
   buildComposerSuggestions,
   mapDecisionToServerApproval,
   markdownToValdiBlocks,
-  normalizeWebSocketServerUrl,
   parsePersistedWorkbenchState,
   PRESET_MODELS,
   projectServerTurnsToTimeline,
@@ -48,18 +63,38 @@ import {
   type PersistedNativeWorkbenchState,
 } from "./NativeAppServerController";
 import {
+  buildApprovalServerReply,
+  buildUserInputQuestionServerReply,
+  classifyConnectInput,
+  extractForkedThreadId,
+  HeadlessJsonRpcMultiplexer,
+  isTurnSteerConflictError,
+  parseServerInboundInteraction,
+  parseThreadReadPage,
+  type HeadlessQuestionItemSpec,
+} from "./presenters/HeadlessWorkbenchSessionStore";
+import {
+  PortableSessionStateMachine,
+} from "./presenters/PortableSessionStateMachine.generated";
+import {
   applyNativeWorkbenchTheme,
   NATIVE_THEME_SPECS,
   normalizeNativeThemeId,
   type NativeShellMaterial,
 } from "./NativeAppThemes";
 import { PluginsSettingsSurface, type PluginCatalogItem } from "./PluginsSettingsSurface";
+import { RightPanelHeaderSurface, RightPanelLauncherSurface } from "./RightPanelChromeSurface";
 import { ServerConnectionSurface } from "./ServerConnectionSurface";
 import { SettingsGroup, SettingsListItem } from "./SettingsGroup";
 import { ShortcutsSettingsSurface } from "./ShortcutsSettingsSurface";
 import { TextField } from "./TextField";
 import { setValdiTouchDensity } from "./tokens";
 import { TokenUsageDashboardSurface } from "./TokenUsageDashboardSurface";
+import {
+  TurnDiffReviewSurface,
+  type TurnDiffReviewFileItem,
+  type TurnDiffReviewNativeLine,
+} from "./TurnDiffReviewSurface";
 import { VoiceInputSettingsSurface } from "./VoiceInputSettingsSurface";
 import {
   WorkbenchSidebarSurface,
@@ -105,13 +140,6 @@ export interface MobileNativeWorkbenchAppProps {
   readonly onHaptic?: (style: string) => void;
 }
 
-interface PendingRpcEntry {
-  readonly method: string;
-  readonly serverId: string;
-  readonly resolve: (result: unknown) => void;
-  readonly reject: (err: Error) => void;
-}
-
 interface WorkbenchState {
   prefs: PersistedNativeWorkbenchState;
   viewportWidth: number;
@@ -141,6 +169,7 @@ interface WorkbenchState {
   threadsByKey: Readonly<Record<string, NativeThreadRecord>>;
   threadOrder: readonly string[];
   composerDraftByKey: Readonly<Record<string, string>>;
+  composerErrorByKey: Readonly<Record<string, string>>;
   composerBufferSeq: number;
   composerPermissionsOpen: boolean;
   composerReplyQuote: string | null;
@@ -160,6 +189,42 @@ interface WorkbenchState {
   assetsQuery: string;
   selectedPluginId: string | null;
   disabledPluginIds: Readonly<Record<string, boolean>>;
+  rightPanelOpen: boolean;
+  rightPanelMaximized: boolean;
+  rightPanelActiveTab: "changes" | "plan" | null;
+  diffReviewModal: {
+    readonly conversationKey: string;
+    readonly turnId: string | null;
+    readonly selectedPath: string | null;
+  } | null;
+  remotePlugins: readonly PluginCatalogItem[];
+  customPlugins: readonly PluginCatalogItem[];
+  pendingRemovePluginId: string | null;
+  remoteSkills: readonly AssetLibraryItem[];
+  remoteEnvironments: readonly AssetEnvironmentItem[];
+  customConnections: readonly AssetConnectionItem[];
+  assetsEditor: {
+    readonly kind: "environment" | "connection";
+    readonly id: string | null;
+    readonly name: string;
+    readonly apiUrl: string;
+    readonly apiKey: string;
+  } | null;
+  remoteAssistants: readonly AssistantActorCardItem[];
+  pausedAssistantIds: Readonly<Record<string, boolean>>;
+  assistantEditor: {
+    readonly id: string;
+    readonly name: string;
+    readonly duties: string;
+    readonly envId: string;
+  } | null;
+  assistantMemoryModal: {
+    readonly id: string;
+    readonly mode: "facts" | "documents";
+    readonly query: string;
+    readonly kindFilter: string;
+    readonly selectedRowId: string | null;
+  } | null;
 }
 
 function coerceBool(val: unknown, fallback: boolean): boolean {
@@ -168,17 +233,39 @@ function coerceBool(val: unknown, fallback: boolean): boolean {
 }
 
 function asObj(val: unknown): Record<string, unknown> | null {
-  return typeof val === "object" && val !== null && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
+  return typeof val === "object" && val !== null && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : null;
 }
 
-export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWorkbenchAppProps, WorkbenchState> {
+export class MobileNativeWorkbenchApp extends StatefulComponent<
+  MobileNativeWorkbenchAppProps,
+  WorkbenchState
+> {
   private lastAckedSeq = 0;
   private lastShortcutSeq = -1;
-  private rpcNextId = 1;
-  private connIdByServer = new Map<string, string>();
-  private serverByConnId = new Map<string, string>();
-  private pendingRpc = new Map<string, PendingRpcEntry>();
-  private rawTurnsByThreadKey = new Map<string, unknown[]>();
+  private clientSeq = 1;
+  private readonly rpc = new HeadlessJsonRpcMultiplexer({
+    sendFrame: (connId, frameJson) => {
+      this.viewModel.onWsSend?.(connId, frameJson);
+    },
+    closeSocket: (connId) => {
+      this.viewModel.onWsClose?.(connId);
+    },
+    onServerRequest: (serverId, requestId, method, params) => {
+      this.handleServerInboundRequest(serverId, requestId, method, params);
+    },
+    onNotification: (serverId, method, params) => {
+      this.handleServerNotification(serverId, method, params);
+    },
+  });
+  private reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly sessionKernel = new PortableSessionStateMachine();
+  private pendingReprojectByKey = new Map<
+    string,
+    { serverId: string; threadId: string; running: boolean; activeTurnId: string | null }
+  >();
+  private reprojectTimer: ReturnType<typeof setTimeout> | null = null;
   private lastProjectedAppearanceKey = "";
   private localDraftSeq = 1;
   private sidebarDragStartWidth = 288;
@@ -214,6 +301,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     threadsByKey: {},
     threadOrder: [],
     composerDraftByKey: {},
+    composerErrorByKey: {},
     composerBufferSeq: 1,
     composerPermissionsOpen: false,
     composerReplyQuote: null,
@@ -233,6 +321,21 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     assetsQuery: "",
     selectedPluginId: null,
     disabledPluginIds: {},
+    rightPanelOpen: false,
+    rightPanelMaximized: false,
+    rightPanelActiveTab: null,
+    diffReviewModal: null,
+    remotePlugins: [],
+    customPlugins: [],
+    pendingRemovePluginId: null,
+    remoteSkills: [],
+    remoteEnvironments: [],
+    customConnections: [],
+    assetsEditor: null,
+    remoteAssistants: [],
+    pausedAssistantIds: {},
+    assistantEditor: null,
+    assistantMemoryModal: null,
   };
 
   onCreate(): void {
@@ -283,12 +386,16 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       prefs: resolvedInitialPrefs,
       viewportWidth: vm.viewportWidth && vm.viewportWidth > 0 ? vm.viewportWidth : 1024,
       servers,
-      sidebarDestination: routeHint === "settings:appearance" || routeHint === "settings:chat" ? "settings" : "context",
+      sidebarDestination:
+        routeHint === "settings:appearance" || routeHint === "settings:chat"
+          ? "settings"
+          : "context",
       threadsByKey: { [initialDraftKey]: initialDraft },
       threadOrder: [initialDraftKey],
       route: initialRoute,
     };
 
+    this.sessionKernel.hydrateOutbox(resolvedInitialPrefs.outbox ?? []);
     this.syncEnvironmentAndTheme(resolvedInitialPrefs);
     this.consumeHostSignals();
 
@@ -308,6 +415,19 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     }
     this.syncEnvironmentAndTheme(this.state.prefs);
     this.consumeHostSignals();
+  }
+
+  onDestroy(): void {
+    if (this.reprojectTimer !== null) {
+      clearTimeout(this.reprojectTimer);
+      this.reprojectTimer = null;
+    }
+    for (const timer of this.reconnectTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.reconnectTimers.clear();
+    this.rpc.dispose();
+    this.pendingReprojectByKey.clear();
   }
 
   private resolveDark(prefs: PersistedNativeWorkbenchState = this.state.prefs): boolean {
@@ -377,7 +497,10 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       const nextWidth = willCollapse
         ? Math.round(Math.max(204, 240 - (240 - rawWidth) * 0.28))
         : Math.round(Math.max(240, Math.min(maxWidth, rawWidth)));
-      if (nextWidth !== this.state.liveSidebarWidth || willCollapse !== this.state.sidebarDragCollapsePreview) {
+      if (
+        nextWidth !== this.state.liveSidebarWidth ||
+        willCollapse !== this.state.sidebarDragCollapsePreview
+      ) {
         this.setState({
           liveSidebarWidth: nextWidth,
           sidebarDragCollapsePreview: willCollapse,
@@ -387,7 +510,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     }
 
     // Ended
-    const shouldCollapse = rawWidth < collapseThreshold || (dx < -48 && ev.velocityX < -650);
+    const shouldCollapse =
+      rawWidth < collapseThreshold || (dx < -48 && ev.velocityX < -650);
     if (shouldCollapse) {
       triggerHaptic("light");
       this.animate({ stiffness: 380, damping: 34, beginFromCurrentState: true }, () => {
@@ -417,7 +541,10 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       this.drawerDragStartAbsX = typeof ev.absoluteX === "number" ? ev.absoluteX : 0;
       return;
     }
-    const dx = typeof ev.absoluteX === "number" ? ev.absoluteX - this.drawerDragStartAbsX : ev.deltaX;
+    const dx =
+      typeof ev.absoluteX === "number"
+        ? ev.absoluteX - this.drawerDragStartAbsX
+        : ev.deltaX;
     if (this.isWideSplitLayout()) {
       if (ev.state === TouchEventState.Ended && (dx > 40 || (dx > 16 && ev.velocityX > 420))) {
         triggerHaptic("light");
@@ -464,7 +591,10 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       this.setState({ mobileDrawerDragging: true, mobileDrawerDragX: 0 });
       return;
     }
-    const dx = typeof ev.absoluteX === "number" ? ev.absoluteX - this.drawerDragStartAbsX : ev.deltaX;
+    const dx =
+      typeof ev.absoluteX === "number"
+        ? ev.absoluteX - this.drawerDragStartAbsX
+        : ev.deltaX;
     if (ev.state === TouchEventState.Changed) {
       const nextX = Math.max(-296, Math.min(0, dx));
       if (nextX !== this.state.mobileDrawerDragX) {
@@ -511,7 +641,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     provideValdiEnvironment(this, {
       touch,
       dark,
-      ...(this.hasExplicitSafeAreaProps() ? { safeArea: resolveWindowSafeArea(this.viewModel) } : {}),
+      ...(this.hasExplicitSafeAreaProps()
+        ? { safeArea: resolveWindowSafeArea(this.viewModel) }
+        : {}),
     });
 
     const projKey = `${dark ? "dark" : "light"}|${applied.edgeBackgroundHex}|${touch ? "touch" : "compact"}`;
@@ -599,28 +731,28 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
   private dispatchHostEvent(ev: NativeHostInboundEvent): void {
     switch (ev.type) {
       case "ws-open": {
-        const serverId = this.serverByConnId.get(ev.connId);
+        const serverId = this.rpc.getServerId(ev.connId);
         if (!serverId) return;
         this.handleServerSocketOpen(serverId);
         break;
       }
       case "ws-message": {
-        const serverId = this.serverByConnId.get(ev.connId);
-        if (!serverId) return;
-        this.handleServerSocketMessage(serverId, ev.data);
+        this.rpc.handleMessage(ev.connId, ev.data);
         break;
       }
       case "ws-close":
       case "ws-error": {
-        const serverId = this.serverByConnId.get(ev.connId);
-        if (!serverId) return;
         const errText = ev.type === "ws-error" ? ev.message : ev.reason;
+        const serverId = this.rpc.handleDisconnect(ev.connId, errText || "Socket closed");
+        if (!serverId) return;
         this.setServerStatus(serverId, ev.type === "ws-error" ? "error" : "disconnected", errText);
         if (this.state.serverFormPending) {
           this.setState({
             serverFormPending: false,
             serverFormError: errText || "Connection failed",
           });
+        } else {
+          this.scheduleServerReconnect(serverId);
         }
         break;
       }
@@ -641,33 +773,73 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     }
   }
 
-  private setServerStatus(serverId: string, status: NativeServerProfile["status"], lastError?: string): void {
-    const nextServers = this.state.servers.map((s) => (s.id === serverId ? { ...s, status, lastError } : s));
+  private setServerStatus(
+    serverId: string,
+    status: NativeServerProfile["status"],
+    lastError?: string,
+  ): void {
+    const nextServers = this.state.servers.map((s) =>
+      s.id === serverId ? { ...s, status, lastError } : s,
+    );
     this.setState({ servers: nextServers });
   }
 
+  private scheduleServerReconnect(serverId: string): void {
+    const srv = this.state.servers.find((s) => s.id === serverId);
+    if (!srv || !this.viewModel.onWsConnect) return;
+    const prevTimer = this.reconnectTimers.get(serverId);
+    if (prevTimer) clearTimeout(prevTimer);
+    const delayMs = this.rpc.nextReconnectDelayMs(serverId);
+    const timer = setTimeout(() => {
+      this.reconnectTimers.delete(serverId);
+      if (this.isDestroyed()) return;
+      const latest = this.state.servers.find((s) => s.id === serverId);
+      if (!latest || latest.status === "connected" || latest.status === "connecting") return;
+      this.connectToServerProfile(latest.id, latest.url, latest.name, false);
+    }, delayMs);
+    this.reconnectTimers.set(serverId, timer);
+  }
+
   private connectAndSaveServerUrl(rawUrl: string, rawName: string): void {
-    const normalized = normalizeWebSocketServerUrl(rawUrl);
-    if (!normalized.ok) {
+    const classified = classifyConnectInput(rawUrl, rawName);
+    if (classified.kind === "cloud-relay") {
       this.setState({
         serverFormPending: false,
-        serverFormError: normalized.error,
+        serverFormError: undefined,
+        serverFormSuccess: undefined,
+      });
+      if (this.viewModel.onSwitchToWebWorkbench) {
+        this.viewModel.onSwitchToWebWorkbench("valdi", "valdi", classified.match.rawUrl);
+      } else {
+        this.viewModel.onOpenExternalUrl?.(classified.match.rawUrl);
+      }
+      return;
+    }
+    if (classified.kind === "self-hosted") {
+      this.viewModel.onOpenSourceSettings?.();
+      return;
+    }
+    if (classified.kind === "invalid") {
+      this.setState({
+        serverFormPending: false,
+        serverFormError: classified.error,
         serverFormSuccess: undefined,
       });
       return;
     }
 
-    const existing = this.state.servers.find((s) => s.url === normalized.wsUrl);
+    const existing = this.state.servers.find((s) => s.url === classified.wsUrl);
     const serverId = existing ? existing.id : `srv-${Date.now()}`;
-    const displayName = rawName.trim() || existing?.name || normalized.displayHost;
+    const displayName = rawName.trim() || existing?.name || classified.displayName;
 
     const nextServerList: NativeServerProfile[] = existing
       ? this.state.servers.map((s) =>
-          s.id === serverId
-            ? { ...s, name: displayName, url: normalized.wsUrl, status: "connecting", lastError: undefined }
-            : s,
+          s.id === serverId ? { ...s, name: displayName, url: classified.wsUrl, status: "connecting", lastError: undefined } : s,
         )
-      : [...this.state.servers, { id: serverId, name: displayName, url: normalized.wsUrl, status: "connecting" }];
+      : [
+          ...this.state.servers,
+          { id: serverId, name: displayName, url: classified.wsUrl, status: "connecting" },
+        ];
 
     this.setState({
       servers: nextServerList,
@@ -682,18 +854,24 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       servers: nextServerList.map((s) => ({ id: s.id, name: s.name, url: s.url })),
     });
 
-    this.connectToServerProfile(serverId, normalized.wsUrl, displayName, true);
+    this.connectToServerProfile(serverId, classified.wsUrl, displayName, true);
   }
 
-  private connectToServerProfile(serverId: string, wsUrl: string, _name: string, fromUserForm: boolean): void {
-    const prevConn = this.connIdByServer.get(serverId);
-    if (prevConn) {
-      this.serverByConnId.delete(prevConn);
-      this.viewModel.onWsClose?.(prevConn);
+  private connectToServerProfile(
+    serverId: string,
+    wsUrl: string,
+    _name: string,
+    fromUserForm: boolean,
+  ): void {
+    const prevTimer = this.reconnectTimers.get(serverId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      this.reconnectTimers.delete(serverId);
     }
-    const connId = `${serverId}-${Date.now()}`;
-    this.connIdByServer.set(serverId, connId);
-    this.serverByConnId.set(connId, serverId);
+    const connId = `${serverId}-${Date.now()}-${++this.clientSeq}`;
+    this.sessionKernel.beginConnectionGeneration(serverId);
+    this.sessionKernel.invalidateCatalogDigest(serverId);
+    this.rpc.bindConnection(serverId, connId);
     this.setServerStatus(serverId, "connecting");
     if (!this.viewModel.onWsConnect) {
       if (fromUserForm) {
@@ -705,42 +883,29 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
   }
 
   private sendRpcRequest(serverId: string, method: string, params: Record<string, unknown>): Promise<unknown> {
-    const connId = this.connIdByServer.get(serverId);
-    if (!connId || !this.viewModel.onWsSend) {
+    if (!this.viewModel.onWsSend) {
       return Promise.reject(new Error("Socket not connected"));
     }
-    const id = this.rpcNextId++;
-    const rpcKey = `${connId}:${id}`;
-    const frame = JSON.stringify({
-      jsonrpc: "2.0",
-      id,
-      method,
-      params,
-    });
-    return new Promise((resolve, reject) => {
-      this.pendingRpc.set(rpcKey, { method, serverId, resolve, reject });
-      this.viewModel.onWsSend?.(connId, frame);
-    });
+    return this.rpc.request(serverId, method, params);
   }
 
   private sendRpcNotification(serverId: string, method: string, params: Record<string, unknown>): void {
-    const connId = this.connIdByServer.get(serverId);
-    if (!connId || !this.viewModel.onWsSend) return;
-    this.viewModel.onWsSend(connId, JSON.stringify({ jsonrpc: "2.0", method, params }));
+    this.rpc.notify(serverId, method, params);
   }
 
   private sendRpcResponse(serverId: string, requestId: string | number, result: Record<string, unknown>): void {
-    const connId = this.connIdByServer.get(serverId);
-    if (!connId || !this.viewModel.onWsSend) return;
-    this.viewModel.onWsSend(connId, JSON.stringify({ jsonrpc: "2.0", id: requestId, result }));
+    this.rpc.respond(serverId, requestId, result);
   }
 
   private handleServerSocketOpen(serverId: string): void {
+    const generation = this.sessionKernel.getConnectionGeneration(serverId);
     void this.sendRpcRequest(serverId, "initialize", {
-      clientInfo: { name: "opencraft-ios-native", version: "0.3.0" },
+      clientInfo: { name: "opencraft-valdi-native", version: "0.3.0" },
       capabilities: { experimentalApi: true },
     })
       .then(() => {
+        if (!this.sessionKernel.isCurrentGeneration(serverId, generation)) return;
+        this.rpc.markConnected(serverId);
         this.sendRpcNotification(serverId, "initialized", {});
         this.setServerStatus(serverId, "connected");
         const copy = resolveNativeAppCopy(this.state.prefs.locale);
@@ -752,8 +917,24 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
           });
         }
         this.refreshServerCatalog(serverId);
+        // Auto-resume active open thread on reconnect
+        if (this.state.route.kind === "conversation") {
+          const openThread = this.state.threadsByKey[this.state.route.conversationKey];
+          if (openThread && !openThread.isLocalDraft && openThread.hostId === serverId) {
+            this.openConversationThread(serverId, openThread.threadId);
+          }
+        }
+        // Drain durable offline outbox FIFO
+        const drained = this.sessionKernel.drainOutboxForServer(serverId);
+        if (drained.length > 0) {
+          this.updatePrefs({ outbox: this.sessionKernel.getAllOutbox() });
+          for (const entry of drained) {
+            this.executePromptOnConversation(entry.conversationKey, entry.text);
+          }
+        }
       })
       .catch((err: unknown) => {
+        if (!this.sessionKernel.isCurrentGeneration(serverId, generation)) return;
         const msg = err instanceof Error ? err.message : "Handshake failed";
         this.setServerStatus(serverId, "error", msg);
         if (this.state.serverFormPending) {
@@ -763,79 +944,178 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
   }
 
   private refreshServerCatalog(serverId: string): void {
-    void this.sendRpcRequest(serverId, "model/list", {})
-      .then((res) => {
-        const rec = asObj(res);
-        const data = rec && Array.isArray(rec.data) ? rec.data : [];
-        const parsedModels: NativeModelEntry[] = [];
-        for (const item of data) {
-          const m = asObj(item);
-          if (!m) continue;
-          const id = typeof m.model === "string" ? m.model : typeof m.id === "string" ? m.id : "";
-          if (!id) continue;
-          const label = typeof m.displayName === "string" && m.displayName ? m.displayName : id;
-          const effortsRaw = Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [];
-          const efforts: string[] = [];
-          for (const e of effortsRaw) {
-            if (typeof e === "string") efforts.push(e);
-            else if (asObj(e) && typeof asObj(e)!.reasoningEffort === "string") {
-              efforts.push(asObj(e)!.reasoningEffort as string);
-            }
-          }
-          parsedModels.push({
-            id,
-            label,
-            description: typeof m.description === "string" ? m.description : undefined,
-            efforts: efforts.length > 0 ? efforts : ["low", "medium", "high"],
-            defaultEffort: typeof m.defaultReasoningEffort === "string" ? m.defaultReasoningEffort : "medium",
-            supportsFast: true,
-          });
-        }
-        if (parsedModels.length > 0) {
-          this.setState({
-            modelsByServer: {
-              ...this.state.modelsByServer,
-              [serverId]: parsedModels,
-            },
-          });
-          if (this.state.modelPickerOpen) {
-            this.pushModelPickerPropsToHost();
+    void this.sendRpcRequest(serverId, "model/list", {}).then((res) => {
+      const rec = asObj(res);
+      const data = rec && Array.isArray(rec.data) ? rec.data : [];
+      const parsedModels: NativeModelEntry[] = [];
+      for (const item of data) {
+        const m = asObj(item);
+        if (!m) continue;
+        const id = typeof m.model === "string" ? m.model : typeof m.id === "string" ? m.id : "";
+        if (!id) continue;
+        const label = typeof m.displayName === "string" && m.displayName ? m.displayName : id;
+        const effortsRaw = Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [];
+        const efforts: string[] = [];
+        for (const e of effortsRaw) {
+          if (typeof e === "string") efforts.push(e);
+          else if (asObj(e) && typeof asObj(e)!.reasoningEffort === "string") {
+            efforts.push(asObj(e)!.reasoningEffort as string);
           }
         }
-      })
-      .catch(() => {});
-
-    void this.sendRpcRequest(serverId, "thread/list", { limit: 50 })
-      .then((res) => {
-        this.ingestThreadListResponse(serverId, res, false);
-      })
-      .catch(() => {});
-
-    void this.sendRpcRequest(serverId, "thread/list", { archived: true, limit: 30 })
-      .then((res) => {
-        this.ingestThreadListResponse(serverId, res, true);
-      })
-      .catch(() => {});
-
-    void this.sendRpcRequest(serverId, "account/rateLimits/read", {})
-      .then((res) => {
-        const rec = asObj(res);
-        const limits = rec ? (asObj(rec.rateLimits) ?? rec) : null;
-        if (!limits) return;
-        const p = asObj(limits.primary);
-        const s = asObj(limits.secondary);
-        this.setState({
-          primaryRateWindow: p && typeof p.usedPercent === "number" ? { usedPercent: p.usedPercent } : null,
-          secondaryRateWindow: s && typeof s.usedPercent === "number" ? { usedPercent: s.usedPercent } : null,
+        parsedModels.push({
+          id,
+          label,
+          description: typeof m.description === "string" ? m.description : undefined,
+          efforts: efforts.length > 0 ? efforts : ["low", "medium", "high"],
+          defaultEffort: typeof m.defaultReasoningEffort === "string" ? m.defaultReasoningEffort : "medium",
+          supportsFast: true,
         });
-      })
-      .catch(() => {});
+      }
+      if (parsedModels.length > 0) {
+        this.setState({
+          modelsByServer: {
+            ...this.state.modelsByServer,
+            [serverId]: parsedModels,
+          },
+        });
+        if (this.state.modelPickerOpen) {
+          this.pushModelPickerPropsToHost();
+        }
+      }
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "thread/list", { limit: 50 }).then((res) => {
+      this.ingestThreadListResponse(serverId, res, false);
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "thread/list", { archived: true, limit: 30 }).then((res) => {
+      this.ingestThreadListResponse(serverId, res, true);
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "account/rateLimits/read", {}).then((res) => {
+      const rec = asObj(res);
+      const limits = rec ? asObj(rec.rateLimits) ?? rec : null;
+      if (!limits) return;
+      const p = asObj(limits.primary);
+      const s = asObj(limits.secondary);
+      this.setState({
+        primaryRateWindow: p && typeof p.usedPercent === "number" ? { usedPercent: p.usedPercent } : null,
+        secondaryRateWindow: s && typeof s.usedPercent === "number" ? { usedPercent: s.usedPercent } : null,
+      });
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "skills/list", {}).then((res) => {
+      const rec = asObj(res);
+      const rawData = rec && Array.isArray(rec.data) ? rec.data : [];
+      const skills: AssetLibraryItem[] = [];
+      for (const entry of rawData) {
+        const group = asObj(entry);
+        const list = group && Array.isArray(group.skills) ? group.skills : [entry];
+        for (const item of list) {
+          const sk = asObj(item);
+          if (!sk) continue;
+          const name = typeof sk.name === "string" ? sk.name : "";
+          if (!name) continue;
+          skills.push({
+            id: typeof sk.path === "string" ? sk.path : name,
+            name,
+            summary: typeof sk.description === "string" ? sk.description : "",
+            compatibleText: "AppServer",
+            verifiedText: sk.enabled === false ? "Disabled" : "Active",
+          });
+        }
+      }
+      if (skills.length > 0) {
+        this.setState({ remoteSkills: skills });
+      }
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "plugin/list", {}).then((res) => {
+      const copy = resolveNativeAppCopy(this.state.prefs.locale);
+      const pc = copy.settings.plugins;
+      const rec = asObj(res);
+      const data = rec && Array.isArray(rec.data) ? rec.data : Array.isArray(res) ? res : [];
+      const items: PluginCatalogItem[] = [];
+      for (const raw of data) {
+        const p = asObj(raw);
+        if (!p || typeof p.id !== "string") continue;
+        const enabled = p.enabled !== false && !this.state.disabledPluginIds[p.id];
+        items.push({
+          id: p.id,
+          name: typeof p.name === "string" && p.name ? p.name : p.id,
+          version: typeof p.version === "string" ? p.version : "1.0.0",
+          source: "installed",
+          sourceLabel: pc.sourceInstalled,
+          statusTone: enabled ? "active" : "inactive",
+          statusLabel: enabled ? pc.activeStatus : pc.disabledStatus,
+          description: typeof p.description === "string" ? p.description : "",
+          metadata: typeof p.sourceUrl === "string" ? p.sourceUrl : p.id,
+          icon: "puzzle",
+          enabled,
+          canManage: true,
+          toggleLabel: enabled ? pc.disableLabel : pc.enableLabel,
+          openDetailLabel: pc.detailGroupTitle,
+        });
+      }
+      if (items.length > 0) {
+        this.setState({ remotePlugins: items });
+      }
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "actor/list", {}).then((res) => {
+      const copy = resolveNativeAppCopy(this.state.prefs.locale);
+      const ac = copy.settings.apps;
+      const rec = asObj(res);
+      const data = rec && Array.isArray(rec.data) ? rec.data : Array.isArray(res) ? res : [];
+      const actors: AssistantActorCardItem[] = [];
+      for (const raw of data) {
+        const a = asObj(raw);
+        if (!a || typeof a.id !== "string") continue;
+        const paused = Boolean(a.paused) || Boolean(this.state.pausedAssistantIds[a.id]);
+        actors.push({
+          id: a.id,
+          title: typeof a.displayName === "string" && a.displayName ? a.displayName : typeof a.name === "string" ? a.name : a.id,
+          badgeText: "Server",
+          statusText: paused ? copy.settings.plugins.disabledStatus : copy.settings.server.statusConnected,
+          dutiesText: typeof a.duties === "string" ? a.duties : undefined,
+          paused,
+          primaryActionKind: paused ? "resume" : "chat",
+          primaryActionLabel: ac.assistantsChat,
+          memoryLabel: ac.assistantsMemory,
+          settingsLabel: copy.sidebar.settings,
+        });
+      }
+      if (actors.length > 0) {
+        this.setState({ remoteAssistants: actors });
+      }
+    }).catch(() => {});
+
+    void this.sendRpcRequest(serverId, "environment/list", {}).then((res) => {
+      const rec = asObj(res);
+      const data = rec && Array.isArray(rec.data) ? rec.data : Array.isArray(res) ? res : [];
+      const envs: AssetEnvironmentItem[] = [];
+      for (const raw of data) {
+        const e = asObj(raw);
+        if (!e || typeof e.id !== "string") continue;
+        envs.push({
+          id: e.id,
+          name: typeof e.name === "string" && e.name ? e.name : e.id,
+          description: typeof e.description === "string" ? e.description : "",
+          source: e.source === "platform" ? "platform" : "personal",
+          editable: e.source !== "platform",
+        });
+      }
+      if (envs.length > 0) {
+        this.setState({ remoteEnvironments: envs });
+      }
+    }).catch(() => {});
   }
 
   private ingestThreadListResponse(serverId: string, res: unknown, archived: boolean): void {
     const rec = asObj(res);
     const data = rec && Array.isArray(rec.data) ? rec.data : [];
     if (data.length === 0) return;
+    if (!this.sessionKernel.shouldIngestCatalog(serverId, archived, data)) return;
 
     const copy = resolveNativeAppCopy(this.state.prefs.locale);
     const nextMap: Record<string, NativeThreadRecord> = { ...this.state.threadsByKey };
@@ -846,7 +1126,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       if (!t || typeof t.id !== "string") continue;
       const key = `${serverId}:${t.id}`;
       const existing = nextMap[key];
-      const preview = typeof t.preview === "string" ? t.preview : (existing?.preview ?? "");
+      const preview = typeof t.preview === "string" ? t.preview : existing?.preview ?? "";
       const rawTitle =
         (typeof t.name === "string" && t.name.trim()) ||
         (typeof t.title === "string" && t.title.trim()) ||
@@ -877,40 +1157,45 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     this.setState({ threadsByKey: nextMap, threadOrder: nextOrder });
   }
 
-  private handleServerSocketMessage(serverId: string, rawData: string): void {
-    const connId = this.connIdByServer.get(serverId);
-    let msg: Record<string, unknown> | null = null;
-    try {
-      msg = asObj(JSON.parse(rawData));
-    } catch {
-      return;
-    }
-    if (!msg) return;
-
-    if (msg.id !== undefined && (msg.result !== undefined || msg.error !== undefined) && !msg.method) {
-      const rpcKey = `${connId}:${String(msg.id)}`;
-      const pending = this.pendingRpc.get(rpcKey);
-      if (pending) {
-        this.pendingRpc.delete(rpcKey);
-        if (msg.error) {
-          const errObj = asObj(msg.error);
-          pending.reject(new Error(typeof errObj?.message === "string" ? errObj.message : "RPC Error"));
-        } else {
-          pending.resolve(msg.result);
-        }
-      }
-      return;
-    }
-
-    const method = typeof msg.method === "string" ? msg.method : "";
-    const params = asObj(msg.params) ?? {};
-
-    if (msg.id !== undefined && method) {
-      this.handleServerInboundRequest(serverId, msg.id as string | number, method, params);
-      return;
-    }
-
-    this.handleServerNotification(serverId, method, params);
+  private buildQuestionInteractionCard(
+    requestId: string | number,
+    questions: readonly HeadlessQuestionItemSpec[],
+    stepIndex: number,
+    drafts: Readonly<
+      Record<string, { readonly selectedIds: readonly string[]; readonly otherText: string }>
+    >,
+    copy: NativeAppCopy,
+  ): ChatValdiInteractionModel {
+    const clampedIndex = Math.max(0, Math.min(questions.length - 1, stepIndex));
+    const q = questions[clampedIndex]!;
+    const draft = drafts[q.id] ?? { selectedIds: [], otherText: "" };
+    const isLast = clampedIndex >= questions.length - 1;
+    return {
+      kind: "question",
+      id: `question-${String(requestId)}-${q.id}`,
+      requestId: String(requestId),
+      state: "pending",
+      stepLabel: questions.length > 1 ? `${clampedIndex + 1} / ${questions.length}` : null,
+      header: q.header ?? null,
+      prompt: q.prompt,
+      detail: null,
+      multiSelect: q.multiSelect,
+      options: q.options.map((opt) => ({
+        id: opt.id,
+        label: opt.label,
+        description: opt.description ?? null,
+        selected: draft.selectedIds.includes(opt.id),
+      })),
+      allowOther: q.allowOther,
+      otherValue: draft.otherText,
+      canGoBack: clampedIndex > 0,
+      isLastQuestion: isLast,
+      submitLabel: copy.chat.labels.sendAnswer,
+      disabled: false,
+      submitting: false,
+      error: null,
+      settledSummary: null,
+    };
   }
 
   private handleServerInboundRequest(
@@ -919,24 +1204,30 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     method: string,
     params: Record<string, unknown>,
   ): void {
-    const threadId = typeof params.threadId === "string" ? params.threadId : "";
-    const key = `${serverId}:${threadId}`;
+    const parsed = parseServerInboundInteraction(requestId, method, params);
+    if (!parsed) return;
+    const key = `${serverId}:${parsed.threadId}`;
     const thread = this.state.threadsByKey[key];
     if (!thread) return;
     const copy = resolveNativeAppCopy(this.state.prefs.locale);
 
-    if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") {
-      const isCmd = method === "item/commandExecution/requestApproval";
-      const cmdStr = typeof params.command === "string" ? params.command : null;
-      const reasonStr = typeof params.reason === "string" ? params.reason : null;
+    if (parsed.kind === "approval") {
       const model: ChatValdiInteractionModel = {
         kind: "approval",
         id: `approval-${String(requestId)}`,
         requestId: String(requestId),
-        identityLabel: isCmd ? "Terminal" : "Edit files",
-        title: isCmd ? "Run command?" : "Apply file changes?",
-        commandSubtitle: cmdStr,
-        description: reasonStr,
+        identityLabel: parsed.isElicitation
+          ? "Ask permission"
+          : parsed.isCommand
+            ? "Terminal"
+            : "Edit files",
+        title: parsed.isElicitation
+          ? copy.chat.approveAction
+          : parsed.isCommand
+            ? "Run command?"
+            : "Apply file changes?",
+        commandSubtitle: parsed.command,
+        description: parsed.reason,
         details: [],
         state: "pending",
         disabled: false,
@@ -944,7 +1235,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         error: null,
         allowOnce: true,
         allowDeny: true,
-        allowAlways: true,
+        allowAlways: !parsed.isElicitation,
         approveLabel: copy.chat.approveAction,
         scopedLabel: null,
         leadingNetworkLabel: null,
@@ -958,169 +1249,107 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
           },
         },
       });
+      return;
+    }
+
+    if (parsed.kind === "question") {
+      const drafts: Record<string, { readonly selectedIds: readonly string[]; readonly otherText: string }> = {};
+      const model = this.buildQuestionInteractionCard(requestId, parsed.questions, 0, drafts, copy);
+      this.setState({
+        threadsByKey: {
+          ...this.state.threadsByKey,
+          [key]: {
+            ...thread,
+            pendingInteraction: {
+              rpcRequestId: requestId,
+              method,
+              model,
+              questionSpec: {
+                questions: parsed.questions,
+                stepIndex: 0,
+                drafts,
+              },
+            },
+          },
+        },
+      });
     }
   }
 
-  private handleServerNotification(serverId: string, method: string, params: Record<string, unknown>): void {
-    const threadId =
-      typeof params.threadId === "string"
-        ? params.threadId
-        : asObj(params.thread) && typeof asObj(params.thread)!.id === "string"
-          ? (asObj(params.thread)!.id as string)
-          : "";
-    if (!threadId) return;
-    const key = `${serverId}:${threadId}`;
-    const copy = resolveNativeAppCopy(this.state.prefs.locale);
+  private handleServerNotification(
+    serverId: string,
+    method: string,
+    params: Record<string, unknown>,
+  ): void {
+    const generation = this.sessionKernel.getConnectionGeneration(serverId);
+    const effect = this.sessionKernel.applyNotification(serverId, generation, method, params);
+    if (effect.kind === "ignored") return;
 
-    if (method === "thread/name/updated") {
-      const existing = this.state.threadsByKey[key];
-      const nextName =
-        typeof params.name === "string" ? params.name : typeof params.threadName === "string" ? params.threadName : "";
-      if (existing && nextName) {
+    if (effect.kind === "rate-limits-updated") {
+      this.setState({
+        primaryRateWindow:
+          effect.primaryUsedPercent !== null ? { usedPercent: effect.primaryUsedPercent } : this.state.primaryRateWindow,
+        secondaryRateWindow:
+          effect.secondaryUsedPercent !== null ? { usedPercent: effect.secondaryUsedPercent } : this.state.secondaryRateWindow,
+      });
+      return;
+    }
+
+    if (effect.kind === "thread-renamed") {
+      const existing = this.state.threadsByKey[effect.key];
+      if (existing) {
         this.setState({
           threadsByKey: {
             ...this.state.threadsByKey,
-            [key]: { ...existing, title: nextName },
+            [effect.key]: { ...existing, title: effect.title },
           },
         });
       }
       return;
     }
 
-    let turns = this.rawTurnsByThreadKey.get(key);
-    if (!turns) {
-      turns = [];
-      this.rawTurnsByThreadKey.set(key, turns);
-    }
-
-    if (method === "turn/started") {
-      const turnObj = asObj(params.turn) ?? {
-        id: params.turnId ?? `turn-${Date.now()}`,
-        status: "inProgress",
-        items: [],
-      };
-      const turnId = typeof turnObj.id === "string" ? turnObj.id : `turn-${Date.now()}`;
-      const existingIdx = turns.findIndex((t) => asObj(t)?.id === turnId);
-      if (existingIdx >= 0) {
-        turns[existingIdx] = { ...asObj(turns[existingIdx]), ...turnObj, status: "inProgress" };
-      } else {
-        turns.push({ id: turnId, status: "inProgress", items: Array.isArray(turnObj.items) ? [...turnObj.items] : [] });
-      }
-      this.reprojectThreadTurns(key, serverId, threadId, true, turnId);
-      return;
-    }
-
-    if (method === "turn/completed") {
-      const turnObj = asObj(params.turn);
-      const turnId =
-        typeof turnObj?.id === "string" ? turnObj.id : typeof params.turnId === "string" ? params.turnId : "";
-      for (let i = turns.length - 1; i >= 0; i -= 1) {
-        const rec = asObj(turns[i]);
-        if (rec && (!turnId || rec.id === turnId)) {
-          turns[i] = { ...rec, ...(turnObj ?? {}), status: "completed", items: rec.items };
-          break;
+    if (effect.kind === "thread-updated") {
+      if (effect.immediate) {
+        this.reprojectThreadTurns(
+          effect.key,
+          serverId,
+          effect.threadId,
+          effect.state.running,
+          effect.state.activeTurnId,
+        );
+        if (effect.turnCompleted) {
+          this.flushNextQueuedPrompt(effect.key);
         }
-      }
-      this.reprojectThreadTurns(key, serverId, threadId, false, null);
-      this.flushNextQueuedPrompt(key);
-      return;
-    }
-
-    if (method === "item/started" || method === "item/completed") {
-      const itemObj = asObj(params.item);
-      if (!itemObj || typeof itemObj.id !== "string") return;
-      let targetTurn = turns.length > 0 ? asObj(turns[turns.length - 1]) : null;
-      if (!targetTurn) {
-        targetTurn = {
-          id: typeof params.turnId === "string" ? params.turnId : "turn-live",
-          status: "inProgress",
-          items: [],
-        };
-        turns.push(targetTurn);
-      }
-      const itemsArr = Array.isArray(targetTurn.items) ? (targetTurn.items as Record<string, unknown>[]) : [];
-      const idx = itemsArr.findIndex((x) => x.id === itemObj.id);
-      if (idx >= 0) {
-        itemsArr[idx] = { ...itemsArr[idx], ...itemObj };
       } else {
-        itemsArr.push({ ...itemObj });
+        this.scheduleReprojectThreadTurns(
+          effect.key,
+          serverId,
+          effect.threadId,
+          effect.state.running,
+          effect.state.activeTurnId,
+        );
       }
-      targetTurn.items = itemsArr;
-      this.reprojectThreadTurns(key, serverId, threadId, true, String(targetTurn.id));
-      return;
     }
+  }
 
-    if (
-      method === "item/agentMessage/delta" ||
-      method === "item/commandExecution/outputDelta" ||
-      method === "item/reasoning/summaryTextDelta" ||
-      method === "item/reasoning/textDelta"
-    ) {
-      const delta = typeof params.delta === "string" ? params.delta : "";
-      const itemId = typeof params.itemId === "string" ? params.itemId : "stream-item";
-      if (!delta) return;
-      let targetTurn = turns.length > 0 ? asObj(turns[turns.length - 1]) : null;
-      if (!targetTurn) {
-        targetTurn = {
-          id: typeof params.turnId === "string" ? params.turnId : "turn-live",
-          status: "inProgress",
-          items: [],
-        };
-        turns.push(targetTurn);
+  private scheduleReprojectThreadTurns(
+    key: string,
+    serverId: string,
+    threadId: string,
+    running: boolean,
+    activeTurnId: string | null,
+  ): void {
+    this.pendingReprojectByKey.set(key, { serverId, threadId, running, activeTurnId });
+    if (this.reprojectTimer !== null) return;
+    this.reprojectTimer = setTimeout(() => {
+      this.reprojectTimer = null;
+      if (this.isDestroyed()) return;
+      const entries = Array.from(this.pendingReprojectByKey.entries());
+      this.pendingReprojectByKey.clear();
+      for (const [k, meta] of entries) {
+        this.reprojectThreadTurns(k, meta.serverId, meta.threadId, meta.running, meta.activeTurnId);
       }
-      const itemsArr = Array.isArray(targetTurn.items) ? (targetTurn.items as Record<string, unknown>[]) : [];
-      let itemRec = itemsArr.find((x) => x.id === itemId);
-      if (!itemRec) {
-        const inferredType =
-          method === "item/agentMessage/delta"
-            ? "agentMessage"
-            : method === "item/commandExecution/outputDelta"
-              ? "commandExecution"
-              : "reasoning";
-        itemRec = { id: itemId, type: inferredType, status: "inProgress", text: "", aggregatedOutput: "" };
-        itemsArr.push(itemRec);
-        targetTurn.items = itemsArr;
-      }
-      if (method === "item/commandExecution/outputDelta") {
-        itemRec.aggregatedOutput = `${typeof itemRec.aggregatedOutput === "string" ? itemRec.aggregatedOutput : ""}${delta}`;
-      } else {
-        itemRec.text = `${typeof itemRec.text === "string" ? itemRec.text : ""}${delta}`;
-      }
-      this.reprojectThreadTurns(key, serverId, threadId, true, String(targetTurn.id));
-      return;
-    }
-
-    if (method === "turn/plan/updated") {
-      const stepsRaw = Array.isArray(params.plan) ? params.plan : [];
-      const existing = this.state.threadsByKey[key];
-      if (existing && stepsRaw.length > 0) {
-        const todoItems = stepsRaw.map((s, idx) => {
-          const sr = asObj(s) ?? {};
-          const st = typeof sr.status === "string" ? sr.status : "pending";
-          return {
-            id: `todo-${idx}`,
-            text: typeof sr.step === "string" ? sr.step : "",
-            status: (st === "completed" ? "complete" : st === "inProgress" ? "in-progress" : "pending") as
-              "complete" | "in-progress" | "pending",
-          };
-        });
-        const doneCount = todoItems.filter((i) => i.status === "complete").length;
-        const activeTodo: ChatValdiResourceCard = {
-          kind: "todo",
-          id: `${key}-todo`,
-          summaryLabel: `${doneCount}/${todoItems.length}`,
-          explanation: todoItems.find((i) => i.status === "in-progress")?.text ?? copy.chat.labels.writingPlan,
-          compact: true,
-          entries: todoItems,
-        };
-        this.setState({
-          threadsByKey: {
-            ...this.state.threadsByKey,
-            [key]: { ...existing, activeTodo },
-          },
-        });
-      }
-    }
+    }, 16);
   }
 
   private reprojectThreadTurns(
@@ -1130,23 +1359,42 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     running: boolean,
     activeTurnId: string | null,
   ): void {
+    this.pendingReprojectByKey.delete(key);
     const copy = resolveNativeAppCopy(this.state.prefs.locale);
-    const turns = this.rawTurnsByThreadKey.get(key) ?? [];
+    const kernelState = this.sessionKernel.getThreadState(key);
+    const turns = kernelState?.turns ?? [];
     const projected = projectServerTurnsToTimeline(key, turns, copy);
     const existing = this.state.threadsByKey[key];
+    let activeTodo: ChatValdiResourceCard | null = existing?.activeTodo ?? null;
+    if (kernelState && kernelState.planSteps.length > 0) {
+      const doneCount = kernelState.planSteps.filter((i) => i.status === "complete").length;
+      activeTodo = {
+        kind: "todo",
+        id: `${key}-todo`,
+        summaryLabel: `${doneCount}/${kernelState.planSteps.length}`,
+        explanation:
+          kernelState.planSteps.find((i) => i.status === "in-progress")?.text ?? copy.chat.labels.writingPlan,
+        compact: true,
+        entries: kernelState.planSteps,
+      };
+    }
     const nextRecord: NativeThreadRecord = {
       key,
       hostId: serverId,
       threadId,
-      title: existing?.title ?? copy.chat.draftTitle,
+      title: kernelState?.titleOverride ?? existing?.title ?? copy.chat.draftTitle,
       preview: existing?.preview ?? "",
       updatedAtMs: Date.now(),
       archived: existing?.archived ?? false,
       running,
       activeTurnId,
+      nextCursor: existing?.nextCursor ?? null,
+      hasOlder: existing?.hasOlder ?? false,
+      loadingOlder: false,
+      readError: null,
       items: projected,
-      activeTodo: existing?.activeTodo ?? null,
-      pendingInteraction: running ? (existing?.pendingInteraction ?? null) : null,
+      activeTodo,
+      pendingInteraction: running ? existing?.pendingInteraction ?? null : null,
     };
     const nextOrder = [key, ...this.state.threadOrder.filter((k) => k !== key)];
     this.setState({
@@ -1164,19 +1412,123 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       sidebarDestination: "context",
     });
 
-    if (existing && !existing.isLocalDraft && this.connIdByServer.has(hostId)) {
+    if (existing && !existing.isLocalDraft && this.rpc.hasConnection(hostId)) {
+      const generation = this.sessionKernel.getConnectionGeneration(hostId);
+      void this.sendRpcRequest(hostId, "thread/resume", { threadId }).catch(() => {});
       void this.sendRpcRequest(hostId, "thread/read", { threadId, includeTurns: true })
-        .catch(() => this.sendRpcRequest(hostId, "thread/resume", { threadId }))
         .then((res) => {
-          const rec = asObj(res);
-          const threadObj = rec ? (asObj(rec.thread) ?? rec) : null;
-          if (!threadObj) return;
-          const turnsArr = Array.isArray(threadObj.turns) ? threadObj.turns : [];
-          this.rawTurnsByThreadKey.set(key, [...turnsArr]);
-          this.reprojectThreadTurns(key, hostId, threadId, false, null);
+          const page = parseThreadReadPage(res);
+          const mergedState = this.sessionKernel.ingestAuthoritativeTurns(
+            hostId,
+            generation,
+            threadId,
+            page.turns,
+          );
+          if (!mergedState) return;
+          const latest = this.state.threadsByKey[key];
+          if (latest) {
+            this.setState({
+              threadsByKey: {
+                ...this.state.threadsByKey,
+                [key]: {
+                  ...latest,
+                  nextCursor: page.nextCursor,
+                  hasOlder: page.hasOlder,
+                  loadingOlder: false,
+                },
+              },
+            });
+          }
+          this.reprojectThreadTurns(
+            key,
+            hostId,
+            threadId,
+            mergedState.running,
+            mergedState.activeTurnId,
+          );
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          if (!this.sessionKernel.isCurrentGeneration(hostId, generation)) return;
+          const latest = this.state.threadsByKey[key];
+          if (!latest) return;
+          const errMsg = err instanceof Error ? err.message : "Failed to read thread";
+          this.setState({
+            threadsByKey: {
+              ...this.state.threadsByKey,
+              [key]: { ...latest, readError: errMsg },
+            },
+          });
+        });
     }
+  }
+
+  private loadOlderThreadTurns(conversationKey: string): void {
+    const thread = this.state.threadsByKey[conversationKey];
+    if (
+      !thread ||
+      thread.isLocalDraft ||
+      thread.loadingOlder ||
+      !thread.hasOlder ||
+      !thread.nextCursor ||
+      !this.rpc.hasConnection(thread.hostId)
+    ) {
+      return;
+    }
+    const generation = this.sessionKernel.getConnectionGeneration(thread.hostId);
+    this.setState({
+      threadsByKey: {
+        ...this.state.threadsByKey,
+        [conversationKey]: { ...thread, loadingOlder: true },
+      },
+    });
+    void this.sendRpcRequest(thread.hostId, "thread/read", {
+      threadId: thread.threadId,
+      includeTurns: true,
+      cursor: thread.nextCursor,
+    })
+      .then((res) => {
+        const page = parseThreadReadPage(res);
+        const mergedState = this.sessionKernel.ingestAuthoritativeTurns(
+          thread.hostId,
+          generation,
+          thread.threadId,
+          page.turns,
+          { prependOlder: true },
+        );
+        if (!mergedState) return;
+        const latest = this.state.threadsByKey[conversationKey];
+        if (latest) {
+          this.setState({
+            threadsByKey: {
+              ...this.state.threadsByKey,
+              [conversationKey]: {
+                ...latest,
+                nextCursor: page.nextCursor,
+                hasOlder: page.hasOlder,
+                loadingOlder: false,
+              },
+            },
+          });
+        }
+        this.reprojectThreadTurns(
+          conversationKey,
+          thread.hostId,
+          thread.threadId,
+          mergedState.running,
+          mergedState.activeTurnId,
+        );
+      })
+      .catch(() => {
+        const latest = this.state.threadsByKey[conversationKey];
+        if (latest) {
+          this.setState({
+            threadsByKey: {
+              ...this.state.threadsByKey,
+              [conversationKey]: { ...latest, loadingOlder: false },
+            },
+          });
+        }
+      });
   }
 
   private startNewDraftConversation(): void {
@@ -1208,7 +1560,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     }
   }
 
-  private openSettingsSection(section: Extract<NativeRoute, { readonly kind: "settings" }>["section"]): void {
+  private openSettingsSection(
+    section: Extract<NativeRoute, { readonly kind: "settings" }>["section"],
+  ): void {
     this.setState({
       route: { kind: "settings", section },
       sidebarDestination: "settings",
@@ -1269,7 +1623,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
             id: s.id,
             label: s.name,
             badgeLabel:
-              s.status === "connected" ? copy.settings.server.statusConnected : copy.settings.server.statusDisconnected,
+              s.status === "connected"
+                ? copy.settings.server.statusConnected
+                : copy.settings.server.statusDisconnected,
             icon: "server" as const,
             activeTarget: s.id === (connectedSrv?.id ?? this.state.prefs.activeServerId),
           }))
@@ -1289,7 +1645,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       layer: this.state.modelPickerLayer,
       reasoningLabel: copy.modelPicker.reasoningLabel,
       activeEffortId: this.state.prefs.selectedEffortId,
-      activeEffortDisplayLabel: effortLabelMap[this.state.prefs.selectedEffortId] ?? this.state.prefs.selectedEffortId,
+      activeEffortDisplayLabel:
+        effortLabelMap[this.state.prefs.selectedEffortId] ?? this.state.prefs.selectedEffortId,
       effortOptions: activeModel.efforts.map((id) => ({
         id,
         label: effortLabelMap[id] ?? id,
@@ -1411,26 +1768,100 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     }
   }
 
+  private setComposerError(conversationKey: string, errorText: string | null): void {
+    const nextErrors = { ...this.state.composerErrorByKey };
+    if (errorText) {
+      nextErrors[conversationKey] = errorText;
+    } else {
+      delete nextErrors[conversationKey];
+    }
+    this.setState({ composerErrorByKey: nextErrors });
+  }
+
+  private restoreDraftOnFailure(conversationKey: string, promptText: string, errorText: string): void {
+    const curDraft = (this.state.composerDraftByKey[conversationKey] ?? "").trim();
+    const nextDraftMap = curDraft
+      ? this.state.composerDraftByKey
+      : { ...this.state.composerDraftByKey, [conversationKey]: promptText };
+    const nextErrors = { ...this.state.composerErrorByKey, [conversationKey]: errorText };
+    this.setState({
+      composerDraftByKey: nextDraftMap,
+      composerErrorByKey: nextErrors,
+      composerBufferSeq: curDraft ? this.state.composerBufferSeq : this.state.composerBufferSeq + 1,
+    });
+  }
+
   private submitChatTurn(conversationKey: string): void {
     const rawDraft = (this.state.composerDraftByKey[conversationKey] ?? "").trim();
     if (!rawDraft) return;
     if (rawDraft === "/clear") {
+      const nextErrors = { ...this.state.composerErrorByKey };
+      delete nextErrors[conversationKey];
       this.setState({
         composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: "" },
+        composerErrorByKey: nextErrors,
         composerBufferSeq: this.state.composerBufferSeq + 1,
       });
       this.startNewDraftConversation();
       return;
     }
 
-    const quote = this.state.composerReplyQuote;
-    const fullPrompt = quote ? `> ${quote.replace(/\n/g, "\n> ")}\n\n${rawDraft}` : rawDraft;
-
     const existing = this.state.threadsByKey[conversationKey];
     if (!existing) return;
 
+    const connectedSrv = this.getConnectedActiveServer();
+    if (!connectedSrv) {
+      const fallbackSrv =
+        this.state.servers.find((s) => s.id === this.state.prefs.activeServerId) ??
+        this.state.servers[0] ??
+        null;
+      const copy = resolveNativeAppCopy(this.state.prefs.locale);
+      if (!fallbackSrv) {
+        this.setComposerError(conversationKey, copy.modelPicker.offlineNotice);
+        return;
+      }
+      // Configured server is offline/reconnecting: enqueue into durable session outbox for FIFO replay on reconnect!
+      const quoteOffline = this.state.composerReplyQuote;
+      const fullOfflinePrompt = quoteOffline
+        ? `> ${quoteOffline.replace(/\n/g, "\n> ")}\n\n${rawDraft}`
+        : rawDraft;
+      const nextOutbox = this.sessionKernel.enqueueOutbox({
+        id: `outbox-${Date.now()}-${++this.clientSeq}`,
+        serverId: fallbackSrv.id,
+        conversationKey,
+        threadId: existing.threadId,
+        isLocalDraft: Boolean(existing.isLocalDraft),
+        text: fullOfflinePrompt,
+        modelId: this.getSelectedModel().id,
+        effort: this.state.prefs.selectedEffortId,
+        permissionMode: this.state.prefs.permissionMode,
+        createdAtMs: Date.now(),
+      });
+      const prevQueue = this.state.queuedPromptsByKey[conversationKey] ?? [];
+      const nextErrors = { ...this.state.composerErrorByKey };
+      delete nextErrors[conversationKey];
+      this.setState({
+        composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: "" },
+        composerErrorByKey: nextErrors,
+        composerBufferSeq: this.state.composerBufferSeq + 1,
+        composerReplyQuote: null,
+        queuedPromptsByKey: {
+          ...this.state.queuedPromptsByKey,
+          [conversationKey]: [...prevQueue, fullOfflinePrompt],
+        },
+      });
+      this.updatePrefs({ outbox: nextOutbox });
+      return;
+    }
+
+    const quote = this.state.composerReplyQuote;
+    const fullPrompt = quote ? `> ${quote.replace(/\n/g, "\n> ")}\n\n${rawDraft}` : rawDraft;
+    const nextErrors = { ...this.state.composerErrorByKey };
+    delete nextErrors[conversationKey];
+
     this.setState({
       composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: "" },
+      composerErrorByKey: nextErrors,
       composerBufferSeq: this.state.composerBufferSeq + 1,
       composerReplyQuote: null,
       scrollToBottomSeq: this.state.scrollToBottomSeq + 1,
@@ -1468,172 +1899,148 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     const copy = resolveNativeAppCopy(this.state.prefs.locale);
     const connectedSrv = this.getConnectedActiveServer();
 
-    if (connectedSrv) {
-      const modelId = this.getSelectedModel().id;
-      const effortId = this.state.prefs.selectedEffortId;
-      const approvalPolicy =
-        this.state.prefs.permissionMode === "never"
-          ? "never"
-          : this.state.prefs.permissionMode === "auto-edit"
-            ? "on-failure"
-            : "on-request";
+    if (!connectedSrv) {
+      this.restoreDraftOnFailure(conversationKey, promptText, copy.modelPicker.offlineNotice);
+      return;
+    }
 
-      if (thread.isLocalDraft) {
-        void this.sendRpcRequest(connectedSrv.id, "thread/start", {
-          model: modelId,
-          approvalPolicy,
-        })
-          .then((res) => {
-            const rec = asObj(res);
-            const tObj = rec ? (asObj(rec.thread) ?? rec) : null;
-            const newThreadId = tObj && typeof tObj.id === "string" ? tObj.id : `t-${Date.now()}`;
-            const newKey = `${connectedSrv.id}:${newThreadId}`;
-            const titleText = promptText.split("\n")[0]!.slice(0, 44) || copy.chat.draftTitle;
-            const userTurn = {
-              id: `turn-init-${Date.now()}`,
-              status: "inProgress",
-              items: [{ id: `u-${Date.now()}`, type: "userMessage", content: [{ type: "text", text: promptText }] }],
-            };
-            this.rawTurnsByThreadKey.set(newKey, [userTurn]);
-            const nextMap = { ...this.state.threadsByKey };
-            delete nextMap[conversationKey];
-            nextMap[newKey] = {
-              key: newKey,
-              hostId: connectedSrv.id,
-              threadId: newThreadId,
-              title: titleText,
-              preview: promptText,
-              updatedAtMs: Date.now(),
-              running: true,
-              items: projectServerTurnsToTimeline(newKey, [userTurn], copy),
-            };
-            const nextOrder = [newKey, ...this.state.threadOrder.filter((k) => k !== conversationKey && k !== newKey)];
-            this.setState({
-              threadsByKey: nextMap,
-              threadOrder: nextOrder,
-              route: { kind: "conversation", conversationKey: newKey },
-            });
-            return this.sendRpcRequest(connectedSrv.id, "turn/start", {
-              threadId: newThreadId,
-              input: [{ type: "text", text: promptText }],
-              model: modelId,
-              effort: effortId,
-            });
-          })
-          .catch(() => {
-            this.appendOfflinePreviewTurn(conversationKey, promptText);
+    const modelId = this.getSelectedModel().id;
+    const effortId = this.state.prefs.selectedEffortId;
+    const clientId = `cid-${Date.now()}-${++this.clientSeq}`;
+    const approvalPolicy =
+      this.state.prefs.permissionMode === "never"
+        ? "never"
+        : this.state.prefs.permissionMode === "auto-edit"
+          ? "on-failure"
+          : "on-request";
+
+    if (thread.isLocalDraft) {
+      void this.sendRpcRequest(connectedSrv.id, "thread/start", {
+        model: modelId,
+        approvalPolicy,
+      })
+        .then((res) => {
+          const rec = asObj(res);
+          const tObj = rec ? asObj(rec.thread) ?? rec : null;
+          const newThreadId = tObj && typeof tObj.id === "string" ? tObj.id : `t-${Date.now()}`;
+          const newKey = `${connectedSrv.id}:${newThreadId}`;
+          const titleText = promptText.split("\n")[0]!.slice(0, 44) || copy.chat.draftTitle;
+          const initTurnId = `turn-init-${Date.now()}`;
+          const kernelState = this.sessionKernel.appendOptimisticUserTurn(
+            connectedSrv.id,
+            newThreadId,
+            initTurnId,
+            promptText,
+          );
+          const nextMap = { ...this.state.threadsByKey };
+          delete nextMap[conversationKey];
+          nextMap[newKey] = {
+            key: newKey,
+            hostId: connectedSrv.id,
+            threadId: newThreadId,
+            title: titleText,
+            preview: promptText,
+            updatedAtMs: Date.now(),
+            running: true,
+            activeTurnId: initTurnId,
+            items: projectServerTurnsToTimeline(newKey, kernelState.turns, copy),
+          };
+          const nextOrder = [
+            newKey,
+            ...this.state.threadOrder.filter((k) => k !== conversationKey && k !== newKey),
+          ];
+          this.setState({
+            threadsByKey: nextMap,
+            threadOrder: nextOrder,
+            route: { kind: "conversation", conversationKey: newKey },
           });
-      } else {
-        const turns = this.rawTurnsByThreadKey.get(conversationKey) ?? [];
-        const tempTurnId = `turn-${Date.now()}`;
-        turns.push({
-          id: tempTurnId,
-          status: "inProgress",
-          items: [{ id: `u-${Date.now()}`, type: "userMessage", content: [{ type: "text", text: promptText }] }],
+          return this.sendRpcRequest(connectedSrv.id, "turn/start", {
+            threadId: newThreadId,
+            input: [{ type: "text", text: promptText }],
+            model: modelId,
+            effort: effortId,
+            clientId,
+          }).catch((err: unknown) => {
+            const errMsg = err instanceof Error ? err.message : copy.modelPicker.offlineNotice;
+            this.restoreDraftOnFailure(newKey, promptText, errMsg);
+          });
+        })
+        .catch((err: unknown) => {
+          const errMsg = err instanceof Error ? err.message : copy.modelPicker.offlineNotice;
+          this.restoreDraftOnFailure(conversationKey, promptText, errMsg);
         });
-        this.rawTurnsByThreadKey.set(conversationKey, turns);
-        this.reprojectThreadTurns(conversationKey, connectedSrv.id, thread.threadId, true, tempTurnId);
-        void this.sendRpcRequest(connectedSrv.id, "turn/start", {
+      return;
+    }
+
+    if (thread.running && thread.activeTurnId && this.state.prefs.immediateFollowUp) {
+      const expectedTurnId = thread.activeTurnId;
+      this.sessionKernel.applyNotification(
+        connectedSrv.id,
+        this.sessionKernel.getConnectionGeneration(connectedSrv.id),
+        "item/started",
+        {
+          threadId: thread.threadId,
+          turnId: expectedTurnId,
+          item: {
+            id: `u-${Date.now()}`,
+            clientId,
+            type: "userMessage",
+            content: [{ type: "text", text: promptText }],
+          },
+        },
+      );
+      this.reprojectThreadTurns(conversationKey, connectedSrv.id, thread.threadId, true, expectedTurnId);
+      void this.sendRpcRequest(connectedSrv.id, "turn/steer", {
+        threadId: thread.threadId,
+        expectedTurnId,
+        input: [{ type: "text", text: promptText }],
+        clientId,
+      }).catch((steerErr: unknown) => {
+        if (!isTurnSteerConflictError(steerErr)) {
+          const errMsg = steerErr instanceof Error ? steerErr.message : copy.modelPicker.offlineNotice;
+          this.restoreDraftOnFailure(conversationKey, promptText, errMsg);
+          return;
+        }
+        return this.sendRpcRequest(connectedSrv.id, "turn/start", {
           threadId: thread.threadId,
           input: [{ type: "text", text: promptText }],
           model: modelId,
           effort: effortId,
-        }).catch(() => {});
-      }
+          clientId,
+        }).catch((err: unknown) => {
+          const errMsg = err instanceof Error ? err.message : copy.modelPicker.offlineNotice;
+          this.restoreDraftOnFailure(conversationKey, promptText, errMsg);
+        });
+      });
       return;
     }
 
-    this.appendOfflinePreviewTurn(conversationKey, promptText);
-  }
-
-  private appendOfflinePreviewTurn(conversationKey: string, promptText: string): void {
-    const thread = this.state.threadsByKey[conversationKey];
-    if (!thread) return;
-    const copy = resolveNativeAppCopy(this.state.prefs.locale);
-    const nowId = `${Date.now()}`;
-    const userItem: MobileNativeChatTimelineItem = {
-      kind: "user-message",
-      key: `${conversationKey}-u-${nowId}`,
-      id: `u-${nowId}`,
-      blocks: markdownToValdiBlocks(promptText, `${conversationKey}-u-${nowId}`),
-      copyText: promptText,
-    };
-    const thinkingItem: MobileNativeChatTimelineItem = {
-      kind: "thinking-placeholder",
-      key: `${conversationKey}-think-${nowId}`,
-      id: `think-${nowId}`,
-      label: copy.chat.thinkingLabel,
-    };
-
-    const nextTitle =
-      thread.items.length === 0 ? promptText.split("\n")[0]!.slice(0, 42) || thread.title : thread.title;
-
-    this.setState({
-      threadsByKey: {
-        ...this.state.threadsByKey,
-        [conversationKey]: {
-          ...thread,
-          title: nextTitle,
-          preview: promptText,
-          updatedAtMs: Date.now(),
-          running: true,
-          items: [...thread.items, userItem, thinkingItem],
-        },
-      },
-      scrollToBottomSeq: this.state.scrollToBottomSeq + 1,
+    const tempTurnId = `turn-${Date.now()}`;
+    this.sessionKernel.appendOptimisticUserTurn(
+      connectedSrv.id,
+      thread.threadId,
+      tempTurnId,
+      promptText,
+    );
+    this.reprojectThreadTurns(conversationKey, connectedSrv.id, thread.threadId, true, tempTurnId);
+    void this.sendRpcRequest(connectedSrv.id, "turn/start", {
+      threadId: thread.threadId,
+      input: [{ type: "text", text: promptText }],
+      model: modelId,
+      effort: effortId,
+      clientId,
+    }).catch((err: unknown) => {
+      const errMsg = err instanceof Error ? err.message : copy.modelPicker.offlineNotice;
+      this.reprojectThreadTurns(conversationKey, connectedSrv.id, thread.threadId, false, null);
+      this.restoreDraftOnFailure(conversationKey, promptText, errMsg);
     });
-
-    setTimeout(() => {
-      if (this.isDestroyed()) return;
-      const latest = this.state.threadsByKey[conversationKey];
-      if (!latest) return;
-      const activeModel = this.getSelectedModel();
-      const replyMd = [
-        copy.chat.offlineTurnReplyIntro,
-        "",
-        copy.chat.offlineTurnReplyBody,
-        "",
-        "```ts",
-        `// Active Native Model: ${activeModel.label} (${this.state.prefs.selectedEffortId})`,
-        "const runtime = ValdiNativeWorkbench.current();",
-        "assert(runtime.containsWKWebView === false);",
-        "```",
-      ].join("\n");
-
-      const assistantItem: MobileNativeChatTimelineItem = {
-        kind: "assistant-text",
-        key: `${conversationKey}-a-${nowId}`,
-        id: `a-${nowId}`,
-        blocks: markdownToValdiBlocks(replyMd, `${conversationKey}-a-${nowId}`),
-      };
-      const actionsItem: MobileNativeChatTimelineItem = {
-        kind: "turn-actions",
-        key: `${conversationKey}-act-${nowId}`,
-        id: `act-${nowId}`,
-        turnId: `offline-${nowId}`,
-        visible: true,
-        canCopy: true,
-        copyText: replyMd,
-        showFork: true,
-        showRetry: true,
-        showHookStats: false,
-      };
-      const baseItems = latest.items.filter((it) => it.key !== thinkingItem.key);
-      this.setState({
-        threadsByKey: {
-          ...this.state.threadsByKey,
-          [conversationKey]: {
-            ...latest,
-            running: false,
-            items: [...baseItems, assistantItem, actionsItem],
-          },
-        },
-        scrollToBottomSeq: this.state.scrollToBottomSeq + 1,
-      });
-    }, 260);
   }
 
-  private handleNativeChatSurfaceAction(conversationKey: string, action: string, payloadJson: string): void {
+  private handleNativeChatSurfaceAction(
+    conversationKey: string,
+    action: string,
+    payloadJson: string,
+  ): void {
     let payload: Record<string, unknown> = {};
     try {
       payload = asObj(JSON.parse(payloadJson)) ?? {};
@@ -1659,14 +2066,60 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         break;
       }
       case "toggle-right-panel": {
-        this.openSettingsSection("appearance");
+        this.setState({ rightPanelOpen: !this.state.rightPanelOpen });
+        break;
+      }
+      case "review-diff": {
+        const turnId = typeof payload.turnId === "string" && payload.turnId ? payload.turnId : null;
+        const selectedPath = typeof payload.path === "string" && payload.path ? payload.path : null;
+        this.setState({
+          diffReviewModal: {
+            conversationKey,
+            turnId,
+            selectedPath,
+          },
+        });
+        break;
+      }
+      case "open-host-picker": {
+        this.openNativeModelPicker();
+        break;
+      }
+      case "open-workspace-picker": {
+        this.setState({
+          route: { kind: "app", appId: "assets" },
+          sidebarDestination: "applications",
+        });
+        break;
+      }
+      case "select-starter": {
+        const prompt = typeof payload.prompt === "string" ? payload.prompt : "";
+        if (prompt) {
+          this.setState({
+            composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: prompt },
+            composerBufferSeq: this.state.composerBufferSeq + 1,
+          });
+        }
         break;
       }
       case "composer-text-change": {
         const text = typeof payload.text === "string" ? payload.text : "";
-        this.setState({
-          composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: text },
-        });
+        const nextErrors = { ...this.state.composerErrorByKey };
+        if (nextErrors[conversationKey]) {
+          delete nextErrors[conversationKey];
+          this.setState({
+            composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: text },
+            composerErrorByKey: nextErrors,
+          });
+        } else {
+          this.setState({
+            composerDraftByKey: { ...this.state.composerDraftByKey, [conversationKey]: text },
+          });
+        }
+        break;
+      }
+      case "composer-dismiss-error": {
+        this.setComposerError(conversationKey, null);
         break;
       }
       case "composer-primary-action": {
@@ -1743,6 +2196,55 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         this.setState({ composerReplyQuote: null });
         break;
       }
+      case "composer-delete-queued":
+      case "composer-withdraw-queued": {
+        const id = typeof payload.id === "string" ? payload.id : "";
+        const idx = Number.parseInt(id.replace(/^q-/u, ""), 10);
+        const list = this.state.queuedPromptsByKey[conversationKey] ?? [];
+        if (Number.isFinite(idx) && idx >= 0 && idx < list.length) {
+          const targetText = list[idx] ?? "";
+          const nextList = list.filter((_, i) => i !== idx);
+          this.setState({
+            queuedPromptsByKey: { ...this.state.queuedPromptsByKey, [conversationKey]: nextList },
+            ...(action === "composer-withdraw-queued" && targetText
+              ? {
+                  composerDraftByKey: {
+                    ...this.state.composerDraftByKey,
+                    [conversationKey]: targetText,
+                  },
+                  composerBufferSeq: this.state.composerBufferSeq + 1,
+                }
+              : {}),
+          });
+        }
+        break;
+      }
+      case "composer-move-queued": {
+        const id = typeof payload.id === "string" ? payload.id : "";
+        const dir = payload.direction === "up" ? -1 : 1;
+        const idx = Number.parseInt(id.replace(/^q-/u, ""), 10);
+        const list = [...(this.state.queuedPromptsByKey[conversationKey] ?? [])];
+        const swapIdx = idx + dir;
+        if (
+          Number.isFinite(idx) &&
+          idx >= 0 &&
+          idx < list.length &&
+          swapIdx >= 0 &&
+          swapIdx < list.length
+        ) {
+          const tmp = list[idx]!;
+          list[idx] = list[swapIdx]!;
+          list[swapIdx] = tmp;
+          this.setState({
+            queuedPromptsByKey: { ...this.state.queuedPromptsByKey, [conversationKey]: list },
+          });
+        }
+        break;
+      }
+      case "load-older": {
+        this.loadOlderThreadTurns(conversationKey);
+        break;
+      }
       case "copy-text":
       case "turn-copy": {
         const text = typeof payload.text === "string" ? payload.text : "";
@@ -1755,12 +2257,29 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         break;
       }
       case "turn-fork": {
-        this.forkConversationByKey(conversationKey);
+        const turnId = typeof payload.turnId === "string" ? payload.turnId : undefined;
+        this.forkConversationByKey(conversationKey, turnId);
         break;
       }
       case "continue-turn": {
         const thread = this.state.threadsByKey[conversationKey];
-        if (thread && thread.preview) {
+        const turnId = typeof payload.turnId === "string" ? payload.turnId : undefined;
+        if (thread && !thread.isLocalDraft && this.rpc.hasConnection(thread.hostId)) {
+          this.setState({
+            threadsByKey: {
+              ...this.state.threadsByKey,
+              [conversationKey]: { ...thread, running: true },
+            },
+          });
+          void this.sendRpcRequest(thread.hostId, "turn/continue", {
+            threadId: thread.threadId,
+            ...(turnId ? { turnId } : {}),
+          }).catch(() => {
+            if (thread.preview) {
+              this.executePromptOnConversation(conversationKey, thread.preview);
+            }
+          });
+        } else if (thread && thread.preview) {
           this.executePromptOnConversation(conversationKey, thread.preview);
         }
         break;
@@ -1770,9 +2289,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         const thread = this.state.threadsByKey[conversationKey];
         if (decision && thread?.pendingInteraction) {
           const mapped = mapDecisionToServerApproval(decision);
-          this.sendRpcResponse(thread.hostId, thread.pendingInteraction.rpcRequestId, {
-            decision: mapped,
-          });
+          const reply = buildApprovalServerReply(thread.pendingInteraction.method, mapped);
+          this.sendRpcResponse(thread.hostId, thread.pendingInteraction.rpcRequestId, reply);
           this.setState({
             threadsByKey: {
               ...this.state.threadsByKey,
@@ -1782,15 +2300,156 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         }
         break;
       }
+      case "interaction-question-select":
+      case "interaction-question-other":
+      case "interaction-question-back":
+      case "interaction-question-skip":
+      case "interaction-question-submit": {
+        const thread = this.state.threadsByKey[conversationKey];
+        const pending = thread?.pendingInteraction;
+        const qSpec = pending?.questionSpec;
+        if (!thread || !pending || !qSpec) break;
+        const copy = resolveNativeAppCopy(this.state.prefs.locale);
+        const curQ = qSpec.questions[qSpec.stepIndex] ?? qSpec.questions[0];
+        if (!curQ) break;
+
+        if (action === "interaction-question-skip") {
+          this.sendRpcResponse(thread.hostId, pending.rpcRequestId, { answers: {} });
+          this.setState({
+            threadsByKey: {
+              ...this.state.threadsByKey,
+              [conversationKey]: { ...thread, pendingInteraction: null },
+            },
+          });
+          break;
+        }
+
+        if (action === "interaction-question-back") {
+          const prevStep = Math.max(0, qSpec.stepIndex - 1);
+          const nextModel = this.buildQuestionInteractionCard(
+            pending.rpcRequestId,
+            qSpec.questions,
+            prevStep,
+            qSpec.drafts,
+            copy,
+          );
+          this.setState({
+            threadsByKey: {
+              ...this.state.threadsByKey,
+              [conversationKey]: {
+                ...thread,
+                pendingInteraction: {
+                  ...pending,
+                  model: nextModel,
+                  questionSpec: { ...qSpec, stepIndex: prevStep },
+                },
+              },
+            },
+          });
+          break;
+        }
+
+        if (action === "interaction-question-submit") {
+          if (qSpec.stepIndex + 1 < qSpec.questions.length) {
+            const nextStep = qSpec.stepIndex + 1;
+            const nextModel = this.buildQuestionInteractionCard(
+              pending.rpcRequestId,
+              qSpec.questions,
+              nextStep,
+              qSpec.drafts,
+              copy,
+            );
+            this.setState({
+              threadsByKey: {
+                ...this.state.threadsByKey,
+                [conversationKey]: {
+                  ...thread,
+                  pendingInteraction: {
+                    ...pending,
+                    model: nextModel,
+                    questionSpec: { ...qSpec, stepIndex: nextStep },
+                  },
+                },
+              },
+            });
+          } else {
+            const reply = buildUserInputQuestionServerReply(qSpec.questions, qSpec.drafts);
+            this.sendRpcResponse(thread.hostId, pending.rpcRequestId, reply);
+            this.setState({
+              threadsByKey: {
+                ...this.state.threadsByKey,
+                [conversationKey]: { ...thread, pendingInteraction: null },
+              },
+            });
+          }
+          break;
+        }
+
+        const curDraft = qSpec.drafts[curQ.id] ?? { selectedIds: [], otherText: "" };
+        let nextDraft = curDraft;
+        if (action === "interaction-question-select") {
+          const optionId = typeof payload.optionId === "string" ? payload.optionId : "";
+          if (!optionId) break;
+          if (curQ.multiSelect) {
+            const exists = curDraft.selectedIds.includes(optionId);
+            nextDraft = {
+              ...curDraft,
+              selectedIds: exists
+                ? curDraft.selectedIds.filter((x) => x !== optionId)
+                : [...curDraft.selectedIds, optionId],
+            };
+          } else {
+            nextDraft = { selectedIds: [optionId], otherText: "" };
+          }
+        } else if (action === "interaction-question-other") {
+          const val = typeof payload.value === "string" ? payload.value : "";
+          nextDraft = {
+            selectedIds: curQ.multiSelect ? curDraft.selectedIds : [],
+            otherText: val,
+          };
+        }
+
+        const nextDrafts = { ...qSpec.drafts, [curQ.id]: nextDraft };
+        const nextModel = this.buildQuestionInteractionCard(
+          pending.rpcRequestId,
+          qSpec.questions,
+          qSpec.stepIndex,
+          nextDrafts,
+          copy,
+        );
+        this.setState({
+          threadsByKey: {
+            ...this.state.threadsByKey,
+            [conversationKey]: {
+              ...thread,
+              pendingInteraction: {
+                ...pending,
+                model: nextModel,
+                questionSpec: { ...qSpec, drafts: nextDrafts },
+              },
+            },
+          },
+        });
+        break;
+      }
     }
   }
 
-  private forkConversationByKey(sourceKey: string): void {
+  private forkConversationByKey(sourceKey: string, turnId?: string): void {
     const src = this.state.threadsByKey[sourceKey];
     if (!src) return;
-    if (!src.isLocalDraft && this.connIdByServer.has(src.hostId)) {
-      void this.sendRpcRequest(src.hostId, "thread/fork", { threadId: src.threadId })
-        .then(() => this.refreshServerCatalog(src.hostId))
+    if (!src.isLocalDraft && this.rpc.hasConnection(src.hostId)) {
+      void this.sendRpcRequest(src.hostId, "thread/fork", {
+        threadId: src.threadId,
+        ...(turnId ? { turnId } : {}),
+      })
+        .then((res) => {
+          this.refreshServerCatalog(src.hostId);
+          const childId = extractForkedThreadId(res);
+          if (childId) {
+            this.openConversationThread(src.hostId, childId);
+          }
+        })
         .catch(() => {});
       return;
     }
@@ -1836,7 +2495,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         break;
       }
       case "archive": {
-        if (!thread.isLocalDraft && this.connIdByServer.has(thread.hostId)) {
+        if (!thread.isLocalDraft && this.rpc.hasConnection(thread.hostId)) {
           void this.sendRpcRequest(thread.hostId, "thread/archive", { threadId: thread.threadId }).catch(() => {});
         }
         this.setState({
@@ -1861,7 +2520,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     if (!key || !nextTitle) return;
     const thread = this.state.threadsByKey[key];
     if (!thread) return;
-    if (!thread.isLocalDraft && this.connIdByServer.has(thread.hostId)) {
+    if (!thread.isLocalDraft && this.rpc.hasConnection(thread.hostId)) {
       void this.sendRpcRequest(thread.hostId, "thread/name/set", {
         threadId: thread.threadId,
         name: nextTitle,
@@ -1880,14 +2539,17 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     this.setState({ deleteTargetKey: null });
     if (!key) return;
     const thread = this.state.threadsByKey[key];
-    if (thread && !thread.isLocalDraft && this.connIdByServer.has(thread.hostId)) {
+    if (thread && !thread.isLocalDraft && this.rpc.hasConnection(thread.hostId)) {
       void this.sendRpcRequest(thread.hostId, "thread/delete", { threadId: thread.threadId }).catch(() => {});
     }
     const nextMap = { ...this.state.threadsByKey };
     delete nextMap[key];
     const nextOrder = this.state.threadOrder.filter((k) => k !== key);
     this.setState({ threadsByKey: nextMap, threadOrder: nextOrder });
-    if (this.state.route.kind === "conversation" && this.state.route.conversationKey === key) {
+    if (
+      this.state.route.kind === "conversation" &&
+      this.state.route.conversationKey === key
+    ) {
       if (nextOrder.length > 0) {
         this.setState({ route: { kind: "conversation", conversationKey: nextOrder[0]! } });
       } else {
@@ -1909,7 +2571,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
     const { touch, dark } = resolveEnvironment(this);
     const pinnedSet = new Set(this.state.prefs.pinnedKeys);
     const query = this.state.sidebarSearchQuery.trim().toLowerCase();
-    const activeConvKey = this.state.route.kind === "conversation" ? this.state.route.conversationKey : "";
+    const activeConvKey =
+      this.state.route.kind === "conversation" ? this.state.route.conversationKey : "";
 
     const visibleThreads = this.state.threadOrder
       .map((k) => this.state.threadsByKey[k])
@@ -1968,10 +2631,13 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       });
     }
 
-    const activeSettingSection = this.state.route.kind === "settings" ? this.state.route.section : null;
+    const activeSettingSection =
+      this.state.route.kind === "settings" ? this.state.route.section : null;
     const activeAppId = this.state.route.kind === "app" ? this.state.route.appId : null;
 
-    const menuTarget = this.state.activeRowMenuKey ? this.state.threadsByKey[this.state.activeRowMenuKey] : undefined;
+    const menuTarget = this.state.activeRowMenuKey
+      ? this.state.threadsByKey[this.state.activeRowMenuKey]
+      : undefined;
     const menuActions: WorkbenchSidebarMenuActionItem[] = menuTarget
       ? [
           { id: "rename", title: copy.sidebar.menuRename, icon: "edit", section: "identity" },
@@ -1995,7 +2661,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
 
     const connectedSrv = this.getConnectedActiveServer();
     const activeDockId =
-      this.state.sidebarDestination === "applications" ? "apps" : this.state.usageOpen ? "usage" : "threads";
+      this.state.sidebarDestination === "applications"
+        ? "apps"
+        : this.state.usageOpen
+          ? "usage"
+          : "threads";
 
     <WorkbenchSidebarSurface
       dark={dark}
@@ -2031,26 +2701,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
           id: "general",
           title: copy.sidebar.settingsGroupGeneral,
           items: [
-            {
-              id: "appearance",
-              title: copy.settings.navAppearance,
-              icon: "sunMax",
-              active: activeSettingSection === "appearance",
-            },
+            { id: "appearance", title: copy.settings.navAppearance, icon: "sunMax", active: activeSettingSection === "appearance" },
             { id: "chat", title: copy.settings.navChat, icon: "bell", active: activeSettingSection === "chat" },
             { id: "voice", title: copy.settings.navVoice, icon: "mic", active: activeSettingSection === "voice" },
-            {
-              id: "shortcuts",
-              title: copy.settings.navShortcuts,
-              icon: "keyboard",
-              active: activeSettingSection === "shortcuts",
-            },
-            {
-              id: "archived",
-              title: copy.settings.navArchived,
-              icon: "archive",
-              active: activeSettingSection === "archived",
-            },
+            { id: "shortcuts", title: copy.settings.navShortcuts, icon: "keyboard", active: activeSettingSection === "shortcuts" },
+            { id: "archived", title: copy.settings.navArchived, icon: "archive", active: activeSettingSection === "archived" },
           ],
         },
         {
@@ -2065,19 +2720,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
               badge: connectedSrv ? copy.settings.server.statusConnected : undefined,
               badgeTone: "accent",
             },
-            {
-              id: "machines",
-              title: copy.settings.navMachines,
-              icon: "laptop",
-              active: activeSettingSection === "machines",
-            },
+            { id: "machines", title: copy.settings.navMachines, icon: "laptop", active: activeSettingSection === "machines" },
             { id: "usage", title: copy.settings.navUsage, icon: "gauge", active: activeSettingSection === "usage" },
-            {
-              id: "plugins",
-              title: copy.settings.navPlugins,
-              icon: "puzzle",
-              active: activeSettingSection === "plugins",
-            },
+            { id: "plugins", title: copy.settings.navPlugins, icon: "puzzle", active: activeSettingSection === "plugins" },
             { id: "uikit", title: copy.settings.navUiKit, icon: "sparkle", active: activeSettingSection === "uikit" },
           ],
         },
@@ -2102,22 +2747,17 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         const fallbackKey = this.state.threadOrder[0];
         this.setState({
           sidebarDestination: "context",
-          route: fallbackKey ? { kind: "conversation", conversationKey: fallbackKey } : { kind: "welcome" },
+          route: fallbackKey
+            ? { kind: "conversation", conversationKey: fallbackKey }
+            : { kind: "welcome" },
         });
       }}
       showNewTask={true}
       newTaskTitle={copy.sidebar.newTask}
       newTaskShortcut="⌘⇧O"
-      topEntries={[
-        { id: "inbox", title: copy.sidebar.inbox, icon: "inbox", active: activeAppId === "inbox" },
-        { id: "assets", title: copy.sidebar.assets, icon: "layers", active: activeAppId === "assets" },
-      ]}
+      topEntries={[]}
       onNewTask={() => this.startNewDraftConversation()}
-      onSelectEntry={(id) => {
-        if (id === "inbox" || id === "assets") {
-          this.setState({ route: { kind: "app", appId: id }, mobileDrawerOpen: false });
-        }
-      }}
+      onSelectEntry={() => {}}
       tasksHeading={copy.sidebar.tasksHeading}
       showInlineSearch={true}
       searchPlaceholder={copy.sidebar.searchPlaceholder}
@@ -2138,7 +2778,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       ]}
       selectedServerId={this.state.sidebarServerFilter}
       onSelectServerFilter={(id) => this.setState({ sidebarServerFilter: id })}
-      onClearActiveFilter={() => this.setState({ sidebarAccessScope: "recent", sidebarServerFilter: "all" })}
+      onClearActiveFilter={() =>
+        this.setState({ sidebarAccessScope: "recent", sidebarServerFilter: "all" })
+      }
       sections={sections}
       emptyText={sections.length === 0 ? copy.sidebar.emptyThreads : undefined}
       catalogFeedbacks={
@@ -2197,20 +2839,28 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         selectedProviderId: "opencraft",
         refreshLabel: copy.sidebar.usageRefresh,
         windows: [
-          {
-            id: "primary",
-            label: copy.sidebar.usageSessionWindow,
-            progress: (this.state.primaryRateWindow?.usedPercent ?? 12) / 100,
-            percentText: `${Math.round(this.state.primaryRateWindow?.usedPercent ?? 12)}%`,
-            resetText: this.state.primaryRateWindow?.resetsAtText ?? "",
-          },
-          {
-            id: "secondary",
-            label: copy.sidebar.usageWeeklyWindow,
-            progress: (this.state.secondaryRateWindow?.usedPercent ?? 28) / 100,
-            percentText: `${Math.round(this.state.secondaryRateWindow?.usedPercent ?? 28)}%`,
-            resetText: this.state.secondaryRateWindow?.resetsAtText ?? "",
-          },
+          ...(this.state.primaryRateWindow
+            ? [
+                {
+                  id: "primary",
+                  label: copy.sidebar.usageSessionWindow,
+                  progress: this.state.primaryRateWindow.usedPercent / 100,
+                  percentText: `${Math.round(this.state.primaryRateWindow.usedPercent)}%`,
+                  resetText: this.state.primaryRateWindow.resetsAtText ?? "",
+                },
+              ]
+            : []),
+          ...(this.state.secondaryRateWindow
+            ? [
+                {
+                  id: "secondary",
+                  label: copy.sidebar.usageWeeklyWindow,
+                  progress: this.state.secondaryRateWindow.usedPercent / 100,
+                  percentText: `${Math.round(this.state.secondaryRateWindow.usedPercent)}%`,
+                  resetText: this.state.secondaryRateWindow.resetsAtText ?? "",
+                },
+              ]
+            : []),
         ],
         metrics: [],
         viewAllLabel: copy.sidebar.usageViewAll,
@@ -2228,7 +2878,6 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         label: copy.sidebar.dockLabel,
         items: [
           { id: "threads", title: copy.sidebar.dockThreads, icon: "chat" },
-          { id: "apps", title: copy.sidebar.dockApps, icon: "grid" },
           { id: "usage", title: copy.sidebar.dockUsage, icon: "gauge" },
         ],
         activeId: this.state.sidebarDestination === "settings" ? null : activeDockId,
@@ -2249,13 +2898,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
             this.setState({
               sidebarDestination: "context",
               usageOpen: false,
-              route: firstKey ? { kind: "conversation", conversationKey: firstKey } : { kind: "welcome" },
-            });
-          } else if (id === "apps") {
-            this.setState({
-              sidebarDestination: "applications",
-              usageOpen: false,
-              route: { kind: "app", appId: "inbox" },
+              route: firstKey
+                ? { kind: "conversation", conversationKey: firstKey }
+                : { kind: "welcome" },
             });
           } else if (id === "usage") {
             this.setState({ usageOpen: !this.state.usageOpen });
@@ -2319,7 +2964,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
           const fallbackKey = this.state.threadOrder[0];
           this.setState({
             sidebarDestination: "context",
-            route: fallbackKey ? { kind: "conversation", conversationKey: fallbackKey } : { kind: "welcome" },
+            route: fallbackKey
+              ? { kind: "conversation", conversationKey: fallbackKey }
+              : { kind: "welcome" },
           });
         }}
       />
@@ -2453,7 +3100,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
               durationDescription={copy.settings.voice.durationDescription}
               durationValue={copy.settings.voice.durationValue}
               onRefresh={() => triggerHaptic("light")}
-              onChangeMethod={(v) => this.updatePrefs({ voiceMethod: v === "whisper" ? "whisper" : "system" })}
+              onChangeMethod={(v) =>
+                this.updatePrefs({ voiceMethod: v === "whisper" ? "whisper" : "system" })
+              }
               onChangeModel={(v) => this.updatePrefs({ voiceModel: v })}
               onHaptic={this.viewModel.onHaptic}
             />
@@ -2563,7 +3212,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
   private renderServersSettingsContent(copy: NativeAppCopy): void {
     const { touch, dark } = resolveEnvironment(this);
     const sc = copy.settings.server;
-    const activeSrv = this.state.servers.find((s) => s.id === this.state.prefs.activeServerId) ?? this.state.servers[0];
+    const activeSrv =
+      this.state.servers.find((s) => s.id === this.state.prefs.activeServerId) ??
+      this.state.servers[0];
 
     <view width="100%" gap={28}>
       <ServerConnectionSurface
@@ -2632,8 +3283,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
                   dark={dark}
                   onPress={() => {
                     if (isConn) {
-                      const cId = this.connIdByServer.get(srv.id);
-                      if (cId) this.viewModel.onWsClose?.(cId);
+                      const cId = this.rpc.getConnectionId(srv.id);
+                      if (cId) {
+                        this.rpc.handleDisconnect(cId, "Disconnected by user");
+                        this.viewModel.onWsClose?.(cId);
+                      }
                       this.setServerStatus(srv.id, "disconnected");
                     } else {
                       this.connectToServerProfile(srv.id, srv.url, srv.name, false);
@@ -2648,8 +3302,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
                   touch={touch}
                   dark={dark}
                   onPress={() => {
-                    const cId = this.connIdByServer.get(srv.id);
-                    if (cId) this.viewModel.onWsClose?.(cId);
+                    const cId = this.rpc.getConnectionId(srv.id);
+                    if (cId) {
+                      this.rpc.handleDisconnect(cId, "Server removed");
+                      this.viewModel.onWsClose?.(cId);
+                    }
                     const remaining = this.state.servers.filter((x) => x.id !== srv.id);
                     this.setState({ servers: remaining });
                     this.updatePrefs({
@@ -2674,7 +3331,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       title: srv.name,
       description: srv.url,
       statusLabel:
-        srv.status === "connected" ? copy.settings.server.statusConnected : copy.settings.server.statusDisconnected,
+        srv.status === "connected"
+          ? copy.settings.server.statusConnected
+          : copy.settings.server.statusDisconnected,
       statusTone: srv.status === "connected" ? "active" : "inactive",
       icon: "server",
       showUpdate: srv.status !== "connected",
@@ -2733,7 +3392,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       onRestore={(threadKey) => {
         const t = this.state.threadsByKey[threadKey];
         if (!t) return;
-        if (!t.isLocalDraft && this.connIdByServer.has(t.hostId)) {
+        if (!t.isLocalDraft && this.rpc.hasConnection(t.hostId)) {
           void this.sendRpcRequest(t.hostId, "thread/unarchive", { threadId: t.threadId }).catch(() => {});
         }
         this.setState({
@@ -2801,8 +3460,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       },
     ];
 
+    const allPlugins = [...catalog, ...this.state.remotePlugins, ...this.state.customPlugins];
     const selected = this.state.selectedPluginId
-      ? catalog.find((x) => x.id === this.state.selectedPluginId)
+      ? allPlugins.find((x) => x.id === this.state.selectedPluginId)
       : undefined;
 
     <PluginsSettingsSurface
@@ -2845,7 +3505,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       confirmRemoveConfirmLabel={pc.removeLabel}
       confirmRemoveCancelLabel={copy.sidebar.cancel}
       alerts={[]}
-      items={catalog}
+      items={[...catalog, ...this.state.remotePlugins, ...this.state.customPlugins]}
       detail={
         selected
           ? {
@@ -2858,24 +3518,77 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
               capabilitiesText: selected.description,
               sourceUrl: selected.metadata,
               canManage: selected.canManage,
-              canReload: false,
-              canRemove: false,
+              canReload: selected.source === "installed",
+              canRemove: selected.source === "installed",
               enabled: selected.enabled,
               icon: selected.icon,
             }
           : undefined
       }
-      onSelectPlugin={(id) => this.setState({ selectedPluginId: id })}
-      onTogglePlugin={(id, enabled) =>
+      onSelectPlugin={(id) => {
+        const merged = [...catalog, ...this.state.remotePlugins, ...this.state.customPlugins];
+        this.setState({ selectedPluginId: id && merged.some((x) => x.id === id) ? id : null });
+      }}
+      onTogglePlugin={(id, enabled) => {
+        const srv = this.getConnectedActiveServer();
+        if (srv) {
+          void this.sendRpcRequest(srv.id, enabled ? "plugin/enable" : "plugin/disable", { pluginId: id }).catch(() => {});
+        }
         this.setState({
           disabledPluginIds: { ...this.state.disabledPluginIds, [id]: !enabled },
-        })
-      }
-      onReloadPlugin={() => {}}
-      onRequestRemovePlugin={() => {}}
-      onInstallUrl={() => {}}
-      onConfirmRemove={() => {}}
-      onCancelRemove={() => {}}
+        });
+      }}
+      onReloadPlugin={() => {
+        const srv = this.getConnectedActiveServer();
+        if (srv) this.refreshServerCatalog(srv.id);
+      }}
+      onRequestRemovePlugin={(id) => this.setState({ pendingRemovePluginId: id })}
+      onInstallUrl={(rawUrl) => {
+        const trimmed = rawUrl.trim();
+        if (!trimmed) return;
+        const srv = this.getConnectedActiveServer();
+        if (srv) {
+          void this.sendRpcRequest(srv.id, "plugin/install", { url: trimmed })
+            .then(() => this.refreshServerCatalog(srv.id))
+            .catch(() => {});
+        }
+        const slug = trimmed.split("/").pop()?.replace(/[^A-Za-z0-9._-]/g, "") || `plugin-${Date.now()}`;
+        const customItem: PluginCatalogItem = {
+          id: `installed:${slug}`,
+          name: slug,
+          version: "1.0.0",
+          source: "installed",
+          sourceLabel: pc.sourceInstalled,
+          statusTone: "active",
+          statusLabel: pc.activeStatus,
+          description: trimmed,
+          metadata: trimmed,
+          icon: "puzzle",
+          enabled: true,
+          canManage: true,
+          toggleLabel: pc.disableLabel,
+          openDetailLabel: pc.detailGroupTitle,
+        };
+        this.setState({
+          customPlugins: [...this.state.customPlugins.filter((p) => p.id !== customItem.id), customItem],
+          selectedPluginId: customItem.id,
+        });
+      }}
+      onConfirmRemove={() => {
+        const targetId = this.state.pendingRemovePluginId ?? this.state.selectedPluginId;
+        if (!targetId) return;
+        const srv = this.getConnectedActiveServer();
+        if (srv) {
+          void this.sendRpcRequest(srv.id, "plugin/uninstall", { pluginId: targetId }).catch(() => {});
+        }
+        this.setState({
+          pendingRemovePluginId: null,
+          selectedPluginId: null,
+          remotePlugins: this.state.remotePlugins.filter((p) => p.id !== targetId),
+          customPlugins: this.state.customPlugins.filter((p) => p.id !== targetId),
+        });
+      }}
+      onCancelRemove={() => this.setState({ pendingRemovePluginId: null })}
       onHaptic={this.viewModel.onHaptic}
     />;
   }
@@ -2899,20 +3612,28 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         quotaGroupTitle: uc.usageQuotaGroup,
         quotaGroupDescription: uc.usageQuotaDesc,
         windows: [
-          {
-            id: "w5h",
-            label: copy.sidebar.usageSessionWindow,
-            progress: (this.state.primaryRateWindow?.usedPercent ?? 12) / 100,
-            percentText: `${Math.round(this.state.primaryRateWindow?.usedPercent ?? 12)}%`,
-            resetText: this.state.primaryRateWindow?.resetsAtText ?? "",
-          },
-          {
-            id: "w7d",
-            label: copy.sidebar.usageWeeklyWindow,
-            progress: (this.state.secondaryRateWindow?.usedPercent ?? 28) / 100,
-            percentText: `${Math.round(this.state.secondaryRateWindow?.usedPercent ?? 28)}%`,
-            resetText: this.state.secondaryRateWindow?.resetsAtText ?? "",
-          },
+          ...(this.state.primaryRateWindow
+            ? [
+                {
+                  id: "w5h",
+                  label: copy.sidebar.usageSessionWindow,
+                  progress: this.state.primaryRateWindow.usedPercent / 100,
+                  percentText: `${Math.round(this.state.primaryRateWindow.usedPercent)}%`,
+                  resetText: this.state.primaryRateWindow.resetsAtText ?? "",
+                },
+              ]
+            : []),
+          ...(this.state.secondaryRateWindow
+            ? [
+                {
+                  id: "w7d",
+                  label: copy.sidebar.usageWeeklyWindow,
+                  progress: this.state.secondaryRateWindow.usedPercent / 100,
+                  percentText: `${Math.round(this.state.secondaryRateWindow.usedPercent)}%`,
+                  resetText: this.state.secondaryRateWindow.resetsAtText ?? "",
+                },
+              ]
+            : []),
         ],
         conversationGroupTitle: uc.usageConvGroup,
         conversationFallback: uc.usageConvFallback,
@@ -2995,87 +3716,508 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
                   id: "native-codex",
                   title: "OpenCraft Coding Agent",
                   badgeText: "Native",
-                  statusText: this.getConnectedActiveServer()
-                    ? copy.settings.server.statusConnected
-                    : copy.chat.offlineSubtitle,
-                  paused: false,
-                  primaryActionKind: "chat",
+                  statusText: this.state.pausedAssistantIds["native-codex"]
+                    ? copy.settings.plugins.disabledStatus
+                    : this.getConnectedActiveServer()
+                      ? copy.settings.server.statusConnected
+                      : copy.chat.offlineSubtitle,
+                  paused: Boolean(this.state.pausedAssistantIds["native-codex"]),
+                  primaryActionKind: this.state.pausedAssistantIds["native-codex"] ? "resume" : "chat",
                   primaryActionLabel: ac.assistantsChat,
                   memoryLabel: ac.assistantsMemory,
                   settingsLabel: copy.sidebar.settings,
                 },
+                ...this.state.remoteAssistants.map((a) => {
+                  const paused = Boolean(this.state.pausedAssistantIds[a.id] ?? a.paused);
+                  return {
+                    ...a,
+                    paused,
+                    statusText: paused ? copy.settings.plugins.disabledStatus : a.statusText,
+                    primaryActionKind: paused ? ("resume" as const) : a.primaryActionKind,
+                  };
+                }),
               ]}
               availableTitle={ac.assistantsAvailable}
               presets={[]}
-              onCreateActor={() => this.startNewDraftConversation()}
-              onRetry={() => {}}
+              onCreateActor={() =>
+                this.setState({
+                  assistantEditor: {
+                    id: `actor-${Date.now()}`,
+                    name: "",
+                    duties: "",
+                    envId: this.getConnectedActiveServer()?.id ?? "local",
+                  },
+                })
+              }
+              onRetry={() => {
+                const srv = this.getConnectedActiveServer();
+                if (srv) this.refreshServerCatalog(srv.id);
+              }}
               onHirePreset={() => {}}
-              onPrimaryAction={() => this.startNewDraftConversation()}
-              onOpenMemory={() => this.openSettingsSection("chat")}
-              onOpenSettings={() => this.openSettingsSection("servers")}
-              onTogglePause={() => {}}
+              onPrimaryAction={(botId) => {
+                if (this.state.pausedAssistantIds[botId]) {
+                  this.setState({
+                    pausedAssistantIds: { ...this.state.pausedAssistantIds, [botId]: false },
+                  });
+                  return;
+                }
+                this.startNewDraftConversation();
+              }}
+              onOpenMemory={(botId) =>
+                this.setState({
+                  assistantMemoryModal: {
+                    id: botId,
+                    mode: "facts",
+                    query: "",
+                    kindFilter: "all",
+                    selectedRowId: null,
+                  },
+                })
+              }
+              onOpenSettings={(botId) => {
+                const existing = this.state.remoteAssistants.find((a) => a.id === botId);
+                this.setState({
+                  assistantEditor: {
+                    id: botId,
+                    name: existing?.title ?? (botId === "native-codex" ? "OpenCraft Coding Agent" : botId),
+                    duties: existing?.dutiesText ?? "",
+                    envId: this.getConnectedActiveServer()?.id ?? "local",
+                  },
+                });
+              }}
+              onTogglePause={(botId) => {
+                const nextPaused = !this.state.pausedAssistantIds[botId];
+                const srv = this.getConnectedActiveServer();
+                if (srv && botId !== "native-codex") {
+                  void this.sendRpcRequest(srv.id, nextPaused ? "actor/pause" : "actor/resume", {
+                    actorId: botId,
+                  }).catch(() => {});
+                }
+                this.setState({
+                  pausedAssistantIds: { ...this.state.pausedAssistantIds, [botId]: nextPaused },
+                });
+              }}
               onHaptic={this.viewModel.onHaptic}
             />
           )}
-          {appId === "assets" && (
-            <AssetsSurface
-              dark={dark}
-              touch={touch}
-              title={ac.assetsTitle}
-              subtitle={ac.assetsSubtitle}
-              activeTab={this.state.assetsTab}
-              librariesLabel={ac.assetsLibraries}
-              environmentsLabel={ac.assetsEnvironments}
-              connectionsLabel={ac.assetsConnections}
-              refreshLabel={copy.sidebar.usageRefresh}
-              loadingLabel={copy.settings.archived.loadingText}
-              searchQuery={this.state.assetsQuery}
-              searchPlaceholder={copy.sidebar.searchPlaceholder}
-              libraries={[]}
-              libraryEmptyText={ac.assetsEmpty}
-              libraryBoundaryText={ac.assetsLocalDesc}
-              libraryDetailsTitle={ac.assetsLibraries}
-              platformTitle={ac.assetsPlatform}
-              localLabel={ac.assetsLocalTitle}
-              localDescription={ac.assetsLocalDesc}
-              personalEnvironmentsTitle={ac.assetsEnvironments}
-              environments={this.state.servers.map((s) => ({
-                id: s.id,
-                name: s.name,
-                description: s.url,
-                source: "personal",
-              }))}
-              emptyEnvironmentText={ac.assetsEmpty}
-              noResultsText={copy.search.emptyStatus}
-              createEnvironmentLabel={copy.sidebar.connectAction}
-              clearFiltersLabel={copy.sidebar.clearSearch}
-              environmentSaveHint={ac.assetsLocalDesc}
-              viewAssistantsLabel={copy.sidebar.assistants}
-              connectionsTitle={ac.assetsConnections}
-              connections={[]}
-              emptyConnectionsText={ac.assetsEmpty}
-              providerAboutText={ac.assetsLocalDesc}
-              addAccountLabel={copy.sidebar.connectAction}
-              onTabChange={(tab) => this.setState({ assetsTab: tab })}
-              onRefresh={() => {}}
-              onSearchChange={(q) => this.setState({ assetsQuery: q })}
-              onClearFilters={() => this.setState({ assetsQuery: "" })}
-              onOpenLibrary={() => {}}
-              onOpenEnvironment={() => this.openSettingsSection("servers")}
-              onCreateEnvironment={() => this.openSettingsSection("servers")}
-              onViewAssistants={() => this.setState({ route: { kind: "app", appId: "assistants" } })}
-              onOpenConnection={() => {}}
-              onAddAccount={() => this.openSettingsSection("servers")}
-              onHaptic={this.viewModel.onHaptic}
-            />
-          )}
+          {appId === "assets" &&
+            (this.state.assetsEditor ? (
+              <AssetsEditorSurface
+                dark={dark}
+                touch={touch}
+                kind={this.state.assetsEditor.kind}
+                backLabel={copy.modals.assetsBackLabel}
+                headingTitle={
+                  this.state.assetsEditor.kind === "environment"
+                    ? copy.modals.assetsEnvHeading
+                    : copy.modals.assetsConnHeading
+                }
+                basicInfoTitle={copy.modals.assetsBasicInfo}
+                nameLabel={copy.settings.server.nameLabel}
+                nameValue={this.state.assetsEditor.name}
+                apiUrlLabel={copy.modals.assetsApiUrlLabel}
+                apiUrlValue={this.state.assetsEditor.apiUrl}
+                apiKeyLabel={copy.modals.assetsApiKeyLabel}
+                apiKeyValue={this.state.assetsEditor.apiKey}
+                endpointsOpen={true}
+                endpointSettingsLabel={copy.modals.assetsApiUrlLabel}
+                saveLabel={copy.sidebar.save}
+                saveDisabled={this.state.assetsEditor.name.trim().length === 0}
+                cancelLabel={copy.sidebar.cancel}
+                onBack={() => this.setState({ assetsEditor: null })}
+                onCancel={() => this.setState({ assetsEditor: null })}
+                onChangeName={(name) =>
+                  this.state.assetsEditor &&
+                  this.setState({ assetsEditor: { ...this.state.assetsEditor, name } })
+                }
+                onChangeApiUrl={(apiUrl) =>
+                  this.state.assetsEditor &&
+                  this.setState({ assetsEditor: { ...this.state.assetsEditor, apiUrl } })
+                }
+                onChangeApiKey={(apiKey) =>
+                  this.state.assetsEditor &&
+                  this.setState({ assetsEditor: { ...this.state.assetsEditor, apiKey } })
+                }
+                onSave={() => {
+                  const ed = this.state.assetsEditor;
+                  if (!ed || !ed.name.trim()) return;
+                  if (ed.kind === "environment") {
+                    const id = ed.id ?? `env-${Date.now()}`;
+                    const nextEnv: AssetEnvironmentItem = {
+                      id,
+                      name: ed.name.trim(),
+                      description: ed.apiUrl.trim() || ac.assetsLocalDesc,
+                      source: "personal",
+                      editable: true,
+                    };
+                    this.setState({
+                      remoteEnvironments: [
+                        ...this.state.remoteEnvironments.filter((e) => e.id !== id),
+                        nextEnv,
+                      ],
+                      assetsEditor: null,
+                    });
+                  } else {
+                    const id = ed.id ?? `conn-${Date.now()}`;
+                    const nextConn: AssetConnectionItem = {
+                      id,
+                      key: id,
+                      name: ed.name.trim(),
+                      description: ed.apiUrl.trim() || copy.modals.assetsApiKeyLabel,
+                      kind: "cloud",
+                    };
+                    this.setState({
+                      customConnections: [
+                        ...this.state.customConnections.filter((c) => c.id !== id),
+                        nextConn,
+                      ],
+                      assetsEditor: null,
+                    });
+                  }
+                }}
+                onHaptic={this.viewModel.onHaptic}
+              />
+            ) : (
+              <AssetsSurface
+                dark={dark}
+                touch={touch}
+                title={ac.assetsTitle}
+                subtitle={ac.assetsSubtitle}
+                activeTab={this.state.assetsTab}
+                librariesLabel={ac.assetsLibraries}
+                environmentsLabel={ac.assetsEnvironments}
+                connectionsLabel={ac.assetsConnections}
+                refreshLabel={copy.sidebar.usageRefresh}
+                loadingLabel={copy.settings.archived.loadingText}
+                searchQuery={this.state.assetsQuery}
+                searchPlaceholder={copy.sidebar.searchPlaceholder}
+                libraries={this.state.remoteSkills}
+                libraryEmptyText={ac.assetsEmpty}
+                libraryBoundaryText={ac.assetsLocalDesc}
+                libraryDetailsTitle={ac.assetsLibraries}
+                platformTitle={ac.assetsPlatform}
+                localLabel={ac.assetsLocalTitle}
+                localDescription={ac.assetsLocalDesc}
+                personalEnvironmentsTitle={ac.assetsEnvironments}
+                environments={[
+                  ...this.state.servers.map((s) => ({
+                    id: s.id,
+                    name: s.name,
+                    description: s.url,
+                    source: "personal" as const,
+                    editable: true,
+                  })),
+                  ...this.state.remoteEnvironments,
+                ]}
+                emptyEnvironmentText={ac.assetsEmpty}
+                noResultsText={copy.search.emptyStatus}
+                createEnvironmentLabel={copy.modals.assetsEnvHeading}
+                clearFiltersLabel={copy.sidebar.clearSearch}
+                environmentSaveHint={ac.assetsLocalDesc}
+                viewAssistantsLabel={copy.sidebar.assistants}
+                connectionsTitle={ac.assetsConnections}
+                connections={this.state.customConnections}
+                emptyConnectionsText={ac.assetsEmpty}
+                providerAboutText={ac.assetsLocalDesc}
+                addAccountLabel={copy.modals.assetsConnHeading}
+                onTabChange={(tab) => this.setState({ assetsTab: tab })}
+                onRefresh={() => {
+                  const srv = this.getConnectedActiveServer();
+                  if (srv) this.refreshServerCatalog(srv.id);
+                }}
+                onSearchChange={(q) => this.setState({ assetsQuery: q })}
+                onClearFilters={() => this.setState({ assetsQuery: "" })}
+                onOpenLibrary={() => {}}
+                onOpenEnvironment={(id) => {
+                  const srv = this.state.servers.find((s) => s.id === id);
+                  if (srv) {
+                    this.openSettingsSection("servers");
+                    return;
+                  }
+                  const env = this.state.remoteEnvironments.find((e) => e.id === id);
+                  if (env) {
+                    this.setState({
+                      assetsEditor: {
+                        kind: "environment",
+                        id: env.id,
+                        name: env.name,
+                        apiUrl: env.description,
+                        apiKey: "",
+                      },
+                    });
+                  }
+                }}
+                onCreateEnvironment={() =>
+                  this.setState({
+                    assetsEditor: {
+                      kind: "environment",
+                      id: null,
+                      name: "",
+                      apiUrl: "",
+                      apiKey: "",
+                    },
+                  })
+                }
+                onViewAssistants={() => this.setState({ route: { kind: "app", appId: "assistants" } })}
+                onOpenConnection={(id) => {
+                  const conn = this.state.customConnections.find((c) => c.id === id);
+                  if (conn) {
+                    this.setState({
+                      assetsEditor: {
+                        kind: "connection",
+                        id: conn.id,
+                        name: conn.name,
+                        apiUrl: conn.description,
+                        apiKey: "",
+                      },
+                    });
+                  }
+                }}
+                onAddAccount={() =>
+                  this.setState({
+                    assetsEditor: {
+                      kind: "connection",
+                      id: null,
+                      name: "",
+                      apiUrl: "",
+                      apiKey: "",
+                    },
+                  })
+                }
+                onHaptic={this.viewModel.onHaptic}
+              />
+            ))}
         </view>
       </scroll>
     </view>;
   }
 
+  private resolveConversationDiffData(
+    conversationKey: string,
+    turnIdHint: string | null,
+    selectedPath: string | null,
+  ): {
+    readonly files: readonly TurnDiffReviewFileItem[];
+    readonly lines: readonly TurnDiffReviewNativeLine[];
+  } {
+    const kernelState = this.sessionKernel.getThreadState(conversationKey);
+    const diffsMap = kernelState?.diffsByTurnId ?? {};
+    const diffKeys = Object.keys(diffsMap);
+    const activeRecord =
+      (turnIdHint && diffsMap[turnIdHint]) ||
+      (diffKeys.length > 0 ? diffsMap[diffKeys[diffKeys.length - 1]!] : undefined);
+
+    let rawDiff = activeRecord?.unifiedDiff ?? "";
+    let files: readonly TurnDiffReviewFileItem[] = activeRecord?.files ?? [];
+
+    if (!rawDiff && files.length === 0) {
+      const thread = this.state.threadsByKey[conversationKey];
+      for (const item of thread?.items ?? []) {
+        if (item.kind === "resource" && item.card.kind === "turn-diff") {
+          rawDiff = item.card.diffTokens ? item.card.diffTokens.map((t) => t.text).join("") : "";
+          files = item.card.files.map((f) => ({
+            path: f.path,
+            additions: f.additions,
+            deletions: f.deletions,
+          }));
+        }
+      }
+    }
+
+    if (!rawDiff) {
+      return { files, lines: [] };
+    }
+
+    const lines: TurnDiffReviewNativeLine[] = [];
+    const rawLines = rawDiff.split("\n");
+    let currentPath: string | null = null;
+    for (let idx = 0; idx < rawLines.length; idx += 1) {
+      const line = rawLines[idx]!;
+      if (line.startsWith("diff --git a/")) {
+        const sep = line.lastIndexOf(" b/");
+        if (sep > 13 && sep + 3 < line.length) {
+          currentPath = line.slice(sep + 3).trim();
+        }
+      } else if (line.startsWith("+++ ")) {
+        const cleaned = line
+          .slice(4)
+          .trim()
+          .replace(/^b\//, "");
+        if (cleaned && cleaned !== "/dev/null") {
+          currentPath = cleaned;
+        }
+      }
+      if (selectedPath !== null && currentPath !== null && currentPath !== selectedPath) {
+        continue;
+      }
+      const kind: TurnDiffReviewNativeLine["kind"] =
+        line.startsWith("diff --git") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("index ")
+          ? "meta"
+          : line.startsWith("@@")
+            ? "hunk"
+            : line.startsWith("+")
+              ? "add"
+              : line.startsWith("-")
+                ? "del"
+                : "ctx";
+      lines.push({
+        key: `dl-${idx}`,
+        kind,
+        text: line,
+      });
+    }
+    return { files, lines };
+  }
+
+  private renderRightPanelContent(
+    conversationKey: string,
+    thread: NativeThreadRecord,
+    copy: NativeAppCopy,
+  ): void {
+    const { touch, dark, c, m } = resolveEnvironment(this);
+    const activeTab = this.state.rightPanelActiveTab;
+    const diffData = this.resolveConversationDiffData(conversationKey, null, null);
+    const planSteps = thread.activeTodo?.kind === "todo" ? thread.activeTodo.entries : [];
+
+    <view width="100%" height="100%" flexDirection="column" accessibilityId="oc-native-right-panel">
+      <RightPanelHeaderSurface
+        dark={dark}
+        touch={touch}
+        fullWidth={this.state.rightPanelMaximized}
+        showMaximize={this.state.viewportWidth >= 960}
+        maximizeLabel={
+          this.state.rightPanelMaximized ? copy.rightPanel.restoreLabel : copy.rightPanel.maximizeLabel
+        }
+        newTabLabel={copy.rightPanel.newTabLabel}
+        tabs={
+          activeTab === null
+            ? []
+            : [
+                {
+                  id: activeTab,
+                  title:
+                    activeTab === "changes"
+                      ? copy.rightPanel.changesTabTitle
+                      : copy.rightPanel.planTabTitle,
+                  icon: activeTab === "changes" ? "diffFile" : "check",
+                  active: true,
+                  closable: true,
+                  closeLabel: copy.rightPanel.closeLabel,
+                },
+              ]
+        }
+        onActivateTab={(id) => {
+          if (id === "changes" || id === "plan") {
+            this.setState({ rightPanelActiveTab: id });
+          }
+        }}
+        onCloseTab={() => this.setState({ rightPanelActiveTab: null })}
+        onOpenNewTabMenu={() => this.setState({ rightPanelActiveTab: null })}
+        onToggleFullWidth={() =>
+          this.setState({ rightPanelMaximized: !this.state.rightPanelMaximized })
+        }
+        onHaptic={this.viewModel.onHaptic}
+      />
+      <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} width="100%">
+        {activeTab === null && (
+          <RightPanelLauncherSurface
+            dark={dark}
+            touch={touch}
+            mode="launcher"
+            emptyHint={copy.rightPanel.emptyHint}
+            noActionsText={copy.rightPanel.noActionsText}
+            actions={[
+              {
+                id: "changes",
+                label: copy.rightPanel.changesTabTitle,
+                creationLabel: copy.rightPanel.changesTabTitle,
+                icon: "diffFile",
+              },
+              {
+                id: "plan",
+                label: copy.rightPanel.planTabTitle,
+                creationLabel: copy.rightPanel.planTabTitle,
+                icon: "check",
+              },
+            ]}
+            onSelectAction={(id) => {
+              if (id === "changes" || id === "plan") {
+                this.setState({ rightPanelActiveTab: id });
+              }
+            }}
+            onHaptic={this.viewModel.onHaptic}
+          />
+        )}
+        {activeTab === "changes" && (
+          <TurnDiffReviewSurface
+            dark={dark}
+            touch={touch}
+            title={copy.diffReview.title}
+            readOnlyLabel={copy.diffReview.readOnlyLabel}
+            allFilesLabel={copy.diffReview.allFilesLabel}
+            filesNavLabel={copy.diffReview.filesNavLabel}
+            selectedPath={null}
+            files={diffData.files}
+            unavailable={diffData.files.length === 0 && diffData.lines.length === 0}
+            unavailableLabel={copy.diffReview.unavailableLabel}
+            nativeDiffLines={diffData.lines}
+            onSelectPath={(path) =>
+              this.setState({
+                diffReviewModal: {
+                  conversationKey,
+                  turnId: null,
+                  selectedPath: path,
+                },
+              })
+            }
+            onHaptic={this.viewModel.onHaptic}
+          />
+        )}
+        {activeTab === "plan" && (
+          <scroll width="100%" height="100%" bounces={true}>
+            <view width="100%" padding={18} gap={10}>
+              <label
+                value={copy.rightPanel.planTabTitle}
+                font={m.fonts.sectionTitle}
+                color={c.ink}
+                accessibilityCategory="header"
+              />
+              {planSteps.length === 0 ? (
+                <label value={copy.rightPanel.planEmptyHint} font={m.fonts.detail} color={c.muted} numberOfLines={3} />
+              ) : (
+                planSteps.map((step, idx) => (
+                  <view
+                    key={`plan-step-${idx}`}
+                    flexDirection="row"
+                    alignItems="center"
+                    gap={10}
+                    paddingTop={8}
+                    paddingBottom={8}
+                    paddingLeft={12}
+                    paddingRight={12}
+                    borderRadius={10}
+                    backgroundColor={c.surface}
+                    borderWidth={0.5}
+                    borderColor={c.border}
+                  >
+                    <Icon
+                      name={step.status === "complete" ? "check" : "clock"}
+                      size={14}
+                      color={step.status === "complete" ? c.success : step.status === "in-progress" ? c.accent : c.muted}
+                    />
+                    <label value={step.text} font={m.fonts.body} color={c.ink} flexShrink={1} numberOfLines={3} />
+                  </view>
+                ))
+              )}
+            </view>
+          </scroll>
+        )}
+      </view>
+    </view>;
+  }
+
   private renderConversationStage(conversationKey: string, copy: NativeAppCopy): void {
-    const { touch, dark } = resolveEnvironment(this);
+    const { touch, dark, c } = resolveEnvironment(this);
     const thread = this.state.threadsByKey[conversationKey];
     if (!thread) {
       this.renderWelcomeStage(copy);
@@ -3104,106 +4246,195 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
           : copy.chat.permissionAsk;
 
     const { stageSafeArea } = this.getShellSafeAreaAllocation();
+    const wideRightSplit = this.state.viewportWidth >= 960;
 
-    <MobileNativeChatSurface
-      conversationKey={conversationKey}
-      dark={dark}
-      touch={touch}
-      transparentStage={true}
-      safeAreaTop={stageSafeArea.edge.top}
-      safeAreaRight={stageSafeArea.edge.right}
-      safeAreaBottom={stageSafeArea.edge.bottom}
-      safeAreaLeft={stageSafeArea.edge.left}
-      safeHeaderLeft={stageSafeArea.header.left}
-      safeHeaderRight={stageSafeArea.header.right}
-      safeHeaderTop={stageSafeArea.header.top}
-      keyboardHeight={this.viewModel.keyboardHeight ?? 0}
-      scrollToBottomSeq={this.state.scrollToBottomSeq}
-      header={{
-        title: thread.title || copy.chat.draftTitle,
-        subtitle: connectedSrv ? connectedSrv.name : copy.chat.offlineSubtitle,
-        isStreaming: Boolean(thread.running),
-        showSidebarButton: !this.isWideSplitLayout() || !this.state.sidebarExpanded,
-        showSearchButton: true,
-        showNewChatButton: true,
-        showRightPanelButton: true,
-      }}
-      emptyState={{
-        heading: copy.chat.emptyHeading,
-        description: connectedSrv ? copy.chat.emptyConnectedDescription : copy.chat.emptyOfflineDescription,
-        hostLabel: connectedSrv ? connectedSrv.name : copy.sidebar.accountAnonymous,
-      }}
-      items={thread.items}
-      activeTodo={thread.activeTodo ?? null}
-      pendingInteraction={thread.pendingInteraction?.model ?? null}
-      composer={{
-        visible: true,
-        presentation: "workbench",
-        value: draftValue,
-        bufferSync: {
-          seq: this.state.composerBufferSeq,
-          text: draftValue,
-          selection: [draftValue.length, draftValue.length],
-        },
-        placeholder: connectedSrv ? copy.chat.composerPlaceholder : copy.chat.composerOfflinePlaceholder,
-        returnSubmits: !touch,
-        isStreaming: Boolean(thread.running),
-        replyBanner: this.state.composerReplyQuote
-          ? {
-              authorLabel: copy.chat.labels.quoteReply ?? copy.brandName,
-              preview: this.state.composerReplyQuote,
-              cancelLabel: copy.sidebar.cancel,
-            }
-          : null,
-        localQueuedItems: queuedList.map((txt, idx) => ({
-          id: `q-${idx}`,
-          preview: txt,
-          statusLabel: "Queued",
-        })),
-        suggestions,
-        attachmentsEnabled: true,
-        addLabel: copy.chat.addAttachmentLabel,
-        attachFilesLabel: copy.chat.attachFilesLabel,
-        modelLabel: activeModel.label,
-        effortLabel: effortLabelMap[this.state.prefs.selectedEffortId] ?? this.state.prefs.selectedEffortId,
-        fastActive: this.state.prefs.fastMode,
-        modelTriggerTitle: copy.modelPicker.changeModelAria,
-        showPermissions: true,
-        permissionsLabel: permLabel,
-        permissionsAriaLabel: copy.chat.permissionsLabel,
-        permissionsOpen: this.state.composerPermissionsOpen,
-        permissionItems: [
-          {
-            id: "on-request",
-            label: copy.chat.permissionAsk,
-            description: copy.chat.permissionAskDesc,
-            selected: this.state.prefs.permissionMode === "on-request",
-          },
-          {
-            id: "auto-edit",
-            label: copy.chat.permissionAutoEdit,
-            description: copy.chat.permissionAutoEditDesc,
-            selected: this.state.prefs.permissionMode === "auto-edit",
-          },
-          {
-            id: "never",
-            label: copy.chat.permissionFullAuto,
-            description: copy.chat.permissionFullAutoDesc,
-            selected: this.state.prefs.permissionMode === "never",
-          },
-        ],
-        mentionSuggestionsEnabled: true,
-        mentionButtonLabel: copy.chat.mentionLabel,
-        stopVisible: Boolean(thread.running),
-        primaryAction: "send",
-        primaryActionLabel: copy.chat.sendLabel,
-        stopLabel: copy.chat.stopLabel,
-        primaryDisabled: draftValue.trim().length === 0,
-      }}
-      labels={copy.chat.labels}
-      onAction={(action, payloadJson) => this.handleNativeChatSurfaceAction(conversationKey, action, payloadJson)}
-      onHaptic={this.viewModel.onHaptic}
-    />;
+    <view width="100%" height="100%" flexDirection="row" position="relative">
+      <view flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} height="100%">
+        <MobileNativeChatSurface
+          conversationKey={conversationKey}
+          dark={dark}
+          touch={touch}
+          transparentStage={true}
+          safeAreaTop={stageSafeArea.edge.top}
+          safeAreaRight={this.state.rightPanelOpen && wideRightSplit ? 0 : stageSafeArea.edge.right}
+          safeAreaBottom={stageSafeArea.edge.bottom}
+          safeAreaLeft={stageSafeArea.edge.left}
+          safeHeaderLeft={stageSafeArea.header.left}
+          safeHeaderRight={this.state.rightPanelOpen && wideRightSplit ? 12 : stageSafeArea.header.right}
+          safeHeaderTop={stageSafeArea.header.top}
+          keyboardHeight={this.viewModel.keyboardHeight ?? 0}
+          scrollToBottomSeq={this.state.scrollToBottomSeq}
+          hasOlderHistory={Boolean(thread.hasOlder)}
+          loadingOlderHistory={Boolean(thread.loadingOlder)}
+          bannerMessage={thread.readError ?? null}
+          bannerTone={thread.readError ? "warning" : undefined}
+          header={{
+            title: thread.title || copy.chat.draftTitle,
+            subtitle: connectedSrv ? connectedSrv.name : copy.chat.offlineSubtitle,
+            isStreaming: Boolean(thread.running),
+            showSidebarButton: !this.isWideSplitLayout() || !this.state.sidebarExpanded,
+            showSearchButton: true,
+            showNewChatButton: true,
+            showRightPanelButton: true,
+            rightPanelActive: this.state.rightPanelOpen,
+          }}
+          emptyState={{
+            heading: copy.chat.emptyHeading,
+            description: connectedSrv
+              ? copy.chat.emptyConnectedDescription
+              : copy.chat.emptyOfflineDescription,
+            hostLabel: connectedSrv ? connectedSrv.name : copy.sidebar.accountAnonymous,
+            hostRole: connectedSrv ? "server" : "local",
+            hostStatusTone: connectedSrv ? "ready" : "offline",
+            workspaceLabel: copy.draftStarters.workspaceDefaultLabel,
+            starterPrompts: [
+              {
+                id: "review",
+                label: copy.draftStarters.reviewCodeLabel,
+                prompt: copy.draftStarters.reviewCodePrompt,
+                icon: "diffFile",
+              },
+              {
+                id: "tests",
+                label: copy.draftStarters.writeTestsLabel,
+                prompt: copy.draftStarters.writeTestsPrompt,
+                icon: "check",
+              },
+              {
+                id: "plan",
+                label: copy.draftStarters.planFeatureLabel,
+                prompt: copy.draftStarters.planFeaturePrompt,
+                icon: "sparkle",
+              },
+            ],
+          }}
+          items={thread.items}
+          activeTodo={thread.activeTodo ?? null}
+          pendingInteraction={thread.pendingInteraction?.model ?? null}
+          composer={{
+            visible: true,
+            presentation: "workbench",
+            value: draftValue,
+            bufferSync: {
+              seq: this.state.composerBufferSeq,
+              text: draftValue,
+              selection: [draftValue.length, draftValue.length],
+            },
+            placeholder: connectedSrv
+              ? copy.chat.composerPlaceholder
+              : copy.chat.composerOfflinePlaceholder,
+            returnSubmits: !touch,
+            isStreaming: Boolean(thread.running),
+            draftError: this.state.composerErrorByKey[conversationKey],
+            dismissErrorLabel: copy.sidebar.cancel,
+            replyBanner: this.state.composerReplyQuote
+              ? {
+                  authorLabel: copy.chat.labels.quoteReply ?? copy.brandName,
+                  preview: this.state.composerReplyQuote,
+                  cancelLabel: copy.sidebar.cancel,
+                }
+              : null,
+            localQueuedItems: queuedList.map((txt, idx) => ({
+              id: `q-${idx}`,
+              preview: txt,
+              statusLabel: "Queued",
+            })),
+            suggestions,
+            attachmentsEnabled: true,
+            addLabel: copy.chat.addAttachmentLabel,
+            attachFilesLabel: copy.chat.attachFilesLabel,
+            modelLabel: activeModel.label,
+            effortLabel: effortLabelMap[this.state.prefs.selectedEffortId] ?? this.state.prefs.selectedEffortId,
+            fastActive: this.state.prefs.fastMode,
+            modelTriggerTitle: copy.modelPicker.changeModelAria,
+            showPermissions: true,
+            permissionsLabel: permLabel,
+            permissionsAriaLabel: copy.chat.permissionsLabel,
+            permissionsOpen: this.state.composerPermissionsOpen,
+            permissionItems: [
+              {
+                id: "on-request",
+                label: copy.chat.permissionAsk,
+                description: copy.chat.permissionAskDesc,
+                selected: this.state.prefs.permissionMode === "on-request",
+              },
+              {
+                id: "auto-edit",
+                label: copy.chat.permissionAutoEdit,
+                description: copy.chat.permissionAutoEditDesc,
+                selected: this.state.prefs.permissionMode === "auto-edit",
+              },
+              {
+                id: "never",
+                label: copy.chat.permissionFullAuto,
+                description: copy.chat.permissionFullAutoDesc,
+                selected: this.state.prefs.permissionMode === "never",
+              },
+            ],
+            mentionSuggestionsEnabled: true,
+            mentionButtonLabel: copy.chat.mentionLabel,
+            stopVisible: Boolean(thread.running),
+            primaryAction: "send",
+            primaryActionLabel: copy.chat.sendLabel,
+            stopLabel: copy.chat.stopLabel,
+            primaryDisabled: draftValue.trim().length === 0,
+          }}
+          labels={copy.chat.labels}
+          onAction={(action, payloadJson) =>
+            this.handleNativeChatSurfaceAction(conversationKey, action, payloadJson)
+          }
+          onHaptic={this.viewModel.onHaptic}
+        />
+      </view>
+
+      {this.state.rightPanelOpen && wideRightSplit && (
+        <view
+          width={this.state.rightPanelMaximized ? "50%" : 368}
+          height="100%"
+          borderWidth="0 0 0 0.5"
+          borderColor={c.border}
+          backgroundColor={c.canvas}
+          paddingTop={stageSafeArea.edge.top}
+          paddingBottom={stageSafeArea.edge.bottom}
+          paddingRight={stageSafeArea.edge.right}
+        >
+          {this.renderRightPanelContent(conversationKey, thread, copy)}
+        </view>
+      )}
+
+      {this.state.rightPanelOpen && !wideRightSplit && (
+        <view
+          position="absolute"
+          top={0}
+          left={0}
+          right={0}
+          bottom={0}
+          zIndex={55}
+          flexDirection="row"
+        >
+          <view
+            flexGrow={1}
+            height="100%"
+            backgroundColor={c.overlay}
+            onTap={() => this.setState({ rightPanelOpen: false })}
+          />
+          <glass
+            width={Math.min(368, Math.max(280, this.state.viewportWidth - 36))}
+            height="100%"
+            glassStyle="regular"
+            backgroundColor={c.alert}
+            glassTintColor={c.glassTint}
+            borderWidth="0 0 0 0.5"
+            borderColor={c.glassBorder}
+            paddingTop={stageSafeArea.edge.top}
+            paddingBottom={stageSafeArea.edge.bottom}
+            paddingRight={stageSafeArea.edge.right}
+          >
+            {this.renderRightPanelContent(conversationKey, thread, copy)}
+          </glass>
+        </view>
+      )}
+    </view>;
   }
 
   private renderWelcomeStage(copy: NativeAppCopy): void {
@@ -3263,7 +4494,12 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       />
 
       {showSidebarBtn && (
-        <layout position="absolute" top={welcomeHeaderPad.paddingTop} left={welcomeHeaderPad.paddingLeft} zIndex={20}>
+        <layout
+          position="absolute"
+          top={welcomeHeaderPad.paddingTop}
+          left={welcomeHeaderPad.paddingLeft}
+          zIndex={20}
+        >
           <GlassIconPill
             id="oc-welcome-sidebar-btn"
             label={copy.chat.labels.sidebarButton}
@@ -3332,9 +4568,13 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
           query={this.state.searchModalQuery}
           sectionHeading={sc.sectionHeading}
           scopeLabel={sc.scopeLabel}
-          statusText={items.length === 0 ? sc.emptyStatus : `${items.length} ${sc.matchCountSuffix}`}
+          statusText={
+            items.length === 0 ? sc.emptyStatus : `${items.length} ${sc.matchCountSuffix}`
+          }
           items={items}
-          onQueryChange={(val) => this.setState({ searchModalQuery: val, searchSelectedIndex: 0 })}
+          onQueryChange={(val) =>
+            this.setState({ searchModalQuery: val, searchSelectedIndex: 0 })
+          }
           onHoverItem={(idx) => this.setState({ searchSelectedIndex: idx })}
           onSelectItem={(idx) => {
             const chosen = matched[idx];
@@ -3394,7 +4634,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         gap={16}
         onTap={() => {}}
       >
-        <label value={copy.sidebar.renameModalTitle} font={m.fonts.sectionTitle} color={c.ink} />
+        <label
+          value={copy.sidebar.renameModalTitle}
+          font={m.fonts.sectionTitle}
+          color={c.ink}
+        />
         <TextField
           id="oc-rename-thread-input"
           label={copy.sidebar.renameModalTitle}
@@ -3429,6 +4673,248 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
         </view>
       </view>
     </view>;
+  }
+
+  private renderDiffReviewModal(copy: NativeAppCopy): void {
+    const modal = this.state.diffReviewModal;
+    if (!modal) return;
+    const { touch, dark, c, m } = resolveEnvironment(this);
+    const diffData = this.resolveConversationDiffData(
+      modal.conversationKey,
+      modal.turnId,
+      modal.selectedPath,
+    );
+
+    <view
+      position="absolute"
+      top={0}
+      left={0}
+      right={0}
+      bottom={0}
+      zIndex={88}
+      backgroundColor={c.overlay}
+      alignItems="center"
+      justifyContent="center"
+      paddingTop={Math.max(28, (this.viewModel.safeAreaTop ?? 0) + 12)}
+      paddingBottom={Math.max(24, (this.viewModel.safeAreaBottom ?? 0) + 12)}
+      paddingLeft={16}
+      paddingRight={16}
+      onTap={() => this.setState({ diffReviewModal: null })}
+      accessibilityId="oc-diff-review-modal-backdrop"
+    >
+      <view
+        width="100%"
+        maxWidth={820}
+        height="86%"
+        borderRadius={m.radii.modal}
+        backgroundColor={c.surface}
+        borderWidth={0.5}
+        borderColor={c.border}
+        position="relative"
+        slowClipping={true}
+        onTap={() => {}}
+      >
+        <TurnDiffReviewSurface
+          dark={dark}
+          touch={touch}
+          title={copy.diffReview.title}
+          readOnlyLabel={copy.diffReview.readOnlyLabel}
+          allFilesLabel={copy.diffReview.allFilesLabel}
+          filesNavLabel={copy.diffReview.filesNavLabel}
+          selectedPath={modal.selectedPath}
+          files={diffData.files}
+          unavailable={diffData.files.length === 0 && diffData.lines.length === 0}
+          unavailableLabel={copy.diffReview.unavailableLabel}
+          nativeDiffLines={diffData.lines}
+          onSelectPath={(path) =>
+            this.setState({
+              diffReviewModal: {
+                ...modal,
+                selectedPath: path,
+              },
+            })
+          }
+          onHaptic={this.viewModel.onHaptic}
+        />
+        <layout position="absolute" top={12} right={14} zIndex={10}>
+          <GlassIconPill
+            id="oc-diff-review-close"
+            label={copy.diffReview.closeLabel}
+            icon="close"
+            onPress={() => this.setState({ diffReviewModal: null })}
+          />
+        </layout>
+      </view>
+    </view>;
+  }
+
+  private renderAssistantModals(copy: NativeAppCopy): void {
+    const { touch, dark, c } = resolveEnvironment(this);
+    const editor = this.state.assistantEditor;
+    const mem = this.state.assistantMemoryModal;
+
+    if (editor) {
+      const envOptions = [
+        { id: "local", title: copy.sidebar.accountAnonymous },
+        ...this.state.servers.map((s) => ({ id: s.id, title: s.name })),
+        ...this.state.remoteEnvironments.map((e) => ({ id: e.id, title: e.name })),
+      ];
+      <view
+        position="absolute"
+        top={0}
+        left={0}
+        right={0}
+        bottom={0}
+        zIndex={89}
+        backgroundColor={c.overlay}
+        alignItems="center"
+        justifyContent="center"
+        paddingLeft={16}
+        paddingRight={16}
+        onTap={() => this.setState({ assistantEditor: null })}
+      >
+        <view width="100%" maxWidth={540} onTap={() => {}}>
+          <AssistantEditorModalSurface
+            dark={dark}
+            touch={touch}
+            title={copy.modals.assistantEditorTitle}
+            closeLabel={copy.diffReview.closeLabel}
+            privacyHint={copy.modals.assistantPrivacyHint}
+            nameLabel={copy.modals.assistantNameLabel}
+            nameValue={editor.name}
+            dutiesLabel={copy.modals.assistantDutiesLabel}
+            dutiesValue={editor.duties}
+            environmentLabel={copy.modals.assistantEnvLabel}
+            environmentHint={copy.modals.assistantEnvHint}
+            environmentValue={editor.envId}
+            environmentOptions={envOptions}
+            cancelLabel={copy.sidebar.cancel}
+            submitLabel={copy.sidebar.save}
+            submitDisabled={editor.name.trim().length === 0}
+            onChangeName={(name) =>
+              this.state.assistantEditor &&
+              this.setState({ assistantEditor: { ...this.state.assistantEditor, name } })
+            }
+            onChangeDuties={(duties) =>
+              this.state.assistantEditor &&
+              this.setState({ assistantEditor: { ...this.state.assistantEditor, duties } })
+            }
+            onChangeEnvironment={(envId) =>
+              this.state.assistantEditor &&
+              this.setState({ assistantEditor: { ...this.state.assistantEditor, envId } })
+            }
+            onCancel={() => this.setState({ assistantEditor: null })}
+            onSubmit={() => {
+              const cur = this.state.assistantEditor;
+              if (!cur || !cur.name.trim()) return;
+              const srv = this.getConnectedActiveServer();
+              if (srv) {
+                void this.sendRpcRequest(srv.id, "actor/upsert", {
+                  id: cur.id,
+                  displayName: cur.name.trim(),
+                  duties: cur.duties.trim(),
+                  environmentId: cur.envId,
+                }).catch(() => {});
+              }
+              const nextActor: AssistantActorCardItem = {
+                id: cur.id,
+                title: cur.name.trim(),
+                badgeText: "Native",
+                statusText: srv ? copy.settings.server.statusConnected : copy.chat.offlineSubtitle,
+                dutiesText: cur.duties.trim() || undefined,
+                paused: Boolean(this.state.pausedAssistantIds[cur.id]),
+                primaryActionKind: "chat",
+                primaryActionLabel: copy.settings.apps.assistantsChat,
+                memoryLabel: copy.settings.apps.assistantsMemory,
+                settingsLabel: copy.sidebar.settings,
+              };
+              if (cur.id !== "native-codex") {
+                this.setState({
+                  remoteAssistants: [
+                    ...this.state.remoteAssistants.filter((a) => a.id !== cur.id),
+                    nextActor,
+                  ],
+                  assistantEditor: null,
+                });
+              } else {
+                this.setState({ assistantEditor: null });
+              }
+            }}
+            onHaptic={this.viewModel.onHaptic}
+          />
+        </view>
+      </view>;
+    }
+
+    if (mem) {
+      const memRows: ValdiMemoryRowItem[] = [];
+      <view
+        position="absolute"
+        top={0}
+        left={0}
+        right={0}
+        bottom={0}
+        zIndex={90}
+        backgroundColor={c.overlay}
+        alignItems="center"
+        justifyContent="center"
+        paddingLeft={16}
+        paddingRight={16}
+        onTap={() => this.setState({ assistantMemoryModal: null })}
+      >
+        <view width="100%" maxWidth={620} onTap={() => {}}>
+          <AssistantMemoryModalSurface
+            dark={dark}
+            touch={touch}
+            title={copy.modals.assistantMemoryTitle}
+            privacyHint={copy.modals.assistantPrivacyHint}
+            closeLabel={copy.diffReview.closeLabel}
+            mode={mem.mode}
+            factsTabLabel={copy.modals.assistantFactsTab}
+            documentsTabLabel={copy.modals.assistantDocsTab}
+            searchPlaceholder={copy.sidebar.searchPlaceholder}
+            clearSearchLabel={copy.sidebar.clearSearch}
+            searchQuery={mem.query}
+            kindLabel={copy.sidebar.filters}
+            kindValue={mem.kindFilter}
+            kindOptions={[{ id: "all", title: copy.modals.assistantKindAll }]}
+            refreshLabel={copy.sidebar.usageRefresh}
+            emptyText={copy.modals.assistantMemoryEmpty}
+            rows={memRows}
+            detailOpen={mem.selectedRowId !== null}
+            backLabel={copy.modals.assetsBackLabel}
+            onModeChange={(mode) =>
+              this.state.assistantMemoryModal &&
+              this.setState({ assistantMemoryModal: { ...this.state.assistantMemoryModal, mode } })
+            }
+            onSearchChange={(query) =>
+              this.state.assistantMemoryModal &&
+              this.setState({ assistantMemoryModal: { ...this.state.assistantMemoryModal, query } })
+            }
+            onSubmitSearch={() => {}}
+            onKindChange={(kindFilter) =>
+              this.state.assistantMemoryModal &&
+              this.setState({ assistantMemoryModal: { ...this.state.assistantMemoryModal, kindFilter } })
+            }
+            onRefresh={() => {}}
+            onSelectRow={(selectedRowId) =>
+              this.state.assistantMemoryModal &&
+              this.setState({
+                assistantMemoryModal: { ...this.state.assistantMemoryModal, selectedRowId },
+              })
+            }
+            onBackToList={() =>
+              this.state.assistantMemoryModal &&
+              this.setState({
+                assistantMemoryModal: { ...this.state.assistantMemoryModal, selectedRowId: null },
+              })
+            }
+            onClose={() => this.setState({ assistantMemoryModal: null })}
+            onHaptic={this.viewModel.onHaptic}
+          />
+        </view>
+      </view>;
+    }
   }
 
   onRender(): void {
@@ -3589,8 +5075,10 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
             {this.state.route.kind === "welcome" && this.renderWelcomeStage(copy)}
             {this.state.route.kind === "conversation" &&
               this.renderConversationStage(this.state.route.conversationKey, copy)}
-            {this.state.route.kind === "settings" && this.renderSettingsStage(this.state.route.section, copy)}
-            {this.state.route.kind === "app" && this.renderApplicationStage(this.state.route.appId, copy)}
+            {this.state.route.kind === "settings" &&
+              this.renderSettingsStage(this.state.route.section, copy)}
+            {this.state.route.kind === "app" &&
+              this.renderApplicationStage(this.state.route.appId, copy)}
           </view>
         </view>
       </view>
@@ -3634,7 +5122,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
       )}
 
       {/* Left-edge horizontal swipe rail to re-open collapsed split sidebar or compact drawer */}
-      {((wideSplit && !this.state.sidebarExpanded) || (!wideSplit && !this.state.mobileDrawerOpen)) && (
+      {((wideSplit && !this.state.sidebarExpanded) ||
+        (!wideSplit && !this.state.mobileDrawerOpen)) && (
         <view
           position="absolute"
           top={64}
@@ -3719,6 +5208,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWork
 
       {this.renderSearchModal(copy)}
       {this.renderRenameModal(copy)}
+      {this.renderDiffReviewModal(copy)}
+      {this.renderAssistantModals(copy)}
 
       {this.state.deleteTargetKey !== null && (
         <ConfirmDialog

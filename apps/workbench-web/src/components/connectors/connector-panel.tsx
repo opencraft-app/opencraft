@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type ConnectorManager, type ConnectorApprovalPresentation } from "@opencraft/workbench-runtime";
 import { useIntl } from "@opencraft/i18n/react";
 import type { ModalRequest } from "../modal";
 import { useWorkbenchPresentationRoot } from "../workbench-presentation-root";
-import { ConnectorAddMenuItem, type ConnectorQuickItem, ConnectorStatusChip } from "./connector-quick-picker";
+import type { ConnectorQuickItem } from "./connector-quick-picker";
 import "./connector-panel.scss";
+
+const LazyConnectorAddMenuItem = lazy(async () => ({
+  default: (await import("./connector-quick-picker")).ConnectorAddMenuItem,
+}));
+const LazyConnectorStatusChip = lazy(async () => ({
+  default: (await import("./connector-quick-picker")).ConnectorStatusChip,
+}));
 
 export function useConnectorPresentation(manager: ConnectorManager, approvals: ConnectorApprovalPresentation, scope: { hostId: string; scopeId: string }, onManage?: () => void) {
   const intl = useIntl();
@@ -118,7 +125,16 @@ export function useConnectorPresentation(manager: ConnectorManager, approvals: C
   const activeItems = quickItems.filter(item => item.selected);
   return {
     requests,
-    addMenuContent: (closeMenu: () => void) => <ConnectorAddMenuItem items={quickItems} onAction={onQuickAction} onManage={onManage} portalContainer={portalContainer} onAfterAction={closeMenu} />,
-    launcher: <ConnectorStatusChip activeItems={activeItems} items={quickItems} onAction={onQuickAction} onManage={onManage} portalContainer={portalContainer} />,
+    addMenuContent: (closeMenu: () => void) => (
+      <Suspense fallback={null}>
+        <LazyConnectorAddMenuItem items={quickItems} onAction={onQuickAction} onManage={onManage} portalContainer={portalContainer} onAfterAction={closeMenu} />
+      </Suspense>
+    ),
+    launcher:
+      activeItems.length > 0 ? (
+        <Suspense fallback={null}>
+          <LazyConnectorStatusChip activeItems={activeItems} items={quickItems} onAction={onQuickAction} onManage={onManage} portalContainer={portalContainer} />
+        </Suspense>
+      ) : null,
   };
 }

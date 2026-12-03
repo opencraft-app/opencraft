@@ -1,10 +1,12 @@
-import type {
-  ReplicaCursor,
-  ReplicaJsonValue,
-  ReplicaMutateResponse,
-  ReplicaMutation,
-  ReplicaSnapshotResponse,
-  ReplicaSyncResponse,
+import {
+  portableClearTimeout,
+  portableSetTimeout,
+  type ReplicaCursor,
+  type ReplicaJsonValue,
+  type ReplicaMutateResponse,
+  type ReplicaMutation,
+  type ReplicaSnapshotResponse,
+  type ReplicaSyncResponse,
 } from "@opencraft/appserver-protocol";
 
 import { ReplicaError } from "./errors";
@@ -94,8 +96,8 @@ export class ReplicaClient<TValue extends ReplicaJsonValue = ReplicaJsonValue> {
     this.storageTimeoutMs = config.storageTimeoutMs ?? 5_000;
     if (!Number.isFinite(this.storageTimeoutMs) || this.storageTimeoutMs <= 0) throw new RangeError("Replica storage timeout must be positive and finite");
     this.storageClock = config.storageClock ?? {
-      setTimeout: (callback, delay) => globalThis.setTimeout(callback, delay),
-      clearTimeout: handle => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+      setTimeout: (callback, delay) => portableSetTimeout(callback, delay),
+      clearTimeout: handle => portableClearTimeout(handle),
     };
     this.pageSize = config.pageSize ?? 100;
     if (!Number.isInteger(this.pageSize) || this.pageSize < 1) {

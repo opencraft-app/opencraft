@@ -429,3 +429,89 @@ export class AssetsSurface extends StatefulComponent<AssetsSurfaceProps, Record<
     </view>;
   }
 }
+
+export type AssetProviderChoiceItem = {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly kind: "git" | "cloud";
+  readonly disabled?: boolean;
+};
+
+export type AssetProviderChoiceGroup = {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly AssetProviderChoiceItem[];
+};
+
+export type AssetsProviderPickerProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly description?: string;
+  readonly cancelLabel: string;
+  readonly groups: readonly AssetProviderChoiceGroup[];
+  readonly onSelectProvider: (providerId: string) => void;
+  readonly onCancel: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+/**
+ * Peer-target Valdi surface for Assets provider selection (`chooseProvider`: Git & Cloud provisioning).
+ */
+export class AssetsProviderPickerSurface extends StatefulComponent<AssetsProviderPickerProps, Record<string, never>> {
+  state: Record<string, never> = {};
+
+  onCreate(): void {
+    registerHapticHandler(this.viewModel.onHaptic);
+  }
+
+  onViewModelUpdate(): void {
+    registerHapticHandler(this.viewModel.onHaptic);
+  }
+
+  onRender(): void {
+    const vm = this.viewModel;
+    const dark = Boolean(vm.dark);
+    const c = themeColors(dark);
+    const m = themeMetrics(vm.touch);
+
+    <view width="100%" padding={16} gap={16} backgroundColor={c.surface} borderRadius={m.radii.modal}>
+      <view flexDirection="row" alignItems="center" justifyContent="space-between" gap={12}>
+        <label value={vm.title} font={m.fonts.sectionTitle} color={c.ink} numberOfLines={1} flexShrink={1} />
+        <Button
+          id="oc-assets-provider-cancel"
+          title={vm.cancelLabel}
+          variant="ghost"
+          size="sm"
+          touch={vm.touch}
+          dark={dark}
+          onPress={vm.onCancel}
+        />
+      </view>
+      {vm.description ? (
+        <label value={vm.description} font={m.fonts.detail} color={c.muted} numberOfLines={3} />
+      ) : null}
+      <view width="100%" gap={16}>
+        {vm.groups.forEach((group) => {
+          if (group.items.length === 0) return;
+          <SettingsGroup key={group.id} title={group.title} touch={vm.touch} dark={dark}>
+            {group.items.forEach((item, idx) => {
+              <SettingsListItem
+                key={item.id}
+                id={`oc-assets-provider-${item.id}`}
+                icon={item.kind === "cloud" ? "server" : "link"}
+                title={item.label}
+                description={item.description}
+                divider={idx > 0}
+                touch={vm.touch}
+                dark={dark}
+                onOpen={item.disabled ? undefined : () => vm.onSelectProvider(item.id)}
+              />;
+            })}
+          </SettingsGroup>;
+        })}
+      </view>
+    </view>;
+  }
+}

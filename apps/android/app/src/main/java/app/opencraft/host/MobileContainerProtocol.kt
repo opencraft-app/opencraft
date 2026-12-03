@@ -45,6 +45,13 @@ data class MobileActionSheetItem(
     val disabled: Boolean = false,
 )
 
+data class MobileStageRect(
+    val x: Double,
+    val y: Double,
+    val width: Double,
+    val height: Double,
+)
+
 sealed interface MobileInboundLink {
     data class PairServer(val url: String) : MobileInboundLink
     data class PrefillSelfHostedSource(val url: String) : MobileInboundLink
@@ -95,6 +102,30 @@ sealed interface MobileContainerRequest {
     data class ModelPickerUpdate(val sessionId: String, val viewModelJson: String) : MobileContainerRequest
     data class ModelPickerDismiss(val sessionId: String) : MobileContainerRequest
 
+    data class NativeChatPresent(
+        val sessionId: String,
+        val stageRect: MobileStageRect?,
+        val viewModelJson: String,
+    ) : MobileContainerRequest
+
+    data class NativeChatUpdate(
+        val sessionId: String,
+        val stageRect: MobileStageRect?,
+        val viewModelJson: String,
+    ) : MobileContainerRequest
+
+    data class NativeChatDismiss(val sessionId: String) : MobileContainerRequest
+    data class SwitchBundledShell(val mode: String) : MobileContainerRequest
+    data class PairingBannerSync(
+        val visible: Boolean,
+        val tone: String? = null,
+        val title: String? = null,
+        val message: String? = null,
+        val actionLabel: String? = null,
+        val actionKind: String? = null,
+        val dismissible: Boolean? = null,
+    ) : MobileContainerRequest
+
     data class ApkUpdateDownload(
         val requestId: String,
         val url: String,
@@ -116,6 +147,7 @@ sealed interface MobileContainerEvent {
     data object Back : MobileContainerEvent
     data class Visibility(val active: Boolean) : MobileContainerEvent
     data class Pair(val url: String) : MobileContainerEvent
+    data class InboundLink(val rawUrl: String) : MobileContainerEvent
     data class NavigateSettings(val section: String) : MobileContainerEvent
     data class ThemePreference(val preference: String) : MobileContainerEvent
     data class ConfirmDialogResult(val requestId: String, val confirmed: Boolean) : MobileContainerEvent
@@ -131,6 +163,12 @@ sealed interface MobileContainerEvent {
 
     data class ModelPickerAction(val sessionId: String, val action: String, val value: String?) : MobileContainerEvent
     data class ModelPickerDismissed(val sessionId: String) : MobileContainerEvent
+    data class PairingBannerAction(val action: String) : MobileContainerEvent
+    data class NativeChatAction(
+        val sessionId: String,
+        val action: String,
+        val payloadJson: String,
+    ) : MobileContainerEvent
     data class ApkUpdateProgress(
         val requestId: String,
         val bytesDownloaded: Long,
@@ -153,7 +191,10 @@ sealed interface MobileContainerEvent {
             JSONObject()
                 .put("valdi", true)
                 .put("valdiNativeOverlay", false)
+                .put("valdiPairingOverlay", true)
                 .put("valdiModelSheet", true)
+                .put("valdiNativeChat", true)
+                .put("valdiPureNativeShell", true)
                 .put("qrScanner", true)
                 .put("notifications", true),
         )
@@ -166,6 +207,10 @@ sealed interface MobileContainerEvent {
             is Pair -> {
                 obj.put("type", "pair")
                 obj.put("url", url)
+            }
+            is InboundLink -> {
+                obj.put("type", "inbound-link")
+                obj.put("rawUrl", rawUrl)
             }
             is NavigateSettings -> {
                 obj.put("type", "navigate-settings")
@@ -207,6 +252,16 @@ sealed interface MobileContainerEvent {
             is ModelPickerDismissed -> {
                 obj.put("type", "model-picker-dismissed")
                 obj.put("sessionId", sessionId)
+            }
+            is PairingBannerAction -> {
+                obj.put("type", "pairing-banner-action")
+                obj.put("action", action)
+            }
+            is NativeChatAction -> {
+                obj.put("type", "native-chat-action")
+                obj.put("sessionId", sessionId)
+                obj.put("action", action)
+                obj.put("payloadJson", payloadJson)
             }
             is ApkUpdateProgress -> {
                 obj.put("type", "apk-update-progress")
@@ -471,7 +526,8 @@ object MobileContainerProtocol {
     }
 
     fun parseRequest(raw: String, expectedRuntimeId: String): MobileContainerRequest? {
-        if (raw.toByteArray(Charsets.UTF_8).size > 65536 || !isValidRuntimeId(expectedRuntimeId)) return null
+        val rawByteCount = raw.toByteArray(Charsets.UTF_8).size
+        if (rawByteCount > 4_194_304 || !isValidRuntimeId(expectedRuntimeId)) return null
         val obj = try {
             JSONObject(raw)
         } catch (_: Exception) {
@@ -480,6 +536,8 @@ object MobileContainerProtocol {
         if (obj.optInt("version", -1) != MobileContainerConstants.VERSION) return null
         if (optStrictString(obj, "runtimeId") != expectedRuntimeId) return null
         val type = optStrictString(obj, "type") ?: return null
+        val allowsLargePayload = type == "native-chat-present" || type == "native-chat-update"
+        if (!allowsLargePayload && rawByteCount > 65536) return null
 
         return when (type) {
             "ready" -> MobileContainerRequest.Ready
@@ -630,6 +688,68 @@ object MobileContainerProtocol {
                 val sessionId = optStrictString(obj, "sessionId") ?: return null
                 if (!requestIdRegex.matches(sessionId)) return null
                 MobileContainerRequest.ModelPickerDismiss(sessionId)
+            }
+            "native-chat-present", "native-chat-update" -> {
+                val sessionId = optStrictString(obj, "sessionId") ?: return null
+                val vmObj = obj.optJSONObject("viewModel") ?: return null
+                if (!requestIdRegex.matches(sessionId)) return null
+                val stageRect = if (obj.has("stageRect") && !obj.isNull("stageRect")) {
+                    val sr = obj.optJSONObject("stageRect") ?: return null
+                    val sx = sr.optDouble("x", Double.NaN)
+                    val sy = sr.optDouble("y", Double.NaN)
+                    val sw = sr.optDouble("width", Double.NaN)
+                    val sh = sr.optDouble("height", Double.NaN)
+                    if (!sx.isFinite() || !sy.isFinite() || !sw.isFinite() || sw <= 0.0 || !sh.isFinite() || sh <= 0.0) {
+                        return null
+                    }
+                    MobileStageRect(x = sx, y = sy, width = sw, height = sh)
+                } else {
+                    null
+                }
+                if (type == "native-chat-present") {
+                    MobileContainerRequest.NativeChatPresent(sessionId, stageRect, vmObj.toString())
+                } else {
+                    MobileContainerRequest.NativeChatUpdate(sessionId, stageRect, vmObj.toString())
+                }
+            }
+            "native-chat-dismiss" -> {
+                val sessionId = optStrictString(obj, "sessionId") ?: return null
+                if (!requestIdRegex.matches(sessionId)) return null
+                MobileContainerRequest.NativeChatDismiss(sessionId)
+            }
+            "switch-bundled-shell" -> {
+                val mode = optStrictString(obj, "mode") ?: return null
+                if (mode != "pure-native" && mode != "web") return null
+                MobileContainerRequest.SwitchBundledShell(mode)
+            }
+            "pairing-banner-sync" -> {
+                val visible = optStrictBoolean(obj, "visible") ?: return null
+                if (!visible) {
+                    MobileContainerRequest.PairingBannerSync(visible = false)
+                } else {
+                    val title = optStrictString(obj, "title") ?: return null
+                    if (title.isEmpty() || title.length > 240) return null
+                    val tone = optStrictString(obj, "tone")
+                    if (tone != null && tone !in setOf("info", "success", "warning", "danger")) return null
+                    val message = optStrictString(obj, "message")?.also { if (it.length > 600) return null }
+                    val actionLabel = optStrictString(obj, "actionLabel")?.also { if (it.isEmpty() || it.length > 80) return null }
+                    val actionKind = optStrictString(obj, "actionKind")
+                    if (actionKind != null && actionKind !in setOf("dismiss", "switch-computer")) return null
+                    val dismissible = if (obj.has("dismissible") && !obj.isNull("dismissible")) {
+                        optStrictBoolean(obj, "dismissible") ?: return null
+                    } else {
+                        null
+                    }
+                    MobileContainerRequest.PairingBannerSync(
+                        visible = true,
+                        tone = tone,
+                        title = title,
+                        message = message,
+                        actionLabel = actionLabel,
+                        actionKind = actionKind,
+                        dismissible = dismissible,
+                    )
+                }
             }
             "apk-update-download" -> {
                 val reqId = optStrictString(obj, "requestId") ?: return null

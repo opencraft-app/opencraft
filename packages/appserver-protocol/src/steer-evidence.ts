@@ -12,6 +12,8 @@
  */
 
 /** Capability id a client declares to opt into per-input steer evidence. */
+import { portableStructuredClone } from "./portable-runtime";
+
 export const OPENCRAFT_STEER_EVIDENCE_EXTENSION = "opencraft/steer-evidence";
 
 /** Additive notification method; old consumers ignore unknown methods. */
@@ -156,7 +158,7 @@ export function parseSteerStatusResult(value: unknown): OpenCraftSteerStatusResu
       || !['pending','registered','queued','delivered','context-confirmed','evidence-observed','withdrawn','too-late','rejected','failed','unknown'].includes(String(row.outcome))) return null;
     const evidence = object(row.evidence)!;
     if (['evidenceKind','evidenceRef','nativeInputId','runId'].some(k => evidence[k] !== undefined && typeof evidence[k] !== 'string')) return null;
-    inputs.push(structuredClone(row) as unknown as SteerInputStatus);
+    inputs.push(portableStructuredClone(row) as unknown as SteerInputStatus);
   }
   return { schemaVersion: 1, inputs };
 }

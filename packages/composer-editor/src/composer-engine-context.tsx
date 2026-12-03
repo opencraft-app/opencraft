@@ -27,24 +27,37 @@ export function useComposerEngineContext(): ComposerEngineKind {
   return useContext(ComposerEngineContext);
 }
 
-export const SwitchableOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCraftComposerProps>(
-  function SwitchableOpenCraftComposer(props, ref) {
-    const engine = useComposerEngineContext();
-    const isValdi = engine === "valdi";
-    const [valdiMod, setValdiMod] = useState<ValdiComposerModule | null>(() => cachedValdiComposerModule);
+export const SwitchableOpenCraftComposer = forwardRef<
+  OpenCraftComposerHandle,
+  OpenCraftComposerProps
+>(function SwitchableOpenCraftComposer(props, ref) {
+  const engine = useComposerEngineContext();
+  const [valdiMod, setValdiMod] = useState<ValdiComposerModule | null>(() => cachedValdiComposerModule);
 
-    useEffect(() => {
-      if (!isValdi || valdiMod) return;
-      let cancelled = false;
-      void preloadValdiComposer().then((loaded) => {
-        if (!cancelled) setValdiMod(loaded);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, [isValdi, valdiMod]);
+  useEffect(() => {
+    if (engine !== "valdi" || cachedValdiComposerModule || valdiMod) return;
+    let cancelled = false;
+    void preloadValdiComposer().then((loaded) => {
+      if (!cancelled) setValdiMod(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, valdiMod]);
 
-    const ActiveComposer = isValdi && valdiMod ? valdiMod.ValdiOpenCraftComposer : OpenCraftComposer;
-    return <ActiveComposer {...props} ref={ref} />;
-  },
-);
+  if (engine === "valdi") {
+    const ActiveValdi = (cachedValdiComposerModule ?? valdiMod)?.ValdiOpenCraftComposer;
+    if (!ActiveValdi) {
+      return (
+        <div
+          className="opencraft-composer-stack opencraft-composer-stack--valdi"
+          data-composer-engine="valdi"
+          data-loading="true"
+          style={{ minHeight: props.presentation === "message" ? 44 : 84, width: "100%" }}
+        />
+      );
+    }
+    return <ActiveValdi {...props} ref={ref} />;
+  }
+  return <OpenCraftComposer {...props} ref={ref} />;
+});

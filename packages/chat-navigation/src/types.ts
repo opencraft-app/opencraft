@@ -1,3 +1,4 @@
+import "@opencraft/appserver-protocol/portable-runtime";
 import type { MessageSender } from "@opencraft/appserver-protocol";
 
 export type ConversationNavigationPhase =

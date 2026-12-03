@@ -17,11 +17,11 @@ const emptySubscribe = () => () => {};
 const emptySnapshot = () => null;
 
 const LazyValdiPluginsSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function PluginsSettingsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").PluginsSettingsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").PluginsSettingsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -35,7 +35,7 @@ const LazyValdiPluginsSettings = lazy(async () => {
   return { default: PluginsSettingsMount };
 });
 
-function resolvePluginIcon(id: string, capabilities: readonly string[]): import("@opencraft/design-system-web/valdi").IconName {
+function resolvePluginIcon(id: string, capabilities: readonly string[]): import("@opencraft/design-system-web/valdi-pages").IconName {
   const lower = `${id} ${capabilities.join(" ")}`.toLowerCase();
   if (lower.includes("voice") || lower.includes("image") || lower.includes("theme") || lower.includes("appearance")) {
     return "sparkle";
@@ -188,7 +188,7 @@ export function ExtensionLibrary({
     [change, confirmRemoveCancelLabel, confirmRemoveConfirmLabel, confirmRemoveMessage, confirmRemoveTitle, manager],
   );
 
-  const items: readonly import("@opencraft/design-system-web/valdi").PluginCatalogItem[] = useMemo(
+  const items: readonly import("@opencraft/design-system-web/valdi-pages").PluginCatalogItem[] = useMemo(
     () =>
       catalog.map((row) => {
         const sourceLabel = row.source === "builtin" ? builtinLabel : installedLabel;
@@ -225,7 +225,7 @@ export function ExtensionLibrary({
     [builtinLabel, catalog, errors, formatStatus, installedLabel, intl, pending, sameLanguage],
   );
 
-  const detailModel: import("@opencraft/design-system-web/valdi").PluginDetailModel | undefined = useMemo(
+  const detailModel: import("@opencraft/design-system-web/valdi-pages").PluginDetailModel | undefined = useMemo(
     () =>
       detailRow
         ? {
@@ -315,7 +315,7 @@ export function ExtensionLibrary({
     requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
   }, []);
 
-  const viewModel: import("@opencraft/design-system-web/valdi").PluginsSettingsProps = useMemo(
+  const viewModel: import("@opencraft/design-system-web/valdi-pages").PluginsSettingsProps = useMemo(
     () => ({
       dark: appearance.resolvedTheme === "dark",
       showHeader: standalone,

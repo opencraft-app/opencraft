@@ -2,7 +2,7 @@ import { elapsedClock, type ElapsedClock } from "@opencraft/appserver-client/clo
 import { executionEngineExtension } from "@opencraft/appserver-client";
 import { Context, Service } from "@deepseek-ai/cordis";
 import { AppServerClientError, AppServerRpcError, isRetryableAppServerRpcError, isHistoryResponseTooLargeError, type AppServerClient } from "@opencraft/appserver-client";
-import { OPENCRAFT_RESUME_HISTORY_EXTENSION, buildResumeHistoryRequest, type AppServerThread, type ThreadHistoryCheckpoint, type ThreadResumeParams, type ThreadResumeResponse, type ThreadForkResponse, type AppServerThreadItem } from "@opencraft/appserver-protocol";
+import { OPENCRAFT_RESUME_HISTORY_EXTENSION, buildResumeHistoryRequest, createPortableAbortController, type AppServerThread, type ThreadHistoryCheckpoint, type ThreadResumeParams, type ThreadResumeResponse, type ThreadForkResponse, type AppServerThreadItem } from "@opencraft/appserver-protocol";
 
 import type { DerivedHistoryPorts, DerivedReadContext } from "./derived-history";
 import type { HydratedThreadHistory, ResumeHistoryContext } from "./history-strategies";
@@ -291,7 +291,7 @@ export class ThreadResumeCoordinatorService extends Service {
   ): Promise<T> {
     if (this.disposed || signal?.aborted) return Promise.reject(historyAborted());
     const generation = this.client.connectionGeneration;
-    const controller = new AbortController();
+    const controller = createPortableAbortController();
     let active = true, budgetTicket = 0;
     let deadline: number | undefined, budgetError: Error | undefined, failure: Error | undefined;
     let timer: { handle: unknown } | null = null;

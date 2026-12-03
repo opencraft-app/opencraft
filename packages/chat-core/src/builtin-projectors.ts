@@ -1,4 +1,4 @@
-import { parseInputDeliveryReceipt } from "@opencraft/appserver-protocol";
+import { decodeUtf8, encodeUtf8, parseInputDeliveryReceipt, utf8ByteLength } from "@opencraft/appserver-protocol";
 import { userInputQuestionExtensions } from "./request-user-input";
 import { appEnvelope, MCP_APPS_NAMESPACE } from "@opencraft/appserver-protocol/mcp-apps";
 import { asItemId } from "./identity";
@@ -205,7 +205,7 @@ function userMessageAttachments(
     const preceding = content[index - 1];
     if (preceding?.type !== "text") return [];
     const fullSpan = preceding.textElements.some((element) => element.byteRange.start === 0
-      && element.byteRange.end === new TextEncoder().encode(preceding.text).length
+      && element.byteRange.end === utf8ByteLength(preceding.text)
       && (element.placeholder === "opencraft:staged-file:v1"
         // The first Host build used an empty placeholder. Match its complete
         // generated locator, never an arbitrary user-written file path.
@@ -281,18 +281,17 @@ function userMessageText(content: readonly UserMessageContentPart[]): string {
     // AppServer byte ranges refer to UTF-8, not JavaScript string indices.
     // An empty placeholder is an explicit UI-only span: the model still sees
     // its text, while the user message renders the neighboring attachment.
-    const bytes = new TextEncoder().encode(part.text);
-    const decoder = new TextDecoder();
+    const bytes = encodeUtf8(part.text);
     const ordered = [...hidden].sort((left, right) => left.byteRange.start - right.byteRange.start);
     let cursor = 0;
     let visible = "";
     for (const element of ordered) {
       const { start, end } = element.byteRange;
       if (start < cursor || end > bytes.length) return [part.text];
-      visible += decoder.decode(bytes.slice(cursor, start));
+      visible += decodeUtf8(bytes.slice(cursor, start));
       cursor = end;
     }
-    visible += decoder.decode(bytes.slice(cursor));
+    visible += decodeUtf8(bytes.slice(cursor));
     return visible.length === 0 ? [] : [visible];
   }).join("\n");
 }

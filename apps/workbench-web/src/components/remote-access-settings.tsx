@@ -220,11 +220,11 @@ interface RelayStatusSnapshot {
 }
 
 const LazyValdiRemoteAccessSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function RemoteAccessSettingsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").RemoteAccessSettingsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").RemoteAccessSettingsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -610,7 +610,7 @@ export function RemoteAccessSettings({
   const displayedDeviceName = deviceNameDraft ?? status?.machineName ?? "";
 
   const viewModel = useMemo(
-    (): import("@opencraft/design-system-web/valdi").RemoteAccessSettingsProps => ({
+    (): import("@opencraft/design-system-web/valdi-pages").RemoteAccessSettingsProps => ({
       dark: isDark,
       touch,
       narrow,

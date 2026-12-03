@@ -6,7 +6,6 @@ import type { HostThreadCatalogState } from "../runtime/thread-catalog-query";
 import { useShellNavigationBridge } from "./shell-presentation";
 import type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
 import type { ThreadActionCallbacks, ThreadActionCapabilities } from "./thread-management";
-import "./valdi-surfaces.scss";
 
 export type { NavigationAction as SidebarActionItem } from "./shell-navigation/navigation-action";
 

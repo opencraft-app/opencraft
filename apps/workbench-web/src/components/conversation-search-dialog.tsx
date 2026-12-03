@@ -15,13 +15,15 @@ import {
 import { requestMobileHaptic } from "../runtime/mobile-valdi-bridge";
 import { useValdiTouchDensity } from "../runtime/valdi-touch-density";
 import type { ConversationSearchTarget } from "./conversation-search";
+import { ModalSurface } from "./modal/modal-surface";
 import { useDismissSidebarAfterSelection } from "./shell-presentation";
 import type { SidebarThread } from "./sidebar";
 import { useConversationContentSearch } from "./use-conversation-content-search";
+import "./conversation-search.scss";
 import "./valdi-surfaces.scss";
 
 const LazyValdiConversationSearch = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-core");
   function SearchMount({ viewModel }: { readonly viewModel: ConversationSearchSurfaceProps }) {
     return (
       <mod.ValdiSurface
@@ -313,5 +315,23 @@ export function ConversationSearchDialogContent({
         <LazyValdiConversationSearch viewModel={viewModel} />
       </Suspense>
     </div>
+  );
+}
+
+export function ConversationSearchDialogModal(
+  props: Parameters<typeof ConversationSearchDialogContent>[0],
+) {
+  const intl = useIntl();
+  return (
+    <ModalSurface
+      label={intl.formatMessage({ id: "sidebar.search", defaultMessage: "Search conversations" })}
+      appearance="utility"
+      size="wide"
+      showCloseButton={false}
+      className="conversation-search valdi-modal-host-surface valdi-conversation-search-modal"
+      onDismiss={props.onClose}
+    >
+      <ConversationSearchDialogContent {...props} />
+    </ModalSurface>
   );
 }

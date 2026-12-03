@@ -3,6 +3,10 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "sideEffects": [
+    "*.scss",
+    "*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./valdi-composer": "./src/valdi-composer-editor.tsx",

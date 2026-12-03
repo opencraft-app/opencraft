@@ -1,5 +1,5 @@
 import { AppServerClientError, AppServerRpcError, isHistoryResponseTooLargeError, type AppServerClient } from "@opencraft/appserver-client";
-import type { AppServerThread, AppServerThreadItem, AppServerTurn, MessageSender, ThreadHistoryCheckpoint, ThreadHistoryRecovery, ThreadItemsListRequest, ThreadItemsListResponse, ThreadTurnsListResponse } from "@opencraft/appserver-protocol";
+import { utf8ByteLength, type AppServerThread, type AppServerThreadItem, type AppServerTurn, type MessageSender, type ThreadHistoryCheckpoint, type ThreadHistoryRecovery, type ThreadItemsListRequest, type ThreadItemsListResponse, type ThreadTurnsListResponse } from "@opencraft/appserver-protocol";
 import { HISTORY_PREVIEW_CURSOR_EXPIRED } from "@opencraft/appserver-protocol/history-preview";
 import { readTurnsPage, type HydratedThreadHistory, type PassiveHistoryRequest, type ResumeHistoryContext, type ThreadHistoryStrategyRegistryService } from "./history-strategies";
 import {
@@ -118,16 +118,15 @@ async function fetchAllTurnItems(
   let cursor: string | null = null;
   let limit = 100;
   let totalBytes = 0;
-  const encoder = new TextEncoder();
   while (true) {
     const page = await fetchItemsPage(context, turnId, cursor, limit, "asc");
     limit = page.limit;
     for (const item of page.items) if (!seenIds.has(item.id)) {
       seenIds.add(item.id);
-      const bytes = encoder.encode(JSON.stringify(item)).length;
+      const bytes = utf8ByteLength(JSON.stringify(item));
       const visible = bytes > 64 * 1024 || totalBytes + bytes > 7 * 1024 * 1024
         ? deferredLocalItem(item, turnId, cursor) : item;
-      totalBytes += encoder.encode(JSON.stringify(visible)).length;
+      totalBytes += utf8ByteLength(JSON.stringify(visible));
       if (totalBytes > 8 * 1024 * 1024) throw new AppServerRpcError({ code: -32072,
         message: "History Item metadata exceeds page budget", data: { code: "HISTORY_RESPONSE_TOO_LARGE" } });
       items.push(visible);

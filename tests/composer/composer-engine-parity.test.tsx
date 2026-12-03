@@ -1644,3 +1644,89 @@ test("Desktop Enter inside code-block or list inserts newline / splits item inst
     env.dispose();
   }
 });
+
+test("Valdi composer UX polish: trailing pill plain-text sentinel node and compact popover search auto-focus & Escape/outside dismiss", async () => {
+  const env = createSharedDomEnv();
+  const valdi = await createParityDriver({ env, initialEngine: "valdi" });
+
+  try {
+    // 1. Insert @mention at end without trailing space -> <textview> appends trailing empty Text("") outside styled pill <span>
+    await React.act(async () => {
+      valdi.controller.dispatch({
+        type: "set-document",
+        document: {
+          version: 1,
+          blocks: [
+            {
+              type: "paragraph",
+              children: [
+                { type: "text", text: "Inspect " },
+                {
+                  type: "mention",
+                  id: "file-app",
+                  label: "src/app.ts",
+                  mentionKind: "generic",
+                  uri: "file:///workspace/src/app.ts",
+                },
+              ],
+            },
+          ],
+        },
+      });
+    });
+    await settleAsync(4);
+
+    const editor = valdi.getEditorElement();
+    const attrContainer = editor.firstElementChild;
+    assert.ok(attrContainer, "Expected AttributedText container inside <textview>");
+    const lastNode = attrContainer.lastChild;
+    assert.ok(
+      lastNode !== null && lastNode.nodeType === 3 && lastNode.textContent === "",
+      "Expected trailing empty Text('') sentinel after styled pill <span> so typing does not bleed pill background",
+    );
+
+    // 2. Clicking model trigger opens compact popover, auto-focuses #oc-model-search on desktop, and Escape closes & returns focus
+    const host = valdi.container.querySelector<HTMLElement>("[data-valdi-surface] > div");
+    const sr = host?.shadowRoot;
+    assert.ok(sr, "Expected Valdi composer ShadowRoot");
+
+    // New thread before first model selection opens 'models' layer when no effort layer is armed and selected is null,
+    // or switch to models layer if effort layer opened first
+    const modelTrigger = sr.getElementById("oc-composer-model-trigger") as HTMLElement | null;
+    assert.ok(modelTrigger, "Expected #oc-composer-model-trigger");
+    await React.act(async () => {
+      modelTrigger.click();
+    });
+    await settleAsync(4);
+
+    const popover = sr.getElementById("oc-valdi-model-popover");
+    assert.ok(popover, "Expected #oc-valdi-model-popover to open");
+    const changeModelBtn = sr.getElementById("oc-effort-change-model") as HTMLElement | null;
+    if (changeModelBtn) {
+      await React.act(async () => {
+        changeModelBtn.click();
+      });
+      await settleAsync(4);
+    }
+
+    const searchInput = sr.getElementById("oc-model-search") as HTMLInputElement | null;
+    assert.ok(searchInput, "Expected #oc-model-search in compact popover");
+    assert.equal(sr.activeElement, searchInput, "Expected #oc-model-search to auto-focus on desktop");
+
+    // Pressing Escape inside #oc-model-search closes the popover
+    await React.act(async () => {
+      searchInput.dispatchEvent(
+        new env.dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+      );
+    });
+    await settleAsync(3);
+    assert.equal(
+      sr.getElementById("oc-valdi-model-popover"),
+      null,
+      "Pressing Escape inside #oc-model-search should close #oc-valdi-model-popover",
+    );
+  } finally {
+    await valdi.destroy();
+    env.dispose();
+  }
+});

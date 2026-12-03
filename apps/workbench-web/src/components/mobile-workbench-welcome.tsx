@@ -8,11 +8,11 @@ import { mobileConnectionMessages } from "./mobile-connection-messages";
 import "./mobile-workbench-welcome.scss";
 
 const LazyValdiMobileWelcome = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function ValdiMobileWelcomeMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").MobileWelcomeProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").MobileWelcomeProps;
   }) {
     return (
       <mod.ValdiSurface

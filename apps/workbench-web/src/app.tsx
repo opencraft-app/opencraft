@@ -203,8 +203,10 @@ const AgentUsage = lazy(() => import("./components/agent-usage").then(module => 
 const ConversationContextUsage = lazy(() => import("./components/agent-usage").then(module => ({ default: module.ConversationContextUsage })));
 import { DraftSetupNotice } from "./components/draft-setup-notice";
 import { NewThreadDraftPage } from "./components/new-thread-draft-page";
-const NativeValdiChatSync = lazy(() => import("./runtime/native-chat-bridge").then(module => ({ default: module.NativeValdiChatSync })));
-import { mobileContainerSupportsValdi } from "./runtime/mobile-container";
+import { useMobileNativeChatEnabled } from "./runtime/use-mobile-native-chat";
+const LazyNativeValdiChatSync = lazy(() =>
+  import("./runtime/native-chat-bridge").then((module) => ({ default: module.NativeValdiChatSync })),
+);
 import { isWorkbenchToolPage } from "./runtime/workbench-tool-pages";
 import { WorkbenchToolNavigation, useWorkbenchToolActions } from "./components/workbench-tool-navigation";
 import { InternalDeveloperModeGate } from "./components/internal-developer-mode-gate";
@@ -1474,6 +1476,7 @@ export function App({
   }, [browserWorkbench, conversationResourceOwnerId, panelPresentationId]);
 
   const openPagesInRightPanel = useOpenPagesInRightPanel();
+  const mobileNativeChatEnabled = useMobileNativeChatEnabled();
 
   const openChatResource = useCallback(
     (target: string, decision: ChatResourceDecision, intent?: ChatResourceOpenIntent) => {
@@ -2779,192 +2782,190 @@ export function App({
             hidden={!conversationSurfaceVisible}
             inert={!conversationRouteOpen || undefined}
           >
-        {mobileContainerSupportsValdi() ? <Suspense fallback={null}><NativeValdiChatSync
-          active={
-            conversationRouteOpen &&
-            !routeSettingsOpen &&
-            !standaloneManagementOpen &&
-            visibleOnboardingOverlay === null &&
-            connectionInterventionNode === null &&
-            archivePresentation.banner !== "replace" &&
-            unavailableThreadReason === null
-          }
-          conversationKey={draft !== null ? `draft:${draft.id}` : `thread:${snapshot.hostId}:${activeThreadId ?? "none"}`}
-          dark={appearanceTheme.resolvedTheme === "dark"}
-          title={
-            draft !== null && draft.submission === null
-              ? branding.name
-              : (displayHeader?.title || intl.formatMessage({ id: "sidebar.newChat", defaultMessage: "New chat" }))
-          }
-          subtitle={
-            draft !== null && draft.submission === null
-              ? (draft.target.execution.workspace.cwd ?? activeHost.label)
-              : (conversationCwd ?? activeHost.label)
-          }
-          isStreaming={draft === null && isStreaming}
-          isRecovering={connectionFeedback.pending}
-          isReconnecting={connectionFeedback.pending || snapshot.phase === "reconnecting"}
-          isUnstable={connectionFeedback.warning}
-          isStopping={snapshot.conversation?.activeTurn?.status === "interrupting"}
-          showRightPanelButton={!panelHost && conversationRightPanelAvailable && presentation.rightPanel}
-          isNewThreadDraft={draft !== null && draft.submission === null}
-          workspaceLabel={draft !== null ? draft.target.execution.workspace.cwd : conversationCwd}
-          hostLabel={activeHost.label}
-          bannerMessage={
-            snapshot.phase === "reconnecting"
-              ? intl.formatMessage({ id: "chat.composer.reconnecting", defaultMessage: "Reconnecting…" })
-              : snapshot.conversation?.continuation.error
-                ? (snapshot.conversation.continuation.error instanceof Error
-                    ? snapshot.conversation.continuation.error.message
-                    : String(snapshot.conversation.continuation.error))
-                : null
-          }
-          bannerTone={snapshot.conversation?.continuation.error ? "danger" : "warning"}
-          timeline={draft === null && archivePresentation.showHistory ? visibleTimeline : null}
-          historyHasOlder={Boolean((!showingDisplayCache || canReadArchivedHistory) && snapshot.conversation?.history.hasOlder)}
-          historyLoadingOlder={Boolean(snapshot.conversation?.history.loading)}
-          readOnlyTurnIds={archivedReadOnlyTurnIds ?? (display.source === "mixed" ? display.cachedTurnIds : undefined)}
-          continuableTurnId={showingDisplayCache ? null : snapshot.conversation?.continuation.turnId}
-          canForkTurn={
-            !showingDisplayCache &&
-            snapshot.conversation?.authoritative === true &&
-            activeThreadId !== null &&
-            !activeThreadId.startsWith("codex_") &&
-            hostCatalog.threadManagement.capabilities(snapshot.hostId, activeThreadId).fork
-          }
-          canReviewTurnDiff={true}
-          cwd={conversationCwd}
-          pendingInteraction={draft === null ? pendingInteraction : null}
-          composerController={composerController}
-          composerVisible={!activeHostViewOnlyShare && !(draft === null && activeHostOfflineReadOnly)}
-          composerDisabled={
-            draft !== null && draft.submission === null
-              ? (placementBlocksSubmission || recoveryAccessFailure !== null || draftSetupKind === "models" || (draftSetupKind === "catalog-error" && composerCatalog.models.length === 0) || (supportsModelSetup && modelReadiness.isPending))
-              : (draft !== null && draftSubmissionOwnsNavigation(draft.phase))
-          }
-          submissionDisabled={
-            draft !== null && draft.submission === null
-              ? false
-              : (draft !== null || (activeThreadLease === null && localOutbox === null))
-          }
-          placeholderPending={recoveryPlaceholder !== undefined}
-          placeholder={recoveryPlaceholder ?? undefined}
-          defaultFollowUpAction={embedded ? "queue" : defaultFollowUpAction}
-          availableFollowUpActions={
-            followUpCapability?.queue === false && followUpCapability?.steer === false
-              ? []
-              : snapshot.phase !== "ready" ||
-                  snapshot.conversation?.authoritative !== true ||
-                  snapshot.conversation.queuedSubmissions.some((item) => item.local && item.state === "unknown")
-                ? ["queue"]
-                : (["steer", "queue"] as const).filter(
-                    (action) =>
-                      followUpCapability?.[action] !== false &&
-                      runtime.resources.host.canRequest?.(action === "queue" ? "thread/queue/add" : "turn/steer") !== false,
-                  )
-          }
-          modelSelectionPolicy={modelSelectionPolicy}
-          selectionCatalog={composerSelectionCatalog}
-          catalog={composerSuggestionCatalog}
-          shortcutCommands={
-            draft !== null && draft.submission === null
-              ? hostShortcutCommands
-              : threadShortcutCommands
-          }
-          effectiveSelections={
-            draft !== null && draft.submission === null
-              ? (modelSelectionPolicy === "session" ? undefined : composerCatalog.newThreadDefaults ?? undefined)
-              : {
-                  model: snapshot.conversation?.execution.model,
-                  effort: snapshot.conversation?.execution.effort,
-                  serviceTier: snapshot.conversation?.execution.serviceTier,
-                  permissionProfile: snapshot.conversation?.execution.permissionProfile,
-                }
-          }
-          queuedSubmissions={
-            draft === null
-              ? visibleQueuedSubmissions(
-                  snapshot.conversation?.queuedSubmissions ?? localQueuedSubmissions,
-                  visibleTimeline,
-                )
-                  .filter(
-                    (submission) =>
-                      !deliveryRecovery.byClientId.has(submission.clientMessageId) &&
-                      !deliveryRecovery.detached.some((row) => row.clientMessageId === submission.clientMessageId),
-                  )
-                  .map((submission) =>
-                    queuedSubmissionPresentation(submission, queueReorderable, identityAvatar, intl),
-                  )
-              : undefined
-          }
-          onNewChat={invokeHeaderHome}
-          onOpenSearch={() => setConversationSearchOpen(true)}
-          onOpenWorkspacePicker={browseWorkspace}
-          onLoadOlder={
-            (!showingDisplayCache || canReadArchivedHistory) && snapshot.conversation?.history.hasOlder
-              ? loadOlderConversation
-              : undefined
-          }
-          onContinueTurn={
-            showingDisplayCache
-              ? undefined
-              : (turnId) => {
-                  const placement = captureLatestTurnPlacement();
-                  void activeThreadLease?.continueTurn(turnId).catch(() => {
-                    clearLatestTurnPlacement(placement);
-                  });
-                }
-          }
-          onForkTurn={
-            !showingDisplayCache &&
-            snapshot.conversation?.authoritative === true &&
-            activeThreadId !== null &&
-            !activeThreadId.startsWith("codex_") &&
-            hostCatalog.threadManagement.capabilities(snapshot.hostId, activeThreadId).fork
-              ? (turnId) =>
-                  forkAndOpenThread({
-                    routeScopeId: () => workbenchNavigation.getSnapshot().routeScopeId,
-                    fork: () => hostCatalog.threadManagement.fork(snapshot.hostId, activeThreadId, turnId),
-                    refreshThreads: refreshConversationCatalog,
-                    openThread: (childId) =>
-                      hostCatalog.navigate(createWorkbenchThreadLocation(snapshot.hostId, childId)),
-                  })
-              : undefined
-          }
-          onOpenResource={openChatResource}
-          onReviewTurnDiff={openTurnDiffReview}
-          onOpenSubagent={
-            showingDisplayCache
-              ? undefined
-              : (threadId) => {
-                  void hostCatalog.navigate(createWorkbenchThreadLocation(snapshot.hostId, threadId));
-                }
-          }
-          onRespondInteraction={showingDisplayCache ? undefined : respondToInteraction}
-          onSubmit={sendMessage}
-          onCancelStream={() => cancelStream({ trigger: "pointer", isTrusted: true, occurredAt: Date.now() })}
-          onWithdrawQueuedSubmission={(id) =>
-            queueOperation("withdraw", id, async () => {
-              if (activeThreadLease) await activeThreadLease.withdrawQueuedSubmission(id);
-              else if (localOutbox) await localOutbox.withdraw(id);
-              else throw new Error("No local message owner");
-            })
-          }
-          onRetryLocalQueuedSubmission={(id) =>
-            queueOperation("retry", id, () => deliveryRecoveryActions.onRetry(id))
-          }
-          onDeleteQueuedSubmission={(id) =>
-            queueOperation("delete", id, () => deleteQueuedSubmission(id))
-          }
-          onSteerQueuedSubmission={(id) =>
-            queueOperation("steer", id, () => steerQueuedSubmission(id))
-          }
-          onResumeQueuedSubmissions={() =>
-            queueOperation("resume", "resume", () => resumeQueuedSubmissions())
-          }
-          onResolveAttachment={resolveActiveHostAttachment}
-          onRemoveAttachment={removeActiveHostAttachment}
-        /></Suspense> : null}
+        {mobileNativeChatEnabled ? (
+          <Suspense fallback={null}>
+            <LazyNativeValdiChatSync
+              active={
+                conversationRouteOpen &&
+                !routeSettingsOpen &&
+                !standaloneManagementOpen &&
+                visibleOnboardingOverlay === null &&
+                connectionInterventionNode === null &&
+                archivePresentation.banner !== "replace" &&
+                unavailableThreadReason === null
+              }
+              conversationKey={draft !== null ? `draft:${draft.id}` : `thread:${snapshot.hostId}:${activeThreadId ?? "none"}`}
+              dark={appearanceTheme.resolvedTheme === "dark"}
+              title={
+                draft !== null && draft.submission === null
+                  ? branding.name
+                  : (displayHeader?.title || intl.formatMessage({ id: "sidebar.newChat", defaultMessage: "New chat" }))
+              }
+              subtitle={
+                draft !== null && draft.submission === null
+                  ? (draft.target.execution.workspace.cwd ?? activeHost.label)
+                  : (conversationCwd ?? activeHost.label)
+              }
+              isStreaming={draft === null && isStreaming}
+              isRecovering={connectionFeedback.pending}
+              isReconnecting={connectionFeedback.pending || snapshot.phase === "reconnecting"}
+              isUnstable={connectionFeedback.warning}
+              isStopping={snapshot.conversation?.activeTurn?.status === "interrupting"}
+              showRightPanelButton={!panelHost && conversationRightPanelAvailable && presentation.rightPanel}
+              isNewThreadDraft={draft !== null && draft.submission === null}
+              workspaceLabel={draft !== null ? draft.target.execution.workspace.cwd : conversationCwd}
+              hostLabel={activeHost.label}
+              bannerMessage={
+                snapshot.phase === "reconnecting"
+                  ? intl.formatMessage({ id: "chat.composer.reconnecting", defaultMessage: "Reconnecting…" })
+                  : snapshot.conversation?.continuation.error
+                    ? (snapshot.conversation.continuation.error instanceof Error
+                        ? snapshot.conversation.continuation.error.message
+                        : String(snapshot.conversation.continuation.error))
+                    : null
+              }
+              bannerTone={snapshot.conversation?.continuation.error ? "danger" : "warning"}
+              timeline={draft === null && archivePresentation.showHistory ? visibleTimeline : null}
+              historyHasOlder={Boolean((!showingDisplayCache || canReadArchivedHistory) && snapshot.conversation?.history.hasOlder)}
+              historyLoadingOlder={Boolean(snapshot.conversation?.history.loading)}
+              readOnlyTurnIds={archivedReadOnlyTurnIds ?? (display.source === "mixed" ? display.cachedTurnIds : undefined)}
+              continuableTurnId={showingDisplayCache ? null : snapshot.conversation?.continuation.turnId}
+              canForkTurn={
+                !showingDisplayCache &&
+                snapshot.conversation?.authoritative === true &&
+                activeThreadId !== null &&
+                !activeThreadId.startsWith("codex_") &&
+                hostCatalog.threadManagement.capabilities(snapshot.hostId, activeThreadId).fork
+              }
+              canReviewTurnDiff={true}
+              cwd={conversationCwd}
+              pendingInteraction={draft === null ? pendingInteraction : null}
+              interactionDraftStore={interactionDraftStore}
+              interactionDraftScope={activeThreadId === null ? undefined : JSON.stringify([snapshot.hostId, activeThreadId, activeConversationRestoreKey])}
+              pendingInteractionTurnId={snapshot.conversation?.pendingInteractions.find(interaction => interaction.requestId === pendingInteraction?.requestId)?.turnId}
+              queuedAsyncQuestionIds={queuedAsyncQuestionIds}
+              onAnswerAsyncQuestion={!showingDisplayCache && snapshot.phase === "ready" ? answerAsyncQuestion : undefined}
+              composerController={composerController}
+              composerVisible={!activeHostViewOnlyShare && !(draft === null && activeHostOfflineReadOnly)}
+              composerDisabled={
+                draft !== null && draft.submission === null
+                  ? placementBlocksSubmission ||
+                    recoveryAccessFailure !== null ||
+                    draftSetupKind === "models" ||
+                    (draftSetupKind === "catalog-error" && composerCatalog.models.length === 0) ||
+                    (supportsModelSetup && modelReadiness.isPending)
+                  : draft !== null && draftSubmissionOwnsNavigation(draft.phase)
+              }
+              submissionDisabled={
+                draft !== null && draft.submission === null
+                  ? false
+                  : draft !== null || (activeThreadLease === null && localOutbox === null)
+              }
+              placeholderPending={recoveryPlaceholder !== undefined}
+              placeholder={recoveryPlaceholder ?? undefined}
+              defaultFollowUpAction={embedded ? "queue" : defaultFollowUpAction}
+              availableFollowUpActions={
+                followUpCapability?.queue === false && followUpCapability?.steer === false
+                  ? []
+                  : snapshot.phase !== "ready" ||
+                      snapshot.conversation?.authoritative !== true ||
+                      snapshot.conversation.queuedSubmissions.some((item) => item.local && item.state === "unknown")
+                    ? ["queue"]
+                    : (["steer", "queue"] as const).filter(
+                        (action) =>
+                          followUpCapability?.[action] !== false &&
+                          runtime.resources.host.canRequest?.(action === "queue" ? "thread/queue/add" : "turn/steer") !== false,
+                      )
+              }
+              modelSelectionPolicy={modelSelectionPolicy}
+              selectionCatalog={composerSelectionCatalog}
+              catalog={composerSuggestionCatalog}
+              shortcutCommands={draft !== null && draft.submission === null ? hostShortcutCommands : threadShortcutCommands}
+              effectiveSelections={
+                draft !== null && draft.submission === null
+                  ? (modelSelectionPolicy === "session" ? undefined : composerCatalog.newThreadDefaults ?? undefined)
+                  : {
+                      model: snapshot.conversation?.execution.model,
+                      effort: snapshot.conversation?.execution.effort,
+                      serviceTier: snapshot.conversation?.execution.serviceTier,
+                      permissionProfile: snapshot.conversation?.execution.permissionProfile,
+                    }
+              }
+              queuedSubmissions={
+                draft === null
+                  ? visibleQueuedSubmissions(
+                      snapshot.conversation?.queuedSubmissions ?? localQueuedSubmissions,
+                      visibleTimeline,
+                    )
+                      .filter(
+                        (submission) =>
+                          !deliveryRecovery.byClientId.has(submission.clientMessageId) &&
+                          !deliveryRecovery.detached.some((row) => row.clientMessageId === submission.clientMessageId),
+                      )
+                      .map((submission) => queuedSubmissionPresentation(submission, queueReorderable, identityAvatar, intl))
+                  : undefined
+              }
+              onNewChat={invokeHeaderHome}
+              onOpenSearch={() => setConversationSearchOpen(true)}
+              onOpenWorkspacePicker={browseWorkspace}
+              onLoadOlder={
+                (!showingDisplayCache || canReadArchivedHistory) && snapshot.conversation?.history.hasOlder
+                  ? loadOlderConversation
+                  : undefined
+              }
+              onContinueTurn={
+                showingDisplayCache
+                  ? undefined
+                  : (turnId) => {
+                      const placement = captureLatestTurnPlacement();
+                      void activeThreadLease?.continueTurn(turnId).catch(() => {
+                        clearLatestTurnPlacement(placement);
+                      });
+                    }
+              }
+              onForkTurn={
+                !showingDisplayCache &&
+                snapshot.conversation?.authoritative === true &&
+                activeThreadId !== null &&
+                !activeThreadId.startsWith("codex_") &&
+                hostCatalog.threadManagement.capabilities(snapshot.hostId, activeThreadId).fork
+                  ? (turnId) =>
+                      forkAndOpenThread({
+                        routeScopeId: () => workbenchNavigation.getSnapshot().routeScopeId,
+                        fork: () => hostCatalog.threadManagement.fork(snapshot.hostId, activeThreadId, turnId),
+                        refreshThreads: refreshConversationCatalog,
+                        openThread: (childId) => hostCatalog.navigate(createWorkbenchThreadLocation(snapshot.hostId, childId)),
+                      })
+                  : undefined
+              }
+              onOpenResource={openChatResource}
+              onReviewTurnDiff={openTurnDiffReview}
+              onOpenSubagent={
+                showingDisplayCache
+                  ? undefined
+                  : (threadId) => {
+                      void hostCatalog.navigate(createWorkbenchThreadLocation(snapshot.hostId, threadId));
+                    }
+              }
+              onRespondInteraction={showingDisplayCache ? undefined : respondToInteraction}
+              onSubmit={sendMessage}
+              onCancelStream={() => cancelStream({ trigger: "pointer", isTrusted: true, occurredAt: Date.now() })}
+              onWithdrawQueuedSubmission={(id) =>
+                queueOperation("withdraw", id, async () => {
+                  if (activeThreadLease) await activeThreadLease.withdrawQueuedSubmission(id);
+                  else if (localOutbox) await localOutbox.withdraw(id);
+                  else throw new Error("No local message owner");
+                })
+              }
+              onRetryLocalQueuedSubmission={(id) => queueOperation("retry", id, () => deliveryRecoveryActions.onRetry(id))}
+              onDeleteQueuedSubmission={(id) => queueOperation("delete", id, () => deleteQueuedSubmission(id))}
+              onSteerQueuedSubmission={(id) => queueOperation("steer", id, () => steerQueuedSubmission(id))}
+              onResumeQueuedSubmissions={() => queueOperation("resume", "resume", () => resumeQueuedSubmissions())}
+              onResolveAttachment={resolveActiveHostAttachment}
+              onRemoveAttachment={removeActiveHostAttachment}
+            />
+          </Suspense>
+        ) : null}
         <ExecutionRecoveryNotice hostId={snapshot.hostId} execution={executionStatusForThread(snapshot.transport, snapshot.activeThreadId)} />
         {isRemoteRelaySessionHost ? (
           <Suspense fallback={null}>

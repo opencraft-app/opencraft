@@ -4,23 +4,17 @@ import {
   isTouchPresentation,
   subscribeTouchPresentation,
 } from "@opencraft/design-system-web/input-presentation";
-import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
+import {
+  preloadValdiRuntimeModule,
+  useTimelineEngineContext,
+  useValdiRuntimeModule,
+  type ValdiTimelineSurfaces,
+} from "@opencraft/design-system-web/timeline-engine";
 import type { ChatScrollToBottomSurfaceProps } from "@opencraft/design-system-web/valdi";
 import * as React from "react";
 
-type ValdiWebModule = typeof import("@opencraft/design-system-web/valdi");
-let cachedValdiModule: ValdiWebModule | null = null;
-let pendingValdiImport: Promise<ValdiWebModule> | null = null;
-
-export function preloadValdiScrollToBottom(): Promise<ValdiWebModule> {
-  if (cachedValdiModule) return Promise.resolve(cachedValdiModule);
-  if (!pendingValdiImport) {
-    pendingValdiImport = import("@opencraft/design-system-web/valdi").then((mod) => {
-      cachedValdiModule = mod;
-      return mod;
-    });
-  }
-  return pendingValdiImport;
+export function preloadValdiScrollToBottom(): Promise<ValdiTimelineSurfaces> {
+  return preloadValdiRuntimeModule();
 }
 
 export interface ScrollToBottomButtonProps {
@@ -65,17 +59,7 @@ export function ScrollToBottomButton({
 }: ScrollToBottomButtonProps) {
   const timelineEngine = useTimelineEngineContext();
   const isValdi = timelineEngine === "valdi";
-  const [valdiMod, setValdiMod] = React.useState<ValdiWebModule | null>(() => cachedValdiModule);
-  React.useEffect(() => {
-    if (!isValdi || valdiMod) return undefined;
-    let cancelled = false;
-    void preloadValdiScrollToBottom().then((loaded) => {
-      if (!cancelled) setValdiMod(loaded);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isValdi, valdiMod]);
+  const valdiMod = useValdiRuntimeModule(isValdi);
   const dark = useDocumentDarkTheme(isValdi);
   const touch = React.useSyncExternalStore(
     (onChange) =>

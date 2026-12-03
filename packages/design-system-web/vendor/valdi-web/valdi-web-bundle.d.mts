@@ -1810,6 +1810,34 @@ export type AssetsSurfaceProps = {
 
 export declare const AssetsSurface: ValdiComponentConstructor<AssetsSurfaceProps>;
 
+export type AssetProviderChoiceItem = {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly kind: "git" | "cloud";
+  readonly disabled?: boolean;
+};
+
+export type AssetProviderChoiceGroup = {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly AssetProviderChoiceItem[];
+};
+
+export type AssetsProviderPickerProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly description?: string;
+  readonly cancelLabel: string;
+  readonly groups: readonly AssetProviderChoiceGroup[];
+  readonly onSelectProvider: (providerId: string) => void;
+  readonly onCancel: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const AssetsProviderPickerSurface: ValdiComponentConstructor<AssetsProviderPickerProps>;
+
 export type AssistantActorCardItem = {
   readonly id: string;
   readonly title: string;
@@ -3127,6 +3155,9 @@ export type ChatValdiCodeTokenRole =
   | "comment"
   | "number"
   | "type"
+  | "function"
+  | "property"
+  | "operator"
   | "diff-add"
   | "diff-del"
   | "diff-meta";
@@ -3242,6 +3273,7 @@ export type ChatCodeBlockViewProps = {
   readonly tokens: readonly ChatValdiCodeToken[];
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly copied?: boolean;
   readonly copyLabel?: string;
   readonly copiedLabel?: string;
@@ -3274,6 +3306,7 @@ export type ChatDocumentViewProps = {
   readonly blocks: readonly ChatValdiDocBlock[];
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly baseFontSize?: number;
   readonly copiedKey?: string | null;
   readonly copyLabel?: string;
@@ -3315,6 +3348,7 @@ export interface ChatMessageSurfaceProps {
   readonly id: string;
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly streaming?: boolean;
   readonly appearance: ChatValdiMessageAppearance;
   readonly timeDividerText?: string;
   readonly senderName?: string;
@@ -3738,6 +3772,8 @@ export interface ChatTurnActionsSurfaceProps {
   readonly canCopy?: boolean;
   readonly copyLabel: string;
   readonly copiedLabel: string;
+  readonly showQuote?: boolean;
+  readonly quoteLabel?: string;
   readonly showFork?: boolean;
   readonly forkDisabled?: boolean;
   readonly forkBusy?: boolean;
@@ -3753,6 +3789,7 @@ export interface ChatTurnActionsSurfaceProps {
   readonly timestampText?: string | null;
   readonly timestampTooltip?: string;
   readonly onCopy?: () => void;
+  readonly onQuote?: () => void;
   readonly onFork?: () => void;
   readonly onRetry?: () => void;
   readonly onInspectHooks?: () => void;
@@ -3942,6 +3979,7 @@ export interface MobileNativeChatLabels {
   readonly openOriginal?: string;
   readonly cancelAction?: string;
   readonly quoteReply?: string;
+  readonly openEmbedPreview?: string;
 }
 
 export interface MobileNativeChatHeaderModel {
@@ -4010,6 +4048,12 @@ export type MobileNativeChatTimelineItem =
       readonly id: string;
       readonly turnId?: string;
       readonly card: ChatValdiResourceCard;
+    }
+  | {
+      readonly kind: "interaction";
+      readonly key: string;
+      readonly id: string;
+      readonly card: ChatValdiInteractionModel;
     }
   | {
       readonly kind: "thinking-placeholder";
@@ -4234,6 +4278,66 @@ export interface PopoverMenuProps {
 }
 export declare const PopoverMenu: ValdiComponentConstructor<PopoverMenuProps>;
 
+export type ChatTurnSegment =
+  | {
+      readonly kind: "activity";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly searchItemIds?: readonly string[];
+      readonly props: ChatActivitySurfaceProps;
+    }
+  | {
+      readonly kind: "message";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly searchItemIds?: readonly string[];
+      readonly props: ChatMessageSurfaceProps;
+    }
+  | {
+      readonly kind: "resource";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly searchItemIds?: readonly string[];
+      readonly props: ChatResourceSurfaceProps;
+    }
+  | {
+      readonly kind: "thinking";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly searchItemIds?: readonly string[];
+      readonly props: ChatThinkingSurfaceProps;
+    }
+  | {
+      readonly kind: "interaction";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly searchItemIds?: readonly string[];
+      readonly props: ChatInteractionSurfaceProps;
+    }
+  | {
+      readonly kind: "turn-actions";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly props: ChatTurnActionsSurfaceProps;
+    }
+  | {
+      readonly kind: "web-slot";
+      readonly key: string;
+      readonly anchorId?: string;
+      readonly searchItemIds?: readonly string[];
+      readonly slotName: string;
+    };
+
+export interface ChatTurnSurfaceProps {
+  readonly id: string;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly gap?: number;
+  readonly segments: readonly ChatTurnSegment[];
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const ChatTurnSurface: ValdiComponentConstructor<ChatTurnSurfaceProps>;
+
 export declare const lightColors: ColorTokens;
 export declare const darkColors: ColorTokens;
 export declare const colors: ColorTokens;
@@ -4241,3 +4345,246 @@ export declare function themeColors(dark?: boolean): ColorTokens;
 export declare const radii: { readonly group: number; readonly field: number; readonly pill: number };
 export declare function registerHapticHandler(handler?: (style: HapticStyle) => void): void;
 export declare function triggerHaptic(style: HapticStyle): void;
+
+export interface AssetsEditorUsageItem {
+  readonly id: string;
+  readonly name: string;
+  readonly providerLabel: string;
+  readonly manageLabel: string;
+}
+
+export interface AssetsEditorSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly kind: "environment" | "connection" | "variables" | "git";
+  readonly busy?: boolean;
+  readonly navigationBusy?: boolean;
+  readonly backLabel: string;
+  readonly headingTitle?: string;
+  readonly subtleHint?: string;
+  readonly basicInfoTitle?: string;
+  readonly sourceLabel?: string;
+  readonly canSelectSource?: boolean;
+  readonly sourceValue?: string;
+  readonly sourceStaticText?: string;
+  readonly sourceOptions?: readonly SelectMenuOption[];
+  readonly nameLabel?: string;
+  readonly nameValue?: string;
+  readonly setupSectionTitle?: string;
+  readonly connectionLabel?: string;
+  readonly connectionDescription?: string;
+  readonly chooseConnectionLabel?: string;
+  readonly selectedConnectionId?: string;
+  readonly connectionOptions?: readonly SelectMenuOption[];
+  readonly createConnectionLabel?: string;
+  readonly connectionNoticeText?: string;
+  readonly connectionNoticeTone?: "info" | "warning" | "danger";
+  readonly templateLabel?: string;
+  readonly templateValue?: string;
+  readonly apiKeyLabel?: string;
+  readonly apiKeyDescription?: string;
+  readonly apiKeyPlaceholder?: string;
+  readonly apiKeyValue?: string;
+  readonly sectionFooterHint?: string;
+  readonly endpointSettingsLabel?: string;
+  readonly endpointsOpen?: boolean;
+  readonly endpointHintText?: string;
+  readonly apiUrlLabel?: string;
+  readonly apiUrlValue?: string;
+  readonly sandboxUrlLabel?: string;
+  readonly sandboxUrlValue?: string;
+  readonly endpointsDisabled?: boolean;
+  readonly environmentSaveHint?: string;
+  readonly usageNotesLabel?: string;
+  readonly usageNotesOpen?: boolean;
+  readonly runtimeHintText?: string;
+  readonly saveLabel?: string;
+  readonly saveDisabled?: boolean;
+  readonly cancelLabel?: string;
+  readonly connectionUsageTitle?: string;
+  readonly connectionUsageDescription?: string;
+  readonly usageItems?: readonly AssetsEditorUsageItem[];
+  readonly removeLabel?: string;
+  readonly removeDisabled?: boolean;
+  readonly emptyContributedTitle?: string;
+  readonly onBack?: () => void;
+  readonly onChangeSource?: (source: string) => void;
+  readonly onChangeName?: (name: string) => void;
+  readonly onSelectConnection?: (credentialId: string) => void;
+  readonly onCreateConnection?: () => void;
+  readonly onChangeTemplate?: (templateId: string) => void;
+  readonly onChangeApiKey?: (apiKey: string) => void;
+  readonly onToggleEndpoints?: (open: boolean) => void;
+  readonly onChangeApiUrl?: (apiUrl: string) => void;
+  readonly onChangeSandboxUrl?: (sandboxUrl: string) => void;
+  readonly onToggleUsageNotes?: (open: boolean) => void;
+  readonly onSave?: () => void;
+  readonly onCancel?: () => void;
+  readonly onManageUsageEnvironment?: (id: string) => void;
+  readonly onRemove?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const AssetsEditorSurface: ValdiComponentConstructor<AssetsEditorSurfaceProps>;
+
+export interface ValdiRecycledTaskItem {
+  readonly id: string;
+  readonly title: string;
+  readonly metadataText: string;
+  readonly description?: string;
+  readonly restoreLabel: string;
+  readonly restoreAriaLabel: string;
+  readonly disabled?: boolean;
+}
+
+export interface TasksRecycleBinSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly hintText: string;
+  readonly emptyText: string;
+  readonly items: readonly ValdiRecycledTaskItem[];
+  readonly onRestoreTask?: (taskId: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const TasksRecycleBinSurface: ValdiComponentConstructor<TasksRecycleBinSurfaceProps>;
+
+export interface ValdiTaskCardItem {
+  readonly id: string;
+  readonly title: string;
+  readonly statusLabel: string;
+  readonly statusTone?: "neutral" | "accent" | "success" | "warning";
+  readonly assigneeLabel?: string;
+  readonly priorityLabel?: string;
+  readonly updatedLabel?: string;
+}
+
+export interface TasksOverviewSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly createLabel: string;
+  readonly searchPlaceholder: string;
+  readonly searchQuery: string;
+  readonly clearSearchLabel?: string;
+  readonly activeFilterId: string;
+  readonly filterOptions: readonly { readonly id: string; readonly label: string }[];
+  readonly emptyTitle: string;
+  readonly emptyDescription?: string;
+  readonly items: readonly ValdiTaskCardItem[];
+  readonly onCreateTask?: () => void;
+  readonly onSearchChange?: (query: string) => void;
+  readonly onSelectFilter?: (filterId: string) => void;
+  readonly onSelectTask?: (taskId: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const TasksOverviewSurface: ValdiComponentConstructor<TasksOverviewSurfaceProps>;
+
+export interface NewThreadStarterPromptItem {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt: string;
+  readonly icon?: IconName;
+}
+
+export interface NewThreadDraftSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly heading: string;
+  readonly subtitle?: string;
+  readonly hostLabel?: string;
+  readonly hostRole?: "local" | "server" | "cloud";
+  readonly hostStatusTone?: "ready" | "connecting" | "offline";
+  readonly workspaceLabel?: string;
+  readonly showExecutionPills?: boolean;
+  readonly disabled?: boolean;
+  readonly starterPrompts?: readonly NewThreadStarterPromptItem[];
+  readonly hasSetupNoticeSlot?: boolean;
+  readonly hasComposerSlot?: boolean;
+  readonly onTapHostPill?: () => void;
+  readonly onTapWorkspacePill?: () => void;
+  readonly onSelectStarter?: (prompt: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const NewThreadDraftSurface: ValdiComponentConstructor<NewThreadDraftSurfaceProps>;
+
+export interface RightPanelLauncherActionItem {
+  readonly id: string;
+  readonly label: string;
+  readonly creationLabel: string;
+  readonly icon: IconName;
+}
+
+export interface RightPanelLauncherSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly mode: "launcher" | "unavailable";
+  readonly emptyHint?: string;
+  readonly noActionsText?: string;
+  readonly errorText?: string;
+  readonly unavailableTitle?: string;
+  readonly unavailableHint?: string;
+  readonly actions?: readonly RightPanelLauncherActionItem[];
+  readonly onSelectAction?: (id: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const RightPanelLauncherSurface: ValdiComponentConstructor<RightPanelLauncherSurfaceProps>;
+
+export interface RightPanelHeaderTabItem {
+  readonly id: string;
+  readonly title: string;
+  readonly icon?: IconName;
+  readonly active: boolean;
+  readonly closable?: boolean;
+  readonly preview?: boolean;
+  readonly closeLabel?: string;
+}
+
+export interface RightPanelHeaderSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly tabs: readonly RightPanelHeaderTabItem[];
+  readonly fullWidth?: boolean;
+  readonly showMaximize?: boolean;
+  readonly maximizeLabel?: string;
+  readonly newTabLabel?: string;
+  readonly onActivateTab?: (id: string) => void;
+  readonly onCloseTab?: (id: string) => void;
+  readonly onOpenNewTabMenu?: () => void;
+  readonly onToggleFullWidth?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const RightPanelHeaderSurface: ValdiComponentConstructor<RightPanelHeaderSurfaceProps>;
+
+export interface TurnDiffReviewFileItem {
+  readonly path: string;
+  readonly additions?: number;
+  readonly deletions?: number;
+}
+
+export interface TurnDiffReviewNativeLine {
+  readonly key: string;
+  readonly kind: "meta" | "hunk" | "add" | "del" | "ctx";
+  readonly text: string;
+}
+
+export interface TurnDiffReviewSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly readOnlyLabel: string;
+  readonly filesNavLabel?: string;
+  readonly allFilesLabel: string;
+  readonly selectedPath: string | null;
+  readonly files: readonly TurnDiffReviewFileItem[];
+  readonly loading?: boolean;
+  readonly loadingLabel?: string;
+  readonly unavailable?: boolean;
+  readonly unavailableLabel?: string;
+  readonly retryLabel?: string;
+  readonly canRetry?: boolean;
+  readonly hasWebDiffSlot?: boolean;
+  readonly nativeDiffLines?: readonly TurnDiffReviewNativeLine[];
+  readonly onSelectPath?: (path: string | null) => void;
+  readonly onRetry?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+export declare const TurnDiffReviewSurface: ValdiComponentConstructor<TurnDiffReviewSurfaceProps>;

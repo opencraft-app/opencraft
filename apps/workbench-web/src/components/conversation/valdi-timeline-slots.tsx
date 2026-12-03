@@ -7,16 +7,26 @@ import {
   type SubagentActivityRenderUnit,
   type TextTimelineBlock,
   type TimelineBlock,
+  type TimelineTurnPresentationPlan,
+  type UserInputQuestion,
+  type UserInputQuestionDraft,
   type UserMessageTimelineBlock,
+  aggregateUserInputQuestionAnswers,
+  createUserInputQuestionDrafts,
   formatHookEventName,
   formatHookSource,
+  presentApprovalRequest,
+  selectUserInputQuestionOption,
 } from "@opencraft/chat-core";
 import {
   collectAgentActivityImageSources,
   compileMarkdownToValdiBlocks,
   projectAgentActivityUnitToValdi,
+  projectApprovalBlockToValdi,
   projectAssistantTextBlockToValdi,
   projectAsyncQuestionToValdi,
+  projectOptionPickerBlockToValdi,
+  projectQuestionBlockToValdi,
   projectStandaloneReasoningToValdi,
   projectSubagentGroupToValdi,
   projectTimelineResourceBlockToValdi,
@@ -24,6 +34,12 @@ import {
   renderValdiBlocksToHtml,
   type ValdiDocBlock,
 } from "@opencraft/chat-core/valdi-timeline-projection";
+
+export {
+  projectApprovalBlockToValdi,
+  projectOptionPickerBlockToValdi,
+  projectQuestionBlockToValdi,
+};
 import { ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import {
   ImagePreview,
@@ -34,26 +50,24 @@ import {
 } from "@opencraft/chat-render-web";
 import { downloadBlob } from "@opencraft/design-system-web/download";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
-import {
-  ChatActivitySurface,
-  type ChatActivitySurfaceProps,
-  ChatInteractionSurface,
-  type ChatInteractionSurfaceProps,
-  ChatMessageSurface,
-  type ChatMessageSurfaceProps,
-  ChatResourceSurface,
-  type ChatResourceSurfaceProps,
-  ChatThinkingSurface,
-  type ChatThinkingSurfaceProps,
-  ChatTurnActionsSurface,
-  type ChatTurnActionsSurfaceProps,
-  type ChatValdiHookStatRow,
-  ValdiSurface,
+import { useValdiRuntimeModule } from "@opencraft/design-system-web/timeline-engine";
+import type {
+  ChatActivitySurfaceProps,
+  ChatInteractionSurfaceProps,
+  ChatMessageSurfaceProps,
+  ChatResourceSurfaceProps,
+  ChatThinkingSurfaceProps,
+  ChatTurnActionsSurfaceProps,
+  ChatTurnSegment,
+  ChatTurnSurfaceProps,
+  ChatValdiHookStatRow,
 } from "@opencraft/design-system-web/valdi";
 import { createDeferredView } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
 import {
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
   memo,
   useCallback,
   useContext,
@@ -64,10 +78,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  ConversationInteractionContext,
+  type ConversationInteractionAction,
+} from "../conversation-renderers/render-contexts";
 import { observeChatMediaDiagnostic } from "../../runtime/media-diagnostics";
 import {
   ActivityDisclosureStateContext,
   AsyncQuestionContext,
+  CommandViewStateContext,
   ConversationDetailContext,
   HistoryItemDetailContext,
   SubagentNavigationContext,
@@ -103,18 +122,29 @@ const SubmissionRecoveryNotice = createDeferredView(
   async () => (await import("../submission-recovery-notice")).SubmissionRecoveryNotice,
 );
 
-function usePersistedValdiFlag(restoreKey: string, defaultValue = false): readonly [boolean, (next: boolean) => void] {
+function usePersistedValdiFlag(
+  restoreKey: string,
+  defaultValue = false,
+  legacyKey?: string,
+): readonly [boolean, (next: boolean) => void] {
   const choices = useContext(ActivityDisclosureStateContext);
-  const [value, setValueState] = useState<boolean>(() => choices?.get(restoreKey)?.settledExpanded ?? defaultValue);
+  const [value, setValueState] = useState<boolean>(
+    () =>
+      choices?.get(restoreKey)?.settledExpanded ??
+      (legacyKey ? choices?.get(legacyKey)?.settledExpanded : undefined) ??
+      defaultValue,
+  );
   const setValue = useCallback(
     (next: boolean) => {
-      choices?.set(restoreKey, {
+      const entry = {
         runningCollapsed: !next,
         settledExpanded: next,
-      });
+      };
+      choices?.set(restoreKey, entry);
+      if (legacyKey) choices?.set(legacyKey, entry);
       setValueState(next);
     },
-    [choices, restoreKey],
+    [choices, legacyKey, restoreKey],
   );
   return [value, setValue];
 }
@@ -123,25 +153,37 @@ function usePersistedValdiRowMap(
   prefix: string,
 ): readonly [Readonly<Record<string, boolean>>, (rowId: string, expanded: boolean) => void] {
   const choices = useContext(ActivityDisclosureStateContext);
+  const commandViews = useContext(CommandViewStateContext);
   const [expandedById, setExpandedById] = useState<Readonly<Record<string, boolean>>>(() => {
-    if (!choices) return {};
     const initial: Record<string, boolean> = {};
-    for (const [key, entry] of choices.entries()) {
-      if (key.startsWith(prefix)) {
-        initial[key.slice(prefix.length)] = entry.settledExpanded;
+    if (commandViews) {
+      for (const [cmdId, state] of commandViews.entries()) {
+        if (state.open) initial[cmdId] = true;
+      }
+    }
+    if (choices) {
+      for (const [key, entry] of choices.entries()) {
+        if (key.startsWith("tool:")) {
+          initial[key.slice(5)] = entry.settledExpanded;
+        } else if (key.startsWith(prefix)) {
+          initial[key.slice(prefix.length)] = entry.settledExpanded;
+        }
       }
     }
     return initial;
   });
   const toggleRow = useCallback(
     (rowId: string, expanded: boolean) => {
-      choices?.set(`${prefix}${rowId}`, {
+      const entry = {
         runningCollapsed: !expanded,
         settledExpanded: expanded,
-      });
+      };
+      choices?.set(`${prefix}${rowId}`, entry);
+      choices?.set(`tool:${rowId}`, entry);
+      commandViews?.set(rowId, { open: expanded, scrollTop: 0, scrollLeft: 0, followOutput: true });
       setExpandedById((prev) => (prev[rowId] === expanded ? prev : { ...prev, [rowId]: expanded }));
     },
-    [choices, prefix],
+    [choices, commandViews, prefix],
   );
   return [expandedById, toggleRow];
 }
@@ -185,7 +227,11 @@ function UserImageResolverProbe({
   readonly onResolved: (source: string, resolved: string | null) => void;
 }) {
   const documentContext = useContext(ConversationDocumentContext);
-  const media = useConversationMediaSource(source, documentId, local ? documentContext.resolveImageSource : undefined);
+  const media = useConversationMediaSource(
+    source,
+    documentId,
+    local ? documentContext.resolveImageSource : undefined,
+  );
   useEffect(() => {
     onResolved(source, media.source);
   }, [media.source, onResolved, source]);
@@ -203,7 +249,11 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
   const touch = useValdiTimelineTouch();
   const documentContext = useContext(ConversationDocumentContext);
   const isDark = documentContext.theme === "dark";
-  const [expanded, setExpanded] = usePersistedValdiFlag(`valdi:user-expanded:${block.id}`, false);
+  const [expanded, setExpanded] = usePersistedValdiFlag(
+    `user-expanded:${block.id}`,
+    false,
+    `valdi:user-expanded:${block.id}`,
+  );
   const collapsed = !expanded;
   const [resolvedSources, setResolvedSources] = useState<Readonly<Record<string, string | null>>>({});
   const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
@@ -254,7 +304,10 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
   }, []);
 
   const timestampText = useMemo(
-    () => (block.sentAtMs != null && Number.isFinite(block.sentAtMs) ? intl.formatTime(block.sentAtMs) : undefined),
+    () =>
+      block.sentAtMs != null && Number.isFinite(block.sentAtMs)
+        ? intl.formatTime(block.sentAtMs)
+        : undefined,
     [block.sentAtMs, intl],
   );
 
@@ -319,8 +372,10 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
   useLayoutEffect(() => {
     if (!allowEntryMotion || !bubbleRef.current) return;
     playSendFlight(bubbleRef.current, takeSendOrigin(block.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const valdiMod = useValdiRuntimeModule(true);
   return (
     <div
       ref={bubbleRef}
@@ -337,24 +392,30 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
           onResolved={handleResolvedImage}
         />
       ))}
-      <ValdiSurface component={ChatMessageSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel}>
-        {embeds.map((embed) => (
-          <div key={embed.key} slot={embed.slotName}>
-            <WebChatDocument
-              conversationId={documentContext.conversationId}
-              cwd={documentContext.cwd}
-              documentId={`${block.id}:embed:${embed.key}`}
-              hostId={documentContext.hostId}
-              loadMediaSource={documentContext.loadMediaSource}
-              onMediaDiagnostic={observeChatMediaDiagnostic}
-              onMeasurementRequest={documentContext.onMeasurementRequest}
-              onOpenResource={documentContext.onOpenResource}
-              source={embed.rawSource}
-              theme={documentContext.theme}
-            />
-          </div>
-        ))}
-      </ValdiSurface>
+      {valdiMod ? (
+        <valdiMod.ValdiSurface
+          component={valdiMod.ChatMessageSurface}
+          style={FULL_WIDTH_AUTO_STYLE}
+          viewModel={viewModel}
+        >
+          {embeds.map((embed) => (
+            <div key={embed.key} slot={embed.slotName}>
+              <WebChatDocument
+                conversationId={documentContext.conversationId}
+                cwd={documentContext.cwd}
+                documentId={`${block.id}:embed:${embed.key}`}
+                hostId={documentContext.hostId}
+                loadMediaSource={documentContext.loadMediaSource}
+                onMediaDiagnostic={observeChatMediaDiagnostic}
+                onMeasurementRequest={documentContext.onMeasurementRequest}
+                onOpenResource={documentContext.onOpenResource}
+                source={embed.rawSource}
+                theme={documentContext.theme}
+              />
+            </div>
+          ))}
+        </valdiMod.ValdiSurface>
+      ) : null}
       {(submission && recovery) || hookStatsAccessory ? (
         <div className="thread-user-message__status-row">
           {submission && recovery ? (
@@ -436,7 +497,9 @@ export const ValdiAsyncQuestionSlot = memo(function ValdiAsyncQuestionSlot({
   const handleSubmit = useCallback(() => {
     if (!asyncCtx.answer) return;
     const answerText =
-      draft.selectedIndex !== null ? (question.options[draft.selectedIndex] ?? "").trim() : draft.otherText.trim();
+      draft.selectedIndex !== null
+        ? (question.options[draft.selectedIndex] ?? "").trim()
+        : draft.otherText.trim();
     if (answerText) {
       void asyncCtx.answer(question, answerText);
     }
@@ -463,7 +526,15 @@ export const ValdiAsyncQuestionSlot = memo(function ValdiAsyncQuestionSlot({
     [card, handleChangeOther, handleSelectOption, handleSubmit, intl, isDark, touch],
   );
 
-  return <ValdiSurface component={ChatInteractionSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
+  return (
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatInteractionSurface}
+      style={FULL_WIDTH_AUTO_STYLE}
+      viewModel={viewModel}
+    />
+  );
 });
 
 export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
@@ -517,20 +588,26 @@ export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
       ...model,
       dark: isDark,
       touch,
+      streaming: block.streaming,
       hasWebEmbedSlots,
       onCopy: COPY_CLIPBOARD_HANDLER,
       onOpenLink: openResourcePath,
       onOpenReference: openResourcePath,
       onOpenImage: handleOpenImage,
     }),
-    [handleOpenImage, hasWebEmbedSlots, isDark, model, openResourcePath, touch],
+    [block.streaming, handleOpenImage, hasWebEmbedSlots, isDark, model, openResourcePath, touch],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
   return (
     <>
-      {model.blocks.length > 0 && (
+      {model.blocks.length > 0 && valdiMod && (
         <div className="opencraft-chat-document opencraft-chat-document--valdi">
-          <ValdiSurface component={ChatMessageSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel}>
+          <valdiMod.ValdiSurface
+            component={valdiMod.ChatMessageSurface}
+            style={FULL_WIDTH_AUTO_STYLE}
+            viewModel={viewModel}
+          >
             {embeds.map((embed) => (
               <div key={embed.key} slot={embed.slotName}>
                 <WebChatDocument
@@ -548,7 +625,7 @@ export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
                 />
               </div>
             ))}
-          </ValdiSurface>
+          </valdiMod.ValdiSurface>
         </div>
       )}
       {block.asyncQuestions?.map((question) => (
@@ -613,7 +690,9 @@ export const ValdiAgentActivitySlot = memo(
     const localToolImageSources = useMemo(() => collectAgentActivityImageSources(unit), [unit]);
 
     const handleResolvedToolImage = useCallback((rawSource: string, resolved: string | null) => {
-      setResolvedToolImages((prev) => (prev[rawSource] === resolved ? prev : { ...prev, [rawSource]: resolved }));
+      setResolvedToolImages((prev) =>
+        prev[rawSource] === resolved ? prev : { ...prev, [rawSource]: resolved },
+      );
     }, []);
 
     useRevealSearchItem(allItemIds, (itemId) => {
@@ -653,6 +732,7 @@ export const ValdiAgentActivitySlot = memo(
           }
           return false;
         }),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       [documentContext.mcpApps, registry, registryVersion, renderToolCallContent, unit.blocks],
     );
 
@@ -667,6 +747,7 @@ export const ValdiAgentActivitySlot = memo(
           resolvedImageSources: resolvedToolImages,
           pinnedBlockIds,
         }),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       [
         detailLevel,
         innerCollapsedById,
@@ -783,12 +864,16 @@ export const ValdiAgentActivitySlot = memo(
       ],
     );
 
+    const valdiMod = useValdiRuntimeModule(true);
     if (hasWebOnlyToolCard) {
       return <>{webFallback}</>;
     }
 
     const keepActivityMounted =
-      unit.blocks.length < 60 || followContentRef !== undefined || model.outerWorking || pinnedBlockIds !== undefined;
+      unit.blocks.length < 60 ||
+      followContentRef !== undefined ||
+      model.outerWorking ||
+      pinnedBlockIds !== undefined;
 
     return (
       <div
@@ -807,7 +892,13 @@ export const ValdiAgentActivitySlot = memo(
           />
         ))}
         {keepActivityMounted && unit.contentAvailable !== false ? (
-          <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />
+          valdiMod ? (
+            <valdiMod.ValdiSurface
+              component={valdiMod.ChatActivitySurface}
+              style={FULL_WIDTH_AUTO_STYLE}
+              viewModel={viewModel}
+            />
+          ) : null
         ) : (
           <ConversationContentBoundary
             id={`valdi-activity:${unit.id}`}
@@ -817,7 +908,15 @@ export const ValdiAgentActivitySlot = memo(
             keepMounted={keepActivityMounted}
             estimateHeightPx={32}
           >
-            {() => <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />}
+            {() =>
+              valdiMod ? (
+                <valdiMod.ValdiSurface
+                  component={valdiMod.ChatActivitySurface}
+                  style={FULL_WIDTH_AUTO_STYLE}
+                  viewModel={viewModel}
+                />
+              ) : null
+            }
           </ConversationContentBoundary>
         )}
         {previewImage && (
@@ -874,7 +973,15 @@ export const ValdiSubagentUnitSlot = memo(function ValdiSubagentUnitSlot({
     [expandedRowIds, handleOpenSubagent, handleToggleRow, isDark, row, touch, unit.id],
   );
 
-  return <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
+  return (
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatActivitySurface}
+      style={FULL_WIDTH_AUTO_STYLE}
+      viewModel={viewModel}
+    />
+  );
 });
 
 export const ValdiReasoningUnitSlot = memo(function ValdiReasoningUnitSlot({
@@ -934,7 +1041,15 @@ export const ValdiReasoningUnitSlot = memo(function ValdiReasoningUnitSlot({
     [bodyGroups, handleToggleGroup, isDark, touch, unit.active, unit.id],
   );
 
-  return <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
+  return (
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatActivitySurface}
+      style={FULL_WIDTH_AUTO_STYLE}
+      viewModel={viewModel}
+    />
+  );
 });
 
 export const ValdiThinkingPlaceholderSlot = memo(function ValdiThinkingPlaceholderSlot({
@@ -953,7 +1068,15 @@ export const ValdiThinkingPlaceholderSlot = memo(function ValdiThinkingPlacehold
     }),
     [isDark, label, touch],
   );
-  return <ValdiSurface component={ChatThinkingSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
+  return (
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatThinkingSurface}
+      style={FULL_WIDTH_AUTO_STYLE}
+      viewModel={viewModel}
+    />
+  );
 });
 
 const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
@@ -970,10 +1093,14 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
   const intl = useIntl();
   const touch = useValdiTimelineTouch();
   const documentContext = useContext(ConversationDocumentContext);
-  const [diffOpen, setDiffOpen] = usePersistedValdiFlag(`valdi:diff:${block.id}`, false);
-  const [allFilesOpen, setAllFilesOpen] = usePersistedValdiFlag(`valdi:files:${block.id}`, false);
-  const [planExpanded, setPlanExpanded] = usePersistedValdiFlag(`valdi:plan:${block.id}`, false);
-  const [todoPopupOpen, setTodoPopupOpen] = usePersistedValdiFlag(`valdi:todo:${block.id}`, false);
+  const [diffOpen, setDiffOpen] = usePersistedValdiFlag(`diff:${block.id}`, false, `valdi:diff:${block.id}`);
+  const [allFilesOpen, setAllFilesOpen] = usePersistedValdiFlag(`files:${block.id}`, false, `valdi:files:${block.id}`);
+  const [planExpanded, setPlanExpanded] = usePersistedValdiFlag(
+    JSON.stringify(["plan", block.id]),
+    false,
+    `valdi:plan:${block.id}`,
+  );
+  const [todoPopupOpen, setTodoPopupOpen] = usePersistedValdiFlag(`todo:${block.id}`, false, `valdi:todo:${block.id}`);
   const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
 
   const openResourcePath = useCallback(
@@ -998,7 +1125,8 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
   }, []);
 
   const sessionBusy =
-    block.type === "error" && /This Codex session is in use by another Codex client/u.test(block.message);
+    block.type === "error" &&
+    /This Codex session is in use by another Codex client/u.test(block.message);
 
   const errorOverride =
     block.type === "error"
@@ -1023,7 +1151,10 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
       : undefined;
 
   const canRetry =
-    block.type === "error" && onRetry !== undefined && !sessionBusy && block.code !== "acpPromptUnconfirmed";
+    block.type === "error" &&
+    onRetry !== undefined &&
+    !sessionBusy &&
+    block.code !== "acpPromptUnconfirmed";
 
   const canReviewTurnDiff =
     block.type === "turn-diff" &&
@@ -1105,7 +1236,10 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
 
   const onOpenAutomationFn = documentContext.onOpenAutomation;
   const handleOpenAutomation = useMemo(
-    () => (block.type === "automation-update" && onOpenAutomationFn ? () => onOpenAutomationFn(block) : undefined),
+    () =>
+      block.type === "automation-update" && onOpenAutomationFn
+        ? () => onOpenAutomationFn(block)
+        : undefined,
     [block, onOpenAutomationFn],
   );
 
@@ -1155,14 +1289,19 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
     ],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
   if (sessionBusy && documentContext.onForkConversation) {
     return <>{webFallback}</>;
   }
 
-  if (viewModel) {
+  if (viewModel && valdiMod) {
     return (
       <div data-valdi-chat-selectable="">
-        <ValdiSurface component={ChatResourceSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />
+        <valdiMod.ValdiSurface
+          component={valdiMod.ChatResourceSurface}
+          style={FULL_WIDTH_AUTO_STYLE}
+          viewModel={viewModel}
+        />
         {previewImage && (
           <ImagePreview
             className="thread-user-image-lightbox"
@@ -1221,10 +1360,18 @@ export const ValdiTimelineBlockSlot = memo(
     }
 
     return (
-      <ValdiResourceBlockCardSlot block={block} compactTodo={compactTodo} onRetry={onRetry} webFallback={webFallback} />
+      <ValdiResourceBlockCardSlot
+        block={block}
+        compactTodo={compactTodo}
+        onRetry={onRetry}
+        webFallback={webFallback}
+      />
     );
   },
-  (prev, next) => prev.block === next.block && prev.compactTodo === next.compactTodo && prev.onRetry === next.onRetry,
+  (prev, next) =>
+    prev.block === next.block &&
+    prev.compactTodo === next.compactTodo &&
+    prev.onRetry === next.onRetry,
 );
 
 function projectHookStatsRows(
@@ -1238,7 +1385,10 @@ function projectHookStatsRows(
     return stats.runs.map((run) => {
       const hasError = run.entries.some((entry) => entry.tone === "error");
       const sourceText = formatHookSource(run.source);
-      const countText = run.count > 1 ? `${sourceText} · ${String(run.count)}` : sourceText;
+      const countText =
+        run.count > 1
+          ? `${sourceText} · ${String(run.count)}`
+          : sourceText;
       return {
         id: run.id,
         name: formatHookEventName(run.eventName),
@@ -1290,8 +1440,8 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   visible,
   contributedActions,
   copyText,
-  copyMarkdownTexts,
   getCopyHtml,
+  getCopyMarkdowns,
   showFork,
   onFork,
   onRetry,
@@ -1303,8 +1453,8 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   readonly visible: boolean;
   readonly contributedActions?: ReactNode;
   readonly copyText: string;
-  readonly copyMarkdownTexts?: readonly string[];
   readonly getCopyHtml?: () => string | null;
+  readonly getCopyMarkdowns?: () => readonly string[];
   readonly showFork: boolean;
   readonly onFork?: () => Promise<void>;
   readonly onRetry?: () => void;
@@ -1323,20 +1473,19 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
 
   const handleCopy = useCallback(() => {
     if (!copyText) return;
-    const html =
-      getCopyHtml?.() ??
-      (copyMarkdownTexts && copyMarkdownTexts.length > 0
-        ? copyMarkdownTexts
-            .map((text) => renderValdiBlocksToHtml(compileMarkdownToValdiBlocks(text, { dialect: "assistant" })))
-            .filter((part) => part.length > 0)
-            .join("\n") || null
-        : null);
+    let html = getCopyHtml?.() ?? null;
+    if (!html && getCopyMarkdowns) {
+      const htmlParts = getCopyMarkdowns()
+        .map((md) => renderValdiBlocksToHtml(compileMarkdownToValdiBlocks(md, { dialect: "assistant" })))
+        .filter((h) => h.length > 0);
+      html = htmlParts.length > 0 ? htmlParts.join("\n") : null;
+    }
     if (html) {
       void writeToClipboard({ "text/plain": copyText, "text/html": html });
     } else {
       void writeTextToClipboard(copyText);
     }
-  }, [copyMarkdownTexts, copyText, getCopyHtml]);
+  }, [copyText, getCopyHtml, getCopyMarkdowns]);
 
   const handleFork = useCallback(() => {
     if (forkPendingRef.current || onFork === undefined) return;
@@ -1354,11 +1503,23 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
       });
   }, [onFork]);
 
-  const formattedTime = useMemo(() => formatConversationSentTimestamp(sentAtMs, intl), [intl, sentAtMs]);
+  const formattedTime = useMemo(
+    () => formatConversationSentTimestamp(sentAtMs, intl),
+    [intl, sentAtMs],
+  );
 
-  const hookRows = useMemo(() => projectHookStatsRows(hookStats, detailLevel, intl), [detailLevel, hookStats, intl]);
+  const hookRows = useMemo(
+    () => projectHookStatsRows(hookStats, detailLevel, intl),
+    [detailLevel, hookStats, intl],
+  );
 
   const hasContributedSlot = contributedActions != null && contributedActions !== false;
+  const quoteToChat = documentContext.onQuoteToChat;
+  const handleQuote = useCallback(() => {
+    if (copyText.length > 0 && quoteToChat) {
+      quoteToChat(copyText);
+    }
+  }, [copyText, quoteToChat]);
 
   const viewModel = useMemo<ChatTurnActionsSurfaceProps>(
     () => ({
@@ -1371,6 +1532,8 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
       canCopy: copyText.length > 0,
       copyLabel: intl.formatMessage({ id: "chat.response.copy", defaultMessage: "Copy response" }),
       copiedLabel: intl.formatMessage({ id: "common.copied", defaultMessage: "Copied" }),
+      showQuote: copyText.length > 0 && quoteToChat !== undefined,
+      quoteLabel: intl.formatMessage({ id: "chat.addSelectionToChat", defaultMessage: "Add to chat" }),
       showFork,
       forkDisabled: onFork === undefined,
       forkBusy,
@@ -1386,6 +1549,7 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
       timestampText: formattedTime?.text ?? null,
       timestampTooltip: formattedTime?.tooltip,
       onCopy: copyText.length > 0 ? handleCopy : undefined,
+      onQuote: copyText.length > 0 && quoteToChat !== undefined ? handleQuote : undefined,
       onFork: showFork && onFork !== undefined ? handleFork : undefined,
       onRetry,
     }),
@@ -1396,6 +1560,7 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
       formattedTime,
       handleCopy,
       handleFork,
+      handleQuote,
       hasContributedSlot,
       hookRows,
       hookStats,
@@ -1404,15 +1569,1200 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
       isDark,
       onFork,
       onRetry,
+      quoteToChat,
       showFork,
       touch,
       visible,
     ],
   );
 
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
   return (
-    <ValdiSurface component={ChatTurnActionsSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel}>
-      {visible && hasContributedSlot ? <div slot="contributed-actions">{contributedActions}</div> : null}
-    </ValdiSurface>
+    <valdiMod.ValdiSurface
+      component={valdiMod.ChatTurnActionsSurface}
+      style={FULL_WIDTH_AUTO_STYLE}
+      viewModel={viewModel}
+    >
+      {visible && hasContributedSlot ? (
+        <div slot="contributed-actions">{contributedActions}</div>
+      ) : null}
+    </valdiMod.ValdiSurface>
+  );
+});
+
+function useValdiInteractionDraftState<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
+  const { drafts } = useContext(ConversationInteractionContext);
+  const [value, setValue] = useState<T>(() =>
+    drafts?.has(key)
+      ? (drafts.get(key) as T)
+      : typeof initial === "function"
+        ? (initial as () => T)()
+        : initial,
+  );
+  const current = useRef(value);
+  current.current = value;
+  const update = useCallback<Dispatch<SetStateAction<T>>>(
+    (action) => {
+      const next = typeof action === "function" ? (action as (value: T) => T)(current.current) : action;
+      current.current = next;
+      drafts?.set(key, next);
+      setValue(next);
+    },
+    [drafts, key],
+  );
+  return [value, update];
+}
+
+function useValdiInteractionSubmission(requestId: string) {
+  const { respond, responseState, canRespond } = useContext(ConversationInteractionContext);
+  const [state, setState] = useState<"idle" | "submitting" | "failed">("idle");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (responseState === undefined || responseState === "pending") {
+      setState("idle");
+      setError(null);
+    }
+  }, [requestId, responseState, canRespond]);
+  const submit = useCallback(
+    async (action: ConversationInteractionAction) => {
+      if (
+        respond === null ||
+        canRespond === false ||
+        (responseState !== undefined && responseState !== "pending") ||
+        state === "submitting"
+      ) {
+        return;
+      }
+      setState("submitting");
+      setError(null);
+      try {
+        await respond(requestId, action);
+      } catch (cause) {
+        setState("failed");
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [requestId, respond, state, responseState, canRespond],
+  );
+  return {
+    disabled:
+      respond === null ||
+      canRespond === false ||
+      (responseState !== undefined && responseState !== "pending") ||
+      state === "submitting",
+    error,
+    state,
+    submit,
+  };
+}
+
+function isEditableInteractionTarget(event: KeyboardEvent): boolean {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+  for (const node of path) {
+    if (node instanceof HTMLElement) {
+      const tag = node.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || node.isContentEditable) return true;
+    }
+  }
+  return false;
+}
+
+function isInteractiveButtonTarget(event: KeyboardEvent): boolean {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+  for (const node of path) {
+    if (node instanceof HTMLElement) {
+      const tag = node.tagName;
+      const role = node.getAttribute("role");
+      if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY" || role === "button" || role === "menuitem") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function ValdiApprovalCard({ block }: { readonly block: Extract<TimelineBlock, { type: "approval" }> }) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const submission = useValdiInteractionSubmission(block.requestId);
+  const presentation = presentApprovalRequest(block);
+  const pending = block.state === "pending";
+  const scopedAction: ConversationInteractionAction | null =
+    presentation.scopedApproval === null
+      ? null
+      : presentation.scopedApproval.kind === "exec-policy"
+        ? { type: "approve-similar" }
+        : { type: "approve-session" };
+
+  useEffect(() => {
+    if (!pending || submission.disabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isEditableInteractionTarget(event)) return;
+      if (event.key === "Enter" && isInteractiveButtonTarget(event)) return;
+      if (event.key === "Enter" && presentation.allowOnce) {
+        event.preventDefault();
+        void submission.submit({ type: "approve-once" });
+      } else if (event.key === "Escape" && presentation.allowDeny) {
+        event.preventDefault();
+        void submission.submit({ type: "decline" });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pending, presentation.allowDeny, presentation.allowOnce, submission]);
+
+  const valdiMod = useValdiRuntimeModule(true);
+  const card = useMemo(
+    () =>
+      projectApprovalBlockToValdi(block, {
+        disabled: submission.disabled,
+        submitting: submission.state === "submitting",
+        error: submission.error,
+      }),
+    [block, submission.disabled, submission.error, submission.state],
+  );
+  if (!valdiMod) return null;
+  return (
+    <section
+      className="thread-interaction-card thread-approval-request thread-interaction-card--valdi"
+      data-approval-kind={block.approvalKind}
+      data-interaction-kind="approval"
+      data-state={block.state}
+    >
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatInteractionSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={{
+          touch,
+          card,
+          denyLabel: intl.formatMessage({ id: "chat.interaction.deny", defaultMessage: "Deny" }),
+          onApprovalDecision: (decision) => {
+            if (decision === "approve-once") {
+              void submission.submit({ type: "approve-once" });
+            } else if (decision === "approve-scoped" && scopedAction) {
+              void submission.submit(scopedAction);
+            } else if (decision === "approve-always") {
+              void submission.submit({ type: "approve-always" });
+            } else if (decision === "approve-network-host") {
+              void submission.submit({ type: "approve-network-host" });
+            } else if (decision === "decline") {
+              void submission.submit({ type: "decline" });
+            }
+          },
+        }}
+      />
+    </section>
+  );
+}
+
+export function ValdiQuestionCard({ block }: { readonly block: Extract<TimelineBlock, { type: "question" }> }) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const submission = useValdiInteractionSubmission(block.requestId);
+  const questionsJson = JSON.stringify(block.questions);
+  const questions = useMemo<readonly UserInputQuestion[]>(() => JSON.parse(questionsJson), [questionsJson]);
+  const [questionIndex, setQuestionIndex] = useValdiInteractionDraftState("questionIndex", 0);
+  const [drafts, setDrafts] = useValdiInteractionDraftState<readonly UserInputQuestionDraft[]>("questions", () =>
+    createUserInputQuestionDrafts(questions),
+  );
+  const question = questions[questionIndex] ?? questions[0];
+  const draft = drafts[questionIndex];
+  const isLastQuestion = questionIndex >= questions.length - 1;
+
+  const submitDrafts = useCallback(
+    (nextDrafts: readonly UserInputQuestionDraft[]) => {
+      const answers = aggregateUserInputQuestionAnswers(questions, nextDrafts);
+      if (block.method === "mcpServer/elicitation/request") {
+        void submission.submit({ type: "answer", values: Object.values(answers).flat() });
+        return;
+      }
+      void submission.submit({ type: "answer-questions", answers });
+    },
+    [block.method, questions, submission],
+  );
+
+  const completeCurrentQuestion = useCallback(
+    (nextDrafts: readonly UserInputQuestionDraft[]) => {
+      if (!isLastQuestion) {
+        setQuestionIndex((current) => Math.min(current + 1, questions.length - 1));
+        return;
+      }
+      submitDrafts(nextDrafts);
+    },
+    [isLastQuestion, questions.length, setQuestionIndex, submitDrafts],
+  );
+
+  const updateDraft = useCallback(
+    (nextDraft: UserInputQuestionDraft): readonly UserInputQuestionDraft[] => {
+      const nextDrafts = [...drafts];
+      nextDrafts[questionIndex] = nextDraft;
+      setDrafts(nextDrafts);
+      return nextDrafts;
+    },
+    [drafts, questionIndex, setDrafts],
+  );
+
+  const selectOption = useCallback(
+    (optionId: string, advance = true) => {
+      if (!question) return;
+      const nextDrafts = updateDraft(selectUserInputQuestionOption(question, draft, optionId));
+      if (advance && !question.multiSelect) completeCurrentQuestion(nextDrafts);
+    },
+    [completeCurrentQuestion, draft, question, updateDraft],
+  );
+
+  const pending = block.state === "pending";
+  const cardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (pending) cardRef.current?.focus();
+  }, [pending, questions, block.requestId]);
+
+  useEffect(() => {
+    if (!pending || submission.disabled || !question) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const editable = isEditableInteractionTarget(event);
+      if (editable) {
+        const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+        const insideCard = cardRef.current !== null && path.includes(cardRef.current);
+        if (!insideCard) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          void submission.submit({ type: "cancel" });
+        } else if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          completeCurrentQuestion(drafts);
+        }
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        void submission.submit({ type: "cancel" });
+        return;
+      }
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && questions.length > 1) {
+        event.preventDefault();
+        setQuestionIndex((current) =>
+          Math.max(0, Math.min(questions.length - 1, current + (event.key === "ArrowRight" ? 1 : -1))),
+        );
+        return;
+      }
+      if (event.key >= "1" && event.key <= "9") {
+        const opt = question.options[Number(event.key) - 1];
+        if (opt !== undefined) {
+          event.preventDefault();
+          selectOption(opt.id);
+        }
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (question.options.length === 0) return;
+        event.preventDefault();
+        const curIdx = Math.max(
+          0,
+          question.options.findIndex((o) => o.id === draft?.selectedOptionId),
+        );
+        const nextIdx = Math.max(
+          0,
+          Math.min(question.options.length - 1, curIdx + (event.key === "ArrowDown" ? 1 : -1)),
+        );
+        const opt = question.options[nextIdx];
+        if (opt !== undefined && !question.multiSelect) {
+          selectOption(opt.id, false);
+        }
+        return;
+      }
+      if (event.key === "Enter" && !isInteractiveButtonTarget(event)) {
+        event.preventDefault();
+        completeCurrentQuestion(drafts);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    completeCurrentQuestion,
+    draft?.selectedOptionId,
+    drafts,
+    pending,
+    question,
+    questions.length,
+    selectOption,
+    setQuestionIndex,
+    submission,
+  ]);
+
+  const card = useMemo(
+    () =>
+      projectQuestionBlockToValdi(block, {
+        questionIndex,
+        draft,
+        disabled: submission.disabled,
+        submitting: submission.state === "submitting",
+        error: submission.error,
+      }),
+    [block, draft, questionIndex, submission.disabled, submission.error, submission.state],
+  );
+
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!question || !card || !valdiMod) return null;
+
+  return (
+    <section
+      ref={cardRef}
+      tabIndex={pending ? 0 : -1}
+      className="thread-interaction-card thread-question-request thread-interaction-card--valdi"
+      data-interaction-kind="question"
+      data-state={block.state}
+    >
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatInteractionSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={{
+          touch,
+          card,
+          otherPlaceholder: intl.formatMessage({
+            id: "chat.interaction.otherPlaceholder",
+            defaultMessage: "Other…",
+          }),
+          onSelectQuestionOption: (optionId) => {
+            selectOption(optionId);
+          },
+          onChangeQuestionOther: (value) => {
+            updateDraft({
+              ...(draft ?? { selectedOptionId: null, selectedOptionIds: [], freeformText: "" }),
+              selectedOptionId: null,
+              freeformText: value,
+            });
+          },
+          onBackQuestion: () => setQuestionIndex((c) => Math.max(0, c - 1)),
+          onSkipQuestion: () => void submission.submit({ type: "cancel" }),
+          onSubmitQuestion: () => completeCurrentQuestion(drafts),
+        }}
+      />
+    </section>
+  );
+}
+
+export function ValdiOptionPickerCard({ block }: { readonly block: Extract<TimelineBlock, { type: "option-picker" }> }) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const submission = useValdiInteractionSubmission(block.requestId);
+  const [selectedOptions, setSelectedOptions] = useValdiInteractionDraftState<readonly string[]>("options", []);
+  const [freeformText, setFreeformText] = useValdiInteractionDraftState("freeform", "");
+  const trimmedFreeform = freeformText.trim();
+
+  const reply = useCallback(
+    (action: "submit" | "skip" | "dismiss") => {
+      void submission.submit({
+        type: "submit-option-picker",
+        action,
+        selectedOptions,
+        freeformAnswer: trimmedFreeform.length > 0 ? trimmedFreeform : null,
+      });
+    },
+    [selectedOptions, submission, trimmedFreeform],
+  );
+
+  const selectedSet = useMemo(() => new Set(selectedOptions), [selectedOptions]);
+  const card = useMemo(
+    () =>
+      projectOptionPickerBlockToValdi(block, {
+        selectedIds: selectedSet,
+        allowOther: true,
+        otherValue: freeformText,
+        disabled: submission.disabled,
+        submitting: submission.state === "submitting",
+        error: submission.error,
+      }),
+    [block, freeformText, selectedSet, submission.disabled, submission.error, submission.state],
+  );
+
+  const valdiMod = useValdiRuntimeModule(true);
+  if (!valdiMod) return null;
+
+  return (
+    <section
+      className="thread-interaction-card thread-option-picker thread-interaction-card--valdi"
+      data-interaction-kind="option-picker"
+      data-state={block.state}
+    >
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatInteractionSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={{
+          touch,
+          card,
+          otherPlaceholder: intl.formatMessage({
+            id: "chat.interaction.otherPlaceholder",
+            defaultMessage: "Other…",
+          }),
+          onSelectQuestionOption: (optionId) => {
+            const matched = block.options.find((o) => o.id === optionId);
+            const label = matched?.label ?? optionId;
+            setSelectedOptions((current) =>
+              current.includes(label)
+                ? current.filter((c) => c !== label)
+                : block.allowMultiple
+                  ? [...current, label]
+                  : [label],
+            );
+          },
+          onChangeQuestionOther: (value) => setFreeformText(value),
+          onSkipQuestion: () => reply("skip"),
+          onSubmitQuestion: () => reply("submit"),
+        }}
+      />
+    </section>
+  );
+}
+
+type TimelineSlotUnit = NonNullable<TimelineTurnPresentationPlan["assistant"]>["slots"][number];
+
+function usePersistedResourceFlagMap(): readonly [
+  (key: string, defaultVal?: boolean) => boolean,
+  (key: string, next: boolean) => void,
+  number,
+] {
+  const choices = useContext(ActivityDisclosureStateContext);
+  const [rev, setRev] = useState(0);
+  const readFlag = useCallback(
+    (key: string, defaultVal = false): boolean => {
+      return choices?.get(key)?.settledExpanded ?? defaultVal;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [choices, rev],
+  );
+  const writeFlag = useCallback(
+    (key: string, next: boolean) => {
+      choices?.set(key, { runningCollapsed: !next, settledExpanded: next });
+      setRev((r) => r + 1);
+    },
+    [choices],
+  );
+  return [readFlag, writeFlag, rev];
+}
+
+export const ValdiAssistantFrameSlot = memo(function ValdiAssistantFrameSlot({
+  frameId,
+  units,
+  changeSummary,
+  thinkingLabel,
+  activityCollapsedById,
+  onActivityCollapsedChange,
+  onRetry,
+  virtualizeSingleSlot,
+  renderWebUnitFallback,
+  renderWebBlockFallback,
+  webFallback,
+}: {
+  readonly frameId: string;
+  readonly units: readonly TimelineSlotUnit[];
+  readonly changeSummary: TimelineBlock | null;
+  readonly thinkingLabel: string | null;
+  readonly activityCollapsedById: Readonly<Record<string, boolean>>;
+  readonly onActivityCollapsedChange: (id: string, collapsed: boolean) => void;
+  readonly onRetry?: () => void;
+  readonly virtualizeSingleSlot?: boolean;
+  readonly renderWebUnitFallback: (unit: TimelineSlotUnit) => ReactNode;
+  readonly renderWebBlockFallback: (block: TimelineBlock) => ReactNode;
+  readonly webFallback: ReactNode;
+}) {
+  const intl = useIntl();
+  const touch = useValdiTimelineTouch();
+  const documentContext = useContext(ConversationDocumentContext);
+  const detailLevel = useContext(ConversationDetailContext);
+  const registry = useContext(ToolActivityPresenterContext);
+  const registryVersion = useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
+  const subagentNav = useContext(SubagentNavigationContext);
+  const loadItemDetails = useContext(HistoryItemDetailContext);
+  const renderToolCallContent = useContext(ToolCallContentRendererContext);
+  const asyncCtx = useContext(AsyncQuestionContext);
+  const followContentRef = useLatestTurnFollowContentRef();
+
+  const [expandedRowIds, handleToggleRow] = usePersistedValdiRowMap(`row:${frameId}:`);
+  const [readResFlag, writeResFlag, resFlagRev] = usePersistedResourceFlagMap();
+  const [resolvedToolImages, setResolvedToolImages] = useState<Readonly<Record<string, string | null>>>({});
+  const [forceExpandedRowIds, setForceExpandedRowIds] = useState<Readonly<Record<string, boolean>>>({});
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
+  const sessionsRef = useRef<Map<string, ChatDocumentStreamingSession>>(new Map());
+
+  const allFrameItemIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const unit of units) {
+      if (unit.type === "agent-activity" || unit.type === "subagent-activity") {
+        ids.push(...blockItemIds(unit.blocks));
+      } else {
+        ids.push(...unit.block.sourceItemIds);
+      }
+    }
+    if (changeSummary) {
+      ids.push(...changeSummary.sourceItemIds);
+    }
+    return ids;
+  }, [changeSummary, units]);
+
+  useRevealSearchItem(allFrameItemIds, (itemId) => {
+    for (const unit of units) {
+      if (unit.type === "agent-activity" && blockItemIds(unit.blocks).includes(itemId)) {
+        onActivityCollapsedChange(unit.id, false);
+        for (const cu of unit.contentUnits) {
+          if (cu.type === "group" && blockItemIds(cu.blocks).includes(itemId)) {
+            onActivityCollapsedChange(cu.id, false);
+          } else if (cu.type === "reasoning" && cu.block.sourceItemIds.some((id) => id === itemId)) {
+            onActivityCollapsedChange(cu.id, false);
+          }
+        }
+        const matchedBlocks = unit.blocks.filter((b) => b.sourceItemIds.some((id) => id === itemId));
+        if (matchedBlocks.length > 0) {
+          setForceExpandedRowIds((prev) => {
+            const next = { ...prev };
+            for (const b of matchedBlocks) next[b.id] = true;
+            return next;
+          });
+        }
+      } else if (unit.type === "reasoning" && unit.block.sourceItemIds.some((id) => id === itemId)) {
+        onActivityCollapsedChange(unit.id, false);
+      }
+    }
+  });
+
+  const pinnedBlockIds = useMemo(() => {
+    const keys = Object.keys(forceExpandedRowIds);
+    return keys.length > 0 ? new Set(keys) : undefined;
+  }, [forceExpandedRowIds]);
+
+  const localToolImageSources = useMemo(() => {
+    const out: string[] = [];
+    for (const unit of units) {
+      if (unit.type === "agent-activity") {
+        out.push(...collectAgentActivityImageSources(unit));
+      }
+    }
+    return out;
+  }, [units]);
+
+  const handleResolvedToolImage = useCallback((rawSource: string, resolved: string | null) => {
+    setResolvedToolImages((prev) =>
+      prev[rawSource] === resolved ? prev : { ...prev, [rawSource]: resolved },
+    );
+  }, []);
+
+  const openResourcePath = useCallback(
+    (path: string) => {
+      const decision = resolveStandardChatResource(path, {
+        cwd: documentContext.cwd,
+        externalResourcePolicy: "allow",
+      });
+      if (decision.allowed && decision.target !== null) {
+        documentContext.onOpenResource?.(decision.target, decision);
+      }
+    },
+    [documentContext],
+  );
+
+  const openSubagentFn = subagentNav.open;
+  const handleOpenSubagent = useMemo(
+    () => (openSubagentFn ? (threadId: string, name: string) => openSubagentFn(threadId, name) : undefined),
+    [openSubagentFn],
+  );
+
+  const handleOpenImage = useCallback((src: string, alt: string) => {
+    setPreviewImage({ src, alt });
+  }, []);
+
+  const handleClosePreview = useCallback(() => {
+    setPreviewImage(null);
+  }, []);
+
+  const handleInspectRow = useCallback(
+    (rowId: string) => {
+      if (!loadItemDetails) return;
+      for (const unit of units) {
+        if (unit.type !== "agent-activity") continue;
+        const matched = unit.blocks.find((b) => b.id === rowId || rowId.startsWith(`${b.id}:`));
+        if (matched?.historyDetail && matched.sourceItemIds.length > 0) {
+          const ctrl = new AbortController();
+          void loadItemDetails(matched.sourceItemIds, ctrl.signal).catch(() => undefined);
+          return;
+        }
+      }
+    },
+    [loadItemDetails, units],
+  );
+
+  const isDark = documentContext.theme === "dark";
+
+  const { segments, slotNodes } = useMemo(() => {
+    const builtSegments: ChatTurnSegment[] = [];
+    const builtSlots: ReactNode[] = [];
+
+    const buildResourceProps = (block: TimelineBlock, compactTodo?: boolean): ChatResourceSurfaceProps | null => {
+      const sessionBusy =
+        block.type === "error" &&
+        /This Codex session is in use by another Codex client/u.test(block.message);
+      if (sessionBusy && documentContext.onForkConversation) return null;
+
+      const errorOverride =
+        block.type === "error"
+          ? block.code === "acpAuthRequired"
+            ? intl.formatMessage({
+                id: "chat.agentAuthRequired",
+                defaultMessage:
+                  "This Agent's sign-in expired or was rejected (401). Sign in again in Agent settings, then continue.",
+              })
+            : block.code === "acpPromptFailed"
+              ? intl.formatMessage({
+                  id: "chat.agentRequestFailed",
+                  defaultMessage: "The Agent could not complete this response. You can continue to try again.",
+                })
+              : block.code === "acpPromptUnconfirmed"
+                ? intl.formatMessage({
+                    id: "chat.agentRequestUnconfirmed",
+                    defaultMessage:
+                      "The Agent connection was interrupted and the response outcome is unknown. Check the conversation before trying again.",
+                  })
+                : block.message
+          : undefined;
+
+      const canRetryBlock =
+        block.type === "error" &&
+        onRetry !== undefined &&
+        !sessionBusy &&
+        block.code !== "acpPromptUnconfirmed";
+
+      const canReviewTurnDiff =
+        block.type === "turn-diff" &&
+        documentContext.onReviewTurnDiff !== undefined &&
+        documentContext.turnActions?.reviewDiff !== false &&
+        block.contentAvailable !== false;
+
+      const hiddenTurnDiffCount = block.type === "turn-diff" ? Math.max(0, block.files.length - 3) : 0;
+      const card = projectTimelineResourceBlockToValdi(block, {
+        canRetry: canRetryBlock,
+        retryLabel: intl.formatMessage({ id: "chat.continueResponse", defaultMessage: "Continue" }),
+        errorMessageOverride: errorOverride,
+        canOpenAutomation: documentContext.onOpenAutomation !== undefined,
+        canReviewTurnDiff,
+        viewChangesLabel: intl.formatMessage({
+          id: "chat.timeline.viewChanges",
+          defaultMessage: "View changes",
+        }),
+        showMoreFilesLabel:
+          hiddenTurnDiffCount > 0
+            ? intl.formatMessage(
+                {
+                  id: "chat.timeline.showMoreFiles",
+                  defaultMessage: "Show {count} more {count, plural, one {file} other {files}}",
+                },
+                { count: hiddenTurnDiffCount },
+              )
+            : undefined,
+        collapseFilesLabel: intl.formatMessage({
+          id: "chat.timeline.showFewerFiles",
+          defaultMessage: "Show fewer files",
+        }),
+        planStreamingLabel: intl.formatMessage({
+          id: "chat.timeline.writingPlan",
+          defaultMessage: "Writing plan…",
+        }),
+        planCopyLabel: intl.formatMessage({
+          id: "chat.timeline.copyPlan",
+          defaultMessage: "Copy plan",
+        }),
+        planCopiedLabel: intl.formatMessage({ id: "common.copied", defaultMessage: "Copied" }),
+        planDownloadLabel: intl.formatMessage({
+          id: "chat.timeline.downloadPlan",
+          defaultMessage: "Download plan",
+        }),
+        planExpandLabel: intl.formatMessage({
+          id: "chat.timeline.expandPlan",
+          defaultMessage: "Expand plan",
+        }),
+        planCollapseLabel: intl.formatMessage({
+          id: "chat.timeline.collapsePlan",
+          defaultMessage: "Collapse",
+        }),
+        compactTodo,
+      });
+      if (!card) return null;
+
+      const planKey = JSON.stringify(["plan", block.id]);
+      const diffKey = `diff:${block.id}`;
+      const filesKey = `files:${block.id}`;
+      const todoKey = `todo:${block.id}`;
+      const onReviewFn = documentContext.onReviewTurnDiff;
+      const onAutoFn = documentContext.onOpenAutomation;
+
+      return {
+        dark: isDark,
+        touch,
+        card,
+        diffOpen: readResFlag(diffKey, false),
+        onToggleDiff: (next) => writeResFlag(diffKey, next),
+        allFilesOpen: readResFlag(filesKey, false),
+        onToggleAllFiles: (next) => writeResFlag(filesKey, next),
+        planExpanded: readResFlag(planKey, false),
+        onTogglePlanExpanded: (next) => writeResFlag(planKey, next),
+        todoPopupOpen: readResFlag(todoKey, false),
+        onToggleTodoPopup: (next) => writeResFlag(todoKey, next),
+        onOpenFile: openResourcePath,
+        onReviewTurnDiff:
+          block.type === "turn-diff" && canReviewTurnDiff && onReviewFn
+            ? (path?: string) => onReviewFn(block, path)
+            : undefined,
+        onCopyText: COPY_CLIPBOARD_HANDLER,
+        onDownloadPlan: DOWNLOAD_PLAN_HANDLER,
+        onRetry: canRetryBlock ? onRetry : undefined,
+        onOpenAutomation:
+          block.type === "automation-update" && onAutoFn ? () => onAutoFn(block) : undefined,
+        onOpenImage: handleOpenImage,
+      };
+    };
+
+    const buildAsyncQuestionProps = (question: AsyncQuestion): ChatInteractionSurfaceProps => {
+      const rawStatus = asyncCtx.states.get(question.id) ?? "pending";
+      const status: "pending" | "answered" | "expired" =
+        rawStatus === "answered" ? "answered" : rawStatus === "dismissed" ? "expired" : "pending";
+      const answeredValue = asyncCtx.answers.get(question.id) ?? null;
+      const queued = asyncCtx.queuedIds.has(question.id);
+      const submitting = asyncCtx.submittingIds.has(question.id) || rawStatus === "sending";
+      const error = asyncCtx.errors[question.id] ?? null;
+      const draft = asyncCtx.drafts[question.id] ?? { selectedIndex: null, otherText: "" };
+      const canAnswer = rawStatus === "pending" && !queued && asyncCtx.answer !== null;
+
+      const card = projectAsyncQuestionToValdi(question, {
+        status,
+        answeredValue,
+        queued,
+        submitting,
+        selectedIndex: draft.selectedIndex,
+        otherText: draft.otherText,
+        error,
+        canAnswer,
+      });
+
+      return {
+        dark: isDark,
+        touch,
+        card,
+        customAnswerPlaceholder: intl.formatMessage({
+          id: "chat.interaction.otherPlaceholder",
+          defaultMessage: "Other…",
+        }),
+        sendAnswerLabel: intl.formatMessage({
+          id: "chat.interaction.sendAnswer",
+          defaultMessage: "Send answer",
+        }),
+        onSelectAsyncOption: (index: number) => {
+          asyncCtx.updateDraft(question.id, {
+            selectedIndex: draft.selectedIndex === index ? null : index,
+            otherText: "",
+          });
+        },
+        onChangeAsyncOther: (value: string) => {
+          asyncCtx.updateDraft(question.id, {
+            selectedIndex: null,
+            otherText: value,
+          });
+        },
+        onSubmitAsyncAnswer: () => {
+          if (!asyncCtx.answer) return;
+          const answerText =
+            draft.selectedIndex !== null
+              ? (question.options[draft.selectedIndex] ?? "").trim()
+              : draft.otherText.trim();
+          if (answerText) {
+            void asyncCtx.answer(question, answerText);
+          }
+        },
+      };
+    };
+
+    for (const unit of units) {
+      if (unit.type === "agent-activity") {
+        const unitSearchIds = blockItemIds(unit.blocks);
+        const hasWebToolCard =
+          unit.contentAvailable === false ||
+          unit.blocks.some((b) => {
+            if (b.type !== "tool-call") return false;
+            if (b.appResourceUri && documentContext.mcpApps) return true;
+            if (renderToolCallContent) {
+              const pres = presentToolActivityForCheck(b, registry);
+              if (renderToolCallContent(b, pres) !== undefined) return true;
+            }
+            return false;
+          });
+        if (hasWebToolCard) {
+          const slotName = `unit-slot-${unit.id}`;
+          builtSlots.push(
+            <div key={slotName} slot={slotName}>
+              {renderWebUnitFallback(unit)}
+            </div>,
+          );
+          builtSegments.push({
+            kind: "web-slot",
+            key: unit.id,
+            anchorId: `oc-turn-seg-${unit.id}`,
+            searchItemIds: unitSearchIds,
+            slotName,
+          });
+          continue;
+        }
+        const model = projectAgentActivityUnitToValdi(unit, {
+          persistedCollapsed: activityCollapsedById[unit.id],
+          innerCollapsedById: activityCollapsedById,
+          registry,
+          detailLevel,
+          locale: intl.locale,
+          resolvedImageSources: resolvedToolImages,
+          pinnedBlockIds,
+        });
+        builtSegments.push({
+          kind: "activity",
+          key: unit.id,
+          anchorId: `oc-turn-seg-${unit.id}`,
+          searchItemIds: unitSearchIds,
+          props: {
+            id: model.id,
+            dark: isDark,
+            touch,
+            showOuterToggle: model.showOuterToggle,
+            outerOpen: model.outerOpen,
+            outerWorking: model.outerWorking,
+            outerHeaderLabel: model.outerHeaderLabel,
+            preToggleGroups: model.preToggleGroups,
+            bodyGroups: model.bodyGroups,
+            inlineSubagentRow: model.inlineSubagentRow,
+            expandedRowIds,
+            forceExpandedRowIds,
+            copyCommandLabel: intl.formatMessage({
+              id: "chat.timeline.copyCommand",
+              defaultMessage: "Copy command",
+            }),
+            copyOutputLabel: intl.formatMessage({
+              id: "chat.timeline.copyOutput",
+              defaultMessage: "Copy output",
+            }),
+            copiedLabel: intl.formatMessage({ id: "common.copied", defaultMessage: "Copied" }),
+            onToggleOuter: (currentlyOpen) => onActivityCollapsedChange(unit.id, currentlyOpen),
+            onToggleGroup: (groupId, currentlyOpen) => onActivityCollapsedChange(groupId, currentlyOpen),
+            onToggleRow: handleToggleRow,
+            onOpenFile: openResourcePath,
+            onOpenSubagent: handleOpenSubagent,
+            onInspectRow: handleInspectRow,
+            onCopyText: COPY_CLIPBOARD_HANDLER,
+            onOpenImage: handleOpenImage,
+          },
+        });
+      } else if (unit.type === "subagent-activity") {
+        const row = projectSubagentGroupToValdi(unit);
+        builtSegments.push({
+          kind: "activity",
+          key: unit.id,
+          anchorId: `oc-turn-seg-${unit.id}`,
+          searchItemIds: blockItemIds(unit.blocks),
+          props: {
+            id: unit.id,
+            dark: isDark,
+            touch,
+            showOuterToggle: false,
+            outerOpen: true,
+            outerWorking: row.state === "running",
+            outerHeaderLabel: null,
+            preToggleGroups: EMPTY_ACTIVITY_GROUPS,
+            bodyGroups: EMPTY_ACTIVITY_GROUPS,
+            inlineSubagentRow: row,
+            expandedRowIds,
+            onToggleRow: handleToggleRow,
+            onOpenSubagent: handleOpenSubagent,
+          },
+        });
+      } else if (unit.type === "reasoning") {
+        const rsn = projectStandaloneReasoningToValdi(unit);
+        const collapsed = activityCollapsedById[unit.id] ?? true;
+        builtSegments.push({
+          kind: "activity",
+          key: unit.id,
+          anchorId: `oc-turn-seg-${unit.id}`,
+          searchItemIds: unit.block.sourceItemIds,
+          props: {
+            id: unit.id,
+            dark: isDark,
+            touch,
+            showOuterToggle: false,
+            outerOpen: true,
+            outerWorking: unit.active,
+            outerHeaderLabel: null,
+            preToggleGroups: EMPTY_ACTIVITY_GROUPS,
+            bodyGroups: [
+              {
+                id: unit.id,
+                standalone: false,
+                headerText: rsn.title,
+                icon: "thinking",
+                running: unit.active,
+                canExpand: rsn.canExpand,
+                open: !collapsed,
+                rows: [rsn],
+              },
+            ],
+            onToggleGroup: (_groupId, currentlyOpen) =>
+              onActivityCollapsedChange(unit.id, currentlyOpen),
+          },
+        });
+      } else {
+        const block = unit.block;
+        if (block.type === "text") {
+          let session = sessionsRef.current.get(block.id);
+          if (!session) {
+            session = new ChatDocumentStreamingSession(block.id);
+            sessionsRef.current.set(block.id, session);
+          }
+          const model = projectAssistantTextBlockToValdi(block, {
+            session,
+            copyLabel: intl.formatMessage({ id: "browser.menu.copy", defaultMessage: "Copy" }),
+            copiedLabel: intl.formatMessage({ id: "common.copied", defaultMessage: "Copied" }),
+          });
+          const embeds = collectValdiEmbedBlocks(model.blocks);
+          for (const embed of embeds) {
+            builtSlots.push(
+              <div key={embed.key} slot={embed.slotName}>
+                <WebChatDocument
+                  conversationId={documentContext.conversationId}
+                  cwd={documentContext.cwd}
+                  documentId={`${block.id}:embed:${embed.key}`}
+                  hostId={documentContext.hostId}
+                  loadMediaSource={documentContext.loadMediaSource}
+                  onMediaDiagnostic={observeChatMediaDiagnostic}
+                  onMeasurementRequest={documentContext.onMeasurementRequest}
+                  onOpenResource={documentContext.onOpenResource}
+                  source={embed.rawSource}
+                  streaming={block.streaming}
+                  theme={documentContext.theme}
+                />
+              </div>,
+            );
+          }
+          if (model.blocks.length > 0) {
+            builtSegments.push({
+              kind: "message",
+              key: unit.id,
+              anchorId: `oc-turn-seg-${unit.id}`,
+              searchItemIds: block.sourceItemIds,
+              props: {
+                ...model,
+                dark: isDark,
+                touch,
+                streaming: block.streaming,
+                hasWebEmbedSlots: embeds.length > 0,
+                onCopy: COPY_CLIPBOARD_HANDLER,
+                onOpenLink: openResourcePath,
+                onOpenReference: openResourcePath,
+                onOpenImage: handleOpenImage,
+              },
+            });
+          }
+          if (block.asyncQuestions && block.asyncQuestions.length > 0) {
+            for (const question of block.asyncQuestions) {
+              builtSegments.push({
+                kind: "interaction",
+                key: `${unit.id}:aq:${question.id}`,
+                anchorId: `oc-turn-seg-aq-${question.id}`,
+                searchItemIds: block.sourceItemIds,
+                props: buildAsyncQuestionProps(question),
+              });
+            }
+          }
+        } else if (
+          block.type === "approval" ||
+          block.type === "question" ||
+          block.type === "option-picker" ||
+          block.type === "elicitation"
+        ) {
+          if (block.type === "question" || block.type === "option-picker") {
+            continue;
+          }
+          if (block.state === "pending") {
+            builtSegments.push({
+              kind: "thinking",
+              key: unit.id,
+              anchorId: `oc-turn-seg-${unit.id}`,
+              searchItemIds: block.sourceItemIds,
+              props: {
+                dark: isDark,
+                touch,
+                label: intl.formatMessage({
+                  id: "chat.timeline.awaitingApproval",
+                  defaultMessage: "Awaiting approval",
+                }),
+              },
+            });
+          } else {
+            const slotName = `unit-slot-${unit.id}`;
+            builtSlots.push(
+              <div key={slotName} slot={slotName}>
+                {renderWebUnitFallback(unit)}
+              </div>,
+            );
+            builtSegments.push({
+              kind: "web-slot",
+              key: unit.id,
+              anchorId: `oc-turn-seg-${unit.id}`,
+              searchItemIds: block.sourceItemIds,
+              slotName,
+            });
+          }
+        } else {
+          const resProps = buildResourceProps(block);
+          if (resProps) {
+            builtSegments.push({
+              kind: "resource",
+              key: unit.id,
+              anchorId: `oc-turn-seg-${unit.id}`,
+              searchItemIds: block.sourceItemIds,
+              props: resProps,
+            });
+          } else {
+            const slotName = `unit-slot-${unit.id}`;
+            builtSlots.push(
+              <div key={slotName} slot={slotName}>
+                {renderWebUnitFallback(unit)}
+              </div>,
+            );
+            builtSegments.push({
+              kind: "web-slot",
+              key: unit.id,
+              anchorId: `oc-turn-seg-${unit.id}`,
+              searchItemIds: block.sourceItemIds,
+              slotName,
+            });
+          }
+        }
+      }
+    }
+
+    if (changeSummary !== null) {
+      const csProps = buildResourceProps(changeSummary);
+      if (csProps) {
+        builtSegments.push({
+          kind: "resource",
+          key: `cs:${changeSummary.id}`,
+          anchorId: `oc-turn-seg-cs-${changeSummary.id}`,
+          searchItemIds: changeSummary.sourceItemIds,
+          props: csProps,
+        });
+      } else {
+        const slotName = `cs-slot-${changeSummary.id}`;
+        builtSlots.push(
+          <div key={slotName} slot={slotName}>
+            {renderWebBlockFallback(changeSummary)}
+          </div>,
+        );
+        builtSegments.push({
+          kind: "web-slot",
+          key: `cs:${changeSummary.id}`,
+          anchorId: `oc-turn-seg-cs-${changeSummary.id}`,
+          searchItemIds: changeSummary.sourceItemIds,
+          slotName,
+        });
+      }
+    }
+
+    if (thinkingLabel !== null) {
+      builtSegments.push({
+        kind: "thinking",
+        key: `thinking:${frameId}`,
+        anchorId: `oc-turn-seg-thinking-${frameId}`,
+        props: {
+          dark: isDark,
+          touch,
+          label: thinkingLabel,
+        },
+      });
+    }
+
+    return { segments: builtSegments, slotNodes: builtSlots };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    activityCollapsedById,
+    asyncCtx,
+    changeSummary,
+    detailLevel,
+    documentContext,
+    expandedRowIds,
+    forceExpandedRowIds,
+    frameId,
+    handleInspectRow,
+    handleOpenImage,
+    handleOpenSubagent,
+    handleToggleRow,
+    intl,
+    isDark,
+    onActivityCollapsedChange,
+    onRetry,
+    openResourcePath,
+    pinnedBlockIds,
+    readResFlag,
+    registry,
+    registryVersion,
+    renderToolCallContent,
+    renderWebBlockFallback,
+    renderWebUnitFallback,
+    resFlagRev,
+    resolvedToolImages,
+    thinkingLabel,
+    touch,
+    units,
+    writeResFlag,
+  ]);
+
+  const turnViewModel = useMemo<ChatTurnSurfaceProps>(
+    () => ({
+      id: frameId,
+      dark: isDark,
+      touch,
+      gap: 12,
+      segments,
+    }),
+    [frameId, isDark, segments, touch],
+  );
+
+  const valdiMod = useValdiRuntimeModule(true);
+  if (segments.length === 0) return null;
+  if (!valdiMod) return <>{webFallback}</>;
+
+  return (
+    <div
+      ref={followContentRef}
+      className="thread-frame__slot opencraft-chat-document opencraft-chat-document--valdi"
+      data-valdi-chat-selectable=""
+      data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
+    >
+      {localToolImageSources.map((src, idx) => (
+        <UserImageResolverProbe
+          key={`${frameId}:tool-img:${src}:${idx}`}
+          documentId={`${frameId}:tool-img:${idx}`}
+          local={true}
+          source={src}
+          onResolved={handleResolvedToolImage}
+        />
+      ))}
+      <valdiMod.ValdiSurface
+        component={valdiMod.ChatTurnSurface}
+        style={FULL_WIDTH_AUTO_STYLE}
+        viewModel={turnViewModel}
+      >
+        {slotNodes}
+      </valdiMod.ValdiSurface>
+      {previewImage && (
+        <ImagePreview
+          className="thread-user-image-lightbox"
+          image={{ id: `${frameId}:turn-preview`, source: previewImage.src, alt: previewImage.alt }}
+          onClose={handleClosePreview}
+          returnFocus={NOOP_RETURN_FOCUS}
+        />
+      )}
+    </div>
   );
 });

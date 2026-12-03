@@ -179,11 +179,11 @@ const remoteWelcomeMessages = defineMessages({
 });
 
 const LazyValdiRemoteWelcome = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function RemoteWelcomeMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").RemoteWorkbenchWelcomeProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").RemoteWorkbenchWelcomeProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -602,7 +602,7 @@ export function RemoteWorkbenchWelcome({
   }, [effectiveDark]);
 
   const viewModel = useMemo(
-    (): import("@opencraft/design-system-web/valdi").RemoteWorkbenchWelcomeProps => ({
+    (): import("@opencraft/design-system-web/valdi-pages").RemoteWorkbenchWelcomeProps => ({
       dark: effectiveDark,
       touch,
       narrow,

@@ -2,7 +2,7 @@ import { type WorkspacePlacementControl } from './workspace-placement-picker';
 import type { AttachmentResolver } from "@opencraft/composer-editor";
 import { useObservedReadiness } from '../runtime/observability-react';
 import { ThreadGoalSurface } from "./thread-goal-surface";
-import { FormattedMessage, useIntl } from "@opencraft/i18n/react";
+import { useIntl } from "@opencraft/i18n/react";
 import { ThreadComposerPresentation } from "./thread-composer-presentation";
 import { ComposerEngineProvider, SwitchableOpenCraftComposer, type OpenCraftComposerHandle, type ComposerEffectiveSelections, type ComposerSelectionCatalog, type ComposerShortcutCommand } from "@opencraft/composer-editor";
 import { useComposerEngine } from "../runtime/use-composer-engine";
@@ -15,6 +15,9 @@ import { useWorkbenchPresentationRoot } from "./workbench-presentation-root";
 // Only the execution menus suspend; the editor and its controller stay mounted.
 const ExecutionUtilityBar = lazy(() => import('./draft-execution-utility-bar').then(module => ({
   default: module.ExecutionUtilityBar,
+})));
+const NewThreadDraftValdiHero = lazy(() => import("./new-thread-draft-valdi-hero").then(module => ({
+  default: module.NewThreadDraftValdiHero,
 })));
 
 export interface DraftHostOption {
@@ -174,6 +177,8 @@ export function NewThreadDraftPage({
     onCancel={() => undefined}
   /></ComposerEngineProvider>;
 
+  const resolvedHeading = heading ?? intl.formatMessage({ id: "draft.heading", defaultMessage: "What should we work on?" });
+
   return (
     <div
       className="new-thread-draft-page"
@@ -182,8 +187,10 @@ export function NewThreadDraftPage({
     >
       <main className="new-thread-draft-main" aria-label={intl.formatMessage({ id: "draft.mainContent", defaultMessage: "Main content" })}>
         <div className="new-thread-draft-layout">
-          <section className="new-thread-draft-hero" aria-labelledby="new-thread-heading">
-            <h1 id="new-thread-heading">{heading ?? <FormattedMessage id="draft.heading" defaultMessage="What should we work on?" />}</h1>
+          <section className="new-thread-draft-hero" aria-label={resolvedHeading}>
+            <Suspense fallback={<h1 id="new-thread-heading">{resolvedHeading}</h1>}>
+              <NewThreadDraftValdiHero heading={resolvedHeading} />
+            </Suspense>
           </section>
           {setupNotice}
           <section className="new-thread-draft-composer-zone" aria-label={intl.formatMessage({ id: "draft.startNewTask", defaultMessage: "Start a new task" })}>

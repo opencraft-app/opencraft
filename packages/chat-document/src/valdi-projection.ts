@@ -3,7 +3,18 @@ import type { ChatDocumentNode } from "./model";
 import type { ChatDocumentStreamingSession } from "./streaming/session";
 
 export type ValdiCodeTokenRole =
-  "plain" | "keyword" | "string" | "comment" | "number" | "type" | "diff-add" | "diff-del" | "diff-meta";
+  | "plain"
+  | "keyword"
+  | "string"
+  | "comment"
+  | "number"
+  | "type"
+  | "function"
+  | "property"
+  | "operator"
+  | "diff-add"
+  | "diff-del"
+  | "diff-meta";
 
 export interface ValdiCodeToken {
   readonly text: string;
@@ -122,10 +133,10 @@ const HASH_COMMENT_LANGS = new Set([
 ]);
 
 const CODE_TOKEN_RE =
-  /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(const|let|var|function|return|async|await|import|export|from|default|class|extends|implements|interface|type|enum|namespace|if|else|for|while|do|switch|case|break|continue|try|catch|finally|throw|new|typeof|instanceof|in|of|void|readonly|private|protected|public|static|def|elif|except|lambda|pass|raise|with|yield|fn|pub|mut|struct|impl|trait|match|use|crate|mod|where|package|func|go|defer|chan|select|true|false|null|undefined|None|True|False)\b|\b(0x[\da-fA-F]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b([A-Z][A-Za-z0-9_]*)\b/gu;
+  /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"(?=\s*:))|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(@[A-Za-z_][\w.]*|#\[[\w:(,\s)]*\])|(<\/?[A-Za-z][\w.-]*)|\b(const|let|var|function|return|async|await|import|export|from|default|class|extends|implements|interface|type|enum|namespace|if|else|for|while|do|switch|case|break|continue|try|catch|finally|throw|new|typeof|instanceof|in|of|void|readonly|private|protected|public|static|def|elif|except|lambda|pass|raise|with|yield|fn|pub|mut|struct|impl|trait|match|use|crate|mod|where|package|func|go|defer|chan|select|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|JOIN|LEFT|RIGHT|INNER|GROUP|ORDER|BY|LIMIT|AS|AND|OR|NOT|NULL|true|false|null|undefined|None|True|False)\b|\b([a-z_$][A-Za-z0-9_$]*(?=\s*\())|(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)|\b(0x[\da-fA-F]+|0b[01]+|\d+(?:_\d+)*(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b([A-Z][A-Za-z0-9_]*)\b|(=>|->|===|!==|==|!=|<=|>=|&&|\|\||\?\?)/gu;
 
 const HASH_CODE_TOKEN_RE =
-  /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(def|class|return|async|await|import|from|as|if|elif|else|for|while|break|continue|try|except|finally|raise|with|yield|lambda|pass|in|is|not|and|or|True|False|None|export|local|readonly|fi|then|do|done|esac|case)\b|\b(0x[\da-fA-F]+|\d+(?:\.\d+)?)\b|\b([A-Z][A-Za-z0-9_]*)\b/gu;
+  /(#[^\n]*)|("(?:\\.|[^"\\\n])*"(?=\s*:))|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(@[A-Za-z_][\w.]*)|\b(def|class|return|async|await|import|from|as|if|elif|else|for|while|break|continue|try|except|finally|raise|with|yield|lambda|pass|in|is|not|and|or|True|False|None|export|local|readonly|fi|then|do|done|esac|case|echo|unset|set|source)\b|\b([a-z_][A-Za-z0-9_]*(?=\s*\())|(\$\{?[A-Za-z0-9_@#?*!-]+\}?|--[a-zA-Z0-9][\w-]*)|\b(0x[\da-fA-F]+|0b[01]+|\d+(?:_\d+)*(?:\.\d+)?)\b|\b([A-Z][A-Za-z0-9_]*)\b|(->|==|!=|<=|>=|\|\||&&)/gu;
 
 function pushMergedCodeToken(out: ValdiCodeToken[], text: string, role: ValdiCodeTokenRole): void {
   if (!text) return;
@@ -163,7 +174,8 @@ export function tokenizeCodeForValdi(code: string, language: string | null): rea
     return [{ text: code, role: "plain" }];
   }
 
-  const re = HASH_COMMENT_LANGS.has(lang) ? HASH_CODE_TOKEN_RE : CODE_TOKEN_RE;
+  const isHashLang = HASH_COMMENT_LANGS.has(lang);
+  const re = isHashLang ? HASH_CODE_TOKEN_RE : CODE_TOKEN_RE;
   re.lastIndex = 0;
   const out: ValdiCodeToken[] = [];
   let cursor = 0;
@@ -173,17 +185,41 @@ export function tokenizeCodeForValdi(code: string, language: string | null): rea
       pushMergedCodeToken(out, code.slice(cursor, match.index), "plain");
     }
     const tokenText = match[0];
-    const role: ValdiCodeTokenRole = match[1]
-      ? "comment"
-      : match[2]
-        ? "string"
-        : match[3]
-          ? "keyword"
-          : match[4]
-            ? "number"
-            : match[5]
-              ? "type"
-              : "plain";
+    const role: ValdiCodeTokenRole = isHashLang
+      ? match[1]
+        ? "comment"
+        : match[2] || match[7]
+          ? "property"
+          : match[3]
+            ? "string"
+            : match[4] || match[6]
+              ? "function"
+              : match[5]
+                ? "keyword"
+                : match[8]
+                  ? "number"
+                  : match[9]
+                    ? "type"
+                    : match[10]
+                      ? "operator"
+                      : "plain"
+      : match[1]
+        ? "comment"
+        : match[2] || match[8]
+          ? "property"
+          : match[3]
+            ? "string"
+            : match[4] || match[7]
+              ? "function"
+              : match[5] || match[10]
+                ? "type"
+                : match[6]
+                  ? "keyword"
+                  : match[9]
+                    ? "number"
+                    : match[11]
+                      ? "operator"
+                      : "plain";
     pushMergedCodeToken(out, tokenText, role);
     cursor = match.index + tokenText.length;
   }
@@ -193,6 +229,131 @@ export function tokenizeCodeForValdi(code: string, language: string | null): rea
   return out;
 }
 
+const INLINE_MATH_SYMBOLS: Readonly<Record<string, string>> = {
+  alpha: "α",
+  beta: "β",
+  gamma: "γ",
+  delta: "δ",
+  epsilon: "ε",
+  theta: "θ",
+  lambda: "λ",
+  mu: "μ",
+  pi: "π",
+  sigma: "σ",
+  tau: "τ",
+  phi: "φ",
+  omega: "ω",
+  Delta: "Δ",
+  Sigma: "Σ",
+  Omega: "Ω",
+  times: "×",
+  div: "÷",
+  cdot: "·",
+  pm: "±",
+  mp: "∓",
+  le: "≤",
+  leq: "≤",
+  ge: "≥",
+  geq: "≥",
+  ne: "≠",
+  neq: "≠",
+  approx: "≈",
+  equiv: "≡",
+  in: "∈",
+  notin: "∉",
+  subset: "⊂",
+  subseteq: "⊆",
+  cup: "∪",
+  cap: "∩",
+  forall: "∀",
+  exists: "∃",
+  infty: "∞",
+  partial: "∂",
+  nabla: "∇",
+  sum: "∑",
+  prod: "∏",
+  int: "∫",
+  sqrt: "√",
+  to: "→",
+  rightarrow: "→",
+  Rightarrow: "⇒",
+  Leftrightarrow: "⇔",
+  iff: "⇔",
+};
+
+const INLINE_SUPERSCRIPTS: Readonly<Record<string, string>> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "+": "⁺",
+  "-": "⁻",
+  n: "ⁿ",
+  i: "ⁱ",
+};
+
+const INLINE_SUBSCRIPTS: Readonly<Record<string, string>> = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "⁴",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+  "+": "₊",
+  "-": "₋",
+  i: "ᵢ",
+  j: "ⱼ",
+  k: "ₖ",
+  n: "ₙ",
+  m: "ₘ",
+};
+
+function formatInlineMathForValdi(raw: string): string {
+  let s = raw.trim().replace(/^\$|\$$/gu, "").replace(/^\\\(|\\\)$/gu, "").trim();
+  s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}/gu, "$1");
+  s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/gu, (_m, n: string, d: string) => {
+    const nt = n.trim();
+    const dt = d.trim();
+    const wn = nt.length > 1 && /[+\-\s]/u.test(nt) ? `(${nt})` : nt;
+    const wd = dt.length > 1 && /[+\-\s*/]/u.test(dt) ? `(${dt})` : dt;
+    return `${wn}/${wd}`;
+  });
+  s = s.replace(/\\sqrt\{([^{}]+)\}/gu, (_m, inner: string) =>
+    inner.trim().length === 1 ? `√${inner.trim()}` : `√(${inner.trim()})`,
+  );
+  s = s.replace(/\\([A-Za-z]+)/gu, (full, cmd: string) => INLINE_MATH_SYMBOLS[cmd] ?? full);
+  s = s.replace(/\^\{([^{}]+)\}|\^([0-9ni+-])/gu, (full, braced?: string, single?: string) => {
+    const c = braced ?? single ?? "";
+    let out = "";
+    for (const ch of c) {
+      const sup = INLINE_SUPERSCRIPTS[ch];
+      if (!sup) return `^(${c})`;
+      out += sup;
+    }
+    return out || full;
+  });
+  s = s.replace(/_\{([^{}]+)\}|_([0-9ijknm+-])/gu, (full, braced?: string, single?: string) => {
+    const c = braced ?? single ?? "";
+    let out = "";
+    for (const ch of c) {
+      const sub = INLINE_SUBSCRIPTS[ch];
+      if (!sub) return `_${c}`;
+      out += sub;
+    }
+    return out || full;
+  });
+  return s.replace(/\\[,;:!]/gu, " ").replace(/[{}]/gu, "");
+}
 interface InlineStyleContext {
   readonly bold?: boolean;
   readonly italic?: boolean;
@@ -288,7 +449,7 @@ function collectInlineSpans(
         pushRichSpan(out, { text: "\n" });
         break;
       case "math":
-        pushRichSpan(out, { text: node.source, code: true });
+        pushRichSpan(out, { text: formatInlineMathForValdi(node.source), italic: true });
         break;
       case "image":
         pushRichSpan(out, {
@@ -475,8 +636,14 @@ export function projectChatDocumentToValdiBlocks(
             const items: ValdiListItemModel[] = node.children
               .filter((child): child is Extract<ChatDocumentNode, { kind: "list-item" }> => child.kind === "list-item")
               .map((item) => {
+                const rawChildren =
+                  item.checked !== null &&
+                  item.children[0]?.kind === "unknown" &&
+                  /^\[[ xX]\]\s*$/u.test(item.children[0].raw)
+                    ? item.children.slice(1)
+                    : item.children;
                 const itemBlocks: ValdiDocBlock[] = [];
-                visitBlockNodes(item.children, itemBlocks);
+                visitBlockNodes(rawChildren, itemBlocks);
                 return {
                   key: keyFor(item),
                   checked: item.checked,
@@ -543,7 +710,7 @@ export function projectChatDocumentToValdiBlocks(
               innerTarget.push({
                 kind: "paragraph",
                 key,
-                spans: [{ text: node.source, code: true }],
+                spans: [{ text: formatInlineMathForValdi(node.source), italic: true }],
               });
             }
             break;

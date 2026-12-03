@@ -5,7 +5,7 @@ import { isTouchTextEntry } from "@opencraft/design-system-web/input-presentatio
 import { useOverlayPresentationActive } from "@opencraft/design-system-web/presentation-root";
 import { parseConversationRef, encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { useConversationReferences } from "./conversation-references";
-import { ComposerModelPicker, DeferredComposerModelMenu } from "./composer-model-picker";
+import { ComposerModelPicker, LazyComposerModelMenu } from "./composer-model-picker";
 import { modelChoiceFamilies } from "./model-choice-families";
 import { modelEffortLabel } from "./model-choice-labels";
 import { ModelIcon as BrainCircuit, CheckIcon as Check, ChevronDownIcon as ChevronDown, AttachmentIcon as Paperclip, AddIcon as Plus, CloseIcon as X } from "@opencraft/design-system-web/action-icons";
@@ -268,11 +268,15 @@ export interface ComposerExecutionTarget {
 type SelectionPicker = "intelligence" | "permissions";
 
 export function readableModelIdentifier(value: string): string | null {
-  const body = value.replace(/^:/, "");
+  const body = value.startsWith(":") ? value.slice(1) : value;
   const colon = body.lastIndexOf(":");
-  const rawRest = colon >= 0 ? body.slice(colon + 1) : body;
-  const bracketStart = rawRest.endsWith("]") ? rawRest.lastIndexOf("[") : -1;
-  const rest = bracketStart >= 0 && bracketStart < rawRest.length - 2 ? rawRest.slice(0, bracketStart) : rawRest;
+  let rest = colon >= 0 ? body.slice(colon + 1) : body;
+  if (rest.endsWith("]")) {
+    const open = rest.lastIndexOf("[");
+    if (open >= 0 && open < rest.length - 2) {
+      rest = rest.slice(0, open);
+    }
+  }
   if (!/[A-Za-z]/u.test(rest)) return null;
   const label = rest.split(/[-_\s]+/u).filter(Boolean)
     .map(part => /^gpt$/iu.test(part) ? "GPT" : /^\d/u.test(part) ? part : `${part[0]?.toUpperCase() ?? ""}${part.slice(1).toLowerCase()}`)
@@ -3005,7 +3009,7 @@ export const OpenCraftComposer = forwardRef<
                 label={compactSelectedModelLabel} fullLabel={intelligenceLabel} effortLabel={visibleEffortValue != null ? effortLabel : undefined}
                 disabled={disabled} open={openPicker === "intelligence"} onOpenChange={changePicker("intelligence")}
                 portalContainer={portalContainer} focus={intelligenceFocus} displayFast={displayFast}>
-                <DeferredComposerModelMenu key={draftId} catalog={selectionCatalog} selected={selectedModelValue}
+                <LazyComposerModelMenu key={draftId} catalog={selectionCatalog} selected={selectedModelValue}
                   agentCycleRequest={openPicker === "intelligence" ? agentCycleRequest : null}
                   preferEffortLayer={existingConversation || effortLayerArmed} onEffortLayerArmed={() => setEffortLayerArmed(true)}
                   switchingAgentId={switchingAgentId} agentSelectionError={agentSelectionError} onConfigure={manageModels}

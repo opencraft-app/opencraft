@@ -11,7 +11,11 @@ import {
   type ChatValdiActivityRow,
   type ChatValdiResourceCard,
 } from "./ChatActivitySurface";
-import { ChatScrollToBottomSurface, ChatTurnActionsSurface, type ChatValdiHookStatRow } from "./ChatChromeSurface";
+import {
+  ChatScrollToBottomSurface,
+  ChatTurnActionsSurface,
+  type ChatValdiHookStatRow,
+} from "./ChatChromeSurface";
 import {
   ChatDocumentView,
   chatDocTypography,
@@ -45,10 +49,16 @@ import {
 } from "./ComposerSurface";
 import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { resolveStageHeaderPadding } from "./SafeArea";
-import { EdgeFadeScrim, GlassActionGroupPill, GlassIconPill, type GlassActionGroupItem } from "./FloatingChrome";
+import {
+  EdgeFadeScrim,
+  GlassActionGroupPill,
+  GlassIconPill,
+  type GlassActionGroupItem,
+} from "./FloatingChrome";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon } from "./Icon";
 import { MediaLightbox, type MediaLightboxItem } from "./MediaLightbox";
+import { NewThreadDraftSurface, type NewThreadStarterPromptItem } from "./NewThreadDraftSurface";
 import { PopoverMenu, type PopoverMenuItem } from "./PopoverMenu";
 
 const isWeb = typeof (globalThis as { document?: unknown }).document !== "undefined";
@@ -85,6 +95,7 @@ export interface MobileNativeChatLabels {
   readonly openOriginal?: string;
   readonly cancelAction?: string;
   readonly quoteReply?: string;
+  readonly openEmbedPreview?: string;
 }
 
 export interface MobileNativeChatHeaderModel {
@@ -104,6 +115,9 @@ export interface MobileNativeChatEmptyModel {
   readonly description?: string | null;
   readonly workspaceLabel?: string | null;
   readonly hostLabel?: string | null;
+  readonly hostRole?: "local" | "server" | "cloud";
+  readonly hostStatusTone?: "ready" | "connecting" | "offline";
+  readonly starterPrompts?: readonly NewThreadStarterPromptItem[];
 }
 
 export type MobileNativeChatTimelineItem =
@@ -153,6 +167,12 @@ export type MobileNativeChatTimelineItem =
       readonly id: string;
       readonly turnId?: string;
       readonly card: ChatValdiResourceCard;
+    }
+  | {
+      readonly kind: "interaction";
+      readonly key: string;
+      readonly id: string;
+      readonly card: ChatValdiInteractionModel;
     }
   | {
       readonly kind: "thinking-placeholder";
@@ -294,7 +314,78 @@ type NativeChatState = {
   reasoningOpenById: Readonly<Record<string, boolean>>;
   resourceOpenById: Readonly<Record<string, boolean>>;
   diffAllFilesById: Readonly<Record<string, boolean>>;
+  virtualScrollBucket: number;
 };
+
+type DisclosureSnapshot = {
+  readonly outerOpenById: Readonly<Record<string, boolean>>;
+  readonly groupOpenById: Readonly<Record<string, boolean>>;
+  readonly rowOpenById: Readonly<Record<string, boolean>>;
+  readonly reasoningOpenById: Readonly<Record<string, boolean>>;
+  readonly resourceOpenById: Readonly<Record<string, boolean>>;
+  readonly diffAllFilesById: Readonly<Record<string, boolean>>;
+};
+
+const MAX_DISCLOSURE_CACHE_ENTRIES = 16;
+const disclosureCacheByConversation = new Map<string, DisclosureSnapshot>();
+
+function saveConversationDisclosures(conversationKey: string, state: NativeChatState): void {
+  if (!conversationKey) return;
+  disclosureCacheByConversation.delete(conversationKey);
+  disclosureCacheByConversation.set(conversationKey, {
+    outerOpenById: state.outerOpenById,
+    groupOpenById: state.groupOpenById,
+    rowOpenById: state.rowOpenById,
+    reasoningOpenById: state.reasoningOpenById,
+    resourceOpenById: state.resourceOpenById,
+    diffAllFilesById: state.diffAllFilesById,
+  });
+  if (disclosureCacheByConversation.size > MAX_DISCLOSURE_CACHE_ENTRIES) {
+    const oldestKey = disclosureCacheByConversation.keys().next().value;
+    if (oldestKey !== undefined) {
+      disclosureCacheByConversation.delete(oldestKey);
+    }
+  }
+}
+
+function loadConversationDisclosures(conversationKey: string): DisclosureSnapshot {
+  const cached = conversationKey ? disclosureCacheByConversation.get(conversationKey) : undefined;
+  if (cached) {
+    disclosureCacheByConversation.delete(conversationKey);
+    disclosureCacheByConversation.set(conversationKey, cached);
+    return cached;
+  }
+  return {
+    outerOpenById: {},
+    groupOpenById: {},
+    rowOpenById: {},
+    reasoningOpenById: {},
+    resourceOpenById: {},
+    diffAllFilesById: {},
+  };
+}
+
+const VIRTUALIZATION_ITEM_THRESHOLD = 40;
+const VIRTUALIZATION_OVERSCAN_PX = 1200;
+
+function estimateTimelineItemHeight(item: MobileNativeChatTimelineItem): number {
+  switch (item.kind) {
+    case "user-message":
+      return 84;
+    case "assistant-text":
+      return Math.max(72, item.blocks.length * 52);
+    case "activity":
+      return 56;
+    case "reasoning":
+      return 48;
+    case "resource":
+    case "interaction":
+      return 120;
+    case "thinking-placeholder":
+    case "turn-actions":
+      return 40;
+  }
+}
 
 function extractPlainTextFromBlocks(blocks: readonly ChatValdiDocBlock[]): string {
   const parts: string[] = [];
@@ -314,7 +405,10 @@ function extractPlainTextFromBlocks(blocks: readonly ChatValdiDocBlock[]): strin
   return parts.filter((x) => x.trim().length > 0).join("\n");
 }
 
-export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatSurfaceProps, NativeChatState> {
+export class MobileNativeChatSurface extends StatefulComponent<
+  MobileNativeChatSurfaceProps,
+  NativeChatState
+> {
   state: NativeChatState = {
     localComposerText: "",
     lastAppliedBufferSeq: -1,
@@ -332,6 +426,7 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
     reasoningOpenById: {},
     resourceOpenById: {},
     diffAllFilesById: {},
+    virtualScrollBucket: 0,
   };
 
   private readonly scrollRef = new ElementRef<ScrollViewInteractive>();
@@ -341,12 +436,19 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
   private contentHeight = 0;
   private scrollY = 0;
   private requestedOlderForHeight = -1;
+  private firstItemKey = "";
+  private prevItemCount = 0;
+  private pendingPrependPrevHeight: number | null = null;
+  private measuredItemHeights = new Map<string, number>();
 
   onCreate(): void {
     this.syncEnvironment();
     const vm = this.viewModel;
     this.lastConversationKey = vm.conversationKey;
     this.lastScrollCommandSeq = vm.scrollToBottomSeq ?? -1;
+    this.firstItemKey = vm.items[0]?.key ?? "";
+    this.prevItemCount = vm.items.length;
+    const restoredDisclosures = loadConversationDisclosures(vm.conversationKey);
     const initSeq = vm.composer.bufferSync?.seq ?? 0;
     const initText = vm.composer.bufferSync?.text ?? vm.composer.value ?? "";
     this.setState({
@@ -354,7 +456,12 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
       lastAppliedBufferSeq: initSeq,
       stickToBottom: true,
       distanceFromBottom: 0,
+      ...restoredDisclosures,
     });
+  }
+
+  onDestroy(): void {
+    saveConversationDisclosures(this.lastConversationKey, this.state);
   }
 
   onViewModelUpdate(): void {
@@ -363,19 +470,45 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
     let nextText = this.state.localComposerText;
     let nextSeq = this.state.lastAppliedBufferSeq;
     let resetConversation = false;
+    let restoredDisclosures: DisclosureSnapshot | null = null;
 
     if (vm.conversationKey !== this.lastConversationKey) {
+      saveConversationDisclosures(this.lastConversationKey, this.state);
       this.lastConversationKey = vm.conversationKey;
+      restoredDisclosures = loadConversationDisclosures(vm.conversationKey);
       this.requestedOlderForHeight = -1;
+      this.firstItemKey = vm.items[0]?.key ?? "";
+      this.prevItemCount = vm.items.length;
+      this.pendingPrependPrevHeight = null;
+      this.measuredItemHeights.clear();
       resetConversation = true;
       nextText = vm.composer.bufferSync?.text ?? vm.composer.value ?? "";
       nextSeq = vm.composer.bufferSync?.seq ?? nextSeq;
-    } else if (vm.composer.bufferSync && vm.composer.bufferSync.seq !== this.state.lastAppliedBufferSeq) {
-      nextSeq = vm.composer.bufferSync.seq;
-      nextText = vm.composer.bufferSync.text;
+    } else {
+      if (vm.composer.bufferSync && vm.composer.bufferSync.seq !== this.state.lastAppliedBufferSeq) {
+        nextSeq = vm.composer.bufferSync.seq;
+        nextText = vm.composer.bufferSync.text;
+      }
+      const nextFirstKey = vm.items[0]?.key ?? "";
+      if (
+        this.prevItemCount > 0 &&
+        vm.items.length > this.prevItemCount &&
+        nextFirstKey !== "" &&
+        nextFirstKey !== this.firstItemKey &&
+        !this.state.stickToBottom &&
+        this.contentHeight > 0
+      ) {
+        this.pendingPrependPrevHeight = this.contentHeight;
+      }
+      this.firstItemKey = nextFirstKey;
+      this.prevItemCount = vm.items.length;
     }
 
-    if (resetConversation || nextText !== this.state.localComposerText || nextSeq !== this.state.lastAppliedBufferSeq) {
+    if (
+      resetConversation ||
+      nextText !== this.state.localComposerText ||
+      nextSeq !== this.state.lastAppliedBufferSeq
+    ) {
       this.setState({
         localComposerText: nextText,
         lastAppliedBufferSeq: nextSeq,
@@ -383,15 +516,11 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
           ? {
               stickToBottom: true,
               distanceFromBottom: 0,
+              virtualScrollBucket: 0,
               lightboxItems: [],
               lightboxIndex: 0,
               contextSheet: null,
-              outerOpenById: {},
-              groupOpenById: {},
-              rowOpenById: {},
-              reasoningOpenById: {},
-              resourceOpenById: {},
-              diffAllFilesById: {},
+              ...(restoredDisclosures ?? loadConversationDisclosures(vm.conversationKey)),
             }
           : {}),
       });
@@ -447,23 +576,41 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
       this.emit("load-older");
     }
 
+    const nextVirtBucket =
+      this.viewModel.items.length > VIRTUALIZATION_ITEM_THRESHOLD
+        ? Math.floor(Math.max(0, y) / 320)
+        : this.state.virtualScrollBucket;
+
     if (
       scrolledFromTop !== this.state.scrolledFromTop ||
       nearBottom !== this.state.stickToBottom ||
-      Math.abs(dist - this.state.distanceFromBottom) > 36
+      Math.abs(dist - this.state.distanceFromBottom) > 36 ||
+      nextVirtBucket !== this.state.virtualScrollBucket
     ) {
       this.setState({
         scrolledFromTop,
         stickToBottom: nearBottom,
         distanceFromBottom: dist,
+        virtualScrollBucket: nextVirtBucket,
       });
     }
   };
 
+  private recordItemHeight(itemKey: string, height: number): void {
+    if (height > 0) {
+      this.measuredItemHeights.set(itemKey, height);
+    }
+  }
+
   private handleViewportLayout = (height: number): void => {
     const prevHeight = this.viewportHeight;
     this.viewportHeight = height;
-    if (this.state.stickToBottom && height > 0 && this.contentHeight > 0 && Math.abs(height - prevHeight) > 0.5) {
+    if (
+      this.state.stickToBottom &&
+      height > 0 &&
+      this.contentHeight > 0 &&
+      Math.abs(height - prevHeight) > 0.5
+    ) {
       const maxOffset = Math.max(0, this.contentHeight - height);
       this.scrollY = maxOffset;
       this.scrollRef.setAttribute("contentOffsetAnimated", false);
@@ -474,6 +621,16 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
   private handleContentSizeChange = (height: number): void => {
     const prevHeight = this.contentHeight;
     this.contentHeight = height;
+    if (this.pendingPrependPrevHeight !== null) {
+      const delta = height - this.pendingPrependPrevHeight;
+      this.pendingPrependPrevHeight = null;
+      if (delta > 0) {
+        this.scrollY = Math.max(0, this.scrollY + delta);
+        this.scrollRef.setAttribute("contentOffsetAnimated", false);
+        this.scrollRef.setAttribute("contentOffsetY", this.scrollY);
+        return;
+      }
+    }
     if (this.viewportHeight <= 0) return;
     if (this.state.stickToBottom && height > prevHeight) {
       const maxOffset = Math.max(0, height - this.viewportHeight);
@@ -603,12 +760,17 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
                   />
                 )}
               </layout>
-              {h.subtitle && <label value={h.subtitle} font={tokens.fonts.meta} color={c.muted} numberOfLines={1} />}
+              {h.subtitle && (
+                <label value={h.subtitle} font={tokens.fonts.meta} color={c.muted} numberOfLines={1} />
+              )}
             </layout>
           </layout>
 
           {trailingItems.length > 0 && (
-            <GlassActionGroupPill id="oc-native-chat-header-actions" items={trailingItems} />
+            <GlassActionGroupPill
+              id="oc-native-chat-header-actions"
+              items={trailingItems}
+            />
           )}
         </layout>
       </layout>
@@ -621,7 +783,11 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
           paddingLeft={14}
           paddingRight={14}
           backgroundColor={
-            vm.bannerTone === "danger" ? c.dangerSurface : vm.bannerTone === "warning" ? c.warningSurface : c.recessed
+            vm.bannerTone === "danger"
+              ? c.dangerSurface
+              : vm.bannerTone === "warning"
+                ? c.warningSurface
+                : c.recessed
           }
           flexDirection="row"
           alignItems="center"
@@ -630,12 +796,24 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
           <Icon
             name={vm.bannerTone === "danger" || vm.bannerTone === "warning" ? "warning" : "info"}
             size={14}
-            color={vm.bannerTone === "danger" ? c.danger : vm.bannerTone === "warning" ? c.warning : c.muted}
+            color={
+              vm.bannerTone === "danger"
+                ? c.danger
+                : vm.bannerTone === "warning"
+                  ? c.warning
+                  : c.muted
+            }
           />
           <label
             value={vm.bannerMessage}
             font={tokens.fonts.meta}
-            color={vm.bannerTone === "danger" ? c.danger : vm.bannerTone === "warning" ? c.warning : c.ink}
+            color={
+              vm.bannerTone === "danger"
+                ? c.danger
+                : vm.bannerTone === "warning"
+                  ? c.warning
+                  : c.ink
+            }
             numberOfLines={2}
             flexShrink={1}
           />
@@ -648,77 +826,36 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
     const vm = this.viewModel;
     const empty = vm.emptyState;
     if (!empty) return;
-    const { touch, dark, c } = resolveEnvironment(this);
-    const tokens = chatDocTypography(touch);
+    const { touch, dark } = resolveEnvironment(this);
 
     <view
       width="100%"
-      paddingTop={64}
-      paddingBottom={36}
+      paddingTop={56}
+      paddingBottom={32}
       paddingLeft={20}
       paddingRight={20}
       alignItems="center"
       justifyContent="center"
-      gap={14}
+      gap={16}
       accessibilityId="oc-native-chat-empty"
     >
-      <BrandMark size={54} dark={dark} />
-      <label value={empty.heading} font={tokens.fonts.h2} color={c.ink} textAlign="center" numberOfLines={3} />
-      {empty.description && (
-        <label
-          value={empty.description}
-          font={tokens.fonts.body}
-          color={c.muted}
-          textAlign="center"
-          numberOfLines={4}
-        />
-      )}
-      {(empty.workspaceLabel || empty.hostLabel) && (
-        <view flexDirection="row" alignItems="center" flexWrap="wrap" justifyContent="center" gap={8} paddingTop={4}>
-          {empty.hostLabel && (
-            <view
-              flexDirection="row"
-              alignItems="center"
-              gap={5}
-              paddingTop={6}
-              paddingBottom={6}
-              paddingLeft={11}
-              paddingRight={11}
-              borderRadius={999}
-              backgroundColor={c.recessed}
-              borderWidth={0.5}
-              borderColor={c.border}
-            >
-              <Icon name="laptop" size={13} color={c.muted} />
-              <label value={empty.hostLabel} font={tokens.fonts.control} color={c.ink} numberOfLines={1} />
-            </view>
-          )}
-          {empty.workspaceLabel && (
-            <view
-              accessibilityCategory="button"
-              accessibilityLabel={empty.workspaceLabel}
-              onTap={() => {
-                triggerHaptic("selection");
-                this.emit("open-workspace-picker");
-              }}
-              flexDirection="row"
-              alignItems="center"
-              gap={5}
-              paddingTop={6}
-              paddingBottom={6}
-              paddingLeft={11}
-              paddingRight={11}
-              borderRadius={999}
-              backgroundColor={c.recessed}
-              borderWidth={0.5}
-              borderColor={c.border}
-            >
-              <Icon name="folder" size={13} color={c.accent} />
-              <label value={empty.workspaceLabel} font={tokens.fonts.control} color={c.ink} numberOfLines={1} />
-            </view>
-          )}
-        </view>
-      )}
+      <BrandMark size={48} dark={dark} />
+      <NewThreadDraftSurface
+        dark={dark}
+        touch={touch}
+        heading={empty.heading}
+        subtitle={empty.description ?? undefined}
+        hostLabel={empty.hostLabel ?? undefined}
+        hostRole={empty.hostRole}
+        hostStatusTone={empty.hostStatusTone}
+        workspaceLabel={empty.workspaceLabel ?? undefined}
+        showExecutionPills={Boolean(empty.hostLabel || empty.workspaceLabel)}
+        starterPrompts={empty.starterPrompts}
+        onTapHostPill={() => this.emit("open-host-picker")}
+        onTapWorkspacePill={() => this.emit("open-workspace-picker")}
+        onSelectStarter={(prompt) => this.emit("select-starter", { prompt })}
+        onHaptic={vm.onHaptic}
+      />
     </view>;
   }
 
@@ -745,7 +882,20 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
             copyText={item.copyText}
             copyLabel={labels.copyMessage}
             copiedLabel={labels.copied}
-            onCopy={item.copyText ? (txt) => this.emit("copy-text", { text: txt }) : undefined}
+            openEmbedPreviewLabel={labels.openEmbedPreview}
+            onCopy={
+              item.copyText
+                ? (txt) => this.emit("copy-text", { text: txt })
+                : undefined
+            }
+            onOpenEmbeddedCapability={(req) =>
+              this.emit("open-embedded-capability", {
+                slotId: req.slotId,
+                kind: req.kind,
+                title: req.title ?? null,
+                rawSource: req.rawSource ?? null,
+              })
+            }
             onLongPress={
               plainText.length > 0
                 ? () => {
@@ -922,10 +1072,19 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
             blocks={item.blocks}
             copyLabel={labels.copyCode}
             copiedLabel={labels.copied}
+            openEmbedPreviewLabel={labels.openEmbedPreview}
             onOpenLink={(href) => this.emit("open-link", { href })}
             onOpenReference={(path) => this.emit("open-file", { path })}
             onOpenImage={(src, alt) => this.openMediaLightbox([{ id: src, src, alt }], 0)}
             onCopyText={(code) => this.emit("copy-text", { text: code })}
+            onOpenEmbeddedCapability={(req) =>
+              this.emit("open-embedded-capability", {
+                slotId: req.slotId,
+                kind: req.kind,
+                title: req.title ?? null,
+                rawSource: req.rawSource ?? null,
+              })
+            }
           />
         </view>;
         return;
@@ -958,10 +1117,20 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
                 resourceOpenById: { ...this.state.resourceOpenById, [item.id]: open },
               });
             }}
-            onReviewTurnDiff={(path) => this.emit("review-diff", { blockId: item.id, path })}
+            onReviewTurnDiff={(path) =>
+              this.emit("review-diff", {
+                blockId: item.id,
+                turnId: item.turnId ?? null,
+                path: path ?? null,
+              })
+            }
             onOpenFile={(path) => this.emit("open-file", { path })}
             onCopyText={(text) => this.emit("copy-text", { text })}
-            onRetry={item.turnId ? () => this.emit("continue-turn", { turnId: item.turnId }) : undefined}
+            onRetry={
+              item.turnId
+                ? () => this.emit("continue-turn", { turnId: item.turnId })
+                : undefined
+            }
           />
         </view>;
         return;
@@ -969,7 +1138,35 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
 
       case "thinking-placeholder": {
         <view key={item.key} width="100%" paddingTop={4} paddingBottom={4}>
-          <ChatThinkingSurface dark={dark} touch={touch} label={item.label} />
+          <ChatThinkingSurface
+            dark={dark}
+            touch={touch}
+            label={item.label}
+          />
+        </view>;
+        return;
+      }
+
+      case "interaction": {
+        <view key={item.key} width="100%" paddingTop={4} paddingBottom={4}>
+          <ChatInteractionSurface
+            dark={dark}
+            touch={touch}
+            card={item.card}
+            denyLabel={labels.denyApproval}
+            otherPlaceholder={labels.otherOptionPlaceholder}
+            customAnswerPlaceholder={labels.otherOptionPlaceholder}
+            sendAnswerLabel={labels.sendAnswer}
+            onSelectAsyncOption={(index) =>
+              this.emit("interaction-async-select", { questionId: item.id, index })
+            }
+            onChangeAsyncOther={(value) =>
+              this.emit("interaction-async-other", { questionId: item.id, value })
+            }
+            onSubmitAsyncAnswer={() =>
+              this.emit("interaction-async-submit", { questionId: item.id })
+            }
+          />
         </view>;
         return;
       }
@@ -985,6 +1182,8 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
             canCopy={item.canCopy}
             copyLabel={labels.copyResponse}
             copiedLabel={labels.copied}
+            showQuote={Boolean(item.canCopy && item.copyText && labels.quoteReply)}
+            quoteLabel={labels.quoteReply}
             showFork={item.showFork}
             forkDisabled={item.forkDisabled}
             forkBusy={item.forkBusy}
@@ -1003,10 +1202,21 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
                 ? () => this.emit("turn-copy", { turnId: item.turnId, frameId: item.id, text: item.copyText })
                 : undefined
             }
-            onFork={
-              item.showFork && !item.forkDisabled ? () => this.emit("turn-fork", { turnId: item.turnId }) : undefined
+            onQuote={
+              item.canCopy && item.copyText && labels.quoteReply
+                ? () => this.emit("composer-quote-text", { text: item.copyText })
+                : undefined
             }
-            onRetry={item.showRetry ? () => this.emit("continue-turn", { turnId: item.turnId }) : undefined}
+            onFork={
+              item.showFork && !item.forkDisabled
+                ? () => this.emit("turn-fork", { turnId: item.turnId })
+                : undefined
+            }
+            onRetry={
+              item.showRetry
+                ? () => this.emit("continue-turn", { turnId: item.turnId })
+                : undefined
+            }
           />
         </view>;
         return;
@@ -1067,7 +1277,13 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
         )}
 
         <layout width="100%" maxWidth={760} alignSelf="center" gap={8}>
-          {vm.activeTodo && <ChatResourceSurface dark={dark} touch={touch} card={vm.activeTodo} />}
+          {vm.activeTodo && (
+            <ChatResourceSurface
+              dark={dark}
+              touch={touch}
+              card={vm.activeTodo}
+            />
+          )}
 
           {vm.pendingInteraction ? (
             <ChatInteractionSurface
@@ -1081,13 +1297,21 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
               onApprovalDecision={(decision: ChatValdiApprovalDecision) =>
                 this.emit("interaction-approval", { decision })
               }
-              onSelectQuestionOption={(optionId) => this.emit("interaction-question-select", { optionId })}
-              onChangeQuestionOther={(value) => this.emit("interaction-question-other", { value })}
+              onSelectQuestionOption={(optionId) =>
+                this.emit("interaction-question-select", { optionId })
+              }
+              onChangeQuestionOther={(value) =>
+                this.emit("interaction-question-other", { value })
+              }
               onBackQuestion={() => this.emit("interaction-question-back")}
               onSkipQuestion={() => this.emit("interaction-question-skip")}
               onSubmitQuestion={() => this.emit("interaction-question-submit")}
-              onSelectAsyncOption={(index) => this.emit("interaction-async-select", { index })}
-              onChangeAsyncOther={(value) => this.emit("interaction-async-other", { value })}
+              onSelectAsyncOption={(index) =>
+                this.emit("interaction-async-select", { index })
+              }
+              onChangeAsyncOther={(value) =>
+                this.emit("interaction-async-other", { value })
+              }
               onSubmitAsyncAnswer={() => this.emit("interaction-async-submit")}
             />
           ) : (
@@ -1344,9 +1568,68 @@ export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatS
           )}
 
           {vm.items.length === 0 && vm.emptyState && this.renderEmptyState()}
-          {vm.items.forEach((item, idx) => {
-            this.renderTimelineItem(item, idx);
-          })}
+          {(() => {
+            const totalItems = vm.items.length;
+            if (totalItems <= VIRTUALIZATION_ITEM_THRESHOLD || this.viewportHeight <= 0) {
+              vm.items.forEach((item, idx) => {
+                this.renderTimelineItem(item, idx);
+              });
+              return;
+            }
+            const winTop = Math.max(0, this.scrollY - VIRTUALIZATION_OVERSCAN_PX);
+            const winBottom = this.scrollY + this.viewportHeight + VIRTUALIZATION_OVERSCAN_PX;
+            let cursorY = topScrollInset;
+            let startIdx = 0;
+            let endIdx = totalItems - 1;
+            let foundStart = false;
+            let topPad = 0;
+            let bottomPad = 0;
+            const heights = new Array<number>(totalItems);
+            for (let i = 0; i < totalItems; i += 1) {
+              const it = vm.items[i]!;
+              const h = this.measuredItemHeights.get(it.key) ?? estimateTimelineItemHeight(it);
+              heights[i] = h;
+              const itemBottom = cursorY + h;
+              if (!foundStart) {
+                if (itemBottom >= winTop) {
+                  foundStart = true;
+                  startIdx = i;
+                } else {
+                  topPad += h;
+                }
+              } else if (cursorY > winBottom) {
+                endIdx = Math.min(endIdx, i - 1);
+                bottomPad += h;
+              }
+              cursorY = itemBottom;
+            }
+            if ((vm.header.isStreaming || this.state.stickToBottom) && endIdx < totalItems - 1) {
+              const forcedStart = Math.max(0, totalItems - 6);
+              if (startIdx > forcedStart) {
+                startIdx = forcedStart;
+                topPad = 0;
+                for (let k = 0; k < startIdx; k += 1) topPad += heights[k]!;
+              }
+              endIdx = totalItems - 1;
+              bottomPad = 0;
+            }
+            if (topPad > 0) {
+              <view key="oc-virt-top-spacer" width="100%" height={topPad} />;
+            }
+            for (let idx = startIdx; idx <= endIdx; idx += 1) {
+              const item = vm.items[idx]!;
+              <view
+                key={`virt-wrap-${item.key}`}
+                width="100%"
+                onLayout={(frame) => this.recordItemHeight(item.key, frame.height)}
+              >
+                {this.renderTimelineItem(item, idx)}
+              </view>;
+            }
+            if (bottomPad > 0) {
+              <view key="oc-virt-bottom-spacer" width="100%" height={bottomPad} />;
+            }
+          })()}
         </view>
       </scroll>
 

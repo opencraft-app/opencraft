@@ -1,11 +1,14 @@
 import type { TransportSendProgressObserver } from "./transport";
 import {
+  createPortableAbortController,
   encodeJsonRpcMessage,
   isJsonRpcFailure,
   isJsonRpcNotification,
   isJsonRpcRequest,
   isJsonRpcSuccess,
   parseJsonRpcMessage,
+  portableClearTimeout,
+  portableSetTimeout,
   type AppServerInitializeParams,
   type AppServerInitializeResponse,
   type AppServerMethod,
@@ -33,8 +36,8 @@ export interface AppServerClientClock {
   now(): number;
   /** Nondecreasing elapsed time for budgets and durations; includes simulated suspension. */
   elapsedNow?(): number;
-  setTimeout(callback: () => void, delayMs: number): ReturnType<typeof globalThis.setTimeout>;
-  clearTimeout(timerId: ReturnType<typeof globalThis.setTimeout>): void;
+  setTimeout(callback: () => void, delayMs: number): any;
+  clearTimeout(timerId: any): void;
 }
 
 /** Client-local admission; callbacks are never part of protocol/bridge options. */
@@ -118,7 +121,7 @@ interface PendingRequest {
   preparationTurnId?: string;
   resolve(value: unknown): void;
   reject(error: Error): void;
-  timerId: ReturnType<typeof globalThis.setTimeout> | null;
+  timerId: unknown;
   timerTicket: number;
   removeAbortListener(): void;
 }
@@ -170,8 +173,8 @@ let clientIncarnationSequence = 0;
 const systemClock: AppServerClientClock = {
   now: () => Date.now(),
   elapsedNow,
-  setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
-  clearTimeout: (timerId) => globalThis.clearTimeout(timerId),
+  setTimeout: (callback, delayMs) => portableSetTimeout(callback, delayMs),
+  clearTimeout: (timerId) => portableClearTimeout(timerId),
 };
 
 interface RequestLifecycleBase {
@@ -331,7 +334,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
     let resolve!: (result: AppServerInitializeResponse) => void, reject!: (cause: unknown) => void;
     const promise = new Promise<AppServerInitializeResponse>((done, fail) => { resolve = done; reject = fail; });
     void promise.catch(() => undefined);
-    const controller = new AbortController();
+    const controller = createPortableAbortController();
     const cleanup = () => signal?.removeEventListener("abort", abort);
     const attempt = { promise, nativeStarted: false, cancel: (cause: unknown) => {
       if (this.initialization !== attempt) return;
@@ -434,7 +437,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
       options.signal?.addEventListener("abort", abort, { once: true });
 
       const pending: PendingRequest = {
-        controller: new AbortController(),
+        controller: createPortableAbortController(),
         historyCancellation,
         id,
         method,
@@ -667,7 +670,7 @@ export class JsonRpcAppServerClient implements AppServerClient {
       if (previous.signature !== signature) this.emitProtocolError(new AppServerClientError("PROTOCOL_ERROR", "Outstanding AppServer request id was reused with different parameters"));
       return;
     }
-    const controller = new AbortController();
+    const controller = createPortableAbortController();
     const responseContext = createServerRequestResponseContext(controller.signal);
     const active: ActiveServerRequest = {
       request, signature, revision: this.transportRevision, controller,

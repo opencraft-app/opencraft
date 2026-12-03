@@ -46,8 +46,10 @@ function materialize<TValue extends ReplicaJsonValue>(
   return [...next].map(([entityId, value]) => ({ entityId, value }));
 }
 
+import { portableRandomUuid } from "@opencraft/appserver-protocol/portable-runtime";
+
 function defaultEpoch(): string {
-  return `epoch-${crypto.randomUUID()}`;
+  return `epoch-${portableRandomUuid()}`;
 }
 
 export class ReplicaAuthority<TValue extends ReplicaJsonValue = ReplicaJsonValue>

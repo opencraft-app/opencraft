@@ -16,7 +16,9 @@ export function preloadComposerModelMenu(): Promise<ComposerModelMenuModule> {
   if (!pendingComposerModelMenu) {
     pendingComposerModelMenu = import("./composer-model-menu").then(mod => {
       cachedComposerModelMenu = mod;
-      void mod.preloadValdiModelPicker();
+      if (!hasNativeValdiModelSheet()) {
+        void mod.preloadValdiModelPicker();
+      }
       return mod;
     });
   }
@@ -28,7 +30,7 @@ export function DeferredComposerModelMenu(
 ) {
   const [mod, setMod] = useState<ComposerModelMenuModule | null>(() => cachedComposerModelMenu);
   useEffect(() => {
-    if (mod) return undefined;
+    if (cachedComposerModelMenu || mod) return undefined;
     let cancelled = false;
     void preloadComposerModelMenu().then(loaded => {
       if (!cancelled) setMod(loaded);
@@ -37,9 +39,11 @@ export function DeferredComposerModelMenu(
       cancelled = true;
     };
   }, [mod]);
-  if (!mod) return null;
-  return <mod.ComposerModelMenu {...props} />;
+  const Active = (cachedComposerModelMenu ?? mod)?.ComposerModelMenu;
+  return Active ? <Active {...props} /> : <div style={{ minHeight: 160 }} aria-busy="true" />;
 }
+
+export const LazyComposerModelMenu = DeferredComposerModelMenu;
 
 /** The same menu owns source browsing, model choices and supported controls. */
 export function ComposerModelPicker({ policyRestricted, label, fullLabel, effortLabel, disabled, open, onOpenChange,
@@ -61,7 +65,7 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
   const nativeSheet = hasNativeValdiModelSheet();
 
   useEffect(() => {
-    if (disabled || nativeSheet || typeof window === "undefined") return;
+    if (disabled || typeof window === "undefined") return;
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -72,7 +76,7 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
     }
     const timer = window.setTimeout(() => { void preloadComposerModelMenu(); }, 250);
     return () => window.clearTimeout(timer);
-  }, [disabled, nativeSheet]);
+  }, [disabled]);
 
   const contentFocus = { ...focus.contentProps, onOpenAutoFocus(event: Event) {
     focus.contentProps.onOpenAutoFocus(event);

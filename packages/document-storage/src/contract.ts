@@ -45,8 +45,28 @@ export function serializeDocumentValue(value: unknown, maxBytes = DOCUMENT_MAX_B
   }
   visit(value, 0);
   const json = JSON.stringify(value);
-  if (new TextEncoder().encode(json).byteLength > maxBytes) throw new RangeError("Extension storage quota exceeded");
+  let byteLength = 0;
+  for (let i = 0; i < json.length; i += 1) {
+    const code = json.charCodeAt(i);
+    if (code < 0x80) byteLength += 1;
+    else if (code < 0x800) byteLength += 2;
+    else if (
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      i + 1 < json.length &&
+      json.charCodeAt(i + 1) >= 0xdc00 &&
+      json.charCodeAt(i + 1) <= 0xdfff
+    ) {
+      byteLength += 4;
+      i += 1;
+    } else byteLength += 3;
+  }
+  if (byteLength > maxBytes) throw new RangeError("Extension storage quota exceeded");
   return json;
+}
+
+function cloneDocumentRecord<T>(value: T): T {
+  return value === null || value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
 }
 
 export function parseDocumentRecord(input: unknown): DocumentRecord | null {
@@ -64,17 +84,17 @@ export class MemoryDocumentPersistence implements DocumentPersistence {
   private readonly rows = new Map<string, DocumentRecord>();
   private readonly listeners = new Set<(scope: string) => void>();
   private closed = false;
-  async read(scope: string) { this.assertOpen(); validateDataScope(scope); return structuredClone(this.rows.get(scope) ?? null); }
+  async read(scope: string) { this.assertOpen(); validateDataScope(scope); return cloneDocumentRecord(this.rows.get(scope) ?? null); }
   async compareAndSet(scope: string, revision: number, version: number, value: DocumentValue): Promise<DocumentCommit> {
     this.assertOpen(); validateDataScope(scope); validateDataRevision(revision); validateDataVersion(version);
     const json = serializeDocumentValue(value);
     const current = this.rows.get(scope) ?? null;
-    if ((current?.revision ?? 0) !== revision) return { updated: false, record: structuredClone(current) };
+    if ((current?.revision ?? 0) !== revision) return { updated: false, record: cloneDocumentRecord(current) };
     validateDocumentTransition(current, version);
     const record = { revision: revision + 1, version, value: JSON.parse(json) as DocumentValue };
     this.rows.set(scope, record);
     for (const listener of this.listeners) { try { listener(scope); } catch { /* Observers cannot fail a commit. */ } }
-    return { updated: true, record: structuredClone(record) };
+    return { updated: true, record: cloneDocumentRecord(record) };
   }
   subscribe(listener: (scope: string) => void) { this.assertOpen(); this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   close() { this.closed = true; this.listeners.clear(); }

@@ -43,6 +43,20 @@ test("Android Jetpack Compose project enforces mandatory OpenCraftValdi AAR, zer
   assert.match(valdiBridge, /System\.loadLibrary\(NATIVE_LIB_NAME\)/u);
   assert.match(valdiBridge, /MobileNativeOverlay@opencraft_design_valdi\/src\/MobileNativeOverlay/u);
   assert.match(valdiBridge, /MobileNativePageShell@opencraft_design_valdi\/src\/MobileNativePageShell/u);
+  assert.match(valdiBridge, /MobileNativeChatSurface@opencraft_design_valdi\/src\/MobileNativeChatSurface/u);
+  assert.match(valdiBridge, /MobileNativeWorkbenchApp@opencraft_design_valdi\/src\/MobileNativeWorkbenchApp/u);
+  assert.match(valdiBridge, /MobileNativeSidebarHost@opencraft_design_valdi\/src\/MobileNativeShell/u);
+  assert.match(valdiBridge, /MobileNativeStageHost@opencraft_design_valdi\/src\/MobileNativeShell/u);
+  assert.match(valdiBridge, /MobileNativeChromeHost@opencraft_design_valdi\/src\/MobileNativeShell/u);
+  assert.match(valdiBridge, /MobileNativeModalHost@opencraft_design_valdi\/src\/MobileNativeShell/u);
+  assert.match(protocolKt, /"native-chat-present"/u);
+  assert.match(protocolKt, /"native-chat-action"/u);
+  assert.match(protocolKt, /"switch-bundled-shell"/u);
+  assert.match(protocolKt, /"pairing-banner-sync"/u);
+  assert.match(webViewHost, /put\("valdiNativeShell", initialWebEngineQuery == null\)/u);
+  assert.match(webViewHost, /__opencraftNativeShellPost/u);
+  assert.match(webViewHost, /put\("valdiNativeChat", true\)/u);
+  assert.match(webViewHost, /put\("valdiPureNativeShell", true\)/u);
 
   // Manifest Continuity, Deep Links, and Scoped Permissions
   assert.match(mainManifest, /android:scheme="opencraft"/u);

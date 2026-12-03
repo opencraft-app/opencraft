@@ -1,4 +1,5 @@
 import {
+  type AsyncQuestion,
   type AttachedInteractionTimelineBlock,
   type ConversationDetailLevel,
   type TimelineSnapshot,
@@ -9,6 +10,8 @@ import {
   assistantMessageActions,
   createTimelineTurnGrouper,
   createTimelineTurnPresentationPlan,
+  createUserInputQuestionDrafts,
+  deriveAsyncQuestionPresentation,
   isTimelineTurnSettled,
   presentApprovalRequest,
 } from "@opencraft/chat-core";
@@ -16,11 +19,15 @@ import {
   projectAgentActivityUnitToValdi,
   projectApprovalBlockToValdi,
   projectAssistantTextBlockToValdi,
+  projectAsyncQuestionToValdi,
   projectOptionPickerBlockToValdi,
   projectQuestionBlockToValdi,
+  projectStandaloneReasoningToValdi,
+  projectSubagentGroupToValdi,
   projectTimelineResourceBlockToValdi,
   projectUserMessageBlockToValdi,
 } from "@opencraft/chat-core/valdi-timeline-projection";
+import { ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import { resolveStandardChatResource, writeTextToClipboard } from "@opencraft/chat-render-web";
 import {
   isMobileContainerEvent,
@@ -105,6 +112,10 @@ import {
   DEFAULT_TOOL_ACTIVITY_PRESENTERS,
   type ConversationInteractionAction,
 } from "../components/conversation-renderers/render-contexts";
+import {
+  interactionDraftIdentity,
+  type InteractionDraftStore,
+} from "../components/conversation-renderers/interaction/interaction-drafts";
 import { formatConversationSentTimestamp } from "../components/conversation/message-timestamp";
 import { useShellPresentation } from "../components/shell-presentation";
 import { mobileContainer } from "./mobile-container";
@@ -122,6 +133,12 @@ export interface MobileNativeChatStageRect {
   readonly height: number;
 }
 
+export interface CachedNativeTurnProjection {
+  readonly cacheKey: string;
+  readonly items: readonly MobileNativeChatTimelineItem[];
+  readonly diffs: readonly (readonly [string, TurnDiffTimelineBlock])[];
+}
+
 export interface MobileNativeChatProjectionInput {
   readonly timeline: TimelineSnapshot | null;
   readonly turnLimit?: number;
@@ -132,6 +149,15 @@ export interface MobileNativeChatProjectionInput {
   readonly detailLevel?: ConversationDetailLevel;
   readonly locale?: string;
   readonly toolRegistry?: ToolActivityPresenterRegistry;
+  readonly streamingSessions?: Map<string, ChatDocumentStreamingSession>;
+  readonly settledTurnCache?: WeakMap<object, CachedNativeTurnProjection>;
+  readonly asyncQuestionDrafts?: Readonly<
+    Record<string, { readonly selectedIndex: number | null; readonly otherText: string }>
+  >;
+  readonly asyncQuestionSubmittingIds?: ReadonlySet<string>;
+  readonly asyncQuestionErrors?: Readonly<Record<string, string>>;
+  readonly queuedAsyncQuestionIds?: ReadonlySet<string>;
+  readonly canAnswerAsyncQuestions?: boolean;
   readonly intl: ReturnType<typeof useIntl>;
 }
 
@@ -140,6 +166,26 @@ export interface MobileNativeChatProjectionResult {
   readonly activeTodo: ChatValdiResourceCard | null;
   readonly hasHiddenLocalTurns: boolean;
   readonly turnDiffBlocksById: ReadonlyMap<string, TurnDiffTimelineBlock>;
+  readonly asyncQuestionsById: ReadonlyMap<string, AsyncQuestion>;
+}
+
+const turnGrouperBySettledCache = new WeakMap<
+  WeakMap<object, CachedNativeTurnProjection>,
+  ReturnType<typeof createTimelineTurnGrouper>
+>();
+
+function resolveTurnGrouper(
+  settledTurnCache?: WeakMap<object, CachedNativeTurnProjection>,
+): ReturnType<typeof createTimelineTurnGrouper> {
+  if (!settledTurnCache) {
+    return createTimelineTurnGrouper();
+  }
+  let grouper = turnGrouperBySettledCache.get(settledTurnCache);
+  if (!grouper) {
+    grouper = createTimelineTurnGrouper();
+    turnGrouperBySettledCache.set(settledTurnCache, grouper);
+  }
+  return grouper;
 }
 
 export function projectTimelineForMobileNativeChat({
@@ -152,19 +198,28 @@ export function projectTimelineForMobileNativeChat({
   detailLevel = "STEPS_PROSE",
   locale = "en-US",
   toolRegistry = DEFAULT_TOOL_ACTIVITY_PRESENTERS,
+  streamingSessions,
+  settledTurnCache,
+  asyncQuestionDrafts,
+  asyncQuestionSubmittingIds,
+  asyncQuestionErrors,
+  queuedAsyncQuestionIds,
+  canAnswerAsyncQuestions = false,
   intl,
 }: MobileNativeChatProjectionInput): MobileNativeChatProjectionResult {
   const turnDiffBlocksById = new Map<string, TurnDiffTimelineBlock>();
+  const asyncQuestionsById = new Map<string, AsyncQuestion>();
   if (!timeline || timeline.frames.length === 0) {
     return {
       items: [],
       activeTodo: null,
       hasHiddenLocalTurns: false,
       turnDiffBlocksById,
+      asyncQuestionsById,
     };
   }
 
-  const grouper = createTimelineTurnGrouper();
+  const grouper = resolveTurnGrouper(settledTurnCache);
   const allTurns = grouper(timeline);
   if (allTurns.length === 0) {
     return {
@@ -172,9 +227,11 @@ export function projectTimelineForMobileNativeChat({
       activeTodo: null,
       hasHiddenLocalTurns: false,
       turnDiffBlocksById,
+      asyncQuestionsById,
     };
   }
 
+  const asyncPresentation = deriveAsyncQuestionPresentation(timeline);
   const safeLimit = Math.max(1, turnLimit);
   const startIndex = Math.max(0, allTurns.length - safeLimit);
   const visibleTurns = startIndex > 0 ? allTurns.slice(startIndex) : allTurns;
@@ -226,8 +283,27 @@ export function projectTimelineForMobileNativeChat({
     const isMostRecentTurn = startIndex + i === allTurns.length - 1;
     const turnKey = String(turn.turnId);
     const readOnly = Boolean(readOnlyTurnIds?.has(turnKey));
-    const canRetryTurn = Boolean(!readOnly && continuableTurnId && turn.turnId === continuableTurnId);
+    const canRetryTurn = Boolean(
+      !readOnly && continuableTurnId && turn.turnId === continuableTurnId,
+    );
     const settled = isTimelineTurnSettled(turn.status);
+    const cacheKey = `${readOnly ? 1 : 0}|${canForkTurn ? 1 : 0}|${canReviewTurnDiff ? 1 : 0}|${canRetryTurn ? 1 : 0}|${detailLevel}|${locale}`;
+
+    if (settled && !isMostRecentTurn && settledTurnCache) {
+      const cached = settledTurnCache.get(turn);
+      if (cached && cached.cacheKey === cacheKey) {
+        items.push(...cached.items);
+        for (const [diffId, diffBlock] of cached.diffs) {
+          turnDiffBlocksById.set(diffId, diffBlock);
+        }
+        continue;
+      }
+    }
+
+    const turnItems: MobileNativeChatTimelineItem[] = [];
+    const turnDiffs: Array<readonly [string, TurnDiffTimelineBlock]> = [];
+    let turnHasAsyncQuestion = false;
+
     const plan = createTimelineTurnPresentationPlan(turn, toolRegistry, {
       isMostRecentTurn,
     });
@@ -248,7 +324,7 @@ export function projectTimelineForMobileNativeChat({
             copiedLabel,
             timestampText: ts?.text,
           });
-          items.push({
+          turnItems.push({
             kind: "user-message",
             key: `user:${frame.id}:${block.id}`,
             id: block.id,
@@ -272,7 +348,7 @@ export function projectTimelineForMobileNativeChat({
             detailLevel,
             locale,
           });
-          items.push({
+          turnItems.push({
             kind: "activity",
             key: `act:${turnKey}:${slot.id}`,
             id: model.id,
@@ -284,21 +360,93 @@ export function projectTimelineForMobileNativeChat({
             bodyGroups: model.bodyGroups,
             inlineSubagentRow: model.inlineSubagentRow,
           });
+        } else if (slot.type === "subagent-activity") {
+          const row = projectSubagentGroupToValdi(slot);
+          turnItems.push({
+            kind: "activity",
+            key: `sub:${turnKey}:${slot.id}`,
+            id: slot.id,
+            showOuterToggle: false,
+            initialOuterOpen: true,
+            outerWorking: row.state === "running",
+            outerHeaderLabel: null,
+            preToggleGroups: [],
+            bodyGroups: [],
+            inlineSubagentRow: row,
+          });
+        } else if (slot.type === "reasoning") {
+          const rsn = projectStandaloneReasoningToValdi(slot);
+          turnItems.push({
+            kind: "reasoning",
+            key: `rsn:${turnKey}:${slot.id}`,
+            id: slot.id,
+            active: slot.active,
+            header: rsn.title,
+            bodyBlocks: rsn.bodyBlocks,
+            canExpand: rsn.canExpand,
+            initialOpen: false,
+          });
         } else if (slot.type === "assistant-content") {
           const block = slot.block;
           if (block.type === "text") {
-            const msg = projectAssistantTextBlockToValdi(block);
+            let session: ChatDocumentStreamingSession | undefined;
+            if (streamingSessions) {
+              session = streamingSessions.get(block.id);
+              if (!session) {
+                session = new ChatDocumentStreamingSession(block.id);
+                streamingSessions.set(block.id, session);
+              }
+            }
+            const msg = projectAssistantTextBlockToValdi(block, session ? { session } : undefined);
             if (msg.blocks.length > 0) {
-              items.push({
+              turnItems.push({
                 kind: "assistant-text",
                 key: `txt:${turnKey}:${block.id}`,
                 id: block.id,
                 blocks: msg.blocks,
               });
             }
+            if (block.asyncQuestions && block.asyncQuestions.length > 0) {
+              turnHasAsyncQuestion = true;
+              for (const question of block.asyncQuestions) {
+                asyncQuestionsById.set(question.id, question);
+                const rawStatus = asyncPresentation.states.get(question.id) ?? "pending";
+                const status: "pending" | "answered" | "expired" =
+                  rawStatus === "answered"
+                    ? "answered"
+                    : rawStatus === "dismissed"
+                      ? "expired"
+                      : "pending";
+                const answeredValue = asyncPresentation.answers.get(question.id) ?? null;
+                const queued = Boolean(queuedAsyncQuestionIds?.has(question.id));
+                const submitting =
+                  Boolean(asyncQuestionSubmittingIds?.has(question.id)) || rawStatus === "sending";
+                const error = asyncQuestionErrors?.[question.id] ?? null;
+                const draft = asyncQuestionDrafts?.[question.id] ?? {
+                  selectedIndex: null,
+                  otherText: "",
+                };
+                const card = projectAsyncQuestionToValdi(question, {
+                  status,
+                  answeredValue,
+                  queued,
+                  submitting,
+                  selectedIndex: draft.selectedIndex,
+                  otherText: draft.otherText,
+                  error,
+                  canAnswer: rawStatus === "pending" && !queued && canAnswerAsyncQuestions,
+                });
+                turnItems.push({
+                  kind: "interaction",
+                  key: `aq:${turnKey}:${question.id}`,
+                  id: question.id,
+                  card,
+                });
+              }
+            }
           } else if (block.type === "user-message") {
             const msg = projectUserMessageBlockToValdi(block, { copyLabel, copiedLabel });
-            items.push({
+            turnItems.push({
               kind: "user-message",
               key: `ublk:${turnKey}:${block.id}`,
               id: block.id,
@@ -314,7 +462,7 @@ export function projectTimelineForMobileNativeChat({
             block.type === "elicitation"
           ) {
             if (block.type === "approval" && block.state === "pending") {
-              items.push({
+              turnItems.push({
                 kind: "thinking-placeholder",
                 key: `apr:${turnKey}:${block.id}`,
                 id: block.id,
@@ -324,19 +472,25 @@ export function projectTimelineForMobileNativeChat({
           } else {
             if (block.type === "turn-diff") {
               turnDiffBlocksById.set(block.id, block);
+              turnDiffs.push([block.id, block]);
             }
-            const hiddenDiffCount = block.type === "turn-diff" ? Math.max(0, block.files.length - 3) : 0;
+            const hiddenDiffCount =
+              block.type === "turn-diff" ? Math.max(0, block.files.length - 3) : 0;
             const card = projectTimelineResourceBlockToValdi(block, {
               canRetry: block.type === "error" && canRetryTurn,
               retryLabel,
-              canReviewTurnDiff: block.type === "turn-diff" && canReviewTurnDiff && block.contentAvailable !== false,
+              canReviewTurnDiff:
+                block.type === "turn-diff" &&
+                canReviewTurnDiff &&
+                block.contentAvailable !== false,
               viewChangesLabel,
               showMoreFilesLabel:
                 hiddenDiffCount > 0
                   ? intl.formatMessage(
                       {
                         id: "chat.timeline.showMoreFiles",
-                        defaultMessage: "Show {count} more {count, plural, one {file} other {files}}",
+                        defaultMessage:
+                          "Show {count} more {count, plural, one {file} other {files}}",
                       },
                       { count: hiddenDiffCount },
                     )
@@ -350,7 +504,7 @@ export function projectTimelineForMobileNativeChat({
               planCollapseLabel,
             });
             if (card) {
-              items.push({
+              turnItems.push({
                 kind: "resource",
                 key: `res:${turnKey}:${block.id}`,
                 id: block.id,
@@ -365,6 +519,7 @@ export function projectTimelineForMobileNativeChat({
       if (plan.assistant.changeSummary) {
         const diffBlock = plan.assistant.changeSummary;
         turnDiffBlocksById.set(diffBlock.id, diffBlock);
+        turnDiffs.push([diffBlock.id, diffBlock]);
         const hiddenDiffCount = Math.max(0, diffBlock.files.length - 3);
         const card = projectTimelineResourceBlockToValdi(diffBlock, {
           canReviewTurnDiff: canReviewTurnDiff && diffBlock.contentAvailable !== false,
@@ -374,7 +529,8 @@ export function projectTimelineForMobileNativeChat({
               ? intl.formatMessage(
                   {
                     id: "chat.timeline.showMoreFiles",
-                    defaultMessage: "Show {count} more {count, plural, one {file} other {files}}",
+                    defaultMessage:
+                      "Show {count} more {count, plural, one {file} other {files}}",
                   },
                   { count: hiddenDiffCount },
                 )
@@ -382,7 +538,7 @@ export function projectTimelineForMobileNativeChat({
           collapseFilesLabel,
         });
         if (card) {
-          items.push({
+          turnItems.push({
             kind: "resource",
             key: `chg:${turnKey}:${diffBlock.id}`,
             id: diffBlock.id,
@@ -394,7 +550,7 @@ export function projectTimelineForMobileNativeChat({
     }
 
     if (plan.thinkingOwner.type === "turn") {
-      items.push({
+      turnItems.push({
         kind: "thinking-placeholder",
         key: plan.thinkingOwner.placeholderId,
         id: plan.thinkingOwner.placeholderId,
@@ -410,7 +566,7 @@ export function projectTimelineForMobileNativeChat({
           ? plan.assistantFrame.sentAtMs
           : null;
       const formattedTime = formatConversationSentTimestamp(sentAtMs, intl);
-      items.push({
+      turnItems.push({
         kind: "turn-actions",
         key: `actbar:${turnKey}:${plan.assistantFrame.id}`,
         id: plan.assistantFrame.id,
@@ -425,6 +581,15 @@ export function projectTimelineForMobileNativeChat({
         timestampText: formattedTime?.text ?? null,
       });
     }
+
+    if (settled && !isMostRecentTurn && !turnHasAsyncQuestion && settledTurnCache) {
+      settledTurnCache.set(turn, {
+        cacheKey,
+        items: turnItems,
+        diffs: turnDiffs,
+      });
+    }
+    items.push(...turnItems);
   }
 
   return {
@@ -432,12 +597,16 @@ export function projectTimelineForMobileNativeChat({
     activeTodo: latestActiveTodo,
     hasHiddenLocalTurns: startIndex > 0,
     turnDiffBlocksById,
+    asyncQuestionsById,
   };
 }
 
 function useTouchPresentationFlag(): boolean {
   return useSyncExternalStore(
-    (onChange) => (typeof document === "undefined" ? () => {} : subscribeTouchPresentation(document, onChange)),
+    (onChange) =>
+      typeof document === "undefined"
+        ? () => {}
+        : subscribeTouchPresentation(document, onChange),
     () => (typeof document === "undefined" ? true : isTouchPresentation(document)),
     () => true,
   );
@@ -452,7 +621,9 @@ function useAnyWebDialogOpen(enabled: boolean): boolean {
       return;
     }
     const check = () => {
-      const candidates = document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+      const candidates = document.querySelectorAll<HTMLElement>(
+        '[role="dialog"], [role="alertdialog"]',
+      );
       let anyVisible = false;
       for (const el of candidates) {
         if (
@@ -514,6 +685,11 @@ export interface NativeValdiChatSyncProps {
   readonly canReviewTurnDiff?: boolean;
   readonly cwd?: string | null;
   readonly pendingInteraction: AttachedInteractionTimelineBlock | null;
+  readonly interactionDraftStore?: InteractionDraftStore;
+  readonly interactionDraftScope?: string;
+  readonly pendingInteractionTurnId?: TurnId | null;
+  readonly queuedAsyncQuestionIds?: readonly string[];
+  readonly onAnswerAsyncQuestion?: (question: AsyncQuestion, answer: string) => Promise<void>;
   readonly composerController: ComposerController;
   readonly composerVisible: boolean;
   readonly composerDisabled?: boolean;
@@ -540,7 +716,10 @@ export interface NativeValdiChatSyncProps {
   ) => void;
   readonly onReviewTurnDiff?: (block: TurnDiffTimelineBlock, path?: string) => void;
   readonly onOpenSubagent?: (threadId: string, name?: string) => void;
-  readonly onRespondInteraction?: (requestId: string, action: ConversationInteractionAction) => Promise<void>;
+  readonly onRespondInteraction?: (
+    requestId: string,
+    action: ConversationInteractionAction,
+  ) => Promise<void>;
   readonly onSubmit: (
     intent: SubmitIntent,
     context: { readonly followUpAction: ComposerFollowUpAction | null },
@@ -566,6 +745,10 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   const [scrollSeq, setScrollSeq] = useState(0);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [embeddedPreview, setEmbeddedPreview] = useState<{
+    readonly title: string;
+    readonly rawSource: string;
+  } | null>(null);
   const [switchingAgentId, setSwitchingAgentId] = useState<string | null>(null);
   const [agentSelectionError, setAgentSelectionError] = useState<{
     id: string;
@@ -576,9 +759,38 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   const [interactionSubmitting, setInteractionSubmitting] = useState(false);
   const [interactionError, setInteractionError] = useState<string | null>(null);
   const [questionStepIndex, setQuestionStepIndex] = useState(0);
-  const [questionDraftsById, setQuestionDraftsById] = useState<Readonly<Record<string, UserInputQuestionDraft>>>({});
+  const [questionDraftsById, setQuestionDraftsById] = useState<
+    Readonly<Record<string, UserInputQuestionDraft>>
+  >({});
   const [optionSelectedIds, setOptionSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [optionOtherText, setOptionOtherText] = useState("");
+  const [asyncQuestionDrafts, setAsyncQuestionDrafts] = useState<
+    Readonly<Record<string, { readonly selectedIndex: number | null; readonly otherText: string }>>
+  >({});
+  const [asyncQuestionSubmittingIds, setAsyncQuestionSubmittingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [asyncQuestionErrors, setAsyncQuestionErrors] = useState<Readonly<Record<string, string>>>({});
+
+  const streamingSessionsRef = useRef<Map<string, ChatDocumentStreamingSession>>(new Map());
+  const settledTurnCacheRef = useRef<WeakMap<object, CachedNativeTurnProjection>>(new WeakMap());
+
+  const interactionIdentity =
+    props.pendingInteraction === null
+      ? null
+      : JSON.stringify([props.pendingInteractionTurnId, interactionDraftIdentity(props.pendingInteraction)]);
+  const sharedDraftEntry = useMemo(
+    () =>
+      interactionIdentity === null || props.interactionDraftScope === undefined
+        ? undefined
+        : props.interactionDraftStore?.prepare(props.interactionDraftScope, interactionIdentity),
+    [interactionIdentity, props.interactionDraftScope, props.interactionDraftStore],
+  );
+  useEffect(() => {
+    if (sharedDraftEntry !== undefined && props.interactionDraftScope !== undefined) {
+      props.interactionDraftStore?.retain(props.interactionDraftScope, sharedDraftEntry);
+    }
+  }, [props.interactionDraftScope, props.interactionDraftStore, sharedDraftEntry]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const conversationReferences = useConversationReferences();
@@ -608,19 +820,63 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     setTurnLimit(DEFAULT_TURN_WINDOW);
     setPermissionsOpen(false);
     setModelPickerOpen(false);
+    setEmbeddedPreview(null);
     suggestionQueryRef.current = null;
     setSuggestionQuery(null);
+    streamingSessionsRef.current.clear();
+    setAsyncQuestionDrafts({});
+    setAsyncQuestionErrors({});
+    setAsyncQuestionSubmittingIds(new Set());
   }, [props.conversationKey]);
 
   const pendingRequestId = props.pendingInteraction?.requestId ?? null;
   useEffect(() => {
     setInteractionSubmitting(false);
     setInteractionError(null);
-    setQuestionStepIndex(0);
-    setQuestionDraftsById({});
-    setOptionSelectedIds(new Set());
-    setOptionOtherText("");
-  }, [pendingRequestId]);
+    const block = props.pendingInteraction;
+    const savedStep =
+      typeof sharedDraftEntry?.values.get("questionIndex") === "number"
+        ? (sharedDraftEntry.values.get("questionIndex") as number)
+        : 0;
+    setQuestionStepIndex(savedStep);
+    if (block?.type === "question") {
+      const savedList = sharedDraftEntry?.values.get("questions") as
+        | readonly UserInputQuestionDraft[]
+        | undefined;
+      const byId: Record<string, UserInputQuestionDraft> = {};
+      if (Array.isArray(savedList)) {
+        block.questions.forEach((q, idx) => {
+          const d = savedList[idx];
+          if (d) byId[q.id] = d;
+        });
+      }
+      setQuestionDraftsById(byId);
+    } else {
+      setQuestionDraftsById({});
+    }
+    if (block?.type === "option-picker") {
+      const savedLabels = sharedDraftEntry?.values.get("selectedOptions") as
+        | readonly string[]
+        | undefined;
+      const idSet = new Set<string>();
+      if (Array.isArray(savedLabels)) {
+        for (const lbl of savedLabels) {
+          const opt = block.options.find((o) => o.label === lbl || o.id === lbl);
+          if (opt) idSet.add(opt.id);
+        }
+      }
+      setOptionSelectedIds(idSet);
+      setOptionOtherText(
+        typeof sharedDraftEntry?.values.get("freeformText") === "string"
+          ? (sharedDraftEntry.values.get("freeformText") as string)
+          : "",
+      );
+    } else {
+      setOptionSelectedIds(new Set());
+      setOptionOtherText("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRequestId, sharedDraftEntry]);
 
   const composerSnapshot = useSyncExternalStore(
     props.composerController.subscribe,
@@ -645,11 +901,17 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   }
   const currentProjection = projectionRef.current.projection;
 
+  const isSupportedToolApprovalElicitation =
+    props.pendingInteraction?.type === "elicitation" &&
+    props.pendingInteraction.interactionKind === "tool-approval" &&
+    props.pendingInteraction.toolApproval !== null;
+
   const unsupportedWebInteraction =
     props.pendingInteraction !== null &&
     props.pendingInteraction.type !== "approval" &&
     props.pendingInteraction.type !== "question" &&
-    props.pendingInteraction.type !== "option-picker";
+    props.pendingInteraction.type !== "option-picker" &&
+    !isSupportedToolApprovalElicitation;
 
   const sidebarDrawerBlocking = Boolean(shell?.sidebarFloating);
   const rightPanelFullWidthBlocking = Boolean(shell?.rightPanelOpen && shell?.rightPanelFullWidth);
@@ -660,6 +922,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     !sidebarDrawerBlocking &&
     !rightPanelFullWidthBlocking &&
     !webDialogOpen &&
+    embeddedPreview === null &&
     !unsupportedWebInteraction;
 
   // Model & permission resolution (shared with ValdiOpenCraftComposer)
@@ -676,7 +939,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     : (composerSnapshot.draft.selections.model ?? effectiveModelId);
   const resolvedModelEntry = resolveModelSelection(catalogModels, requestedModelId);
   const selectedModel =
-    resolvedModelEntry ?? displayModels.find((m) => m.value === requestedModelId || m.id === requestedModelId) ?? null;
+    resolvedModelEntry ??
+    displayModels.find((m) => m.value === requestedModelId || m.id === requestedModelId) ??
+    null;
 
   const effectiveEffort = props.effectiveSelections?.effort ?? null;
   const requestedEffort = modelDisplayOnly
@@ -693,13 +958,16 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         requestedEffort ?? undefined,
       )
     : requestedEffort;
-  const selectedEffortOption = selectedModel?.efforts.find((e) => e.value === selectedEffortValue) ?? null;
+  const selectedEffortOption =
+    selectedModel?.efforts.find((e) => e.value === selectedEffortValue) ?? null;
 
   const requestedServiceTier =
     composerSnapshot.draft.selections.serviceTier !== undefined
       ? composerSnapshot.draft.selections.serviceTier
       : (props.effectiveSelections?.serviceTier ?? null);
-  const selectedServiceTier = selectedModel?.serviceTiers?.some((tier) => tier.id === requestedServiceTier)
+  const selectedServiceTier = selectedModel?.serviceTiers?.some(
+    (tier) => tier.id === requestedServiceTier,
+  )
     ? (requestedServiceTier ?? null)
     : null;
 
@@ -718,7 +986,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
             model.efforts.map((e) => e.value),
             model.efforts.some((e) => e.value === model.defaultEffort) ? model.defaultEffort : null,
           ),
-          model.efforts.some((e) => e.value === selectedEffortValue) ? (selectedEffortValue ?? undefined) : undefined,
+          model.efforts.some((e) => e.value === selectedEffortValue)
+            ? (selectedEffortValue ?? undefined)
+            : undefined,
         );
         const serviceTier = model.serviceTiers?.some((t) => t.id === requestedServiceTier)
           ? (requestedServiceTier ?? null)
@@ -760,7 +1030,13 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         applyLocal();
       }
     },
-    [isSessionPolicy, props.composerController, props.selectionCatalog, requestedServiceTier, selectedEffortValue],
+    [
+      isSessionPolicy,
+      props.composerController,
+      props.selectionCatalog,
+      requestedServiceTier,
+      selectedEffortValue,
+    ],
   );
 
   const handleEffortChange = useCallback(
@@ -782,7 +1058,13 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         });
       }
     },
-    [isSessionPolicy, props.composerController, props.selectionCatalog, selectedModel, selectedServiceTier],
+    [
+      isSessionPolicy,
+      props.composerController,
+      props.selectionCatalog,
+      selectedModel,
+      selectedServiceTier,
+    ],
   );
 
   const handleServiceTierChange = useCallback(
@@ -802,7 +1084,12 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         serviceTier,
       });
     },
-    [props.composerController, props.selectionCatalog, selectedEffortValue, selectedModel],
+    [
+      props.composerController,
+      props.selectionCatalog,
+      selectedEffortValue,
+      selectedModel,
+    ],
   );
 
   // Native iOS `ValdiModelPickerSheetController` integration
@@ -823,6 +1110,11 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     onRequestClose: () => setModelPickerOpen(false),
   });
 
+  const queuedAsyncSet = useMemo(
+    () => new Set(props.queuedAsyncQuestionIds ?? []),
+    [props.queuedAsyncQuestionIds],
+  );
+
   const timelineProjection = useMemo(
     () =>
       projectTimelineForMobileNativeChat({
@@ -833,15 +1125,27 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         canForkTurn: props.canForkTurn,
         canReviewTurnDiff: props.canReviewTurnDiff,
         locale: intl.locale,
+        streamingSessions: streamingSessionsRef.current,
+        settledTurnCache: settledTurnCacheRef.current,
+        asyncQuestionDrafts,
+        asyncQuestionSubmittingIds,
+        asyncQuestionErrors,
+        queuedAsyncQuestionIds: queuedAsyncSet,
+        canAnswerAsyncQuestions: props.onAnswerAsyncQuestion !== undefined,
         intl,
       }),
     [
+      asyncQuestionDrafts,
+      asyncQuestionErrors,
+      asyncQuestionSubmittingIds,
       intl,
       props.canForkTurn,
       props.canReviewTurnDiff,
       props.continuableTurnId,
+      props.onAnswerAsyncQuestion,
       props.readOnlyTurnIds,
       props.timeline,
+      queuedAsyncSet,
       turnLimit,
     ],
   );
@@ -850,7 +1154,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     const block = props.pendingInteraction;
     if (!block) return null;
     const disabled =
-      block.canRespond === false || block.responseState === "responding" || block.responseState === "unconfirmed";
+      block.canRespond === false ||
+      block.responseState === "responding" ||
+      block.responseState === "unconfirmed";
     const submitting = interactionSubmitting || block.responseState === "responding";
     if (block.type === "approval") {
       return projectApprovalBlockToValdi(block, {
@@ -858,6 +1164,45 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         submitting,
         error: interactionError,
       });
+    }
+    if (
+      block.type === "elicitation" &&
+      block.interactionKind === "tool-approval" &&
+      block.toolApproval !== null
+    ) {
+      const approval = block.toolApproval;
+      const toolName = approval.toolTitle ?? approval.toolName ?? null;
+      const title =
+        block.message.trim().length > 0
+          ? block.message
+          : toolName
+            ? `Run ${toolName}?`
+            : "Approve tool call?";
+      return {
+        kind: "approval",
+        id: block.id,
+        requestId: block.requestId,
+        identityLabel: "Ask permission",
+        title,
+        commandSubtitle: toolName ?? approval.connectorName ?? block.serverName ?? null,
+        description: null,
+        details: [],
+        state:
+          block.state === "pending"
+            ? "pending"
+            : block.state === "cancelled"
+              ? "cancelled"
+              : "accepted",
+        disabled,
+        submitting,
+        error: interactionError,
+        allowOnce: true,
+        allowDeny: true,
+        allowAlways: false,
+        approveLabel: intl.formatMessage({ id: "chat.continueResponse", defaultMessage: "Continue" }),
+        scopedLabel: null,
+        leadingNetworkLabel: null,
+      };
     }
     if (block.type === "question") {
       const currentQ = block.questions[questionStepIndex] ?? block.questions[0];
@@ -883,6 +1228,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   }, [
     interactionError,
     interactionSubmitting,
+    intl,
     optionOtherText,
     optionSelectedIds,
     props.pendingInteraction,
@@ -935,6 +1281,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       openOriginal: intl.formatMessage({ id: "chat.image.open", defaultMessage: "Open attached image" }),
       cancelAction: intl.formatMessage({ id: "common.cancel", defaultMessage: "Cancel" }),
       quoteReply: intl.formatMessage({ id: "chat.addSelectionToChat", defaultMessage: "Add to chat" }),
+      openEmbedPreview: intl.formatMessage({ id: "chat.visualization.title", defaultMessage: "Visualization" }),
     }),
     [intl],
   );
@@ -943,7 +1290,10 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     const sess = projectionRef.current;
     if (!sess) return;
     const candidate = queryComposerTrigger(sess.projection, sess.selection);
-    const next = candidate?.kind === "mention" && !props.catalog && !conversationReferences ? null : candidate;
+    const next =
+      candidate?.kind === "mention" && !props.catalog && !conversationReferences
+        ? null
+        : candidate;
     const prev = suggestionQueryRef.current;
     if (
       next?.kind === prev?.kind &&
@@ -958,8 +1308,11 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   }, [conversationReferences, props.catalog]);
 
   const catalogQueryKind =
-    suggestionQuery?.kind === "skill" || suggestionQuery?.kind === "mention" ? suggestionQuery.kind : null;
-  const catalogQueryText = catalogQueryKind === null ? "" : (suggestionQuery?.query.trim() ?? "");
+    suggestionQuery?.kind === "skill" || suggestionQuery?.kind === "mention"
+      ? suggestionQuery.kind
+      : null;
+  const catalogQueryText =
+    catalogQueryKind === null ? "" : (suggestionQuery?.query.trim() ?? "");
   const catalogTargetKey = encodeComposerTarget(composerSnapshot.draft.target);
   const catalogModel =
     catalogQueryKind === "skill" && props.isNewThreadDraft
@@ -1081,7 +1434,13 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       clearTimeout(timer);
       abort.abort();
     };
-  }, [catalogQueryText, catalogRequestKey, composerSnapshot.draft.target, conversationReferences, referencesActive]);
+  }, [
+    catalogQueryText,
+    catalogRequestKey,
+    composerSnapshot.draft.target,
+    conversationReferences,
+    referencesActive,
+  ]);
 
   const commandSuggestions: readonly Suggestion[] = useMemo(
     () =>
@@ -1107,7 +1466,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     const refItems = referencesActive ? (currentRefs?.items ?? []) : [];
     const filtered: readonly Suggestion[] =
       suggestionQuery.kind === "command"
-        ? commandSuggestions.filter((s) => s.label.toLowerCase().includes(suggestionQuery.query.toLowerCase()))
+        ? commandSuggestions.filter((s) =>
+            s.label.toLowerCase().includes(suggestionQuery.query.toLowerCase()),
+          )
         : [...refItems, ...(catalogSearchActive ? catalogItems : [])];
 
     activeSuggestionsRef.current = filtered;
@@ -1115,7 +1476,10 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       catalogSearchActive && Boolean(props.catalog) && (!currentCatalog || currentCatalog.phase === "loading");
     const refsLoading = referencesActive && currentRefs === null;
 
-    if (filtered.length === 0 && suggestionQuery.kind === "command") {
+    if (
+      filtered.length === 0 &&
+      suggestionQuery.kind === "command"
+    ) {
       return null;
     }
 
@@ -1176,7 +1540,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       heading,
       statusText,
       isError,
-      retryLabel: isError ? intl.formatMessage({ id: "composer.skills.retry", defaultMessage: "Retry" }) : undefined,
+      retryLabel: isError
+        ? intl.formatMessage({ id: "composer.skills.retry", defaultMessage: "Retry" })
+        : undefined,
       selectedIndex: 0,
       items,
     };
@@ -1205,7 +1571,8 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       ];
     });
 
-    const canSubmitNow = composerSnapshot.canSubmit && !props.submissionDisabled && !props.composerDisabled;
+    const canSubmitNow =
+      composerSnapshot.canSubmit && !props.submissionDisabled && !props.composerDisabled;
     const trailing = composerTrailingControls({
       isResponseInProgress: props.isStreaming,
       canSubmit: canSubmitNow,
@@ -1213,7 +1580,12 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       availableFollowUpActions: props.availableFollowUpActions,
     });
 
-    const primaryAction = trailing.primary === "steer" ? "steer" : trailing.primary === "queue" ? "queue" : "send";
+    const primaryAction =
+      trailing.primary === "steer"
+        ? "steer"
+        : trailing.primary === "queue"
+          ? "queue"
+          : "send";
 
     const primaryActionLabel =
       primaryAction === "steer"
@@ -1234,14 +1606,19 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
 
     const fastActive = Boolean(
       selectedServiceTier === "fast" ||
-      selectedModel?.serviceTiers?.some((t) => t.id === selectedServiceTier && t.name.toLowerCase() === "fast"),
+        selectedModel?.serviceTiers?.some(
+          (t) => t.id === selectedServiceTier && t.name.toLowerCase() === "fast",
+        ),
     );
 
     const requestedPerm =
-      composerSnapshot.draft.selections.permissionProfile ?? props.effectiveSelections?.permissionProfile ?? null;
+      composerSnapshot.draft.selections.permissionProfile ??
+      props.effectiveSelections?.permissionProfile ??
+      null;
     const selectedPerm =
-      catalogPermissions.find((p) => p.value === requestedPerm || p.nativeProfileId === requestedPerm) ??
-      catalogPermissions[0];
+      catalogPermissions.find(
+        (p) => p.value === requestedPerm || p.nativeProfileId === requestedPerm,
+      ) ?? catalogPermissions[0];
     const showPermissions = hasPermissionProfileChoices(catalogPermissions);
     const permissionItems: ComposerPermissionItem[] = catalogPermissions.map((p) => ({
       id: p.value,
@@ -1359,10 +1736,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       permissionsOpen,
       permissionItems: showPermissions ? permissionItems : undefined,
       mentionSuggestionsEnabled: Boolean(props.catalog || conversationReferences),
-      mentionButtonLabel: intl.formatMessage({
-        id: "composer.context.title",
-        defaultMessage: "Conversations and files",
-      }),
+      mentionButtonLabel: intl.formatMessage({ id: "composer.context.title", defaultMessage: "Conversations and files" }),
       stopVisible: trailing.stop,
       primaryAction,
       primaryActionLabel,
@@ -1441,7 +1815,8 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       dark: props.dark,
       touch,
       scrollToBottomSeq: scrollSeq,
-      hasOlderHistory: timelineProjection.hasHiddenLocalTurns || Boolean(props.historyHasOlder),
+      hasOlderHistory:
+        timelineProjection.hasHiddenLocalTurns || Boolean(props.historyHasOlder),
       loadingOlderHistory: Boolean(props.historyLoadingOlder),
       bannerMessage: props.bannerMessage ?? null,
       bannerTone: props.bannerTone,
@@ -1493,7 +1868,8 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   const computeStageRect = useCallback((): MobileNativeChatStageRect | undefined => {
     if (typeof window === "undefined") return undefined;
     if (!shell || shell.mobileSidebar || !shell.sceneBounds) return undefined;
-    const hasDockedSidePanels = shell.sidebarOpen || (shell.rightPanelOpen && !shell.rightPanelFullWidth);
+    const hasDockedSidePanels =
+      shell.sidebarOpen || (shell.rightPanelOpen && !shell.rightPanelFullWidth);
     if (!hasDockedSidePanels) return undefined;
     const bounds = shell.sceneBounds("primary");
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) return undefined;
@@ -1523,7 +1899,10 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       });
     }
 
-    const admittedFollowUp = resolveComposerFollowUpAction(props.defaultFollowUpAction, props.availableFollowUpActions);
+    const admittedFollowUp = resolveComposerFollowUpAction(
+      props.defaultFollowUpAction,
+      props.availableFollowUpActions,
+    );
     if (props.isStreaming && !snap.draft.handoff && admittedFollowUp === null) {
       return;
     }
@@ -1537,7 +1916,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
           selections: {
             ...intent.selections,
             model: selectedModel.value,
-            ...(!isSessionPolicy && requestedServiceTier !== null ? { serviceTier: selectedServiceTier } : {}),
+            ...(!isSessionPolicy && requestedServiceTier !== null
+              ? { serviceTier: selectedServiceTier }
+              : {}),
             ...(selectedEffortValue ? { effort: selectedEffortValue } : {}),
           },
         };
@@ -1551,7 +1932,11 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     try {
       const followUpAction = props.isStreaming && !intent.handoff ? admittedFollowUp : null;
       const accepted = await props.onSubmit(intent, { followUpAction });
-      controller.settleSubmission(submittedDraftId, intent, { status: accepted === false ? "rejected" : "accepted" });
+      controller.settleSubmission(
+        submittedDraftId,
+        intent,
+        { status: accepted === false ? "rejected" : "accepted" },
+      );
       if (accepted !== false) {
         setScrollSeq((v) => v + 1);
       }
@@ -1667,10 +2052,45 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         }
         break;
       }
+      case "open-embedded-capability": {
+        const rawSource = typeof payload.rawSource === "string" ? payload.rawSource : "";
+        const title =
+          typeof payload.title === "string" && payload.title.trim().length > 0
+            ? payload.title.trim()
+            : intl.formatMessage({ id: "chat.visualization.title", defaultMessage: "Visualization" });
+        if (payload.kind === "mermaid-diagram" && rawSource && typeof document !== "undefined") {
+          const blocks = document.querySelectorAll<HTMLElement>(
+            ".workbench-conversation-route .chat-mermaid-block",
+          );
+          let openedExistingPreview = false;
+          for (const blockEl of blocks) {
+            const copyText = blockEl.getAttribute("data-markdown-copy-text") ?? "";
+            if (copyText.includes(rawSource.trim())) {
+              const expandBtn = blockEl.querySelector<HTMLButtonElement>(
+                'button[aria-label="Expand Mermaid diagram"]',
+              );
+              if (expandBtn) {
+                expandBtn.click();
+                openedExistingPreview = true;
+                break;
+              }
+            }
+          }
+          if (openedExistingPreview) {
+            break;
+          }
+        }
+        if (rawSource) {
+          setEmbeddedPreview({ title, rawSource });
+        }
+        break;
+      }
       case "composer-text-change": {
         const text = typeof payload.text === "string" ? payload.text : "";
-        const selStart = typeof payload.selectionStart === "number" ? payload.selectionStart : text.length;
-        const selEnd = typeof payload.selectionEnd === "number" ? payload.selectionEnd : selStart;
+        const selStart =
+          typeof payload.selectionStart === "number" ? payload.selectionStart : text.length;
+        const selEnd =
+          typeof payload.selectionEnd === "number" ? payload.selectionEnd : selStart;
         if (projectionRef.current) {
           const edit = projectionRef.current.applyUserTextEdit(text, [selStart, selEnd]);
           if (edit.rewroteBuffer) {
@@ -1748,13 +2168,16 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
           const snap = props.composerController.getSnapshot();
           if (suggestion.kind === "command" && suggestion.submitOnSelect) {
             const replaced = sess.applyUserTextEdit(
-              sess.projection.text.slice(0, query.from) + `/${suggestion.label}` + sess.projection.text.slice(query.to),
+              sess.projection.text.slice(0, query.from) +
+                `/${suggestion.label}` +
+                sess.projection.text.slice(query.to),
               [query.from + suggestion.label.length + 1, query.from + suggestion.label.length + 1],
             );
             if (
               replaced.projection.document.blocks.length === 1 &&
               replaced.projection.document.blocks[0]?.type === "paragraph" &&
-              composerDocumentToPlainText(replaced.projection.document).trim() === `/${suggestion.label}` &&
+              composerDocumentToPlainText(replaced.projection.document).trim() ===
+                `/${suggestion.label}` &&
               snap.draft.attachments.length === 0 &&
               snap.draft.context.length === 0
             ) {
@@ -1804,7 +2227,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       }
       case "composer-open-attachment": {
         const id = typeof payload.id === "string" ? payload.id : "";
-        const att = props.composerController.getSnapshot().draft.attachments.find((a) => a.id === id);
+        const att = props.composerController
+          .getSnapshot()
+          .draft.attachments.find((a) => a.id === id);
         if (att?.uri) {
           const decision = resolveStandardChatResource(att.uri, {
             cwd: props.cwd ?? null,
@@ -1823,7 +2248,9 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       case "composer-remove-attachment": {
         const id = typeof payload.id === "string" ? payload.id : "";
         if (id) {
-          const existing = props.composerController.getSnapshot().draft.attachments.find((a) => a.id === id);
+          const existing = props.composerController
+            .getSnapshot()
+            .draft.attachments.find((a) => a.id === id);
           props.composerController.dispatch({ type: "remove-attachment", id });
           if (existing) {
             void props.onRemoveAttachment?.(existing);
@@ -1868,27 +2295,42 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       }
       case "interaction-approval": {
         const block = props.pendingInteraction;
-        if (!block || block.type !== "approval" || !props.onRespondInteraction) break;
+        if (!block || !props.onRespondInteraction) break;
         const decision = payload.decision as ChatValdiApprovalDecision | undefined;
-        const pres = presentApprovalRequest(block);
         let mappedAction: ConversationInteractionAction | null = null;
-        if (decision === "approve-once") {
-          mappedAction = { type: "approve-once" };
-        } else if (decision === "approve-always") {
-          mappedAction = { type: "approve-always" };
-        } else if (decision === "approve-scoped" && pres.scopedApproval) {
-          mappedAction =
-            pres.scopedApproval.kind === "exec-policy" ? { type: "approve-similar" } : { type: "approve-session" };
-        } else if (decision === "approve-network-host") {
-          mappedAction = { type: "approve-network-host" };
-        } else if (decision === "decline") {
-          mappedAction = { type: "decline" };
+        if (block.type === "elicitation" && block.interactionKind === "tool-approval") {
+          if (decision === "approve-once") {
+            mappedAction = { type: "accept-elicitation" };
+          } else if (decision === "decline") {
+            mappedAction = { type: "decline" };
+          }
+        } else if (block.type === "approval") {
+          const pres = presentApprovalRequest(block);
+          if (decision === "approve-once") {
+            mappedAction = { type: "approve-once" };
+          } else if (decision === "approve-always") {
+            mappedAction = { type: "approve-always" };
+          } else if (decision === "approve-scoped" && pres.scopedApproval) {
+            mappedAction =
+              pres.scopedApproval.kind === "exec-policy"
+                ? { type: "approve-similar" }
+                : { type: "approve-session" };
+          } else if (decision === "approve-network-host") {
+            mappedAction = { type: "approve-network-host" };
+          } else if (decision === "decline") {
+            mappedAction = { type: "decline" };
+          }
         }
         if (mappedAction) {
           setInteractionSubmitting(true);
           setInteractionError(null);
           void props
             .onRespondInteraction(block.requestId, mappedAction)
+            .then(() => {
+              if (sharedDraftEntry !== undefined && props.interactionDraftScope !== undefined) {
+                props.interactionDraftStore?.release(props.interactionDraftScope, sharedDraftEntry);
+              }
+            })
             .catch((err) => {
               setInteractionError(err instanceof Error ? err.message : String(err));
             })
@@ -1909,19 +2351,27 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
               selectedOptionIds: [],
               freeformText: "",
             };
-            if (q.multiSelect) {
-              const list = cur.selectedOptionIds ?? [];
-              const nextList = list.includes(optionId) ? list.filter((x) => x !== optionId) : [...list, optionId];
-              return { ...prev, [q.id]: { ...cur, selectedOptionIds: nextList } };
+            const nextDraft: UserInputQuestionDraft = q.multiSelect
+              ? {
+                  ...cur,
+                  selectedOptionIds: (cur.selectedOptionIds ?? []).includes(optionId)
+                    ? (cur.selectedOptionIds ?? []).filter((x) => x !== optionId)
+                    : [...(cur.selectedOptionIds ?? []), optionId],
+                }
+              : {
+                  ...cur,
+                  selectedOptionId: cur.selectedOptionId === optionId ? null : optionId,
+                  freeformText: "",
+                };
+            const nextMap = { ...prev, [q.id]: nextDraft };
+            if (sharedDraftEntry) {
+              const defaults = createUserInputQuestionDrafts(block.questions);
+              sharedDraftEntry.values.set(
+                "questions",
+                block.questions.map((item, idx) => nextMap[item.id] ?? defaults[idx]!),
+              );
             }
-            return {
-              ...prev,
-              [q.id]: {
-                ...cur,
-                selectedOptionId: cur.selectedOptionId === optionId ? null : optionId,
-                freeformText: "",
-              },
-            };
+            return nextMap;
           });
         } else if (block.type === "option-picker") {
           setOptionSelectedIds((prev) => {
@@ -1933,6 +2383,13 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
               next.clear();
               next.add(optionId);
               setOptionOtherText("");
+              sharedDraftEntry?.values.set("freeformText", "");
+            }
+            if (sharedDraftEntry) {
+              const labelsList = Array.from(next).map(
+                (id) => block.options.find((o) => o.id === id)?.label ?? id,
+              );
+              sharedDraftEntry.values.set("selectedOptions", labelsList);
             }
             return next;
           });
@@ -1952,25 +2409,37 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
               selectedOptionIds: [],
               freeformText: "",
             };
-            return {
-              ...prev,
-              [q.id]: {
-                ...cur,
-                ...(q.multiSelect ? {} : { selectedOptionId: null }),
-                freeformText: val,
-              },
+            const nextDraft: UserInputQuestionDraft = {
+              ...cur,
+              ...(q.multiSelect ? {} : { selectedOptionId: null }),
+              freeformText: val,
             };
+            const nextMap = { ...prev, [q.id]: nextDraft };
+            if (sharedDraftEntry) {
+              const defaults = createUserInputQuestionDrafts(block.questions);
+              sharedDraftEntry.values.set(
+                "questions",
+                block.questions.map((item, idx) => nextMap[item.id] ?? defaults[idx]!),
+              );
+            }
+            return nextMap;
           });
         } else if (block.type === "option-picker") {
           setOptionOtherText(val);
+          sharedDraftEntry?.values.set("freeformText", val);
           if (!block.allowMultiple && val.trim().length > 0) {
             setOptionSelectedIds(new Set());
+            sharedDraftEntry?.values.set("selectedOptions", []);
           }
         }
         break;
       }
       case "interaction-question-back": {
-        setQuestionStepIndex((prev) => Math.max(0, prev - 1));
+        setQuestionStepIndex((prev) => {
+          const next = Math.max(0, prev - 1);
+          sharedDraftEntry?.values.set("questionIndex", next);
+          return next;
+        });
         break;
       }
       case "interaction-question-skip": {
@@ -1980,6 +2449,11 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         setInteractionError(null);
         void props
           .onRespondInteraction(block.requestId, { type: "cancel" })
+          .then(() => {
+            if (sharedDraftEntry !== undefined && props.interactionDraftScope !== undefined) {
+              props.interactionDraftStore?.release(props.interactionDraftScope, sharedDraftEntry);
+            }
+          })
           .catch((err) => setInteractionError(err instanceof Error ? err.message : String(err)))
           .finally(() => setInteractionSubmitting(false));
         break;
@@ -1989,7 +2463,11 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         if (!block || !props.onRespondInteraction) break;
         if (block.type === "question") {
           if (questionStepIndex < block.questions.length - 1) {
-            setQuestionStepIndex((prev) => prev + 1);
+            setQuestionStepIndex((prev) => {
+              const next = prev + 1;
+              sharedDraftEntry?.values.set("questionIndex", next);
+              return next;
+            });
             break;
           }
           const answers: Record<string, readonly string[]> = {};
@@ -2010,10 +2488,19 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
             }
             answers[q.id] = picked;
           }
+          const submitAction: ConversationInteractionAction =
+            block.method === "mcpServer/elicitation/request"
+              ? { type: "answer", values: Object.values(answers).flat() }
+              : { type: "answer-questions", answers };
           setInteractionSubmitting(true);
           setInteractionError(null);
           void props
-            .onRespondInteraction(block.requestId, { type: "answer-questions", answers })
+            .onRespondInteraction(block.requestId, submitAction)
+            .then(() => {
+              if (sharedDraftEntry !== undefined && props.interactionDraftScope !== undefined) {
+                props.interactionDraftStore?.release(props.interactionDraftScope, sharedDraftEntry);
+              }
+            })
             .catch((err) => setInteractionError(err instanceof Error ? err.message : String(err)))
             .finally(() => setInteractionSubmitting(false));
         } else if (block.type === "option-picker") {
@@ -2031,9 +2518,73 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
               selectedOptions: picked,
               freeformAnswer: optionOtherText.trim() || null,
             })
+            .then(() => {
+              if (sharedDraftEntry !== undefined && props.interactionDraftScope !== undefined) {
+                props.interactionDraftStore?.release(props.interactionDraftScope, sharedDraftEntry);
+              }
+            })
             .catch((err) => setInteractionError(err instanceof Error ? err.message : String(err)))
             .finally(() => setInteractionSubmitting(false));
         }
+        break;
+      }
+      case "interaction-async-select": {
+        const questionId = typeof payload.questionId === "string" ? payload.questionId : "";
+        const index = typeof payload.index === "number" ? payload.index : -1;
+        if (!questionId || index < 0) break;
+        setAsyncQuestionDrafts((prev) => {
+          const cur = prev[questionId] ?? { selectedIndex: null, otherText: "" };
+          return {
+            ...prev,
+            [questionId]: {
+              selectedIndex: cur.selectedIndex === index ? null : index,
+              otherText: "",
+            },
+          };
+        });
+        break;
+      }
+      case "interaction-async-other": {
+        const questionId = typeof payload.questionId === "string" ? payload.questionId : "";
+        const val = typeof payload.value === "string" ? payload.value : "";
+        if (!questionId) break;
+        setAsyncQuestionDrafts((prev) => ({
+          ...prev,
+          [questionId]: { selectedIndex: null, otherText: val },
+        }));
+        break;
+      }
+      case "interaction-async-submit": {
+        const questionId = typeof payload.questionId === "string" ? payload.questionId : "";
+        const question = timelineProjection.asyncQuestionsById.get(questionId);
+        if (!question || !props.onAnswerAsyncQuestion) break;
+        const draft = asyncQuestionDrafts[questionId] ?? { selectedIndex: null, otherText: "" };
+        const answerText =
+          draft.selectedIndex !== null
+            ? (question.options[draft.selectedIndex] ?? "").trim()
+            : draft.otherText.trim();
+        if (!answerText) break;
+        setAsyncQuestionSubmittingIds((prev) => new Set([...prev, questionId]));
+        setAsyncQuestionErrors((prev) => {
+          const next = { ...prev };
+          delete next[questionId];
+          return next;
+        });
+        void props
+          .onAnswerAsyncQuestion(question, answerText)
+          .catch((err) => {
+            setAsyncQuestionErrors((prev) => ({
+              ...prev,
+              [questionId]: err instanceof Error ? err.message : String(err),
+            }));
+          })
+          .finally(() => {
+            setAsyncQuestionSubmittingIds((prev) => {
+              const next = new Set(prev);
+              next.delete(questionId);
+              return next;
+            });
+          });
         break;
       }
     }
@@ -2044,6 +2595,11 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   const latestPayloadRef = useRef<{
     viewModel: Record<string, unknown>;
     stageRect: MobileNativeChatStageRect | undefined;
+  } | null>(null);
+  const lastSentRef = useRef<{
+    sessionId: string;
+    viewModel: Record<string, unknown>;
+    stageRectKey: string;
   } | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -2066,6 +2622,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
           transport.postMessage(JSON.stringify(dismissReq));
         }
         sessionIdRef.current = null;
+        lastSentRef.current = null;
       }
       return;
     }
@@ -2096,11 +2653,27 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       ...(initial.stageRect ? { stageRect: initial.stageRect } : {}),
       viewModel: initial.viewModel,
     };
+    const initialRectKey = initial.stageRect
+      ? `${initial.stageRect.x},${initial.stageRect.y},${initial.stageRect.width},${initial.stageRect.height}`
+      : "";
+    lastSentRef.current = {
+      sessionId,
+      viewModel: initial.viewModel,
+      stageRectKey: initialRectKey,
+    };
     transport.postMessage(JSON.stringify(presentReq));
 
     const handleResize = () => {
       if (sessionIdRef.current !== sessionId || !latestPayloadRef.current) return;
       const nextRect = computeStageRect();
+      const nextRectKey = nextRect
+        ? `${nextRect.x},${nextRect.y},${nextRect.width},${nextRect.height}`
+        : "";
+      lastSentRef.current = {
+        sessionId,
+        viewModel: latestPayloadRef.current.viewModel,
+        stageRectKey: nextRectKey,
+      };
       const updateReq: MobileContainerRequest = {
         ...identity,
         type: "native-chat-update",
@@ -2121,6 +2694,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       }
       if (sessionIdRef.current === sessionId) {
         sessionIdRef.current = null;
+        lastSentRef.current = null;
         const dismissReq: MobileContainerRequest = {
           ...identity,
           type: "native-chat-dismiss",
@@ -2129,20 +2703,53 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         transport.postMessage(JSON.stringify(dismissReq));
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldPresent]);
 
   useEffect(() => {
     const sessionId = sessionIdRef.current;
     if (!shouldPresent || !sessionId || typeof window === "undefined") return;
+    const currentSnapshot = latestPayloadRef.current;
+    if (currentSnapshot) {
+      const rectKey = currentSnapshot.stageRect
+        ? `${currentSnapshot.stageRect.x},${currentSnapshot.stageRect.y},${currentSnapshot.stageRect.width},${currentSnapshot.stageRect.height}`
+        : "";
+      const prevSent = lastSentRef.current;
+      if (
+        prevSent &&
+        prevSent.sessionId === sessionId &&
+        prevSent.viewModel === currentSnapshot.viewModel &&
+        prevSent.stageRectKey === rectKey
+      ) {
+        return;
+      }
+    }
     if (rafRef.current !== null) return;
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
       const activeSession = sessionIdRef.current;
       const current = latestPayloadRef.current;
       if (!activeSession || !current) return;
+      const rectKey = current.stageRect
+        ? `${current.stageRect.x},${current.stageRect.y},${current.stageRect.width},${current.stageRect.height}`
+        : "";
+      const prevSent = lastSentRef.current;
+      if (
+        prevSent &&
+        prevSent.sessionId === activeSession &&
+        prevSent.viewModel === current.viewModel &&
+        prevSent.stageRectKey === rectKey
+      ) {
+        return;
+      }
       const identity = mobileContainer(window);
       const transport = resolveMobileContainerTransport(window);
       if (!identity || !transport) return;
+      lastSentRef.current = {
+        sessionId: activeSession,
+        viewModel: current.viewModel,
+        stageRectKey: rectKey,
+      };
       const updateReq: MobileContainerRequest = {
         ...identity,
         type: "native-chat-update",
@@ -2212,14 +2819,86 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   if (!nativeChatPrefEnabled) return null;
 
   return (
-    <input
-      ref={fileInputRef}
-      type="file"
-      multiple
-      hidden
-      aria-hidden="true"
-      tabIndex={-1}
-      onChange={handleFileChange}
-    />
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={handleFileChange}
+      />
+      {embeddedPreview !== null ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={embeddedPreview.title}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            backgroundColor: "rgba(0, 0, 0, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+          onClick={() => setEmbeddedPreview(null)}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 720,
+              maxHeight: "82vh",
+              display: "flex",
+              flexDirection: "column",
+              borderRadius: 14,
+              backgroundColor: "var(--color-background-surface, #1e1e22)",
+              color: "var(--color-text-primary, #f4f4f6)",
+              border: "1px solid var(--color-border-subtle, rgba(255,255,255,0.12))",
+              overflow: "hidden",
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "12px 16px",
+                borderBottom: "1px solid var(--color-border-subtle, rgba(255,255,255,0.1))",
+              }}
+            >
+              <strong>{embeddedPreview.title}</strong>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => void writeTextToClipboard(embeddedPreview.rawSource)}
+                >
+                  {intl.formatMessage({ id: "browser.menu.copy", defaultMessage: "Copy" })}
+                </button>
+                <button type="button" onClick={() => setEmbeddedPreview(null)}>
+                  {intl.formatMessage({ id: "common.close", defaultMessage: "Close" })}
+                </button>
+              </div>
+            </div>
+            <pre
+              style={{
+                margin: 0,
+                padding: 16,
+                overflow: "auto",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              <code>{embeddedPreview.rawSource}</code>
+            </pre>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
+

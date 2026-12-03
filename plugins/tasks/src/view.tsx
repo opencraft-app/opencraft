@@ -61,6 +61,17 @@ import { AIFollowUp, type FollowUpSelection } from "./ai-follow-up";
 import { parseFollowUpReport } from "./ai-follow-up-model";
 import { parseResearchHandoff } from "./research-handoff";
 const ConversationOverview = lazy(() => import("./conversation-overview").then(module => ({ default: module.ConversationOverview })));
+const LazyValdiTasksRecycleBin = lazy(async () => {
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
+  function RecycleMount({
+    viewModel,
+  }: {
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").TasksRecycleBinSurfaceProps;
+  }) {
+    return <mod.ValdiSurface component={mod.TasksRecycleBinSurface} viewModel={viewModel} style={{ width: "100%" }} />;
+  }
+  return { default: RecycleMount };
+});
 const words = {
   product_backlog: ["产品需求池", "Product backlog"],
   technical_backlog: ["技术需求池", "Technical backlog"],
@@ -1603,20 +1614,37 @@ export function createTasksView(
           {archiveOpen && state.archive ? <ArchivePanel model={archives} members={state.members} pending={state.pending} reportError={reportError} ports={ports} session={editorSession}
             activityFor={item => { let activity = activities.get(item.id); if (!activity) { activity = new TaskActivityController({ request: (method, params) => ports.request(authority!, method, params) }, item.id, () => {}); activities.set(item.id, activity); } return activity; }}
             onRead={id => ports.request(authority!, TASKS.read, { id })} onOpen={open} onRestore={async item => { const saved = await model.mutate(TASKS.unarchive, { id: item.id, expectedRevision: item.revision }); await archives.refresh(); return saved; }} /> : null}
-          <section hidden={!recycleOpen} className="tasks-recycle" aria-label={t("recycleBin")}>
-            <p>{t("recycleHint")}</p>
-            {state.recycled.length === 0 ? <p>{t("recycleEmpty")}</p> : <ul className="tasks-recycle__list">
-              {state.recycled.map(task => <li key={task.id} className="tasks-recycle__row">
-                <div><strong>{task.title}</strong><div className="tasks-recycle__metadata">
-                  {t(task.status)} · {t("restoreBy")} {new Date(task.deletedAt! + state.recycleBinRetentionMs!).toLocaleString()}
-                </div><details><summary className="ui-native-disclosure">{t("description")}</summary><p className="tasks-recycle__description">{task.description}</p></details></div>
-                <SettingsButton disabled={state.pending || state.phase !== "ready"} aria-label={`${t("restore")} ${task.title}`}
-                  onClick={() => { setRestoringId(task.id); void model.mutate(TASKS.restore, { id: task.id, expectedRevision: task.revision }).finally(() => setRestoringId(null)); }}>
-                  {restoringId === task.id ? t("restoring") : t("restore")}
-                </SettingsButton>
-              </li>)}
-            </ul>}
-          </section>
+          {recycleOpen ? (
+            <section className="tasks-recycle" aria-label={t("recycleBin")}>
+              <Suspense fallback={<p>{t("recycleHint")}</p>}>
+                <LazyValdiTasksRecycleBin
+                  viewModel={{
+                    hintText: t("recycleHint"),
+                    emptyText: t("recycleEmpty"),
+                    items: state.recycled.map((item) => ({
+                      id: item.id,
+                      title: item.title,
+                      metadataText: `${t(item.status)} · ${t("restoreBy")} ${new Date(
+                        item.deletedAt! + state.recycleBinRetentionMs!,
+                      ).toLocaleString()}`,
+                      description: item.description || undefined,
+                      restoreLabel: restoringId === item.id ? t("restoring") : t("restore"),
+                      restoreAriaLabel: `${t("restore")} ${item.title}`,
+                      disabled: state.pending || state.phase !== "ready",
+                    })),
+                    onRestoreTask: (taskId) => {
+                      const matched = state.recycled.find((item) => item.id === taskId);
+                      if (!matched) return;
+                      setRestoringId(matched.id);
+                      void model
+                        .mutate(TASKS.restore, { id: matched.id, expectedRevision: matched.revision })
+                        .finally(() => setRestoringId(null));
+                    },
+                  }}
+                />
+              </Suspense>
+            </section>
+          ) : null}
           {draft.mode === "list" ? <div className="tasks-active-view" hidden={managementOpen || overviewOpen}>
           {(draft.search || draft.assignee || draft.project || draft.overdue || draft.kind || draft.aiResearch) ? <div className="tasks-filter-result" role="status"><span>{draft.assignee === "mine" && !myMemberId ? t("chooseMyMember") : tasks.length ? `${tasks.length} ${t("results")}` : t("noResults")}</span><SettingsButton variant="quiet" onClick={()=>change({search:"",assignee:"",project:"",overdue:false,kind:"",aiResearch:""})}>{t("clearFilters")}</SettingsButton></div> : null}
           <div className="tasks-list">

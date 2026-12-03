@@ -1,9 +1,11 @@
-import type {
-  AppServerTurn,
-  ThreadItemsListRequest,
-  ThreadItemsListResponse,
-  ThreadTurnsListRequest,
-  ThreadTurnsListResponse,
+import {
+  createPortableAbortController,
+  createPortableAbortError,
+  type AppServerTurn,
+  type ThreadItemsListRequest,
+  type ThreadItemsListResponse,
+  type ThreadTurnsListRequest,
+  type ThreadTurnsListResponse,
 } from "@opencraft/appserver-protocol";
 import type {
   ConversationNavigationAnchor,
@@ -63,7 +65,7 @@ export function projectionCommitForView(view: ThreadView): ThreadViewProjectionC
   };
 }
 
-const supersededSearch = new DOMException("Search selection superseded", "AbortError");
+const supersededSearch = createPortableAbortError("Search selection superseded");
 
 /**
  * AppServer V3 compatibility source. It enumerates lightweight Turn stubs, then
@@ -280,7 +282,7 @@ export function createV3ConversationNavigationSource(
       return Promise.resolve();
     }
     if (prepareOperation !== null) return prepareOperation.promise;
-    const controller = new AbortController();
+    const controller = createPortableAbortController();
     let finish = () => {};
     const promise = new Promise<void>((resolve, reject) => {
       finish = resolve;
@@ -312,7 +314,7 @@ export function createV3ConversationNavigationSource(
     if (pending?.generation === expectedGeneration) return pending.promise;
     const locator = locators.find((candidate) => candidate.turnId === turnId);
     if (locator === undefined) return Promise.resolve(null);
-    const controller = new AbortController();
+    const controller = createPortableAbortController();
     const current = () => !disposed && !controller.signal.aborted && generation() === expectedGeneration;
     const promise = (async () => {
       const { projectTurnPrompts, readNavigationTurn } = await import("./derived-history");
@@ -386,7 +388,7 @@ export function createV3ConversationNavigationSource(
     async prepareLocatedTarget(target, signal) {
       const owner = generation();
       if (!owner || disposed || signal.aborted) return null;
-      const controller = new AbortController();
+      const controller = createPortableAbortController();
       const abort = () => controller.abort(signal.reason);
       const current = () => !disposed && !controller.signal.aborted && generation() === owner;
       locatedRead?.abort(supersededSearch);

@@ -24,5 +24,14 @@ export function findConversationItemElement(root: Element, itemId: string): HTML
     if (element.dataset.contentSearchUnitKey === itemId) return element;
     if (element.dataset.contentSearchUnitKeys && (JSON.parse(element.dataset.contentSearchUnitKeys) as string[]).includes(itemId)) return element;
   }
+  const anchorId = `oc-search-item-${itemId}`;
+  const escaped =
+    typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(anchorId)
+      : anchorId.replace(/["\\]/gu, "\\$&");
+  for (const host of root.querySelectorAll<HTMLElement>("[data-valdi-surface] > div")) {
+    const match = host.shadowRoot?.querySelector<HTMLElement>(`[id="${escaped}"]`);
+    if (match) return (match.closest(".oc-turn-segment") as HTMLElement | null) ?? match;
+  }
   return null;
 }

@@ -1,11 +1,16 @@
+import {
+  portableClearTimeout,
+  portableNowMs,
+  portableSetTimeout,
+} from "@opencraft/appserver-protocol/portable-runtime";
+
 /** Elapsed time, separate from wall-clock timestamps in diagnostics.
  * Browser performance time advances while JS is frozen and ignores clock edits.
  * Platforms without it retain a nondecreasing wall-clock fallback. Custom clocks
  * must supply the same elapsed-time contract (including simulated suspension).
  */
 export function createElapsedNow(
-  read: () => number = typeof globalThis.performance?.now === "function"
-    ? () => globalThis.performance.now() : () => Date.now(),
+  read: () => number = portableNowMs,
 ): () => number {
   let previous = read();
   let elapsed = 0;
@@ -29,6 +34,6 @@ export interface ElapsedClock {
 }
 export const elapsedClock: ElapsedClock = {
   now: elapsedNow,
-  setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
-  clearTimeout: timer => globalThis.clearTimeout(timer as ReturnType<typeof globalThis.setTimeout>),
+  setTimeout: (callback, delayMs) => portableSetTimeout(callback, delayMs),
+  clearTimeout: timer => portableClearTimeout(timer),
 };

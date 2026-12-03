@@ -17,6 +17,11 @@ import {
   type UserInputQuestion,
   type UserInputQuestionDraft,
 } from "@opencraft/chat-core";
+import {
+  ValdiApprovalCard,
+  ValdiOptionPickerCard,
+  ValdiQuestionCard,
+} from "../../conversation/valdi-timeline-slots-lazy";
 import { WebChatDocument, resolveStandardChatResource } from "@opencraft/chat-render-web";
 import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
 import {

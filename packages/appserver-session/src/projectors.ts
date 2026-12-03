@@ -1,10 +1,11 @@
 import { Context, Service } from "@deepseek-ai/cordis";
-import type {
-  AppServerNotification,
-  AppServerThread,
-  AppServerThreadItem,
-  AppServerTurn,
-  ThreadResumeResponse,
+import {
+  portableRandomUuid,
+  type AppServerNotification,
+  type AppServerThread,
+  type AppServerThreadItem,
+  type AppServerTurn,
+  type ThreadResumeResponse,
 } from "@opencraft/appserver-protocol";
 
 import { mergeTurns } from "./merge-turns";
@@ -556,7 +557,7 @@ export function registerBuiltinThreadProjectors(ctx: Context): () => void {
           // a proposed plan. Each observation owns an immutable todo snapshot.
           const params = record(notification.params);
           return mergeProjectedItem(view, turn.id, {
-            id: `todo-list:${crypto.randomUUID()}`,
+            id: `todo-list:${portableRandomUuid()}`,
             type: "todo-list",
             explanation: params?.explanation ?? null,
             plan: params?.plan ?? [],

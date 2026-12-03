@@ -28,7 +28,6 @@ import { SidebarReturnToApp } from "./sidebar-return-to-app";
 import { ShellPresentationContext, useShellNavigationBridge, useShellPresentation } from "./shell-presentation";
 import { type NavigationAction, NavigationIcon } from "./shell-navigation/navigation-action";
 import "./applications-sidebar.scss";
-import "./valdi-surfaces.scss";
 
 const LazyValdiStandaloneModeSidebar = lazy(() => import("./valdi-standalone-sidebar"));
 

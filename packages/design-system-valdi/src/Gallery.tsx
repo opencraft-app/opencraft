@@ -425,6 +425,7 @@ export class Gallery extends StatefulComponent<GalleryProps, State> {
     const onPress = () => (removed ? this.setState({ removed: false }) : this.setState({ confirming: true }));
     <SettingsGroup title={groupTitle} dark={dark}>
       <view
+        class="oc-dialog-return-fallback"
         accessibilityId={id}
         accessibilityCategory="button"
         accessibilityLabel={actionAria}

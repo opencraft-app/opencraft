@@ -1,3 +1,4 @@
+import "@opencraft/appserver-protocol/portable-runtime";
 import type { HumanThreadCreator, MessageSender } from "@opencraft/appserver-protocol";
 
 /** Host-owned history access for optional product metadata. Never model input. */

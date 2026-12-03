@@ -5,7 +5,6 @@ import { useAppearanceTheme } from "../../appearance-theme";
 import { requestMobileHaptic } from "../../runtime/mobile-valdi-bridge";
 import { shellNavigationLabels } from "./navigation-labels";
 import type { ShellNavigationConfig } from "./navigation-content";
-import "../valdi-surfaces.scss";
 
 export { useValdiTouchDensity };
 
@@ -46,11 +45,14 @@ function mapActionIcon(name: string | undefined): import("@opencraft/design-syst
 }
 
 const LazyValdiDockMount = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const [mod] = await Promise.all([
+    import("@opencraft/design-system-web/valdi-core"),
+    import("../valdi-surfaces.scss"),
+  ]);
   function DockMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").SidebarDockProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-core").SidebarDockProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -65,11 +67,14 @@ const LazyValdiDockMount = lazy(async () => {
 });
 
 const LazyValdiOrbMount = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const [mod] = await Promise.all([
+    import("@opencraft/design-system-web/valdi-core"),
+    import("../valdi-surfaces.scss"),
+  ]);
   function OrbMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").SidebarOrbProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-core").SidebarOrbProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -98,7 +103,7 @@ export function ValdiSidebarTabDock({
 
   useEffect(() => {
     const preload = () => {
-      void import("@opencraft/design-system-web/valdi").catch(() => {});
+      void import("@opencraft/design-system-web/valdi-core").catch(() => {});
     };
     const w =
       typeof window !== "undefined"

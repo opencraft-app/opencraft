@@ -11,11 +11,11 @@ class ValdiMountBoundary extends Component<{ readonly fallback: ReactNode; reado
 }
 
 const LazyValdiVoiceInputSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function VoiceInputSettingsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").VoiceInputSettingsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").VoiceInputSettingsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -143,7 +143,7 @@ export function createWebVoiceSettings(service: SpeechServiceClient, usePreferen
     );
 
     const viewModel = useMemo(
-      (): import("@opencraft/design-system-web/valdi").VoiceInputSettingsProps => ({
+      (): import("@opencraft/design-system-web/valdi-pages").VoiceInputSettingsProps => ({
         dark,
         touch,
         title,

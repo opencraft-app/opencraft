@@ -1,4 +1,4 @@
-import type { ReplicaJsonValue } from "@opencraft/appserver-protocol";
+import { portableStructuredClone, type ReplicaJsonValue } from "@opencraft/appserver-protocol";
 
 import type {
   ReplicaAuthorityState,
@@ -7,7 +7,7 @@ import type {
 } from "./storage";
 
 function clone<T>(value: T): T {
-  return structuredClone(value);
+  return portableStructuredClone(value);
 }
 
 export class MemoryReplicaStorage<TValue extends ReplicaJsonValue = ReplicaJsonValue>

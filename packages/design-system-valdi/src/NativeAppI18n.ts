@@ -1,5 +1,6 @@
 import type { MobileNativeChatLabels } from "./MobileNativeChatSurface";
 import type { NativeThemeId } from "./NativeAppThemes";
+import { VALDI_SHELL_MESSAGES } from "./shell-catalog.generated";
 
 export type NativeLocaleCode = "zh-CN" | "en-US" | "ms-MY" | "th-TH";
 
@@ -340,6 +341,58 @@ export interface NativeAppCopy {
       readonly usageConvGroup: string;
       readonly usageConvFallback: string;
     };
+  };
+  readonly rightPanel: {
+    readonly openLabel: string;
+    readonly closeLabel: string;
+    readonly maximizeLabel: string;
+    readonly restoreLabel: string;
+    readonly newTabLabel: string;
+    readonly emptyHint: string;
+    readonly noActionsText: string;
+    readonly unavailableTitle: string;
+    readonly unavailableHint: string;
+    readonly changesTabTitle: string;
+    readonly planTabTitle: string;
+    readonly planEmptyHint: string;
+  };
+  readonly diffReview: {
+    readonly title: string;
+    readonly readOnlyLabel: string;
+    readonly allFilesLabel: string;
+    readonly filesNavLabel: string;
+    readonly loadingLabel: string;
+    readonly unavailableLabel: string;
+    readonly retryLabel: string;
+    readonly closeLabel: string;
+  };
+  readonly draftStarters: {
+    readonly workspaceDefaultLabel: string;
+    readonly reviewCodeLabel: string;
+    readonly reviewCodePrompt: string;
+    readonly writeTestsLabel: string;
+    readonly writeTestsPrompt: string;
+    readonly planFeatureLabel: string;
+    readonly planFeaturePrompt: string;
+  };
+  readonly modals: {
+    readonly assistantEditorTitle: string;
+    readonly assistantPrivacyHint: string;
+    readonly assistantNameLabel: string;
+    readonly assistantDutiesLabel: string;
+    readonly assistantEnvLabel: string;
+    readonly assistantEnvHint: string;
+    readonly assistantMemoryTitle: string;
+    readonly assistantFactsTab: string;
+    readonly assistantDocsTab: string;
+    readonly assistantKindAll: string;
+    readonly assistantMemoryEmpty: string;
+    readonly assetsBackLabel: string;
+    readonly assetsBasicInfo: string;
+    readonly assetsEnvHeading: string;
+    readonly assetsConnHeading: string;
+    readonly assetsApiKeyLabel: string;
+    readonly assetsApiUrlLabel: string;
   };
 }
 
@@ -729,6 +782,58 @@ const ZH_CN_COPY: NativeAppCopy = {
       usageConvFallback: "发送对话轮次后将在此展示上下文窗口占用。",
     },
   },
+  rightPanel: {
+    openLabel: "打开右侧面板",
+    closeLabel: "关闭右侧面板",
+    maximizeLabel: "最大化面板",
+    restoreLabel: "还原面板",
+    newTabLabel: "新建标签页",
+    emptyHint: "选择一个工具面板查看本会话的文件变更与任务计划",
+    noActionsText: "当前连接暂无可用预览。",
+    unavailableTitle: "预览面板暂不可用",
+    unavailableHint: "连接服务器或产生变更后可在此查看详情。",
+    changesTabTitle: "文件变更",
+    planTabTitle: "执行计划",
+    planEmptyHint: "当前会话尚未生成结构化计划步骤。",
+  },
+  diffReview: {
+    title: "审阅文件变更",
+    readOnlyLabel: "只读变更审阅",
+    allFilesLabel: "全部文件",
+    filesNavLabel: "变更文件列表",
+    loadingLabel: "正在加载变更详情…",
+    unavailableLabel: "当前会话轮次暂无可展示的文件变更。",
+    retryLabel: "重新加载",
+    closeLabel: "关闭",
+  },
+  draftStarters: {
+    workspaceDefaultLabel: "选择项目目录",
+    reviewCodeLabel: "审阅近期变更",
+    reviewCodePrompt: "请审阅当前工作区的最近代码修改并指出潜在风险。",
+    writeTestsLabel: "补齐回归测试",
+    writeTestsPrompt: "请为最近修改的核心模块补齐边界条件与回归测试。",
+    planFeatureLabel: "拆解架构方案",
+    planFeaturePrompt: "请先梳理相关模块边界并给出分步实施方案。",
+  },
+  modals: {
+    assistantEditorTitle: "配置常驻智能体",
+    assistantPrivacyHint: "职责说明与首选执行环境仅作用于当前工作台智能体。",
+    assistantNameLabel: "显示名称",
+    assistantDutiesLabel: "职责与工作准则",
+    assistantEnvLabel: "默认执行环境",
+    assistantEnvHint: "智能体在后台响应消息或任务时使用的沙盒主机。",
+    assistantMemoryTitle: "智能体长期记忆",
+    assistantFactsTab: "结构化事实",
+    assistantDocsTab: "知识文档",
+    assistantKindAll: "全部记忆",
+    assistantMemoryEmpty: "当前智能体尚未沉淀长期记忆条目。",
+    assetsBackLabel: "返回资产列表",
+    assetsBasicInfo: "基础信息",
+    assetsEnvHeading: "新增或编辑执行环境",
+    assetsConnHeading: "新增或编辑服务连接",
+    assetsApiKeyLabel: "访问密钥",
+    assetsApiUrlLabel: "服务接口地址",
+  },
 };
 
 const EN_US_COPY: NativeAppCopy = {
@@ -1114,6 +1219,58 @@ const EN_US_COPY: NativeAppCopy = {
       usageConvFallback: "Send a turn to inspect token usage for the active thread.",
     },
   },
+  rightPanel: {
+    openLabel: "Open preview panel",
+    closeLabel: "Close preview panel",
+    maximizeLabel: "Maximize panel",
+    restoreLabel: "Restore panel",
+    newTabLabel: "New tab",
+    emptyHint: "Open a tool to inspect changed files or plan steps",
+    noActionsText: "No previews available for this connection.",
+    unavailableTitle: "Preview unavailable",
+    unavailableHint: "Connect a server or run a turn to inspect artifacts here.",
+    changesTabTitle: "Changed files",
+    planTabTitle: "Task plan",
+    planEmptyHint: "No active plan steps recorded for this conversation yet.",
+  },
+  diffReview: {
+    title: "Review changed files",
+    readOnlyLabel: "Read-only review",
+    allFilesLabel: "All files",
+    filesNavLabel: "Changed files",
+    loadingLabel: "Loading change details…",
+    unavailableLabel: "No changed files recorded for this turn yet.",
+    retryLabel: "Try again",
+    closeLabel: "Close",
+  },
+  draftStarters: {
+    workspaceDefaultLabel: "Choose project",
+    reviewCodeLabel: "Review recent changes",
+    reviewCodePrompt: "Review the latest workspace changes and highlight edge cases or risks.",
+    writeTestsLabel: "Add regression tests",
+    writeTestsPrompt: "Write focused unit and regression tests for the recently updated modules.",
+    planFeatureLabel: "Draft architecture plan",
+    planFeaturePrompt: "Inspect the relevant module boundaries and propose a step-by-step plan.",
+  },
+  modals: {
+    assistantEditorTitle: "Configure assistant",
+    assistantPrivacyHint: "Duties and execution host settings apply to this persistent assistant.",
+    assistantNameLabel: "Display name",
+    assistantDutiesLabel: "Duties & instructions",
+    assistantEnvLabel: "Execution environment",
+    assistantEnvHint: "Sandbox host used when this assistant handles tasks.",
+    assistantMemoryTitle: "Assistant memory",
+    assistantFactsTab: "Facts",
+    assistantDocsTab: "Documents",
+    assistantKindAll: "All entries",
+    assistantMemoryEmpty: "No long-term memory entries stored for this assistant yet.",
+    assetsBackLabel: "Back to list",
+    assetsBasicInfo: "Basic information",
+    assetsEnvHeading: "Configure execution environment",
+    assetsConnHeading: "Configure service connection",
+    assetsApiKeyLabel: "Access key",
+    assetsApiUrlLabel: "API address",
+  },
 };
 
 const MS_MY_COPY: NativeAppCopy = {
@@ -1198,6 +1355,171 @@ const TH_TH_COPY: NativeAppCopy = {
   },
 };
 
+function applyCanonicalCatalog(base: NativeAppCopy, code: NativeLocaleCode): NativeAppCopy {
+  const m = VALDI_SHELL_MESSAGES[code] ?? VALDI_SHELL_MESSAGES["en-US"];
+  const pick = (key: string, fallback: string): string => {
+    const val = m[key];
+    return typeof val === "string" && val.length > 0 && !val.includes("{") ? val : fallback;
+  };
+  return {
+    ...base,
+    sidebar: {
+      ...base.sidebar,
+      newTask: pick("sidebar.newChat", base.sidebar.newTask),
+      plugins: pick("settings.plugins", base.sidebar.plugins),
+      tasksHeading: pick("sidebar.conversations", base.sidebar.tasksHeading),
+      searchPlaceholder: pick("sidebar.search", base.sidebar.searchPlaceholder),
+      filters: pick("sidebar.filters", base.sidebar.filters),
+      scope: pick("assets.env.scope", base.sidebar.scope),
+      recentScope: pick("sidebar.flow.recent", base.sidebar.recentScope),
+      privateScope: pick("sidebar.access.mine", base.sidebar.privateScope),
+      serverFilterHeading: pick("settings.servers", base.sidebar.serverFilterHeading),
+      allServers: pick("sidebar.allServers", base.sidebar.allServers),
+      pinnedGroup: pick("sidebar.flow.pinned", base.sidebar.pinnedGroup),
+      recentGroup: pick("sidebar.flow.recent", base.sidebar.recentGroup),
+      settings: pick("settings.title", base.sidebar.settings),
+      applications: pick("navigation.applications", base.sidebar.applications),
+      returnToChat: pick("settings.back", base.sidebar.returnToChat),
+      menuRename: pick("common.rename", base.sidebar.menuRename),
+      cancel: pick("common.cancel", base.sidebar.cancel),
+      save: pick("common.save", base.sidebar.save),
+      usageRefresh: pick("common.refresh", base.sidebar.usageRefresh),
+    },
+    welcome: {
+      ...base.welcome,
+      connectServerTitle: pick("welcome.server.connect", base.welcome.connectServerTitle),
+      sourceSettingsTitle: pick("mobile.source", base.welcome.sourceSettingsTitle),
+      light: pick("settings.light", base.welcome.light),
+      dark: pick("settings.dark", base.welcome.dark),
+      system: pick("settings.system", base.welcome.system),
+    },
+    chat: {
+      ...base.chat,
+      emptyHeading: pick("draft.heading", base.chat.emptyHeading),
+      labels: {
+        ...base.chat.labels,
+        sidebarButton: pick("navigation.showSidebar", base.chat.labels.sidebarButton),
+        newChatButton: pick("sidebar.newChat", base.chat.labels.newChatButton),
+        rightPanelButton: pick("panel.open", base.chat.labels.rightPanelButton),
+        copied: pick("common.copied", base.chat.labels.copied),
+        reviewDiff: pick("chat.changes.view", base.chat.labels.reviewDiff),
+        cancelAction: pick("common.cancel", base.chat.labels.cancelAction ?? base.sidebar.cancel),
+      },
+    },
+    search: {
+      ...base.search,
+      closeLabel: pick("common.close", base.search.closeLabel),
+    },
+    settings: {
+      ...base.settings,
+      navAppearance: pick("settings.appearance", base.settings.navAppearance),
+      navChat: pick("settings.chat", base.settings.navChat),
+      navServers: pick("settings.servers", base.settings.navServers),
+      navMachines: pick("settings.machines.title", base.settings.navMachines),
+      navPlugins: pick("settings.plugins", base.settings.navPlugins),
+      navVoice: pick("settings.contributions.voiceInput", base.settings.navVoice),
+      navShortcuts: pick("shortcuts.title", base.settings.navShortcuts),
+      navUsage: pick("settings.tokenUsage", base.settings.navUsage),
+      appearance: {
+        ...base.settings.appearance,
+        title: pick("settings.appearance", base.settings.appearance.title),
+        subtitle: pick("settings.appearance.description", base.settings.appearance.subtitle),
+        interfaceGroupTitle: pick("settings.interface", base.settings.appearance.interfaceGroupTitle),
+        interfaceGroupDescription: pick(
+          "settings.interface.description",
+          base.settings.appearance.interfaceGroupDescription,
+        ),
+        languageTitle: pick("settings.language", base.settings.appearance.languageTitle),
+        touchTitle: pick("settings.touchFriendly", base.settings.appearance.touchTitle),
+        touchDescription: pick("settings.touchFriendly.description", base.settings.appearance.touchDescription),
+        touchAuto: pick("settings.touchFriendly.auto", base.settings.appearance.touchAuto),
+        touchOn: pick("settings.touchFriendly.on", base.settings.appearance.touchOn),
+        touchOff: pick("settings.touchFriendly.off", base.settings.appearance.touchOff),
+        mobileSourceTitle: pick("mobile.source", base.settings.appearance.mobileSourceTitle),
+        modeTitle: pick("settings.appearance.mode", base.settings.appearance.modeTitle),
+        modeLight: pick("settings.light", base.settings.appearance.modeLight),
+        modeDark: pick("settings.dark", base.settings.appearance.modeDark),
+        modeSystem: pick("settings.system", base.settings.appearance.modeSystem),
+        themeTitle: pick("settings.theme", base.settings.appearance.themeTitle),
+        themeDescription: pick("settings.theme.description", base.settings.appearance.themeDescription),
+      },
+      plugins: {
+        ...base.settings.plugins,
+        title: pick("settings.plugins", base.settings.plugins.title),
+        subtitle: pick("settings.plugins.description", base.settings.plugins.subtitle),
+        searchLabel: pick("settings.plugins.search", base.settings.plugins.searchLabel),
+        searchPlaceholder: pick("settings.plugins.searchPlaceholder", base.settings.plugins.searchPlaceholder),
+        sourceFilterLabel: pick("settings.plugins.sourceFilter", base.settings.plugins.sourceFilterLabel),
+        sourceAll: pick("settings.plugins.source.all", base.settings.plugins.sourceAll),
+        sourceBuiltin: pick("settings.plugins.source.builtin", base.settings.plugins.sourceBuiltin),
+        sourceInstalled: pick("settings.plugins.source.installed", base.settings.plugins.sourceInstalled),
+        listGroupTitle: pick("settings.plugins.listGroup", base.settings.plugins.listGroupTitle),
+        emptyTitle: pick("settings.plugins.empty", base.settings.plugins.emptyTitle),
+        noMatchTitle: pick("settings.plugins.noMatch", base.settings.plugins.noMatchTitle),
+        backLabel: pick("settings.plugins.backToList", base.settings.plugins.backLabel),
+        detailGroupTitle: pick("settings.plugins.detailGroup", base.settings.plugins.detailGroupTitle),
+        statusRowTitle: pick("settings.plugins.row.status", base.settings.plugins.statusRowTitle),
+        intentRowTitle: pick("settings.plugins.row.intent", base.settings.plugins.intentRowTitle),
+        capabilitiesRowTitle: pick("settings.plugins.row.capabilities", base.settings.plugins.capabilitiesRowTitle),
+        sourceUrlRowTitle: pick("settings.plugins.row.sourceUrl", base.settings.plugins.sourceUrlRowTitle),
+        enableLabel: pick("settings.plugins.enable", base.settings.plugins.enableLabel),
+        disableLabel: pick("settings.plugins.disable", base.settings.plugins.disableLabel),
+        reloadLabel: pick("settings.plugins.reload", base.settings.plugins.reloadLabel),
+        removeLabel: pick("settings.plugins.removeConfirm", base.settings.plugins.removeLabel),
+        builtinManagedTitle: pick("settings.plugins.builtinManagedTitle", base.settings.plugins.builtinManagedTitle),
+        builtinManagedMessage: pick(
+          "settings.plugins.builtinManagedMessage",
+          base.settings.plugins.builtinManagedMessage,
+        ),
+        installGroupTitle: pick("settings.plugins.installGroup", base.settings.plugins.installGroupTitle),
+        installUrlLabel: pick("settings.plugins.installUrlLabel", base.settings.plugins.installUrlLabel),
+        installActionLabel: pick("settings.plugins.installAction", base.settings.plugins.installActionLabel),
+        confirmRemoveTitle: pick("settings.plugins.removeTitle", base.settings.plugins.confirmRemoveTitle),
+        confirmRemoveMessage: pick("settings.plugins.removeDescription", base.settings.plugins.confirmRemoveMessage),
+        activeStatus: pick("settings.plugins.status.active", base.settings.plugins.activeStatus),
+        disabledStatus: pick("settings.plugins.status.disabled", base.settings.plugins.disabledStatus),
+      },
+    },
+    rightPanel: {
+      ...base.rightPanel,
+      openLabel: pick("panel.open", base.rightPanel.openLabel),
+      closeLabel: pick("panel.close", base.rightPanel.closeLabel),
+      maximizeLabel: pick("panel.maximize", base.rightPanel.maximizeLabel),
+      restoreLabel: pick("panel.restore", base.rightPanel.restoreLabel),
+      newTabLabel: pick("panel.newTab", base.rightPanel.newTabLabel),
+      emptyHint: pick("panel.noOpenTabs", base.rightPanel.emptyHint),
+      noActionsText: pick("panel.noActions", base.rightPanel.noActionsText),
+      unavailableTitle: pick("panel.unavailable", base.rightPanel.unavailableTitle),
+      unavailableHint: pick("panel.unavailableHint", base.rightPanel.unavailableHint),
+      changesTabTitle: pick("chat.changes.filesNav", base.rightPanel.changesTabTitle),
+    },
+    diffReview: {
+      ...base.diffReview,
+      title: pick("chat.changes.reviewTitle", base.diffReview.title),
+      readOnlyLabel: pick("chat.changes.readOnly", base.diffReview.readOnlyLabel),
+      allFilesLabel: pick("chat.changes.allFiles", base.diffReview.allFilesLabel),
+      filesNavLabel: pick("chat.changes.filesNav", base.diffReview.filesNavLabel),
+      loadingLabel: pick("chat.changes.loadingDetails", base.diffReview.loadingLabel),
+      unavailableLabel: pick("chat.changes.detailsUnavailable", base.diffReview.unavailableLabel),
+      retryLabel: pick("common.retry", base.diffReview.retryLabel),
+      closeLabel: pick("common.close", base.diffReview.closeLabel),
+    },
+    draftStarters: {
+      ...base.draftStarters,
+      workspaceDefaultLabel: pick("draft.chooseProject", base.draftStarters.workspaceDefaultLabel),
+    },
+    modals: {
+      ...base.modals,
+      assetsBackLabel: pick("assets.back", base.modals.assetsBackLabel),
+      assetsBasicInfo: pick("assets.basicInfo", base.modals.assetsBasicInfo),
+      assetsApiKeyLabel: pick("assets.apiKey", base.modals.assetsApiKeyLabel),
+      assetsApiUrlLabel: pick("assets.apiUrl", base.modals.assetsApiUrlLabel),
+    },
+  };
+}
+
+const RESOLVED_COPY_CACHE: Partial<Record<NativeLocaleCode, NativeAppCopy>> = {};
+
 export function normalizeNativeLocale(raw: string | undefined | null): NativeLocaleCode {
   const cleaned = (raw ?? "").trim().toLowerCase();
   if (cleaned.startsWith("zh")) return "zh-CN";
@@ -1209,15 +1531,17 @@ export function normalizeNativeLocale(raw: string | undefined | null): NativeLoc
 
 export function resolveNativeAppCopy(locale: string | undefined | null): NativeAppCopy {
   const code = normalizeNativeLocale(locale);
-  switch (code) {
-    case "zh-CN":
-      return ZH_CN_COPY;
-    case "ms-MY":
-      return MS_MY_COPY;
-    case "th-TH":
-      return TH_TH_COPY;
-    case "en-US":
-    default:
-      return EN_US_COPY;
-  }
+  const cached = RESOLVED_COPY_CACHE[code];
+  if (cached) return cached;
+  const base =
+    code === "zh-CN"
+      ? ZH_CN_COPY
+      : code === "ms-MY"
+        ? MS_MY_COPY
+        : code === "th-TH"
+          ? TH_TH_COPY
+          : EN_US_COPY;
+  const resolved = applyCanonicalCatalog(base, code);
+  RESOLVED_COPY_CACHE[code] = resolved;
+  return resolved;
 }
