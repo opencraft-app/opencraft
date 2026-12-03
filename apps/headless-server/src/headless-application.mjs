@@ -318,6 +318,11 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (composition.isHuman !== undefined && typeof composition.isHuman !== "function") throw new Error("Invalid Headless human qualification");
   const loginAdmissionScope = validateLoginAdmission(composition.loginAdmission);
   const runtimePluginConfiguration = validateRuntimePluginOptions(composition.runtimePlugins);
+  const defaultSpaceId = composition.admissionDefaultSpaceId;
+  if (defaultSpaceId !== undefined && (typeof defaultSpaceId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/u.test(defaultSpaceId)))
+    throw new Error('Invalid admission default space id');
+  if (composition.shouldEnrollDefaultSpace !== undefined && typeof composition.shouldEnrollDefaultSpace !== 'function')
+    throw new Error('Invalid admission default space selector');
   const migrationComposition = prepareProductServerMigrations(composition.serverMigrations);
   // Extension modules are imported and validated before startup creates any resource.
   const extensions = await loadHeadlessExtensions(validateHeadlessExtensions(composition.extensions));
@@ -539,7 +544,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const engines = options.engines ?? ["dsh"];
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
       engineHostDescriptor: options.engineHostDescriptor, machineIdentity });
-    const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces();
+    const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces(defaultSpaceId, composition.shouldEnrollDefaultSpace);
     // Configuration, never missing request credentials, selects the anonymous authority.
     const anonymousDeployment = !membership && !humanConfiguration && !composition.createIdentity
       && !relayConfiguration && !!hubController.node

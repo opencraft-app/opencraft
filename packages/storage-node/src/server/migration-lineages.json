@@ -168,6 +168,12 @@
       "name": "0027_orchestration_spawn_target_index",
       "checksum": "a76bebf498b07412eff600812245bbbb8396a871ab143ef9b2b91e5abc2b4c72",
       "snapshotChecksum": "dc21c408598903a4243b184e22c6f1d558ce8bccd9211ce9c0aebcd7870c680d"
+    },
+    {
+      "version": 29,
+      "name": "0028_left_shooting_star",
+      "checksum": "ce01fee84d58955275098ad584755bf410c18964dc7d07ff30983c9080a12088",
+      "snapshotChecksum": "80f033891b041e6e32ee34c462aa578213583a25430f6131e63877d0eb5137dc"
     }
   ],
   "alternates": [
@@ -380,6 +386,11 @@
           "version": 28,
           "name": "converge_0027_orchestration_spawn_target_index",
           "checksum": "a76bebf498b07412eff600812245bbbb8396a871ab143ef9b2b91e5abc2b4c72"
+        },
+        {
+          "version": 29,
+          "name": "converge_0028_left_shooting_star",
+          "checksum": "ce01fee84d58955275098ad584755bf410c18964dc7d07ff30983c9080a12088"
         }
       ]
     }

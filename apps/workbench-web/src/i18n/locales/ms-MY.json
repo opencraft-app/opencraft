@@ -2300,6 +2300,7 @@
   "serverSpaces.owner": "Pemilik",
   "serverSpaces.remove": "Alih keluar",
   "serverSpaces.retry": "Cuba lagi",
+  "serverSpaces.noMembership": "Anda belum menyertai sebarang ruang.",
   "serverSpaces.scopeUnavailable": "Server ini tidak tersedia. Mulakan perbualan baharu dalam Server yang boleh diakses.",
   "serverSpaces.sharing": "Ahli boleh mengakses Agent dan perbualan bersama dalam Server ini.",
   "serverSpaces.title": "Server",

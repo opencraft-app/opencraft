@@ -271,9 +271,15 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       return identityWrites;
     },
     /** Server spaces, thread access over them, and shared thread notes. */
-    async openSpaces() {
+    async openSpaces(defaultSpaceId, shouldEnroll = () => true) {
       serverSpaces = new ServerSpacesRuntime({ owner: serverStorage, bootstrapInstance: true });
       await serverSpaces.ready;
+      identityWrites?.useSpaceProjection(projection => serverSpaces.ownerCommitted(projection));
+      if (defaultSpaceId) {
+        if (!instanceAccess) throw new Error("Default space enrollment requires instance membership");
+        instanceAccess.useDefaultSpace(defaultSpaceId, actorId => serverSpaces.hasDefaultEnrollment(actorId),
+          principal => (isHuman(principal) ?? true) && shouldEnroll(principal));
+      }
       // `permissionOwner` is the network thread's transitional connection (gateway-split §4.1.1, item 10).
       threadAccess = new ThreadAccessStore(serverStorage, actorStore, {
         permissionOwner: serverStorage.database,

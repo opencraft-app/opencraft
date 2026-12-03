@@ -2300,6 +2300,7 @@
   "serverSpaces.owner": "เจ้าของ",
   "serverSpaces.remove": "นำออก",
   "serverSpaces.retry": "ลองอีกครั้ง",
+  "serverSpaces.noMembership": "คุณยังไม่ได้เข้าร่วมพื้นที่ใดเลย",
   "serverSpaces.scopeUnavailable": "Server นี้ไม่พร้อมใช้งาน โปรดเริ่มการสนทนาใหม่ใน Server ที่คุณเข้าถึงได้",
   "serverSpaces.sharing": "สมาชิกสามารถใช้ Agent และการสนทนาที่แชร์ใน Server นี้ได้",
   "serverSpaces.title": "Server",

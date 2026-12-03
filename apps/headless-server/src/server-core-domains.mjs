@@ -24,13 +24,14 @@ export function serverCoreDomains(owner, { identityFence } = {}) {
   const capabilityBindings = new CapabilityBindings(owner);
   // The commit fence lets the authorizer recheck Actor administration under
   // this writer before commit.
+  const spaces = serverSpacesOwnerMethods(owner);
   const identity = new IdentityWriteOwner(owner, identityFence, {
+    spaces: spaces.ledger,
     upgradeLocalPassword: localAccountPasswordUpgrade(owner.database),
   });
   // Orchestration runtime, communication and automation ledgers, and the Server
   // space ledger: one writer on this connection, in FIFO with every domain here.
   const orchestration = orchestrationRuntimeOwnerMethods(owner);
-  const spaces = serverSpacesOwnerMethods(owner);
   const readConversationOwner = owner.database.prepare(
     "SELECT server_id AS serverId, owner_actor_id AS ownerActorId FROM opencraft_thread_relations WHERE thread_id=?",
   );

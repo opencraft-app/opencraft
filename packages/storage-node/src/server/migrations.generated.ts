@@ -139,6 +139,11 @@ export const SERVER_MIGRATIONS = [
     "version": 28,
     "name": "0027_orchestration_spawn_target_index",
     "sql": "CREATE INDEX `opencraft_orchestration_spawn_target_created` ON `opencraft_orchestration_operations` (`target_thread_id`,`created_at_ms`) WHERE \"opencraft_orchestration_operations\".\"kind\" = 'spawn';"
+  },
+  {
+    "version": 29,
+    "name": "0028_left_shooting_star",
+    "sql": "CREATE TABLE `default_space_enrollments` (\n\t`actor_id` text PRIMARY KEY NOT NULL,\n\t`space_id` text NOT NULL,\n\t`automatic` integer NOT NULL,\n\tCONSTRAINT \"default_space_automatic\" CHECK(automatic IN (0,1))\n) STRICT;\n"
   }
 ] as const;
 export const SERVER_ALTERNATE_MIGRATIONS = [
@@ -284,9 +289,14 @@ export const SERVER_ALTERNATE_MIGRATIONS = [
         "version": 28,
         "name": "converge_0027_orchestration_spawn_target_index",
         "sql": SERVER_MIGRATIONS[27].sql
+      },
+      {
+        "version": 29,
+        "name": "converge_0028_left_shooting_star",
+        "sql": SERVER_MIGRATIONS[28].sql
       }
     ]
   }
 ] as const;
-export const SERVER_MIGRATION_CONTRACT_HASH = "af3aa5cdd86a16ba6b98f9210ee84a7e0f3c17822405d5bef9d53c961af40460" as const;
+export const SERVER_MIGRATION_CONTRACT_HASH = "479e6b27d535a7d0b3a11d7b26b26e481590edae6b33d0ee54e7dc561ed83bbe" as const;
 export const OPENCRAFT_VERSION = "0.3.0" as const;

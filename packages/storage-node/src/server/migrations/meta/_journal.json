@@ -197,6 +197,13 @@
       "when": 1795605374624,
       "tag": "0027_orchestration_spawn_target_index",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1796258680331,
+      "tag": "0028_left_shooting_star",
+      "breakpoints": true
     }
   ]
 }
