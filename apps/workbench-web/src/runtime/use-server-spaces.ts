@@ -4,6 +4,7 @@ import { SERVER_SPACES_METHOD, type ServerSpaceCommand, type ServerSpaceDirector
 import { useUiPreferencesRuntime } from './ui-preferences-runtime';
 import { useAppServerHosts } from './appserver-runtime-context';
 import type { SidebarThread } from '../components/sidebar';
+import { filterThreadsByServerSpace } from './server-space-threads';
 
 function directory(value: unknown): ServerSpaceDirectory {
   const d=value as ServerSpaceDirectory;
@@ -52,12 +53,7 @@ export function useServerSpaces(hostId:string) {
     const result=await request(value);await query.refetch();return result;
   },[request,query.refetch]);
   const filter=useCallback((threads:readonly SidebarThread[])=>{
-    if(!query.data)return threads;
-    const assignments=query.data.assignments;
-    return threads.filter(thread=>{
-      const assignment=assignments.find(a=>a.threadId===thread.id&&(a.engineServerId===thread.serverOrigin.serverId||a.engineServerId===thread.connectionHostId||a.engineServerId==='local'&&thread.connectionHostId===hostId));
-      return (assignment?.spaceId??'myself')===selected;
-    });
+    return query.data ? filterThreadsByServerSpace(threads, query.data, selected, hostId) : threads;
   },[query.data,selected,hostId,scope]);
   return {hostId,ownerKey,selectionGeneration:()=>generation.current,directory:query.data,selected,select,command,filter,refresh:query.refetch,
     loading:query.isPending,error:query.error,unavailable:(query.error as {code?:number}|null)?.code===-32601,

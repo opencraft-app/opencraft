@@ -262,6 +262,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         params: Record<string, unknown>,
         result: unknown,
         sender: TransportSubmissionContext["sender"],
+        creator?: TransportSubmissionContext["threadCreator"],
       ) => void;
       /** Thread orchestration topology (parentThreadId / visibility) keyed by public Thread ID. */
       topology?: (threadId: string) => { parentThreadId: string | null; visibility: "visible" | "hidden" } | null;
@@ -980,6 +981,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             fork: true,
             ephemeral: false,
             injectItems: false,
+            sideChatSettings: true,
             rename: true,
             archive: true,
             openArchivedHistory: true,
@@ -1574,7 +1576,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       // An accepted operation still belongs to the Thread after its sending client disconnects.
       if (!durableArchiveNotification)
         this.catalog.observeResult(method, { ...p, threadId }, visible);
-      this.policy.observeIdentityResult?.(method, { ...p, threadId }, visible, context.sender);
+      this.policy.observeIdentityResult?.(method, { ...p, threadId }, visible, context.sender,
+        method === "thread/start" || method === "thread/fork" ? context.threadCreator : undefined);
       if (this.clients.get(client) === identity) {
         this.emit(
           {

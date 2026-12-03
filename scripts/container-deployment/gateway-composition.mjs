@@ -11,7 +11,7 @@ import {
   loadHeadlessExtensions,
   validateHeadlessExtensions,
 } from "../../apps/headless-server/src/headless-extensions.mjs";
-import { validateLoginAdmission } from "../../apps/headless-server/src/headless-identity.mjs";
+import { validateAdmissionDefaultSpaceId, validateLoginAdmission } from "../../apps/headless-server/src/headless-identity.mjs";
 import { validateCodexWorkspaceHooks } from "../../apps/headless-server/src/codex-workspace-hooks.mjs";
 import { validateRuntimePluginOptions } from "../../apps/headless-server/src/runtime-plugins.mjs";
 
@@ -21,6 +21,7 @@ const functions = new Set([
   "close",
   "createIdentity",
   "isHuman",
+  "shouldEnrollDefaultSpace",
   "createChannelSync",
   "createChannelSyncs",
   "createServiceIngress",
@@ -76,6 +77,10 @@ export async function loadGatewayComposition(env = process.env) {
     const composition = await module.createGatewayComposition();
     if (!plain(composition)) throw Error("Gateway composition must be a plain object");
     for (const [name, value] of Object.entries(composition)) {
+      if (name === "admissionDefaultSpaceId") {
+        validateAdmissionDefaultSpaceId(value);
+        continue;
+      }
       const valid = functions.has(name)
         ? typeof value === "function"
         : name === "channelSyncs"

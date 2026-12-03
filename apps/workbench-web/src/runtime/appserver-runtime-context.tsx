@@ -755,6 +755,7 @@ export function useMultiHostThreadCatalog(): {
   readonly isFetching: boolean;
   readonly catalogs: readonly HostThreadCatalogState[];
   readonly retry: (hostId: string) => Promise<void>;
+  readonly loadMore: () => Promise<void>;
   readonly discovery: "loading" | "error" | null;
   readonly retryDiscovery: () => Promise<void>;
 } {
@@ -935,7 +936,7 @@ export function useMultiHostThreadCatalog(): {
   const goalSources = useMemo(() => hosts.flatMap((host, index): SidebarGoalSource[] => {
     const profile = application.profiles.find(value => value.hostId === host.hostId)!;
     const runtime = application.registry.peekRuntime(host.hostId);
-    if (!runtime || !admitted[index] || !displayable[index] || phases[index] !== "ready" || queries[index]?.hasNextPage) return [];
+    if (!runtime || !admitted[index] || !displayable[index] || phases[index] !== "ready") return [];
     const epoch = profile.hostKind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : undefined;
     return [{
       goals: runtime.resources.goals,
@@ -959,7 +960,7 @@ export function useMultiHostThreadCatalog(): {
   useEffect(() => {
     const scope = application.threadAttention.getScope();
     for (const [index, host] of hosts.entries()) {
-      if (!admitted[index] || !displayable[index] || queries[index]?.hasNextPage) continue;
+      if (!admitted[index] || !displayable[index]) continue;
       const profile = application.profiles.find(value => value.hostId === host.hostId)!;
       void application.threadAttention.catchUp(profile, queries[index]?.data?.data ?? [], () => {
         const current = application.hostProfiles.getSnapshot().profiles.find(value => value.hostId === host.hostId);
@@ -971,7 +972,11 @@ export function useMultiHostThreadCatalog(): {
   }, [hosts, querySignature, attentionRevision]);
   const threads = useMemo(() => hosts.flatMap((host, index) =>
     (displayable[index] ? threadCatalogDisplayRows(queries[index]?.data?.data.map(thread => projectAppServerThread(thread)),
-      savedCatalogs[index]?.value ?? null, !queries[index]!.hasNextPage) : []).map(({ thread, confirmed }) => {
+      savedCatalogs[index]?.value ?? null, {
+        readable: admitted[index] && phases[index] === "ready" && !queries[index]?.isError,
+        activeThreadId: application.currentLocation.kind === "thread" && application.currentLocation.key.hostId === host.hostId
+          ? application.currentLocation.key.threadId : undefined,
+      }) : []).map(({ thread, confirmed }) => {
       const server = legacyDirectServerProjectionFromHost({
         hostId: host.hostId,
         hostKind: host.kind,
@@ -990,7 +995,7 @@ export function useMultiHostThreadCatalog(): {
         connectionHostLabel: host.label,
         ...server,
       };
-    })).sort((left, right) => right.updatedAt - left.updatedAt), [hosts, querySignature, savedCatalogs, attentionRevision, goalSources, goalRevision, scheduleSignature]);
+    })).sort((left, right) => right.updatedAt - left.updatedAt), [hosts, querySignature, savedCatalogs, attentionRevision, goalSources, goalRevision, scheduleSignature, application.currentLocation]);
   const searchScope = JSON.stringify(hosts.map((host, index) => [host.hostId,
     application.profiles.find(profile => profile.hostId === host.hostId)?.revision,
     host.kind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : null,
@@ -1109,6 +1114,15 @@ export function useMultiHostThreadCatalog(): {
     retryDiscovery: () => application.managedHostCatalog?.refresh() ?? Promise.resolve(),
     isFetching: queries.some((query) => query.isFetching),
     catalogs,
+    loadMore: async () => {
+      // An explicit action reads at most one page from each admitted source.
+      await Promise.all(queries.map(async (query, index) => {
+        const profile = application.hostProfiles.getSnapshot().profiles.find(value => value.hostId === hosts[index]!.hostId);
+        if (!profile || !canReadHostThreadCatalog(profile, application.registry.peekRuntime(profile.hostId)?.getSnapshot().phase,
+          application.managedHostCatalog?.getSnapshot() ?? management) || !query.hasNextPage || query.isFetching) return;
+        await query.fetchNextPage({ cancelRefetch: false });
+      }));
+    },
     retry: async hostId => {
       // A view may retry its reader, never establish an idle SSH connection
       // or change the selected execution target. Recheck live admission.

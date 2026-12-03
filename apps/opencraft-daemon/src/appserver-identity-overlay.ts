@@ -14,6 +14,7 @@ const clientId = (message: IdentityRecord): string => typeof message[LOGICAL_CLI
 const requestKey = (message: IdentityRecord): string => JSON.stringify([clientId(message), typeof message.id, message.id]);
 const mutations = new Set(["thread/start", "thread/fork", "turn/start", "turn/steer", "thread/queue/add"]);
 const submissions = new Set(["turn/start", "turn/steer", "thread/queue/add"]);
+const orchestrationCreate = "opencraft/orchestration/create";
 
 /** Hub-side overlay for a native AppServer socket. Does not open or restart engine stores. */
 export class AppServerIdentityOverlay {
@@ -128,6 +129,7 @@ export class AppServerIdentityOverlay {
 /** Request receipts and handshake state belong to one socket and logical-client epoch. */
 class IdentitySocketSession {
   private readonly pending = new Map<string, { method: string; params: IdentityRecord; sender: TransportSubmissionContext["sender"]; created: number;
+    threadCreator?: TransportSubmissionContext["threadCreator"]; orchestratedCreation: boolean;
     original: IdentityRecord; key: string; client: string; epoch: number }>();
   private readonly originals = new Map<string, string>();
   private readonly epochs = new Map<string, number>();
@@ -187,7 +189,9 @@ class IdentitySocketSession {
       const id = this.prefix + ++this.sequence;
       if (submissions.has(method)) this.identity.recordSubmission(params, context);
       params = record(this.executions?.prepare({ ...message, id, params }, context, native).params ?? params);
-      this.pending.set(id, { method, params, sender: context.sender, created: Date.now(), original: message,
+      const orchestratedCreation = method === orchestrationCreate && !!context.orchestrationOperationId
+        && context.orchestrationOperationId === params.operationId && context.orchestrationCanAdmit?.() === true;
+      this.pending.set(id, { method, params, sender: context.sender, threadCreator: context.threadCreator, orchestratedCreation, created: Date.now(), original: message,
         key, client: clientId(message), epoch: this.epochs.get(clientId(message)) ?? 0 });
       this.originals.set(key, id);
       if (mutations.has(method)) {
@@ -224,8 +228,17 @@ class IdentitySocketSession {
           ...(Array.isArray(access.methods) ? { [OPENCRAFT_METHOD_ACCESS_EXTENSION]: { ...access,
             methods: [...new Set([...access.methods, ...(this.identity.metadata?.methods ?? [])])] } } : {}) } } } });
     }
-    this.identity.observeResult(pending.method, pending.params, message.result,
-      ["thread/start", "thread/fork"].includes(pending.method) ? pending.sender : undefined);
+    if (pending.orchestratedCreation) {
+      const result = record(message.result);
+      const allocation = result.rejected ? record(record(result.rejected).allocation) : result;
+      if (typeof allocation.threadId === "string" && allocation.threadId) {
+        this.identity.observeResult("thread/start", {}, { thread: { id: allocation.threadId } }, null, pending.threadCreator);
+      }
+    } else {
+      const creation = pending.method === "thread/start" || pending.method === "thread/fork";
+      this.identity.observeResult(pending.method, pending.params, message.result,
+        creation ? pending.sender : undefined, creation ? pending.threadCreator : undefined);
+    }
     return current ? JSON.stringify({ ...reply, result: this.identity.projectResult(pending.method, pending.params, message.result) }) : null;
   }
   notify(method: string, params: IdentityRecord): void {

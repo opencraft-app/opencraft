@@ -126,6 +126,7 @@ export async function packageWebServer({ version, webRoot = join(repositoryRoot,
       define: { 'process.env.OPENCRAFT_RELAY_SOURCE_REVISION': JSON.stringify(web.sourceRevision ?? null), 'process.env.OPENCRAFT_RELAY_BUILD_ID': JSON.stringify(web.buildId) },
       banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" } });
   }
+  await cp(join(repositoryRoot, 'apps/relay-server/src/default-server.webp'), join(packageRoot, 'runtime/default-server.webp'));
   // Product-owned files referenced through import.meta.url must ship before sealing.
   for (const { source, target } of additionalRuntimeAssets) {
     const destination = resolve(packageRoot, 'runtime', target);

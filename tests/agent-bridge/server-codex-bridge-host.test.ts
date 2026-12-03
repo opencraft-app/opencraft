@@ -11,6 +11,7 @@ import { AppHostServer } from "@opencraft/app-host-server";
 import { createRoutedConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
+import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION } from "@opencraft/appserver-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
@@ -19,6 +20,8 @@ import { createCodexEnvironmentLaunch } from "../../apps/codex-core/src/environm
 import { startOrchestrationCallbackRelay } from "../../apps/codex-core/src/orchestration-callback-lane.js";
 import { GitExecutionAuthority } from "../../apps/headless-server/src/git-execution-authority.js";
 import { codexTurnAdmission } from "../../apps/headless-server/src/environment-launch-admission.js";
+import { createThreadParticipantsMetadata } from "@opencraft/plugin-thread-participants/server";
+import { THREAD_PARTICIPANTS_LIST } from "@opencraft/plugin-thread-participants/contract";
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -61,6 +64,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let pauseNativeResume: (() => Promise<void>) | undefined;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
+  const sideChatInstructions = "Side chat fixture";
+  const sideChatSettingsRequests: { threadId: string; collaborationMode: unknown }[] = [];
   let unarchiveFault: "before" | "after" | "after-confirmed" | undefined;
   let loseArchiveReply = false;
   let seq = 0;
@@ -154,6 +159,15 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       if (frame.method === "thread/unsubscribe") {
         const current = sessions.get(frame.params?.threadId);
         if (current) current.loaded = false;
+        socket.send(JSON.stringify({ id: frame.id, result: {} }));
+        return;
+      }
+      if (frame.method === "thread/settings/update") {
+        const { threadId, collaborationMode } = frame.params;
+        assert.ok(sessions.get(threadId)?.loaded);
+        if (collaborationMode?.settings?.developer_instructions === sideChatInstructions) {
+          sideChatSettingsRequests.push({ threadId, collaborationMode });
+        }
         socket.send(JSON.stringify({ id: frame.id, result: {} }));
         return;
       }
@@ -496,6 +510,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       started: () => {},
     },
     codexDataDirectory: join(root, "codex"),
+    createThreadMetadata: createThreadParticipantsMetadata(),
     artifactDirectory: join(root, "artifacts"),
     environmentLaunch: environmentPort,
     environmentMetadata: {
@@ -568,9 +583,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   };
   host.subscribeMessage(collectReplies);
 
-  const rpc = async (id: string, method: string, params: Record<string, unknown>, context: any = { sender: null }) => {
+  const rpc = async (id: string, method: string, params: Record<string, unknown>, context: any = { sender: null }, client = "web-1") => {
     await host.sendWithContext(
-      JSON.stringify({ jsonrpc: "2.0", id, method, params, [LOGICAL_CLIENT_FIELD]: "web-1" }),
+      JSON.stringify({ jsonrpc: "2.0", id, method, params, [LOGICAL_CLIENT_FIELD]: client }),
       context,
     );
     for (let i = 0; i < 200; i++) {
@@ -648,6 +663,43 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.ok(nativeParent.env?.PERSONAL_ONLY?.length);
   assert.ok(nativeParent.env?.SHARED_KEY && nativeParent.env.SHARED_KEY.length > "synthetic-personal".length);
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 8);
+
+  await t.test("recoverable side chats apply their settings and resume through a new client", async () => {
+    const extensions = init.capabilities.extensions;
+    const lifecycle = extensions[OPENCRAFT_THREAD_LIFECYCLE_EXTENSION];
+    assert.equal(lifecycle.sideChatSettings, true);
+    assert.equal(lifecycle.fork, true);
+    assert.equal(lifecycle.unsubscribe, true);
+    const provider = extensions["opencraft/execution-engines"].providers.find(
+      (entry: { id: string }) => entry.id === "codex-bridge",
+    );
+    assert.deepEqual(provider?.extensions[OPENCRAFT_THREAD_LIFECYCLE_EXTENSION], lifecycle);
+
+    const sideChat = await rpc("side-chat-fork", "thread/fork", {
+      threadId: parentId, cwd: root, ephemeral: false, excludeTurns: true, deferGoalContinuation: true,
+      workspaceFork: { kind: "side-chat", intentId: "fixture-side-chat" },
+    }, aliceContext);
+    const childId = sideChat.thread.id;
+    assert.notEqual(childId, parentId);
+    const collaborationMode = {
+      mode: "default",
+      settings: { model: sideChat.model, reasoning_effort: null, developer_instructions: sideChatInstructions },
+    };
+    await rpc("side-chat-attach", "thread/resume", { threadId: childId, excludeTurns: true }, aliceContext);
+    await rpc("side-chat-settings", "thread/settings/update", { threadId: childId, collaborationMode }, aliceContext);
+    assert.equal(sideChatSettingsRequests.length, 1);
+    assert.notEqual(sideChatSettingsRequests[0]?.threadId, nativeParent.id);
+    assert.deepEqual(sideChatSettingsRequests[0]?.collaborationMode, collaborationMode);
+    await rpc("side-chat-detach", "thread/unsubscribe", { threadId: childId }, aliceContext);
+
+    await rpc("side-chat-refresh-init", "initialize", {}, aliceContext, "web-refresh");
+    const resumed = await rpc("side-chat-refresh-resume", "thread/resume", {
+      threadId: childId, excludeTurns: true,
+    }, aliceContext, "web-refresh");
+    assert.equal(resumed.thread.id, childId);
+    assert.equal(sideChatSettingsRequests.length, 1);
+    await rpc("side-chat-refresh-detach", "thread/unsubscribe", { threadId: childId }, aliceContext, "web-refresh");
+  });
 
   // A new turn in the existing Bridge session refreshes the current values.
   aliceValueLength = 13;
@@ -795,6 +847,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   // Orchestration prepare + idempotent create spawns a deterministic Bridge child thread directly.
   const orchContext = {
     sender: null,
+    threadCreator: { actorId: "human://fixture/alice", displayName: "Alice" },
     orchestrationOperationId: "spawn-op-1",
     orchestrationCanAdmit: () => true,
   };
@@ -820,6 +873,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   );
   assert.equal(child1.threadId, child2.threadId);
   assert.match(child1.threadId, /^bridge:codex:orch-[0-9a-f]{32}$/);
+  const childParticipants = await rpc("child-participants", THREAD_PARTICIPANTS_LIST, { threadIds: [child1.threadId] });
+  assert.deepEqual(childParticipants.data[0]?.humanCreator, orchContext.threadCreator);
+  assert.equal(childParticipants.data[0]?.creator, null);
 
   const childRead = await rpc("9", "thread/read", { threadId: child1.threadId, includeTurns: false }, aliceContext);
   assert.equal(childRead.thread.parentThreadId, "bridge:codex:parent");

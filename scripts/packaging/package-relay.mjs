@@ -29,6 +29,7 @@ export async function packageRelay({ output = join(root, 'dist/relay'), relayEnt
   // and would name Workers this package does not ship.
   await buildStartedOwnerWorkers(output);
   await verifySiblingFiles(output);
+  await copyFile(join(root, 'apps/relay-server/src/default-server.webp'), join(output, 'default-server.webp'));
   await writeFile(join(output, 'package.json'), JSON.stringify({ name: '@opencraft/relay-deployment', version: '0.1.0', private: true, type: 'module', engines: { node: '>=24' } }, null, 2));
   await copyFile(join(root, 'docs/operations/relay-deployment.md'), join(output, 'README.md'));
   console.log(output);

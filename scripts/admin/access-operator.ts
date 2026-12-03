@@ -6,7 +6,16 @@ import { accessOperatorSocket } from "../../apps/headless-server/src/access-oper
 const usage =
   "Usage: access-operator /absolute/data-dir list|audit\n" +
   "       access-operator /absolute/data-dir grant|revoke member|admin --actor ACTOR_ID\n" +
-  "       access-operator /absolute/data-dir grant|revoke member|admin --binding PROVIDER SUBJECT";
+  "       access-operator /absolute/data-dir grant|revoke member|admin --binding PROVIDER SUBJECT\n" +
+  "       access-operator /absolute/data-dir space member list SPACE_ID\n" +
+  "       access-operator /absolute/data-dir space member add|remove SPACE_ID --actor ACTOR_ID\n" +
+  "       access-operator /absolute/data-dir space member add|remove SPACE_ID --binding PROVIDER SUBJECT";
+
+function targetSelection(selector: string | undefined, target: string[]) {
+  if (selector === "--actor" && target.length === 1) return { actorId: target[0] };
+  if (selector === "--binding" && target.length === 2) return { provider: target[0], subject: target[1] };
+  throw new Error(usage);
+}
 
 function command(args: string[]) {
   const [directory, action, role, selector, ...target] = args;
@@ -14,15 +23,18 @@ function command(args: string[]) {
   const socketPath = accessOperatorSocket(directory);
   if ((action === "list" || action === "audit") && args.length === 2)
     return { socketPath, path: action === "list" ? "/members" : "/audit", method: "GET" };
+  if (action === "space" && role === "member") {
+    const [spaceId, targetSelector, ...spaceTarget] = target;
+    if (!spaceId) throw new Error(usage);
+    const path = "/space-members?" + new URLSearchParams({ space: spaceId });
+    if (selector === "list" && !targetSelector) return { socketPath, path, method: "GET" };
+    if (selector !== "add" && selector !== "remove") throw new Error(usage);
+    const body = JSON.stringify({ action: selector, ...targetSelection(targetSelector, spaceTarget) });
+    return { socketPath, path, method: "POST", body };
+  }
   if ((action !== "grant" && action !== "revoke") || (role !== "member" && role !== "admin")) throw new Error(usage);
   const enabled = action === "grant";
-  const selection =
-    selector === "--actor" && target.length === 1
-      ? { actorId: target[0] }
-      : selector === "--binding" && target.length === 2
-        ? { provider: target[0], subject: target[1] }
-        : null;
-  if (!selection) throw new Error(usage);
+  const selection = targetSelection(selector, target);
   const body = JSON.stringify({ ...selection, role, enabled });
   return { socketPath, path: "/members", method: "POST", body };
 }

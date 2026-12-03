@@ -6,7 +6,7 @@ import type { ServerSpaceCommand, ServerSpaceDirectory, ServerSpaceMember } from
 export class ServerSpaceError extends Error {
   readonly rpcCode: number;
   constructor(readonly reason: 'unavailable'|'invalid'|'authentication'|'invitation'|'owner', code = -32004) {
-    super('Server action unavailable'); this.rpcCode = code;
+    super('Server action unavailable'); this.name = 'ServerSpaceError'; this.rpcCode = code;
   }
 }
 const deny = () => { throw new ServerSpaceError('unavailable'); };
@@ -15,6 +15,7 @@ const valid = (value: unknown): value is string => typeof value === 'string' && 
 export interface SpaceProjection {
   spaces: {id:string;name:string;ownerActorId:string;createdAt:number;openContact:boolean}[];
   members: {spaceId:string;actorId:string;role:'owner'|'member'}[];
+  defaultEnrollments: string[];
   assignments: {engineServerId:string;threadId:string;spaceId:string}[];
 }
 /** Only the storage Worker calls this ledger. Context comes from a trusted adapter. */
@@ -53,6 +54,7 @@ export class ServerSpacesLedger {
   }
   projection(): SpaceProjection {
     return {
+      defaultEnrollments: this.db.prepare('SELECT actor_id FROM default_space_enrollments').all().map(row => String(row.actor_id)),
       spaces: this.db.prepare('SELECT id,name,owner_actor_id AS ownerActorId,created_at AS createdAt,open_contact AS openContact FROM collaboration_spaces ORDER BY created_at,id').all()
         .map(row=>({...row,openContact:row.openContact===1})) as unknown as SpaceProjection['spaces'],
       members: this.db.prepare('SELECT space_id AS spaceId,actor_id AS actorId,role FROM collaboration_space_members').all() as unknown as SpaceProjection['members'],
@@ -68,8 +70,77 @@ export class ServerSpacesLedger {
   }
   members(context: ActorContext, spaceId: string): ServerSpaceMember[] {
     this.member(spaceId,context);
+    return this.#members(spaceId);
+  }
+  #members(spaceId: string): ServerSpaceMember[] {
     return this.db.prepare(`SELECT m.actor_id AS actorId,a.display_name AS displayName,m.role,a.kind FROM collaboration_space_members m
       JOIN actors a ON a.id=m.actor_id WHERE m.space_id=? ORDER BY m.joined_at,m.actor_id`).all(spaceId) as unknown as ServerSpaceMember[];
+  }
+  private requireSpace(spaceId: string): void {
+    if (!valid(spaceId)) throw new ServerSpaceError('invalid', -32602);
+    if (!this.db.prepare('SELECT id FROM collaboration_spaces WHERE id=?').get(spaceId)) deny();
+  }
+  private auditMembership(operator: string, action: string, spaceId: string, actorId: string): void {
+    this.db.prepare('INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)')
+      .run(this.now(), operator, actorId, JSON.stringify({ action, spaceId }));
+  }
+  private makeIndependent(spaceId: string, actorId: string): boolean {
+    return Number(this.db.prepare('UPDATE default_space_enrollments SET automatic=0 WHERE space_id=? AND actor_id=? AND automatic=1')
+      .run(spaceId, actorId).changes) > 0;
+  }
+  private addMember(spaceId: string, actorId: string): boolean {
+    return Number(this.db.prepare("INSERT OR IGNORE INTO collaboration_space_members VALUES(?,?,'member',?)")
+      .run(spaceId, actorId, this.now()).changes) > 0;
+  }
+  private removeMember(spaceId: string, actorId: string): boolean {
+    if (this.role(spaceId, actorId) === 'owner') throw new ServerSpaceError('owner');
+    this.makeIndependent(spaceId, actorId);
+    return Number(this.db.prepare('DELETE FROM collaboration_space_members WHERE space_id=? AND actor_id=?')
+      .run(spaceId, actorId).changes) > 0;
+  }
+  /** Called under the identity owner's writer lock after verified implicit admission. */
+  enrollDefault(spaceId: string, actorId: string): boolean {
+    if (this.db.prepare('SELECT actor_id FROM default_space_enrollments WHERE actor_id=?').get(actorId)) return false;
+    // A deployment may still be bootstrapping the space. Leave this login retryable.
+    if (!this.db.prepare('SELECT id FROM collaboration_spaces WHERE id=?').get(spaceId)) return false;
+    const added = this.addMember(spaceId, actorId);
+    this.db.prepare('INSERT INTO default_space_enrollments VALUES(?,?,?)').run(actorId, spaceId, added ? 1 : 0);
+    if (added) this.auditMembership('verified-provider', 'space-member-auto-add', spaceId, actorId);
+    return true;
+  }
+  /** Called in the same transaction as instance membership revocation. */
+  revokeDefault(actorId: string, operator: string): boolean {
+    const row = this.db.prepare('SELECT space_id FROM default_space_enrollments WHERE actor_id=? AND automatic=1').get(actorId);
+    if (!row) return false;
+    const spaceId = String(row.space_id);
+    // Even if an offline repair has already removed the member, retire the receipt.
+    if (this.role(spaceId, actorId) === 'owner') {
+      this.makeIndependent(spaceId, actorId);
+      return false;
+    }
+    const changed = this.removeMember(spaceId, actorId);
+    if (changed) this.auditMembership(operator, 'space-member-auto-remove', spaceId, actorId);
+    return changed;
+  }
+  operatorMembers(spaceId: string): ServerSpaceMember[] {
+    this.requireSpace(spaceId);
+    return this.#members(spaceId);
+  }
+  /** Only the private instance operator can grant membership outside the invitation flow. */
+  operatorMembership(spaceId: string, actorId: string, add: boolean, operator: string): boolean {
+    this.requireSpace(spaceId);
+    if (!valid(actorId)) throw new ServerSpaceError('invalid', -32602);
+    const actor = this.db.prepare('SELECT kind,enabled FROM actors WHERE id=?').get(actorId);
+    if (actor?.kind !== 'human' || (add && actor.enabled !== 1)) throw new ServerSpaceError('invalid', -32602);
+    let changed = false;
+    if (add) {
+      const inserted = this.addMember(spaceId, actorId);
+      changed = this.makeIndependent(spaceId, actorId) || inserted;
+    } else {
+      changed = this.removeMember(spaceId, actorId);
+    }
+    if (changed) this.auditMembership(operator, add ? 'space-member-add' : 'space-member-remove', spaceId, actorId);
+    return changed;
   }
   adoptLegacy(context:ActorContext,engineServerId:string,threads:readonly {id:string;createdAt:number}[]) {
     this.actor(context);
@@ -149,7 +220,12 @@ export class ServerSpacesLedger {
           const row = this.db.prepare('SELECT * FROM collaboration_space_invitations WHERE digest=?').get(digest(input.code));
           if (!row || Number(row.expires_at) <= this.now() || row.used_by !== null && row.used_by !== context.actorId
             || this.role(String(row.space_id),String(row.created_by)) !== 'owner') throw new ServerSpaceError('invitation');
-          if(this.role(String(row.space_id),context.actorId))return {spaceId:String(row.space_id),directory:this.directory(context)};
+          const spaceId = String(row.space_id);
+          if (this.role(spaceId, context.actorId)) {
+            if (this.makeIndependent(spaceId, context.actorId))
+              this.db.prepare('UPDATE collaboration_space_invitations SET used_by=? WHERE digest=?').run(context.actorId,digest(input.code));
+            return {spaceId,directory:this.directory(context)};
+          }
           if (row.used_by === context.actorId) return {spaceId:String(row.space_id),directory:this.directory(context)};
           this.db.prepare("INSERT OR IGNORE INTO collaboration_space_members VALUES(?,?,'member',?)").run(String(row.space_id),context.actorId,this.now());
           this.db.prepare('UPDATE collaboration_space_invitations SET used_by=? WHERE digest=?').run(context.actorId,digest(input.code));
@@ -183,8 +259,7 @@ export class ServerSpacesLedger {
       }
       case 'remove': {
         this.member(input.spaceId,context,true);
-        if (this.role(input.spaceId,input.actorId) === 'owner') throw new ServerSpaceError('owner');
-        this.db.prepare('DELETE FROM collaboration_space_members WHERE space_id=? AND actor_id=?').run(input.spaceId,input.actorId);
+        this.removeMember(input.spaceId,input.actorId);
         return {members:this.members(context,input.spaceId)};
       }
       default: throw new ServerSpaceError('invalid', -32602);

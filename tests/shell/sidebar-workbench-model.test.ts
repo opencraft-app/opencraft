@@ -206,6 +206,18 @@ test("the sidebar projects badge placement and group avatars from plugin contrib
   });
   assert.equal(rowPlacement(grouped), undefined);
   assert.deepEqual(grouped.sections[0]?.groupAvatar, avatar);
+  const large = {
+    ...input,
+    threads: Array.from({ length: 500 }, (_, index) => makeThread({ id: `large-${index}`, title: `Task ${index}` })),
+    activeThreadId: "",
+    groupingSnapshot: { ...snapshot, mode: "author" },
+  };
+  const first = projectWorkbenchSidebarModel(large).sections[0]!;
+  assert.equal(first.items.filter(row => row.kind === "thread").length, 10);
+  assert.equal(first.items.find(row => row.kind === "pagination")?.canShowMore, true);
+  const next = projectWorkbenchSidebarModel({ ...large, limits: { ...defaultLimits, projects: { "group:ada": 20 } } }).sections[0]!;
+  assert.equal(next.items.filter(row => row.kind === "thread").length, 20);
+  assert.equal(next.items.find(row => row.kind === "pagination")?.canShowLess, true);
   assert.equal(rowPlacement(projectWorkbenchSidebarModel({
     ...input, badgePlacement: "trailing", groupingSnapshot: { ...snapshot, mode: "author", hideRowBadge: false },
   })), "trailing");

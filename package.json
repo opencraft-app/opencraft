@@ -26,6 +26,7 @@
     "workerd@1.20260730.1": false
   },
   "scripts": {
+    "smoke:sidebar-pagination": "tsx scripts/smoke/shell/smoke-sidebar-pagination.ts",
     "e2b:hands": "node scripts/e2b/hands-template.mjs",
     "test:e2b:hands": "node --test tests/server/hands-e2b-template.test.mjs",
     "gate:performance": "node scripts/performance/run.mjs",
