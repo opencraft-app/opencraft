@@ -26,11 +26,7 @@ export function clearTimelineEngineUrlOverride(): void {
  */
 export function useTimelineEngine(): TimelineEngineChoice {
   const preferences = useUiPreferencesRuntime();
-  const snapshot = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.getSnapshot,
-    preferences.getSnapshot,
-  );
+  const snapshot = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot, preferences.getSnapshot);
   if (typeof window !== "undefined") {
     const override = resolveTimelineEngineOverride(window.location.search);
     if (override !== null) return override;

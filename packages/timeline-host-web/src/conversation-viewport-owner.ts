@@ -88,7 +88,7 @@ function containsAcrossShadow(container: Element, target: Node | null): boolean 
   let cur: Node | null = target;
   while (cur) {
     if (container.contains(cur)) return true;
-    const root = cur.getRootNode();
+    const root = typeof cur.getRootNode === "function" ? cur.getRootNode() : null;
     cur = typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot ? root.host : null;
   }
   return false;
@@ -102,7 +102,7 @@ function closestAcrossShadow<T extends Element = HTMLElement>(
   while (cur) {
     const matched = cur.closest<T>(selector);
     if (matched) return matched;
-    const root = cur.getRootNode();
+    const root = typeof cur.getRootNode === "function" ? cur.getRootNode() : null;
     cur = typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot ? root.host : null;
   }
   return null;
@@ -110,18 +110,20 @@ function closestAcrossShadow<T extends Element = HTMLElement>(
 
 function collectRowTextCandidates(row: HTMLElement): readonly HTMLElement[] {
   const candidates: HTMLElement[] = [];
-  for (const el of row.querySelectorAll<HTMLElement>("p, pre, li, h1, h2, h3, h4, h5, h6")) {
-    if (!el.classList.contains("thread-role-heading") && !el.classList.contains("sr-only")) {
-      candidates.push(el);
-    }
-  }
-  for (const host of row.querySelectorAll<HTMLElement>("[data-valdi-surface] > div")) {
-    const sr = host.shadowRoot;
-    if (!sr) continue;
-    for (const span of sr.querySelectorAll<HTMLElement>("span")) {
-      if (span.style.userSelect === "text") {
-        candidates.push(span);
+  for (const el of row.querySelectorAll<HTMLElement>(
+    "p:not(.thread-role-heading):not(.sr-only), pre:not(.sr-only), li:not(.sr-only), h1:not(.thread-role-heading):not(.sr-only), h2:not(.thread-role-heading):not(.sr-only), h3:not(.thread-role-heading):not(.sr-only), h4:not(.thread-role-heading):not(.sr-only), h5:not(.thread-role-heading):not(.sr-only), h6:not(.thread-role-heading):not(.sr-only), [data-valdi-surface] > div",
+  )) {
+    const sr = el.shadowRoot;
+    if (sr) {
+      for (const span of sr.querySelectorAll<HTMLElement>("span")) {
+        if (span.style?.userSelect === "text") {
+          candidates.push(span);
+        }
       }
+      continue;
+    }
+    if (!el.classList?.contains("thread-role-heading") && !el.classList?.contains("sr-only")) {
+      candidates.push(el);
     }
   }
   return candidates;

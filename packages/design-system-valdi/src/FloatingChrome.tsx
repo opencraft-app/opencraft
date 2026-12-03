@@ -1,11 +1,7 @@
 import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { Component, StatefulComponent } from "valdi_core/src/Component";
 import { Device } from "valdi_core/src/Device";
-import {
-  GeometricPathBuilder,
-  GeometricPathScaleType,
-  type GeometricPath,
-} from "valdi_core/src/GeometricPath";
+import { GeometricPathBuilder, GeometricPathScaleType, type GeometricPath } from "valdi_core/src/GeometricPath";
 import { TouchEventState, type TouchEvent } from "valdi_tsx/src/GestureEvents";
 import { resolveEnvironment } from "./Environment";
 import { triggerHaptic, type HapticStyle } from "./haptics";
@@ -108,11 +104,7 @@ function appendCapsuleContour(
  * leaving the interior 100% transparent while painting a true 360° directional
  * specular Liquid Glass rim.
  */
-export function buildHollowCapsuleRingPath(
-  width: number,
-  height: number,
-  ringThickness = 1.15,
-): GeometricPath {
+export function buildHollowCapsuleRingPath(width: number, height: number, ringThickness = 1.15): GeometricPath {
   const safeW = Math.max(4, Math.round(width * 2) / 2);
   const safeH = Math.max(4, Math.round(height * 2) / 2);
   const safeT = Math.max(0.5, Math.min(ringThickness, Math.min(safeW, safeH) * 0.25));
@@ -193,19 +185,10 @@ export class EdgeFadeScrim extends Component<EdgeFadeScrimProps> {
   }
 }
 
-function renderSelfDrawnClearGlassLayers(
-  width: number,
-  height: number,
-  dark: boolean,
-  pressing: boolean,
-): void {
+function renderSelfDrawnClearGlassLayers(width: number, height: number, dark: boolean, pressing: boolean): void {
   const radius = height / 2;
-  const contactShadow = dark
-    ? "0 3 10 rgba(0, 0, 0, 0.38)"
-    : "0 2.5 9 rgba(15, 23, 42, 0.085)";
-  const outerContour = dark
-    ? "rgba(255, 255, 255, 0.10)"
-    : "rgba(15, 23, 42, 0.055)";
+  const contactShadow = dark ? "0 3 10 rgba(0, 0, 0, 0.38)" : "0 2.5 9 rgba(15, 23, 42, 0.085)";
+  const outerContour = dark ? "rgba(255, 255, 255, 0.10)" : "rgba(15, 23, 42, 0.055)";
   const bodySweepGradient = dark
     ? "linear-gradient(315deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 36%, rgba(255, 255, 255, 0.018) 64%, rgba(255, 255, 255, 0.09) 100%)"
     : "linear-gradient(315deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 34%, rgba(255, 255, 255, 0.055) 62%, rgba(255, 255, 255, 0.24) 100%)";
@@ -220,23 +203,29 @@ function renderSelfDrawnClearGlassLayers(
     : "linear-gradient(315deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.28) 44%, rgba(15, 23, 42, 0.075) 74%, rgba(255, 255, 255, 0.70) 100%)";
   const useLegacyIosBlur = !isWeb && Device.isIOS();
 
-  {/* 1. Unclipped outer contact shadow (never combined with slowClipping) */}
-  {!isWeb && (
-    <view
-      position="absolute"
-      top={0}
-      left={0}
-      right={0}
-      bottom={0}
-      borderRadius={radius}
-      backgroundColor="rgba(0, 0, 0, 0.004)"
-      boxShadow={contactShadow}
-      touchEnabled={false}
-      accessibilityNavigation="ignored"
-    />
-  )}
+  {
+    /* 1. Unclipped outer contact shadow (never combined with slowClipping) */
+  }
+  {
+    !isWeb && (
+      <view
+        position="absolute"
+        top={0}
+        left={0}
+        right={0}
+        bottom={0}
+        borderRadius={radius}
+        backgroundColor="rgba(0, 0, 0, 0.004)"
+        boxShadow={contactShadow}
+        touchEnabled={false}
+        accessibilityNavigation="ignored"
+      />
+    );
+  }
 
-  {/* 2. Clamped optical Clear Glass transmission + diagonal reflection + top meniscus */}
+  {
+    /* 2. Clamped optical Clear Glass transmission + diagonal reflection + top meniscus */
+  }
   <view
     class={isWeb ? (dark ? "oc-clear-liquid-glass oc-dark" : "oc-clear-liquid-glass") : undefined}
     position="absolute"
@@ -281,32 +270,28 @@ function renderSelfDrawnClearGlassLayers(
       touchEnabled={false}
     />
     {pressing && (
-      <view
+      <view position="absolute" top={0} left={0} right={0} bottom={0} background={pressBloom} touchEnabled={false} />
+    )}
+  </view>;
+
+  {
+    /* 3. Native Android & pre-26 iOS hollow vector specular bevel ring (`ShapeView` / `SCValdiShapeView`) */
+  }
+  {
+    !isWeb && (
+      <shape
         position="absolute"
         top={0}
         left={0}
         right={0}
         bottom={0}
-        background={pressBloom}
+        path={buildHollowCapsuleRingPath(width, height, 1.15)}
+        fillGradient={specularRimGradient}
         touchEnabled={false}
+        accessibilityNavigation="ignored"
       />
-    )}
-  </view>
-
-  {/* 3. Native Android & pre-26 iOS hollow vector specular bevel ring (`ShapeView` / `SCValdiShapeView`) */}
-  {!isWeb && (
-    <shape
-      position="absolute"
-      top={0}
-      left={0}
-      right={0}
-      bottom={0}
-      path={buildHollowCapsuleRingPath(width, height, 1.15)}
-      fillGradient={specularRimGradient}
-      touchEnabled={false}
-      accessibilityNavigation="ignored"
-    />
-  )}
+    );
+  }
 }
 
 export type GlassIconPillProps = {
@@ -455,11 +440,7 @@ export class GlassActionGroupPill extends StatefulComponent<GlassActionGroupPill
     });
   }
 
-  private renderActionButtons(
-    items: readonly GlassActionGroupItem[],
-    innerBtnSize: number,
-    iconSize: number,
-  ): void {
+  private renderActionButtons(items: readonly GlassActionGroupItem[], innerBtnSize: number, iconSize: number): void {
     const { c } = resolveEnvironment(this);
     items.forEach((item) => {
       const pressing = this.state.pressingId === item.id && !item.disabled;

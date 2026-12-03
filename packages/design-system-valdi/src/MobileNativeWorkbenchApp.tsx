@@ -22,10 +22,7 @@ import { Gallery } from "./Gallery";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { InboxSurface, type InboxTabId } from "./InboxSurface";
 import { MachinesSettingsSurface, type MachineListRowItem } from "./MachinesSettingsSurface";
-import {
-  MobileNativeChatSurface,
-  type MobileNativeChatTimelineItem,
-} from "./MobileNativeChatSurface";
+import { MobileNativeChatSurface, type MobileNativeChatTimelineItem } from "./MobileNativeChatSurface";
 import { MobileWelcomeSurface } from "./MobileWelcomeSurface";
 import type { ModelPickerSurfaceProps } from "./ModelPickerSurface";
 import {
@@ -171,15 +168,10 @@ function coerceBool(val: unknown, fallback: boolean): boolean {
 }
 
 function asObj(val: unknown): Record<string, unknown> | null {
-  return typeof val === "object" && val !== null && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : null;
+  return typeof val === "object" && val !== null && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
 }
 
-export class MobileNativeWorkbenchApp extends StatefulComponent<
-  MobileNativeWorkbenchAppProps,
-  WorkbenchState
-> {
+export class MobileNativeWorkbenchApp extends StatefulComponent<MobileNativeWorkbenchAppProps, WorkbenchState> {
   private lastAckedSeq = 0;
   private lastShortcutSeq = -1;
   private rpcNextId = 1;
@@ -291,10 +283,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       prefs: resolvedInitialPrefs,
       viewportWidth: vm.viewportWidth && vm.viewportWidth > 0 ? vm.viewportWidth : 1024,
       servers,
-      sidebarDestination:
-        routeHint === "settings:appearance" || routeHint === "settings:chat"
-          ? "settings"
-          : "context",
+      sidebarDestination: routeHint === "settings:appearance" || routeHint === "settings:chat" ? "settings" : "context",
       threadsByKey: { [initialDraftKey]: initialDraft },
       threadOrder: [initialDraftKey],
       route: initialRoute,
@@ -388,10 +377,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       const nextWidth = willCollapse
         ? Math.round(Math.max(204, 240 - (240 - rawWidth) * 0.28))
         : Math.round(Math.max(240, Math.min(maxWidth, rawWidth)));
-      if (
-        nextWidth !== this.state.liveSidebarWidth ||
-        willCollapse !== this.state.sidebarDragCollapsePreview
-      ) {
+      if (nextWidth !== this.state.liveSidebarWidth || willCollapse !== this.state.sidebarDragCollapsePreview) {
         this.setState({
           liveSidebarWidth: nextWidth,
           sidebarDragCollapsePreview: willCollapse,
@@ -401,8 +387,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     }
 
     // Ended
-    const shouldCollapse =
-      rawWidth < collapseThreshold || (dx < -48 && ev.velocityX < -650);
+    const shouldCollapse = rawWidth < collapseThreshold || (dx < -48 && ev.velocityX < -650);
     if (shouldCollapse) {
       triggerHaptic("light");
       this.animate({ stiffness: 380, damping: 34, beginFromCurrentState: true }, () => {
@@ -432,10 +417,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       this.drawerDragStartAbsX = typeof ev.absoluteX === "number" ? ev.absoluteX : 0;
       return;
     }
-    const dx =
-      typeof ev.absoluteX === "number"
-        ? ev.absoluteX - this.drawerDragStartAbsX
-        : ev.deltaX;
+    const dx = typeof ev.absoluteX === "number" ? ev.absoluteX - this.drawerDragStartAbsX : ev.deltaX;
     if (this.isWideSplitLayout()) {
       if (ev.state === TouchEventState.Ended && (dx > 40 || (dx > 16 && ev.velocityX > 420))) {
         triggerHaptic("light");
@@ -482,10 +464,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       this.setState({ mobileDrawerDragging: true, mobileDrawerDragX: 0 });
       return;
     }
-    const dx =
-      typeof ev.absoluteX === "number"
-        ? ev.absoluteX - this.drawerDragStartAbsX
-        : ev.deltaX;
+    const dx = typeof ev.absoluteX === "number" ? ev.absoluteX - this.drawerDragStartAbsX : ev.deltaX;
     if (ev.state === TouchEventState.Changed) {
       const nextX = Math.max(-296, Math.min(0, dx));
       if (nextX !== this.state.mobileDrawerDragX) {
@@ -532,9 +511,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     provideValdiEnvironment(this, {
       touch,
       dark,
-      ...(this.hasExplicitSafeAreaProps()
-        ? { safeArea: resolveWindowSafeArea(this.viewModel) }
-        : {}),
+      ...(this.hasExplicitSafeAreaProps() ? { safeArea: resolveWindowSafeArea(this.viewModel) } : {}),
     });
 
     const projKey = `${dark ? "dark" : "light"}|${applied.edgeBackgroundHex}|${touch ? "touch" : "compact"}`;
@@ -664,14 +641,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     }
   }
 
-  private setServerStatus(
-    serverId: string,
-    status: NativeServerProfile["status"],
-    lastError?: string,
-  ): void {
-    const nextServers = this.state.servers.map((s) =>
-      s.id === serverId ? { ...s, status, lastError } : s,
-    );
+  private setServerStatus(serverId: string, status: NativeServerProfile["status"], lastError?: string): void {
+    const nextServers = this.state.servers.map((s) => (s.id === serverId ? { ...s, status, lastError } : s));
     this.setState({ servers: nextServers });
   }
 
@@ -692,12 +663,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
 
     const nextServerList: NativeServerProfile[] = existing
       ? this.state.servers.map((s) =>
-          s.id === serverId ? { ...s, name: displayName, url: normalized.wsUrl, status: "connecting", lastError: undefined } : s,
+          s.id === serverId
+            ? { ...s, name: displayName, url: normalized.wsUrl, status: "connecting", lastError: undefined }
+            : s,
         )
-      : [
-          ...this.state.servers,
-          { id: serverId, name: displayName, url: normalized.wsUrl, status: "connecting" },
-        ];
+      : [...this.state.servers, { id: serverId, name: displayName, url: normalized.wsUrl, status: "connecting" }];
 
     this.setState({
       servers: nextServerList,
@@ -715,12 +685,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     this.connectToServerProfile(serverId, normalized.wsUrl, displayName, true);
   }
 
-  private connectToServerProfile(
-    serverId: string,
-    wsUrl: string,
-    _name: string,
-    fromUserForm: boolean,
-  ): void {
+  private connectToServerProfile(serverId: string, wsUrl: string, _name: string, fromUserForm: boolean): void {
     const prevConn = this.connIdByServer.get(serverId);
     if (prevConn) {
       this.serverByConnId.delete(prevConn);
@@ -798,65 +763,73 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
   }
 
   private refreshServerCatalog(serverId: string): void {
-    void this.sendRpcRequest(serverId, "model/list", {}).then((res) => {
-      const rec = asObj(res);
-      const data = rec && Array.isArray(rec.data) ? rec.data : [];
-      const parsedModels: NativeModelEntry[] = [];
-      for (const item of data) {
-        const m = asObj(item);
-        if (!m) continue;
-        const id = typeof m.model === "string" ? m.model : typeof m.id === "string" ? m.id : "";
-        if (!id) continue;
-        const label = typeof m.displayName === "string" && m.displayName ? m.displayName : id;
-        const effortsRaw = Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [];
-        const efforts: string[] = [];
-        for (const e of effortsRaw) {
-          if (typeof e === "string") efforts.push(e);
-          else if (asObj(e) && typeof asObj(e)!.reasoningEffort === "string") {
-            efforts.push(asObj(e)!.reasoningEffort as string);
+    void this.sendRpcRequest(serverId, "model/list", {})
+      .then((res) => {
+        const rec = asObj(res);
+        const data = rec && Array.isArray(rec.data) ? rec.data : [];
+        const parsedModels: NativeModelEntry[] = [];
+        for (const item of data) {
+          const m = asObj(item);
+          if (!m) continue;
+          const id = typeof m.model === "string" ? m.model : typeof m.id === "string" ? m.id : "";
+          if (!id) continue;
+          const label = typeof m.displayName === "string" && m.displayName ? m.displayName : id;
+          const effortsRaw = Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [];
+          const efforts: string[] = [];
+          for (const e of effortsRaw) {
+            if (typeof e === "string") efforts.push(e);
+            else if (asObj(e) && typeof asObj(e)!.reasoningEffort === "string") {
+              efforts.push(asObj(e)!.reasoningEffort as string);
+            }
+          }
+          parsedModels.push({
+            id,
+            label,
+            description: typeof m.description === "string" ? m.description : undefined,
+            efforts: efforts.length > 0 ? efforts : ["low", "medium", "high"],
+            defaultEffort: typeof m.defaultReasoningEffort === "string" ? m.defaultReasoningEffort : "medium",
+            supportsFast: true,
+          });
+        }
+        if (parsedModels.length > 0) {
+          this.setState({
+            modelsByServer: {
+              ...this.state.modelsByServer,
+              [serverId]: parsedModels,
+            },
+          });
+          if (this.state.modelPickerOpen) {
+            this.pushModelPickerPropsToHost();
           }
         }
-        parsedModels.push({
-          id,
-          label,
-          description: typeof m.description === "string" ? m.description : undefined,
-          efforts: efforts.length > 0 ? efforts : ["low", "medium", "high"],
-          defaultEffort: typeof m.defaultReasoningEffort === "string" ? m.defaultReasoningEffort : "medium",
-          supportsFast: true,
-        });
-      }
-      if (parsedModels.length > 0) {
+      })
+      .catch(() => {});
+
+    void this.sendRpcRequest(serverId, "thread/list", { limit: 50 })
+      .then((res) => {
+        this.ingestThreadListResponse(serverId, res, false);
+      })
+      .catch(() => {});
+
+    void this.sendRpcRequest(serverId, "thread/list", { archived: true, limit: 30 })
+      .then((res) => {
+        this.ingestThreadListResponse(serverId, res, true);
+      })
+      .catch(() => {});
+
+    void this.sendRpcRequest(serverId, "account/rateLimits/read", {})
+      .then((res) => {
+        const rec = asObj(res);
+        const limits = rec ? (asObj(rec.rateLimits) ?? rec) : null;
+        if (!limits) return;
+        const p = asObj(limits.primary);
+        const s = asObj(limits.secondary);
         this.setState({
-          modelsByServer: {
-            ...this.state.modelsByServer,
-            [serverId]: parsedModels,
-          },
+          primaryRateWindow: p && typeof p.usedPercent === "number" ? { usedPercent: p.usedPercent } : null,
+          secondaryRateWindow: s && typeof s.usedPercent === "number" ? { usedPercent: s.usedPercent } : null,
         });
-        if (this.state.modelPickerOpen) {
-          this.pushModelPickerPropsToHost();
-        }
-      }
-    }).catch(() => {});
-
-    void this.sendRpcRequest(serverId, "thread/list", { limit: 50 }).then((res) => {
-      this.ingestThreadListResponse(serverId, res, false);
-    }).catch(() => {});
-
-    void this.sendRpcRequest(serverId, "thread/list", { archived: true, limit: 30 }).then((res) => {
-      this.ingestThreadListResponse(serverId, res, true);
-    }).catch(() => {});
-
-    void this.sendRpcRequest(serverId, "account/rateLimits/read", {}).then((res) => {
-      const rec = asObj(res);
-      const limits = rec ? asObj(rec.rateLimits) ?? rec : null;
-      if (!limits) return;
-      const p = asObj(limits.primary);
-      const s = asObj(limits.secondary);
-      this.setState({
-        primaryRateWindow: p && typeof p.usedPercent === "number" ? { usedPercent: p.usedPercent } : null,
-        secondaryRateWindow: s && typeof s.usedPercent === "number" ? { usedPercent: s.usedPercent } : null,
-      });
-    }).catch(() => {});
+      })
+      .catch(() => {});
   }
 
   private ingestThreadListResponse(serverId: string, res: unknown, archived: boolean): void {
@@ -873,7 +846,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       if (!t || typeof t.id !== "string") continue;
       const key = `${serverId}:${t.id}`;
       const existing = nextMap[key];
-      const preview = typeof t.preview === "string" ? t.preview : existing?.preview ?? "";
+      const preview = typeof t.preview === "string" ? t.preview : (existing?.preview ?? "");
       const rawTitle =
         (typeof t.name === "string" && t.name.trim()) ||
         (typeof t.title === "string" && t.title.trim()) ||
@@ -952,10 +925,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     if (!thread) return;
     const copy = resolveNativeAppCopy(this.state.prefs.locale);
 
-    if (
-      method === "item/commandExecution/requestApproval" ||
-      method === "item/fileChange/requestApproval"
-    ) {
+    if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") {
       const isCmd = method === "item/commandExecution/requestApproval";
       const cmdStr = typeof params.command === "string" ? params.command : null;
       const reasonStr = typeof params.reason === "string" ? params.reason : null;
@@ -991,11 +961,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     }
   }
 
-  private handleServerNotification(
-    serverId: string,
-    method: string,
-    params: Record<string, unknown>,
-  ): void {
+  private handleServerNotification(serverId: string, method: string, params: Record<string, unknown>): void {
     const threadId =
       typeof params.threadId === "string"
         ? params.threadId
@@ -1008,7 +974,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
 
     if (method === "thread/name/updated") {
       const existing = this.state.threadsByKey[key];
-      const nextName = typeof params.name === "string" ? params.name : typeof params.threadName === "string" ? params.threadName : "";
+      const nextName =
+        typeof params.name === "string" ? params.name : typeof params.threadName === "string" ? params.threadName : "";
       if (existing && nextName) {
         this.setState({
           threadsByKey: {
@@ -1027,7 +994,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     }
 
     if (method === "turn/started") {
-      const turnObj = asObj(params.turn) ?? { id: params.turnId ?? `turn-${Date.now()}`, status: "inProgress", items: [] };
+      const turnObj = asObj(params.turn) ?? {
+        id: params.turnId ?? `turn-${Date.now()}`,
+        status: "inProgress",
+        items: [],
+      };
       const turnId = typeof turnObj.id === "string" ? turnObj.id : `turn-${Date.now()}`;
       const existingIdx = turns.findIndex((t) => asObj(t)?.id === turnId);
       if (existingIdx >= 0) {
@@ -1041,7 +1012,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
 
     if (method === "turn/completed") {
       const turnObj = asObj(params.turn);
-      const turnId = typeof turnObj?.id === "string" ? turnObj.id : typeof params.turnId === "string" ? params.turnId : "";
+      const turnId =
+        typeof turnObj?.id === "string" ? turnObj.id : typeof params.turnId === "string" ? params.turnId : "";
       for (let i = turns.length - 1; i >= 0; i -= 1) {
         const rec = asObj(turns[i]);
         if (rec && (!turnId || rec.id === turnId)) {
@@ -1059,7 +1031,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       if (!itemObj || typeof itemObj.id !== "string") return;
       let targetTurn = turns.length > 0 ? asObj(turns[turns.length - 1]) : null;
       if (!targetTurn) {
-        targetTurn = { id: typeof params.turnId === "string" ? params.turnId : "turn-live", status: "inProgress", items: [] };
+        targetTurn = {
+          id: typeof params.turnId === "string" ? params.turnId : "turn-live",
+          status: "inProgress",
+          items: [],
+        };
         turns.push(targetTurn);
       }
       const itemsArr = Array.isArray(targetTurn.items) ? (targetTurn.items as Record<string, unknown>[]) : [];
@@ -1085,7 +1061,11 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       if (!delta) return;
       let targetTurn = turns.length > 0 ? asObj(turns[turns.length - 1]) : null;
       if (!targetTurn) {
-        targetTurn = { id: typeof params.turnId === "string" ? params.turnId : "turn-live", status: "inProgress", items: [] };
+        targetTurn = {
+          id: typeof params.turnId === "string" ? params.turnId : "turn-live",
+          status: "inProgress",
+          items: [],
+        };
         turns.push(targetTurn);
       }
       const itemsArr = Array.isArray(targetTurn.items) ? (targetTurn.items as Record<string, unknown>[]) : [];
@@ -1121,9 +1101,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
             id: `todo-${idx}`,
             text: typeof sr.step === "string" ? sr.step : "",
             status: (st === "completed" ? "complete" : st === "inProgress" ? "in-progress" : "pending") as
-              | "complete"
-              | "in-progress"
-              | "pending",
+              "complete" | "in-progress" | "pending",
           };
         });
         const doneCount = todoItems.filter((i) => i.status === "complete").length;
@@ -1168,7 +1146,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       activeTurnId,
       items: projected,
       activeTodo: existing?.activeTodo ?? null,
-      pendingInteraction: running ? existing?.pendingInteraction ?? null : null,
+      pendingInteraction: running ? (existing?.pendingInteraction ?? null) : null,
     };
     const nextOrder = [key, ...this.state.threadOrder.filter((k) => k !== key)];
     this.setState({
@@ -1191,7 +1169,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
         .catch(() => this.sendRpcRequest(hostId, "thread/resume", { threadId }))
         .then((res) => {
           const rec = asObj(res);
-          const threadObj = rec ? asObj(rec.thread) ?? rec : null;
+          const threadObj = rec ? (asObj(rec.thread) ?? rec) : null;
           if (!threadObj) return;
           const turnsArr = Array.isArray(threadObj.turns) ? threadObj.turns : [];
           this.rawTurnsByThreadKey.set(key, [...turnsArr]);
@@ -1230,9 +1208,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     }
   }
 
-  private openSettingsSection(
-    section: Extract<NativeRoute, { readonly kind: "settings" }>["section"],
-  ): void {
+  private openSettingsSection(section: Extract<NativeRoute, { readonly kind: "settings" }>["section"]): void {
     this.setState({
       route: { kind: "settings", section },
       sidebarDestination: "settings",
@@ -1293,9 +1269,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
             id: s.id,
             label: s.name,
             badgeLabel:
-              s.status === "connected"
-                ? copy.settings.server.statusConnected
-                : copy.settings.server.statusDisconnected,
+              s.status === "connected" ? copy.settings.server.statusConnected : copy.settings.server.statusDisconnected,
             icon: "server" as const,
             activeTarget: s.id === (connectedSrv?.id ?? this.state.prefs.activeServerId),
           }))
@@ -1315,8 +1289,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       layer: this.state.modelPickerLayer,
       reasoningLabel: copy.modelPicker.reasoningLabel,
       activeEffortId: this.state.prefs.selectedEffortId,
-      activeEffortDisplayLabel:
-        effortLabelMap[this.state.prefs.selectedEffortId] ?? this.state.prefs.selectedEffortId,
+      activeEffortDisplayLabel: effortLabelMap[this.state.prefs.selectedEffortId] ?? this.state.prefs.selectedEffortId,
       effortOptions: activeModel.efforts.map((id) => ({
         id,
         label: effortLabelMap[id] ?? id,
@@ -1512,7 +1485,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
         })
           .then((res) => {
             const rec = asObj(res);
-            const tObj = rec ? asObj(rec.thread) ?? rec : null;
+            const tObj = rec ? (asObj(rec.thread) ?? rec) : null;
             const newThreadId = tObj && typeof tObj.id === "string" ? tObj.id : `t-${Date.now()}`;
             const newKey = `${connectedSrv.id}:${newThreadId}`;
             const titleText = promptText.split("\n")[0]!.slice(0, 44) || copy.chat.draftTitle;
@@ -1534,10 +1507,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
               running: true,
               items: projectServerTurnsToTimeline(newKey, [userTurn], copy),
             };
-            const nextOrder = [
-              newKey,
-              ...this.state.threadOrder.filter((k) => k !== conversationKey && k !== newKey),
-            ];
+            const nextOrder = [newKey, ...this.state.threadOrder.filter((k) => k !== conversationKey && k !== newKey)];
             this.setState({
               threadsByKey: nextMap,
               threadOrder: nextOrder,
@@ -1596,9 +1566,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     };
 
     const nextTitle =
-      thread.items.length === 0
-        ? promptText.split("\n")[0]!.slice(0, 42) || thread.title
-        : thread.title;
+      thread.items.length === 0 ? promptText.split("\n")[0]!.slice(0, 42) || thread.title : thread.title;
 
     this.setState({
       threadsByKey: {
@@ -1665,11 +1633,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     }, 260);
   }
 
-  private handleNativeChatSurfaceAction(
-    conversationKey: string,
-    action: string,
-    payloadJson: string,
-  ): void {
+  private handleNativeChatSurfaceAction(conversationKey: string, action: string, payloadJson: string): void {
     let payload: Record<string, unknown> = {};
     try {
       payload = asObj(JSON.parse(payloadJson)) ?? {};
@@ -1923,10 +1887,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     delete nextMap[key];
     const nextOrder = this.state.threadOrder.filter((k) => k !== key);
     this.setState({ threadsByKey: nextMap, threadOrder: nextOrder });
-    if (
-      this.state.route.kind === "conversation" &&
-      this.state.route.conversationKey === key
-    ) {
+    if (this.state.route.kind === "conversation" && this.state.route.conversationKey === key) {
       if (nextOrder.length > 0) {
         this.setState({ route: { kind: "conversation", conversationKey: nextOrder[0]! } });
       } else {
@@ -1948,8 +1909,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
     const { touch, dark } = resolveEnvironment(this);
     const pinnedSet = new Set(this.state.prefs.pinnedKeys);
     const query = this.state.sidebarSearchQuery.trim().toLowerCase();
-    const activeConvKey =
-      this.state.route.kind === "conversation" ? this.state.route.conversationKey : "";
+    const activeConvKey = this.state.route.kind === "conversation" ? this.state.route.conversationKey : "";
 
     const visibleThreads = this.state.threadOrder
       .map((k) => this.state.threadsByKey[k])
@@ -2008,13 +1968,10 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       });
     }
 
-    const activeSettingSection =
-      this.state.route.kind === "settings" ? this.state.route.section : null;
+    const activeSettingSection = this.state.route.kind === "settings" ? this.state.route.section : null;
     const activeAppId = this.state.route.kind === "app" ? this.state.route.appId : null;
 
-    const menuTarget = this.state.activeRowMenuKey
-      ? this.state.threadsByKey[this.state.activeRowMenuKey]
-      : undefined;
+    const menuTarget = this.state.activeRowMenuKey ? this.state.threadsByKey[this.state.activeRowMenuKey] : undefined;
     const menuActions: WorkbenchSidebarMenuActionItem[] = menuTarget
       ? [
           { id: "rename", title: copy.sidebar.menuRename, icon: "edit", section: "identity" },
@@ -2038,11 +1995,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
 
     const connectedSrv = this.getConnectedActiveServer();
     const activeDockId =
-      this.state.sidebarDestination === "applications"
-        ? "apps"
-        : this.state.usageOpen
-          ? "usage"
-          : "threads";
+      this.state.sidebarDestination === "applications" ? "apps" : this.state.usageOpen ? "usage" : "threads";
 
     <WorkbenchSidebarSurface
       dark={dark}
@@ -2078,11 +2031,26 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
           id: "general",
           title: copy.sidebar.settingsGroupGeneral,
           items: [
-            { id: "appearance", title: copy.settings.navAppearance, icon: "sunMax", active: activeSettingSection === "appearance" },
+            {
+              id: "appearance",
+              title: copy.settings.navAppearance,
+              icon: "sunMax",
+              active: activeSettingSection === "appearance",
+            },
             { id: "chat", title: copy.settings.navChat, icon: "bell", active: activeSettingSection === "chat" },
             { id: "voice", title: copy.settings.navVoice, icon: "mic", active: activeSettingSection === "voice" },
-            { id: "shortcuts", title: copy.settings.navShortcuts, icon: "keyboard", active: activeSettingSection === "shortcuts" },
-            { id: "archived", title: copy.settings.navArchived, icon: "archive", active: activeSettingSection === "archived" },
+            {
+              id: "shortcuts",
+              title: copy.settings.navShortcuts,
+              icon: "keyboard",
+              active: activeSettingSection === "shortcuts",
+            },
+            {
+              id: "archived",
+              title: copy.settings.navArchived,
+              icon: "archive",
+              active: activeSettingSection === "archived",
+            },
           ],
         },
         {
@@ -2097,9 +2065,19 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
               badge: connectedSrv ? copy.settings.server.statusConnected : undefined,
               badgeTone: "accent",
             },
-            { id: "machines", title: copy.settings.navMachines, icon: "laptop", active: activeSettingSection === "machines" },
+            {
+              id: "machines",
+              title: copy.settings.navMachines,
+              icon: "laptop",
+              active: activeSettingSection === "machines",
+            },
             { id: "usage", title: copy.settings.navUsage, icon: "gauge", active: activeSettingSection === "usage" },
-            { id: "plugins", title: copy.settings.navPlugins, icon: "puzzle", active: activeSettingSection === "plugins" },
+            {
+              id: "plugins",
+              title: copy.settings.navPlugins,
+              icon: "puzzle",
+              active: activeSettingSection === "plugins",
+            },
             { id: "uikit", title: copy.settings.navUiKit, icon: "sparkle", active: activeSettingSection === "uikit" },
           ],
         },
@@ -2124,9 +2102,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
         const fallbackKey = this.state.threadOrder[0];
         this.setState({
           sidebarDestination: "context",
-          route: fallbackKey
-            ? { kind: "conversation", conversationKey: fallbackKey }
-            : { kind: "welcome" },
+          route: fallbackKey ? { kind: "conversation", conversationKey: fallbackKey } : { kind: "welcome" },
         });
       }}
       showNewTask={true}
@@ -2162,9 +2138,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       ]}
       selectedServerId={this.state.sidebarServerFilter}
       onSelectServerFilter={(id) => this.setState({ sidebarServerFilter: id })}
-      onClearActiveFilter={() =>
-        this.setState({ sidebarAccessScope: "recent", sidebarServerFilter: "all" })
-      }
+      onClearActiveFilter={() => this.setState({ sidebarAccessScope: "recent", sidebarServerFilter: "all" })}
       sections={sections}
       emptyText={sections.length === 0 ? copy.sidebar.emptyThreads : undefined}
       catalogFeedbacks={
@@ -2275,9 +2249,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
             this.setState({
               sidebarDestination: "context",
               usageOpen: false,
-              route: firstKey
-                ? { kind: "conversation", conversationKey: firstKey }
-                : { kind: "welcome" },
+              route: firstKey ? { kind: "conversation", conversationKey: firstKey } : { kind: "welcome" },
             });
           } else if (id === "apps") {
             this.setState({
@@ -2347,9 +2319,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
           const fallbackKey = this.state.threadOrder[0];
           this.setState({
             sidebarDestination: "context",
-            route: fallbackKey
-              ? { kind: "conversation", conversationKey: fallbackKey }
-              : { kind: "welcome" },
+            route: fallbackKey ? { kind: "conversation", conversationKey: fallbackKey } : { kind: "welcome" },
           });
         }}
       />
@@ -2483,9 +2453,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
               durationDescription={copy.settings.voice.durationDescription}
               durationValue={copy.settings.voice.durationValue}
               onRefresh={() => triggerHaptic("light")}
-              onChangeMethod={(v) =>
-                this.updatePrefs({ voiceMethod: v === "whisper" ? "whisper" : "system" })
-              }
+              onChangeMethod={(v) => this.updatePrefs({ voiceMethod: v === "whisper" ? "whisper" : "system" })}
               onChangeModel={(v) => this.updatePrefs({ voiceModel: v })}
               onHaptic={this.viewModel.onHaptic}
             />
@@ -2595,9 +2563,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
   private renderServersSettingsContent(copy: NativeAppCopy): void {
     const { touch, dark } = resolveEnvironment(this);
     const sc = copy.settings.server;
-    const activeSrv =
-      this.state.servers.find((s) => s.id === this.state.prefs.activeServerId) ??
-      this.state.servers[0];
+    const activeSrv = this.state.servers.find((s) => s.id === this.state.prefs.activeServerId) ?? this.state.servers[0];
 
     <view width="100%" gap={28}>
       <ServerConnectionSurface
@@ -2708,9 +2674,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       title: srv.name,
       description: srv.url,
       statusLabel:
-        srv.status === "connected"
-          ? copy.settings.server.statusConnected
-          : copy.settings.server.statusDisconnected,
+        srv.status === "connected" ? copy.settings.server.statusConnected : copy.settings.server.statusDisconnected,
       statusTone: srv.status === "connected" ? "active" : "inactive",
       icon: "server",
       showUpdate: srv.status !== "connected",
@@ -3166,9 +3130,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       }}
       emptyState={{
         heading: copy.chat.emptyHeading,
-        description: connectedSrv
-          ? copy.chat.emptyConnectedDescription
-          : copy.chat.emptyOfflineDescription,
+        description: connectedSrv ? copy.chat.emptyConnectedDescription : copy.chat.emptyOfflineDescription,
         hostLabel: connectedSrv ? connectedSrv.name : copy.sidebar.accountAnonymous,
       }}
       items={thread.items}
@@ -3183,9 +3145,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
           text: draftValue,
           selection: [draftValue.length, draftValue.length],
         },
-        placeholder: connectedSrv
-          ? copy.chat.composerPlaceholder
-          : copy.chat.composerOfflinePlaceholder,
+        placeholder: connectedSrv ? copy.chat.composerPlaceholder : copy.chat.composerOfflinePlaceholder,
         returnSubmits: !touch,
         isStreaming: Boolean(thread.running),
         replyBanner: this.state.composerReplyQuote
@@ -3241,9 +3201,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
         primaryDisabled: draftValue.trim().length === 0,
       }}
       labels={copy.chat.labels}
-      onAction={(action, payloadJson) =>
-        this.handleNativeChatSurfaceAction(conversationKey, action, payloadJson)
-      }
+      onAction={(action, payloadJson) => this.handleNativeChatSurfaceAction(conversationKey, action, payloadJson)}
       onHaptic={this.viewModel.onHaptic}
     />;
   }
@@ -3305,12 +3263,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       />
 
       {showSidebarBtn && (
-        <layout
-          position="absolute"
-          top={welcomeHeaderPad.paddingTop}
-          left={welcomeHeaderPad.paddingLeft}
-          zIndex={20}
-        >
+        <layout position="absolute" top={welcomeHeaderPad.paddingTop} left={welcomeHeaderPad.paddingLeft} zIndex={20}>
           <GlassIconPill
             id="oc-welcome-sidebar-btn"
             label={copy.chat.labels.sidebarButton}
@@ -3379,13 +3332,9 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
           query={this.state.searchModalQuery}
           sectionHeading={sc.sectionHeading}
           scopeLabel={sc.scopeLabel}
-          statusText={
-            items.length === 0 ? sc.emptyStatus : `${items.length} ${sc.matchCountSuffix}`
-          }
+          statusText={items.length === 0 ? sc.emptyStatus : `${items.length} ${sc.matchCountSuffix}`}
           items={items}
-          onQueryChange={(val) =>
-            this.setState({ searchModalQuery: val, searchSelectedIndex: 0 })
-          }
+          onQueryChange={(val) => this.setState({ searchModalQuery: val, searchSelectedIndex: 0 })}
           onHoverItem={(idx) => this.setState({ searchSelectedIndex: idx })}
           onSelectItem={(idx) => {
             const chosen = matched[idx];
@@ -3445,11 +3394,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
         gap={16}
         onTap={() => {}}
       >
-        <label
-          value={copy.sidebar.renameModalTitle}
-          font={m.fonts.sectionTitle}
-          color={c.ink}
-        />
+        <label value={copy.sidebar.renameModalTitle} font={m.fonts.sectionTitle} color={c.ink} />
         <TextField
           id="oc-rename-thread-input"
           label={copy.sidebar.renameModalTitle}
@@ -3644,10 +3589,8 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
             {this.state.route.kind === "welcome" && this.renderWelcomeStage(copy)}
             {this.state.route.kind === "conversation" &&
               this.renderConversationStage(this.state.route.conversationKey, copy)}
-            {this.state.route.kind === "settings" &&
-              this.renderSettingsStage(this.state.route.section, copy)}
-            {this.state.route.kind === "app" &&
-              this.renderApplicationStage(this.state.route.appId, copy)}
+            {this.state.route.kind === "settings" && this.renderSettingsStage(this.state.route.section, copy)}
+            {this.state.route.kind === "app" && this.renderApplicationStage(this.state.route.appId, copy)}
           </view>
         </view>
       </view>
@@ -3691,8 +3634,7 @@ export class MobileNativeWorkbenchApp extends StatefulComponent<
       )}
 
       {/* Left-edge horizontal swipe rail to re-open collapsed split sidebar or compact drawer */}
-      {((wideSplit && !this.state.sidebarExpanded) ||
-        (!wideSplit && !this.state.mobileDrawerOpen)) && (
+      {((wideSplit && !this.state.sidebarExpanded) || (!wideSplit && !this.state.mobileDrawerOpen)) && (
         <view
           position="absolute"
           top={64}

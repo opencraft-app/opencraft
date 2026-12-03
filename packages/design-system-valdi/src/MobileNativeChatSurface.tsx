@@ -11,11 +11,7 @@ import {
   type ChatValdiActivityRow,
   type ChatValdiResourceCard,
 } from "./ChatActivitySurface";
-import {
-  ChatScrollToBottomSurface,
-  ChatTurnActionsSurface,
-  type ChatValdiHookStatRow,
-} from "./ChatChromeSurface";
+import { ChatScrollToBottomSurface, ChatTurnActionsSurface, type ChatValdiHookStatRow } from "./ChatChromeSurface";
 import {
   ChatDocumentView,
   chatDocTypography,
@@ -49,12 +45,7 @@ import {
 } from "./ComposerSurface";
 import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { resolveStageHeaderPadding } from "./SafeArea";
-import {
-  EdgeFadeScrim,
-  GlassActionGroupPill,
-  GlassIconPill,
-  type GlassActionGroupItem,
-} from "./FloatingChrome";
+import { EdgeFadeScrim, GlassActionGroupPill, GlassIconPill, type GlassActionGroupItem } from "./FloatingChrome";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon } from "./Icon";
 import { MediaLightbox, type MediaLightboxItem } from "./MediaLightbox";
@@ -323,10 +314,7 @@ function extractPlainTextFromBlocks(blocks: readonly ChatValdiDocBlock[]): strin
   return parts.filter((x) => x.trim().length > 0).join("\n");
 }
 
-export class MobileNativeChatSurface extends StatefulComponent<
-  MobileNativeChatSurfaceProps,
-  NativeChatState
-> {
+export class MobileNativeChatSurface extends StatefulComponent<MobileNativeChatSurfaceProps, NativeChatState> {
   state: NativeChatState = {
     localComposerText: "",
     lastAppliedBufferSeq: -1,
@@ -387,11 +375,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
       nextText = vm.composer.bufferSync.text;
     }
 
-    if (
-      resetConversation ||
-      nextText !== this.state.localComposerText ||
-      nextSeq !== this.state.lastAppliedBufferSeq
-    ) {
+    if (resetConversation || nextText !== this.state.localComposerText || nextSeq !== this.state.lastAppliedBufferSeq) {
       this.setState({
         localComposerText: nextText,
         lastAppliedBufferSeq: nextSeq,
@@ -479,12 +463,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
   private handleViewportLayout = (height: number): void => {
     const prevHeight = this.viewportHeight;
     this.viewportHeight = height;
-    if (
-      this.state.stickToBottom &&
-      height > 0 &&
-      this.contentHeight > 0 &&
-      Math.abs(height - prevHeight) > 0.5
-    ) {
+    if (this.state.stickToBottom && height > 0 && this.contentHeight > 0 && Math.abs(height - prevHeight) > 0.5) {
       const maxOffset = Math.max(0, this.contentHeight - height);
       this.scrollY = maxOffset;
       this.scrollRef.setAttribute("contentOffsetAnimated", false);
@@ -624,17 +603,12 @@ export class MobileNativeChatSurface extends StatefulComponent<
                   />
                 )}
               </layout>
-              {h.subtitle && (
-                <label value={h.subtitle} font={tokens.fonts.meta} color={c.muted} numberOfLines={1} />
-              )}
+              {h.subtitle && <label value={h.subtitle} font={tokens.fonts.meta} color={c.muted} numberOfLines={1} />}
             </layout>
           </layout>
 
           {trailingItems.length > 0 && (
-            <GlassActionGroupPill
-              id="oc-native-chat-header-actions"
-              items={trailingItems}
-            />
+            <GlassActionGroupPill id="oc-native-chat-header-actions" items={trailingItems} />
           )}
         </layout>
       </layout>
@@ -647,11 +621,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
           paddingLeft={14}
           paddingRight={14}
           backgroundColor={
-            vm.bannerTone === "danger"
-              ? c.dangerSurface
-              : vm.bannerTone === "warning"
-                ? c.warningSurface
-                : c.recessed
+            vm.bannerTone === "danger" ? c.dangerSurface : vm.bannerTone === "warning" ? c.warningSurface : c.recessed
           }
           flexDirection="row"
           alignItems="center"
@@ -660,24 +630,12 @@ export class MobileNativeChatSurface extends StatefulComponent<
           <Icon
             name={vm.bannerTone === "danger" || vm.bannerTone === "warning" ? "warning" : "info"}
             size={14}
-            color={
-              vm.bannerTone === "danger"
-                ? c.danger
-                : vm.bannerTone === "warning"
-                  ? c.warning
-                  : c.muted
-            }
+            color={vm.bannerTone === "danger" ? c.danger : vm.bannerTone === "warning" ? c.warning : c.muted}
           />
           <label
             value={vm.bannerMessage}
             font={tokens.fonts.meta}
-            color={
-              vm.bannerTone === "danger"
-                ? c.danger
-                : vm.bannerTone === "warning"
-                  ? c.warning
-                  : c.ink
-            }
+            color={vm.bannerTone === "danger" ? c.danger : vm.bannerTone === "warning" ? c.warning : c.ink}
             numberOfLines={2}
             flexShrink={1}
           />
@@ -705,13 +663,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
       accessibilityId="oc-native-chat-empty"
     >
       <BrandMark size={54} dark={dark} />
-      <label
-        value={empty.heading}
-        font={tokens.fonts.h2}
-        color={c.ink}
-        textAlign="center"
-        numberOfLines={3}
-      />
+      <label value={empty.heading} font={tokens.fonts.h2} color={c.ink} textAlign="center" numberOfLines={3} />
       {empty.description && (
         <label
           value={empty.description}
@@ -793,11 +745,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
             copyText={item.copyText}
             copyLabel={labels.copyMessage}
             copiedLabel={labels.copied}
-            onCopy={
-              item.copyText
-                ? (txt) => this.emit("copy-text", { text: txt })
-                : undefined
-            }
+            onCopy={item.copyText ? (txt) => this.emit("copy-text", { text: txt }) : undefined}
             onLongPress={
               plainText.length > 0
                 ? () => {
@@ -1013,11 +961,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
             onReviewTurnDiff={(path) => this.emit("review-diff", { blockId: item.id, path })}
             onOpenFile={(path) => this.emit("open-file", { path })}
             onCopyText={(text) => this.emit("copy-text", { text })}
-            onRetry={
-              item.turnId
-                ? () => this.emit("continue-turn", { turnId: item.turnId })
-                : undefined
-            }
+            onRetry={item.turnId ? () => this.emit("continue-turn", { turnId: item.turnId }) : undefined}
           />
         </view>;
         return;
@@ -1025,11 +969,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
 
       case "thinking-placeholder": {
         <view key={item.key} width="100%" paddingTop={4} paddingBottom={4}>
-          <ChatThinkingSurface
-            dark={dark}
-            touch={touch}
-            label={item.label}
-          />
+          <ChatThinkingSurface dark={dark} touch={touch} label={item.label} />
         </view>;
         return;
       }
@@ -1064,15 +1004,9 @@ export class MobileNativeChatSurface extends StatefulComponent<
                 : undefined
             }
             onFork={
-              item.showFork && !item.forkDisabled
-                ? () => this.emit("turn-fork", { turnId: item.turnId })
-                : undefined
+              item.showFork && !item.forkDisabled ? () => this.emit("turn-fork", { turnId: item.turnId }) : undefined
             }
-            onRetry={
-              item.showRetry
-                ? () => this.emit("continue-turn", { turnId: item.turnId })
-                : undefined
-            }
+            onRetry={item.showRetry ? () => this.emit("continue-turn", { turnId: item.turnId }) : undefined}
           />
         </view>;
         return;
@@ -1133,13 +1067,7 @@ export class MobileNativeChatSurface extends StatefulComponent<
         )}
 
         <layout width="100%" maxWidth={760} alignSelf="center" gap={8}>
-          {vm.activeTodo && (
-            <ChatResourceSurface
-              dark={dark}
-              touch={touch}
-              card={vm.activeTodo}
-            />
-          )}
+          {vm.activeTodo && <ChatResourceSurface dark={dark} touch={touch} card={vm.activeTodo} />}
 
           {vm.pendingInteraction ? (
             <ChatInteractionSurface
@@ -1153,21 +1081,13 @@ export class MobileNativeChatSurface extends StatefulComponent<
               onApprovalDecision={(decision: ChatValdiApprovalDecision) =>
                 this.emit("interaction-approval", { decision })
               }
-              onSelectQuestionOption={(optionId) =>
-                this.emit("interaction-question-select", { optionId })
-              }
-              onChangeQuestionOther={(value) =>
-                this.emit("interaction-question-other", { value })
-              }
+              onSelectQuestionOption={(optionId) => this.emit("interaction-question-select", { optionId })}
+              onChangeQuestionOther={(value) => this.emit("interaction-question-other", { value })}
               onBackQuestion={() => this.emit("interaction-question-back")}
               onSkipQuestion={() => this.emit("interaction-question-skip")}
               onSubmitQuestion={() => this.emit("interaction-question-submit")}
-              onSelectAsyncOption={(index) =>
-                this.emit("interaction-async-select", { index })
-              }
-              onChangeAsyncOther={(value) =>
-                this.emit("interaction-async-other", { value })
-              }
+              onSelectAsyncOption={(index) => this.emit("interaction-async-select", { index })}
+              onChangeAsyncOther={(value) => this.emit("interaction-async-other", { value })}
               onSubmitAsyncAnswer={() => this.emit("interaction-async-submit")}
             />
           ) : (

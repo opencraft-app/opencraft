@@ -91,10 +91,8 @@ import {
 import { VirtualizedConversationTurns, type WebVirtualizedTurnListApi } from "./conversation/virtualized-conversation-turns";
 import {
   assistantMessageActions,
-  compileMarkdownToValdiBlocks,
   getTimelineUserMessageTargetKey,
   isTimelineTurnSettled,
-  renderValdiBlocksToHtml,
 } from "@opencraft/chat-core";
 import { extractMarkdownElement } from "@opencraft/chat-render-web";
 import { ActivitySummaryRow } from "./conversation-renderers/activity/activity-summary-row";
@@ -109,16 +107,37 @@ import {
   type ConversationDocumentContextValue,
 } from "./conversation/document-context";
 import { UserMessageBlock } from "./conversation/user-message";
-import {
-  ValdiAgentActivitySlot,
-  ValdiReasoningUnitSlot,
-  ValdiSubagentUnitSlot,
-  ValdiThinkingPlaceholderSlot,
-  ValdiTimelineBlockSlot,
-  ValdiTurnActionsSlot,
-  ValdiUserMessageSlot,
-} from "./conversation/valdi-timeline-slots";
-import { useTimelineEngineContext } from "@opencraft/design-system-web/valdi";
+import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
+
+type ValdiTimelineSlotsModule = typeof import("./conversation/valdi-timeline-slots");
+let cachedValdiTimelineSlots: ValdiTimelineSlotsModule | null = null;
+let pendingValdiTimelineSlotsImport: Promise<ValdiTimelineSlotsModule> | null = null;
+
+export function preloadValdiTimelineSlots(): Promise<ValdiTimelineSlotsModule> {
+  if (cachedValdiTimelineSlots) return Promise.resolve(cachedValdiTimelineSlots);
+  if (!pendingValdiTimelineSlotsImport) {
+    pendingValdiTimelineSlotsImport = import("./conversation/valdi-timeline-slots").then((mod) => {
+      cachedValdiTimelineSlots = mod;
+      return mod;
+    });
+  }
+  return pendingValdiTimelineSlotsImport;
+}
+
+function useValdiTimelineSlots(enabled: boolean): ValdiTimelineSlotsModule | null {
+  const [slots, setSlots] = useState<ValdiTimelineSlotsModule | null>(() => cachedValdiTimelineSlots);
+  useEffect(() => {
+    if (!enabled || slots) return undefined;
+    let cancelled = false;
+    void preloadValdiTimelineSlots().then((loaded) => {
+      if (!cancelled) setSlots(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, slots]);
+  return enabled ? slots : null;
+}
 import { TurnDiffBlock } from "./conversation/turn-diff-resource";
 import { DiffReadingPositionContext, UnifiedDiffPreview, type DiffReadingPosition } from "./conversation-renderers/unified-diff-preview";
 import {
@@ -484,7 +503,8 @@ function Frame({
 }) {
   const intl = useIntl();
   const timelineEngine = useTimelineEngineContext();
-  const isValdiTimeline = timelineEngine === "valdi";
+  const valdiSlots = useValdiTimelineSlots(timelineEngine === "valdi");
+  const isValdiTimeline = timelineEngine === "valdi" && valdiSlots !== null;
   const followContentRef = useLatestTurnFollowContentRef();
   const documentContext = useContext(ConversationDocumentContext);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -506,7 +526,7 @@ function Frame({
       >
         {visibleFrame.blocks.map((block) => block.type === "user-message"
           ? (isValdiTimeline ? (
-              <ValdiUserMessageSlot
+              <valdiSlots.ValdiUserMessageSlot
                 block={block}
                 hookStatsAccessory={block.deliveryStatus === "not-sent" && visibleFrame.hookStats !== null
                   ? <HookStatsButton detailLevel="STEPS_COMMANDS" stats={visibleFrame.hookStats} />
@@ -525,7 +545,7 @@ function Frame({
           : (
             <div className="thread-user-message" key={block.id}>
               {isValdiTimeline
-                ? <ValdiTimelineBlockSlot block={block} webFallback={<GenericBlock block={block} richText={false} />} />
+                ? <valdiSlots.ValdiTimelineBlockSlot block={block} webFallback={<GenericBlock block={block} richText={false} />} />
                 : <GenericBlock block={block} richText={false} />}
             </div>
           ))}
@@ -573,7 +593,7 @@ function Frame({
           const content = isValdiTimeline
             ? unit.type === "agent-activity"
               ? (
-                <ValdiAgentActivitySlot
+                <valdiSlots.ValdiAgentActivitySlot
                   unit={unit}
                   persistedCollapsed={activityCollapsedById[unit.id]}
                   innerCollapsedById={activityCollapsedById}
@@ -582,16 +602,16 @@ function Frame({
                 />
               )
               : unit.type === "subagent-activity"
-                ? <ValdiSubagentUnitSlot unit={unit} />
+                ? <valdiSlots.ValdiSubagentUnitSlot unit={unit} />
                 : unit.type === "reasoning"
                   ? (
-                    <ValdiReasoningUnitSlot
+                    <valdiSlots.ValdiReasoningUnitSlot
                       unit={unit}
                       collapsed={activityCollapsedById[unit.id] ?? true}
                       onInnerCollapsedChange={onActivityCollapsedChange}
                     />
                   )
-                  : <ValdiTimelineBlockSlot block={unit.block} onRetry={onRetry} webFallback={webUnitNode} />
+                  : <valdiSlots.ValdiTimelineBlockSlot block={unit.block} onRetry={onRetry} webFallback={webUnitNode} />
             : webUnitNode;
           return (
             <div
@@ -616,7 +636,7 @@ function Frame({
             key={block.id}
           >
             {isValdiTimeline
-              ? <ValdiTimelineBlockSlot block={block} onRetry={onRetry} webFallback={<GenericBlock block={block} onRetry={onRetry} />} />
+              ? <valdiSlots.ValdiTimelineBlockSlot block={block} onRetry={onRetry} webFallback={<GenericBlock block={block} onRetry={onRetry} />} />
               : <GenericBlock block={block} onRetry={onRetry} />}
           </div>
         ))}
@@ -627,7 +647,7 @@ function Frame({
           data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
           key={assistantPlan.changeSummary.id}>
           {isValdiTimeline
-            ? <ValdiTimelineBlockSlot block={assistantPlan.changeSummary} webFallback={<GenericBlock block={assistantPlan.changeSummary} />} />
+            ? <valdiSlots.ValdiTimelineBlockSlot block={assistantPlan.changeSummary} webFallback={<GenericBlock block={assistantPlan.changeSummary} />} />
             : <GenericBlock block={assistantPlan.changeSummary} />}
         </div>
       )}
@@ -640,7 +660,7 @@ function Frame({
           key={thinkingId}
         >
           {isValdiTimeline ? (
-            <ValdiThinkingPlaceholderSlot
+            <valdiSlots.ValdiThinkingPlaceholderSlot
               label={
                 thinkingLabel === "Thinking"
                   ? intl.formatMessage({ id: "chat.thinking", defaultMessage: "Thinking" })
@@ -659,18 +679,17 @@ function Frame({
         // Turn reveals its affordances without adding height below the text.
         <div className="thread-message-actions" aria-hidden={!showActions || undefined}>
           {isValdiTimeline ? (
-            <ValdiTurnActionsSlot
+            <valdiSlots.ValdiTurnActionsSlot
               contributedActions={contributedActions}
+              copyMarkdownTexts={
+                actions
+                  ? visibleFrame.blocks
+                      .filter((b): b is Extract<TimelineBlock, { type: "text" }> => b.type === "text" && actions.copyBlockIds.includes(b.id))
+                      .map((b) => b.text)
+                  : undefined
+              }
               copyText={assistantCopyText}
               detailLevel={threadDetailLevel}
-              getCopyHtml={() => {
-                if (!actions) return null;
-                const htmlParts = visibleFrame.blocks
-                  .filter((b): b is Extract<TimelineBlock, { type: "text" }> => b.type === "text" && actions.copyBlockIds.includes(b.id))
-                  .map((b) => renderValdiBlocksToHtml(compileMarkdownToValdiBlocks(b.text, { dialect: "assistant" })))
-                  .filter((h) => h.length > 0);
-                return htmlParts.length > 0 ? htmlParts.join("\n") : null;
-              }}
               hookStats={visibleFrame.hookStats}
               id={visibleFrame.id}
               onFork={onFork}
@@ -1242,6 +1261,7 @@ export function Conversation({
     ...documentContext,
     onMeasurementRequest: viewportOwner.requestLayoutMeasurement,
   }), [documentContext, viewportOwner]);
+  const valdiSlots = useValdiTimelineSlots(timelineEngine === "valdi");
   const footerElement = footer === undefined && activeTodo === null ? null : (
     <div
       className="thread-scroll-footer"
@@ -1262,8 +1282,8 @@ export function Conversation({
         </div>
         {activeTodo === null ? null : (
           <div className="thread-in-progress-fixed-content" data-in-progress-fixed-content="true">
-            {timelineEngine === "valdi"
-              ? <ValdiTimelineBlockSlot block={activeTodo} compactTodo webFallback={<TodoBlock block={activeTodo} />} />
+            {timelineEngine === "valdi" && valdiSlots
+              ? <valdiSlots.ValdiTimelineBlockSlot block={activeTodo} compactTodo webFallback={<TodoBlock block={activeTodo} />} />
               : <TodoBlock block={activeTodo} />}
           </div>
         )}

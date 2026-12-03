@@ -2,7 +2,7 @@ import { Component, StatefulComponent } from "valdi_core/src/Component";
 import { chatDocTypography } from "./ChatDocumentView";
 import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 import { themeColors, themeMetrics } from "./tokens";
 
 const isWeb = typeof (globalThis as { document?: unknown }).document !== "undefined";
@@ -56,10 +56,7 @@ type TurnActionsState = {
   hooksOpen: boolean;
 };
 
-export class ChatTurnActionsSurface extends StatefulComponent<
-  ChatTurnActionsSurfaceProps,
-  TurnActionsState
-> {
+export class ChatTurnActionsSurface extends StatefulComponent<ChatTurnActionsSurfaceProps, TurnActionsState> {
   state: TurnActionsState = { copied: false, hooksOpen: false };
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -169,11 +166,7 @@ export class ChatTurnActionsSurface extends StatefulComponent<
             opacity={vm.forkDisabled ? 0.45 : 1}
           >
             <view class={vm.forkBusy ? "oc-spin-ring" : undefined}>
-              <Icon
-                name={vm.forkBusy ? "spinner" : "fork"}
-                size={iconSize}
-                color={c.muted}
-              />
+              <Icon name={vm.forkBusy ? "spinner" : "fork"} size={iconSize} color={c.muted} />
             </view>
           </view>
         )}
@@ -235,11 +228,7 @@ export class ChatTurnActionsSurface extends StatefulComponent<
                 backgroundColor={c.surface}
                 borderWidth={0.5}
                 borderColor={c.border}
-                boxShadow={
-                  vm.dark
-                    ? "complex 0 8 24 rgba(0, 0, 0, 0.42)"
-                    : "complex 0 8 24 rgba(24, 24, 28, 0.12)"
-                }
+                boxShadow={vm.dark ? "complex 0 8 24 rgba(0, 0, 0, 0.42)" : "complex 0 8 24 rgba(24, 24, 28, 0.12)"}
                 zIndex={40}
                 accessibilityId={`oc-turn-hooks-menu-${vm.id}`}
               >
@@ -256,7 +245,13 @@ export class ChatTurnActionsSurface extends StatefulComponent<
                             size={12}
                             color={row.failed ? c.danger : c.success}
                           />
-                          <label value={row.name} font={tokens.fonts.meta} color={c.ink} numberOfLines={1} flexShrink={1} />
+                          <label
+                            value={row.name}
+                            font={tokens.fonts.meta}
+                            color={c.ink}
+                            numberOfLines={1}
+                            flexShrink={1}
+                          />
                         </view>
                         <label
                           class="oc-mono"
@@ -322,7 +317,7 @@ export class ChatScrollToBottomSurface extends Component<ChatScrollToBottomSurfa
   onRender(): void {
     const vm = this.viewModel;
     registerHapticHandler(vm.onHaptic);
-    const { dark, c, m } = resolveEnvironment(this);
+    const { c, m } = resolveEnvironment(this);
     const size = m.touch ? 38 : 34;
 
     if (!vm.show) {
@@ -345,11 +340,7 @@ export class ChatScrollToBottomSurface extends Component<ChatScrollToBottomSurfa
       backgroundColor={c.surface}
       borderWidth={0.5}
       borderColor={c.border}
-      boxShadow={
-        vm.dark
-          ? "complex 0 6 18 rgba(0, 0, 0, 0.36)"
-          : "complex 0 5 16 rgba(24, 24, 28, 0.11)"
-      }
+      boxShadow={vm.dark ? "complex 0 6 18 rgba(0, 0, 0, 0.36)" : "complex 0 5 16 rgba(24, 24, 28, 0.11)"}
       alignItems="center"
       justifyContent="center"
     >
@@ -467,10 +458,7 @@ type ImHeaderState = {
   moreOpen: boolean;
 };
 
-export class ImChannelHeaderSurface extends StatefulComponent<
-  ImChannelHeaderSurfaceProps,
-  ImHeaderState
-> {
+export class ImChannelHeaderSurface extends StatefulComponent<ImChannelHeaderSurfaceProps, ImHeaderState> {
   state: ImHeaderState = { moreOpen: false };
 
   private renderAvatarCluster(): void {
@@ -592,9 +580,7 @@ export class ImChannelHeaderSurface extends StatefulComponent<
       </view>
 
       <view flexDirection="row" alignItems="center" gap={6} flexShrink={0}>
-        {vm.statusText && (
-          <label value={vm.statusText} font={tokens.fonts.meta} color={c.warning} numberOfLines={1} />
-        )}
+        {vm.statusText && <label value={vm.statusText} font={tokens.fonts.meta} color={c.warning} numberOfLines={1} />}
 
         {vm.crewDeskLabel && vm.onOpenCrewDesk && (
           <view
@@ -699,11 +685,7 @@ export class ImChannelHeaderSurface extends StatefulComponent<
                 backgroundColor={c.surface}
                 borderWidth={0.5}
                 borderColor={c.border}
-                boxShadow={
-                  vm.dark
-                    ? "complex 0 8 24 rgba(0, 0, 0, 0.42)"
-                    : "complex 0 8 24 rgba(24, 24, 28, 0.12)"
-                }
+                boxShadow={vm.dark ? "complex 0 8 24 rgba(0, 0, 0, 0.42)" : "complex 0 8 24 rgba(24, 24, 28, 0.12)"}
                 zIndex={50}
                 accessibilityId="oc-im-header-menu"
               >
@@ -769,10 +751,7 @@ type ImDockStatusState = {
   workOpen: boolean;
 };
 
-export class ImDockStatusSurface extends StatefulComponent<
-  ImDockStatusSurfaceProps,
-  ImDockStatusState
-> {
+export class ImDockStatusSurface extends StatefulComponent<ImDockStatusSurfaceProps, ImDockStatusState> {
   state: ImDockStatusState = { workOpen: false };
 
   onRender(): void {
@@ -880,17 +859,11 @@ export class ImDockStatusSurface extends StatefulComponent<
                   backgroundColor={c.surface}
                   borderWidth={0.5}
                   borderColor={c.border}
-                  boxShadow={
-                    vm.dark
-                      ? "complex 0 8 24 rgba(0, 0, 0, 0.42)"
-                      : "complex 0 8 24 rgba(24, 24, 28, 0.12)"
-                  }
+                  boxShadow={vm.dark ? "complex 0 8 24 rgba(0, 0, 0, 0.42)" : "complex 0 8 24 rgba(24, 24, 28, 0.12)"}
                   zIndex={45}
                   accessibilityId="oc-im-work-popover"
                 >
-                  {vm.workModalTitle && (
-                    <label value={vm.workModalTitle} font={tokens.fonts.control} color={c.ink} />
-                  )}
+                  {vm.workModalTitle && <label value={vm.workModalTitle} font={tokens.fonts.control} color={c.ink} />}
                   {vm.workItems && vm.workItems.length > 0 ? (
                     <view gap={6}>
                       {vm.workItems.forEach((w) => {
@@ -901,9 +874,7 @@ export class ImDockStatusSurface extends StatefulComponent<
                       })}
                     </view>
                   ) : (
-                    vm.workEmptyLabel && (
-                      <label value={vm.workEmptyLabel} font={tokens.fonts.meta} color={c.muted} />
-                    )
+                    vm.workEmptyLabel && <label value={vm.workEmptyLabel} font={tokens.fonts.meta} color={c.muted} />
                   )}
                 </view>
               )}
@@ -1218,21 +1189,13 @@ export class ImForwardModalSurface extends Component<ImForwardModalProps> {
         <label value={vm.description} font={tokens.fonts.meta} color={c.muted} numberOfLines={3} />
       </view>
 
-      <view
-        padding={10}
-        borderRadius={10}
-        backgroundColor={c.recessed}
-        borderWidth={0.5}
-        borderColor={c.border}
-      >
+      <view padding={10} borderRadius={10} backgroundColor={c.recessed} borderWidth={0.5} borderColor={c.border}>
         <label value={vm.previewText} font={tokens.fonts.meta} color={c.ink} numberOfLines={3} />
       </view>
 
       {vm.mode === "forward" && (
         <view gap={8}>
-          {vm.destinationLabel && (
-            <label value={vm.destinationLabel} font={tokens.fonts.control} color={c.ink} />
-          )}
+          {vm.destinationLabel && <label value={vm.destinationLabel} font={tokens.fonts.control} color={c.ink} />}
           <view
             flexDirection="row"
             alignItems="center"

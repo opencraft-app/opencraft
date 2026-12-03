@@ -42,7 +42,8 @@ import { formatAssistantDisplayName, normalizeAssistantActor } from './assistant
 import { ValdiCrewDeskModal, useValdiDarkTheme, useValdiTouch } from './inbox-valdi-modals';
 import { CHANNELS_HOST_ID, FORWARDED_RECORD_MIME, type ChannelMessage, type ChannelSummary } from '@opencraft/appserver-protocol';
 import { isCurrentAssistantWork } from '@opencraft/appserver-protocol/assistant-work';
-import { compileMarkdownToValdiBlocks, createConversationKey, encodeConversationKey, renderValdiBlocksToHtml } from '@opencraft/chat-core';
+import { createConversationKey, encodeConversationKey } from '@opencraft/chat-core';
+import { compileMarkdownToValdiBlocks, renderValdiBlocksToHtml } from '@opencraft/chat-core/valdi-timeline-projection';
 import { MessageTimeline } from '@opencraft/chat-render-web/message-timeline';
 import { WebChatDocument, resolveStandardChatResource, writeToClipboard } from '@opencraft/chat-render-web';
 import { createEmptyComposerDocument, createClientId, createComposerController, type ComposerAttachment, type ComposerCatalog, type ComposerController, type ComposerSubmissionAcceptance, type SubmitIntent } from '@opencraft/composer-core';

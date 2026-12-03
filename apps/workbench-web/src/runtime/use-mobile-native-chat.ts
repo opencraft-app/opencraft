@@ -32,11 +32,7 @@ export function clearMobileNativeChatUrlOverride(): void {
  */
 export function useMobileNativeChatEnabled(): boolean {
   const preferences = useUiPreferencesRuntime();
-  const snapshot = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.getSnapshot,
-    preferences.getSnapshot,
-  );
+  const snapshot = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot, preferences.getSnapshot);
   if (!hasNativeValdiChatCapability()) return false;
   if (typeof window !== "undefined") {
     const override = resolveMobileNativeChatOverride(window.location.search);

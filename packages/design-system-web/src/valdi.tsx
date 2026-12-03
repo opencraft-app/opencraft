@@ -1,12 +1,15 @@
 import {
-  createContext,
-  useContext,
   useLayoutEffect,
   useRef,
   type CSSProperties,
   type ReactNode,
 } from "react";
 import { isTouchPresentation, subscribeTouchPresentation } from "./input-presentation";
+import {
+  TimelineEngineProvider,
+  useTimelineEngineContext,
+  type TimelineEngineKind,
+} from "./timeline-engine";
 import {
   ValdiWebRenderer,
   ZERO_WINDOW_SAFE_AREA,
@@ -32,23 +35,7 @@ import {
   type WindowSafeArea,
 } from "../vendor/valdi-web/valdi-web-bundle.mjs";
 
-export type TimelineEngineKind = "web" | "valdi";
-
-const TimelineEngineContext = createContext<TimelineEngineKind>("web");
-
-export function TimelineEngineProvider({
-  value,
-  children,
-}: {
-  readonly value: TimelineEngineKind;
-  readonly children: ReactNode;
-}) {
-  return <TimelineEngineContext.Provider value={value}>{children}</TimelineEngineContext.Provider>;
-}
-
-export function useTimelineEngineContext(): TimelineEngineKind {
-  return useContext(TimelineEngineContext);
-}
+export { TimelineEngineProvider, useTimelineEngineContext, type TimelineEngineKind };
 
 export {
   ActionSheet,

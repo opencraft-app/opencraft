@@ -144,7 +144,7 @@ export function createWorkbenchChunkGroups(
     },
     {
       name: "workbench-context",
-      test: /(?:\/runtime\/(?:appserver-runtime-context\.tsx|workbench-application-services\.ts)|\/components\/conversation-appearance\.(?:tsx|scss)|\/packages\/ui-preferences\/src\/(?:index|conversation-appearance)\.ts)$/,
+      test: /(?:\/runtime\/(?:appserver-runtime-context\.tsx|workbench-application-services\.ts)|\/components\/conversation-appearance\.(?:tsx|scss)|\/packages\/ui-preferences\/src\/(?:index|conversation-appearance)\.ts|\/packages\/design-system-web\/src\/timeline-engine\.tsx)$/,
       includeDependenciesRecursively: false,
     },
     // Keep the injected page implementation separate from the startup
@@ -169,6 +169,17 @@ export function createWorkbenchChunkGroups(
     {
       name: "liquid-glass-optics",
       test: /\/packages\/design-system-web\/src\/liquid-glass-map\.tsx$/,
+      includeDependenciesRecursively: false,
+    },
+    // Valdi Web runtime stays demand-loaded; small-module merging must never hoist it into bootstrap.
+    {
+      name: "valdi-web-runtime",
+      test: /(?:\/packages\/design-system-web\/(?:src\/valdi\.tsx|vendor\/valdi-web\/)|\/packages\/design-system-valdi\/)/,
+      includeDependenciesRecursively: false,
+    },
+    {
+      name: "composer-model-menu",
+      test: /\/packages\/composer-editor\/src\/composer-model-menu\.tsx$/,
       includeDependenciesRecursively: false,
     },
     // Optional document engines also import server rendering helpers; keep those

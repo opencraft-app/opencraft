@@ -435,7 +435,8 @@ const ZH_CN_COPY: NativeAppCopy = {
     connectingSubtitle: "正在连接…",
     reconnectingSubtitle: "正在重连…",
     emptyHeading: "今天想构建或探索什么？",
-    emptyOfflineDescription: "当前为离线原生草稿模式。你可以直接发送消息预览原生时间线渲染，也可以点击左下角切换模型与推理强度。",
+    emptyOfflineDescription:
+      "当前为离线原生草稿模式。你可以直接发送消息预览原生时间线渲染，也可以点击左下角切换模型与推理强度。",
     emptyConnectedDescription: "直接输入指令、输入 @ 引用上下文或输入 / 选择技能命令。",
     composerPlaceholder: "输入任务、问题，或输入 @ 与 / 调用上下文…",
     composerOfflinePlaceholder: "输入任意内容体验 120fps 原生对话，或连接服务器执行真实任务…",
@@ -452,7 +453,8 @@ const ZH_CN_COPY: NativeAppCopy = {
     permissionFullAuto: "全自动沙盒",
     permissionFullAutoDesc: "在受信沙盒中自动执行命令与修改",
     offlineTurnReplyIntro: "当前处于 **OpenCraft 纯原生离线草稿模式**（零 `WKWebView`）。",
-    offlineTurnReplyBody: "你的消息已通过 `SCValdiRuntime` 原生排版引擎渲染。前往 **设置 → 服务器连接** 配对你的 OpenCraft AppServer 后，即可流式执行真实 Agent 任务、工具调用与代码变更审查。",
+    offlineTurnReplyBody:
+      "你的消息已通过 `SCValdiRuntime` 原生排版引擎渲染。前往 **设置 → 服务器连接** 配对你的 OpenCraft AppServer 后，即可流式执行真实 Agent 任务、工具调用与代码变更审查。",
     thinkingLabel: "正在思考…",
     activityHeaderWorking: "正在执行工具调用",
     activityHeaderDone: "已完成工具步骤",
@@ -576,13 +578,15 @@ const ZH_CN_COPY: NativeAppCopy = {
       rightPanelTitle: "宽屏保留常驻侧边导航",
       rightPanelDescription: "在 iPad 横屏等宽视口下保持左侧会话与导航分栏常驻。",
       composerEngineTitle: "输入框渲染引擎",
-      composerEngineDescription: "切换 Web ProseMirror 编辑器与 Valdi 原生输入框；选择 Web 将进入混合工作台以便对比切换。",
+      composerEngineDescription:
+        "切换 Web ProseMirror 编辑器与 Valdi 原生输入框；选择 Web 将进入混合工作台以便对比切换。",
       timelineEngineTitle: "消息时间线引擎",
       timelineEngineDescription: "切换普通 Web DOM 对话流与 Valdi 原子化消息卡片；选择 Web 将进入混合工作台。",
       engineWebLabel: "Web",
       engineValdiLabel: "Valdi",
       pureNativeTitle: "120fps 纯原生零 WebView 壳层",
-      pureNativeDescription: "开启时整机由 SCValdiRuntime 原生渲染；关闭后进入混合工作台，可自由混搭 Web 与 Valdi 对话流和输入框。",
+      pureNativeDescription:
+        "开启时整机由 SCValdiRuntime 原生渲染；关闭后进入混合工作台，可自由混搭 Web 与 Valdi 对话流和输入框。",
       notificationsGroup: "原生通知",
       notifyTitle: "后台任务完成通知",
       notifyDescription: "当会话轮次完成或需要人工审批时发送 iOS / iPadOS 原生通知。",
@@ -790,7 +794,8 @@ const EN_US_COPY: NativeAppCopy = {
   },
   welcome: {
     title: "Welcome to OpenCraft Native",
-    subtitle: "100% pure Valdi UIKit rendering with zero WebView overhead. Connect an OpenCraft AppServer or explore offline at 120fps.",
+    subtitle:
+      "100% pure Valdi UIKit rendering with zero WebView overhead. Connect an OpenCraft AppServer or explore offline at 120fps.",
     connectGroupTitle: "Get started",
     scanQrTitle: "Scan pairing QR code",
     connectServerTitle: "Connect to server URL",
@@ -812,7 +817,8 @@ const EN_US_COPY: NativeAppCopy = {
     connectingSubtitle: "Connecting…",
     reconnectingSubtitle: "Reconnecting…",
     emptyHeading: "What would you like to build?",
-    emptyOfflineDescription: "You are in pure native draft mode. Send a message to preview native timeline typography, or tap the model pill below to inspect the native sheet.",
+    emptyOfflineDescription:
+      "You are in pure native draft mode. Send a message to preview native timeline typography, or tap the model pill below to inspect the native sheet.",
     emptyConnectedDescription: "Ask anything, type @ to reference context, or type / for commands.",
     composerPlaceholder: "Ask anything, or type @ and / for context…",
     composerOfflinePlaceholder: "Type a message to preview 120fps native chat, or connect a server…",
@@ -829,7 +835,8 @@ const EN_US_COPY: NativeAppCopy = {
     permissionFullAuto: "Full sandbox auto",
     permissionFullAutoDesc: "Run commands and edits automatically inside the sandbox",
     offlineTurnReplyIntro: "Running in **OpenCraft Pure Native Offline Mode** (zero `WKWebView`).",
-    offlineTurnReplyBody: "This response is rendered directly by `SCValdiRuntime` native UIKit views. Open **Settings → Server Connection** to pair your OpenCraft AppServer for live streaming agent turns, tool execution, and diff review.",
+    offlineTurnReplyBody:
+      "This response is rendered directly by `SCValdiRuntime` native UIKit views. Open **Settings → Server Connection** to pair your OpenCraft AppServer for live streaming agent turns, tool execution, and diff review.",
     thinkingLabel: "Thinking…",
     activityHeaderWorking: "Running agent tools",
     activityHeaderDone: "Completed tool steps",
@@ -911,10 +918,12 @@ const EN_US_COPY: NativeAppCopy = {
       title: "Appearance",
       subtitle: "Customize language, container UI density, color mode, and native surface themes.",
       interfaceGroupTitle: "Interface & UI Density",
-      interfaceGroupDescription: "Container environment tokens cascade automatically to every control and chat surface.",
+      interfaceGroupDescription:
+        "Container environment tokens cascade automatically to every control and chat surface.",
       languageTitle: "Language",
       touchTitle: "Touch-friendly interface",
-      touchDescription: "Automatically adapts to iPad touch input; switch to Compact for 32pt desktop metrics with Magic Keyboard.",
+      touchDescription:
+        "Automatically adapts to iPad touch input; switch to Compact for 32pt desktop metrics with Magic Keyboard.",
       touchAuto: "Auto",
       touchOn: "On",
       touchOff: "Compact",
@@ -953,13 +962,16 @@ const EN_US_COPY: NativeAppCopy = {
       rightPanelTitle: "Keep persistent split sidebar on wide screens",
       rightPanelDescription: "Keep the 288pt navigation and conversation sidebar visible on landscape iPad.",
       composerEngineTitle: "Composer editor engine",
-      composerEngineDescription: "Switch between the Web ProseMirror editor and the Valdi composer; selecting Web enters the hybrid workbench.",
+      composerEngineDescription:
+        "Switch between the Web ProseMirror editor and the Valdi composer; selecting Web enters the hybrid workbench.",
       timelineEngineTitle: "Message timeline engine",
-      timelineEngineDescription: "Switch between Web DOM chat and atomic Valdi message surfaces; selecting Web enters the hybrid workbench.",
+      timelineEngineDescription:
+        "Switch between Web DOM chat and atomic Valdi message surfaces; selecting Web enters the hybrid workbench.",
       engineWebLabel: "Web",
       engineValdiLabel: "Valdi",
       pureNativeTitle: "120fps pure native zero-WebView shell",
-      pureNativeDescription: "Renders the entire app in SCValdiRuntime. Turn off to mix and match Web and Valdi chat/composer engines.",
+      pureNativeDescription:
+        "Renders the entire app in SCValdiRuntime. Turn off to mix and match Web and Valdi chat/composer engines.",
       notificationsGroup: "System notifications",
       notifyTitle: "Turn completion & approval alerts",
       notifyDescription: "Deliver native iOS / iPadOS notifications when turns finish or await approval.",

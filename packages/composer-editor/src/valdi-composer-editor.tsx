@@ -26,26 +26,28 @@ import type {
 import { encodeConversationRef, parseConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { FormattedMessage, useIntl } from "@opencraft/i18n/react";
 import {
-  ComposerTextProjectionSession,
   composerDocumentToPlainText,
   composerTrailingControls,
   encodeComposerTarget,
   invertComposerFollowUpAction,
   isComposerDocumentEmpty,
-  isSelectionInsideMultilineBlock,
-  queryComposerTrigger,
   reasoningCapability,
   resolveComposerFollowUpAction,
   resolveModelSelection,
   resolveReasoningEffort,
   shouldSearchComposerCatalog,
-  type ComposerAtomicInline,
   type ComposerController,
   type ComposerDocument,
   type ComposerFollowUpAction,
-  type ComposerTriggerMatch,
   type SubmitIntent,
 } from "@opencraft/composer-core";
+import {
+  ComposerTextProjectionSession,
+  isSelectionInsideMultilineBlock,
+  queryComposerTrigger,
+  type ComposerAtomicInline,
+  type ComposerTriggerMatch,
+} from "@opencraft/composer-core/text-projection";
 import {
   Suspense,
   forwardRef,
@@ -133,10 +135,7 @@ function useTouchTextEntryActive(): boolean {
     });
     return () => observer.disconnect();
   }, []);
-  const getSnapshot = useCallback(
-    () => (typeof document === "undefined" ? false : isTouchTextEntry(document)),
-    [],
-  );
+  const getSnapshot = useCallback(() => (typeof document === "undefined" ? false : isTouchTextEntry(document)), []);
   return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 
@@ -183,6 +182,8 @@ export function suggestionIconName(suggestion: Suggestion): IconName {
   return "file";
 }
 
+export { useValdiModelPickerModel } from "./composer-model-menu";
+
 export function suggestionToAtomicInline(suggestion: Suggestion): ComposerAtomicInline {
   if (suggestion.kind === "command") {
     return {
@@ -203,8 +204,7 @@ export function suggestionToAtomicInline(suggestion: Suggestion): ComposerAtomic
     };
   }
   const rawKind = suggestion.metadata?.mentionKind;
-  const mentionKind =
-    rawKind === "thread" || rawKind === "agent" || rawKind === "person" ? rawKind : "generic";
+  const mentionKind = rawKind === "thread" || rawKind === "agent" || rawKind === "person" ? rawKind : "generic";
   return {
     type: "mention",
     id: suggestion.id,
@@ -282,10 +282,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     const touch = useComposerTouchDensity();
     const touchTextEntry = useTouchTextEntryActive();
 
-    const admittedFollowUpAction = resolveComposerFollowUpAction(
-      preferredFollowUpAction,
-      availableFollowUpActions,
-    );
+    const admittedFollowUpAction = resolveComposerFollowUpAction(preferredFollowUpAction, availableFollowUpActions);
     const defaultFollowUpAction = admittedFollowUpAction ?? preferredFollowUpAction;
     const handoffActive = useSyncExternalStore(
       controller.subscribe,
@@ -322,17 +319,9 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     }
     const projectionSession = sessionHolderRef.current.session;
 
-    const composerSnapshot = useSyncExternalStore(
-      controller.subscribe,
-      controller.getSnapshot,
-      controller.getSnapshot,
-    );
+    const composerSnapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const attachmentSession = attachmentPreviewSession(controller);
-    useSyncExternalStore(
-      attachmentSession.subscribe,
-      attachmentSession.getVersion,
-      attachmentSession.getVersion,
-    );
+    useSyncExternalStore(attachmentSession.subscribe, attachmentSession.getVersion, attachmentSession.getVersion);
     const inputInteraction = useSyncExternalStore(
       controller.subscribeInputInteraction,
       controller.getInputInteractionSnapshot,
@@ -390,12 +379,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             if (sel && typeof sel.setBaseAndExtent === "function" && textNode) {
               const maxLen = textNode.textContent?.length ?? 0;
               try {
-                sel.setBaseAndExtent(
-                  textNode,
-                  Math.min(sStart, maxLen),
-                  textNode,
-                  Math.min(sEnd, maxLen),
-                );
+                sel.setBaseAndExtent(textNode, Math.min(sStart, maxLen), textNode, Math.min(sEnd, maxLen));
               } catch {
                 /* JSDOM fallback handled by bufferSync */
               }
@@ -488,8 +472,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     const [compactOverlay, setCompactOverlay] = useState(false);
 
     useLayoutEffect(() => {
-      const overlayContent =
-        stackRef.current?.closest<HTMLElement>(".thread-composer-overlay__content") ?? null;
+      const overlayContent = stackRef.current?.closest<HTMLElement>(".thread-composer-overlay__content") ?? null;
       if (!overlayContent) {
         setCompactOverlay(false);
         return;
@@ -565,10 +548,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
 
     const syncSuggestions = useCallback(() => {
       if (composingRef.current) return;
-      const candidate = queryComposerTrigger(
-        projectionSession.projection,
-        projectionSession.selection,
-      );
+      const candidate = queryComposerTrigger(projectionSession.projection, projectionSession.selection);
       const dismissed = dismissedSuggestionRef.current;
       const isDismissed =
         candidate !== null &&
@@ -580,9 +560,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       if (!isDismissed) dismissedSuggestionRef.current = null;
       const next =
         isDismissed ||
-        (candidate?.kind === "mention" &&
-          !mentionSuggestionsEnabled &&
-          !conversationReferencesRef.current)
+        (candidate?.kind === "mention" && !mentionSuggestionsEnabled && !conversationReferencesRef.current)
           ? null
           : candidate;
       const previous = suggestionQueryRef.current;
@@ -595,8 +573,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         return;
       }
       filteredSuggestionsRef.current = [];
-      suggestionLoadingRef.current =
-        next?.kind === "skill" || (agentMentions && next?.kind === "mention");
+      suggestionLoadingRef.current = next?.kind === "skill" || (agentMentions && next?.kind === "mention");
       suggestionQueryRef.current = next;
       selectedSuggestionRef.current = 0;
       setSuggestionQuery(next);
@@ -605,10 +582,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
 
     // Sync external Controller draft changes (including Web -> Valdi live switching!)
     useLayoutEffect(() => {
-      const changed = projectionSession.syncExternalDraft(
-        composerSnapshot.draft.id,
-        composerSnapshot.input.document,
-      );
+      const changed = projectionSession.syncExternalDraft(composerSnapshot.draft.id, composerSnapshot.input.document);
       if (changed) {
         requestBufferSync(projectionSession.displayText, projectionSession.selection);
         syncSuggestions();
@@ -655,8 +629,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       return source === null ? [] : [{ id: attachment.id, name: attachment.name, source }];
     });
     const selectedPreview =
-      imagePreview?.draftId === draftId &&
-      previewImages.some((image) => image.id === imagePreview.attachmentId)
+      imagePreview?.draftId === draftId && previewImages.some((image) => image.id === imagePreview.attachmentId)
         ? imagePreview
         : null;
 
@@ -684,8 +657,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     }, [controller, composerSnapshot.draft.id, composerSnapshot.draft.target.type, newThreadDefaultPermission]);
 
     const catalogDefaultModel = resolveModelSelection(catalogModels, undefined);
-    const existingConversation =
-      composerSnapshot.draft.target.type !== "new-thread" && !composerSnapshot.draft.handoff;
+    const existingConversation = composerSnapshot.draft.target.type !== "new-thread" && !composerSnapshot.draft.handoff;
     const selectedModelValue = modelDisplayOnly
       ? (effectiveSelections?.model ?? null)
       : modelSelectionPolicy === "host-default"
@@ -697,9 +669,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     const modelUnavailable =
       !existingConversation &&
       selectedModelValue !== null &&
-      !catalogModels.some(
-        (model) => model.value === selectedModelValue || model.id === selectedModelValue,
-      );
+      !catalogModels.some((model) => model.value === selectedModelValue || model.id === selectedModelValue);
     const modelSelectionBlocked =
       !existingConversation &&
       selectionCatalog !== undefined &&
@@ -743,9 +713,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       composerSnapshot.draft.selections.serviceTier !== undefined
         ? composerSnapshot.draft.selections.serviceTier
         : effectiveSelections?.serviceTier;
-    const displayServiceTier = modelDisplayOnly
-      ? effectiveSelections?.serviceTier
-      : requestedServiceTier;
+    const displayServiceTier = modelDisplayOnly ? effectiveSelections?.serviceTier : requestedServiceTier;
     const displayFast =
       modelDisplayOnly || existingConversation
         ? displayServiceTier === "fast" ||
@@ -755,9 +723,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             ),
           )
         : undefined;
-    const selectedServiceTier = selectedModel?.serviceTiers?.some(
-      (tier) => tier.id === requestedServiceTier,
-    )
+    const selectedServiceTier = selectedModel?.serviceTiers?.some((tier) => tier.id === requestedServiceTier)
       ? (requestedServiceTier ?? null)
       : null;
 
@@ -765,17 +731,14 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     const effectiveDisplayPermissionValue =
       effectivePermissionValue === null
         ? null
-        : (catalogPermissions.find(
-            (permission) => permission.nativeProfileId === effectivePermissionValue,
-          )?.value ?? effectivePermissionValue);
-    const requestedPermissionValue =
-      composerSnapshot.draft.selections.permissionProfile ?? effectivePermissionValue;
+        : (catalogPermissions.find((permission) => permission.nativeProfileId === effectivePermissionValue)?.value ??
+          effectivePermissionValue);
+    const requestedPermissionValue = composerSnapshot.draft.selections.permissionProfile ?? effectivePermissionValue;
     const selectedPermissionValue =
       requestedPermissionValue === null
         ? null
-        : (catalogPermissions.find(
-            (permission) => permission.nativeProfileId === requestedPermissionValue,
-          )?.value ?? requestedPermissionValue);
+        : (catalogPermissions.find((permission) => permission.nativeProfileId === requestedPermissionValue)?.value ??
+          requestedPermissionValue);
     const selectedPermission =
       catalogPermissions.find((permission) => permission.value === selectedPermissionValue) ?? null;
 
@@ -789,8 +752,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           return;
         }
         const supportsCurrentEffort =
-          selectedEffortValue !== null &&
-          model.efforts.some((effort) => effort.value === selectedEffortValue);
+          selectedEffortValue !== null && model.efforts.some((effort) => effort.value === selectedEffortValue);
         const effort = resolveReasoningEffort(
           reasoningCapability(
             model.efforts.map((candidate) => candidate.value),
@@ -908,12 +870,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     );
 
     useEffect(() => {
-      if (
-        !resolveAgentCycleShortcut ||
-        disabled ||
-        modelDisplayOnly ||
-        modelSelectionPolicy !== "user"
-      ) {
+      if (!resolveAgentCycleShortcut || disabled || modelDisplayOnly || modelSelectionPolicy !== "user") {
         return;
       }
       const handleAgentCycle = (event: KeyboardEvent) => {
@@ -922,17 +879,13 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         if (direction === 0) return;
         const path = event.composedPath();
         if (
-          path.some(
-            (target) =>
-              target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]'),
-          )
+          path.some((target) => target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]'))
         ) {
           return;
         }
         if (
           voiceActiveRef.current ||
-          (document.activeElement instanceof Element &&
-            document.activeElement.closest("[inert]") !== null)
+          (document.activeElement instanceof Element && document.activeElement.closest("[inert]") !== null)
         ) {
           return;
         }
@@ -964,8 +917,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     ]);
 
     const manageModels =
-      selectionCatalog?.agentGroups?.find((group) => group.active)?.manage ??
-      selectionCatalog?.onConfigureModels;
+      selectionCatalog?.agentGroups?.find((group) => group.active)?.manage ?? selectionCatalog?.onConfigureModels;
 
     const modelPicker = useValdiModelPickerModel({
       open: openPicker === "intelligence",
@@ -994,16 +946,11 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
 
     // Catalog & reference search (exact parity with OpenCraftComposer)
     const catalogQueryKind =
-      suggestionQuery?.kind === "skill" || suggestionQuery?.kind === "mention"
-        ? suggestionQuery.kind
-        : null;
-    const catalogQueryText =
-      catalogQueryKind === null ? "" : (suggestionQuery?.query.trim() ?? "");
+      suggestionQuery?.kind === "skill" || suggestionQuery?.kind === "mention" ? suggestionQuery.kind : null;
+    const catalogQueryText = catalogQueryKind === null ? "" : (suggestionQuery?.query.trim() ?? "");
     const catalogTargetKey = encodeComposerTarget(composerSnapshot.draft.target);
     const catalogModel =
-      catalogQueryKind === "skill" && !existingConversation
-        ? (selectedModelValue ?? undefined)
-        : undefined;
+      catalogQueryKind === "skill" && !existingConversation ? (selectedModelValue ?? undefined) : undefined;
     const catalogSearchActive =
       !composing &&
       catalogQueryKind !== null &&
@@ -1018,10 +965,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       catalogQueryKind === "skill" ? catalogRevision : 0,
     ]);
     const referencesActive =
-      !composing &&
-      catalogQueryKind === "mention" &&
-      !agentMentions &&
-      conversationReferences !== null;
+      !composing && catalogQueryKind === "mention" && !agentMentions && conversationReferences !== null;
     const currentReferences =
       referenceResult?.key === catalogRequestKey &&
       referenceResult.port === conversationReferences &&
@@ -1036,8 +980,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       catalogResult.controller === controller
         ? catalogResult
         : null;
-    const catalogSuggestions =
-      currentCatalogResult?.phase === "ready" ? currentCatalogResult.items : [];
+    const catalogSuggestions = currentCatalogResult?.phase === "ready" ? currentCatalogResult.items : [];
     const catalogLoading =
       catalogSearchActive &&
       catalog !== undefined &&
@@ -1066,12 +1009,9 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             )
           : [...referenceSuggestions, ...(catalogSearchActive ? catalogSuggestions : [])];
 
-    const previousSelectedId =
-      filteredSuggestionsRef.current[selectedSuggestionRef.current]?.id;
+    const previousSelectedId = filteredSuggestionsRef.current[selectedSuggestionRef.current]?.id;
     const preservedSelection =
-      previousSelectedId === undefined
-        ? -1
-        : filteredSuggestions.findIndex((item) => item.id === previousSelectedId);
+      previousSelectedId === undefined ? -1 : filteredSuggestions.findIndex((item) => item.id === previousSelectedId);
     filteredSuggestionsRef.current = filteredSuggestions;
     suggestionLoadingRef.current = catalogLoading || referencesLoading;
 
@@ -1204,9 +1144,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
     const showSuggestions =
       !voiceActive &&
       suggestionQuery !== null &&
-      (filteredSuggestions.length > 0 ||
-        suggestionQuery.kind === "mention" ||
-        suggestionQuery.kind === "skill");
+      (filteredSuggestions.length > 0 || suggestionQuery.kind === "mention" || suggestionQuery.kind === "skill");
 
     useEffect(() => {
       if (openPicker === null && !addMenuOpen && !showSuggestions) return;
@@ -1219,9 +1157,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         const sr = host?.shadowRoot ?? null;
         const inShadowElement = (id: string) => {
           const el = sr?.getElementById(id);
-          return Boolean(
-            el && (path.includes(el) || (event.target instanceof Node && el.contains(event.target))),
-          );
+          return Boolean(el && (path.includes(el) || (event.target instanceof Node && el.contains(event.target))));
         };
         if (openPicker !== null || addMenuOpen) {
           const keepOverlay =
@@ -1237,11 +1173,9 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           }
         }
         if (showSuggestions) {
-          const insideRoot =
-            path.includes(root) || (event.target instanceof Node && root.contains(event.target));
+          const insideRoot = path.includes(root) || (event.target instanceof Node && root.contains(event.target));
           const insideSuggestions = inShadowElement("oc-valdi-composer-suggestions");
-          const insideInput =
-            inShadowElement("oc-valdi-composer-input") || inShadowElement("oc-composer-mention-btn");
+          const insideInput = inShadowElement("oc-valdi-composer-input") || inShadowElement("oc-composer-mention-btn");
           if (!insideSuggestions && (!insideRoot || !insideInput)) {
             dismissSuggestions();
           }
@@ -1312,9 +1246,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
 
     const removeAttachment = useCallback(
       (id: string) => {
-        const attachment = controller
-          .getSnapshot()
-          .draft.attachments.find((candidate) => candidate.id === id);
+        const attachment = controller.getSnapshot().draft.attachments.find((candidate) => candidate.id === id);
         attachmentSession.remove(controller.getSnapshot().draft.id, id);
         controller.dispatch({ type: "remove-attachment", id });
         if (attachment !== undefined) {
@@ -1349,12 +1281,8 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       [controller, queuedSubmissions, onWithdrawQueuedSubmission],
     );
 
-    const localQueuedMessages = queuedSubmissions.filter((item) =>
-      item.deliveryState?.startsWith("local-"),
-    );
-    const serverQueuedMessages = queuedSubmissions.filter(
-      (item) => !item.deliveryState?.startsWith("local-"),
-    );
+    const localQueuedMessages = queuedSubmissions.filter((item) => item.deliveryState?.startsWith("local-"));
+    const serverQueuedMessages = queuedSubmissions.filter((item) => !item.deliveryState?.startsWith("local-"));
     const canWithdrawLocalMessage =
       isComposerDocumentEmpty(composerSnapshot.draft.document) &&
       composerSnapshot.draft.attachments.length === 0 &&
@@ -1506,21 +1434,13 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
                 ...(selectedModel && (!existingConversation || requestedEffort != null)
                   ? {
                       effort: selectedModel.policyRestrictedEfforts?.includes(
-                        intent.selections.effort ??
-                          effectiveEffort ??
-                          selectedModel.defaultEffort ??
-                          "",
+                        intent.selections.effort ?? effectiveEffort ?? selectedModel.defaultEffort ?? "",
                       )
-                        ? (intent.selections.effort ??
-                          effectiveEffort ??
-                          selectedModel.defaultEffort ??
-                          undefined)
+                        ? (intent.selections.effort ?? effectiveEffort ?? selectedModel.defaultEffort ?? undefined)
                         : resolveReasoningEffort(
                             reasoningCapability(
                               selectedModel.efforts.map((e) => e.value),
-                              selectedModel.efforts.some(
-                                (e) => e.value === selectedModel.defaultEffort,
-                              )
+                              selectedModel.efforts.some((e) => e.value === selectedModel.defaultEffort)
                                 ? selectedModel.defaultEffort
                                 : null,
                             ),
@@ -1568,9 +1488,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             throw new Error("Queued message editing is unavailable");
           }
           const followUpAction =
-            isStreaming && !intent.handoff
-              ? (followUpActionOverride ?? defaultFollowUpAction)
-              : null;
+            isStreaming && !intent.handoff ? (followUpActionOverride ?? defaultFollowUpAction) : null;
           const submission =
             editingQueuedSubmissionId === null
               ? onSubmit(intent, { followUpAction })
@@ -1601,9 +1519,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             controller.settleSubmission(
               submittedDraftId,
               intent,
-              typeof accepted === "object"
-                ? accepted
-                : { status: accepted === false ? "rejected" : "accepted" },
+              typeof accepted === "object" ? accepted : { status: accepted === false ? "rejected" : "accepted" },
             );
             if (accepted !== false && ownsVisibleDraft) finishQueueEdit();
             return;
@@ -1614,8 +1530,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             (!consumeSelectedCommand ||
               (controller.getSnapshot().draft.id === submittedDraftId &&
                 controller.getSnapshot().draft.document === consumedDocument)) &&
-            encodeComposerTarget(controller.getSnapshot().draft.target) ===
-              encodeComposerTarget(intent.target)
+            encodeComposerTarget(controller.getSnapshot().draft.target) === encodeComposerTarget(intent.target)
           ) {
             clear();
           } else {
@@ -1642,18 +1557,13 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             requestAnimationFrame(() => {
               if (
                 disabledRef.current ||
-                encodeComposerTarget(controller.getSnapshot().draft.target) !==
-                  encodeComposerTarget(intent.target)
+                encodeComposerTarget(controller.getSnapshot().draft.target) !== encodeComposerTarget(intent.target)
               ) {
                 return;
               }
               const doc = stackRef.current?.ownerDocument;
               const activeElement = doc?.activeElement ?? null;
-              if (
-                activeElement !== null &&
-                activeElement !== doc?.body &&
-                !stackRef.current?.contains(activeElement)
-              ) {
+              if (activeElement !== null && activeElement !== doc?.body && !stackRef.current?.contains(activeElement)) {
                 return;
               }
               controller.focus();
@@ -1775,18 +1685,12 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         const isCurrentSuggestion =
           suggestion.kind === "command"
             ? filteredSuggestionsRef.current.some(
-                (entry) =>
-                  entry.kind === "command" &&
-                  entry.id === suggestion.id &&
-                  entry.label === suggestion.label,
+                (entry) => entry.kind === "command" && entry.id === suggestion.id && entry.label === suggestion.label,
               )
             : filteredSuggestionsRef.current.includes(suggestion);
         if (query == null || composingRef.current || !isCurrentSuggestion) return;
 
-        const actualQuery = queryComposerTrigger(
-          projectionSession.projection,
-          projectionSession.selection,
-        );
+        const actualQuery = queryComposerTrigger(projectionSession.projection, projectionSession.selection);
         if (
           actualQuery?.kind !== query.kind ||
           actualQuery.from !== query.from ||
@@ -1807,8 +1711,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           if (
             replaced.projection.document.blocks.length === 1 &&
             replaced.projection.document.blocks[0]?.type === "paragraph" &&
-            composerDocumentToPlainText(replaced.projection.document).trim() ===
-              `/${suggestion.label}` &&
+            composerDocumentToPlainText(replaced.projection.document).trim() === `/${suggestion.label}` &&
             draft.attachments.length === 0 &&
             draft.context.length === 0
           ) {
@@ -1821,11 +1724,9 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         }
 
         const atomicInline = suggestionToAtomicInline(suggestion);
-        const inserted = projectionSession.insertAtomicInline(
-          atomicInline,
-          [query.from, query.to],
-          { trailingSpace: true },
-        );
+        const inserted = projectionSession.insertAtomicInline(atomicInline, [query.from, query.to], {
+          trailingSpace: true,
+        });
         controller.dispatch({ type: "set-document", document: inserted.projection.document });
         requestBufferSync(inserted.projection.text, inserted.selection);
         syncSuggestions();
@@ -1869,8 +1770,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           const duplicate = projectionSession.projection.atomicSpans.some(
             (span) =>
               span.inline.type === "mention" &&
-              (span.inline.id === mention.id ||
-                (Boolean(mention.uri) && span.inline.uri === mention.uri)),
+              (span.inline.id === mention.id || (Boolean(mention.uri) && span.inline.uri === mention.uri)),
           );
           if (duplicate) {
             requestEditorFocus(true);
@@ -1907,9 +1807,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           const sessionHandle = projectionSession.beginTransientInput();
           let closed = false;
           const ownsSession = () =>
-            !closed &&
-            transientGeneration === generation &&
-            mountedControllerRef.current === controller;
+            !closed && transientGeneration === generation && mountedControllerRef.current === controller;
           return {
             update(text: string) {
               if (!ownsSession()) return;
@@ -2061,12 +1959,9 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
 
     // Display labels for footer & rails
     const displayFamily =
-      modelSelectionPolicy === "user" && displayModel
-        ? modelChoiceFamilies([displayModel])[0]
-        : undefined;
+      modelSelectionPolicy === "user" && displayModel ? modelChoiceFamilies([displayModel])[0] : undefined;
     const encodedEffort = displayFamily?.variants[0]?.effort;
-    const fallbackModelLabel =
-      selectedModelValue === null ? null : readableModelIdentifier(selectedModelValue);
+    const fallbackModelLabel = selectedModelValue === null ? null : readableModelIdentifier(selectedModelValue);
     const rawModelLabel =
       displayFamily?.label ??
       displayModel?.label ??
@@ -2091,13 +1986,8 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           : selectedEffortValue);
     const effortIsDeclared =
       encodedEffort != null ||
-      (candidateEffort != null &&
-        (displayModel?.efforts.some((option) => option.value === candidateEffort) ?? false));
-    const visibleEffortValue = modelDisplayOnly
-      ? candidateEffort
-      : effortIsDeclared
-        ? candidateEffort
-        : null;
+      (candidateEffort != null && (displayModel?.efforts.some((option) => option.value === candidateEffort) ?? false));
+    const visibleEffortValue = modelDisplayOnly ? candidateEffort : effortIsDeclared ? candidateEffort : null;
     const selectedEffortObj =
       displayModel?.efforts.find((effort) => effort.value === visibleEffortValue) ??
       (visibleEffortValue == null
@@ -2108,9 +1998,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             description: null,
           });
     const effortLabel =
-      selectedEffortObj === null
-        ? undefined
-        : modelEffortLabel(intl, selectedEffortObj.value, selectedEffortObj.label);
+      selectedEffortObj === null ? undefined : modelEffortLabel(intl, selectedEffortObj.value, selectedEffortObj.label);
     const reasoningLabel = intl.formatMessage({
       id: "chat.reasoning",
       defaultMessage: "Reasoning",
@@ -2129,9 +2017,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       defaultMessage: "Permissions",
     });
     const storedPermissionMode =
-      selectedPermissionValue === null
-        ? null
-        : permissionModeFromStoredValue(selectedPermissionValue);
+      selectedPermissionValue === null ? null : permissionModeFromStoredValue(selectedPermissionValue);
     const permissionUnconfirmed = intl.formatMessage({
       id: "composer.permissions.unconfirmed",
       defaultMessage: "Permission not confirmed",
@@ -2158,11 +2044,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
 
     const trailingControls = composerTrailingControls({
       isResponseInProgress: isStreaming,
-      canSubmit:
-        !disabled &&
-        !submissionDisabled &&
-        !modelSelectionBlocked &&
-        composerSnapshot.canSubmit,
+      canSubmit: !disabled && !submissionDisabled && !modelSelectionBlocked && composerSnapshot.canSubmit,
       defaultFollowUpAction,
       availableFollowUpActions,
     });
@@ -2187,8 +2069,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
                   id: "chat.steerActiveResponse",
                   defaultMessage: "Steer active response",
                 })
-              : (sendLabel ??
-                intl.formatMessage({ id: "chat.send", defaultMessage: "Send message" }));
+              : (sendLabel ?? intl.formatMessage({ id: "chat.send", defaultMessage: "Send message" }));
 
     // Build Valdi view-model collections
     const localQueuedItems: readonly ComposerLocalQueuedItem[] = localQueuedMessages.map((item) => {
@@ -2327,123 +2208,113 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       defaultMessage: "Reorder queued message",
     });
 
-    const serverQueuedItems: readonly ComposerServerQueuedItem[] = serverQueuedMessages.map(
-      (item, index) => {
-        const imageSources = item.editableContent.attachments
-          .filter((att) => att.mimeType.startsWith("image/") && att.uri !== null)
-          .map((att) => att.uri!);
-        const hasImages = item.editableContent.attachments.some((att) =>
-          att.mimeType.startsWith("image/"),
-        );
-        const text =
-          composerDocumentToPlainText(item.editableContent.document).trim() ||
-          (hasImages ? "" : item.preview.trim());
-        const nonImageFileNames = item.editableContent.attachments
-          .filter((att) => !att.mimeType.startsWith("image/"))
-          .map((att) => att.name);
-        const preview =
-          [...new Set([text, ...nonImageFileNames].filter(Boolean))].join(" ") ||
-          (hasImages
-            ? intl.formatMessage({ id: "chat.queue.images", defaultMessage: "Image attachment" })
-            : intl.formatMessage({ id: "chat.queue.message", defaultMessage: "Queued message" }));
+    const serverQueuedItems: readonly ComposerServerQueuedItem[] = serverQueuedMessages.map((item, index) => {
+      const imageSources = item.editableContent.attachments
+        .filter((att) => att.mimeType.startsWith("image/") && att.uri !== null)
+        .map((att) => att.uri!);
+      const hasImages = item.editableContent.attachments.some((att) => att.mimeType.startsWith("image/"));
+      const text =
+        composerDocumentToPlainText(item.editableContent.document).trim() || (hasImages ? "" : item.preview.trim());
+      const nonImageFileNames = item.editableContent.attachments
+        .filter((att) => !att.mimeType.startsWith("image/"))
+        .map((att) => att.name);
+      const preview =
+        [...new Set([text, ...nonImageFileNames].filter(Boolean))].join(" ") ||
+        (hasImages
+          ? intl.formatMessage({ id: "chat.queue.images", defaultMessage: "Image attachment" })
+          : intl.formatMessage({ id: "chat.queue.message", defaultMessage: "Queued message" }));
 
-        const visibleSources = imageSources.slice(0, 3);
-        const imageUrls = visibleSources.flatMap((src) => {
-          if (/^(?:data:image\/|blob:|https?:\/\/)/iu.test(src)) return [src];
-          const resolved = resolvedQueuedImages[src];
-          return resolved ? [resolved] : [];
-        });
-        const hasUnresolvedImages = visibleSources.length > imageUrls.length;
-        const extraImageCount = imageSources.length > 3 ? imageSources.length - 3 : undefined;
+      const visibleSources = imageSources.slice(0, 3);
+      const imageUrls = visibleSources.flatMap((src) => {
+        if (/^(?:data:image\/|blob:|https?:\/\/)/iu.test(src)) return [src];
+        const resolved = resolvedQueuedImages[src];
+        return resolved ? [resolved] : [];
+      });
+      const hasUnresolvedImages = visibleSources.length > imageUrls.length;
+      const extraImageCount = imageSources.length > 3 ? imageSources.length - 3 : undefined;
 
-        const retryRecord =
-          item.unconfirmedTargetTurnId &&
-          retryUnconfirmedState[item.id]?.turnId === item.unconfirmedTargetTurnId
-            ? retryUnconfirmedState[item.id]
-            : undefined;
-        const rowBusy = item.operation !== "idle" || Boolean(retryRecord?.busy);
-        const deliveryStatusLabel = item.unconfirmedTargetTurnId
-          ? rowBusy
-            ? intl.formatMessage({ id: "chat.queue.retrying", defaultMessage: "Retrying…" })
-            : retryRecord?.failed
-              ? intl.formatMessage({
-                  id: "chat.queue.retryFailed",
-                  defaultMessage: "Could not retry",
-                })
-              : intl.formatMessage({
-                  id: "chat.queue.deliveryUnconfirmed",
-                  defaultMessage: "Delivery unconfirmed",
-                })
+      const retryRecord =
+        item.unconfirmedTargetTurnId && retryUnconfirmedState[item.id]?.turnId === item.unconfirmedTargetTurnId
+          ? retryUnconfirmedState[item.id]
           : undefined;
-
-        const canReorderRow =
-          Boolean(onReorderQueuedSubmissions) &&
-          serverQueuedMessages.length > 1 &&
-          item.reorderable !== false &&
-          item.actionable &&
-          !rowBusy &&
-          item.id !== editingQueuedSubmissionId;
-
-        const canAct =
-          item.actionable &&
-          !rowBusy &&
-          (editingQueuedSubmissionId === null || item.id === editingQueuedSubmissionId);
-        return {
-          id: item.id,
-          preview,
-          senderLabel: item.sender?.name,
-          imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
-          extraImageCount,
-          hasUnresolvedImages,
-          deliveryStatusLabel,
-          canRetryUnconfirmed:
-            Boolean(item.unconfirmedTargetTurnId) &&
-            item.retryable !== false &&
-            Boolean(onRetryUnconfirmedSteer),
-          retryUnconfirmedLabel: intl.formatMessage({
-            id: "chat.queue.retry",
-            defaultMessage: "Retry",
-          }),
-          retryBusy: rowBusy,
-          canMoveUp: canReorderRow && index > 0 && serverQueuedMessages[index - 1]?.reorderable !== false,
-          moveUpLabel: reorderLabel,
-          canMoveDown:
-            canReorderRow &&
-            index + 1 < serverQueuedMessages.length &&
-            serverQueuedMessages[index + 1]?.reorderable !== false,
-          moveDownLabel: reorderLabel,
-          editing: item.id === editingQueuedSubmissionId,
-          editLabel: canAct
-            ? intl.formatMessage({ id: "chat.queue.edit", defaultMessage: "Edit queued message" })
-            : undefined,
-          cancelEditLabel: intl.formatMessage({
-            id: "chat.queue.cancelEdit",
-            defaultMessage: "Cancel editing queued message",
-          }),
-          steerable:
-            canSteerQueueItem(item, isStreaming, supportsQueuedSteer) &&
-            !rowBusy &&
-            (editingQueuedSubmissionId === null || item.id === editingQueuedSubmissionId),
-          steerLabel: isStreaming
+      const rowBusy = item.operation !== "idle" || Boolean(retryRecord?.busy);
+      const deliveryStatusLabel = item.unconfirmedTargetTurnId
+        ? rowBusy
+          ? intl.formatMessage({ id: "chat.queue.retrying", defaultMessage: "Retrying…" })
+          : retryRecord?.failed
             ? intl.formatMessage({
-                id: "chat.queue.steer",
-                defaultMessage: "Steer with queued message",
+                id: "chat.queue.retryFailed",
+                defaultMessage: "Could not retry",
               })
             : intl.formatMessage({
-                id: "chat.queue.start",
-                defaultMessage: "Start queued message",
-              }),
-          deletable:
-            ((item.deletable ?? item.actionable) || Boolean(item.dismissible)) &&
-            !rowBusy &&
-            (editingQueuedSubmissionId === null || item.id === editingQueuedSubmissionId),
-          deleteLabel: intl.formatMessage({
-            id: "chat.queue.delete",
-            defaultMessage: "Delete queued message",
-          }),
-        };
-      },
-    );
+                id: "chat.queue.deliveryUnconfirmed",
+                defaultMessage: "Delivery unconfirmed",
+              })
+        : undefined;
+
+      const canReorderRow =
+        Boolean(onReorderQueuedSubmissions) &&
+        serverQueuedMessages.length > 1 &&
+        item.reorderable !== false &&
+        item.actionable &&
+        !rowBusy &&
+        item.id !== editingQueuedSubmissionId;
+
+      const canAct =
+        item.actionable && !rowBusy && (editingQueuedSubmissionId === null || item.id === editingQueuedSubmissionId);
+      return {
+        id: item.id,
+        preview,
+        senderLabel: item.sender?.name,
+        imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
+        extraImageCount,
+        hasUnresolvedImages,
+        deliveryStatusLabel,
+        canRetryUnconfirmed:
+          Boolean(item.unconfirmedTargetTurnId) && item.retryable !== false && Boolean(onRetryUnconfirmedSteer),
+        retryUnconfirmedLabel: intl.formatMessage({
+          id: "chat.queue.retry",
+          defaultMessage: "Retry",
+        }),
+        retryBusy: rowBusy,
+        canMoveUp: canReorderRow && index > 0 && serverQueuedMessages[index - 1]?.reorderable !== false,
+        moveUpLabel: reorderLabel,
+        canMoveDown:
+          canReorderRow &&
+          index + 1 < serverQueuedMessages.length &&
+          serverQueuedMessages[index + 1]?.reorderable !== false,
+        moveDownLabel: reorderLabel,
+        editing: item.id === editingQueuedSubmissionId,
+        editLabel: canAct
+          ? intl.formatMessage({ id: "chat.queue.edit", defaultMessage: "Edit queued message" })
+          : undefined,
+        cancelEditLabel: intl.formatMessage({
+          id: "chat.queue.cancelEdit",
+          defaultMessage: "Cancel editing queued message",
+        }),
+        steerable:
+          canSteerQueueItem(item, isStreaming, supportsQueuedSteer) &&
+          !rowBusy &&
+          (editingQueuedSubmissionId === null || item.id === editingQueuedSubmissionId),
+        steerLabel: isStreaming
+          ? intl.formatMessage({
+              id: "chat.queue.steer",
+              defaultMessage: "Steer with queued message",
+            })
+          : intl.formatMessage({
+              id: "chat.queue.start",
+              defaultMessage: "Start queued message",
+            }),
+        deletable:
+          ((item.deletable ?? item.actionable) || Boolean(item.dismissible)) &&
+          !rowBusy &&
+          (editingQueuedSubmissionId === null || item.id === editingQueuedSubmissionId),
+        deleteLabel: intl.formatMessage({
+          id: "chat.queue.delete",
+          defaultMessage: "Delete queued message",
+        }),
+      };
+    });
 
     const inlineSpans: readonly ComposerInlineTokenSpan[] = useMemo(() => {
       void projectionRevision;
@@ -2453,12 +2324,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       return projectionSession.projection.atomicSpans.map((span) => ({
         start: span.start,
         end: span.end,
-        kind:
-          span.inline.type === "command"
-            ? "command"
-            : span.inline.type === "resource"
-              ? "skill"
-              : "mention",
+        kind: span.inline.type === "command" ? "command" : span.inline.type === "resource" ? "skill" : "mention",
         clickableUri:
           span.inline.type === "mention" &&
           span.inline.mentionKind === "thread" &&
@@ -2467,16 +2333,10 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             ? span.inline.uri
             : undefined,
       }));
-    }, [
-      composerSnapshot.input.document,
-      conversationReferences,
-      projectionRevision,
-      projectionSession,
-    ]);
+    }, [composerSnapshot.input.document, conversationReferences, projectionRevision, projectionSession]);
 
     const queuePausedReason =
-      serverQueuedMessages.find((item) => !item.unconfirmedTargetTurnId && item.pausedReason)
-        ?.pausedReason ?? null;
+      serverQueuedMessages.find((item) => !item.unconfirmedTargetTurnId && item.pausedReason)?.pausedReason ?? null;
     const queueCanResume = serverQueuedMessages.some(
       (item) => item.actionable && item.pausedReason && item.resumable !== false,
     );
@@ -2515,8 +2375,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           ),
           subtitle: intl.formatMessage({
             id: "composer.agentHandoff.description",
-            defaultMessage:
-              "Your next message starts a new conversation with the selected Agent.",
+            defaultMessage: "Your next message starts a new conversation with the selected Agent.",
           }),
           removeLabel: intl.formatMessage({
             id: "composer.agentHandoff.cancel",
@@ -2526,68 +2385,63 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         }
       : undefined;
 
-    const attachmentCardItems: readonly ComposerAttachmentCardItem[] = attachments.map(
-      (attachment) => {
-        const isImage = attachment.mimeType.startsWith("image/");
-        const workInError =
-          attachment.metadata?.workInAttachmentError === "interrupted"
+    const attachmentCardItems: readonly ComposerAttachmentCardItem[] = attachments.map((attachment) => {
+      const isImage = attachment.mimeType.startsWith("image/");
+      const workInError =
+        attachment.metadata?.workInAttachmentError === "interrupted"
+          ? intl.formatMessage({
+              id: "workIn.attachmentInterrupted",
+              defaultMessage: "Attachment processing was interrupted. Add it again.",
+            })
+          : attachment.metadata?.workInAttachmentError === "machine-changed"
             ? intl.formatMessage({
-                id: "workIn.attachmentInterrupted",
-                defaultMessage: "Attachment processing was interrupted. Add it again.",
+                id: "workIn.attachmentOtherMachine",
+                defaultMessage: "This file is on the previous machine. Add it on this machine.",
               })
-            : attachment.metadata?.workInAttachmentError === "machine-changed"
-              ? intl.formatMessage({
-                  id: "workIn.attachmentOtherMachine",
-                  defaultMessage:
-                    "This file is on the previous machine. Add it on this machine.",
-                })
-              : null;
-        const previewUrl =
-          attachmentSession.previewUrl(draftId, attachment.id) ??
-          (attachment.uri !== null && /^data:image\//iu.test(attachment.uri)
-            ? attachment.uri
-            : undefined);
-        const progress = attachmentSession.progress(draftId, attachment.id);
-        const preparing =
-          attachment.lifecycle === "pending" ||
-          attachment.lifecycle === "processing" ||
-          attachment.lifecycle === "uploading";
-        const statusLabel =
-          workInError ??
-          (attachment.lifecycle === "failed"
-            ? (attachment.error ?? "Could not add file")
-            : preparing
-              ? progress
-                ? progress.loaded === progress.total && progress.source === "sent"
-                  ? intl.formatMessage({
-                      id: "composer.attachment.confirming",
-                      defaultMessage: "Processing…",
-                    })
-                  : `${Math.round((progress.loaded / progress.total) * 100)}%`
-                : intl.formatMessage({
-                    id: "composer.attachment.preparing",
-                    defaultMessage: "Preparing…",
+            : null;
+      const previewUrl =
+        attachmentSession.previewUrl(draftId, attachment.id) ??
+        (attachment.uri !== null && /^data:image\//iu.test(attachment.uri) ? attachment.uri : undefined);
+      const progress = attachmentSession.progress(draftId, attachment.id);
+      const preparing =
+        attachment.lifecycle === "pending" ||
+        attachment.lifecycle === "processing" ||
+        attachment.lifecycle === "uploading";
+      const statusLabel =
+        workInError ??
+        (attachment.lifecycle === "failed"
+          ? (attachment.error ?? "Could not add file")
+          : preparing
+            ? progress
+              ? progress.loaded === progress.total && progress.source === "sent"
+                ? intl.formatMessage({
+                    id: "composer.attachment.confirming",
+                    defaultMessage: "Processing…",
                   })
-              : attachmentByteLabel(attachment.size, intl));
-        return {
-          id: attachment.id,
-          name: attachment.name,
-          isImage,
-          previewUrl,
-          lifecycle: attachment.lifecycle,
-          statusLabel,
-          canRetry:
-            attachment.lifecycle === "failed" &&
-            attachmentSession.canRetry(draftId, attachment.id) &&
-            onResolveAttachment !== undefined,
-          retryLabel: `Retry ${attachment.name}`,
-          removeLabel: `Remove ${attachment.name}`,
-          openLabel: isImage
-            ? intl.formatMessage({ id: "chat.image.open", defaultMessage: "Open attached image" })
-            : undefined,
-        };
-      },
-    );
+                : `${Math.round((progress.loaded / progress.total) * 100)}%`
+              : intl.formatMessage({
+                  id: "composer.attachment.preparing",
+                  defaultMessage: "Preparing…",
+                })
+            : attachmentByteLabel(attachment.size, intl));
+      return {
+        id: attachment.id,
+        name: attachment.name,
+        isImage,
+        previewUrl,
+        lifecycle: attachment.lifecycle,
+        statusLabel,
+        canRetry:
+          attachment.lifecycle === "failed" &&
+          attachmentSession.canRetry(draftId, attachment.id) &&
+          onResolveAttachment !== undefined,
+        retryLabel: `Retry ${attachment.name}`,
+        removeLabel: `Remove ${attachment.name}`,
+        openLabel: isImage
+          ? intl.formatMessage({ id: "chat.image.open", defaultMessage: "Open attached image" })
+          : undefined,
+      };
+    });
 
     const suggestionsViewModel: ComposerSuggestionsViewModel | null = (() => {
       if (!showSuggestions || suggestionQuery == null) return null;
@@ -2670,11 +2524,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           id: "composer.context.hint",
           defaultMessage: "Type to search for files",
         });
-      } else if (
-        suggestionQuery.kind === "skill" &&
-        !catalogLoading &&
-        filteredSuggestions.length === 0
-      ) {
+      } else if (suggestionQuery.kind === "skill" && !catalogLoading && filteredSuggestions.length === 0) {
         statusText = intl.formatMessage({
           id: "composer.skills.empty",
           defaultMessage: "No skills found",
@@ -2745,8 +2595,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         return {
           id: suggestion.id,
           kind: suggestion.kind,
-          prefix:
-            suggestion.kind === "command" ? "/" : suggestion.kind === "skill" ? "" : "@",
+          prefix: suggestion.kind === "command" ? "/" : suggestion.kind === "skill" ? "" : "@",
           label: suggestion.label,
           detail: formattedDetail,
           icon: suggestionIconName(suggestion),
@@ -2769,23 +2618,21 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       };
     })();
 
-    const permissionItems: readonly ComposerPermissionItem[] = catalogPermissions.map(
-      (permission, index) => ({
-        id: permission.value,
-        label: displayPermissionLabel(permission, intl),
-        description: displayPermissionDescription(permission, intl) ?? undefined,
-        sectionHeading:
-          permission.mode == null && (index === 0 || catalogPermissions[index - 1]?.mode != null)
-            ? intl.formatMessage({
-                id: "composer.permissions.engineProfiles",
-                defaultMessage: "Engine profiles",
-              })
-            : undefined,
-        selected: permission.value === selectedPermissionValue,
-        disabled: permission.disabled,
-        dangerous: permission.mode === "full",
-      }),
-    );
+    const permissionItems: readonly ComposerPermissionItem[] = catalogPermissions.map((permission, index) => ({
+      id: permission.value,
+      label: displayPermissionLabel(permission, intl),
+      description: displayPermissionDescription(permission, intl) ?? undefined,
+      sectionHeading:
+        permission.mode == null && (index === 0 || catalogPermissions[index - 1]?.mode != null)
+          ? intl.formatMessage({
+              id: "composer.permissions.engineProfiles",
+              defaultMessage: "Engine profiles",
+            })
+          : undefined,
+      selected: permission.value === selectedPermissionValue,
+      disabled: permission.disabled,
+      dangerous: permission.mode === "full",
+    }));
 
     const dictationViewModel: ComposerDictationViewModel | null = inputInteraction
       ? {
@@ -2813,9 +2660,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
             !disabled &&
             !submissionDisabled &&
             !composerSnapshot.hasUnavailableAssets &&
-            (modelDisplayOnly ||
-              modelSelectionPolicy !== "user" ||
-              (selectedModelValue !== null && !modelUnavailable)),
+            (modelDisplayOnly || modelSelectionPolicy !== "user" || (selectedModelValue !== null && !modelUnavailable)),
           cancelLabel: intl.formatMessage({
             id: "chat.dictation.cancel",
             defaultMessage: "Cancel voice input",
@@ -2835,14 +2680,10 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       : null;
 
     const hasRichWebAddMenu = addMenuContent !== undefined && addMenuContent !== null;
-    const editorReadOnly =
-      disabled || voiceActive || composerSnapshot.draft.lifecycle.phase === "submitting";
+    const editorReadOnly = disabled || voiceActive || composerSnapshot.draft.lifecycle.phase === "submitting";
     const inMultilineBlock = useMemo(() => {
       void projectionRevision;
-      return isSelectionInsideMultilineBlock(
-        projectionSession.projection,
-        projectionSession.selection,
-      );
+      return isSelectionInsideMultilineBlock(projectionSession.projection, projectionSession.selection);
     }, [composerSnapshot.input.document, projectionRevision, projectionSession]);
 
     const viewModel: ComposerSurfaceProps = useMemo(
@@ -2906,26 +2747,20 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         executionHostLabel: executionTarget?.hostLabel,
         modelDisplayOnly: modelDisplayOnly || modelSelectionPolicy === "host-default",
         modelLabel:
-          modelDisplayOnly ||
-          modelSelectionPolicy === "user" ||
-          modelSelectionPolicy === "session"
+          modelDisplayOnly || modelSelectionPolicy === "user" || modelSelectionPolicy === "session"
             ? compactSelectedModelLabel
             : undefined,
         effortLabel: visibleEffortValue != null ? effortLabel : undefined,
         fastActive: Boolean(
           displayFast ??
-            selectedModel?.serviceTiers?.some(
-              (tier) =>
-                tier.id === selectedServiceTier &&
-                (tier.id === "fast" || tier.name.toLowerCase() === "fast"),
-            ),
+          selectedModel?.serviceTiers?.some(
+            (tier) => tier.id === selectedServiceTier && (tier.id === "fast" || tier.name.toLowerCase() === "fast"),
+          ),
         ),
         modelButtonAriaLabel: intelligenceLabel,
         modelDisabled: disabled,
         modelPickerOpen:
-          openPicker === "intelligence" &&
-          !modelPicker.delegatedToNativeSheet &&
-          Boolean(modelPicker.viewModel),
+          openPicker === "intelligence" && !modelPicker.delegatedToNativeSheet && Boolean(modelPicker.viewModel),
         modelPickerProps: modelPicker.viewModel,
         permissionsVisible: showPermissionPicker,
         permissionLabel: permissionSelectionLabel,
@@ -2972,10 +2807,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         primaryDisabled:
           primaryAction === "stop"
             ? isStopping
-            : disabled ||
-              submissionDisabled ||
-              modelSelectionBlocked ||
-              !composerSnapshot.canSubmit,
+            : disabled || submissionDisabled || modelSelectionBlocked || !composerSnapshot.canSubmit,
         onTextChange: handleTextChange,
         onWillChangeSelection: handleWillChangeSelection,
         onSelectionChange: handleSelectionChange,
@@ -3198,11 +3030,9 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
       attachments.length === 0 &&
       composerSnapshot.draft.lifecycle.phase === "editing";
     const hasHeaderChrome = Boolean(
-      (chromeHeader !== undefined && chromeHeader !== null && chromeHeader !== false) ||
-        replyBanner != null,
+      (chromeHeader !== undefined && chromeHeader !== null && chromeHeader !== false) || replyBanner != null,
     );
-    const idleInlineChrome =
-      presentation === "workbench" && !hasHeaderChrome && !editingActive && chromeEmpty;
+    const idleInlineChrome = presentation === "workbench" && !hasHeaderChrome && !editingActive && chromeEmpty;
 
     // Sync ARIA combobox state & keep keyboard-selected suggestion item visible inside Shadow DOM
     useLayoutEffect(() => {
@@ -3230,9 +3060,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
         }
         if (showSuggestions) {
           const host = root.querySelector<HTMLElement>("[data-valdi-surface] > div");
-          const selectedEl = host?.shadowRoot?.querySelector<HTMLElement>(
-            ".oc-composer-suggestion-item.is-selected",
-          );
+          const selectedEl = host?.shadowRoot?.querySelector<HTMLElement>(".oc-composer-suggestion-item.is-selected");
           selectedEl?.scrollIntoView?.({ block: "nearest" });
         }
       };
@@ -3354,10 +3182,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
               }
               if (
                 !touchTextEntry &&
-                isSelectionInsideMultilineBlock(
-                  projectionSession.projection,
-                  projectionSession.selection,
-                )
+                isSelectionInsideMultilineBlock(projectionSession.projection, projectionSession.selection)
               ) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -3368,13 +3193,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
               }
               return;
             }
-            if (
-              event.key === "Enter" &&
-              event.altKey &&
-              !isMod &&
-              !event.shiftKey &&
-              !touchTextEntry
-            ) {
+            if (event.key === "Enter" && event.altKey && !isMod && !event.shiftKey && !touchTextEntry) {
               event.preventDefault();
               event.stopPropagation();
               const res = projectionSession.insertText("\n");
@@ -3499,11 +3318,7 @@ export const ValdiOpenCraftComposer = forwardRef<OpenCraftComposerHandle, OpenCr
           </Suspense>
 
           {hasRichWebAddMenu && attachmentsEnabled ? (
-            <DropdownMenu.Root
-              open={webAddMenuOpen}
-              onOpenChange={setWebAddMenuOpen}
-              dismissOnWindowBlur={false}
-            >
+            <DropdownMenu.Root open={webAddMenuOpen} onOpenChange={setWebAddMenuOpen} dismissOnWindowBlur={false}>
               <DropdownMenu.Trigger asChild>
                 <button
                   ref={addMenuAnchorRef}

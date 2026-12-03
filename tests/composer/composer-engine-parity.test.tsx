@@ -12,7 +12,6 @@ import {
   createComposerController,
   type ComposerAttachment,
   type ComposerCatalog,
-  type ComposerController,
   type ComposerDocument,
   type ComposerFollowUpAction,
   type SubmitIntent,
@@ -22,8 +21,8 @@ import {
   ConversationReferenceProvider,
   OpenCraftComposer,
   SwitchableOpenCraftComposer,
-  ValdiOpenCraftComposer,
   composerSchema,
+  preloadValdiComposer,
   type ComposerModelOption,
   type ComposerPermissionOption,
   type ComposerQueuedSubmissionPresentation,
@@ -32,10 +31,10 @@ import {
   type OpenCraftComposerHandle,
   type OpenCraftComposerProps,
 } from "@opencraft/composer-editor";
-import {
-  installSendFlight,
-  takeSendOrigin,
-} from "../../apps/workbench-web/src/components/conversation/send-flight";
+import { ValdiOpenCraftComposer } from "@opencraft/composer-editor/valdi-composer";
+
+await preloadValdiComposer();
+import { installSendFlight, takeSendOrigin } from "../../apps/workbench-web/src/components/conversation/send-flight";
 import {
   blurComposerWithin,
   findComposerEditorElement,
@@ -140,9 +139,7 @@ const TEST_CATALOG: ComposerCatalog = {
           uri: "file:///workspace/docs/architecture.md",
         },
       ];
-      return entries.filter((item) =>
-        item.label.toLowerCase().includes(request.query.toLowerCase()),
-      );
+      return entries.filter((item) => item.label.toLowerCase().includes(request.query.toLowerCase()));
     }
     if (request.kind === "skill") {
       const skills = [
@@ -154,9 +151,7 @@ const TEST_CATALOG: ComposerCatalog = {
           uri: "skill://code-review",
         },
       ];
-      return skills.filter((item) =>
-        item.label.toLowerCase().includes(request.query.toLowerCase()),
-      );
+      return skills.filter((item) => item.label.toLowerCase().includes(request.query.toLowerCase()));
     }
     return [];
   },
@@ -294,7 +289,7 @@ interface SharedDomEnv {
 }
 
 function createSharedDomEnv(): SharedDomEnv {
-  const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", {
     url: "http://localhost:5173/",
     pretendToBeVisual: true,
   });
@@ -384,8 +379,7 @@ async function createParityDriver(options: HarnessOptions) {
         submitted.push({
           plainText: composerDocumentToPlainText(intent.document),
           document: intent.document,
-          inlineTypes:
-            firstBlock?.type === "paragraph" ? firstBlock.children.map((c) => c.type) : [],
+          inlineTypes: firstBlock?.type === "paragraph" ? firstBlock.children.map((c) => c.type) : [],
           attachmentNames: intent.attachments.map((att) => att.name),
           selections: intent.selections,
           followUpAction: ctx.followUpAction,
@@ -404,9 +398,7 @@ async function createParityDriver(options: HarnessOptions) {
     return (
       <IntlProvider locale="en-US" messages={enMessages}>
         {options.conversationReferences !== undefined ? (
-          <ConversationReferenceProvider value={options.conversationReferences}>
-            {inner}
-          </ConversationReferenceProvider>
+          <ConversationReferenceProvider value={options.conversationReferences}>{inner}</ConversationReferenceProvider>
         ) : (
           inner
         )}
@@ -493,9 +485,7 @@ async function createParityDriver(options: HarnessOptions) {
       const snap = controller.getSnapshot();
       const doc = composerRef.current?.getDocument() ?? snap.input.document;
       if (currentEngine === "web") {
-        const primaryBtn = container.querySelector<HTMLButtonElement>(
-          "[data-composer-primary-action]",
-        );
+        const primaryBtn = container.querySelector<HTMLButtonElement>("[data-composer-primary-action]");
         const stopBtn = container.querySelector<HTMLButtonElement>("[data-composer-stop='true']");
         const suggestionBox = container.querySelector<HTMLElement>(".opencraft-composer-suggestions");
         const optionNodes = suggestionBox
@@ -517,16 +507,10 @@ async function createParityDriver(options: HarnessOptions) {
       }
 
       const shadow = getValdiShadowRoot()!;
-      const primaryNode = shadow.querySelector<HTMLElement>(
-        "[id^='oc-composer-primary-']",
-      );
-      const primaryAction = primaryNode
-        ? primaryNode.id.replace("oc-composer-primary-", "")
-        : null;
+      const primaryNode = shadow.querySelector<HTMLElement>("[id^='oc-composer-primary-']");
+      const primaryAction = primaryNode ? primaryNode.id.replace("oc-composer-primary-", "") : null;
       const stopNode = shadow.querySelector<HTMLElement>("#oc-composer-stop");
-      const suggestionBox = shadow.querySelector<HTMLElement>(
-        "#oc-valdi-composer-suggestions",
-      );
+      const suggestionBox = shadow.querySelector<HTMLElement>("#oc-valdi-composer-suggestions");
       const optionNodes = suggestionBox
         ? Array.from(suggestionBox.querySelectorAll<HTMLElement>("[id^='oc-suggestion-']"))
         : [];
@@ -573,8 +557,7 @@ async function createParityDriver(options: HarnessOptions) {
             (n) =>
               !(
                 n instanceof dom.window.Element &&
-                (n.classList.contains("ProseMirror-trailingBreak") ||
-                  n.classList.contains("ProseMirror-separator"))
+                (n.classList.contains("ProseMirror-trailingBreak") || n.classList.contains("ProseMirror-separator"))
               ),
           );
           const lastNode = children.at(-1) ?? null;
@@ -609,10 +592,7 @@ async function createParityDriver(options: HarnessOptions) {
       await settleAsync(3);
     },
 
-    async pressKey(
-      key: string,
-      init: KeyboardEventInit & { keyCode?: number } = {},
-    ): Promise<void> {
+    async pressKey(key: string, init: KeyboardEventInit & { keyCode?: number } = {}): Promise<void> {
       await React.act(async () => {
         const el = getEditorElement();
         const evt = new dom.window.KeyboardEvent("keydown", {
@@ -696,10 +676,7 @@ async function createParityDriver(options: HarnessOptions) {
       await settleAsync(2);
     },
 
-    async setStreaming(
-      isStreaming: boolean,
-      defaultFollowUpAction: ComposerFollowUpAction = "queue",
-    ): Promise<void> {
+    async setStreaming(isStreaming: boolean, defaultFollowUpAction: ComposerFollowUpAction = "queue"): Promise<void> {
       await React.act(async () => {
         setHarnessState((prev) => ({ ...prev, isStreaming, defaultFollowUpAction }));
       });
@@ -709,19 +686,13 @@ async function createParityDriver(options: HarnessOptions) {
     async withdrawLocalQueued(id: string): Promise<void> {
       await React.act(async () => {
         if (currentEngine === "web") {
-          const menuTrigger = container.querySelector<HTMLButtonElement>(
-            "button[aria-label='Message actions']",
-          );
+          const menuTrigger = container.querySelector<HTMLButtonElement>("button[aria-label='Message actions']");
           assert.ok(menuTrigger);
-          menuTrigger.dispatchEvent(
-            new dom.window.PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-          );
+          menuTrigger.dispatchEvent(new dom.window.PointerEvent("pointerdown", { bubbles: true, button: 0 }));
           menuTrigger.click();
         } else {
           const shadow = getValdiShadowRoot()!;
-          const btn = shadow.querySelector<HTMLElement>(
-            `[id='oc-local-withdraw-${id}']`,
-          );
+          const btn = shadow.querySelector<HTMLElement>(`[id='oc-local-withdraw-${id}']`);
           assert.ok(btn, "Expected Valdi local withdraw button");
           btn.click();
         }
@@ -729,9 +700,7 @@ async function createParityDriver(options: HarnessOptions) {
       await settleAsync(2);
       if (currentEngine === "web") {
         await React.act(async () => {
-          const item = dom.window.document.body.querySelector<HTMLElement>(
-            "[role='menuitem']",
-          );
+          const item = dom.window.document.body.querySelector<HTMLElement>("[role='menuitem']");
           item?.click();
         });
         await settleAsync(3);
@@ -1109,7 +1078,11 @@ test("differential parity: inline AttributedText token pill styling, @thread cli
     await settleAsync(25);
 
     const valdiInput = valdi.getEditorElement();
-    assert.equal(valdiInput.getAttribute("aria-expanded"), "true", "Expected aria-expanded=true while suggestions open");
+    assert.equal(
+      valdiInput.getAttribute("aria-expanded"),
+      "true",
+      "Expected aria-expanded=true while suggestions open",
+    );
     assert.ok(
       valdiInput.getAttribute("aria-activedescendant")?.startsWith("oc-suggestion-"),
       "Expected aria-activedescendant pointing to active suggestion",
@@ -1129,9 +1102,7 @@ test("differential parity: inline AttributedText token pill styling, @thread cli
     assert.equal(styledPillSpans.length, 1, "Expected styled AttributedText pill span in Valdi <textview>");
 
     // Clicking the @thread pill opens the referenced conversation on BOTH engines!
-    const webToken = web.container.querySelector<HTMLElement>(
-      "[data-composer-token='true'][data-kind='mention']",
-    );
+    const webToken = web.container.querySelector<HTMLElement>("[data-composer-token='true'][data-kind='mention']");
     assert.ok(webToken, "Expected Web mention token span");
     env.dom.window.document.elementFromPoint = () => webToken;
     await React.act(async () => {
@@ -1196,9 +1167,7 @@ test("differential parity: server queue loadQueuedImage, onRetryUnconfirmedSteer
       editableContent: {
         document: {
           version: 1,
-          blocks: [
-            { type: "paragraph", children: [{ type: "text", text: "Second unconfirmed steer" }] },
-          ],
+          blocks: [{ type: "paragraph", children: [{ type: "text", text: "Second unconfirmed steer" }] }],
         },
         attachments: [],
         context: [],
@@ -1354,9 +1323,7 @@ test("Workbench Shadow DOM probes and FLIP send-flight animation capture identic
     // And when clicking Web primary send button:
     const webSendBtn = findComposerSubmitElement(web.container, { excludeStop: true })!;
     await React.act(async () => {
-      webSendBtn.dispatchEvent(
-        new env.dom.window.MouseEvent("pointerdown", { bubbles: true, composed: true }),
-      );
+      webSendBtn.dispatchEvent(new env.dom.window.MouseEvent("pointerdown", { bubbles: true, composed: true }));
     });
     const webOrigin = takeSendOrigin("Launch rocket from Web");
     assert.ok(webOrigin, "Expected send-flight origin captured from Web ProseMirror editor");
@@ -1387,11 +1354,7 @@ test("Valdi <textview> vertical scroll, out-of-flow floating popovers, and outsi
       "auto",
       "Expected Valdi <textview> inline overflowY to be auto for >6-line scrolling",
     );
-    assert.equal(
-      editor.style.overflowX,
-      "hidden",
-      "Expected Valdi <textview> inline overflowX to be hidden",
-    );
+    assert.equal(editor.style.overflowX, "hidden", "Expected Valdi <textview> inline overflowX to be hidden");
 
     // Trigger floating slash suggestions:
     await valdi.typeText("/r");
@@ -1455,7 +1418,11 @@ test("Press-and-hold dictation preserves <slot name='end-actions'> DOM identity 
     env,
     initialEngine: "valdi",
     extraProps: {
-      endActions: <button data-testid="voice-hold-btn" type="button">Hold to talk</button>,
+      endActions: (
+        <button data-testid="voice-hold-btn" type="button">
+          Hold to talk
+        </button>
+      ),
     },
   });
 
@@ -1482,10 +1449,7 @@ test("Press-and-hold dictation preserves <slot name='end-actions'> DOM identity 
     });
     await settleAsync(2);
 
-    assert.ok(
-      shadow.querySelector("#oc-valdi-dictation-bar"),
-      "Expected dictation bar rendered while listening",
-    );
+    assert.ok(shadow.querySelector("#oc-valdi-dictation-bar"), "Expected dictation bar rendered while listening");
     const slotDuring = shadow.querySelector<HTMLSlotElement>("slot[name='end-actions']");
     assert.equal(
       slotDuring,
@@ -1504,11 +1468,7 @@ test("Press-and-hold dictation preserves <slot name='end-actions'> DOM identity 
     await settleAsync(2);
 
     const slotAfter = shadow.querySelector<HTMLSlotElement>("slot[name='end-actions']");
-    assert.equal(
-      slotAfter,
-      slotBefore,
-      "Expected <slot name='end-actions'> identity preserved after dictation ends",
-    );
+    assert.equal(slotAfter, slotBefore, "Expected <slot name='end-actions'> identity preserved after dictation ends");
   } finally {
     await valdi.destroy();
     env.dispose();
@@ -1566,10 +1526,7 @@ test("presentation='message' inline 3-column bar, compactOverlay density, and Sw
     "Expected message presentation to omit model trigger",
   );
   assert.ok(msgShadow.querySelector("#oc-composer-add"), "Expected inline [+] button in message mode");
-  assert.ok(
-    msgShadow.querySelector("#oc-valdi-composer-input"),
-    "Expected inline <textview> in message mode",
-  );
+  assert.ok(msgShadow.querySelector("#oc-valdi-composer-input"), "Expected inline <textview> in message mode");
 
   // 2) Desktop `thread-composer-overlay__content[data-density='compact']` collapses Valdi composer to compact preview:
   const overlayWrap = dom.window.document.createElement("div");

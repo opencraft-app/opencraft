@@ -1,9 +1,8 @@
+import type { ChatDocumentCompilerOptions, ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import {
   compileMarkdownToValdiBlocks,
   projectChatDocumentToValdiBlocks,
   tokenizeCodeForValdi,
-  type ChatDocumentCompilerOptions,
-  type ChatDocumentStreamingSession,
   type ValdiCodeToken,
   type ValdiCodeTokenRole,
   type ValdiDocBlock,
@@ -11,7 +10,7 @@ import {
   type ValdiListItemModel,
   type ValdiMentionDecoration,
   type ValdiRichSpan,
-} from "@opencraft/chat-document";
+} from "@opencraft/chat-document/valdi-projection";
 import {
   deriveAgentActivityHeaderPresentation,
   isVisibleAgentActivityRow,
@@ -23,10 +22,7 @@ import {
   type SubagentActivityRenderUnit,
 } from "./agent-activity";
 import { presentApprovalRequest, type ApprovalDetailRow } from "./approval-request";
-import {
-  formatAutomaticApprovalReviewTitle,
-  isAutomaticApprovalReviewWarning,
-} from "./automatic-approval-review";
+import { formatAutomaticApprovalReviewTitle, isAutomaticApprovalReviewWarning } from "./automatic-approval-review";
 import { presentAutomationUpdate } from "./automation-update";
 import { compactionLabel, todoSummary, type ConversationDetailLevel } from "./conversation-presentation";
 import { formatDuration } from "./format-duration";
@@ -66,11 +62,7 @@ export {
   type ValdiRichSpan,
 };
 
-export type ValdiMessageAppearance =
-  | "user-bubble"
-  | "assistant-stream"
-  | "im-incoming"
-  | "im-outgoing";
+export type ValdiMessageAppearance = "user-bubble" | "assistant-stream" | "im-incoming" | "im-outgoing";
 
 export interface ValdiMessageReplyQuote {
   readonly author: string;
@@ -140,7 +132,6 @@ export interface ValdiChatMessageModel {
 }
 
 function stripAnsiCodes(raw: string): string {
-  // eslint-disable-next-line no-control-regex
   return raw.replace(/\u001B\[[0-9;]*[A-Za-z]/gu, "");
 }
 
@@ -160,7 +151,6 @@ function pushAnsiToken(out: ValdiCodeToken[], text: string, role: ValdiCodeToken
  */
 export function tokenizeAnsiForValdi(raw: string): readonly ValdiCodeToken[] {
   if (!raw) return [];
-  // eslint-disable-next-line no-control-regex
   const re = /\u001B\[([0-9;]*)([A-Za-z])/gu;
   const out: ValdiCodeToken[] = [];
   let role: ValdiCodeTokenRole = "plain";
@@ -172,9 +162,7 @@ export function tokenizeAnsiForValdi(raw: string): readonly ValdiCodeToken[] {
       pushAnsiToken(out, raw.slice(cursor, match.index), role);
     }
     if (match[2] === "m") {
-      const codes = (match[1] ?? "")
-        .split(";")
-        .map((part) => (part.length === 0 ? 0 : Number.parseInt(part, 10)));
+      const codes = (match[1] ?? "").split(";").map((part) => (part.length === 0 ? 0 : Number.parseInt(part, 10)));
       for (const code of codes) {
         if (code === 0 || code === 39) {
           role = "plain";
@@ -264,9 +252,7 @@ export function renderValdiBlocksToHtml(blocks: readonly ValdiDocBlock[]): strin
           const itemsHtml = block.items
             .map((item) => {
               const checkPrefix =
-                item.checked === null
-                  ? ""
-                  : `<input type="checkbox" disabled${item.checked ? " checked" : ""} /> `;
+                item.checked === null ? "" : `<input type="checkbox" disabled${item.checked ? " checked" : ""} /> `;
               return `<li>${checkPrefix}${renderValdiBlocksToHtml(item.blocks)}</li>`;
             })
             .join("");
@@ -360,7 +346,7 @@ export function projectUserMessageBlockToValdi(
       const id = `${block.id}:img:${imgIdx++}`;
       const resolved =
         options.resolvedImageSources && part.source in options.resolvedImageSources
-          ? options.resolvedImageSources[part.source] ?? null
+          ? (options.resolvedImageSources[part.source] ?? null)
           : /^(?:data:image\/|blob:|https?:\/\/)/iu.test(part.source)
             ? part.source
             : null;
@@ -484,9 +470,7 @@ export function projectUserMessageBlockToValdi(
     collapsible: canCollapse
       ? {
           collapsed: isCollapsed,
-          toggleLabel: isCollapsed
-            ? (options.showMoreLabel ?? "Show more")
-            : (options.showLessLabel ?? "Show less"),
+          toggleLabel: isCollapsed ? (options.showMoreLabel ?? "Show more") : (options.showLessLabel ?? "Show less"),
         }
       : undefined,
     mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
@@ -797,9 +781,7 @@ function projectBlockToActivityRow(
       const cleanOut = rawStripped.length > 0 ? truncateMiddle(rawStripped, 4000) : null;
       const ansiSource = block.output ? truncateMiddle(block.output.trim(), 4000) : "";
       const outputTokens =
-        ansiSource.length > 0 && ansiSource.includes("\u001B[")
-          ? tokenizeAnsiForValdi(ansiSource)
-          : undefined;
+        ansiSource.length > 0 && ansiSource.includes("\u001B[") ? tokenizeAnsiForValdi(ansiSource) : undefined;
       const review = summarizeReviewBadge(block.automaticApprovalReviews);
       row = {
         kind: "command",
@@ -852,7 +834,7 @@ function projectBlockToActivityRow(
       const imageItems: ValdiActivityToolImageItem[] = rawImages.map((img, idx) => {
         const resolved =
           resolvedImageSources && img.source in resolvedImageSources
-            ? resolvedImageSources[img.source] ?? null
+            ? (resolvedImageSources[img.source] ?? null)
             : /^(?:data:image\/|blob:|https?:\/\/)/iu.test(img.source)
               ? img.source
               : null;
@@ -943,7 +925,9 @@ function projectBlockToActivityRow(
   return row;
 }
 
-export function projectSubagentGroupToValdi(unit: SubagentActivityRenderUnit): Extract<ValdiActivityRowModel, { kind: "subagent" }> {
+export function projectSubagentGroupToValdi(
+  unit: SubagentActivityRenderUnit,
+): Extract<ValdiActivityRowModel, { kind: "subagent" }> {
   const summary = deriveSubagentActivitySummary(unit.blocks);
   const isRunning = summary.status === "working" || summary.status === "starting";
   const isFailed = summary.status === "failed";
@@ -959,7 +943,9 @@ export function projectSubagentGroupToValdi(unit: SubagentActivityRenderUnit): E
   };
 }
 
-export function projectStandaloneReasoningToValdi(unit: ReasoningRenderUnit): Extract<ValdiActivityRowModel, { kind: "reasoning" }> {
+export function projectStandaloneReasoningToValdi(
+  unit: ReasoningRenderUnit,
+): Extract<ValdiActivityRowModel, { kind: "reasoning" }> {
   const bodySource = unit.presentation.content || unit.block.detail || "";
   return {
     kind: "reasoning",
@@ -1040,8 +1026,7 @@ function projectContentUnitsToGroups(
   for (const unit of units) {
     if (unit.type === "group" || (unit.type === "standalone" && unit.groupOrigin)) {
       const standalone = unit.type === "standalone";
-      const header =
-        unit.type === "group" ? deriveAgentActivityHeaderPresentation(unit, registry, detailLevel) : null;
+      const header = unit.type === "group" ? deriveAgentActivityHeaderPresentation(unit, registry, detailLevel) : null;
       const visibleBlocks = (unit.type === "group" ? unit.blocks : [unit.block]).filter((b) =>
         isVisibleAgentActivityRow(b, registry, detailLevel),
       );
@@ -1097,9 +1082,7 @@ function projectContentUnitsToGroups(
       });
     } else if (unit.type === "worked-for") {
       const elapsedMs =
-        unit.item.completedAtMs !== null
-          ? Math.max(0, unit.item.completedAtMs - unit.item.startedAtMs)
-          : null;
+        unit.item.completedAtMs !== null ? Math.max(0, unit.item.completedAtMs - unit.item.startedAtMs) : null;
       const dur = elapsedMs !== null ? formatDuration(elapsedMs, { locale }) : null;
       groups.push({
         id: unit.id,
@@ -1170,15 +1153,10 @@ export function projectAgentActivityUnitToValdi(
     unit.inlineSubagentActivity === null &&
     unit.contentUnits.every((c) => c.type === "worked-for") &&
     (staticWork?.type !== "worked-for" || staticWork.item.status !== "working") &&
-    (unit.workedDurationMs !== null ||
-      (staticWork?.type === "worked-for" && staticWork.item.status !== "working"));
+    (unit.workedDurationMs !== null || (staticWork?.type === "worked-for" && staticWork.item.status !== "working"));
 
   const visibleUnits = staticHeader ? [] : open ? layout.visibleUnits : layout.persistentUnits;
-  const workItem = staticHeader
-    ? staticWork?.type === "worked-for"
-      ? staticWork.item
-      : null
-    : layout.workedForItem;
+  const workItem = staticHeader ? (staticWork?.type === "worked-for" ? staticWork.item : null) : layout.workedForItem;
 
   const outerWorking = workItem?.status === "working" || (!layout.showToggle && unit.status === "streaming");
   const outerHeaderLabel =
@@ -1554,8 +1532,7 @@ export function projectQuestionBlockToValdi(
     readonly error?: string | null;
   },
 ): Extract<ValdiInteractionCardModel, { kind: "question" }> | null {
-  const q: UserInputQuestion | undefined =
-    block.questions[state.questionIndex] ?? block.questions[0];
+  const q: UserInputQuestion | undefined = block.questions[state.questionIndex] ?? block.questions[0];
   if (!q) return null;
   const selectedIds = new Set(
     q.multiSelect
@@ -1579,8 +1556,7 @@ export function projectQuestionBlockToValdi(
     id: block.id,
     requestId: block.requestId,
     state: block.state,
-    stepLabel:
-      block.questions.length > 1 ? `${state.questionIndex + 1} / ${block.questions.length}` : null,
+    stepLabel: block.questions.length > 1 ? `${state.questionIndex + 1} / ${block.questions.length}` : null,
     header: q.header,
     prompt: q.prompt,
     detail: q.detail ?? null,

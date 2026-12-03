@@ -1,15 +1,7 @@
 import { darkColors, lightColors, setValdiThemeColors, type ColorTokens } from "./tokens";
 
 export type NativeThemeId =
-  | "porcelain"
-  | "see"
-  | "longing"
-  | "frost"
-  | "lavender"
-  | "neutral"
-  | "mist"
-  | "canvas"
-  | "graphite";
+  "porcelain" | "see" | "longing" | "frost" | "lavender" | "neutral" | "mist" | "canvas" | "graphite";
 
 export interface NativeThemePreviewSwatch {
   readonly sidebarBg: string;
@@ -125,7 +117,8 @@ export const NATIVE_THEME_SPECS: readonly NativeThemeSpec[] = [
       ambientGlow: "radial-gradient(rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%)",
       sidebarTint: "rgba(241, 247, 251, 0.34)",
       translucentSidebar: true,
-      stageGradient: "linear-gradient(rgba(252, 253, 254, 0.95) 0%, rgba(247, 249, 251, 0.93) 65%, rgba(251, 246, 239, 0.92) 100%)",
+      stageGradient:
+        "linear-gradient(rgba(252, 253, 254, 0.95) 0%, rgba(247, 249, 251, 0.93) 65%, rgba(251, 246, 239, 0.92) 100%)",
       stageCornerRadius: 16,
       stageShadow: "-6 0 24 rgba(24, 48, 72, 0.12)",
       stageBorderColor: "rgba(28, 52, 74, 0.085)",
@@ -135,7 +128,8 @@ export const NATIVE_THEME_SPECS: readonly NativeThemeSpec[] = [
       ambientGlow: "radial-gradient(rgba(163, 201, 223, 0.14) 0%, rgba(163, 201, 223, 0) 100%)",
       sidebarTint: "rgba(26, 36, 48, 0.38)",
       translucentSidebar: true,
-      stageGradient: "linear-gradient(rgba(34, 44, 56, 0.94) 0%, rgba(36, 43, 54, 0.93) 68%, rgba(44, 40, 44, 0.93) 100%)",
+      stageGradient:
+        "linear-gradient(rgba(34, 44, 56, 0.94) 0%, rgba(36, 43, 54, 0.93) 68%, rgba(44, 40, 44, 0.93) 100%)",
       stageCornerRadius: 16,
       stageShadow: "-8 0 28 rgba(0, 0, 0, 0.52)",
       stageBorderColor: "rgba(255, 255, 255, 0.11)",

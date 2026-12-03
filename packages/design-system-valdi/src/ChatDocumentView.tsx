@@ -13,15 +13,7 @@ import { Icon } from "./Icon";
 import { themeColors, themeMetrics, type ColorTokens } from "./tokens";
 
 export type ChatValdiCodeTokenRole =
-  | "plain"
-  | "keyword"
-  | "string"
-  | "comment"
-  | "number"
-  | "type"
-  | "diff-add"
-  | "diff-del"
-  | "diff-meta";
+  "plain" | "keyword" | "string" | "comment" | "number" | "type" | "diff-add" | "diff-del" | "diff-meta";
 
 export interface ChatValdiCodeToken {
   readonly text: string;
@@ -154,13 +146,7 @@ export function chatDocTypography(touch?: boolean, baseSizeOverride?: number) {
     fonts,
     resolveSpanFont(span: ChatValdiRichSpan, headingDepth?: 1 | 2 | 3 | 4 | 5 | 6): string {
       if (headingDepth) {
-        return headingDepth === 1
-          ? fonts.h1
-          : headingDepth === 2
-            ? fonts.h2
-            : headingDepth === 3
-              ? fonts.h3
-              : fonts.h4;
+        return headingDepth === 1 ? fonts.h1 : headingDepth === 2 ? fonts.h2 : headingDepth === 3 ? fonts.h3 : fonts.h4;
       }
       if (span.bold && span.italic) return fonts.boldItalic;
       if (span.bold) return fonts.bold;
@@ -591,159 +577,123 @@ export class ChatDocumentView extends Component<ChatDocumentViewProps> {
       onPressMention: vm.onPressMention,
     };
 
-    {blocks.forEach((block) => {
-      if (block.kind === "paragraph") {
-        <label
-          key={block.key}
-          value={buildValdiRichAttributedText(block.spans, c, vm.touch, undefined, handlers, vm.baseFontSize)}
-          font={tokens.fonts.body}
-          lineHeightAbsolute={tokens.bodyLinePx}
-          color={c.ink}
-          numberOfLines={0}
-          selectable={true}
-        />;
-      } else if (block.kind === "heading") {
-        const topPad = depth === 0 ? (block.depth <= 2 ? 6 : 3) : 0;
-        <view key={block.key} paddingTop={topPad}>
+    {
+      blocks.forEach((block) => {
+        if (block.kind === "paragraph") {
           <label
-            value={buildValdiRichAttributedText(
-              block.spans,
-              c,
-              vm.touch,
-              block.depth,
-              handlers,
-              vm.baseFontSize,
-            )}
-            font={
-              block.depth === 1
-                ? tokens.fonts.h1
-                : block.depth === 2
-                  ? tokens.fonts.h2
-                  : block.depth === 3
-                    ? tokens.fonts.h3
-                    : tokens.fonts.h4
-            }
+            key={block.key}
+            value={buildValdiRichAttributedText(block.spans, c, vm.touch, undefined, handlers, vm.baseFontSize)}
+            font={tokens.fonts.body}
+            lineHeightAbsolute={tokens.bodyLinePx}
             color={c.ink}
             numberOfLines={0}
             selectable={true}
-          />
-        </view>;
-      } else if (block.kind === "code-fence") {
-        <ChatCodeBlockView
-          key={block.key}
-          blockKey={block.key}
-          language={block.language}
-          code={block.code}
-          tokens={block.tokens}
-          dark={vm.dark}
-          touch={vm.touch}
-          copied={vm.copiedKey === block.key}
-          copyLabel={vm.copyLabel}
-          copiedLabel={vm.copiedLabel}
-          onCopy={vm.onCopyText}
-        />;
-      } else if (block.kind === "blockquote") {
-        <view
-          key={block.key}
-          flexDirection="row"
-          alignItems="stretch"
-          gap={10}
-          paddingLeft={4}
-          paddingTop={2}
-          paddingBottom={2}
-        >
-          <view width={3} borderRadius={2} backgroundColor={c.border} />
-          <view flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} gap={6}>
-            {this.renderBlockList(block.blocks, depth + 1)}
-          </view>
-        </view>;
-      } else if (block.kind === "list") {
-        <view key={block.key} gap={5} paddingLeft={depth > 0 ? 6 : 2}>
-          {block.items.forEach((item, index) => {
-            <view key={item.key} flexDirection="row" alignItems="flex-start" gap={8}>
-              <view minWidth={block.ordered ? 20 : 16} paddingTop={item.checked !== null ? 4 : 1}>
-                {item.checked !== null ? (
-                  <view
-                    width={14}
-                    height={14}
-                    borderRadius={4}
-                    backgroundColor={item.checked ? c.accent : "transparent"}
-                    borderWidth={1}
-                    borderColor={item.checked ? c.accent : c.border}
-                    alignItems="center"
-                    justifyContent="center"
-                  >
-                    {item.checked && <Icon name="check" size={10} color={c.accentForeground} />}
-                  </view>
-                ) : (
-                  <label
-                    value={block.ordered ? `${block.start + index}.` : "•"}
-                    font={tokens.fonts.medium}
-                    lineHeightAbsolute={tokens.bodyLinePx}
-                    color={c.muted}
-                  />
-                )}
-              </view>
-              <view flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} gap={5}>
-                {this.renderBlockList(item.blocks, depth + 1)}
-              </view>
-            </view>;
-          })}
-        </view>;
-      } else if (block.kind === "table") {
-        <view
-          key={block.key}
-          width="100%"
-          borderRadius={10}
-          borderWidth={0.5}
-          borderColor={c.border}
-          backgroundColor={c.surface}
-          slowClipping={true}
-        >
-          <scroll horizontal={true} showsHorizontalScrollIndicator={true} width="100%">
-            <view minWidth="100%">
-              <view
-                minWidth="100%"
-                flexDirection="row"
-                backgroundColor={c.recessed}
-                borderColor={c.border}
-                paddingTop={8}
-                paddingBottom={8}
-              >
-                {block.header.forEach((cell, colIdx) => {
-                  const colAlign = block.align[colIdx] ?? "left";
-                  <view
-                    key={`th-${colIdx}`}
-                    minWidth={136}
-                    flexGrow={1}
-                    flexBasis={0}
-                    paddingLeft={12}
-                    paddingRight={12}
-                  >
+          />;
+        } else if (block.kind === "heading") {
+          const topPad = depth === 0 ? (block.depth <= 2 ? 6 : 3) : 0;
+          <view key={block.key} paddingTop={topPad}>
+            <label
+              value={buildValdiRichAttributedText(block.spans, c, vm.touch, block.depth, handlers, vm.baseFontSize)}
+              font={
+                block.depth === 1
+                  ? tokens.fonts.h1
+                  : block.depth === 2
+                    ? tokens.fonts.h2
+                    : block.depth === 3
+                      ? tokens.fonts.h3
+                      : tokens.fonts.h4
+              }
+              color={c.ink}
+              numberOfLines={0}
+              selectable={true}
+            />
+          </view>;
+        } else if (block.kind === "code-fence") {
+          <ChatCodeBlockView
+            key={block.key}
+            blockKey={block.key}
+            language={block.language}
+            code={block.code}
+            tokens={block.tokens}
+            dark={vm.dark}
+            touch={vm.touch}
+            copied={vm.copiedKey === block.key}
+            copyLabel={vm.copyLabel}
+            copiedLabel={vm.copiedLabel}
+            onCopy={vm.onCopyText}
+          />;
+        } else if (block.kind === "blockquote") {
+          <view
+            key={block.key}
+            flexDirection="row"
+            alignItems="stretch"
+            gap={10}
+            paddingLeft={4}
+            paddingTop={2}
+            paddingBottom={2}
+          >
+            <view width={3} borderRadius={2} backgroundColor={c.border} />
+            <view flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} gap={6}>
+              {this.renderBlockList(block.blocks, depth + 1)}
+            </view>
+          </view>;
+        } else if (block.kind === "list") {
+          <view key={block.key} gap={5} paddingLeft={depth > 0 ? 6 : 2}>
+            {block.items.forEach((item, index) => {
+              <view key={item.key} flexDirection="row" alignItems="flex-start" gap={8}>
+                <view minWidth={block.ordered ? 20 : 16} paddingTop={item.checked !== null ? 4 : 1}>
+                  {item.checked !== null ? (
+                    <view
+                      width={14}
+                      height={14}
+                      borderRadius={4}
+                      backgroundColor={item.checked ? c.accent : "transparent"}
+                      borderWidth={1}
+                      borderColor={item.checked ? c.accent : c.border}
+                      alignItems="center"
+                      justifyContent="center"
+                    >
+                      {item.checked && <Icon name="check" size={10} color={c.accentForeground} />}
+                    </view>
+                  ) : (
                     <label
-                      value={buildValdiRichAttributedText(cell, c, vm.touch, undefined, handlers, vm.baseFontSize)}
-                      font={tokens.fonts.control}
-                      color={c.ink}
-                      textAlign={colAlign}
-                      numberOfLines={0}
-                      selectable={true}
+                      value={block.ordered ? `${block.start + index}.` : "•"}
+                      font={tokens.fonts.medium}
+                      lineHeightAbsolute={tokens.bodyLinePx}
+                      color={c.muted}
                     />
-                  </view>;
-                })}
-              </view>
-              {block.rows.forEach((row, rowIdx) => {
+                  )}
+                </view>
+                <view flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} gap={5}>
+                  {this.renderBlockList(item.blocks, depth + 1)}
+                </view>
+              </view>;
+            })}
+          </view>;
+        } else if (block.kind === "table") {
+          <view
+            key={block.key}
+            width="100%"
+            borderRadius={10}
+            borderWidth={0.5}
+            borderColor={c.border}
+            backgroundColor={c.surface}
+            slowClipping={true}
+          >
+            <scroll horizontal={true} showsHorizontalScrollIndicator={true} width="100%">
+              <view minWidth="100%">
                 <view
-                  key={`tr-${rowIdx}`}
                   minWidth="100%"
                   flexDirection="row"
+                  backgroundColor={c.recessed}
+                  borderColor={c.border}
                   paddingTop={8}
                   paddingBottom={8}
-                  backgroundColor={rowIdx % 2 === 1 ? c.trackSoft : undefined}
                 >
-                  {row.forEach((cell, colIdx) => {
+                  {block.header.forEach((cell, colIdx) => {
                     const colAlign = block.align[colIdx] ?? "left";
                     <view
-                      key={`td-${rowIdx}-${colIdx}`}
+                      key={`th-${colIdx}`}
                       minWidth={136}
                       flexGrow={1}
                       flexBasis={0}
@@ -752,7 +702,7 @@ export class ChatDocumentView extends Component<ChatDocumentViewProps> {
                     >
                       <label
                         value={buildValdiRichAttributedText(cell, c, vm.touch, undefined, handlers, vm.baseFontSize)}
-                        font={tokens.fonts.meta}
+                        font={tokens.fonts.control}
                         color={c.ink}
                         textAlign={colAlign}
                         numberOfLines={0}
@@ -760,51 +710,82 @@ export class ChatDocumentView extends Component<ChatDocumentViewProps> {
                       />
                     </view>;
                   })}
-                </view>;
-              })}
-            </view>
-          </scroll>
-        </view>;
-      } else if (block.kind === "image") {
-        <view
-          key={block.key}
-          maxWidth={360}
-          height={200}
-          borderRadius={12}
-          backgroundColor={c.recessed}
-          borderWidth={0.5}
-          borderColor={c.border}
-          slowClipping={true}
-          accessibilityLabel={block.alt}
-          accessibilityCategory={vm.onOpenImage ? "button" : undefined}
-          onTap={vm.onOpenImage ? () => vm.onOpenImage?.(block.src, block.alt) : undefined}
-        >
-          <image src={block.src} width="100%" height="100%" objectFit="contain" borderRadius={12} />
-        </view>;
-      } else if (block.kind === "divider") {
-        <view key={block.key} width="100%" height={1} backgroundColor={c.border} marginTop={4} marginBottom={4} />;
-      } else if (block.kind === "embed") {
-        if (isWeb && vm.hasWebEmbedSlots) {
-          <view key={block.key} width="100%">
-            <custom-view webClass="OpenCraftNamedSlot" name={block.slotName} />
+                </view>
+                {block.rows.forEach((row, rowIdx) => {
+                  <view
+                    key={`tr-${rowIdx}`}
+                    minWidth="100%"
+                    flexDirection="row"
+                    paddingTop={8}
+                    paddingBottom={8}
+                    backgroundColor={rowIdx % 2 === 1 ? c.trackSoft : undefined}
+                  >
+                    {row.forEach((cell, colIdx) => {
+                      const colAlign = block.align[colIdx] ?? "left";
+                      <view
+                        key={`td-${rowIdx}-${colIdx}`}
+                        minWidth={136}
+                        flexGrow={1}
+                        flexBasis={0}
+                        paddingLeft={12}
+                        paddingRight={12}
+                      >
+                        <label
+                          value={buildValdiRichAttributedText(cell, c, vm.touch, undefined, handlers, vm.baseFontSize)}
+                          font={tokens.fonts.meta}
+                          color={c.ink}
+                          textAlign={colAlign}
+                          numberOfLines={0}
+                          selectable={true}
+                        />
+                      </view>;
+                    })}
+                  </view>;
+                })}
+              </view>
+            </scroll>
           </view>;
-        } else {
-          <ChatCodeBlockView
+        } else if (block.kind === "image") {
+          <view
             key={block.key}
-            blockKey={block.key}
-            language={block.label ?? block.embedKind}
-            code={block.rawSource}
-            tokens={[{ text: block.rawSource, role: "plain" }]}
-            dark={vm.dark}
-            touch={vm.touch}
-            copied={vm.copiedKey === block.key}
-            copyLabel={vm.copyLabel}
-            copiedLabel={vm.copiedLabel}
-            onCopy={vm.onCopyText}
-          />;
+            maxWidth={360}
+            height={200}
+            borderRadius={12}
+            backgroundColor={c.recessed}
+            borderWidth={0.5}
+            borderColor={c.border}
+            slowClipping={true}
+            accessibilityLabel={block.alt}
+            accessibilityCategory={vm.onOpenImage ? "button" : undefined}
+            onTap={vm.onOpenImage ? () => vm.onOpenImage?.(block.src, block.alt) : undefined}
+          >
+            <image src={block.src} width="100%" height="100%" objectFit="contain" borderRadius={12} />
+          </view>;
+        } else if (block.kind === "divider") {
+          <view key={block.key} width="100%" height={1} backgroundColor={c.border} marginTop={4} marginBottom={4} />;
+        } else if (block.kind === "embed") {
+          if (isWeb && vm.hasWebEmbedSlots) {
+            <view key={block.key} width="100%">
+              <custom-view webClass="OpenCraftNamedSlot" name={block.slotName} />
+            </view>;
+          } else {
+            <ChatCodeBlockView
+              key={block.key}
+              blockKey={block.key}
+              language={block.label ?? block.embedKind}
+              code={block.rawSource}
+              tokens={[{ text: block.rawSource, role: "plain" }]}
+              dark={vm.dark}
+              touch={vm.touch}
+              copied={vm.copiedKey === block.key}
+              copyLabel={vm.copyLabel}
+              copiedLabel={vm.copiedLabel}
+              onCopy={vm.onCopyText}
+            />;
+          }
         }
-      }
-    })}
+      });
+    }
   }
 
   onRender(): void {

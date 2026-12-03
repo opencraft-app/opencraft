@@ -203,7 +203,8 @@ const AgentUsage = lazy(() => import("./components/agent-usage").then(module => 
 const ConversationContextUsage = lazy(() => import("./components/agent-usage").then(module => ({ default: module.ConversationContextUsage })));
 import { DraftSetupNotice } from "./components/draft-setup-notice";
 import { NewThreadDraftPage } from "./components/new-thread-draft-page";
-import { NativeValdiChatSync } from "./runtime/native-chat-bridge";
+const NativeValdiChatSync = lazy(() => import("./runtime/native-chat-bridge").then(module => ({ default: module.NativeValdiChatSync })));
+import { mobileContainerSupportsValdi } from "./runtime/mobile-container";
 import { isWorkbenchToolPage } from "./runtime/workbench-tool-pages";
 import { WorkbenchToolNavigation, useWorkbenchToolActions } from "./components/workbench-tool-navigation";
 import { InternalDeveloperModeGate } from "./components/internal-developer-mode-gate";
@@ -2778,7 +2779,7 @@ export function App({
             hidden={!conversationSurfaceVisible}
             inert={!conversationRouteOpen || undefined}
           >
-        <NativeValdiChatSync
+        {mobileContainerSupportsValdi() ? <Suspense fallback={null}><NativeValdiChatSync
           active={
             conversationRouteOpen &&
             !routeSettingsOpen &&
@@ -2963,7 +2964,7 @@ export function App({
           }
           onResolveAttachment={resolveActiveHostAttachment}
           onRemoveAttachment={removeActiveHostAttachment}
-        />
+        /></Suspense> : null}
         <ExecutionRecoveryNotice hostId={snapshot.hostId} execution={executionStatusForThread(snapshot.transport, snapshot.activeThreadId)} />
         {isRemoteRelaySessionHost ? (
           <Suspense fallback={null}>

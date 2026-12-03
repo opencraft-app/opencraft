@@ -70,11 +70,7 @@ export type ChatValdiInteractionModel =
     };
 
 export type ChatValdiApprovalDecision =
-  | "approve-once"
-  | "approve-scoped"
-  | "approve-always"
-  | "approve-network-host"
-  | "decline";
+  "approve-once" | "approve-scoped" | "approve-always" | "approve-network-host" | "decline";
 
 export interface ChatInteractionSurfaceProps {
   readonly dark?: boolean;
@@ -100,10 +96,7 @@ type InteractionState = {
   confirmAlways: boolean;
 };
 
-export class ChatInteractionSurface extends StatefulComponent<
-  ChatInteractionSurfaceProps,
-  InteractionState
-> {
+export class ChatInteractionSurface extends StatefulComponent<ChatInteractionSurfaceProps, InteractionState> {
   state: InteractionState = { confirmAlways: false };
 
   onCreate(): void {
@@ -157,13 +150,7 @@ export class ChatInteractionSurface extends StatefulComponent<
           </view>
           <label value={card.title} font={tokens.fonts.bold} color={c.ink} numberOfLines={0} selectable={true} />
           {card.commandSubtitle && (
-            <view
-              padding={9}
-              borderRadius={9}
-              backgroundColor={c.recessed}
-              borderWidth={0.5}
-              borderColor={c.border}
-            >
+            <view padding={9} borderRadius={9} backgroundColor={c.recessed} borderWidth={0.5} borderColor={c.border}>
               <label
                 class="oc-mono"
                 value={card.commandSubtitle}
@@ -175,14 +162,27 @@ export class ChatInteractionSurface extends StatefulComponent<
             </view>
           )}
           {card.description && (
-            <label value={card.description} font={tokens.fonts.meta} color={c.muted} numberOfLines={0} selectable={true} />
+            <label
+              value={card.description}
+              font={tokens.fonts.meta}
+              color={c.muted}
+              numberOfLines={0}
+              selectable={true}
+            />
           )}
           {card.details.length > 0 && (
             <view gap={3}>
               {card.details.forEach((d) => {
                 <view key={d.label} flexDirection="row" gap={6}>
                   <label value={`${d.label}:`} font={tokens.fonts.control} color={c.muted} />
-                  <label value={d.value} font={tokens.fonts.meta} color={c.ink} numberOfLines={2} flexShrink={1} selectable={true} />
+                  <label
+                    value={d.value}
+                    font={tokens.fonts.meta}
+                    color={c.ink}
+                    numberOfLines={2}
+                    flexShrink={1}
+                    selectable={true}
+                  />
                 </view>;
               })}
             </view>
@@ -371,13 +371,7 @@ export class ChatInteractionSurface extends StatefulComponent<
               color={card.state === "accepted" ? c.success : c.muted}
             />
             <label
-              value={
-                card.state === "accepted"
-                  ? "Allowed"
-                  : card.state === "declined"
-                    ? "Declined"
-                    : "Cancelled"
-              }
+              value={card.state === "accepted" ? "Allowed" : card.state === "declined" ? "Declined" : "Cancelled"}
               font={tokens.fonts.meta}
               color={card.state === "accepted" ? c.success : c.muted}
             />
@@ -591,11 +585,7 @@ export class ChatInteractionSurface extends StatefulComponent<
                   borderWidth={0.5}
                   borderColor={opt.selected ? c.accent : c.border}
                 >
-                  <label
-                    value={opt.label}
-                    font={tokens.fonts.control}
-                    color={opt.selected ? c.accent : c.ink}
-                  />
+                  <label value={opt.label} font={tokens.fonts.control} color={opt.selected ? c.accent : c.ink} />
                 </view>;
               })}
             </view>

@@ -3,15 +3,7 @@ import type { ChatDocumentNode } from "./model";
 import type { ChatDocumentStreamingSession } from "./streaming/session";
 
 export type ValdiCodeTokenRole =
-  | "plain"
-  | "keyword"
-  | "string"
-  | "comment"
-  | "number"
-  | "type"
-  | "diff-add"
-  | "diff-del"
-  | "diff-meta";
+  "plain" | "keyword" | "string" | "comment" | "number" | "type" | "diff-add" | "diff-del" | "diff-meta";
 
 export interface ValdiCodeToken {
   readonly text: string;
@@ -241,9 +233,7 @@ function collectInlineSpans(
       case "text": {
         const range = node.literalSourceRange;
         const matchedMention =
-          range && mentions
-            ? mentions.find((m) => m.start === range.start && m.end === range.end)
-            : undefined;
+          range && mentions ? mentions.find((m) => m.start === range.start && m.end === range.end) : undefined;
         pushRichSpan(out, {
           text: node.text,
           ...(ctx.bold ? { bold: true } : {}),

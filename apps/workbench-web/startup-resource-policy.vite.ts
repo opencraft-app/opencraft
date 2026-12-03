@@ -92,7 +92,15 @@
 // 1,241,695 B gzip in `build:web` (1,222,577 B in `build:web:release`).
 // Reserve ~805 B for chunk-hash variance; JS/CSS/chunk limits and demand-only
 // boundaries remain unchanged.
-export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_242_500 });
+// Unified cross-platform window safe-area resolution, Shadow DOM composer
+// focus/geometry probes, engine-switch context stubs (`ComposerEngineProvider` /
+// `TimelineEngineProvider`), deferred `ComposerModelMenu` loader, and 4-locale
+// native workbench/chat strings merged with paginated sidebar catalogs measure
+// 1,246,227 B gzip (3,685,737 B raw JS, 125 startup JS chunks) while enforcing
+// demand-only boundaries on `valdi-web-bundle`, `valdi-composer-editor`,
+// `valdi-timeline-slots`, and `native-chat-bridge`. Reserve ~1,273 B for
+// cross-platform hash/compression variance; JS/CSS/chunk limits stay unchanged.
+export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_247_500 });
 export const startupJavaScriptChunkBudget = 126;
 export const requiredStartupModule = /\/(?:apps\/workbench-web\/src\/(?:workbench-entry|main)\.tsx?|plugins\/(?:builtin-agents|headless-model-services)\/src\/runtime-entry\.tsx?|plugins\/builtin-agents\/src\/index\.tsx?)$/;
 /** Trusted build owners may add roots and exclusions without relaxing core limits. */
@@ -143,6 +151,10 @@ const demandOnlyPatterns = [
   /\/panels\/workspace-resource-panel\./,
   // Headless-only read receipt authority; discovered through a dynamic import at startup.
   /\/apps\/workbench-web\/src\/runtime\/server-thread-read-receipts\.ts$/,
+  // Valdi Web runtime and opt-in Valdi chat/composer surfaces stay demand-loaded.
+  /\/packages\/design-system-web\/(?:src\/valdi\.tsx|vendor\/valdi-web\/valdi-web-bundle\.mjs)$/,
+  /\/packages\/composer-editor\/src\/(?:valdi-composer-editor|composer-model-menu)\.tsx$/,
+  /\/apps\/workbench-web\/src\/(?:runtime\/native-chat-bridge|components\/conversation\/valdi-timeline-slots|components\/conversation-renderers\/interaction\/valdi-interaction-cards)\.tsx$/,
 ];
 export const demandOnlyModule = new RegExp(demandOnlyPatterns.map(pattern => pattern.source).join("|"));
 export interface StartupResourceReport {

@@ -5,7 +5,7 @@ import {
   type OpenCraftComposerHandle,
   type OpenCraftComposerProps,
 } from '@opencraft/composer-editor';
-import { TimelineEngineProvider } from '@opencraft/design-system-web/valdi';
+import { TimelineEngineProvider } from '@opencraft/design-system-web/timeline-engine';
 import { ComposerExtensionActions } from '../runtime/composer-action-renderers';
 import { useComposerEngine } from '../runtime/use-composer-engine';
 import { useTimelineEngine } from '../runtime/use-timeline-engine';

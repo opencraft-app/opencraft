@@ -140,9 +140,24 @@ function segmentWords(text: string): readonly string[] {
       if (result.length > 0) return result;
     }
   } catch {
-    // The regex fallback works in older native JavaScript runtimes.
+    // The linear scan fallback works in older native JavaScript runtimes.
   }
-  return text.match(/\s*\S+(?:\s+|$)/gu) ?? (text.length === 0 ? [] : [text]);
+  if (text.length === 0) return [];
+  const runs: string[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = cursor;
+    while (cursor < text.length && /\s/u.test(text[cursor]!)) cursor += 1;
+    if (cursor >= text.length) {
+      if (runs.length === 0) runs.push(text);
+      else runs[runs.length - 1] = `${runs[runs.length - 1] ?? ""}${text.slice(start)}`;
+      break;
+    }
+    while (cursor < text.length && !/\s/u.test(text[cursor]!)) cursor += 1;
+    while (cursor < text.length && /\s/u.test(text[cursor]!)) cursor += 1;
+    runs.push(text.slice(start, cursor));
+  }
+  return runs;
 }
 
 function collectTextSegments(nodes: readonly ChatDocumentNode[]): ChatTextSegment[] {

@@ -11,6 +11,8 @@ import {
   createTimelineTurnPresentationPlan,
   isTimelineTurnSettled,
   presentApprovalRequest,
+} from "@opencraft/chat-core";
+import {
   projectAgentActivityUnitToValdi,
   projectApprovalBlockToValdi,
   projectAssistantTextBlockToValdi,
@@ -18,7 +20,7 @@ import {
   projectQuestionBlockToValdi,
   projectTimelineResourceBlockToValdi,
   projectUserMessageBlockToValdi,
-} from "@opencraft/chat-core";
+} from "@opencraft/chat-core/valdi-timeline-projection";
 import { resolveStandardChatResource, writeTextToClipboard } from "@opencraft/chat-render-web";
 import {
   isMobileContainerEvent,
@@ -26,11 +28,9 @@ import {
   type MobileContainerRequest,
 } from "@opencraft/client-product/mobile-container";
 import {
-  ComposerTextProjectionSession,
   composerDocumentToPlainText,
   composerTrailingControls,
   encodeComposerTarget,
-  queryComposerTrigger,
   reasoningCapability,
   resolveComposerFollowUpAction,
   resolveModelSelection,
@@ -40,9 +40,13 @@ import {
   type ComposerCatalog,
   type ComposerController,
   type ComposerFollowUpAction,
-  type ComposerTriggerMatch,
   type SubmitIntent,
 } from "@opencraft/composer-core";
+import {
+  ComposerTextProjectionSession,
+  queryComposerTrigger,
+  type ComposerTriggerMatch,
+} from "@opencraft/composer-core/text-projection";
 import {
   catalogSuggestion,
   compactModelLabel,
@@ -52,10 +56,7 @@ import {
   localCommandSuggestions,
   modelEffortLabel,
   readableModelIdentifier,
-  suggestionIconName,
-  suggestionToAtomicInline,
   useConversationReferences,
-  useValdiModelPickerModel,
   type AttachmentResolver,
   type ComposerAgentModelGroup,
   type ComposerEffectiveSelections,
@@ -65,6 +66,11 @@ import {
   type ComposerShortcutCommand,
   type Suggestion,
 } from "@opencraft/composer-editor";
+import {
+  suggestionIconName,
+  suggestionToAtomicInline,
+  useValdiModelPickerModel,
+} from "@opencraft/composer-editor/valdi-composer";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import type {
   ChatValdiApprovalDecision,
@@ -220,9 +226,7 @@ export function projectTimelineForMobileNativeChat({
     const isMostRecentTurn = startIndex + i === allTurns.length - 1;
     const turnKey = String(turn.turnId);
     const readOnly = Boolean(readOnlyTurnIds?.has(turnKey));
-    const canRetryTurn = Boolean(
-      !readOnly && continuableTurnId && turn.turnId === continuableTurnId,
-    );
+    const canRetryTurn = Boolean(!readOnly && continuableTurnId && turn.turnId === continuableTurnId);
     const settled = isTimelineTurnSettled(turn.status);
     const plan = createTimelineTurnPresentationPlan(turn, toolRegistry, {
       isMostRecentTurn,
@@ -321,23 +325,18 @@ export function projectTimelineForMobileNativeChat({
             if (block.type === "turn-diff") {
               turnDiffBlocksById.set(block.id, block);
             }
-            const hiddenDiffCount =
-              block.type === "turn-diff" ? Math.max(0, block.files.length - 3) : 0;
+            const hiddenDiffCount = block.type === "turn-diff" ? Math.max(0, block.files.length - 3) : 0;
             const card = projectTimelineResourceBlockToValdi(block, {
               canRetry: block.type === "error" && canRetryTurn,
               retryLabel,
-              canReviewTurnDiff:
-                block.type === "turn-diff" &&
-                canReviewTurnDiff &&
-                block.contentAvailable !== false,
+              canReviewTurnDiff: block.type === "turn-diff" && canReviewTurnDiff && block.contentAvailable !== false,
               viewChangesLabel,
               showMoreFilesLabel:
                 hiddenDiffCount > 0
                   ? intl.formatMessage(
                       {
                         id: "chat.timeline.showMoreFiles",
-                        defaultMessage:
-                          "Show {count} more {count, plural, one {file} other {files}}",
+                        defaultMessage: "Show {count} more {count, plural, one {file} other {files}}",
                       },
                       { count: hiddenDiffCount },
                     )
@@ -375,8 +374,7 @@ export function projectTimelineForMobileNativeChat({
               ? intl.formatMessage(
                   {
                     id: "chat.timeline.showMoreFiles",
-                    defaultMessage:
-                      "Show {count} more {count, plural, one {file} other {files}}",
+                    defaultMessage: "Show {count} more {count, plural, one {file} other {files}}",
                   },
                   { count: hiddenDiffCount },
                 )
@@ -439,10 +437,7 @@ export function projectTimelineForMobileNativeChat({
 
 function useTouchPresentationFlag(): boolean {
   return useSyncExternalStore(
-    (onChange) =>
-      typeof document === "undefined"
-        ? () => {}
-        : subscribeTouchPresentation(document, onChange),
+    (onChange) => (typeof document === "undefined" ? () => {} : subscribeTouchPresentation(document, onChange)),
     () => (typeof document === "undefined" ? true : isTouchPresentation(document)),
     () => true,
   );
@@ -457,9 +452,7 @@ function useAnyWebDialogOpen(enabled: boolean): boolean {
       return;
     }
     const check = () => {
-      const candidates = document.querySelectorAll<HTMLElement>(
-        '[role="dialog"], [role="alertdialog"]',
-      );
+      const candidates = document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]');
       let anyVisible = false;
       for (const el of candidates) {
         if (
@@ -547,10 +540,7 @@ export interface NativeValdiChatSyncProps {
   ) => void;
   readonly onReviewTurnDiff?: (block: TurnDiffTimelineBlock, path?: string) => void;
   readonly onOpenSubagent?: (threadId: string, name?: string) => void;
-  readonly onRespondInteraction?: (
-    requestId: string,
-    action: ConversationInteractionAction,
-  ) => Promise<void>;
+  readonly onRespondInteraction?: (requestId: string, action: ConversationInteractionAction) => Promise<void>;
   readonly onSubmit: (
     intent: SubmitIntent,
     context: { readonly followUpAction: ComposerFollowUpAction | null },
@@ -586,9 +576,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   const [interactionSubmitting, setInteractionSubmitting] = useState(false);
   const [interactionError, setInteractionError] = useState<string | null>(null);
   const [questionStepIndex, setQuestionStepIndex] = useState(0);
-  const [questionDraftsById, setQuestionDraftsById] = useState<
-    Readonly<Record<string, UserInputQuestionDraft>>
-  >({});
+  const [questionDraftsById, setQuestionDraftsById] = useState<Readonly<Record<string, UserInputQuestionDraft>>>({});
   const [optionSelectedIds, setOptionSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [optionOtherText, setOptionOtherText] = useState("");
 
@@ -688,9 +676,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     : (composerSnapshot.draft.selections.model ?? effectiveModelId);
   const resolvedModelEntry = resolveModelSelection(catalogModels, requestedModelId);
   const selectedModel =
-    resolvedModelEntry ??
-    displayModels.find((m) => m.value === requestedModelId || m.id === requestedModelId) ??
-    null;
+    resolvedModelEntry ?? displayModels.find((m) => m.value === requestedModelId || m.id === requestedModelId) ?? null;
 
   const effectiveEffort = props.effectiveSelections?.effort ?? null;
   const requestedEffort = modelDisplayOnly
@@ -707,16 +693,13 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         requestedEffort ?? undefined,
       )
     : requestedEffort;
-  const selectedEffortOption =
-    selectedModel?.efforts.find((e) => e.value === selectedEffortValue) ?? null;
+  const selectedEffortOption = selectedModel?.efforts.find((e) => e.value === selectedEffortValue) ?? null;
 
   const requestedServiceTier =
     composerSnapshot.draft.selections.serviceTier !== undefined
       ? composerSnapshot.draft.selections.serviceTier
       : (props.effectiveSelections?.serviceTier ?? null);
-  const selectedServiceTier = selectedModel?.serviceTiers?.some(
-    (tier) => tier.id === requestedServiceTier,
-  )
+  const selectedServiceTier = selectedModel?.serviceTiers?.some((tier) => tier.id === requestedServiceTier)
     ? (requestedServiceTier ?? null)
     : null;
 
@@ -735,9 +718,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
             model.efforts.map((e) => e.value),
             model.efforts.some((e) => e.value === model.defaultEffort) ? model.defaultEffort : null,
           ),
-          model.efforts.some((e) => e.value === selectedEffortValue)
-            ? (selectedEffortValue ?? undefined)
-            : undefined,
+          model.efforts.some((e) => e.value === selectedEffortValue) ? (selectedEffortValue ?? undefined) : undefined,
         );
         const serviceTier = model.serviceTiers?.some((t) => t.id === requestedServiceTier)
           ? (requestedServiceTier ?? null)
@@ -779,13 +760,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         applyLocal();
       }
     },
-    [
-      isSessionPolicy,
-      props.composerController,
-      props.selectionCatalog,
-      requestedServiceTier,
-      selectedEffortValue,
-    ],
+    [isSessionPolicy, props.composerController, props.selectionCatalog, requestedServiceTier, selectedEffortValue],
   );
 
   const handleEffortChange = useCallback(
@@ -807,13 +782,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         });
       }
     },
-    [
-      isSessionPolicy,
-      props.composerController,
-      props.selectionCatalog,
-      selectedModel,
-      selectedServiceTier,
-    ],
+    [isSessionPolicy, props.composerController, props.selectionCatalog, selectedModel, selectedServiceTier],
   );
 
   const handleServiceTierChange = useCallback(
@@ -833,12 +802,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         serviceTier,
       });
     },
-    [
-      props.composerController,
-      props.selectionCatalog,
-      selectedEffortValue,
-      selectedModel,
-    ],
+    [props.composerController, props.selectionCatalog, selectedEffortValue, selectedModel],
   );
 
   // Native iOS `ValdiModelPickerSheetController` integration
@@ -886,9 +850,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     const block = props.pendingInteraction;
     if (!block) return null;
     const disabled =
-      block.canRespond === false ||
-      block.responseState === "responding" ||
-      block.responseState === "unconfirmed";
+      block.canRespond === false || block.responseState === "responding" || block.responseState === "unconfirmed";
     const submitting = interactionSubmitting || block.responseState === "responding";
     if (block.type === "approval") {
       return projectApprovalBlockToValdi(block, {
@@ -981,10 +943,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     const sess = projectionRef.current;
     if (!sess) return;
     const candidate = queryComposerTrigger(sess.projection, sess.selection);
-    const next =
-      candidate?.kind === "mention" && !props.catalog && !conversationReferences
-        ? null
-        : candidate;
+    const next = candidate?.kind === "mention" && !props.catalog && !conversationReferences ? null : candidate;
     const prev = suggestionQueryRef.current;
     if (
       next?.kind === prev?.kind &&
@@ -999,11 +958,8 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   }, [conversationReferences, props.catalog]);
 
   const catalogQueryKind =
-    suggestionQuery?.kind === "skill" || suggestionQuery?.kind === "mention"
-      ? suggestionQuery.kind
-      : null;
-  const catalogQueryText =
-    catalogQueryKind === null ? "" : (suggestionQuery?.query.trim() ?? "");
+    suggestionQuery?.kind === "skill" || suggestionQuery?.kind === "mention" ? suggestionQuery.kind : null;
+  const catalogQueryText = catalogQueryKind === null ? "" : (suggestionQuery?.query.trim() ?? "");
   const catalogTargetKey = encodeComposerTarget(composerSnapshot.draft.target);
   const catalogModel =
     catalogQueryKind === "skill" && props.isNewThreadDraft
@@ -1125,13 +1081,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       clearTimeout(timer);
       abort.abort();
     };
-  }, [
-    catalogQueryText,
-    catalogRequestKey,
-    composerSnapshot.draft.target,
-    conversationReferences,
-    referencesActive,
-  ]);
+  }, [catalogQueryText, catalogRequestKey, composerSnapshot.draft.target, conversationReferences, referencesActive]);
 
   const commandSuggestions: readonly Suggestion[] = useMemo(
     () =>
@@ -1157,9 +1107,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     const refItems = referencesActive ? (currentRefs?.items ?? []) : [];
     const filtered: readonly Suggestion[] =
       suggestionQuery.kind === "command"
-        ? commandSuggestions.filter((s) =>
-            s.label.toLowerCase().includes(suggestionQuery.query.toLowerCase()),
-          )
+        ? commandSuggestions.filter((s) => s.label.toLowerCase().includes(suggestionQuery.query.toLowerCase()))
         : [...refItems, ...(catalogSearchActive ? catalogItems : [])];
 
     activeSuggestionsRef.current = filtered;
@@ -1167,10 +1115,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       catalogSearchActive && Boolean(props.catalog) && (!currentCatalog || currentCatalog.phase === "loading");
     const refsLoading = referencesActive && currentRefs === null;
 
-    if (
-      filtered.length === 0 &&
-      suggestionQuery.kind === "command"
-    ) {
+    if (filtered.length === 0 && suggestionQuery.kind === "command") {
       return null;
     }
 
@@ -1231,9 +1176,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       heading,
       statusText,
       isError,
-      retryLabel: isError
-        ? intl.formatMessage({ id: "composer.skills.retry", defaultMessage: "Retry" })
-        : undefined,
+      retryLabel: isError ? intl.formatMessage({ id: "composer.skills.retry", defaultMessage: "Retry" }) : undefined,
       selectedIndex: 0,
       items,
     };
@@ -1262,8 +1205,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       ];
     });
 
-    const canSubmitNow =
-      composerSnapshot.canSubmit && !props.submissionDisabled && !props.composerDisabled;
+    const canSubmitNow = composerSnapshot.canSubmit && !props.submissionDisabled && !props.composerDisabled;
     const trailing = composerTrailingControls({
       isResponseInProgress: props.isStreaming,
       canSubmit: canSubmitNow,
@@ -1271,12 +1213,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       availableFollowUpActions: props.availableFollowUpActions,
     });
 
-    const primaryAction =
-      trailing.primary === "steer"
-        ? "steer"
-        : trailing.primary === "queue"
-          ? "queue"
-          : "send";
+    const primaryAction = trailing.primary === "steer" ? "steer" : trailing.primary === "queue" ? "queue" : "send";
 
     const primaryActionLabel =
       primaryAction === "steer"
@@ -1297,19 +1234,14 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
 
     const fastActive = Boolean(
       selectedServiceTier === "fast" ||
-        selectedModel?.serviceTiers?.some(
-          (t) => t.id === selectedServiceTier && t.name.toLowerCase() === "fast",
-        ),
+      selectedModel?.serviceTiers?.some((t) => t.id === selectedServiceTier && t.name.toLowerCase() === "fast"),
     );
 
     const requestedPerm =
-      composerSnapshot.draft.selections.permissionProfile ??
-      props.effectiveSelections?.permissionProfile ??
-      null;
+      composerSnapshot.draft.selections.permissionProfile ?? props.effectiveSelections?.permissionProfile ?? null;
     const selectedPerm =
-      catalogPermissions.find(
-        (p) => p.value === requestedPerm || p.nativeProfileId === requestedPerm,
-      ) ?? catalogPermissions[0];
+      catalogPermissions.find((p) => p.value === requestedPerm || p.nativeProfileId === requestedPerm) ??
+      catalogPermissions[0];
     const showPermissions = hasPermissionProfileChoices(catalogPermissions);
     const permissionItems: ComposerPermissionItem[] = catalogPermissions.map((p) => ({
       id: p.value,
@@ -1427,7 +1359,10 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       permissionsOpen,
       permissionItems: showPermissions ? permissionItems : undefined,
       mentionSuggestionsEnabled: Boolean(props.catalog || conversationReferences),
-      mentionButtonLabel: intl.formatMessage({ id: "composer.context.title", defaultMessage: "Conversations and files" }),
+      mentionButtonLabel: intl.formatMessage({
+        id: "composer.context.title",
+        defaultMessage: "Conversations and files",
+      }),
       stopVisible: trailing.stop,
       primaryAction,
       primaryActionLabel,
@@ -1506,8 +1441,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       dark: props.dark,
       touch,
       scrollToBottomSeq: scrollSeq,
-      hasOlderHistory:
-        timelineProjection.hasHiddenLocalTurns || Boolean(props.historyHasOlder),
+      hasOlderHistory: timelineProjection.hasHiddenLocalTurns || Boolean(props.historyHasOlder),
       loadingOlderHistory: Boolean(props.historyLoadingOlder),
       bannerMessage: props.bannerMessage ?? null,
       bannerTone: props.bannerTone,
@@ -1559,8 +1493,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
   const computeStageRect = useCallback((): MobileNativeChatStageRect | undefined => {
     if (typeof window === "undefined") return undefined;
     if (!shell || shell.mobileSidebar || !shell.sceneBounds) return undefined;
-    const hasDockedSidePanels =
-      shell.sidebarOpen || (shell.rightPanelOpen && !shell.rightPanelFullWidth);
+    const hasDockedSidePanels = shell.sidebarOpen || (shell.rightPanelOpen && !shell.rightPanelFullWidth);
     if (!hasDockedSidePanels) return undefined;
     const bounds = shell.sceneBounds("primary");
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) return undefined;
@@ -1590,10 +1523,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       });
     }
 
-    const admittedFollowUp = resolveComposerFollowUpAction(
-      props.defaultFollowUpAction,
-      props.availableFollowUpActions,
-    );
+    const admittedFollowUp = resolveComposerFollowUpAction(props.defaultFollowUpAction, props.availableFollowUpActions);
     if (props.isStreaming && !snap.draft.handoff && admittedFollowUp === null) {
       return;
     }
@@ -1607,9 +1537,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
           selections: {
             ...intent.selections,
             model: selectedModel.value,
-            ...(!isSessionPolicy && requestedServiceTier !== null
-              ? { serviceTier: selectedServiceTier }
-              : {}),
+            ...(!isSessionPolicy && requestedServiceTier !== null ? { serviceTier: selectedServiceTier } : {}),
             ...(selectedEffortValue ? { effort: selectedEffortValue } : {}),
           },
         };
@@ -1623,11 +1551,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     try {
       const followUpAction = props.isStreaming && !intent.handoff ? admittedFollowUp : null;
       const accepted = await props.onSubmit(intent, { followUpAction });
-      controller.settleSubmission(
-        submittedDraftId,
-        intent,
-        { status: accepted === false ? "rejected" : "accepted" },
-      );
+      controller.settleSubmission(submittedDraftId, intent, { status: accepted === false ? "rejected" : "accepted" });
       if (accepted !== false) {
         setScrollSeq((v) => v + 1);
       }
@@ -1745,10 +1669,8 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       }
       case "composer-text-change": {
         const text = typeof payload.text === "string" ? payload.text : "";
-        const selStart =
-          typeof payload.selectionStart === "number" ? payload.selectionStart : text.length;
-        const selEnd =
-          typeof payload.selectionEnd === "number" ? payload.selectionEnd : selStart;
+        const selStart = typeof payload.selectionStart === "number" ? payload.selectionStart : text.length;
+        const selEnd = typeof payload.selectionEnd === "number" ? payload.selectionEnd : selStart;
         if (projectionRef.current) {
           const edit = projectionRef.current.applyUserTextEdit(text, [selStart, selEnd]);
           if (edit.rewroteBuffer) {
@@ -1826,16 +1748,13 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
           const snap = props.composerController.getSnapshot();
           if (suggestion.kind === "command" && suggestion.submitOnSelect) {
             const replaced = sess.applyUserTextEdit(
-              sess.projection.text.slice(0, query.from) +
-                `/${suggestion.label}` +
-                sess.projection.text.slice(query.to),
+              sess.projection.text.slice(0, query.from) + `/${suggestion.label}` + sess.projection.text.slice(query.to),
               [query.from + suggestion.label.length + 1, query.from + suggestion.label.length + 1],
             );
             if (
               replaced.projection.document.blocks.length === 1 &&
               replaced.projection.document.blocks[0]?.type === "paragraph" &&
-              composerDocumentToPlainText(replaced.projection.document).trim() ===
-                `/${suggestion.label}` &&
+              composerDocumentToPlainText(replaced.projection.document).trim() === `/${suggestion.label}` &&
               snap.draft.attachments.length === 0 &&
               snap.draft.context.length === 0
             ) {
@@ -1885,9 +1804,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       }
       case "composer-open-attachment": {
         const id = typeof payload.id === "string" ? payload.id : "";
-        const att = props.composerController
-          .getSnapshot()
-          .draft.attachments.find((a) => a.id === id);
+        const att = props.composerController.getSnapshot().draft.attachments.find((a) => a.id === id);
         if (att?.uri) {
           const decision = resolveStandardChatResource(att.uri, {
             cwd: props.cwd ?? null,
@@ -1906,9 +1823,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
       case "composer-remove-attachment": {
         const id = typeof payload.id === "string" ? payload.id : "";
         if (id) {
-          const existing = props.composerController
-            .getSnapshot()
-            .draft.attachments.find((a) => a.id === id);
+          const existing = props.composerController.getSnapshot().draft.attachments.find((a) => a.id === id);
           props.composerController.dispatch({ type: "remove-attachment", id });
           if (existing) {
             void props.onRemoveAttachment?.(existing);
@@ -1963,9 +1878,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
           mappedAction = { type: "approve-always" };
         } else if (decision === "approve-scoped" && pres.scopedApproval) {
           mappedAction =
-            pres.scopedApproval.kind === "exec-policy"
-              ? { type: "approve-similar" }
-              : { type: "approve-session" };
+            pres.scopedApproval.kind === "exec-policy" ? { type: "approve-similar" } : { type: "approve-session" };
         } else if (decision === "approve-network-host") {
           mappedAction = { type: "approve-network-host" };
         } else if (decision === "decline") {
@@ -1998,9 +1911,7 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
             };
             if (q.multiSelect) {
               const list = cur.selectedOptionIds ?? [];
-              const nextList = list.includes(optionId)
-                ? list.filter((x) => x !== optionId)
-                : [...list, optionId];
+              const nextList = list.includes(optionId) ? list.filter((x) => x !== optionId) : [...list, optionId];
               return { ...prev, [q.id]: { ...cur, selectedOptionIds: nextList } };
             }
             return {
@@ -2218,7 +2129,6 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
         transport.postMessage(JSON.stringify(dismissReq));
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldPresent]);
 
   useEffect(() => {

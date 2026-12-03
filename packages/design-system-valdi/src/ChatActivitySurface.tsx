@@ -6,7 +6,7 @@ import {
   type ChatValdiCodeToken,
   type ChatValdiDocBlock,
 } from "./ChatDocumentView";
-import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
+import { provideValdiEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { themeColors } from "./tokens";
@@ -405,9 +405,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
                   )}
                 </view>
               )}
-              {hasDiff && (
-                <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={13} color={c.muted} />
-              )}
+              {hasDiff && <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={13} color={c.muted} />}
             </view>
 
             {isOpen && f.diffTokens && (
@@ -473,11 +471,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
           }
         >
           <view class={running ? "oc-spin-ring" : undefined}>
-            <Icon
-              name={running ? "spinner" : "terminal"}
-              size={13}
-              color={failed ? c.danger : c.muted}
-            />
+            <Icon name={running ? "spinner" : "terminal"} size={13} color={failed ? c.danger : c.muted} />
           </view>
           <label
             class={running ? "oc-goal-pulse" : undefined}
@@ -489,15 +483,11 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
           />
           {this.renderReviewBadge(row.reviewBadge, row.reviewWarning)}
           <view flexGrow={1} />
-          {liveDuration && (
-            <label value={liveDuration} font={tokens.fonts.meta} color={c.disabled} numberOfLines={1} />
-          )}
+          {liveDuration && <label value={liveDuration} font={tokens.fonts.meta} color={c.disabled} numberOfLines={1} />}
           {row.exitCode !== null && row.exitCode !== 0 && (
             <label value={`exit ${row.exitCode}`} font={tokens.fonts.meta} color={c.danger} numberOfLines={1} />
           )}
-          {row.canExpand && (
-            <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />
-          )}
+          {row.canExpand && <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />}
         </view>
 
         {isOpen && (
@@ -524,9 +514,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
                 <view
                   class="oc-ghost-button"
                   accessibilityId={`oc-cmd-copy-${row.id}`}
-                  accessibilityLabel={
-                    this.state.copiedKey === `cmd:${row.id}` ? vm.copiedLabel : vm.copyCommandLabel
-                  }
+                  accessibilityLabel={this.state.copiedKey === `cmd:${row.id}` ? vm.copiedLabel : vm.copyCommandLabel}
                   accessibilityCategory="button"
                   onTap={() => {
                     triggerHaptic("selection");
@@ -641,11 +629,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
           }
         >
           <view class={running ? "oc-spin-ring" : undefined}>
-            <Icon
-              name={mapToolGlyph(row.icon, running)}
-              size={13}
-              color={failed ? c.danger : c.muted}
-            />
+            <Icon name={mapToolGlyph(row.icon, running)} size={13} color={failed ? c.danger : c.muted} />
           </view>
           <label
             class={running ? "oc-goal-pulse" : undefined}
@@ -663,9 +647,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
           {row.durationLabel && (
             <label value={row.durationLabel} font={tokens.fonts.meta} color={c.disabled} numberOfLines={1} />
           )}
-          {row.canExpand && (
-            <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />
-          )}
+          {row.canExpand && <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />}
         </view>
 
         {(isOpen || row.icon === "image") && hasImages && row.imageItems && (
@@ -715,16 +697,36 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
             borderColor={c.border}
           >
             {row.errorText && (
-              <label value={row.errorText} font={tokens.fonts.meta} color={c.danger} numberOfLines={0} selectable={true} />
+              <label
+                value={row.errorText}
+                font={tokens.fonts.meta}
+                color={c.danger}
+                numberOfLines={0}
+                selectable={true}
+              />
             )}
             {row.inputPreview && (
               <scroll maxHeight={140} showsVerticalScrollIndicator={true}>
-                <label class="oc-mono" value={row.inputPreview} font={tokens.fonts.code} color={c.muted} numberOfLines={0} selectable={true} />
+                <label
+                  class="oc-mono"
+                  value={row.inputPreview}
+                  font={tokens.fonts.code}
+                  color={c.muted}
+                  numberOfLines={0}
+                  selectable={true}
+                />
               </scroll>
             )}
             {row.outputPreview && (
               <scroll maxHeight={180} showsVerticalScrollIndicator={true}>
-                <label class="oc-mono" value={row.outputPreview} font={tokens.fonts.code} color={c.ink} numberOfLines={0} selectable={true} />
+                <label
+                  class="oc-mono"
+                  value={row.outputPreview}
+                  font={tokens.fonts.code}
+                  color={c.ink}
+                  numberOfLines={0}
+                  selectable={true}
+                />
               </scroll>
             )}
           </view>
@@ -769,9 +771,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
             flexShrink={1}
           />
           <view flexGrow={1} />
-          {row.canExpand && (
-            <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />
-          )}
+          {row.canExpand && <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />}
         </view>
 
         {row.members.length > 0 && (
@@ -877,9 +877,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
             flexShrink={1}
           />
           <view flexGrow={1} />
-          {row.canExpand && (
-            <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />
-          )}
+          {row.canExpand && <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} color={c.disabled} />}
         </view>
         {(isOpen || !row.canExpand) && row.bodyBlocks.length > 0 && (
           <view marginLeft={18} paddingTop={2} paddingBottom={2}>
@@ -900,67 +898,73 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
     const c = themeColors(Boolean(vm.dark));
     const tokens = chatDocTypography(vm.touch);
 
-    {groups.forEach((group) => {
-      if (group.standalone && !group.headerText) {
-        <view key={group.id} gap={3}>
-          {group.rows.forEach((r) => {
-            {this.renderRow(r)}
-          })}
-        </view>;
-      } else {
-        <view key={group.id} gap={3}>
-          {group.headerText && (
-            <view
-              class={group.canExpand ? "oc-ghost-button oc-disclosure-toggle" : undefined}
-              flexDirection="row"
-              alignItems="center"
-              gap={7}
-              minHeight={28}
-              paddingLeft={6}
-              paddingRight={6}
-              borderRadius={7}
-              accessibilityId={`oc-activity-group-${group.id}`}
-              accessibilityStateSelected={group.canExpand ? group.open : undefined}
-              accessibilityCategory={group.canExpand ? "button" : undefined}
-              onTap={
-                group.canExpand
-                  ? () => {
-                      triggerHaptic("selection");
-                      vm.onToggleGroup?.(group.id, group.open);
-                    }
-                  : undefined
+    {
+      groups.forEach((group) => {
+        if (group.standalone && !group.headerText) {
+          <view key={group.id} gap={3}>
+            {group.rows.forEach((r) => {
+              {
+                this.renderRow(r);
               }
-            >
-              <view class={group.running ? "oc-spin-ring" : undefined}>
-                <Icon
-                  name={mapToolGlyph(group.icon, group.running)}
-                  size={15}
-                  color={group.running ? c.accent : c.muted}
+            })}
+          </view>;
+        } else {
+          <view key={group.id} gap={3}>
+            {group.headerText && (
+              <view
+                class={group.canExpand ? "oc-ghost-button oc-disclosure-toggle" : undefined}
+                flexDirection="row"
+                alignItems="center"
+                gap={7}
+                minHeight={28}
+                paddingLeft={6}
+                paddingRight={6}
+                borderRadius={7}
+                accessibilityId={`oc-activity-group-${group.id}`}
+                accessibilityStateSelected={group.canExpand ? group.open : undefined}
+                accessibilityCategory={group.canExpand ? "button" : undefined}
+                onTap={
+                  group.canExpand
+                    ? () => {
+                        triggerHaptic("selection");
+                        vm.onToggleGroup?.(group.id, group.open);
+                      }
+                    : undefined
+                }
+              >
+                <view class={group.running ? "oc-spin-ring" : undefined}>
+                  <Icon
+                    name={mapToolGlyph(group.icon, group.running)}
+                    size={15}
+                    color={group.running ? c.accent : c.muted}
+                  />
+                </view>
+                <label
+                  class={group.running ? "oc-goal-pulse" : undefined}
+                  value={group.headerText}
+                  font={tokens.fonts.meta}
+                  color={c.muted}
+                  numberOfLines={1}
+                  flexShrink={1}
                 />
+                {group.canExpand && (
+                  <Icon name={group.open ? "chevronDown" : "chevronRight"} size={13} color={c.muted} />
+                )}
               </view>
-              <label
-                class={group.running ? "oc-goal-pulse" : undefined}
-                value={group.headerText}
-                font={tokens.fonts.meta}
-                color={c.muted}
-                numberOfLines={1}
-                flexShrink={1}
-              />
-              {group.canExpand && (
-                <Icon name={group.open ? "chevronDown" : "chevronRight"} size={13} color={c.muted} />
-              )}
-            </view>
-          )}
-          {group.open && group.rows.length > 0 && (
-            <view paddingLeft={group.standalone ? 0 : 12} gap={2}>
-              {group.rows.forEach((r) => {
-                {this.renderRow(r)}
-              })}
-            </view>
-          )}
-        </view>;
-      }
-    })}
+            )}
+            {group.open && group.rows.length > 0 && (
+              <view paddingLeft={group.standalone ? 0 : 12} gap={2}>
+                {group.rows.forEach((r) => {
+                  {
+                    this.renderRow(r);
+                  }
+                })}
+              </view>
+            )}
+          </view>;
+        }
+      });
+    }
   }
 
   onRender(): void {
@@ -969,11 +973,7 @@ export class ChatActivitySurface extends StatefulComponent<ChatActivitySurfacePr
     const tokens = chatDocTypography(vm.touch);
 
     <view width="100%" gap={4} accessibilityId={`oc-valdi-activity-${vm.id}`}>
-      {vm.preToggleGroups.length > 0 && (
-        <view gap={3}>
-          {this.renderGroupList(vm.preToggleGroups)}
-        </view>
-      )}
+      {vm.preToggleGroups.length > 0 && <view gap={3}>{this.renderGroupList(vm.preToggleGroups)}</view>}
 
       {vm.outerHeaderLabel && (
         <view
@@ -1224,7 +1224,13 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
       if (card.streamingNotice) {
         <view flexDirection="row" alignItems="center" gap={7} paddingTop={4} paddingBottom={4}>
           <Icon name="warning" size={13} color={c.warning} />
-          <label class="oc-goal-pulse" value={card.message} font={tokens.fonts.meta} color={c.muted} numberOfLines={2} />
+          <label
+            class="oc-goal-pulse"
+            value={card.message}
+            font={tokens.fonts.meta}
+            color={c.muted}
+            numberOfLines={2}
+          />
         </view>;
         return;
       }
@@ -1288,12 +1294,10 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
       const hasDiff = Boolean(card.diffTokens && card.diffTokens.length > 0);
       const maxFiles = card.maxVisibleFiles ?? 3;
       const canCollapseFiles = card.files.length > maxFiles;
-      const visibleFiles =
-        canCollapseFiles && !allFilesOpen ? card.files.slice(0, maxFiles) : card.files;
+      const visibleFiles = canCollapseFiles && !allFilesOpen ? card.files.slice(0, maxFiles) : card.files;
       const canReview = Boolean(card.canReview && vm.onReviewTurnDiff);
       const headerLabel =
-        card.headerTitle ??
-        `${card.files.length} ${card.files.length === 1 ? "file changed" : "files changed"}`;
+        card.headerTitle ?? `${card.files.length} ${card.files.length === 1 ? "file changed" : "files changed"}`;
 
       <view
         width="100%"
@@ -1348,9 +1352,7 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
                 <label class="oc-mono" value={`-${card.deletions}`} font={tokens.fonts.meta} color={c.danger} />
               </view>
             )}
-            {hasDiff && (
-              <Icon name={diffOpen ? "chevronDown" : "chevronRight"} size={14} color={c.muted} />
-            )}
+            {hasDiff && <Icon name={diffOpen ? "chevronDown" : "chevronRight"} size={14} color={c.muted} />}
           </view>
 
           {canReview && (
@@ -1433,9 +1435,7 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
               <view
                 class="oc-ghost-button oc-disclosure-toggle"
                 accessibilityId={`oc-turn-diff-more-${card.id}`}
-                accessibilityLabel={
-                  allFilesOpen ? card.collapseFilesLabel : card.showMoreFilesLabel
-                }
+                accessibilityLabel={allFilesOpen ? card.collapseFilesLabel : card.showMoreFilesLabel}
                 accessibilityStateSelected={allFilesOpen}
                 accessibilityCategory="button"
                 onTap={() => {
@@ -1465,11 +1465,7 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
                   font={tokens.fonts.meta}
                   color={c.muted}
                 />
-                <Icon
-                  name={allFilesOpen ? "chevronUp" : "chevronDown"}
-                  size={11}
-                  color={c.muted}
-                />
+                <Icon name={allFilesOpen ? "chevronUp" : "chevronDown"} size={11} color={c.muted} />
               </view>
             )}
           </view>
@@ -1521,7 +1517,13 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
             <Icon name="list" size={15} color={c.accent} />
             <label value={card.title} font={tokens.fonts.control} color={c.ink} numberOfLines={1} flexShrink={1} />
             {!card.completed && card.streamingLabel && (
-              <label class="oc-goal-pulse" value={card.streamingLabel} font={tokens.fonts.meta} color={c.muted} numberOfLines={1} />
+              <label
+                class="oc-goal-pulse"
+                value={card.streamingLabel}
+                font={tokens.fonts.meta}
+                color={c.muted}
+                numberOfLines={1}
+              />
             )}
           </view>
           <view flexDirection="row" alignItems="center" gap={4} flexShrink={0}>
@@ -1568,7 +1570,11 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
               </view>
             )}
             <view class={card.completed ? undefined : "oc-spin-ring"}>
-              <Icon name={card.completed ? "check" : "spinner"} size={13} color={card.completed ? c.success : c.muted} />
+              <Icon
+                name={card.completed ? "check" : "spinner"}
+                size={13}
+                color={card.completed ? c.success : c.muted}
+              />
             </view>
           </view>
         </view>
@@ -1603,19 +1609,11 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
             borderRadius={7}
           >
             <label
-              value={
-                planExpanded
-                  ? (card.collapseLabel ?? "Collapse")
-                  : (card.expandLabel ?? "Expand plan")
-              }
+              value={planExpanded ? (card.collapseLabel ?? "Collapse") : (card.expandLabel ?? "Expand plan")}
               font={tokens.fonts.meta}
               color={c.accent}
             />
-            <Icon
-              name={planExpanded ? "chevronUp" : "chevronDown"}
-              size={12}
-              color={c.accent}
-            />
+            <Icon name={planExpanded ? "chevronUp" : "chevronDown"} size={12} color={c.accent} />
           </view>
         )}
       </view>;
@@ -1682,11 +1680,7 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
               />
             )}
             <view flexGrow={1} />
-            <Icon
-              name={todoPopupOpen ? "chevronDown" : "chevronUp"}
-              size={12}
-              color={c.muted}
-            />
+            <Icon name={todoPopupOpen ? "chevronDown" : "chevronUp"} size={12} color={c.muted} />
           </view>
 
           {todoPopupOpen && card.entries.length > 0 && (
@@ -1697,11 +1691,7 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
                     name={entry.status === "complete" ? "check" : entry.status === "in-progress" ? "spinner" : "clock"}
                     size={12}
                     color={
-                      entry.status === "complete"
-                        ? c.success
-                        : entry.status === "in-progress"
-                          ? c.accent
-                          : c.disabled
+                      entry.status === "complete" ? c.success : entry.status === "in-progress" ? c.accent : c.disabled
                     }
                   />
                   <label
@@ -1741,13 +1731,7 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
               <Icon
                 name={entry.status === "complete" ? "check" : entry.status === "in-progress" ? "spinner" : "clock"}
                 size={13}
-                color={
-                  entry.status === "complete"
-                    ? c.success
-                    : entry.status === "in-progress"
-                      ? c.accent
-                      : c.disabled
-                }
+                color={entry.status === "complete" ? c.success : entry.status === "in-progress" ? c.accent : c.disabled}
               />
               <label
                 value={entry.text}
@@ -1803,7 +1787,14 @@ export class ChatResourceSurface extends StatefulComponent<ChatResourceSurfacePr
         {card.entries.forEach((entry, idx) => {
           <view key={`tr-${idx}`} flexDirection="row" gap={6}>
             <label value={`${entry.speaker}:`} font={tokens.fonts.control} color={c.ink} />
-            <label value={entry.text} font={tokens.fonts.meta} color={c.ink} numberOfLines={0} flexShrink={1} selectable={true} />
+            <label
+              value={entry.text}
+              font={tokens.fonts.meta}
+              color={c.ink}
+              numberOfLines={0}
+              flexShrink={1}
+              selectable={true}
+            />
           </view>;
         })}
       </view>;

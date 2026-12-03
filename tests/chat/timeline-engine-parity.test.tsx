@@ -7,16 +7,10 @@ import { IntlProvider, createIntl, createIntlCache } from "react-intl";
 import { JSDOM } from "jsdom";
 import enMessages from "../../apps/workbench-web/src/i18n/locales/en-US.json";
 import {
-  compileMarkdownToValdiBlocks,
   createConversationKey,
   createDefaultToolActivityPresenterRegistry,
   createTimelineTurnPresentationPlan,
   createTimelineTurnGrouper,
-  projectAgentActivityUnitToValdi,
-  projectUserMessageBlockToValdi,
-  renderValdiBlocksToHtml,
-  tokenizeAnsiForValdi,
-  tokenizeCodeForValdi,
   type AgentActivityRenderUnit,
   type ApprovalTimelineBlock,
   type CommandExecutionTimelineBlock,
@@ -27,6 +21,14 @@ import {
   type TurnDiffTimelineBlock,
   type TurnId,
 } from "@opencraft/chat-core";
+import {
+  compileMarkdownToValdiBlocks,
+  projectAgentActivityUnitToValdi,
+  projectUserMessageBlockToValdi,
+  renderValdiBlocksToHtml,
+  tokenizeAnsiForValdi,
+  tokenizeCodeForValdi,
+} from "@opencraft/chat-core/valdi-timeline-projection";
 import { ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import { createWebConversationViewportOwner, hasTimelineInteraction } from "@opencraft/timeline-host-web";
 import {
@@ -41,9 +43,9 @@ import {
   ValdiSurface,
   type TimelineEngineKind,
 } from "@opencraft/design-system-web/valdi";
-import { ScrollToBottomButton } from "@opencraft/chat-render-web/scroll-to-bottom-button";
+import { ScrollToBottomButton, preloadValdiScrollToBottom } from "@opencraft/chat-render-web/scroll-to-bottom-button";
 import { createClientId, createComposerController } from "@opencraft/composer-core";
-import { ComposerEngineProvider, SwitchableOpenCraftComposer } from "@opencraft/composer-editor";
+import { ComposerEngineProvider, SwitchableOpenCraftComposer, preloadValdiComposer } from "@opencraft/composer-editor";
 import { Context } from "@deepseek-ai/cordis";
 import { TimelineBlockRendererProvider, TimelineBlockRendererRegistryService } from "@opencraft/timeline-render-react";
 import { InteractionDraftStore } from "../../apps/workbench-web/src/components/conversation-renderers/interaction/interaction-drafts";
@@ -60,25 +62,25 @@ Object.defineProperty(globalThis, "window", { value: bootDom.window, configurabl
 Object.defineProperty(globalThis, "document", { value: bootDom.window.document, configurable: true, writable: true });
 Object.assign(globalThis, { React });
 
-const { Conversation } = await import("../../apps/workbench-web/src/components/conversation");
-const { VirtualizedConversationTurns } = await import(
-  "../../apps/workbench-web/src/components/conversation/virtualized-conversation-turns"
-);
-const { BuiltinTimelineRendererPlugin } = await import(
-  "../../apps/workbench-web/src/components/conversation-renderers/builtin-timeline-renderer-plugin"
-);
-const { ConversationPendingInteractionPanel } = await import(
-  "../../apps/workbench-web/src/components/conversation-renderers/interaction/interaction-renderers"
-);
-const { readConversationSelection } = await import(
-  "../../apps/workbench-web/src/components/conversation/selection-menu"
-);
-const { findConversationItemElement } = await import(
-  "../../apps/workbench-web/src/components/conversation/search-target"
-);
-const { projectTimelineForMobileNativeChat } = await import(
-  "../../apps/workbench-web/src/runtime/native-chat-bridge"
-);
+const { Conversation, preloadValdiTimelineSlots } =
+  await import("../../apps/workbench-web/src/components/conversation");
+const { VirtualizedConversationTurns } =
+  await import("../../apps/workbench-web/src/components/conversation/virtualized-conversation-turns");
+const { BuiltinTimelineRendererPlugin } =
+  await import("../../apps/workbench-web/src/components/conversation-renderers/builtin-timeline-renderer-plugin");
+const { ConversationPendingInteractionPanel, preloadValdiInteractionCards } =
+  await import("../../apps/workbench-web/src/components/conversation-renderers/interaction/interaction-renderers");
+await Promise.all([
+  preloadValdiTimelineSlots(),
+  preloadValdiInteractionCards(),
+  preloadValdiScrollToBottom(),
+  preloadValdiComposer(),
+]);
+const { readConversationSelection } =
+  await import("../../apps/workbench-web/src/components/conversation/selection-menu");
+const { findConversationItemElement } =
+  await import("../../apps/workbench-web/src/components/conversation/search-target");
+const { projectTimelineForMobileNativeChat } = await import("../../apps/workbench-web/src/runtime/native-chat-bridge");
 
 const testCordis = new Context();
 await testCordis.plugin(TimelineBlockRendererRegistryService);
@@ -324,11 +326,13 @@ function queryShadowById(root: ParentNode, id: string): HTMLElement | null {
   return queryShadowSelector(root, `[id="${safeId}"]`);
 }
 
-function buildSampleTimeline(options: {
-  readonly streaming?: boolean;
-  readonly includeError?: boolean;
-  readonly includeAsyncQuestion?: boolean;
-} = {}): TimelineSnapshot {
+function buildSampleTimeline(
+  options: {
+    readonly streaming?: boolean;
+    readonly includeError?: boolean;
+    readonly includeAsyncQuestion?: boolean;
+  } = {},
+): TimelineSnapshot {
   const streaming = Boolean(options.streaming);
   const turnId = "turn-1" as TurnId;
   const frames: TimelineFrame[] = [
@@ -541,10 +545,22 @@ test("L0 Valdi AST projection compiles Markdown, code/diff tokens, embeds, and v
   assert.equal(blocks[0]?.kind, "heading", "Expected first block to be heading");
   assert.equal(blocks[1]?.kind, "paragraph", "Expected second block to be paragraph");
   if (blocks[1]?.kind === "paragraph") {
-    assert.ok(blocks[1].spans.some((s) => s.bold && s.text === "bold"), "Expected bold span");
-    assert.ok(blocks[1].spans.some((s) => s.italic && s.text === "italic"), "Expected italic span");
-    assert.ok(blocks[1].spans.some((s) => s.strikethrough && s.text === "strike"), "Expected strike span");
-    assert.ok(blocks[1].spans.some((s) => s.code && s.text === "inlineCode"), "Expected inline code span");
+    assert.ok(
+      blocks[1].spans.some((s) => s.bold && s.text === "bold"),
+      "Expected bold span",
+    );
+    assert.ok(
+      blocks[1].spans.some((s) => s.italic && s.text === "italic"),
+      "Expected italic span",
+    );
+    assert.ok(
+      blocks[1].spans.some((s) => s.strikethrough && s.text === "strike"),
+      "Expected strike span",
+    );
+    assert.ok(
+      blocks[1].spans.some((s) => s.code && s.text === "inlineCode"),
+      "Expected inline code span",
+    );
     assert.ok(
       blocks[1].spans.some((s) => s.linkHref === "https://example.com" && s.text === "Docs"),
       "Expected link span",
@@ -576,9 +592,18 @@ test("L0 Valdi AST projection compiles Markdown, code/diff tokens, embeds, and v
   assert.equal(mermaidEmbed.embedKind, "mermaid", "Expected embedKind=mermaid");
 
   const diffTokens = tokenizeCodeForValdi("@@ -1,1 +1,2 @@\n-old\n+new", "diff");
-  assert.ok(diffTokens.some((t) => t.role === "diff-meta"), "Expected diff-meta token");
-  assert.ok(diffTokens.some((t) => t.role === "diff-del"), "Expected diff-del token");
-  assert.ok(diffTokens.some((t) => t.role === "diff-add"), "Expected diff-add token");
+  assert.ok(
+    diffTokens.some((t) => t.role === "diff-meta"),
+    "Expected diff-meta token",
+  );
+  assert.ok(
+    diffTokens.some((t) => t.role === "diff-del"),
+    "Expected diff-del token",
+  );
+  assert.ok(
+    diffTokens.some((t) => t.role === "diff-add"),
+    "Expected diff-add token",
+  );
 
   // IM @mention identity invariant: only exact literalSpans get mentionActorId
   const imSource = "Hello @Alice and unverified @Alice";
@@ -647,11 +672,7 @@ test("Differential Conversation parity: Web and Valdi preserve anchors, streamin
     for (const engine of ["web", "valdi"] as const) {
       await renderAct(root, <Harness engine={engine} timeline={buildSampleTimeline({ streaming: true })} />);
       const layout = container.querySelector(".thread-scroll-layout");
-      assert.equal(
-        layout?.getAttribute("data-timeline-engine"),
-        engine,
-        `Expected data-timeline-engine=${engine}`,
-      );
+      assert.equal(layout?.getAttribute("data-timeline-engine"), engine, `Expected data-timeline-engine=${engine}`);
       const userAnchor = container.querySelector("[data-local-conversation-user-anchor]");
       assert.ok(userAnchor !== null, `[${engine}] User navigation anchor must remain in light DOM`);
       const actionsBar = container.querySelector(".thread-message-actions");
@@ -779,7 +800,11 @@ test("Differential Interaction parity: Approval, Question draft persistence acro
       state: "pending",
     };
 
-    const recordedActions: Array<{ engine: TimelineEngineKind; requestId: string; action: ConversationInteractionAction }> = [];
+    const recordedActions: Array<{
+      engine: TimelineEngineKind;
+      requestId: string;
+      action: ConversationInteractionAction;
+    }> = [];
 
     for (const engine of ["web", "valdi"] as const) {
       await renderAct(
@@ -798,7 +823,9 @@ test("Differential Interaction parity: Approval, Question draft persistence acro
       );
 
       if (engine === "web") {
-        const allowBtn = container.querySelector<HTMLButtonElement>(".thread-approval-request__approve-group button.is-primary");
+        const allowBtn = container.querySelector<HTMLButtonElement>(
+          ".thread-approval-request__approve-group button.is-primary",
+        );
         assert.ok(allowBtn !== null, "[web] Expected primary approve button");
         await clickAct(allowBtn);
       } else {
@@ -1115,9 +1142,7 @@ test("Shadow DOM host boundaries: text selection (Add to chat), reading anchor, 
     Object.defineProperty(dom.window, "innerHeight", { value: 800, configurable: true });
     scrollEl.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 760);
 
-    const asstHost = container.querySelector<HTMLElement>(
-      ".opencraft-chat-document--valdi [data-valdi-surface] > div",
-    );
+    const asstHost = container.querySelector<HTMLElement>(".opencraft-chat-document--valdi [data-valdi-surface] > div");
     assert.ok(asstHost?.shadowRoot, "Expected open ShadowRoot on assistant Valdi document");
     const selectableSpan = Array.from(asstHost.shadowRoot.querySelectorAll<HTMLElement>("span")).find((el) =>
       el.textContent?.includes("atomic"),
@@ -1661,9 +1686,7 @@ test("100+ step streaming performance (WeakMap row cache + >80-row windowing + c
   const plan = createTimelineTurnPresentationPlan(turns[0]!, createDefaultToolActivityPresenterRegistry(), {
     isMostRecentTurn: true,
   });
-  const activityUnit = plan.assistant?.slots.find(
-    (s): s is AgentActivityRenderUnit => s.type === "agent-activity",
-  );
+  const activityUnit = plan.assistant?.slots.find((s): s is AgentActivityRenderUnit => s.type === "agent-activity");
   assert.ok(activityUnit !== undefined, "Expected AgentActivityRenderUnit for 110-step turn");
 
   // Collapsed outer/inner group skips projecting rows completely!
@@ -1787,22 +1810,16 @@ test("Virtualizer & Performance Architecture: O(delta) AST cache, 0 intra-window
     streaming: true,
     slotPrefix: "stream-perf",
   });
-  const blocksTick2 = compileMarkdownToValdiBlocks(
-    `${prefixMarkdown}Streaming tail token 1 and token 2`,
-    {
-      session: streamSession,
-      streaming: true,
-      slotPrefix: "stream-perf",
-    },
-  );
-  const blocksTick3 = compileMarkdownToValdiBlocks(
-    `${prefixMarkdown}Streaming tail token 1 and token 2 and token 3`,
-    {
-      session: streamSession,
-      streaming: true,
-      slotPrefix: "stream-perf",
-    },
-  );
+  const blocksTick2 = compileMarkdownToValdiBlocks(`${prefixMarkdown}Streaming tail token 1 and token 2`, {
+    session: streamSession,
+    streaming: true,
+    slotPrefix: "stream-perf",
+  });
+  const blocksTick3 = compileMarkdownToValdiBlocks(`${prefixMarkdown}Streaming tail token 1 and token 2 and token 3`, {
+    session: streamSession,
+    streaming: true,
+    slotPrefix: "stream-perf",
+  });
 
   assert.equal(blocksTick1.length, 4);
   assert.equal(blocksTick2.length, 4);
@@ -1827,11 +1844,7 @@ test("Virtualizer & Performance Architecture: O(delta) AST cache, 0 intra-window
     blocksTick1[2],
     "Settled code-fence block continues reusing exact ValdiDocBlock reference across all subsequent ticks",
   );
-  assert.notEqual(
-    blocksTick3[3],
-    blocksTick2[3],
-    "Trailing active streaming paragraph should project updated text",
-  );
+  assert.notEqual(blocksTick3[3], blocksTick2[3], "Trailing active streaming paragraph should project updated text");
 
   // 2. Intra-window 120Hz scroll telemetry decoupling: 0 Turn re-renders when renderedRange stays constant
   const { dom, cleanup } = installDomEnvironment();
@@ -1972,7 +1985,9 @@ test("Virtualizer & Performance Architecture: O(delta) AST cache, 0 intra-window
     const groupedEntries = createTimelineTurnGrouper()(twentyTurnSnap);
 
     const viewportOwner = createWebConversationViewportOwner(0);
-    let listApi: import("../../apps/workbench-web/src/components/conversation/virtualized-conversation-turns").WebVirtualizedTurnListApi | null = null;
+    let listApi:
+      | import("../../apps/workbench-web/src/components/conversation/virtualized-conversation-turns").WebVirtualizedTurnListApi
+      | null = null;
     let turnRenderCount = 0;
 
     const scrollHost = dom.window.document.createElement("div");
@@ -2037,7 +2052,8 @@ test("Virtualizer & Performance Architecture: O(delta) AST cache, 0 intra-window
     viewportOwner.dispose();
 
     // 3. Shadow-aware hasTimelineInteraction + View-owned disclosure state across virtualized unmount/remount & snapshot restore
-    let capturedSnapshot: import("../../apps/workbench-web/src/components/conversation").ConversationRestoreSnapshot | null = null;
+    let capturedSnapshot:
+      import("../../apps/workbench-web/src/components/conversation").ConversationRestoreSnapshot | null = null;
     let convVirtApi: import("@opencraft/timeline-virtualizer").VirtualizedTurnListApi | null = null;
 
     const latestTurnKey = groupedEntries[19]!.turnKey;
@@ -2094,10 +2110,7 @@ test("Virtualizer & Performance Architecture: O(delta) AST cache, 0 intra-window
       collectDeepText(turn20El).includes("persisted-cmd-stdout-marker"),
       "Expected expanded command stdout in Turn 20",
     );
-    assert.ok(
-      collectDeepText(turn20El).includes("persistedDiffLine"),
-      "Expected expanded TurnDiff code in Turn 20",
-    );
+    assert.ok(collectDeepText(turn20El).includes("persistedDiffLine"), "Expected expanded TurnDiff code in Turn 20");
     assert.equal(
       hasTimelineInteraction(turn20El),
       true,
@@ -2134,9 +2147,7 @@ test("Virtualizer & Performance Architecture: O(delta) AST cache, 0 intra-window
         scrollPlane.dispatchEvent(new dom.window.Event("scroll"));
       });
       await flushRender(2);
-      const turn20AfterScrollBack = container.querySelector<HTMLElement>(
-        `[data-turn-key="${latestTurnKey}"]`,
-      );
+      const turn20AfterScrollBack = container.querySelector<HTMLElement>(`[data-turn-key="${latestTurnKey}"]`);
       assert.ok(turn20AfterScrollBack !== null, "Expected Turn 20 to remount on scroll back down");
       const scrollBackText = collectDeepText(turn20AfterScrollBack);
       assert.ok(
@@ -2359,7 +2370,11 @@ test("Pure Valdi chat chrome: completed turn actions, scroll-to-bottom pill, com
     );
     const scrollWrapper = container.querySelector<HTMLElement>(".thread-scroll-to-bottom-button--valdi");
     assert.ok(scrollWrapper !== null, "Expected Valdi scroll-to-bottom wrapper");
-    assert.equal(scrollWrapper.querySelectorAll("button").length, 0, "Expected zero Web <button> inside Valdi scroll pill");
+    assert.equal(
+      scrollWrapper.querySelectorAll("button").length,
+      0,
+      "Expected zero Web <button> inside Valdi scroll pill",
+    );
     const valdiScrollBtn = queryShadowById(scrollWrapper, "oc-valdi-scroll-bottom");
     assert.ok(valdiScrollBtn !== null, "Expected Valdi oc-valdi-scroll-bottom button");
     await clickAct(valdiScrollBtn);
@@ -2471,7 +2486,14 @@ test("Pure Valdi chat chrome: completed turn actions, scroll-to-bottom pill, com
                     doneLabel: "Done",
                     items: [
                       { id: "grp-1", title: "Core Architecture Group", preview: "Latest", current: true, initial: "C" },
-                      { id: "grp-2", title: "Mobile Native", preview: "Ready", current: false, initial: "M", unreadBadge: "3" },
+                      {
+                        id: "grp-2",
+                        title: "Mobile Native",
+                        preview: "Ready",
+                        current: false,
+                        initial: "M",
+                        unreadBadge: "3",
+                      },
                     ],
                     onChangeQuery: () => {},
                     onSelectChat: (id) => {
@@ -2488,9 +2510,7 @@ test("Pure Valdi chat chrome: completed turn actions, scroll-to-bottom pill, com
                     description: "Select destination",
                     previewText: "Check out the 100% Valdi IM chrome!",
                     destinationLabel: "Destination conversation",
-                    destinations: [
-                      { id: "grp-2", title: "Mobile Native", initial: "M", selected: true },
-                    ],
+                    destinations: [{ id: "grp-2", title: "Mobile Native", initial: "M", selected: true }],
                     canConfirm: true,
                     cancelLabel: "Cancel",
                     confirmLabel: "Forward",
@@ -2585,10 +2605,7 @@ test("MobileNativeChatSurface renders projected timeline items, header actions, 
     root = createRoot(container);
 
     const sampleTimeline = buildSampleTimeline({ streaming: false });
-    const intl = createIntl(
-      { locale: "en-US", messages: enMessages },
-      createIntlCache(),
-    );
+    const intl = createIntl({ locale: "en-US", messages: enMessages }, createIntlCache());
     const projected = projectTimelineForMobileNativeChat({
       timeline: sampleTimeline,
       canForkTurn: true,
@@ -2596,10 +2613,22 @@ test("MobileNativeChatSurface renders projected timeline items, header actions, 
       intl: intl as unknown as Parameters<typeof projectTimelineForMobileNativeChat>[0]["intl"],
     });
 
-    assert.ok(projected.items.some((i) => i.kind === "user-message"), "Expected projected user-message item");
-    assert.ok(projected.items.some((i) => i.kind === "activity"), "Expected projected activity item");
-    assert.ok(projected.items.some((i) => i.kind === "assistant-text"), "Expected projected assistant-text item");
-    assert.ok(projected.items.some((i) => i.kind === "turn-actions"), "Expected projected turn-actions item");
+    assert.ok(
+      projected.items.some((i) => i.kind === "user-message"),
+      "Expected projected user-message item",
+    );
+    assert.ok(
+      projected.items.some((i) => i.kind === "activity"),
+      "Expected projected activity item",
+    );
+    assert.ok(
+      projected.items.some((i) => i.kind === "assistant-text"),
+      "Expected projected assistant-text item",
+    );
+    assert.ok(
+      projected.items.some((i) => i.kind === "turn-actions"),
+      "Expected projected turn-actions item",
+    );
 
     const dispatched: Array<{ action: string; payload: Record<string, unknown> }> = [];
     await renderAct(
@@ -2687,7 +2716,10 @@ test("MobileNativeChatSurface renders projected timeline items, header actions, 
     const loadOlderBtn = queryShadowById(container, "oc-native-chat-load-older");
     const modelTrigger = queryShadowById(container, "oc-composer-model-trigger");
     const primarySendBtn = queryShadowById(container, "oc-composer-primary-send");
-    assert.ok(sidebarBtn && newChatBtn && loadOlderBtn && modelTrigger && primarySendBtn, "Expected native header, history, model, and send controls");
+    assert.ok(
+      sidebarBtn && newChatBtn && loadOlderBtn && modelTrigger && primarySendBtn,
+      "Expected native header, history, model, and send controls",
+    );
 
     await clickAct(sidebarBtn);
     await clickAct(newChatBtn);
@@ -2697,13 +2729,7 @@ test("MobileNativeChatSurface renders projected timeline items, header actions, 
 
     assert.deepEqual(
       dispatched.map((d) => d.action),
-      [
-        "open-sidebar",
-        "new-chat",
-        "load-older",
-        "composer-open-model-picker",
-        "composer-primary-action",
-      ],
+      ["open-sidebar", "new-chat", "load-older", "composer-open-model-picker", "composer-primary-action"],
       "Expected MobileNativeChatSurface to emit unified action events for header, history, model sheet, and submit",
     );
   } finally {

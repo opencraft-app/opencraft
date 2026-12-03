@@ -4,13 +4,24 @@ import {
   isTouchPresentation,
   subscribeTouchPresentation,
 } from "@opencraft/design-system-web/input-presentation";
-import {
-  ChatScrollToBottomSurface,
-  type ChatScrollToBottomSurfaceProps,
-  ValdiSurface,
-  useTimelineEngineContext,
-} from "@opencraft/design-system-web/valdi";
+import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
+import type { ChatScrollToBottomSurfaceProps } from "@opencraft/design-system-web/valdi";
 import * as React from "react";
+
+type ValdiWebModule = typeof import("@opencraft/design-system-web/valdi");
+let cachedValdiModule: ValdiWebModule | null = null;
+let pendingValdiImport: Promise<ValdiWebModule> | null = null;
+
+export function preloadValdiScrollToBottom(): Promise<ValdiWebModule> {
+  if (cachedValdiModule) return Promise.resolve(cachedValdiModule);
+  if (!pendingValdiImport) {
+    pendingValdiImport = import("@opencraft/design-system-web/valdi").then((mod) => {
+      cachedValdiModule = mod;
+      return mod;
+    });
+  }
+  return pendingValdiImport;
+}
 
 export interface ScrollToBottomButtonProps {
   readonly label: string;
@@ -54,6 +65,17 @@ export function ScrollToBottomButton({
 }: ScrollToBottomButtonProps) {
   const timelineEngine = useTimelineEngineContext();
   const isValdi = timelineEngine === "valdi";
+  const [valdiMod, setValdiMod] = React.useState<ValdiWebModule | null>(() => cachedValdiModule);
+  React.useEffect(() => {
+    if (!isValdi || valdiMod) return undefined;
+    let cancelled = false;
+    void preloadValdiScrollToBottom().then((loaded) => {
+      if (!cancelled) setValdiMod(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isValdi, valdiMod]);
   const dark = useDocumentDarkTheme(isValdi);
   const touch = React.useSyncExternalStore(
     (onChange) =>
@@ -75,15 +97,15 @@ export function ScrollToBottomButton({
     [dark, label, onClick, show, showWorkingDots, touch],
   );
 
-  if (isValdi) {
+  if (isValdi && valdiMod) {
     return (
       <div
         aria-hidden={!show || undefined}
         className="thread-scroll-to-bottom-button thread-scroll-to-bottom-button--valdi"
         data-visible={show}
       >
-        <ValdiSurface
-          component={ChatScrollToBottomSurface}
+        <valdiMod.ValdiSurface
+          component={valdiMod.ChatScrollToBottomSurface}
           style={AUTO_PILL_STYLE}
           viewModel={viewModel}
         />

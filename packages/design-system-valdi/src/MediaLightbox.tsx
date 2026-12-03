@@ -131,7 +131,7 @@ export class MediaLightbox extends StatefulComponent<MediaLightboxProps, MediaLi
     const titleText =
       vm.items.length > 1
         ? `${clampedIndex + 1} / ${vm.items.length}${active.alt ? ` · ${active.alt}` : ""}`
-        : active.alt ?? "";
+        : (active.alt ?? "");
 
     <view
       position="absolute"

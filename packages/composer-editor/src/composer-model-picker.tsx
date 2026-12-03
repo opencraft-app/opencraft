@@ -3,10 +3,43 @@ import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
 import { isTouchInteraction, isTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { ModelIcon, LightningIcon } from "@opencraft/design-system-web/action-icons";
 import { useIntl } from "@opencraft/i18n/react";
-import { useEffect, useRef, type ReactNode } from "react";
-import { preloadValdiModelPicker } from "./composer-model-menu";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { hasNativeValdiModelSheet } from "./native-model-picker-bridge";
 import { queryAllMenuFocusables, type useInputAuxiliaryMenuFocus } from "./use-input-auxiliary-menu-focus";
+
+type ComposerModelMenuModule = typeof import("./composer-model-menu");
+let cachedComposerModelMenu: ComposerModelMenuModule | null = null;
+let pendingComposerModelMenu: Promise<ComposerModelMenuModule> | null = null;
+
+export function preloadComposerModelMenu(): Promise<ComposerModelMenuModule> {
+  if (cachedComposerModelMenu) return Promise.resolve(cachedComposerModelMenu);
+  if (!pendingComposerModelMenu) {
+    pendingComposerModelMenu = import("./composer-model-menu").then(mod => {
+      cachedComposerModelMenu = mod;
+      void mod.preloadValdiModelPicker();
+      return mod;
+    });
+  }
+  return pendingComposerModelMenu;
+}
+
+export function DeferredComposerModelMenu(
+  props: ComponentProps<ComposerModelMenuModule["ComposerModelMenu"]>,
+) {
+  const [mod, setMod] = useState<ComposerModelMenuModule | null>(() => cachedComposerModelMenu);
+  useEffect(() => {
+    if (mod) return undefined;
+    let cancelled = false;
+    void preloadComposerModelMenu().then(loaded => {
+      if (!cancelled) setMod(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mod]);
+  if (!mod) return null;
+  return <mod.ComposerModelMenu {...props} />;
+}
 
 /** The same menu owns source browsing, model choices and supported controls. */
 export function ComposerModelPicker({ policyRestricted, label, fullLabel, effortLabel, disabled, open, onOpenChange,
@@ -34,10 +67,10 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === "function") {
-      const id = win.requestIdleCallback(() => { void preloadValdiModelPicker(); }, { timeout: 1200 });
+      const id = win.requestIdleCallback(() => { void preloadComposerModelMenu(); }, { timeout: 1200 });
       return () => win.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(() => { void preloadValdiModelPicker(); }, 250);
+    const timer = window.setTimeout(() => { void preloadComposerModelMenu(); }, 250);
     return () => window.clearTimeout(timer);
   }, [disabled, nativeSheet]);
 
@@ -60,8 +93,8 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
       <DropdownMenu.Trigger asChild>
         <DisclosureButton {...focus.triggerProps} className="opencraft-composer-mode opencraft-composer-mode--intelligence opencraft-composer-mode--depth"
           type="button" disabled={disabled} aria-label={fullLabel} title={fullLabel}
-          onPointerEnter={event => { if (event.pointerType === "mouse" && !nativeSheet) void preloadValdiModelPicker(); }}
-          onFocus={() => { if (!nativeSheet) void preloadValdiModelPicker(); }}>
+          onPointerEnter={event => { if (event.pointerType === "mouse" && !nativeSheet) void preloadComposerModelMenu(); }}
+          onFocus={() => { if (!nativeSheet) void preloadComposerModelMenu(); }}>
           <ModelIcon className="opencraft-composer-mode__model-icon" size={16} aria-hidden="true" />
           <span className="opencraft-composer-mode__model-label">{label}</span>
           {effortLabel ? <span className="opencraft-composer-mode__effort-label">{effortLabel}</span> : null}

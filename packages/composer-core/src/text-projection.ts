@@ -13,10 +13,7 @@ import {
   type ComposerTextInline,
 } from "./document";
 
-export type ComposerAtomicInline =
-  | ComposerMentionInline
-  | ComposerCommandInline
-  | ComposerResourceInline;
+export type ComposerAtomicInline = ComposerMentionInline | ComposerCommandInline | ComposerResourceInline;
 
 export type ComposerSelectionRange = readonly [start: number, end: number];
 
@@ -181,8 +178,7 @@ export function projectComposerDocument(doc: ComposerDocument): ComposerTextProj
   let cursor = 0;
   const parts: string[] = [];
 
-  const sourceBlocks =
-    doc.blocks.length === 0 ? [{ type: "paragraph" as const, children: [] }] : doc.blocks;
+  const sourceBlocks = doc.blocks.length === 0 ? [{ type: "paragraph" as const, children: [] }] : doc.blocks;
 
   sourceBlocks.forEach((block, index) => {
     if (index > 0) {
@@ -327,8 +323,7 @@ export function resolveTextEditWindow(
   let maxSuffix = 0;
   while (
     maxSuffix < minLen - maxPrefix &&
-    prevText.charCodeAt(prevText.length - 1 - maxSuffix) ===
-      nextText.charCodeAt(nextText.length - 1 - maxSuffix)
+    prevText.charCodeAt(prevText.length - 1 - maxSuffix) === nextText.charCodeAt(nextText.length - 1 - maxSuffix)
   ) {
     maxSuffix++;
   }
@@ -439,10 +434,7 @@ export function normalizeSelection(
   return a <= b ? [a, b] : [b, a];
 }
 
-function sameMarks(
-  left: ComposerTextInline["marks"],
-  right: ComposerTextInline["marks"],
-): boolean {
+function sameMarks(left: ComposerTextInline["marks"], right: ComposerTextInline["marks"]): boolean {
   const a = left ?? [];
   const b = right ?? [];
   return a.length === b.length && a.every((mark, index) => mark === b[index]);
@@ -509,7 +501,9 @@ type IntermediateItem =
   | { readonly kind: "atomic"; readonly inline: ComposerAtomicInline }
   | { readonly kind: "paragraph-break" };
 
-function buildParagraphFromItems(items: readonly Exclude<IntermediateItem, { kind: "paragraph-break" }>[]): ComposerParagraphNode {
+function buildParagraphFromItems(
+  items: readonly Exclude<IntermediateItem, { kind: "paragraph-break" }>[],
+): ComposerParagraphNode {
   const children: ComposerInline[] = [];
   for (const item of items) {
     if (item.kind === "text") {
@@ -622,8 +616,7 @@ export function applyTextReplacementToProjection(
     ) {
       const localFrom = deleteFrom - block.start;
       const localTo = deleteTo - block.start;
-      const nextCode =
-        block.text.slice(0, localFrom) + insertedText + block.text.slice(localTo);
+      const nextCode = block.text.slice(0, localFrom) + insertedText + block.text.slice(localTo);
       const nextBlocks = [...projection.document.blocks];
       nextBlocks[i] = { ...block.node, text: nextCode };
       return projectComposerDocument({ version: 1, blocks: nextBlocks });
@@ -761,8 +754,7 @@ export function applyTextReplacementToProjection(
   }
 
   if (insertedText.length > 0) {
-    const inherited =
-      deleteFrom === deleteTo ? formattingStrictlyAt(projection, deleteFrom) : {};
+    const inherited = deleteFrom === deleteTo ? formattingStrictlyAt(projection, deleteFrom) : {};
     items.push(...paragraphsFromPlainText(insertedText, inherited.marks, inherited.linkHref));
   }
 
@@ -787,8 +779,7 @@ export function applyTextReplacementToProjection(
   }
   // Emit at least one paragraph if the affected region replaced existing blocks,
   // unless deletion removed a boundary newline right before/after untouched blocks.
-  const deletedOnlyBlockSeparator =
-    affectedBlocks.length === 0 && insertedText.length === 0 && deleteTo > deleteFrom;
+  const deletedOnlyBlockSeparator = affectedBlocks.length === 0 && insertedText.length === 0 && deleteTo > deleteFrom;
   if (!deletedOnlyBlockSeparator) {
     middleBlocks.push(buildParagraphFromItems(currentParagraphItems));
   } else if (insertedText.length > 0) {
@@ -825,25 +816,16 @@ export function reconcileComposerTextEdit(
     };
   }
 
-  const normalizedPrevSel = prevSelection
-    ? normalizeSelection(prevSelection, previous.text.length)
-    : undefined;
-  const normalizedNextSel = rawNextSelection
-    ? normalizeSelection(rawNextSelection, nextText.length)
-    : undefined;
+  const normalizedPrevSel = prevSelection ? normalizeSelection(prevSelection, previous.text.length) : undefined;
+  const normalizedNextSel = rawNextSelection ? normalizeSelection(rawNextSelection, nextText.length) : undefined;
 
-  let { deleteFrom, deleteTo, insertedText } = resolveTextEditWindow(
-    previous.text,
-    nextText,
-    normalizedPrevSel,
-    normalizedNextSel,
-  );
+  const editWindow = resolveTextEditWindow(previous.text, nextText, normalizedPrevSel, normalizedNextSel);
+  let { deleteFrom, deleteTo } = editWindow;
+  const { insertedText } = editWindow;
   let rewroteBuffer = rawNextText !== nextText;
   const deletedUnits = deleteTo - deleteFrom;
   const collapsedPrevCaret =
-    normalizedPrevSel && normalizedPrevSel[0] === normalizedPrevSel[1]
-      ? normalizedPrevSel[0]
-      : undefined;
+    normalizedPrevSel && normalizedPrevSel[0] === normalizedPrevSel[1] ? normalizedPrevSel[0] : undefined;
 
   if (insertedText.length === 0 && deletedUnits > 0 && deletedUnits <= 2) {
     // 1. Atomic Backspace at the trailing edge of `@mention` / `/command` / `resource`.
@@ -853,16 +835,12 @@ export function reconcileComposerTextEdit(
     const trailingAtomic = previous.atomicSpans.find((span) => {
       if (span.end !== deleteTo || deleteFrom <= span.start) return false;
       const prevCaretInsideSpan =
-        collapsedPrevCaret !== undefined &&
-        collapsedPrevCaret > span.start &&
-        collapsedPrevCaret < span.end;
+        collapsedPrevCaret !== undefined && collapsedPrevCaret > span.start && collapsedPrevCaret < span.end;
       if (prevCaretInsideSpan) return false;
       return (
         collapsedPrevCaret === undefined ||
         collapsedPrevCaret === span.end ||
-        (normalizedNextSel !== undefined &&
-          normalizedNextSel[0] === deleteFrom &&
-          normalizedNextSel[1] === deleteFrom)
+        (normalizedNextSel !== undefined && normalizedNextSel[0] === deleteFrom && normalizedNextSel[1] === deleteFrom)
       );
     });
     if (trailingAtomic) {
@@ -890,23 +868,19 @@ export function reconcileComposerTextEdit(
     }
   }
 
-  const nextProjection = applyTextReplacementToProjection(
-    previous,
-    deleteFrom,
-    deleteTo,
-    insertedText,
-  );
+  const nextProjection = applyTextReplacementToProjection(previous, deleteFrom, deleteTo, insertedText);
 
   const effectiveInsertedLength = Math.max(
     0,
     nextProjection.text.length - (previous.text.length - (deleteTo - deleteFrom)),
   );
   const expectedCaret = clampOffset(deleteFrom + effectiveInsertedLength, nextProjection.text.length);
-  const finalSelection: ComposerSelectionRange = rewroteBuffer || nextProjection.text !== rawNextText
-    ? [expectedCaret, expectedCaret]
-    : normalizedNextSel
-      ? normalizeSelection(normalizedNextSel, nextProjection.text.length)
-      : [expectedCaret, expectedCaret];
+  const finalSelection: ComposerSelectionRange =
+    rewroteBuffer || nextProjection.text !== rawNextText
+      ? [expectedCaret, expectedCaret]
+      : normalizedNextSel
+        ? normalizeSelection(normalizedNextSel, nextProjection.text.length)
+        : [expectedCaret, expectedCaret];
 
   if (nextProjection.text !== rawNextText) {
     rewroteBuffer = true;
@@ -1019,10 +993,14 @@ export function insertInlineIntoProjection(
   const beforeItems = collectParagraphSliceItems(targetBlock, targetBlock.start, replaceFrom);
   const afterItems = collectParagraphSliceItems(targetBlock, replaceFrom, targetBlock.end);
   const insertedItems: Exclude<IntermediateItem, { kind: "paragraph-break" }>[] = [
-    ...(beforeItems.filter((item): item is Exclude<IntermediateItem, { kind: "paragraph-break" }> => item.kind !== "paragraph-break")),
+    ...beforeItems.filter(
+      (item): item is Exclude<IntermediateItem, { kind: "paragraph-break" }> => item.kind !== "paragraph-break",
+    ),
     { kind: "atomic", inline },
     ...(trailingSpace ? [{ kind: "text" as const, text: " " }] : []),
-    ...(afterItems.filter((item): item is Exclude<IntermediateItem, { kind: "paragraph-break" }> => item.kind !== "paragraph-break")),
+    ...afterItems.filter(
+      (item): item is Exclude<IntermediateItem, { kind: "paragraph-break" }> => item.kind !== "paragraph-break",
+    ),
   ];
 
   const nextBlocks = [...cleared.document.blocks];
@@ -1237,20 +1215,14 @@ export class ComposerTextProjectionSession {
     if (!this.#transient || this.#transient.text.length === 0) {
       return this.#projection.text;
     }
-    const [from, to] = normalizeSelection(
-      this.#transient.baseSelection,
-      this.#transient.baseProjection.text.length,
-    );
+    const [from, to] = normalizeSelection(this.#transient.baseSelection, this.#transient.baseProjection.text.length);
     const baseText = this.#transient.baseProjection.text;
     return baseText.slice(0, from) + this.#transient.text + baseText.slice(to);
   }
 
   get selection(): ComposerSelectionRange {
     if (this.#transient && this.#transient.text.length > 0) {
-      const [from] = normalizeSelection(
-        this.#transient.baseSelection,
-        this.#transient.baseProjection.text.length,
-      );
+      const [from] = normalizeSelection(this.#transient.baseSelection, this.#transient.baseProjection.text.length);
       const pos = from + this.#transient.text.length;
       return [pos, pos];
     }
@@ -1279,19 +1251,11 @@ export class ComposerTextProjectionSession {
     this.#selection = normalizeSelection(selection, this.#projection.text.length);
   }
 
-  applyUserTextEdit(
-    rawNextText: string,
-    nextSelection?: ComposerSelectionRange,
-  ): ComposerTextEditResult {
+  applyUserTextEdit(rawNextText: string, nextSelection?: ComposerSelectionRange): ComposerTextEditResult {
     this.#transient = null;
     const beforeDoc = this.#projection.document;
     const beforeSel = this.#selection;
-    const result = reconcileComposerTextEdit(
-      this.#projection,
-      rawNextText,
-      this.#selection,
-      nextSelection,
-    );
+    const result = reconcileComposerTextEdit(this.#projection, rawNextText, this.#selection, nextSelection);
     if (!composerDocumentsEqual(result.projection.document, beforeDoc)) {
       this.#pushUndo(beforeDoc, beforeSel);
     }

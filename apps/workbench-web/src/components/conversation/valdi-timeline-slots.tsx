@@ -8,9 +8,12 @@ import {
   type TextTimelineBlock,
   type TimelineBlock,
   type UserMessageTimelineBlock,
-  collectAgentActivityImageSources,
   formatHookEventName,
   formatHookSource,
+} from "@opencraft/chat-core";
+import {
+  collectAgentActivityImageSources,
+  compileMarkdownToValdiBlocks,
   projectAgentActivityUnitToValdi,
   projectAssistantTextBlockToValdi,
   projectAsyncQuestionToValdi,
@@ -18,8 +21,9 @@ import {
   projectSubagentGroupToValdi,
   projectTimelineResourceBlockToValdi,
   projectUserMessageBlockToValdi,
+  renderValdiBlocksToHtml,
   type ValdiDocBlock,
-} from "@opencraft/chat-core";
+} from "@opencraft/chat-core/valdi-timeline-projection";
 import { ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import {
   ImagePreview,
@@ -99,14 +103,9 @@ const SubmissionRecoveryNotice = createDeferredView(
   async () => (await import("../submission-recovery-notice")).SubmissionRecoveryNotice,
 );
 
-function usePersistedValdiFlag(
-  restoreKey: string,
-  defaultValue = false,
-): readonly [boolean, (next: boolean) => void] {
+function usePersistedValdiFlag(restoreKey: string, defaultValue = false): readonly [boolean, (next: boolean) => void] {
   const choices = useContext(ActivityDisclosureStateContext);
-  const [value, setValueState] = useState<boolean>(
-    () => choices?.get(restoreKey)?.settledExpanded ?? defaultValue,
-  );
+  const [value, setValueState] = useState<boolean>(() => choices?.get(restoreKey)?.settledExpanded ?? defaultValue);
   const setValue = useCallback(
     (next: boolean) => {
       choices?.set(restoreKey, {
@@ -186,11 +185,7 @@ function UserImageResolverProbe({
   readonly onResolved: (source: string, resolved: string | null) => void;
 }) {
   const documentContext = useContext(ConversationDocumentContext);
-  const media = useConversationMediaSource(
-    source,
-    documentId,
-    local ? documentContext.resolveImageSource : undefined,
-  );
+  const media = useConversationMediaSource(source, documentId, local ? documentContext.resolveImageSource : undefined);
   useEffect(() => {
     onResolved(source, media.source);
   }, [media.source, onResolved, source]);
@@ -259,10 +254,7 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
   }, []);
 
   const timestampText = useMemo(
-    () =>
-      block.sentAtMs != null && Number.isFinite(block.sentAtMs)
-        ? intl.formatTime(block.sentAtMs)
-        : undefined,
+    () => (block.sentAtMs != null && Number.isFinite(block.sentAtMs) ? intl.formatTime(block.sentAtMs) : undefined),
     [block.sentAtMs, intl],
   );
 
@@ -327,7 +319,6 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
   useLayoutEffect(() => {
     if (!allowEntryMotion || !bubbleRef.current) return;
     playSendFlight(bubbleRef.current, takeSendOrigin(block.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -346,11 +337,7 @@ export const ValdiUserMessageSlot = memo(function ValdiUserMessageSlot({
           onResolved={handleResolvedImage}
         />
       ))}
-      <ValdiSurface
-        component={ChatMessageSurface}
-        style={FULL_WIDTH_AUTO_STYLE}
-        viewModel={viewModel}
-      >
+      <ValdiSurface component={ChatMessageSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel}>
         {embeds.map((embed) => (
           <div key={embed.key} slot={embed.slotName}>
             <WebChatDocument
@@ -449,9 +436,7 @@ export const ValdiAsyncQuestionSlot = memo(function ValdiAsyncQuestionSlot({
   const handleSubmit = useCallback(() => {
     if (!asyncCtx.answer) return;
     const answerText =
-      draft.selectedIndex !== null
-        ? (question.options[draft.selectedIndex] ?? "").trim()
-        : draft.otherText.trim();
+      draft.selectedIndex !== null ? (question.options[draft.selectedIndex] ?? "").trim() : draft.otherText.trim();
     if (answerText) {
       void asyncCtx.answer(question, answerText);
     }
@@ -478,13 +463,7 @@ export const ValdiAsyncQuestionSlot = memo(function ValdiAsyncQuestionSlot({
     [card, handleChangeOther, handleSelectOption, handleSubmit, intl, isDark, touch],
   );
 
-  return (
-    <ValdiSurface
-      component={ChatInteractionSurface}
-      style={FULL_WIDTH_AUTO_STYLE}
-      viewModel={viewModel}
-    />
-  );
+  return <ValdiSurface component={ChatInteractionSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
 });
 
 export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
@@ -551,11 +530,7 @@ export const ValdiAssistantTextSlot = memo(function ValdiAssistantTextSlot({
     <>
       {model.blocks.length > 0 && (
         <div className="opencraft-chat-document opencraft-chat-document--valdi">
-          <ValdiSurface
-            component={ChatMessageSurface}
-            style={FULL_WIDTH_AUTO_STYLE}
-            viewModel={viewModel}
-          >
+          <ValdiSurface component={ChatMessageSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel}>
             {embeds.map((embed) => (
               <div key={embed.key} slot={embed.slotName}>
                 <WebChatDocument
@@ -638,9 +613,7 @@ export const ValdiAgentActivitySlot = memo(
     const localToolImageSources = useMemo(() => collectAgentActivityImageSources(unit), [unit]);
 
     const handleResolvedToolImage = useCallback((rawSource: string, resolved: string | null) => {
-      setResolvedToolImages((prev) =>
-        prev[rawSource] === resolved ? prev : { ...prev, [rawSource]: resolved },
-      );
+      setResolvedToolImages((prev) => (prev[rawSource] === resolved ? prev : { ...prev, [rawSource]: resolved }));
     }, []);
 
     useRevealSearchItem(allItemIds, (itemId) => {
@@ -680,7 +653,6 @@ export const ValdiAgentActivitySlot = memo(
           }
           return false;
         }),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [documentContext.mcpApps, registry, registryVersion, renderToolCallContent, unit.blocks],
     );
 
@@ -695,7 +667,6 @@ export const ValdiAgentActivitySlot = memo(
           resolvedImageSources: resolvedToolImages,
           pinnedBlockIds,
         }),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [
         detailLevel,
         innerCollapsedById,
@@ -817,10 +788,7 @@ export const ValdiAgentActivitySlot = memo(
     }
 
     const keepActivityMounted =
-      unit.blocks.length < 60 ||
-      followContentRef !== undefined ||
-      model.outerWorking ||
-      pinnedBlockIds !== undefined;
+      unit.blocks.length < 60 || followContentRef !== undefined || model.outerWorking || pinnedBlockIds !== undefined;
 
     return (
       <div
@@ -839,11 +807,7 @@ export const ValdiAgentActivitySlot = memo(
           />
         ))}
         {keepActivityMounted && unit.contentAvailable !== false ? (
-          <ValdiSurface
-            component={ChatActivitySurface}
-            style={FULL_WIDTH_AUTO_STYLE}
-            viewModel={viewModel}
-          />
+          <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />
         ) : (
           <ConversationContentBoundary
             id={`valdi-activity:${unit.id}`}
@@ -853,13 +817,7 @@ export const ValdiAgentActivitySlot = memo(
             keepMounted={keepActivityMounted}
             estimateHeightPx={32}
           >
-            {() => (
-              <ValdiSurface
-                component={ChatActivitySurface}
-                style={FULL_WIDTH_AUTO_STYLE}
-                viewModel={viewModel}
-              />
-            )}
+            {() => <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />}
           </ConversationContentBoundary>
         )}
         {previewImage && (
@@ -916,13 +874,7 @@ export const ValdiSubagentUnitSlot = memo(function ValdiSubagentUnitSlot({
     [expandedRowIds, handleOpenSubagent, handleToggleRow, isDark, row, touch, unit.id],
   );
 
-  return (
-    <ValdiSurface
-      component={ChatActivitySurface}
-      style={FULL_WIDTH_AUTO_STYLE}
-      viewModel={viewModel}
-    />
-  );
+  return <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
 });
 
 export const ValdiReasoningUnitSlot = memo(function ValdiReasoningUnitSlot({
@@ -982,13 +934,7 @@ export const ValdiReasoningUnitSlot = memo(function ValdiReasoningUnitSlot({
     [bodyGroups, handleToggleGroup, isDark, touch, unit.active, unit.id],
   );
 
-  return (
-    <ValdiSurface
-      component={ChatActivitySurface}
-      style={FULL_WIDTH_AUTO_STYLE}
-      viewModel={viewModel}
-    />
-  );
+  return <ValdiSurface component={ChatActivitySurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
 });
 
 export const ValdiThinkingPlaceholderSlot = memo(function ValdiThinkingPlaceholderSlot({
@@ -1007,13 +953,7 @@ export const ValdiThinkingPlaceholderSlot = memo(function ValdiThinkingPlacehold
     }),
     [isDark, label, touch],
   );
-  return (
-    <ValdiSurface
-      component={ChatThinkingSurface}
-      style={FULL_WIDTH_AUTO_STYLE}
-      viewModel={viewModel}
-    />
-  );
+  return <ValdiSurface component={ChatThinkingSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />;
 });
 
 const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
@@ -1058,8 +998,7 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
   }, []);
 
   const sessionBusy =
-    block.type === "error" &&
-    /This Codex session is in use by another Codex client/u.test(block.message);
+    block.type === "error" && /This Codex session is in use by another Codex client/u.test(block.message);
 
   const errorOverride =
     block.type === "error"
@@ -1084,10 +1023,7 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
       : undefined;
 
   const canRetry =
-    block.type === "error" &&
-    onRetry !== undefined &&
-    !sessionBusy &&
-    block.code !== "acpPromptUnconfirmed";
+    block.type === "error" && onRetry !== undefined && !sessionBusy && block.code !== "acpPromptUnconfirmed";
 
   const canReviewTurnDiff =
     block.type === "turn-diff" &&
@@ -1169,10 +1105,7 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
 
   const onOpenAutomationFn = documentContext.onOpenAutomation;
   const handleOpenAutomation = useMemo(
-    () =>
-      block.type === "automation-update" && onOpenAutomationFn
-        ? () => onOpenAutomationFn(block)
-        : undefined,
+    () => (block.type === "automation-update" && onOpenAutomationFn ? () => onOpenAutomationFn(block) : undefined),
     [block, onOpenAutomationFn],
   );
 
@@ -1229,11 +1162,7 @@ const ValdiResourceBlockCardSlot = memo(function ValdiResourceBlockCardSlot({
   if (viewModel) {
     return (
       <div data-valdi-chat-selectable="">
-        <ValdiSurface
-          component={ChatResourceSurface}
-          style={FULL_WIDTH_AUTO_STYLE}
-          viewModel={viewModel}
-        />
+        <ValdiSurface component={ChatResourceSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel} />
         {previewImage && (
           <ImagePreview
             className="thread-user-image-lightbox"
@@ -1292,18 +1221,10 @@ export const ValdiTimelineBlockSlot = memo(
     }
 
     return (
-      <ValdiResourceBlockCardSlot
-        block={block}
-        compactTodo={compactTodo}
-        onRetry={onRetry}
-        webFallback={webFallback}
-      />
+      <ValdiResourceBlockCardSlot block={block} compactTodo={compactTodo} onRetry={onRetry} webFallback={webFallback} />
     );
   },
-  (prev, next) =>
-    prev.block === next.block &&
-    prev.compactTodo === next.compactTodo &&
-    prev.onRetry === next.onRetry,
+  (prev, next) => prev.block === next.block && prev.compactTodo === next.compactTodo && prev.onRetry === next.onRetry,
 );
 
 function projectHookStatsRows(
@@ -1317,10 +1238,7 @@ function projectHookStatsRows(
     return stats.runs.map((run) => {
       const hasError = run.entries.some((entry) => entry.tone === "error");
       const sourceText = formatHookSource(run.source);
-      const countText =
-        run.count > 1
-          ? `${sourceText} · ${String(run.count)}`
-          : sourceText;
+      const countText = run.count > 1 ? `${sourceText} · ${String(run.count)}` : sourceText;
       return {
         id: run.id,
         name: formatHookEventName(run.eventName),
@@ -1372,6 +1290,7 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   visible,
   contributedActions,
   copyText,
+  copyMarkdownTexts,
   getCopyHtml,
   showFork,
   onFork,
@@ -1384,6 +1303,7 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   readonly visible: boolean;
   readonly contributedActions?: ReactNode;
   readonly copyText: string;
+  readonly copyMarkdownTexts?: readonly string[];
   readonly getCopyHtml?: () => string | null;
   readonly showFork: boolean;
   readonly onFork?: () => Promise<void>;
@@ -1403,13 +1323,20 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
 
   const handleCopy = useCallback(() => {
     if (!copyText) return;
-    const html = getCopyHtml?.();
+    const html =
+      getCopyHtml?.() ??
+      (copyMarkdownTexts && copyMarkdownTexts.length > 0
+        ? copyMarkdownTexts
+            .map((text) => renderValdiBlocksToHtml(compileMarkdownToValdiBlocks(text, { dialect: "assistant" })))
+            .filter((part) => part.length > 0)
+            .join("\n") || null
+        : null);
     if (html) {
       void writeToClipboard({ "text/plain": copyText, "text/html": html });
     } else {
       void writeTextToClipboard(copyText);
     }
-  }, [copyText, getCopyHtml]);
+  }, [copyMarkdownTexts, copyText, getCopyHtml]);
 
   const handleFork = useCallback(() => {
     if (forkPendingRef.current || onFork === undefined) return;
@@ -1427,15 +1354,9 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
       });
   }, [onFork]);
 
-  const formattedTime = useMemo(
-    () => formatConversationSentTimestamp(sentAtMs, intl),
-    [intl, sentAtMs],
-  );
+  const formattedTime = useMemo(() => formatConversationSentTimestamp(sentAtMs, intl), [intl, sentAtMs]);
 
-  const hookRows = useMemo(
-    () => projectHookStatsRows(hookStats, detailLevel, intl),
-    [detailLevel, hookStats, intl],
-  );
+  const hookRows = useMemo(() => projectHookStatsRows(hookStats, detailLevel, intl), [detailLevel, hookStats, intl]);
 
   const hasContributedSlot = contributedActions != null && contributedActions !== false;
 
@@ -1490,14 +1411,8 @@ export const ValdiTurnActionsSlot = memo(function ValdiTurnActionsSlot({
   );
 
   return (
-    <ValdiSurface
-      component={ChatTurnActionsSurface}
-      style={FULL_WIDTH_AUTO_STYLE}
-      viewModel={viewModel}
-    >
-      {visible && hasContributedSlot ? (
-        <div slot="contributed-actions">{contributedActions}</div>
-      ) : null}
+    <ValdiSurface component={ChatTurnActionsSurface} style={FULL_WIDTH_AUTO_STYLE} viewModel={viewModel}>
+      {visible && hasContributedSlot ? <div slot="contributed-actions">{contributedActions}</div> : null}
     </ValdiSurface>
   );
 });
