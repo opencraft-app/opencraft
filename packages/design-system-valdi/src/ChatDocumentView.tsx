@@ -10,6 +10,7 @@ import {
 import { AttributedTextBuilder, type AttributedText } from "valdi_core/src/utils/AttributedTextBuilder";
 import { triggerHaptic } from "./haptics";
 import { Icon } from "./Icon";
+import type { ValdiEmbeddedCapabilityRequest } from "./presenters/ValdiHostPorts";
 import { themeColors, themeMetrics, type ColorTokens } from "./tokens";
 
 export type ChatValdiCodeTokenRole =
@@ -134,8 +135,9 @@ const isWeb = typeof (globalThis as { document?: unknown }).document !== "undefi
 
 export function chatDocTypography(touch?: boolean, baseSizeOverride?: number) {
   const m = themeMetrics(touch);
-  const base = baseSizeOverride ?? (m.touch ? 15.5 : 14.5);
-  const codeSize = Math.max(12, base - 1.5);
+  const scales = m.typographyScales;
+  const base = baseSizeOverride ?? scales.chat.sizePx;
+  const codeSize = baseSizeOverride ? Math.max(12, baseSizeOverride - 1.5) : scales.code.sizePx;
   const fonts = {
     body: systemFont(base),
     medium: systemMediumFont(base),
@@ -144,16 +146,16 @@ export function chatDocTypography(touch?: boolean, baseSizeOverride?: number) {
     boldItalic: systemBoldItalicFont(base),
     code: systemFont(codeSize),
     codeBold: systemMediumFont(codeSize),
-    h1: systemBoldFont(base + 6),
-    h2: systemSemiboldFont(base + 4),
-    h3: systemSemiboldFont(base + 2),
-    h4: systemSemiboldFont(base + 0.5),
+    h1: systemBoldFont(baseSizeOverride ? base + 6 : scales.headingOne.sizePx),
+    h2: systemSemiboldFont(baseSizeOverride ? base + 4 : scales.headingTwo.sizePx),
+    h3: systemSemiboldFont(baseSizeOverride ? base + 2 : scales.headingThree.sizePx),
+    h4: systemSemiboldFont(baseSizeOverride ? base + 0.5 : scales.headingSmall.sizePx),
     meta: m.fonts.caption,
     control: m.fonts.controlCompact,
   };
   return {
-    bodyLinePx: Math.round(base * 1.55),
-    codeLineHeight: Math.round(codeSize * 1.5),
+    bodyLinePx: baseSizeOverride ? Math.round(base * 1.55) : scales.chat.linePx,
+    codeLineHeight: baseSizeOverride ? Math.round(codeSize * 1.5) : scales.code.linePx,
     fonts,
     resolveSpanFont(span: ChatValdiRichSpan, headingDepth?: 1 | 2 | 3 | 4 | 5 | 6): string {
       if (headingDepth) {
@@ -804,11 +806,13 @@ export type ChatDocumentViewProps = {
   readonly copyLabel?: string;
   readonly copiedLabel?: string;
   readonly hasWebEmbedSlots?: boolean;
+  readonly openEmbedPreviewLabel?: string;
   readonly onOpenLink?: (href: string) => void;
   readonly onOpenReference?: (path: string) => void;
   readonly onPressMention?: (actorId: string) => void;
   readonly onCopyText?: (text: string, key: string) => void;
   readonly onOpenImage?: (src: string, alt: string) => void;
+  readonly onOpenEmbeddedCapability?: (request: ValdiEmbeddedCapabilityRequest) => void;
 };
 
 export class ChatDocumentView extends Component<ChatDocumentViewProps> {
@@ -1084,20 +1088,59 @@ export class ChatDocumentView extends Component<ChatDocumentViewProps> {
             />
           </view>;
         } else {
-          <ChatCodeBlockView
-            key={block.key}
-            blockKey={block.key}
-            language={block.label ?? block.embedKind}
-            code={block.rawSource}
-            tokens={[{ text: block.rawSource, role: "plain" }]}
-            dark={vm.dark}
-            touch={vm.touch}
-            streaming={animateBlock}
-            copied={vm.copiedKey === block.key}
-            copyLabel={vm.copyLabel}
-            copiedLabel={vm.copiedLabel}
-            onCopy={vm.onCopyText}
-          />;
+          <view key={block.key} width="100%" gap={6}>
+            <ChatCodeBlockView
+              blockKey={block.key}
+              language={block.label ?? block.embedKind}
+              code={block.rawSource}
+              tokens={[{ text: block.rawSource, role: "plain" }]}
+              dark={vm.dark}
+              touch={vm.touch}
+              streaming={animateBlock}
+              copied={vm.copiedKey === block.key}
+              copyLabel={vm.copyLabel}
+              copiedLabel={vm.copiedLabel}
+              onCopy={vm.onCopyText}
+            />
+            {vm.onOpenEmbeddedCapability && vm.openEmbedPreviewLabel && (
+              <view
+                class="oc-ghost-button"
+                accessibilityId={`oc-embed-preview-${block.key}`}
+                accessibilityLabel={vm.openEmbedPreviewLabel}
+                accessibilityCategory="button"
+                alignSelf="flex-start"
+                flexDirection="row"
+                alignItems="center"
+                gap={6}
+                paddingLeft={10}
+                paddingRight={10}
+                paddingTop={5}
+                paddingBottom={5}
+                borderRadius={8}
+                backgroundColor={c.recessed}
+                borderWidth={0.5}
+                borderColor={c.border}
+                onTap={() => {
+                  triggerHaptic("selection");
+                  vm.onOpenEmbeddedCapability?.({
+                    slotId: block.slotName,
+                    kind: block.embedKind === "mermaid" ? "mermaid-diagram" : "web-widget",
+                    title: block.label ?? block.embedKind,
+                    rawSource: block.rawSource,
+                    language: block.embedKind,
+                  });
+                }}
+              >
+                <Icon name="external" size={12} color={c.accent} />
+                <label
+                  value={vm.openEmbedPreviewLabel}
+                  font={tokens.fonts.control}
+                  color={c.accent}
+                  numberOfLines={1}
+                />
+              </view>
+            )}
+          </view>;
         }
       }
     })}

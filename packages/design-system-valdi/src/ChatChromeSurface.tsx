@@ -30,6 +30,8 @@ export interface ChatTurnActionsSurfaceProps {
   readonly canCopy?: boolean;
   readonly copyLabel: string;
   readonly copiedLabel: string;
+  readonly showQuote?: boolean;
+  readonly quoteLabel?: string;
   readonly showFork?: boolean;
   readonly forkDisabled?: boolean;
   readonly forkBusy?: boolean;
@@ -45,6 +47,7 @@ export interface ChatTurnActionsSurfaceProps {
   readonly timestampText?: string | null;
   readonly timestampTooltip?: string;
   readonly onCopy?: () => void;
+  readonly onQuote?: () => void;
   readonly onFork?: () => void;
   readonly onRetry?: () => void;
   readonly onInspectHooks?: () => void;
@@ -143,6 +146,26 @@ export class ChatTurnActionsSurface extends StatefulComponent<
               size={iconSize}
               color={this.state.copied ? c.success : c.muted}
             />
+          </view>
+        )}
+
+        {vm.visible && vm.showQuote && vm.quoteLabel && vm.onQuote && (
+          <view
+            class="oc-ghost-button"
+            accessibilityId={`oc-turn-quote-${vm.id}`}
+            accessibilityLabel={vm.quoteLabel}
+            accessibilityCategory="button"
+            onTap={() => {
+              triggerHaptic("selection");
+              vm.onQuote?.();
+            }}
+            width={hitSize}
+            height={hitSize}
+            borderRadius={7}
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Icon name="reply" size={iconSize} color={c.muted} />
           </view>
         )}
 

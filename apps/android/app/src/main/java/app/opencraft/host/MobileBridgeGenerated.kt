@@ -20,8 +20,8 @@ object MobileBridgeGenerated {
     val APK_FILE_NAME_REGEX = Regex("^[A-Za-z0-9._-]{1,120}\\.apk$", RegexOption.IGNORE_CASE)
     val CSS_COLOR_REGEX = Regex("^(?:#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})|rgba?\\([\\d\\s.,%]+\\))$")
 
-    val REQUEST_TYPES: Set<String> = setOf("ready", "source-settings", "scan-qr", "startup-error", "reload", "resource", "navigation", "external", "appearance", "surface-state", "haptic", "confirm-dialog", "action-sheet", "notification-permission", "notify", "dismiss-notifications", "model-picker-present", "model-picker-update", "model-picker-dismiss", "pairing-banner-sync", "apk-update-download", "apk-update-cancel", "apk-update-install")
-    val EVENT_TYPES: Set<String> = setOf("back", "visibility", "pair", "inbound-link", "navigate-settings", "theme-preference", "confirm-dialog-result", "action-sheet-result", "notification-permission-result", "notification-click", "model-picker-action", "model-picker-dismissed", "pairing-banner-action", "apk-update-progress", "apk-update-result")
+    val REQUEST_TYPES: Set<String> = setOf("ready", "source-settings", "scan-qr", "startup-error", "reload", "resource", "navigation", "external", "appearance", "surface-state", "haptic", "confirm-dialog", "action-sheet", "notification-permission", "notify", "dismiss-notifications", "model-picker-present", "model-picker-update", "model-picker-dismiss", "native-chat-present", "native-chat-update", "native-chat-dismiss", "switch-bundled-shell", "pairing-banner-sync", "apk-update-download", "apk-update-cancel", "apk-update-install")
+    val EVENT_TYPES: Set<String> = setOf("back", "visibility", "pair", "inbound-link", "navigate-settings", "theme-preference", "confirm-dialog-result", "action-sheet-result", "notification-permission-result", "notification-click", "model-picker-action", "model-picker-dismissed", "pairing-banner-action", "native-chat-action", "apk-update-progress", "apk-update-result")
     val HAPTIC_STYLES: Set<String> = setOf("selection", "light", "warning")
     val SURFACE_STATES: Set<String> = setOf("welcome", "workbench")
     val RESOLVED_THEMES: Set<String> = setOf("light", "dark")

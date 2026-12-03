@@ -1,6 +1,6 @@
 import { Context, Service } from "@deepseek-ai/cordis";
 import type { AppServerClient } from "@opencraft/appserver-client";
-import type { AppServerNotification } from "@opencraft/appserver-protocol";
+import { portableDebugLog, portableNowMs, type AppServerNotification } from "@opencraft/appserver-protocol";
 
 
 declare module "@deepseek-ai/cordis" {
@@ -53,12 +53,12 @@ export class ResumeNotificationBufferService extends Service {
   interceptProjection(notification: AppServerNotification, next: () => void): void {
     const trace = (globalThis as { __OPENCRAFT_TRACE_CHANGE_STATS__?: boolean }).__OPENCRAFT_TRACE_CHANGE_STATS__ === true
       && notification.method === "item/fileChange/patchUpdated";
-    const receivedAt = performance.now();
+    const receivedAt = portableNowMs();
     const originalNext = next;
     if (trace) {
-      console.debug("[change-stats]", { stage: "client-received", at: Date.now() });
+      portableDebugLog("[change-stats]", { stage: "client-received", at: Date.now() });
       next = () => {
-        console.debug("[change-stats]", { stage: "projection-dispatched", at: Date.now(), bufferedMs: performance.now() - receivedAt });
+        portableDebugLog("[change-stats]", { stage: "projection-dispatched", at: Date.now(), bufferedMs: portableNowMs() - receivedAt });
         originalNext();
       };
     }

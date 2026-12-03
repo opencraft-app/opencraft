@@ -3,10 +3,12 @@ import { useIntl } from "@opencraft/i18n/react";
 import { useAppearanceTheme } from "../appearance-theme";
 import { useValdiTouchDensity } from "../runtime/valdi-touch-density";
 import { ModalSurface } from "./modal";
-import "./valdi-surfaces.scss";
 
 const LazyValdiRenameMount = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const [mod] = await Promise.all([
+    import("@opencraft/design-system-web/valdi-core"),
+    import("./valdi-surfaces.scss"),
+  ]);
   function RenameMount({
     viewModel,
   }: {

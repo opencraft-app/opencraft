@@ -1,4 +1,4 @@
-import type { MessageSender } from "@opencraft/appserver-protocol";
+import { createPortableAbortController, type MessageSender } from "@opencraft/appserver-protocol";
 import { ClientObserverList } from "./observer-list";
 export { ClientObserverList };
 
@@ -165,7 +165,7 @@ function connectionAbort(signal?: AbortSignal, message = "Connection cancelled")
 export function combineAbortSignals(signals: readonly AbortSignal[]): {
   readonly signal: AbortSignal; dispose(): void;
 } {
-  const controller = new AbortController();
+  const controller = createPortableAbortController();
   const attached: Array<{ readonly signal: AbortSignal; readonly listener: () => void }> = [];
   let disposed = false;
   const dispose = () => {
@@ -197,7 +197,7 @@ export function combineAbortSignals(signals: readonly AbortSignal[]): {
  */
 export class DeferredDuplexTransport implements DuplexTransport {
   private current: TransportStatus = { state: "idle" };
-  private readonly owner = new AbortController();
+  private readonly owner = createPortableAbortController();
   private readonly messages = new ClientObserverList<string>();
   private readonly statuses = new TransportStatusObservers();
   private readonly recovery = new Set<() => void>();
@@ -227,7 +227,7 @@ export class DeferredDuplexTransport implements DuplexTransport {
     let resolve!: () => void, reject!: (cause: unknown) => void;
     const promise = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
     void promise.catch(() => undefined);
-    const controller = new AbortController();
+    const controller = createPortableAbortController();
     const cleanup = () => {
       signal?.removeEventListener("abort", abort);
       this.owner.signal.removeEventListener("abort", abort);

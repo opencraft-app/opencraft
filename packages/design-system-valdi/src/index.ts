@@ -8,11 +8,20 @@ export {
 } from "./AppearanceSettingsSurface";
 export { ArchivedThreadsSurface, type ArchivedThreadItem, type ArchivedThreadsProps } from "./ArchivedThreadsSurface";
 export {
+  AssetsEditorSurface,
+  type AssetsEditorSurfaceProps,
+  type AssetsEditorUsageItem,
+} from "./AssetsEditorSurface";
+export {
+  AssetsProviderPickerSurface,
   AssetsSurface,
   type AssetConnectionItem,
   type AssetEnvironmentItem,
   type AssetLibraryItem,
+  type AssetProviderChoiceGroup,
+  type AssetProviderChoiceItem,
   type AssetTabId,
+  type AssetsProviderPickerProps,
   type AssetsSurfaceProps,
 } from "./AssetsSurface";
 export {
@@ -163,6 +172,11 @@ export {
 } from "./ChatChromeSurface";
 export { ChatSettingsSurface, type ChatSettingsProps } from "./ChatSettingsSurface";
 export {
+  ChatTurnSurface,
+  type ChatTurnSegment,
+  type ChatTurnSurfaceProps,
+} from "./ChatTurnSurface";
+export {
   ComposerSurface,
   type ComposerAttachmentCardItem,
   type ComposerBufferSyncCommand,
@@ -239,10 +253,13 @@ export {
   type MobileNativePageKind,
   type MobileNativePageShellProps,
 } from "./MobileNativePageShell";
+export { MobileNativeWorkbenchApp, type MobileNativeWorkbenchAppProps } from "./MobileNativeWorkbenchApp";
 export {
-  MobileNativeWorkbenchApp,
-  type MobileNativeWorkbenchAppProps,
-} from "./MobileNativeWorkbenchApp";
+  buildComposerSuggestions,
+  markdownToValdiBlocks,
+  projectServerTurnsToTimeline,
+} from "./NativeAppServerController";
+export { resolveNativeAppCopy, type NativeAppCopy } from "./NativeAppI18n";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
 export {
   ModelPickerSurface,
@@ -258,6 +275,11 @@ export {
   type ModelServiceModelItem,
   type ModelServicesSurfaceProps,
 } from "./ModelServicesSurface";
+export {
+  NewThreadDraftSurface,
+  type NewThreadDraftSurfaceProps,
+  type NewThreadStarterPromptItem,
+} from "./NewThreadDraftSurface";
 export { PageControl } from "./PageControl";
 export {
   PluginsSettingsSurface,
@@ -278,6 +300,14 @@ export {
   type HubThreadPreviewItem,
   type RemoteWorkbenchWelcomeProps,
 } from "./RemoteWorkbenchWelcomeSurface";
+export {
+  RightPanelHeaderSurface,
+  RightPanelLauncherSurface,
+  type RightPanelHeaderSurfaceProps,
+  type RightPanelHeaderTabItem,
+  type RightPanelLauncherActionItem,
+  type RightPanelLauncherSurfaceProps,
+} from "./RightPanelChromeSurface";
 export { ProgressBar } from "./ProgressBar";
 export { SegmentedControl } from "./SegmentedControl";
 export { SelectMenu, type SelectMenuOption, type SelectMenuProps } from "./SelectMenu";
@@ -316,6 +346,14 @@ export {
   type StyleLabCopy,
 } from "./StyleLabData";
 export { TabBar, type TabBarItem } from "./TabBar";
+export {
+  TasksOverviewSurface,
+  TasksRecycleBinSurface,
+  type TasksOverviewSurfaceProps,
+  type TasksRecycleBinSurfaceProps,
+  type ValdiRecycledTaskItem,
+  type ValdiTaskCardItem,
+} from "./TasksOverviewSurface";
 export { TextField } from "./TextField";
 export { Toggle } from "./Toggle";
 export {
@@ -332,6 +370,12 @@ export {
   type TokenUsageTableRowItem,
   type TokenUsageTurnRowItem,
 } from "./TokenUsageDashboardSurface";
+export {
+  TurnDiffReviewSurface,
+  type TurnDiffReviewFileItem,
+  type TurnDiffReviewNativeLine,
+  type TurnDiffReviewSurfaceProps,
+} from "./TurnDiffReviewSurface";
 export { VoiceInputSettingsSurface, type VoiceInputSettingsProps } from "./VoiceInputSettingsSurface";
 export {
   RenameThreadModalSurface,

@@ -171,16 +171,29 @@ export function createWorkbenchChunkGroups(
       test: /\/packages\/design-system-web\/src\/liquid-glass-map\.tsx$/,
       includeDependenciesRecursively: false,
     },
-    // Valdi Web runtime & prebuilt bundle stay behind their demand-loaded boundaries.
+    // Valdi Web split packs stay behind their demand-loaded boundaries:
+    // 1) `valdi-web-core` loads only the Shadow DOM renderer, core primitives, sidebar, modals & model picker.
+    // 2) `valdi-model-menu` isolates composer model-menu helpers from sidebar & chat bundles.
+    // 3) `valdi-chat-projections` holds chat timeline & composer surfaces alongside their projections.
+    // 4) `valdi-web-pages` holds Settings, Assets, Inbox, Assistants, Token Usage & Style Lab surfaces.
     {
-      name: "valdi-web-runtime",
-      test: /\/packages\/design-system-web\/(?:src\/(?:valdi\.tsx|valdi-selection\.ts)|vendor\/valdi-web\/valdi-web-bundle\.mjs)$/,
+      name: "valdi-web-core",
+      test: /\/packages\/design-system-web\/(?:src\/(?:valdi-core\.tsx|valdi-selection\.ts)|vendor\/valdi-web\/(?:valdi-web-core\.mjs|valdi-web-core-shared-[^/]+\.mjs))$/,
       includeDependenciesRecursively: false,
     },
-    // Optional Valdi timeline/composer adapters and projections load on engine selection.
+    {
+      name: "valdi-model-menu",
+      test: /\/packages\/composer-editor\/src\/(?:composer-model-menu\.tsx|native-model-picker-bridge\.ts)$/,
+      includeDependenciesRecursively: false,
+    },
     {
       name: "valdi-chat-projections",
-      test: /(?:\/packages\/composer-editor\/src\/(?:valdi-composer-editor\.tsx|composer-model-menu\.tsx|native-model-picker-bridge\.ts)|\/packages\/composer-core\/src\/text-projection\.ts|\/packages\/chat-document\/src\/valdi-projection\.ts|\/packages\/chat-core\/src\/valdi-timeline-projection\.ts)$/,
+      test: /(?:\/packages\/design-system-web\/(?:src\/valdi-chat\.tsx|vendor\/valdi-web\/(?:valdi-web-chat\.mjs|valdi-web-chat-shared-[^/]+\.mjs))|\/packages\/composer-editor\/src\/valdi-composer-editor\.tsx|\/packages\/composer-core\/src\/text-projection\.ts|\/packages\/chat-document\/src\/valdi-projection\.ts|\/packages\/chat-core\/src\/valdi-timeline-projection\.ts)$/,
+      includeDependenciesRecursively: false,
+    },
+    {
+      name: "valdi-web-pages",
+      test: /\/packages\/design-system-web\/(?:src\/(?:valdi-pages\.tsx|valdi\.tsx)|vendor\/valdi-web\/(?:valdi-web-pages\.mjs|valdi-web-bundle\.mjs))$/,
       includeDependenciesRecursively: false,
     },
     // Optional document engines also import server rendering helpers; keep those

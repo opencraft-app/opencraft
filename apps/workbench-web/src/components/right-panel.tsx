@@ -44,6 +44,12 @@ import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
 import { createPortal } from "react-dom";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import {
+  RightPanelLauncherSurface,
+  ValdiSurface,
+  triggerBrowserHaptic,
+  type IconName as ValdiIconName,
+} from "@opencraft/design-system-web/valdi-pages";
 import { useAppShellLayoutMotion } from "./app-shell";
 import { useShellPresentation } from "./shell-presentation";
 import { PanelPresentationContext } from "./panel-presentation";
@@ -62,6 +68,31 @@ function panelTitle(tab: PanelTabDescriptor, intl: IntlShape): string {
   if (tab.kind === "cloud-desktop") return intl.formatMessage({ id: "panel.desktopEntry", defaultMessage: "Cloud computer" });
   return tab.kind === "browser" && tab.title === "New tab"
     ? intl.formatMessage({ id: "panel.newTab", defaultMessage: "New tab" }) : tab.title;
+}
+
+function resolveRightPanelValdiIcon(icon: string | undefined): ValdiIconName {
+  switch (icon) {
+    case "terminal":
+      return "terminal";
+    case "browser":
+      return "external";
+    case "desktop":
+    case "monitor":
+      return "laptop";
+    case "cloud":
+      return "cloud";
+    case "changes":
+      return "fork";
+    case "chat":
+    case "message-circle":
+      return "chat";
+    case "folder":
+      return "folder";
+    case "file":
+      return "file";
+    default:
+      return "plus";
+  }
 }
 
 interface RightPanelProps {
@@ -390,6 +421,7 @@ export function RightPanel({
     }),
   );
   const [toolbarContainer, setToolbarContainer] = useState<HTMLDivElement | null>(null);
+  const [launcherError, setLauncherError] = useState<string | null>(null);
   const [draggedTab, setDraggedTab] = useState<DraggedPanelTab | null>(null);
   const [previewTabIds, setPreviewTabIds] = useState<readonly string[] | null>(
     null,
@@ -677,27 +709,59 @@ export function RightPanel({
           </Suspense> : activeTab === null ? (
             <div
               className="right-panel-launcher"
+              style={{ width: "100%", height: "100%", maxWidth: "none" }}
               role="group"
               aria-label={intl.formatMessage({ id: "panel.open", defaultMessage: "Open preview panel" })}
             >
-              {emptyHint ? <p>{emptyHint}</p> : null}
-              {creationActions.length > 0 ? (
-                creationActions.map((action) => (
-                  <PanelToolbarAction
-                    key={action.id}
-                    action={action}
-                    context={toolbarActionContext}
-                    launcher
-                  />
-                ))
-              ) : (
-                <p>{intl.formatMessage({ id: "panel.noActions", defaultMessage: "No previews available for this connection." })}</p>
-              )}
+              <ValdiSurface
+                style={{ width: "100%", height: "100%" }}
+                component={RightPanelLauncherSurface}
+                viewModel={{
+                  mode: "launcher",
+                  emptyHint,
+                  noActionsText: intl.formatMessage({ id: "panel.noActions", defaultMessage: "No previews available for this connection." }),
+                  errorText: launcherError ?? undefined,
+                  actions: creationActions.map((action) => ({
+                    id: action.id,
+                    label: action.label,
+                    creationLabel: action.creationLabel ?? action.label,
+                    icon: resolveRightPanelValdiIcon(action.icon),
+                  })),
+                  onSelectAction: (actionId) => {
+                    const target = creationActions.find((candidate) => candidate.id === actionId);
+                    if (!target) return;
+                    setLauncherError(null);
+                    void Promise.resolve()
+                      .then(() => target.run(toolbarActionContext))
+                      .catch(() => {
+                        setLauncherError(
+                          intl.formatMessage({ id: "panel.actionFailed", defaultMessage: "Could not open the preview. Try again." }),
+                        );
+                        window.dispatchEvent(new CustomEvent("opencraft-panel-action-failed"));
+                      });
+                  },
+                  onHaptic: triggerBrowserHaptic,
+                }}
+              />
             </div>
           ) : ActivePanel === null ? (
-            <div className="right-panel-empty">
-              <strong>{intl.formatMessage({ id: "panel.unavailable", defaultMessage: "{title} is unavailable" }, { title: activeTab.title })}</strong>
-              <p>{intl.formatMessage({ id: "panel.unavailableHint", defaultMessage: "This content cannot be previewed here." })}</p>
+            <div className="right-panel-empty" style={{ width: "100%", height: "100%", maxWidth: "none" }}>
+              <ValdiSurface
+                style={{ width: "100%", height: "100%" }}
+                component={RightPanelLauncherSurface}
+                viewModel={{
+                  mode: "unavailable",
+                  unavailableTitle: intl.formatMessage(
+                    { id: "panel.unavailable", defaultMessage: "{title} is unavailable" },
+                    { title: activeTab.title },
+                  ),
+                  unavailableHint: intl.formatMessage({
+                    id: "panel.unavailableHint",
+                    defaultMessage: "This content cannot be previewed here.",
+                  }),
+                  onHaptic: triggerBrowserHaptic,
+                }}
+              />
             </div>
           ) : activeRegistration?.residency === "while-tab-open" || !rightPanelPresentationActive ? null : (
             <ActivePanel

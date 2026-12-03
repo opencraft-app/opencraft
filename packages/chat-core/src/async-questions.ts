@@ -1,3 +1,4 @@
+import { utf8ByteLength } from "@opencraft/appserver-protocol/portable-runtime";
 import type { AsyncQuestion, TimelineSnapshot } from "./timeline";
 
 export type AsyncQuestionState = "pending" | "sending" | "unconfirmed" | "answered" | "dismissed";
@@ -22,11 +23,10 @@ export function projectAsyncQuestions(messageId: string, value: unknown): readon
 }
 
 function boundedQuestionTitle(title: string): string {
-  const encoder = new TextEncoder();
   let bytes = 0;
   let result = "";
   for (const character of title) {
-    const size = encoder.encode(character).length;
+    const size = utf8ByteLength(character);
     if (bytes + size > 512) break;
     bytes += size;
     result += character;

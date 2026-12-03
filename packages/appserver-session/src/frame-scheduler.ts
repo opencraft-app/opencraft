@@ -1,3 +1,4 @@
+import { portableClearTimeout, portableSetTimeout } from "@opencraft/appserver-protocol/portable-runtime";
 import type { ThreadViewFrameScheduler } from "./view-store";
 
 /** A suspended frame clock must not hold completion or authority indefinitely. */
@@ -12,15 +13,15 @@ export function createThreadViewFrameScheduler(
       const finish = () => {
         if (finished) return;
         finished = true;
-        clearTimeout(timer);
+        portableClearTimeout(timer);
         cancelFrame?.();
         flush();
       };
-      const timer = setTimeout(finish, fallbackDelayMs());
+      const timer = portableSetTimeout(finish, fallbackDelayMs());
       cancelFrame = requestFrame(finish);
       return () => {
         finished = true;
-        clearTimeout(timer);
+        portableClearTimeout(timer);
         cancelFrame?.();
       };
     },

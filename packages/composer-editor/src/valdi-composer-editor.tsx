@@ -102,6 +102,36 @@ const ImageAttachmentPreview = /* @__PURE__ */ lazy(() =>
   import("./image-attachment-preview").then((module) => ({ default: module.ImageAttachmentPreview })),
 );
 
+type ValdiChatWebModule = typeof import("@opencraft/design-system-web/valdi-chat");
+let cachedValdiChatModule: ValdiChatWebModule | null = null;
+let pendingValdiChatImport: Promise<ValdiChatWebModule> | null = null;
+
+function preloadValdiChatModule(): Promise<ValdiChatWebModule> {
+  if (cachedValdiChatModule) return Promise.resolve(cachedValdiChatModule);
+  if (!pendingValdiChatImport) {
+    pendingValdiChatImport = import("@opencraft/design-system-web/valdi-chat").then((mod) => {
+      cachedValdiChatModule = mod;
+      return mod;
+    });
+  }
+  return pendingValdiChatImport;
+}
+
+function useValdiChatWebModule(enabled: boolean): ValdiChatWebModule | null {
+  const [mod, setMod] = useState<ValdiChatWebModule | null>(() => cachedValdiChatModule);
+  useEffect(() => {
+    if (!enabled || mod) return;
+    let cancelled = false;
+    void preloadValdiChatModule().then((loaded) => {
+      if (!cancelled) setMod(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, mod]);
+  return cachedValdiChatModule ?? mod;
+}
+
 function useTouchTextEntryActive(): boolean {
   const subscribe = useCallback((onChange: () => void) => {
     if (typeof document === "undefined" || typeof MutationObserver === "undefined") return () => {};
@@ -144,6 +174,31 @@ function isEventFromValdiInput(
     if (!active || active === inputEl) return true;
   }
   return false;
+}
+
+function extractDataUrlImagesFromHtml(html: string): File[] {
+  if (!html || !html.includes("data:image/")) return [];
+  const out: File[] = [];
+  const regex = /<img\b[^>]*?\bsrc=["'](data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+))["']/giu;
+  let match: RegExpExecArray | null;
+  let idx = 1;
+  while ((match = regex.exec(html)) !== null && out.length < 8) {
+    const subtype = match[2]!.toLowerCase();
+    const b64 = match[3]!.replace(/\s+/gu, "");
+    try {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const ext = subtype === "jpeg" ? "jpg" : subtype;
+      const mime = `image/${subtype === "jpg" ? "jpeg" : subtype}`;
+      out.push(new File([bytes], `pasted-image-${idx++}.${ext}`, { type: mime }));
+    } catch {
+      // Ignore malformed data URLs
+    }
+  }
+  return out;
 }
 
 function findValdiInputElement(container: HTMLElement | null): HTMLElement | null {
@@ -263,7 +318,8 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
     const dark = useComposerDarkMode();
     const touch = useComposerTouchDensity();
     const touchTextEntry = useTouchTextEntryActive();
-    const valdiMod = useValdiWebModule(true);
+    const valdiMod = useValdiChatWebModule(true);
+    const [fileDragOver, setFileDragOver] = useState(false);
 
     const admittedFollowUpAction = resolveComposerFollowUpAction(
       preferredFollowUpAction,
@@ -3416,6 +3472,45 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
               syncSuggestions();
               return;
             }
+            if (
+              event.key === "ArrowDown" &&
+              !event.shiftKey &&
+              !isMod &&
+              !event.altKey &&
+              suggestionQueryRef.current == null &&
+              projectionSession.selection[0] === projectionSession.selection[1] &&
+              projectionSession.selection[0] >= projectionSession.projection.text.length &&
+              isSelectionInsideMultilineBlock(
+                projectionSession.projection,
+                projectionSession.selection,
+              )
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              const res = projectionSession.insertText("\n");
+              controller.dispatch({ type: "set-document", document: res.projection.document });
+              requestBufferSync(res.projection.text, res.selection);
+              syncSuggestions();
+              return;
+            }
+            if (
+              (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+              !isMod &&
+              !event.altKey &&
+              suggestionQueryRef.current == null
+            ) {
+              const jumped = projectionSession.stepAtomicCursor(
+                event.key === "ArrowLeft" ? -1 : 1,
+                event.shiftKey,
+              );
+              if (jumped !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                requestBufferSync(projectionSession.displayText, jumped);
+                syncSuggestions();
+                return;
+              }
+            }
             if (isMod && !event.altKey && event.key.toLowerCase() === "z") {
               event.preventDefault();
               event.stopPropagation();
@@ -3447,7 +3542,21 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
               appendFiles(files);
               return;
             }
+            const html = event.clipboardData?.getData("text/html") ?? "";
+            const htmlImages = attachmentsEnabled ? extractDataUrlImagesFromHtml(html) : [];
             const text = event.clipboardData?.getData("text/plain") ?? "";
+            if (htmlImages.length > 0) {
+              event.preventDefault();
+              event.stopPropagation();
+              appendFiles(htmlImages);
+              if (text.trim().length > 0) {
+                const res = projectionSession.insertText(text);
+                controller.dispatch({ type: "set-document", document: res.projection.document });
+                requestBufferSync(res.projection.text, res.selection);
+                syncSuggestions();
+              }
+              return;
+            }
             const ref = parseConversationRef(text);
             if (ref) {
               event.preventDefault();
@@ -3482,14 +3591,45 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
               appendFiles([new File([text], "pasted-text.txt", { type: "text/plain" })]);
             }
           }}
+          onDragEnterCapture={(event) => {
+            if (attachmentsEnabled && event.dataTransfer?.types.includes("Files")) {
+              event.preventDefault();
+              setFileDragOver(true);
+            }
+          }}
+          onDragOverCapture={(event) => {
+            if (attachmentsEnabled && event.dataTransfer?.types.includes("Files")) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+              if (!fileDragOver) setFileDragOver(true);
+            }
+          }}
+          onDragLeaveCapture={(event) => {
+            if (
+              fileDragOver &&
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            ) {
+              return;
+            }
+            setFileDragOver(false);
+          }}
           onDropCapture={(event) => {
+            setFileDragOver(false);
             const files = filesFromTransfer(event.dataTransfer);
             if (files.length === 0) return;
             event.preventDefault();
             event.stopPropagation();
             appendFiles(files);
           }}
-          style={{ position: "relative", width: "100%" }}
+          data-file-drag-over={fileDragOver || undefined}
+          style={{
+            position: "relative",
+            width: "100%",
+            borderRadius: fileDragOver ? 20 : undefined,
+            outline: fileDragOver ? "2px dashed var(--color-border-focus, rgba(0, 122, 255, 0.72))" : undefined,
+            outlineOffset: fileDragOver ? 2 : undefined,
+          }}
         >
           {valdiMod ? (
             <valdiMod.ValdiSurface

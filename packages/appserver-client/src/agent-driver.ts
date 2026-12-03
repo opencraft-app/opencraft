@@ -1,3 +1,4 @@
+import "@opencraft/appserver-protocol/portable-runtime";
 import type { ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
 
 /** Engine identity is independent of the gateway connection and native protocol. */

@@ -36,11 +36,11 @@ const UNAVAILABLE_DESTINATIONS = { phase: "unavailable" as const, configuration:
 const GET_UNAVAILABLE_DESTINATIONS = () => UNAVAILABLE_DESTINATIONS;
 
 const LazyValdiChatSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function ChatSettingsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").ChatSettingsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").ChatSettingsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -272,7 +272,7 @@ export function ChatSettings({
     requestMobileHaptic(style === "warning" ? "warning" : style === "light" ? "light" : "selection");
   }, []);
 
-  const viewModel: import("@opencraft/design-system-web/valdi").ChatSettingsProps = useMemo(
+  const viewModel: import("@opencraft/design-system-web/valdi-pages").ChatSettingsProps = useMemo(
     () => ({
       dark: appearance.resolvedTheme === "dark",
       badgeLabel: intl.formatMessage({

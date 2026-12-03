@@ -386,3 +386,143 @@ test("isSelectionInsideMultilineBlock detects code-block/list and newline splits
     "Beta",
   );
 });
+
+test("preserves duplicate and prefix-colliding @mentions in order across autocorrect and sentence rewrites", () => {
+  const session = new ComposerTextProjectionSession("draft-multi-anchor");
+  session.insertText("plz compare ");
+  session.insertAtomicInline({
+    type: "mention",
+    id: "pkg-a-index",
+    label: "index.ts",
+    mentionKind: "file",
+    uri: "file:///packages/a/index.ts",
+  });
+  session.insertText("with ");
+  session.insertAtomicInline({
+    type: "mention",
+    id: "pkg-b-index",
+    label: "index.ts",
+    mentionKind: "file",
+    uri: "file:///packages/b/index.ts",
+  });
+  session.insertText("teh!");
+  assert.equal(session.projection.text, "plz compare @index.ts with @index.ts teh!");
+  assert.equal(session.projection.atomicSpans.length, 2);
+
+  // Simulate full-sentence autocorrect/grammar rewrite touching both ends and middle prose:
+  const rewritten = session.applyUserTextEdit(
+    "Please compare @index.ts and @index.ts right now.",
+  );
+  assert.equal(rewritten.projection.atomicSpans.length, 2);
+  assert.equal(
+    rewritten.projection.atomicSpans[0]?.inline.type === "mention"
+      ? rewritten.projection.atomicSpans[0].inline.uri
+      : null,
+    "file:///packages/a/index.ts",
+  );
+  assert.equal(
+    rewritten.projection.atomicSpans[1]?.inline.type === "mention"
+      ? rewritten.projection.atomicSpans[1].inline.uri
+      : null,
+    "file:///packages/b/index.ts",
+  );
+
+  // Prefix collision: prepending `@src/b.ts and ` before `@src/a.ts` without selection hints
+  // (where naive common-prefix `@src/` would slice `@src/a.ts` in half):
+  const collisionSession = new ComposerTextProjectionSession("draft-prefix-collision");
+  collisionSession.insertAtomicInline({
+    type: "mention",
+    id: "file-a",
+    label: "src/a.ts",
+    mentionKind: "file",
+    uri: "file:///repo/src/a.ts",
+  });
+  collisionSession.insertText("is broken");
+  assert.equal(collisionSession.projection.text, "@src/a.ts is broken");
+  const afterCollision = collisionSession.applyUserTextEdit("@src/b.ts and @src/a.ts are broken");
+  assert.equal(afterCollision.projection.atomicSpans.length, 1);
+  assert.equal(afterCollision.projection.atomicSpans[0]?.text, "@src/a.ts");
+  assert.equal(
+    afterCollision.projection.atomicSpans[0]?.inline.type === "mention"
+      ? afterCollision.projection.atomicSpans[0].inline.uri
+      : null,
+    "file:///repo/src/a.ts",
+  );
+});
+
+test("preserves quote wrapper when deleting trailing empty paragraph after appendQuote", () => {
+  const session = new ComposerTextProjectionSession("draft-quote-backspace");
+  session.appendQuote("Keep Turn identity.");
+  assert.equal(session.projection.text, "Keep Turn identity.\n");
+  assert.equal(session.projection.document.blocks[0]?.type, "quote");
+
+  // Backspace deleting the trailing newline at [19, 20]:
+  session.setSelection([20, 20]);
+  const res = session.applyUserTextEdit("Keep Turn identity.", [19, 19]);
+  assert.equal(res.projection.document.blocks.length, 1);
+  assert.equal(res.projection.document.blocks[0]?.type, "quote");
+});
+
+test("recognizes pasted multiline JSON and explicit fenced code blocks as structured code-blocks", () => {
+  const jsonSession = new ComposerTextProjectionSession("draft-json-paste");
+  const rawJson = '{\n  "engine": "valdi",\n  "strict": true\n}';
+  const jsonRes = jsonSession.applyUserTextEdit(rawJson, [rawJson.length, rawJson.length]);
+  assert.equal(jsonRes.rewroteBuffer, false);
+  assert.equal(jsonRes.projection.document.blocks.length, 1);
+  assert.deepEqual(jsonRes.projection.document.blocks[0], {
+    type: "code-block",
+    language: "json",
+    text: rawJson,
+  });
+
+  const fenceSession = new ComposerTextProjectionSession("draft-fence-paste");
+  const rawFence = "```rust\nfn main() {\n    println!(\"ok\");\n}\n```";
+  const fenceRes = fenceSession.insertText(rawFence);
+  assert.equal(fenceRes.projection.document.blocks.length, 1);
+  assert.deepEqual(fenceRes.projection.document.blocks[0], {
+    type: "code-block",
+    language: "rust",
+    text: 'fn main() {\n    println!("ok");\n}',
+  });
+});
+
+test("stepAtomicCursor leaps across @mention and $skill pills in a single ArrowLeft / ArrowRight keystroke", () => {
+  const session = new ComposerTextProjectionSession("draft-atomic-leap");
+  session.insertText("Check ");
+  session.insertAtomicInline({
+    type: "mention",
+    id: "file-app",
+    label: "src/app.tsx",
+    mentionKind: "file",
+    uri: "file:///repo/src/app.tsx",
+  });
+  session.insertText("now");
+  // Projected text: "Check @src/app.tsx now" -> "@src/app.tsx" spans [6, 18]
+  assert.equal(session.projection.text, "Check @src/app.tsx now");
+  assert.deepEqual(session.projection.atomicSpans[0], {
+    start: 6,
+    end: 18,
+    text: "@src/app.tsx",
+    inline: {
+      type: "mention",
+      id: "file-app",
+      label: "src/app.tsx",
+      mentionKind: "file",
+      uri: "file:///repo/src/app.tsx",
+    },
+  });
+
+  // Normal plain-text position returns null
+  session.setSelection([20, 20]);
+  assert.equal(session.stepAtomicCursor(-1), null);
+
+  // At trailing edge [18, 18], ArrowLeft leaps to [6, 6]
+  session.setSelection([18, 18]);
+  assert.deepEqual(session.stepAtomicCursor(-1), [6, 6]);
+
+  // At leading edge [6, 6], ArrowRight leaps to [18, 18]
+  assert.deepEqual(session.stepAtomicCursor(1), [18, 18]);
+
+  // Shift+ArrowLeft from [18, 18] expands selection across the entire pill [6, 18]
+  assert.deepEqual(session.stepAtomicCursor(-1, true), [6, 18]);
+});

@@ -154,6 +154,15 @@ private data class ActiveModelPickerSession(
     val rawProps: Map<String, Any?>,
 )
 
+private data class ActiveNativeChatSession(
+    val sessionId: String,
+    val stageRect: MobileStageRect?,
+    val rawProps: Map<String, Any?>,
+)
+
+private const val BUNDLED_SHELL_PREFS_NAME = "opencraft_host_shell_prefs"
+private const val BUNDLED_SHELL_MODE_KEY = "opencraft.bundled.shellMode.v1"
+
 @Composable
 private fun OpenCraftHostScreen(
     activity: ComponentActivity,
@@ -163,11 +172,17 @@ private fun OpenCraftHostScreen(
     val systemDark = isSystemInDarkTheme()
     val strings = remember { MobileStrings.current() }
     val sourceStore = remember { SourcePreferencesStore(activity) }
+    val shellPrefs = remember { activity.getSharedPreferences(BUNDLED_SHELL_PREFS_NAME, android.content.Context.MODE_PRIVATE) }
     val notificationHelper = remember { MobileNotificationHelper(activity) }
     val coroutineScope = rememberCoroutineScope()
     val hostView = LocalView.current
 
     var source by remember { mutableStateOf<MobileContentSource?>(null) }
+    var bundledShellMode by remember { mutableStateOf(shellPrefs.getString(BUNDLED_SHELL_MODE_KEY, "web") ?: "web") }
+    var initialWebEngineQuery by remember { mutableStateOf<String?>(null) }
+    var nativeRouteHint by remember { mutableStateOf<String?>(null) }
+    var pureNativePairingUrl by remember { mutableStateOf<String?>(null) }
+    var pureNativePairingSeq by remember { mutableIntStateOf(0) }
     var readError by remember { mutableStateOf(false) }
     var appearance by remember { mutableStateOf<MobileAppearance?>(null) }
     var ready by remember { mutableStateOf(false) }
@@ -178,9 +193,16 @@ private fun OpenCraftHostScreen(
 
     var valdiOverlayState by remember { mutableStateOf<Map<String, Any?>>(mapOf("mode" to "idle")) }
     var valdiInteractiveModal by remember { mutableStateOf(false) }
+    var pairingBannerVisible by remember { mutableStateOf(false) }
+    var activePairingActionKind by remember { mutableStateOf("dismiss") }
     var activeConfirmRequestId by remember { mutableStateOf<String?>(null) }
     var activeActionSheetRequestId by remember { mutableStateOf<String?>(null) }
     var modelPickerSession by remember { mutableStateOf<ActiveModelPickerSession?>(null) }
+    var nativeChatSession by remember { mutableStateOf<ActiveNativeChatSession?>(null) }
+    var nativeShellCommandSeq by remember { mutableIntStateOf(0) }
+    var nativeShellCommandJson by remember { mutableStateOf<String?>(null) }
+    var nativeShellStageInsetDp by remember { mutableIntStateOf(0) }
+    var nativeShellCanGoBack by remember { mutableStateOf(false) }
     var qrScannerMode by remember { mutableStateOf<Boolean?>(null) } // null = closed, false = pair, true = source
 
     var pendingAudioPermission by remember { mutableStateOf<PermissionRequest?>(null) }
@@ -302,6 +324,7 @@ private fun OpenCraftHostScreen(
 
     fun closeValdiModal() {
         valdiInteractiveModal = false
+        pairingBannerVisible = false
         valdiOverlayState = mapOf("mode" to "idle", "dark" to isDark)
     }
 
@@ -311,6 +334,8 @@ private fun OpenCraftHostScreen(
             closeValdiModal()
             if (source != next) {
                 source = next
+                nativeChatSession = null
+                modelPickerSession = null
                 appearance = null
                 readError = false
                 ready = false
@@ -428,6 +453,56 @@ private fun OpenCraftHostScreen(
                             modelPickerSession = null
                         }
                     }
+                    is MobileContainerRequest.NativeChatPresent -> {
+                        val parsedProps = runCatching { JSONObject(req.viewModelJson).toUntypedMap() }.getOrNull()
+                        if (parsedProps != null) {
+                            nativeChatSession = ActiveNativeChatSession(req.sessionId, req.stageRect, parsedProps)
+                        }
+                    }
+                    is MobileContainerRequest.NativeChatUpdate -> {
+                        val currentChat = nativeChatSession
+                        if (currentChat != null && currentChat.sessionId == req.sessionId) {
+                            val parsedProps = runCatching { JSONObject(req.viewModelJson).toUntypedMap() }.getOrNull()
+                            if (parsedProps != null) {
+                                nativeChatSession = ActiveNativeChatSession(req.sessionId, req.stageRect, parsedProps)
+                            }
+                        }
+                    }
+                    is MobileContainerRequest.NativeChatDismiss -> {
+                        if (nativeChatSession?.sessionId == req.sessionId) {
+                            nativeChatSession = null
+                        }
+                    }
+                    is MobileContainerRequest.SwitchBundledShell -> {
+                        if (req.mode == "pure-native") {
+                            nativeChatSession = null
+                            modelPickerSession = null
+                            nativeRouteHint = "settings:chat"
+                            shellPrefs.edit().putString(BUNDLED_SHELL_MODE_KEY, "pure-native").apply()
+                            bundledShellMode = "pure-native"
+                        }
+                    }
+                    is MobileContainerRequest.PairingBannerSync -> {
+                        if (!req.visible) {
+                            if (pairingBannerVisible && !valdiInteractiveModal) {
+                                pairingBannerVisible = false
+                                valdiOverlayState = mapOf("mode" to "idle", "dark" to isDark)
+                            }
+                        } else if (!valdiInteractiveModal) {
+                            activePairingActionKind = req.actionKind ?: "dismiss"
+                            val map = LinkedHashMap<String, Any?>().apply {
+                                put("mode", "pairing-banner")
+                                put("dark", isDark)
+                                put("bannerTone", req.tone ?: "info")
+                                put("bannerTitle", req.title ?: "")
+                                if (req.message != null) put("bannerMessage", req.message)
+                                if (req.actionLabel != null) put("bannerActionLabel", req.actionLabel)
+                                put("bannerDismissible", req.dismissible ?: true)
+                            }
+                            valdiOverlayState = map
+                            pairingBannerVisible = true
+                        }
+                    }
                     is MobileContainerRequest.ApkUpdateDownload -> {
                         apkUpdater.download(req.requestId, req.url, req.sha256, req.size, req.fileName)
                     }
@@ -464,6 +539,14 @@ private fun OpenCraftHostScreen(
                     false
                 }
             },
+            onNativeShellMessage = { raw ->
+                val parsed = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                val msgType = parsed?.optString("type", "") ?: ""
+                if (msgType == "toggle-sidebar" || msgType == "dismiss-drawer") {
+                    nativeShellCommandSeq += 1
+                    nativeShellCommandJson = org.json.JSONObject().put("type", msgType).toString()
+                }
+            },
         ).also { webControllerRef = it }
     }
 
@@ -479,12 +562,19 @@ private fun OpenCraftHostScreen(
         }
     }
 
+    val isPureNativeBundled = (source is MobileContentSource.Bundled) && bundledShellMode == "pure-native"
+
     fun applyInboundLink(link: MobileInboundLink) {
         when (link) {
             is MobileInboundLink.PairServer -> {
                 if (source == null) loadStoredSource()
                 if ((source ?: MobileContentSource.Bundled) is MobileContentSource.Bundled) {
-                    webController.deliverPairingUrl(link.url)
+                    if (bundledShellMode == "pure-native") {
+                        pureNativePairingUrl = link.url
+                        pureNativePairingSeq += 1
+                    } else {
+                        webController.deliverPairingUrl(link.url)
+                    }
                 }
             }
             is MobileInboundLink.PrefillSelfHostedSource -> {
@@ -500,8 +590,15 @@ private fun OpenCraftHostScreen(
             webController.deliverNotificationClick(clickPayload)
             return@LaunchedEffect
         }
-        val dataStr = intent.dataString
+        val dataStr = intent.dataString?.trim()
         if (!dataStr.isNullOrBlank()) {
+            if (dataStr.toByteArray(Charsets.UTF_8).size <= MobileBridgeGenerated.MAX_INBOUND_URL_BYTES) {
+                if (source == null) loadStoredSource()
+                if ((source ?: MobileContentSource.Bundled) is MobileContentSource.Bundled && bundledShellMode != "pure-native") {
+                    webController.deliverInboundRawUrl(dataStr)
+                    return@LaunchedEffect
+                }
+            }
             MobileContainerProtocol.parseInboundLink(dataStr)?.let(::applyInboundLink)
         }
     }
@@ -523,7 +620,7 @@ private fun OpenCraftHostScreen(
     }
 
     val interceptBack = valdiInteractiveModal ||
-        (source is MobileContentSource.Bundled && ready && canGoBack) ||
+        (!isPureNativeBundled && source is MobileContentSource.Bundled && ready && canGoBack) ||
         (source is MobileContentSource.SelfHosted && webController.canPerformBack)
 
     BackHandler(enabled = interceptBack) {
@@ -554,34 +651,122 @@ private fun OpenCraftHostScreen(
         ) {
             val activeSrc = source
             if (activeSrc != null) {
-                key(activeSrc.identity, reloadToken) {
-                    WorkbenchWebViewComposable(
-                        controller = webController,
-                        source = activeSrc,
-                        reloadToken = reloadToken,
-                        backgroundColorInt = edgeColorInt,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .imePadding(),
+                if (isPureNativeBundled) {
+                    ValdiNativeWorkbenchComposable(
+                        systemDark = systemDark,
+                        initialRouteHint = nativeRouteHint,
+                        pairingServerUrl = pureNativePairingUrl,
+                        pairingSequence = pureNativePairingSeq,
+                        onOpenSourceSettings = { presentValdiSourceSheet(prefillUrl = null, errorMessage = null) },
+                        onOpenQrScanner = { qrScannerMode = false },
+                        onOpenExternalUrl = { url ->
+                            runCatching {
+                                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
+                        onNotifyAppearance = { next -> appearance = next },
+                        onSwitchToWebWorkbench = { composerEngine, timelineEngine, activeServerUrl ->
+                            val c = if (composerEngine == "valdi") "valdi" else "web"
+                            val t = if (timelineEngine == "valdi") "valdi" else "web"
+                            val query = "composer=$c&timeline=$t&nativeChat=0"
+                            initialWebEngineQuery = query
+                            webController.initialWebEngineQuery = query
+                            if (activeServerUrl.isNotBlank()) {
+                                webController.deliverPairingUrl(activeServerUrl)
+                            }
+                            ready = false
+                            opening = true
+                            failed = false
+                            shellPrefs.edit().putString(BUNDLED_SHELL_MODE_KEY, "web").apply()
+                            bundledShellMode = "web"
+                        },
+                        onTestNotification = { title, body ->
+                            notificationHelper.postTurnNotification(
+                                notificationId = "test-notify",
+                                title = title,
+                                body = body,
+                                hostId = "local",
+                                threadId = "test",
+                                turnId = "test",
+                                status = "completed",
+                            )
+                        },
                     )
-                }
+                } else {
+                    val hybridShellEnabled = activeSrc is MobileContentSource.Bundled && initialWebEngineQuery == null
+                    val stageLeadingInsetDp = if (hybridShellEnabled) nativeShellStageInsetDp else 0
+                    webController.initialWebEngineQuery = initialWebEngineQuery
+                    key(activeSrc.identity, bundledShellMode, initialWebEngineQuery, reloadToken) {
+                        WorkbenchWebViewComposable(
+                            controller = webController,
+                            source = activeSrc,
+                            reloadToken = reloadToken,
+                            backgroundColorInt = edgeColorInt,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = stageLeadingInsetDp.dp)
+                                .imePadding(),
+                        )
+                    }
 
-                if (failed) {
-                    StatusOverlay(
-                        message = strings.failed,
-                        isDark = isDark,
-                        backgroundColor = edgeColor,
-                        showSpinner = false,
-                        primaryLabel = strings.retry,
-                        onPrimary = { reloadToken += 1 },
-                    )
-                } else if (activeSrc is MobileContentSource.Bundled && opening) {
-                    StatusOverlay(
-                        message = strings.loading,
-                        isDark = isDark,
-                        backgroundColor = edgeColor,
-                        showSpinner = true,
-                    )
+                    if (activeSrc is MobileContentSource.Bundled && ready && !failed) {
+                        nativeChatSession?.let { chatSession ->
+                            ValdiNativeChatComposable(
+                                sessionId = chatSession.sessionId,
+                                stageRect = chatSession.stageRect,
+                                rawProps = chatSession.rawProps,
+                                onAction = { sid, action, payloadJson ->
+                                    webController.publishEvent(
+                                        MobileContainerEvent.NativeChatAction(sid, action, payloadJson),
+                                    )
+                                },
+                            )
+                        }
+                    }
+
+                    if (hybridShellEnabled && !failed) {
+                        ValdiNativeShellComposable(
+                            systemDark = systemDark,
+                            webCanGoBack = canGoBack,
+                            hostCommandSeq = nativeShellCommandSeq,
+                            hostCommandJson = nativeShellCommandJson,
+                            onStageInsetChanged = { inset -> nativeShellStageInsetDp = inset },
+                            onCanGoBackChanged = { shellBack -> nativeShellCanGoBack = shellBack },
+                            onNotifyAppearance = { next -> appearance = next },
+                            onOpenQrScanner = { qrScannerMode = false },
+                            onOpenSourceSettings = { presentValdiSourceSheet(prefillUrl = null, errorMessage = null) },
+                            onRedeemRelayLink = { rawUrl -> webController.deliverInboundRawUrl(rawUrl) },
+                            onTestNotification = {
+                                notificationHelper.postTurnNotification(
+                                    notificationId = "test-notify",
+                                    title = "OpenCraft",
+                                    body = "Notifications active",
+                                    hostId = "local",
+                                    threadId = "test",
+                                    turnId = "test",
+                                    status = "completed",
+                                )
+                            },
+                        )
+                    }
+
+                    if (failed) {
+                        StatusOverlay(
+                            message = strings.failed,
+                            isDark = isDark,
+                            backgroundColor = edgeColor,
+                            showSpinner = false,
+                            primaryLabel = strings.retry,
+                            onPrimary = { reloadToken += 1 },
+                        )
+                    } else if (activeSrc is MobileContentSource.Bundled && opening) {
+                        StatusOverlay(
+                            message = strings.loading,
+                            isDark = isDark,
+                            backgroundColor = edgeColor,
+                            showSpinner = true,
+                        )
+                    }
                 }
             } else if (readError) {
                 StatusOverlay(
@@ -600,7 +785,7 @@ private fun OpenCraftHostScreen(
                 }
             }
 
-            if (!ready) {
+            if (!ready && !isPureNativeBundled) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -629,7 +814,7 @@ private fun OpenCraftHostScreen(
                 }
             }
 
-            val overlayCallbacks = remember(strings, isDark) {
+            val overlayCallbacks = remember(strings, isDark, activePairingActionKind) {
                 ValdiOverlayCallbacks(
                     onOpenSourceSettings = { presentValdiSourceSheet(prefillUrl = null, errorMessage = null) },
                     onCloseOverlay = {
@@ -673,6 +858,18 @@ private fun OpenCraftHostScreen(
                         closeValdiModal()
                         webController.publishEvent(MobileContainerEvent.ActionSheetResult(reqId, actionId))
                     },
+                    onPairingBannerAction = { rawAction ->
+                        val resolvedAction = if (rawAction == "switch-computer" || activePairingActionKind == "switch-computer") {
+                            "switch-computer"
+                        } else {
+                            "dismiss"
+                        }
+                        if (resolvedAction == "dismiss") {
+                            pairingBannerVisible = false
+                            valdiOverlayState = mapOf("mode" to "idle", "dark" to isDark)
+                        }
+                        webController.publishEvent(MobileContainerEvent.PairingBannerAction(resolvedAction))
+                    },
                     onWelcomeConnect = { webController.publishEvent(MobileContainerEvent.NavigateSettings("mobile-connection")) },
                     onWelcomeExplore = { webController.publishEvent(MobileContainerEvent.NavigateSettings("appearance")) },
                     onWelcomeStyleLab = { webController.publishEvent(MobileContainerEvent.NavigateSettings("valdi-ui-kit")) },
@@ -688,6 +885,7 @@ private fun OpenCraftHostScreen(
                 stateMap = valdiOverlayState,
                 interactiveModal = valdiInteractiveModal,
                 floatingControlVisible = false,
+                pairingBannerVisible = pairingBannerVisible,
                 callbacks = overlayCallbacks,
             )
 

@@ -11,6 +11,7 @@ import { useValdiTouchDensity } from "../runtime/valdi-touch-density";
 import type { ApplicationsSidebarBridgeValue } from "./applications-sidebar";
 import { useShellPresentation } from "./shell-presentation";
 import { mapValdiSidebarIcon, useValdiSidebarDockModel } from "./use-valdi-sidebar-dock-model";
+import "./valdi-surfaces.scss";
 
 export default function ValdiStandaloneModeSidebar({ bridge }: { readonly bridge: ApplicationsSidebarBridgeValue }) {
   const appearance = useAppearanceTheme();

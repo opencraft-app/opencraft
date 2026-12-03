@@ -20,11 +20,11 @@ const appearanceMessages = defineMessages({
 });
 
 const LazyValdiAppearanceSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function AppearanceSettingsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").AppearanceSettingsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").AppearanceSettingsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -148,7 +148,7 @@ export function AppearanceSettings({
     [intl],
   );
 
-  const themeItems = useMemo<readonly import("@opencraft/design-system-web/valdi").AppearanceThemeCardItem[]>(
+  const themeItems = useMemo<readonly import("@opencraft/design-system-web/valdi-pages").AppearanceThemeCardItem[]>(
     () =>
       themes.map((theme) => {
         const css = getAppearanceThemePreviewProperties(theme.id);
@@ -172,7 +172,7 @@ export function AppearanceSettings({
   );
 
   const viewModel = useMemo(
-    (): import("@opencraft/design-system-web/valdi").AppearanceSettingsProps => ({
+    (): import("@opencraft/design-system-web/valdi-pages").AppearanceSettingsProps => ({
       dark: resolvedTheme === "dark",
       touch,
       narrow,

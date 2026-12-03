@@ -54,3 +54,4 @@ export * from "./catalog-merkle";
 export * from "./catalog-merkle-pages";
 
 export * from "./native-conversation-project";
+export * from "./portable-runtime";

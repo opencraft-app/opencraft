@@ -56,6 +56,8 @@ export interface ConversationDocumentContextValue {
   readonly resolveGeneratedImageSource?: (block: Extract<TimelineBlock, { type: "image" }>) => string | null;
   /** The image editor belongs to the product host; ChatUI owns only its entry point. */
   readonly onEditGeneratedImage?: (block: Extract<TimelineBlock, { type: "image" }>) => void;
+  /** Appends quoted text into the active Composer draft and focuses the editor. */
+  readonly onQuoteToChat?: (text: string) => boolean | void;
 }
 
 export const ConversationDocumentContext = createContext<ConversationDocumentContextValue>({

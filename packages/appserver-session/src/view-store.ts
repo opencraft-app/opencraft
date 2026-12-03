@@ -1,5 +1,5 @@
 import { Context, Service } from "@deepseek-ai/cordis";
-import type { AppServerThread, AppServerTurn } from "@opencraft/appserver-protocol";
+import { portableClearTimeout, portableSetTimeout, type AppServerThread, type AppServerTurn } from "@opencraft/appserver-protocol";
 
 import { reconcileHydratedTurn } from "./merge-turns";
 import {
@@ -59,8 +59,8 @@ export class ThreadViewStoreService extends Service {
     this.connectionGeneration = config.connectionGeneration;
     this.frameScheduler = config.frameScheduler ?? {
       schedule: (flush) => {
-        const timer = setTimeout(flush, 16);
-        return () => clearTimeout(timer);
+        const timer = portableSetTimeout(flush, 16);
+        return () => portableClearTimeout(timer);
       },
     };
     ctx.effect(() => () => {

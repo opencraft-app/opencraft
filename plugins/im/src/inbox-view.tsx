@@ -1,7 +1,7 @@
 import { useIntl } from "@opencraft/i18n/react";
 import type { ComponentType } from "react";
 import type { ExtensionSettingsViewProps } from "@opencraft/extension-react";
-import { InboxEmptySurface, ValdiSurface } from "@opencraft/design-system-web/valdi";
+import { InboxEmptySurface, ValdiSurface } from "@opencraft/design-system-web/valdi-pages";
 
 /** Both directory and chat routes resolve to this same Component identity.
  * Route activation selects the group; shared ChannelRuntime owns all data. */

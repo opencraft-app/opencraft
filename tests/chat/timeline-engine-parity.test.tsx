@@ -2887,3 +2887,420 @@ test("Valdi timeline UX polish: cross-block selection/copy formatting, streaming
     cleanup();
   }
 });
+
+test("unified ChatTurnSurface mounts one ShadowRoot per assistant frame, supports deep search & cross-segment copy, and shares disclosures with Web", async () => {
+  const { dom, cleanup } = installDomEnvironment();
+  let root: Root | null = null;
+  try {
+    const container = dom.window.document.getElementById("root")!;
+    root = createRoot(container);
+
+    const turnId = "turn-unified-1" as TurnId;
+    const multiSegmentTimeline: TimelineSnapshot = {
+      key: createConversationKey("local" as never, "thread-unified" as never),
+      revision: 1,
+      phase: "live",
+      authoritative: true,
+      anchorFrameIds: new Map([[`turn:${turnId}`, "frame-asst-u1"]]),
+      frames: [
+        {
+          id: "frame-user-u1",
+          type: "user",
+          turnId,
+          status: "complete",
+          durationMs: null,
+          hookStats: null,
+          anchors: [{ type: "turn", id: turnId }],
+          blocks: [
+            {
+              id: "u-msg-1",
+              type: "user-message",
+              sourceItemIds: ["item-u-1" as ItemId],
+              message: "Audit reconnection flow and summarize",
+              content: [{ type: "text", text: "Audit reconnection flow and summarize", textElements: [] }],
+              attachments: [],
+              clientId: null,
+              steeringStatus: null,
+              deliveryStatus: "sent",
+              messageKind: "user",
+              sentAtMs: 1_710_000_000_000,
+              referencesPriorConversation: false,
+              reviewMode: false,
+              pullRequestFixMode: false,
+              autoResolveSync: false,
+              goal: false,
+              hookFeedback: false,
+              commentCount: 0,
+              hasExternalAttachments: false,
+            },
+          ],
+        },
+        {
+          id: "frame-asst-u1",
+          type: "assistant",
+          turnId,
+          status: "complete",
+          durationMs: 420,
+          workStatus: { id: "w-u1", status: "worked", startedAtMs: 1_710_000_000_000, completedAtMs: 1_710_000_000_420 },
+          changeSummary: null,
+          hookStats: null,
+          anchors: [{ type: "turn", id: turnId }],
+          blocks: [
+            {
+              id: "cmd-turn-1",
+              type: "command-execution",
+              callId: "c-u1",
+              processId: null,
+              turnInProgress: false,
+              sourceItemIds: ["item-cmd-u1" as ItemId],
+              command: "npm run test:host-connection",
+              cwd: "/repo",
+              status: "complete",
+              exitCode: 0,
+              durationMs: 420,
+              startedAtMs: null,
+              output: "PASS host-connection (14 tests)",
+              resultMissing: false,
+              actions: [],
+              automaticApprovalReviews: [],
+              historyDetail: false,
+            } as CommandExecutionTimelineBlock,
+            {
+              id: "text-seg-1",
+              type: "text",
+              sourceItemIds: ["item-seg-1" as ItemId],
+              text: "Intro segment before plan.",
+              streaming: false,
+              completed: true,
+              sentAtMs: 1_710_000_000_200,
+              phase: "final_answer",
+            },
+            {
+              id: "plan-seg-1",
+              type: "plan",
+              sourceItemIds: ["item-plan-1" as ItemId],
+              text: "1. Converge turn surface\n2. Verify cross-segment copy",
+              completed: true,
+            },
+            {
+              id: "text-seg-2",
+              type: "text",
+              sourceItemIds: ["item-seg-2" as ItemId],
+              text: "Conclusion segment after verification.",
+              streaming: false,
+              completed: true,
+              sentAtMs: 1_710_000_000_420,
+              phase: "final_answer",
+            },
+            {
+              id: "text-seg-aq",
+              type: "text",
+              sourceItemIds: ["item-seg-aq" as ItemId],
+              text: "",
+              streaming: false,
+              completed: true,
+              sentAtMs: 1_710_000_000_430,
+              phase: "final_answer",
+              asyncQuestions: [
+                {
+                  id: "aq-1",
+                  title: "Apply cleanup to standalone controller too?",
+                  options: ["Yes, unify both", "Web only"],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    } as unknown as TimelineSnapshot;
+
+    function EngineHarness({ engine }: { readonly engine: TimelineEngineKind }) {
+      return (
+        <IntlProvider locale="en-US" messages={enMessages}>
+          <TimelineBlockRendererProvider registry={testTimelineRegistry}>
+            <TimelineEngineProvider value={engine}>
+              <Conversation
+                detailLevel="STEPS_COMMANDS"
+                scrollPolicy="natural"
+                timeline={multiSegmentTimeline}
+              />
+            </TimelineEngineProvider>
+          </TimelineBlockRendererProvider>
+        </IntlProvider>
+      );
+    }
+
+    await renderAct(root, <EngineHarness engine="valdi" />);
+    await flushRender(4);
+
+    // 1. Entire Assistant Frame body mounts inside a SINGLE ValdiSurface ShadowRoot!
+    const asstFrame = container.querySelector<HTMLElement>(".thread-frame--assistant");
+    assert.ok(asstFrame, "Expected .thread-frame--assistant");
+    const bodySurfaces = asstFrame.querySelectorAll(
+      ".opencraft-chat-document--valdi [data-valdi-surface]",
+    );
+    assert.equal(
+      bodySurfaces.length,
+      1,
+      "Expected all segments of Assistant Frame body to share 1 unified ChatTurnSurface",
+    );
+
+    // 2. Deep ShadowRoot search anchor lookup (`findConversationItemElement`) resolves `item-seg-2`!
+    const deepMatch = findConversationItemElement(container, "item-seg-2");
+    assert.ok(
+      deepMatch !== null && deepMatch.classList.contains("oc-turn-segment"),
+      "findConversationItemElement must locate .oc-turn-segment inside ChatTurnSurface ShadowRoot",
+    );
+
+    // 3. Cross-segment copy inside unified ShadowRoot formats both intro & conclusion segments cleanly
+    const turnHost = asstFrame.querySelector<HTMLElement>(
+      ".opencraft-chat-document--valdi [data-valdi-surface] > div",
+    );
+    const turnSr = turnHost?.shadowRoot;
+    assert.ok(turnSr, "Expected unified ShadowRoot on ChatTurnSurface");
+    const turnDoc = turnSr.querySelector<HTMLElement>(".oc-chat-turn");
+    assert.ok(turnDoc, "Expected .oc-chat-turn root");
+
+    const range = dom.window.document.createRange();
+    range.selectNodeContents(turnDoc);
+    (turnSr as unknown as { getSelection?: () => unknown }).getSelection = () => ({
+      isCollapsed: false,
+      anchorNode: turnDoc,
+      anchorOffset: 0,
+      focusNode: turnDoc,
+      focusOffset: turnDoc.childNodes.length,
+      rangeCount: 1,
+      getRangeAt: () => range,
+      removeAllRanges: () => {},
+    });
+    let copiedTurnText = "";
+    const copyEv = new dom.window.Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(copyEv, "clipboardData", {
+      value: {
+        setData: (mime: string, data: string) => {
+          if (mime === "text/plain") copiedTurnText = data;
+        },
+      },
+    });
+    turnDoc.dispatchEvent(copyEv);
+    assert.ok(copyEv.defaultPrevented, "Expected structured copy across ChatTurnSurface");
+    assert.ok(
+      copiedTurnText.includes("Intro segment before plan.") &&
+        copiedTurnText.includes("Conclusion segment after verification."),
+      `Expected both segments in unified copy output:\n${copiedTurnText}`,
+    );
+
+    // 4. Expand outer activity + command row in Valdi -> switch live to Web -> CommandBlock stays expanded!
+    const outerActBtn = queryShadowSelector(asstFrame, '[id^="oc-activity-outer-"]');
+    if (outerActBtn && outerActBtn.getAttribute("aria-expanded") === "false") {
+      await clickAct(outerActBtn);
+    }
+    const groupActBtn = queryShadowSelector(asstFrame, '[id^="oc-activity-group-"]');
+    if (groupActBtn && groupActBtn.getAttribute("aria-expanded") === "false") {
+      await clickAct(groupActBtn);
+    }
+    const cmdRowBtn = queryShadowSelector(asstFrame, '[id="oc-cmd-row-cmd-turn-1"]');
+    assert.ok(cmdRowBtn, "Expected command row button in ChatTurnSurface");
+    await clickAct(cmdRowBtn);
+    assert.equal(cmdRowBtn.getAttribute("aria-expanded"), "true");
+
+    await renderAct(root, <EngineHarness engine="web" />);
+    await flushRender(4);
+    assert.ok(
+      container.textContent?.includes("PASS host-connection (14 tests)"),
+      `Expanding command row in Valdi must persist across live switch to Web via CommandViewStateContext. Got: ${container.textContent}`,
+    );
+
+    // 5. Verify O(1) bridge streaming & settled turn cache + AsyncQuestion projection
+    const intl = createIntl({ locale: "en-US", messages: enMessages }, createIntlCache());
+    const streamingSessions = new Map<string, ChatDocumentStreamingSession>();
+    const settledTurnCache = new WeakMap();
+    const proj1 = projectTimelineForMobileNativeChat({
+      timeline: multiSegmentTimeline,
+      streamingSessions,
+      settledTurnCache,
+      canAnswerAsyncQuestions: true,
+      intl,
+    });
+    assert.equal(streamingSessions.size, 3, "Expected 3 per-block ChatDocumentStreamingSessions");
+    assert.ok(
+      proj1.items.some((it) => it.kind === "interaction" && it.id === "aq-1"),
+      "Expected AsyncQuestion projected as kind='interaction' on MobileNativeChatTimelineItem",
+    );
+    const proj2 = projectTimelineForMobileNativeChat({
+      timeline: multiSegmentTimeline,
+      streamingSessions,
+      settledTurnCache,
+      canAnswerAsyncQuestions: true,
+      intl,
+    });
+    assert.equal(proj2.items.length, proj1.items.length);
+  } finally {
+    await React.act(async () => {
+      root?.unmount();
+    });
+    await flushRender(2);
+    cleanup();
+  }
+});
+
+test("MobileNativeChatSurface retains disclosure state across conversation switches and NativeAppServerController enforces strict protocol truth", async () => {
+  const valdiBundle = (await import(
+    "../../packages/design-system-web/vendor/valdi-web/valdi-web-bundle.mjs"
+  )) as unknown as {
+    buildComposerSuggestions: (
+      text: string,
+      models: readonly unknown[],
+    ) => unknown;
+    markdownToValdiBlocks: (
+      markdown: string,
+      keyPrefix: string,
+    ) => readonly import("@opencraft/design-system-web/valdi").ChatValdiDocBlock[];
+    projectServerTurnsToTimeline: (
+      threadKey: string,
+      turnsRaw: readonly unknown[],
+      copy: { chat: { labels: import("@opencraft/design-system-web/valdi").MobileNativeChatLabels } },
+    ) => readonly import("@opencraft/design-system-web/valdi").MobileNativeChatTimelineItem[];
+    resolveNativeAppCopy: (locale?: string) => {
+      chat: { labels: import("@opencraft/design-system-web/valdi").MobileNativeChatLabels };
+    };
+  };
+  const {
+    buildComposerSuggestions,
+    markdownToValdiBlocks,
+    projectServerTurnsToTimeline,
+    resolveNativeAppCopy,
+  } = valdiBundle;
+
+  // 1. Standalone Valdi controller: no fake @file mentions, real GFM table + inline math, clientId dedupe
+  assert.equal(
+    buildComposerSuggestions("@ag", []),
+    null,
+    "Standalone NativeAppServerController must not fabricate fake @AGENTS.md file mentions",
+  );
+  const mdBlocks = markdownToValdiBlocks(
+    "Inline math \\(x^2 + \\alpha\\)\n\n| Key | Value |\n| --- | --- |\n| retry | 3 |",
+    "test-md",
+  );
+  assert.equal(mdBlocks.length, 2);
+  assert.equal(mdBlocks[0]?.kind, "paragraph");
+  if (mdBlocks[0]?.kind === "paragraph") {
+    const joined = mdBlocks[0].spans.map((s) => s.text).join("");
+    assert.ok(joined.includes("x² + α"), `Expected formatted inline math, got: ${joined}`);
+  }
+  assert.equal(mdBlocks[1]?.kind, "table");
+
+  const copy = resolveNativeAppCopy("en-US");
+  const settledTurn = {
+    id: "turn-s1",
+    status: "completed",
+    items: [
+      { id: "u-local", clientId: "cid-42", type: "userMessage", text: "Hello native" },
+      { id: "u-echo", clientId: "cid-42", type: "userMessage", text: "Hello native" },
+      { id: "a-1", type: "agentMessage", text: "Server reply" },
+    ],
+  };
+  const items1 = projectServerTurnsToTimeline("srv:t1", [settledTurn], copy);
+  const userItems = items1.filter((it) => it.kind === "user-message");
+  assert.equal(userItems.length, 1, "Duplicate userMessage with identical clientId must be deduplicated");
+  const items2 = projectServerTurnsToTimeline("srv:t1", [settledTurn], copy);
+  assert.equal(items2[0], items1[0], "Settled turn projection must hit WeakMap cache");
+
+  // 2. MobileNativeChatSurface retains expanded activity state across thread switches
+  const { dom, cleanup } = installDomEnvironment();
+  let root: Root | null = null;
+  try {
+    const container = dom.window.document.getElementById("root")!;
+    root = createRoot(container);
+
+    const makeChatProps = (convKey: string) => ({
+      conversationKey: convKey,
+      dark: false,
+      touch: true,
+      header: { title: convKey, isStreaming: false },
+      items: [
+        {
+          kind: "activity" as const,
+          key: `${convKey}-act-1`,
+          id: `${convKey}-act-1`,
+          showOuterToggle: true,
+          initialOuterOpen: false,
+          outerWorking: false,
+          outerHeaderLabel: "Ran 2 commands",
+          preToggleGroups: [],
+          bodyGroups: [
+            {
+              id: `${convKey}-grp-1`,
+              standalone: false,
+              headerText: "Commands",
+              icon: "terminal" as const,
+              running: false,
+              canExpand: true,
+              open: true,
+              rows: [
+                {
+                  kind: "command" as const,
+                  id: `${convKey}-cmd-1`,
+                  state: "completed" as const,
+                  summary: "git status",
+                  command: "git status",
+                  cwd: null,
+                  exitCode: 0,
+                  durationLabel: null,
+                  outputPreview: "clean",
+                  canExpand: true,
+                },
+              ],
+            },
+          ],
+          inlineSubagentRow: null,
+        },
+      ],
+      composer: {
+        visible: true,
+        value: "",
+        isStreaming: false,
+        primaryAction: "send" as const,
+        primaryActionLabel: "Send",
+        primaryDisabled: true,
+      },
+      labels: copy.chat.labels,
+    });
+
+    await renderAct(
+      root,
+      <ValdiSurface component={MobileNativeChatSurface} viewModel={makeChatProps("conv-alpha")} />,
+    );
+    await flushRender(3);
+
+    const outerBtnBefore = queryShadowSelector(container, '[id="oc-activity-outer-conv-alpha-act-1"]');
+    assert.equal(outerBtnBefore?.getAttribute("aria-expanded"), "false");
+    await clickAct(outerBtnBefore!);
+    assert.equal(outerBtnBefore?.getAttribute("aria-expanded"), "true");
+
+    // Switch to conv-beta, then back to conv-alpha:
+    await renderAct(
+      root,
+      <ValdiSurface component={MobileNativeChatSurface} viewModel={makeChatProps("conv-beta")} />,
+    );
+    await flushRender(2);
+    await renderAct(
+      root,
+      <ValdiSurface component={MobileNativeChatSurface} viewModel={makeChatProps("conv-alpha")} />,
+    );
+    await flushRender(2);
+
+    const outerBtnRestored = queryShadowSelector(container, '[id="oc-activity-outer-conv-alpha-act-1"]');
+    assert.equal(
+      outerBtnRestored?.getAttribute("aria-expanded"),
+      "true",
+      "MobileNativeChatSurface LRU cache must restore expanded activity state when switching back to conv-alpha",
+    );
+  } finally {
+    await React.act(async () => {
+      root?.unmount();
+    });
+    await flushRender(2);
+    cleanup();
+  }
+});

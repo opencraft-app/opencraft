@@ -19,6 +19,20 @@ import type { MobileNativeChatTimelineItem } from "./MobileNativeChatSurface";
 import type { NativeAppCopy, NativeLocaleCode } from "./NativeAppI18n";
 import { normalizeNativeLocale } from "./NativeAppI18n";
 import { normalizeNativeThemeId, type NativeThemeId } from "./NativeAppThemes";
+import {
+  compileMarkdownToValdiDocBlocks,
+  parseValdiInlineRichSpans,
+  tokenizeValdiCodeBlock,
+  tokenizeValdiCodeLine,
+} from "./presenters/MarkdownValdiCompiler";
+import {
+  syncToUnifiedPreferences,
+  type HeadlessQuestionItemSpec,
+} from "./presenters/HeadlessWorkbenchSessionStore";
+import {
+  parseUnifiedDiffFiles,
+  type PortableOutboxEntry,
+} from "./presenters/PortableSessionStateMachine.generated";
 
 export type NativeRoute =
   | { readonly kind: "welcome" }
@@ -70,12 +84,23 @@ export interface NativeThreadRecord {
   readonly archived?: boolean;
   readonly running?: boolean;
   readonly activeTurnId?: string | null;
+  readonly nextCursor?: string | null;
+  readonly hasOlder?: boolean;
+  readonly loadingOlder?: boolean;
+  readonly readError?: string | null;
   readonly items: readonly MobileNativeChatTimelineItem[];
   readonly activeTodo?: ChatValdiResourceCard | null;
   readonly pendingInteraction?: {
     readonly rpcRequestId: string | number;
     readonly method: string;
     readonly model: ChatValdiInteractionModel;
+    readonly questionSpec?: {
+      readonly questions: readonly HeadlessQuestionItemSpec[];
+      readonly stepIndex: number;
+      readonly drafts: Readonly<
+        Record<string, { readonly selectedIds: readonly string[]; readonly otherText: string }>
+      >;
+    };
   } | null;
 }
 
@@ -108,6 +133,7 @@ export interface PersistedNativeWorkbenchState {
   }>;
   readonly activeServerId: string | null;
   readonly pinnedKeys: readonly string[];
+  readonly outbox?: readonly PortableOutboxEntry[];
 }
 
 export type NativeHostInboundEvent =
@@ -160,285 +186,20 @@ export const PRESET_MODELS: readonly NativeModelEntry[] = [
   },
 ];
 
-const CODE_KEYWORDS = new Set([
-  "import",
-  "from",
-  "export",
-  "default",
-  "const",
-  "let",
-  "var",
-  "function",
-  "return",
-  "if",
-  "else",
-  "for",
-  "while",
-  "switch",
-  "case",
-  "break",
-  "continue",
-  "class",
-  "interface",
-  "type",
-  "extends",
-  "implements",
-  "new",
-  "async",
-  "await",
-  "try",
-  "catch",
-  "finally",
-  "throw",
-  "true",
-  "false",
-  "null",
-  "undefined",
-  "struct",
-  "enum",
-  "func",
-  "guard",
-  "private",
-  "public",
-  "readonly",
-  "void",
-]);
-
 export function tokenizeCodeLine(line: string, isDiff: boolean): ChatValdiCodeToken[] {
-  if (isDiff) {
-    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")) {
-      return [{ text: line, role: "diff-meta" }];
-    }
-    if (line.startsWith("+")) {
-      return [{ text: line, role: "diff-add" }];
-    }
-    if (line.startsWith("-")) {
-      return [{ text: line, role: "diff-del" }];
-    }
-  }
-  const trimmed = line.trimStart();
-  if (trimmed.startsWith("//") || trimmed.startsWith("# ")) {
-    return [{ text: line, role: "comment" }];
-  }
-
-  const tokens: ChatValdiCodeToken[] = [];
-  const pattern = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g;
-  let cursor = 0;
-  let match = pattern.exec(line);
-  while (match !== null) {
-    if (match.index > cursor) {
-      tokens.push({ text: line.slice(cursor, match.index), role: "plain" });
-    }
-    const word = match[0];
-    const first = word[0] ?? "";
-    if (first === '"' || first === "'" || first === "`") {
-      tokens.push({ text: word, role: "string" });
-    } else if (first >= "0" && first <= "9") {
-      tokens.push({ text: word, role: "number" });
-    } else if (CODE_KEYWORDS.has(word)) {
-      tokens.push({ text: word, role: "keyword" });
-    } else if (first >= "A" && first <= "Z") {
-      tokens.push({ text: word, role: "type" });
-    } else {
-      tokens.push({ text: word, role: "plain" });
-    }
-    cursor = match.index + word.length;
-    match = pattern.exec(line);
-  }
-  if (cursor < line.length) {
-    tokens.push({ text: line.slice(cursor), role: "plain" });
-  }
-  return tokens;
+  return tokenizeValdiCodeLine(line, isDiff);
 }
 
 export function tokenizeCodeBlock(code: string, language: string | null): readonly ChatValdiCodeToken[] {
-  const isDiff = language === "diff" || language === "patch";
-  const lines = code.split("\n");
-  const out: ChatValdiCodeToken[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    const rowTokens = tokenizeCodeLine(lines[i] ?? "", isDiff);
-    for (const t of rowTokens) {
-      out.push(t);
-    }
-    if (i < lines.length - 1) {
-      out.push({ text: "\n", role: "plain" });
-    }
-  }
-  return out;
+  return tokenizeValdiCodeBlock(code, language);
 }
 
 export function parseInlineRichSpans(text: string): readonly ChatValdiRichSpan[] {
-  if (!text) return [{ text: "" }];
-  const spans: ChatValdiRichSpan[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|\*[^*\s][^*]*\*|@[A-Za-z0-9_.-]+)/g;
-  let cursor = 0;
-  let match = pattern.exec(text);
-  while (match !== null) {
-    if (match.index > cursor) {
-      spans.push({ text: text.slice(cursor, match.index) });
-    }
-    const token = match[0];
-    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
-      spans.push({ text: token.slice(2, -2), bold: true });
-    } else if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
-      spans.push({ text: token.slice(1, -1), code: true });
-    } else if (token.startsWith("[") && match[2]) {
-      const closeBracket = token.indexOf("](");
-      const label = closeBracket > 1 ? token.slice(1, closeBracket) : match[2];
-      spans.push({ text: label, linkHref: match[2] });
-    } else if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
-      spans.push({ text: token.slice(1, -1), italic: true });
-    } else if (token.startsWith("@") && token.length > 1) {
-      spans.push({ text: token, mentionActorId: token.slice(1) });
-    } else {
-      spans.push({ text: token });
-    }
-    cursor = match.index + token.length;
-    match = pattern.exec(text);
-  }
-  if (cursor < text.length) {
-    spans.push({ text: text.slice(cursor) });
-  }
-  return spans.length > 0 ? spans : [{ text }];
+  return parseValdiInlineRichSpans(text);
 }
 
 export function markdownToValdiBlocks(markdown: string, keyPrefix: string): readonly ChatValdiDocBlock[] {
-  const normalized = markdown.replace(/\r\n/g, "\n").trim();
-  if (!normalized) {
-    return [];
-  }
-
-  const lines = normalized.split("\n");
-  const blocks: ChatValdiDocBlock[] = [];
-  let idx = 0;
-  let blockSeq = 0;
-
-  while (idx < lines.length) {
-    const rawLine = lines[idx] ?? "";
-    const trimmed = rawLine.trim();
-
-    if (!trimmed) {
-      idx += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith("```")) {
-      const langRaw = trimmed.slice(3).trim();
-      const language = langRaw.length > 0 ? langRaw : null;
-      idx += 1;
-      const codeLines: string[] = [];
-      while (idx < lines.length && !(lines[idx] ?? "").trim().startsWith("```")) {
-        codeLines.push(lines[idx] ?? "");
-        idx += 1;
-      }
-      if (idx < lines.length) idx += 1;
-      const code = codeLines.join("\n");
-      blocks.push({
-        kind: "code-fence",
-        key: `${keyPrefix}-code-${blockSeq++}`,
-        language,
-        code,
-        tokens: tokenizeCodeBlock(code, language),
-      });
-      continue;
-    }
-
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push({ kind: "divider", key: `${keyPrefix}-div-${blockSeq++}` });
-      idx += 1;
-      continue;
-    }
-
-    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(trimmed);
-    if (headingMatch) {
-      const depth = Math.min(6, Math.max(1, headingMatch[1]!.length)) as 1 | 2 | 3 | 4 | 5 | 6;
-      blocks.push({
-        kind: "heading",
-        key: `${keyPrefix}-h-${blockSeq++}`,
-        depth,
-        spans: parseInlineRichSpans(headingMatch[2]!),
-      });
-      idx += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith(">")) {
-      const quoteLines: string[] = [];
-      while (idx < lines.length && (lines[idx] ?? "").trim().startsWith(">")) {
-        quoteLines.push((lines[idx] ?? "").trim().replace(/^>\s?/, ""));
-        idx += 1;
-      }
-      blocks.push({
-        kind: "blockquote",
-        key: `${keyPrefix}-quote-${blockSeq++}`,
-        blocks: markdownToValdiBlocks(quoteLines.join("\n"), `${keyPrefix}-q${blockSeq}`),
-      });
-      continue;
-    }
-
-    const unorderedMatch = /^[-*+]\s+(?:\[([ xX])\]\s+)?(.+)$/.exec(trimmed);
-    const orderedMatch = /^(\d+)\.\s+(.+)$/.exec(trimmed);
-    if (unorderedMatch || orderedMatch) {
-      const ordered = Boolean(orderedMatch);
-      const start = orderedMatch ? Number(orderedMatch[1]) || 1 : 1;
-      const listItems: ChatValdiListItem[] = [];
-      while (idx < lines.length) {
-        const candidate = (lines[idx] ?? "").trim();
-        const uMatch = !ordered ? /^[-*+]\s+(?:\[([ xX])\]\s+)?(.+)$/.exec(candidate) : null;
-        const oMatch = ordered ? /^(\d+)\.\s+(.+)$/.exec(candidate) : null;
-        if (!uMatch && !oMatch) break;
-        const checked = uMatch && uMatch[1] !== undefined ? uMatch[1].toLowerCase() === "x" : null;
-        const itemText = uMatch ? uMatch[2]! : oMatch![2]!;
-        const itemKey = `${keyPrefix}-li-${blockSeq}-${listItems.length}`;
-        listItems.push({
-          key: itemKey,
-          checked,
-          blocks: [
-            {
-              kind: "paragraph",
-              key: `${itemKey}-p`,
-              spans: parseInlineRichSpans(itemText),
-            },
-          ],
-        });
-        idx += 1;
-      }
-      blocks.push({
-        kind: "list",
-        key: `${keyPrefix}-list-${blockSeq++}`,
-        ordered,
-        start,
-        items: listItems,
-      });
-      continue;
-    }
-
-    const paragraphLines: string[] = [];
-    while (idx < lines.length) {
-      const candidate = lines[idx] ?? "";
-      const cTrim = candidate.trim();
-      if (
-        !cTrim ||
-        cTrim.startsWith("```") ||
-        cTrim.startsWith(">") ||
-        /^(#{1,6})\s+/.test(cTrim) ||
-        /^[-*+]\s+/.test(cTrim) ||
-        /^\d+\.\s+/.test(cTrim) ||
-        /^(-{3,}|\*{3,}|_{3,})$/.test(cTrim)
-      ) {
-        break;
-      }
-      paragraphLines.push(cTrim);
-      idx += 1;
-    }
-    blocks.push({
-      kind: "paragraph",
-      key: `${keyPrefix}-p-${blockSeq++}`,
-      spans: parseInlineRichSpans(paragraphLines.join("\n")),
-    });
-  }
-
-  return blocks;
+  return compileMarkdownToValdiDocBlocks(markdown, keyPrefix) as readonly ChatValdiDocBlock[];
 }
 
 export function normalizeWebSocketServerUrl(raw: string): {
@@ -485,22 +246,20 @@ export function buildComposerSuggestions(
   const atMatch = /(?:^|\s)@([A-Za-z0-9_./-]*)$/.exec(text);
   if (atMatch) {
     const q = atMatch[1]!.toLowerCase();
-    const candidates = [
-      { id: "@AGENTS.md", label: "AGENTS.md", detail: "Workspace architecture & rules", icon: "file" as const },
-      { id: "@package.json", label: "package.json", detail: "Workspace scripts & packages", icon: "file" as const },
-      { id: "@design.md", label: "design.md", detail: "OpenCraft UI & density specification", icon: "file" as const },
-      ...models.slice(0, 3).map((m) => ({
+    const candidates = models
+      .map((m) => ({
         id: `@${m.id}`,
         label: m.label,
         detail: m.description ?? "Model target",
         icon: "bot" as const,
-      })),
-    ].filter((item) => !q || item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q));
+      }))
+      .filter((item) => !q || item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q))
+      .slice(0, 6);
     if (candidates.length === 0) return null;
     return {
       kind: "mention",
       ariaLabel: "Mentions",
-      heading: "Context & Models",
+      heading: "Models",
       selectedIndex: 0,
       items: candidates.map((c) => ({
         id: c.id,
@@ -552,12 +311,15 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
+const settledTurnCache = new WeakMap<object, readonly MobileNativeChatTimelineItem[]>();
+
 export function projectServerTurnsToTimeline(
   threadKey: string,
   turnsRaw: readonly unknown[],
   copy: NativeAppCopy,
 ): readonly MobileNativeChatTimelineItem[] {
   const out: MobileNativeChatTimelineItem[] = [];
+  const seenClientIds = new Set<string>();
 
   for (let tIdx = 0; tIdx < turnsRaw.length; tIdx += 1) {
     const turnObj = asRecord(turnsRaw[tIdx]);
@@ -565,6 +327,14 @@ export function projectServerTurnsToTimeline(
     const turnId = asString(turnObj.id, `turn-${tIdx}`);
     const status = asString(turnObj.status, "completed");
     const isRunning = status === "inProgress" || status === "running";
+    if (!isRunning) {
+      const cachedTurnItems = settledTurnCache.get(turnObj);
+      if (cachedTurnItems) {
+        out.push(...cachedTurnItems);
+        continue;
+      }
+    }
+    const turnOut: MobileNativeChatTimelineItem[] = [];
     const itemsRaw = Array.isArray(turnObj.items) ? turnObj.items : [];
 
     const activityRows: ChatValdiActivityRow[] = [];
@@ -587,7 +357,7 @@ export function projectServerTurnsToTimeline(
         open: anyRunning,
         rows: rowsSnapshot,
       };
-      out.push({
+      turnOut.push({
         kind: "activity",
         key: `${threadKey}-${turnId}-act-${suffix}`,
         id: `${threadKey}-${turnId}-act-${suffix}`,
@@ -608,6 +378,11 @@ export function projectServerTurnsToTimeline(
       const itemType = asString(item.type);
 
       if (itemType === "userMessage") {
+        const clientId = asString(item.clientId);
+        if (clientId) {
+          if (seenClientIds.has(clientId)) continue;
+          seenClientIds.add(clientId);
+        }
         flushActivity(`u${iIdx}`);
         const contentArr = Array.isArray(item.content) ? item.content : [];
         const textParts: string[] = [];
@@ -619,11 +394,12 @@ export function projectServerTurnsToTimeline(
         }
         const userText = textParts.join("\n").trim() || asString(item.text);
         if (userText) {
-          out.push({
+          const stableId = clientId ? `cid-${clientId}` : itemId;
+          turnOut.push({
             kind: "user-message",
-            key: `${threadKey}-${itemId}`,
-            id: itemId,
-            blocks: markdownToValdiBlocks(userText, `${threadKey}-${itemId}`),
+            key: `${threadKey}-${stableId}`,
+            id: stableId,
+            blocks: markdownToValdiBlocks(userText, `${threadKey}-${stableId}`),
             copyText: userText,
           });
         }
@@ -634,7 +410,7 @@ export function projectServerTurnsToTimeline(
           asString(item.text);
         if (rawText) {
           flushActivity(`r${iIdx}`);
-          out.push({
+          turnOut.push({
             kind: "reasoning",
             key: `${threadKey}-${itemId}`,
             id: itemId,
@@ -706,12 +482,93 @@ export function projectServerTurnsToTimeline(
           errorText: item.error ? JSON.stringify(item.error) : null,
           canExpand: true,
         });
+      } else if (itemType === "plan") {
+        flushActivity(`p${iIdx}`);
+        const planText = asString(item.text);
+        if (planText) {
+          turnOut.push({
+            kind: "resource",
+            key: `${threadKey}-${itemId}`,
+            id: itemId,
+            turnId,
+            card: {
+              kind: "plan",
+              id: itemId,
+              title: copy.chat.labels.writingPlan,
+              completed: asString(item.status) !== "inProgress",
+              rawText: planText,
+              isLong: planText.split("\n").length > 8,
+              streamingLabel: copy.chat.labels.writingPlan,
+              copyLabel: copy.chat.labels.copyPlan,
+              copiedLabel: copy.chat.labels.copied,
+              expandLabel: copy.chat.labels.expandPlan,
+              collapseLabel: copy.chat.labels.collapsePlan,
+              blocks: markdownToValdiBlocks(planText, `${threadKey}-${itemId}-plan`),
+            },
+          });
+        }
+      } else if (itemType === "turnDiff") {
+        flushActivity(`d${iIdx}`);
+        const diffStr = asString(item.diff);
+        if (diffStr) {
+          const parsedFiles = parseUnifiedDiffFiles(diffStr);
+          const additions = parsedFiles.length > 0
+            ? parsedFiles.reduce((acc, f) => acc + f.additions, 0)
+            : diffStr.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+          const deletions = parsedFiles.length > 0
+            ? parsedFiles.reduce((acc, f) => acc + f.deletions, 0)
+            : diffStr.split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+          turnOut.push({
+            kind: "resource",
+            key: `${threadKey}-${itemId}`,
+            id: itemId,
+            turnId,
+            card: {
+              kind: "turn-diff",
+              id: itemId,
+              additions,
+              deletions,
+              statsAvailable: true,
+              canReview: true,
+              viewChangesLabel: copy.chat.labels.reviewDiff,
+              collapseFilesLabel: copy.chat.labels.showFewerFiles,
+              showMoreFilesLabel: copy.chat.labels.showMoreFiles,
+              files:
+                parsedFiles.length > 0
+                  ? parsedFiles
+                  : [
+                      {
+                        path: "diff",
+                        additions,
+                        deletions,
+                      },
+                    ],
+              diffTokens: tokenizeCodeBlock(diffStr, "diff"),
+            },
+          });
+        }
+      } else if (itemType === "error") {
+        flushActivity(`e${iIdx}`);
+        const errMsg = asString(item.message, asString(asRecord(item.error)?.message, "Turn error"));
+        turnOut.push({
+          kind: "resource",
+          key: `${threadKey}-${itemId}`,
+          id: itemId,
+          turnId,
+          card: {
+            kind: "error",
+            id: itemId,
+            message: errMsg,
+            streamingNotice: false,
+            canRetry: false,
+          },
+        });
       } else if (itemType === "agentMessage") {
         flushActivity(`a${iIdx}`);
         const msgText = asString(item.text);
         if (msgText) {
           lastAssistantText = msgText;
-          out.push({
+          turnOut.push({
             kind: "assistant-text",
             key: `${threadKey}-${itemId}`,
             id: itemId,
@@ -723,15 +580,49 @@ export function projectServerTurnsToTimeline(
 
     flushActivity("end");
 
+    const turnLevelDiff = asString(turnObj.unifiedDiff, asString(turnObj.diff));
+    const alreadyHasDiffCard = turnOut.some((entry) => entry.kind === "resource" && entry.card.kind === "turn-diff");
+    if (turnLevelDiff && !alreadyHasDiffCard) {
+      const parsedFiles = parseUnifiedDiffFiles(turnLevelDiff);
+      const additions = parsedFiles.length > 0
+        ? parsedFiles.reduce((acc, f) => acc + f.additions, 0)
+        : turnLevelDiff.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+      const deletions = parsedFiles.length > 0
+        ? parsedFiles.reduce((acc, f) => acc + f.deletions, 0)
+        : turnLevelDiff.split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+      turnOut.push({
+        kind: "resource",
+        key: `${threadKey}-${turnId}-turndiff`,
+        id: `${turnId}-turndiff`,
+        turnId,
+        card: {
+          kind: "turn-diff",
+          id: `${turnId}-turndiff`,
+          additions,
+          deletions,
+          statsAvailable: true,
+          canReview: true,
+          viewChangesLabel: copy.chat.labels.reviewDiff,
+          collapseFilesLabel: copy.chat.labels.showFewerFiles,
+          showMoreFilesLabel: copy.chat.labels.showMoreFiles,
+          files:
+            parsedFiles.length > 0
+              ? parsedFiles
+              : [{ path: "diff", additions, deletions }],
+          diffTokens: tokenizeCodeBlock(turnLevelDiff, "diff"),
+        },
+      });
+    }
+
     if (isRunning && !lastAssistantText) {
-      out.push({
+      turnOut.push({
         kind: "thinking-placeholder",
         key: `${threadKey}-${turnId}-thinking`,
         id: `${turnId}-thinking`,
         label: copy.chat.thinkingLabel,
       });
     } else if (!isRunning && lastAssistantText) {
-      out.push({
+      turnOut.push({
         kind: "turn-actions",
         key: `${threadKey}-${turnId}-actions`,
         id: `${turnId}-actions`,
@@ -744,6 +635,11 @@ export function projectServerTurnsToTimeline(
         showHookStats: false,
       });
     }
+
+    if (!isRunning) {
+      settledTurnCache.set(turnObj, turnOut);
+    }
+    out.push(...turnOut);
   }
 
   return out;
@@ -792,14 +688,58 @@ export function parsePersistedWorkbenchState(
       })
       .filter((x): x is { id: string; name: string; url: string } => x !== null);
 
-    const themeMode =
-      parsed.themeMode === "light" || parsed.themeMode === "dark" || parsed.themeMode === "system"
-        ? parsed.themeMode
-        : "system";
-    const touchMode =
-      parsed.touchMode === "auto" || parsed.touchMode === "on" || parsed.touchMode === "off"
-        ? parsed.touchMode
-        : "auto";
+    const unified = syncToUnifiedPreferences({
+      nativePrefs: {
+        themeMode:
+          parsed.themeMode === "light" || parsed.themeMode === "dark" || parsed.themeMode === "system"
+            ? parsed.themeMode
+            : undefined,
+        themeId: typeof parsed.themeId === "string" ? parsed.themeId : undefined,
+        locale: typeof parsed.locale === "string" ? parsed.locale : defaultLocale,
+        touchMode:
+          parsed.touchMode === "auto" || parsed.touchMode === "on" || parsed.touchMode === "off"
+            ? parsed.touchMode
+            : undefined,
+        immediateFollowUp:
+          typeof parsed.immediateFollowUp === "boolean" ? parsed.immediateFollowUp : undefined,
+        notifyEnabled:
+          typeof parsed.notifyEnabled === "boolean" ? parsed.notifyEnabled : undefined,
+        voiceMethod: parsed.voiceMethod === "whisper" ? "whisper" : "system",
+        servers,
+        activeServerId: typeof parsed.activeServerId === "string" ? parsed.activeServerId : null,
+      },
+      shellPrefs: {
+        themePreference:
+          parsed.themePreference === "light" ||
+          parsed.themePreference === "dark" ||
+          parsed.themePreference === "system"
+            ? parsed.themePreference
+            : undefined,
+        themeId: typeof parsed.themeId === "string" ? parsed.themeId : undefined,
+        localeOverride: typeof parsed.localeOverride === "string" ? parsed.localeOverride : undefined,
+        touchMode:
+          parsed.touchMode === "auto" || parsed.touchMode === "on" || parsed.touchMode === "off"
+            ? parsed.touchMode
+            : undefined,
+        chatImmediateFollowUp:
+          typeof parsed.chatImmediateFollowUp === "boolean"
+            ? parsed.chatImmediateFollowUp
+            : undefined,
+        chatNotifyEnabled:
+          typeof parsed.chatNotifyEnabled === "boolean" ? parsed.chatNotifyEnabled : undefined,
+        hosts: Array.isArray(parsed.hosts)
+          ? (parsed.hosts as Array<Record<string, unknown>>)
+              .filter((h) => typeof h?.hostId === "string" && typeof h?.url === "string")
+              .map((h) => ({
+                hostId: String(h.hostId),
+                displayName: typeof h.displayName === "string" ? h.displayName : String(h.url),
+                url: String(h.url),
+                enabled: h.enabled !== false,
+              }))
+          : undefined,
+      },
+    });
+
     const permissionMode =
       parsed.permissionMode === "on-request" ||
       parsed.permissionMode === "auto-edit" ||
@@ -814,25 +754,28 @@ export function parsePersistedWorkbenchState(
 
     return {
       version: 1,
-      onboarded: Boolean(parsed.onboarded),
-      locale: normalizeNativeLocale(asString(parsed.locale, defaultLocale)),
-      themeMode,
-      themeId: normalizeNativeThemeId(asString(parsed.themeId, "porcelain")),
-      touchMode,
-      immediateFollowUp: parsed.immediateFollowUp !== false,
+      onboarded: Boolean(parsed.onboarded) || unified.servers.length > 0,
+      locale: normalizeNativeLocale(unified.locale),
+      themeMode: unified.themeMode,
+      themeId: normalizeNativeThemeId(unified.themeId),
+      touchMode: unified.touchMode,
+      immediateFollowUp: unified.immediateFollowUp,
       keepSplitSidebar: parsed.keepSplitSidebar !== false,
       sidebarWidth: rawSidebarWidth,
-      notifyEnabled: parsed.notifyEnabled !== false,
-      voiceMethod: parsed.voiceMethod === "whisper" ? "whisper" : "system",
+      notifyEnabled: unified.notifyEnabled,
+      voiceMethod: unified.voiceMode === "whisper" ? "whisper" : "system",
       voiceModel: asString(parsed.voiceModel, "whisper-1"),
       permissionMode,
       selectedModelId: asString(parsed.selectedModelId, PRESET_MODELS[0]!.id),
       selectedEffortId: asString(parsed.selectedEffortId, "high"),
       fastMode: Boolean(parsed.fastMode),
-      servers,
-      activeServerId: typeof parsed.activeServerId === "string" ? parsed.activeServerId : null,
+      servers: unified.servers.map((s) => ({ id: s.id, name: s.name, url: s.url })),
+      activeServerId: unified.activeServerId,
       pinnedKeys: Array.isArray(parsed.pinnedKeys)
         ? parsed.pinnedKeys.filter((k): k is string => typeof k === "string")
+        : [],
+      outbox: Array.isArray(parsed.outbox)
+        ? (parsed.outbox as readonly PortableOutboxEntry[])
         : [],
     };
   } catch {

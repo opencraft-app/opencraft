@@ -1,3 +1,4 @@
+import { utf8ByteLength } from "@opencraft/appserver-protocol/portable-runtime";
 import type { TimelineSourceItem, TimelineSourceTurn } from "./projection";
 
 type RecordValue = Readonly<Record<string, unknown>>;
@@ -75,7 +76,7 @@ function hasStagedDisplay(input: unknown): boolean {
     const elements = data.text_elements ?? data.textElements;
     if (data.type !== "text" || typeof data.text !== "string" || !Array.isArray(elements)) continue;
     const text = data.text;
-    const length = new TextEncoder().encode(text).length;
+    const length = utf8ByteLength(text);
     for (const element of elements) {
       const span = record(element);
       const range = record(span.byteRange ?? span.byte_range);

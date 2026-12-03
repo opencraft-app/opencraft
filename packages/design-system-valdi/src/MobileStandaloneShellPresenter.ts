@@ -25,6 +25,7 @@ import type {
   WorkbenchSidebarTaskRowItem,
 } from "./WorkbenchSidebarSurface";
 import { ServerConnectionPresenter } from "./presenters/ServerConnectionPresenter";
+import { syncToUnifiedPreferences } from "./presenters/HeadlessWorkbenchSessionStore";
 import {
   reduceSidebarSettingsTrigger,
   resolveSidebarDockState,
@@ -453,11 +454,63 @@ export class MobileStandaloneShellPresenter {
     if (payload.threads) this.threads = payload.threads;
     if (payload.localUsage !== undefined) this.localUsage = payload.localUsage;
     if (payload.persisted) {
+      const rawPersisted = payload.persisted as Record<string, unknown>;
+      const unified = syncToUnifiedPreferences({
+        nativePrefs: Array.isArray(rawPersisted.servers)
+          ? {
+              themeMode:
+                rawPersisted.themeMode === "light" ||
+                rawPersisted.themeMode === "dark" ||
+                rawPersisted.themeMode === "system"
+                  ? rawPersisted.themeMode
+                  : undefined,
+              themeId: typeof rawPersisted.themeId === "string" ? rawPersisted.themeId : undefined,
+              locale: typeof rawPersisted.locale === "string" ? rawPersisted.locale : undefined,
+              touchMode:
+                rawPersisted.touchMode === "auto" ||
+                rawPersisted.touchMode === "on" ||
+                rawPersisted.touchMode === "off"
+                  ? rawPersisted.touchMode
+                  : undefined,
+              immediateFollowUp:
+                typeof rawPersisted.immediateFollowUp === "boolean"
+                  ? rawPersisted.immediateFollowUp
+                  : undefined,
+              notifyEnabled:
+                typeof rawPersisted.notifyEnabled === "boolean"
+                  ? rawPersisted.notifyEnabled
+                  : undefined,
+              servers: (rawPersisted.servers as Array<Record<string, unknown>>)
+                .filter((s) => typeof s?.id === "string" && typeof s?.url === "string")
+                .map((s) => ({
+                  id: String(s.id),
+                  name: typeof s.name === "string" ? s.name : String(s.url),
+                  url: String(s.url),
+                })),
+            }
+          : undefined,
+        shellPrefs: payload.persisted,
+      });
       this.persisted = {
         ...this.persisted,
         ...payload.persisted,
+        themePreference: unified.themeMode,
+        themeId: unified.themeId,
+        touchMode: unified.touchMode,
+        chatImmediateFollowUp: unified.immediateFollowUp,
+        chatNotifyEnabled: unified.notifyEnabled,
         disabledPluginIds: payload.persisted.disabledPluginIds ?? this.persisted.disabledPluginIds,
-        hosts: payload.persisted.hosts ?? this.persisted.hosts,
+        hosts:
+          payload.persisted.hosts ??
+          (unified.servers.length > 0
+            ? unified.servers.map((s) => ({
+                hostId: s.id,
+                displayName: s.name,
+                url: s.url,
+                hostKind: s.hostKind ?? "remote-control",
+                enabled: s.enabled !== false,
+              }))
+            : this.persisted.hosts),
       };
     }
     const hasEnabledHost = this.persisted.hosts.some((h) => h.enabled);

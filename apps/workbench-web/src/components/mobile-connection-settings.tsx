@@ -24,11 +24,11 @@ import "./valdi-surfaces.scss";
 export { mobileConnectionMessages } from "./mobile-connection-messages";
 
 const LazyValdiServerConnection = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function ValdiServerConnectionMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").ServerConnectionProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").ServerConnectionProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -274,7 +274,7 @@ export function MobileConnectionSettings({
   }, [handleConnect]);
 
   const viewModel = useMemo(
-    (): import("@opencraft/design-system-web/valdi").ServerConnectionProps => ({
+    (): import("@opencraft/design-system-web/valdi-pages").ServerConnectionProps => ({
       dark: appearance.resolvedTheme === "dark",
       touch,
       compact,

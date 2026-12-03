@@ -1,5 +1,11 @@
 import { AppServerRpcError, isHistoryResponseTooLargeError, type AppServerClient } from "@opencraft/appserver-client";
-import { HISTORY_ITEM_CHUNK_BYTES, type AppServerThreadItem } from "@opencraft/appserver-protocol";
+import {
+  decodeBase64Bytes,
+  decodeUtf8,
+  encodeUtf8,
+  HISTORY_ITEM_CHUNK_BYTES,
+  type AppServerThreadItem,
+} from "@opencraft/appserver-protocol";
 import { parseLocalItemCursor } from "./local-item-detail";
 
 export async function readLocalHistoryItem(
@@ -98,7 +104,7 @@ export async function streamHistoryItem(
     detail = projected?.historyDetail;
   if (first.data[0]?.id !== params.detailTurnId || !projected) throw new Error("History Item detail is unavailable");
   if (!detail) {
-    await write(new TextEncoder().encode(JSON.stringify(projected)), projected);
+    await write(encodeUtf8(JSON.stringify(projected)), projected);
     assertSource();
     return;
   }
@@ -120,7 +126,7 @@ export async function streamHistoryItem(
       typeof chunk.data !== "string"
     )
       throw new Error("History Item chunk changed");
-    const bytes = Uint8Array.from(atob(chunk.data), (value) => value.charCodeAt(0));
+    const bytes = decodeBase64Bytes(chunk.data);
     if (!bytes.length || bytes.length > HISTORY_ITEM_CHUNK_BYTES || offset + bytes.length > detail.byteLength)
       throw new Error("Invalid History Item chunk");
     offset += bytes.length;
@@ -191,7 +197,7 @@ export async function restoreHistoryItem(
     full,
   );
   if (offset !== bytes.length) throw new Error("Truncated History Item");
-  const decoded = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as AppServerThreadItem;
+  const decoded = JSON.parse(decodeUtf8(bytes, { fatal: true })) as AppServerThreadItem;
   if (!decoded || typeof decoded !== "object" || decoded.type !== full.type)
     throw new Error("Invalid History Item detail");
   const { historyDetail: _detail, outputBlobRef: _blob, sender: _sender, attachments: _attachments, ...body } = decoded;

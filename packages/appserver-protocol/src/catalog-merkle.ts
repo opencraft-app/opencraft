@@ -1,4 +1,5 @@
 import type { Thread } from "./generated/v2";
+import { encodeUtf8 } from "./portable-runtime";
 
 export const CATALOG_MERKLE_CURSOR = "opencraft-catalog-snapshot-v1:merkle:";
 export const THREAD_DIRECTORY_MERKLE = "opencraft/thread-directory-merkle";
@@ -28,7 +29,6 @@ export interface CatalogMerkleReply {
  * Stable ID buckets have no dependency on list order or insertion history.
  */
 export function createCatalogMerkle() {
-  const encoder = new TextEncoder();
   const constants: number[] = [], initial: number[] = [];
   for (let p = 2; constants.length < 64; p++) {
     let prime = true;
@@ -38,7 +38,7 @@ export function createCatalogMerkle() {
     constants.push((Math.cbrt(p) % 1 * 0x100000000) | 0);
   }
   function hash(text: string): string {
-    const bytes = encoder.encode(text), size = Math.ceil((bytes.length + 9) / 64) * 64;
+    const bytes = encodeUtf8(text), size = Math.ceil((bytes.length + 9) / 64) * 64;
     const data = new Uint8Array(size); data.set(bytes); data[bytes.length] = 128;
     const view = new DataView(data.buffer);
     view.setUint32(size - 8, Math.floor(bytes.length / 0x20000000));

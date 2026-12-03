@@ -56,7 +56,7 @@ const LazyAddMachineModal = lazy(() =>
 );
 
 const LazyValdiMachinesSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function MachinesSettingsMount({ viewModel }: { readonly viewModel: MachinesSettingsProps }) {
     return (
       <mod.ValdiSurface

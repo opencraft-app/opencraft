@@ -118,7 +118,7 @@ function ValdiTaskScrollReceipt() {
 }
 
 const LazyValdiWorkbenchSidebarMount = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-core");
   function WorkbenchSidebarMount({
     viewModel,
     children,

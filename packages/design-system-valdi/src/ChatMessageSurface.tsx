@@ -13,6 +13,7 @@ import {
 import { resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
+import type { ValdiEmbeddedCapabilityRequest } from "./presenters/ValdiHostPorts";
 
 export type ChatValdiMessageAppearance =
   | "user-bubble"
@@ -76,6 +77,7 @@ export interface ChatMessageSurfaceProps {
   readonly menuActions?: readonly ChatValdiMessageMenuAction[];
   readonly hasWebEmbedSlots?: boolean;
   readonly hasActionsSlot?: boolean;
+  readonly openEmbedPreviewLabel?: string;
   readonly onToggleCollapse?: () => void;
   readonly onCopy?: (text: string) => void;
   readonly onFork?: () => void;
@@ -87,6 +89,7 @@ export interface ChatMessageSurfaceProps {
   readonly onPressMention?: (actorId: string) => void;
   readonly onOpenMedia?: (id: string) => void;
   readonly onOpenImage?: (src: string, alt: string) => void;
+  readonly onOpenEmbeddedCapability?: (request: ValdiEmbeddedCapabilityRequest) => void;
   readonly onOpenAttachment?: (id: string, target?: string | null) => void;
   readonly onOpenForwardedRecord?: (id: string) => void;
   readonly onPressReplyQuote?: () => void;
@@ -246,11 +249,13 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
           copyLabel={vm.copyLabel}
           copiedLabel={vm.copiedLabel}
           hasWebEmbedSlots={vm.hasWebEmbedSlots}
+          openEmbedPreviewLabel={vm.openEmbedPreviewLabel}
           onOpenLink={vm.onOpenLink}
           onOpenReference={vm.onOpenReference}
           onPressMention={vm.onPressMention}
           onCopyText={vm.onCopy ? this.handleCopy : undefined}
           onOpenImage={vm.onOpenImage}
+          onOpenEmbeddedCapability={vm.onOpenEmbeddedCapability}
         />
 
         {hasFooterActions && (

@@ -15,19 +15,19 @@ import { composerAgentBrands } from "./agent-menu-sources";
 import { hasNativeValdiModelSheet, useNativeValdiModelSheet } from "./native-model-picker-bridge";
 import { queryAllMenuFocusables } from "./use-input-auxiliary-menu-focus";
 
-type ValdiWebModule = typeof import("@opencraft/design-system-web/valdi");
-type ValdiIconName = import("@opencraft/design-system-web/valdi").IconName;
+type ValdiWebModule = typeof import("@opencraft/design-system-web/valdi-core");
+type ValdiIconName = import("@opencraft/design-system-web/valdi-core").IconName;
 
 const brands: Record<string, { brand: AgentBrand; name: string }> = composerAgentBrands;
 
 let cachedValdiModule: ValdiWebModule | null = null;
 let pendingValdiImport: Promise<ValdiWebModule> | null = null;
 
-/** Warms the Valdi Web bundle off the critical startup path so opening the picker is synchronous. */
+/** Warms the Valdi Web core pack off the critical startup path so opening the picker is synchronous. */
 export function preloadValdiModelPicker(): Promise<ValdiWebModule> {
   if (cachedValdiModule) return Promise.resolve(cachedValdiModule);
   if (!pendingValdiImport) {
-    pendingValdiImport = import("@opencraft/design-system-web/valdi").then(mod => {
+    pendingValdiImport = import("@opencraft/design-system-web/valdi-core").then(mod => {
       cachedValdiModule = mod;
       return mod;
     });

@@ -41,24 +41,9 @@ export function ValdiUserMessageSlot(props: ComponentProps<Slots["ValdiUserMessa
   return mod ? <mod.ValdiUserMessageSlot {...props} /> : null;
 }
 
-export function ValdiAgentActivitySlot(props: ComponentProps<Slots["ValdiAgentActivitySlot"]>) {
+export function ValdiAssistantFrameSlot(props: ComponentProps<Slots["ValdiAssistantFrameSlot"]>) {
   const mod = useValdiTimelineSlotsModule(true);
-  return mod ? <mod.ValdiAgentActivitySlot {...props} /> : <>{props.webFallback}</>;
-}
-
-export function ValdiSubagentUnitSlot(props: ComponentProps<Slots["ValdiSubagentUnitSlot"]>) {
-  const mod = useValdiTimelineSlotsModule(true);
-  return mod ? <mod.ValdiSubagentUnitSlot {...props} /> : null;
-}
-
-export function ValdiReasoningUnitSlot(props: ComponentProps<Slots["ValdiReasoningUnitSlot"]>) {
-  const mod = useValdiTimelineSlotsModule(true);
-  return mod ? <mod.ValdiReasoningUnitSlot {...props} /> : null;
-}
-
-export function ValdiThinkingPlaceholderSlot(props: ComponentProps<Slots["ValdiThinkingPlaceholderSlot"]>) {
-  const mod = useValdiTimelineSlotsModule(true);
-  return mod ? <mod.ValdiThinkingPlaceholderSlot {...props} /> : null;
+  return mod ? <mod.ValdiAssistantFrameSlot {...props} /> : <>{props.webFallback}</>;
 }
 
 export function ValdiTimelineBlockSlot(props: ComponentProps<Slots["ValdiTimelineBlockSlot"]>) {

@@ -6,14 +6,16 @@ import { useValdiTouchDensity } from "./shell-navigation/valdi-sidebar-dock";
 import { ModalSurface } from "./modal/modal-surface";
 import { shortcutLabel, type WorkbenchShortcutCommand } from "../workbench-shortcuts";
 import "./workbench-shortcut-help.scss";
-import "./valdi-surfaces.scss";
 
 const LazyValdiShortcutsSettings = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const [mod] = await Promise.all([
+    import("@opencraft/design-system-web/valdi-pages"),
+    import("./valdi-surfaces.scss"),
+  ]);
   function ShortcutsSettingsMount({
     viewModel,
   }: {
-    readonly viewModel: import("@opencraft/design-system-web/valdi").ShortcutsSettingsProps;
+    readonly viewModel: import("@opencraft/design-system-web/valdi-pages").ShortcutsSettingsProps;
   }) {
     return (
       <mod.ValdiSurface
@@ -57,7 +59,7 @@ export function ShortcutsSettingsPage() {
   const touch = useValdiTouchDensity();
   const { title, rows, aliasNote } = useShortcutEntries();
   const viewModel = useMemo(
-    (): import("@opencraft/design-system-web/valdi").ShortcutsSettingsProps => ({
+    (): import("@opencraft/design-system-web/valdi-pages").ShortcutsSettingsProps => ({
       dark: appearance.resolvedTheme === "dark",
       touch,
       title,

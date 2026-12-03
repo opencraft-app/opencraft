@@ -1,7 +1,8 @@
-import type {
-  ReplicaDeltaResponse,
-  ReplicaJsonValue,
-  ReplicaSnapshotResponse,
+import {
+  portableNowMs,
+  type ReplicaDeltaResponse,
+  type ReplicaJsonValue,
+  type ReplicaSnapshotResponse,
 } from "@opencraft/appserver-protocol";
 import type { ReplicaLiveEvent, ReplicaSource } from "@opencraft/appserver-replica";
 
@@ -62,9 +63,9 @@ function threadViewEpoch(view: ThreadView): string {
 }
 
 function measuredProjection(view: ThreadView, cache: WeakMap<object, ReplicaJsonValue>, onProjection?: (durationMs: number) => void) {
-  const start = performance.now();
+  const start = portableNowMs();
   const value = projectThreadViewForReplica(view, cache);
-  onProjection?.(performance.now() - start);
+  onProjection?.(portableNowMs() - start);
   return value;
 }
 

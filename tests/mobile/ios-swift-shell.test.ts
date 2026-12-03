@@ -78,6 +78,7 @@ test("compiled Valdi Web bundle exports ModelPickerSurface, MachinesSettingsSurf
     assert.equal(typeof valdi.SidebarThreadsSurface, "function");
     assert.equal(typeof valdi.ServerConnectionSurface, "function");
     assert.equal(typeof valdi.WorkbenchSidebarSurface, "function");
+    assert.equal(typeof valdi.ChatTurnSurface, "function");
   `;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", probe], {
     encoding: "utf8",

@@ -10,7 +10,7 @@ import "./valdi-style-lab.scss";
 type LayoutMode = "auto" | "split" | "compact";
 
 const LazyValdiGallerySurface = lazy(async () => {
-  const mod = await import("@opencraft/design-system-web/valdi");
+  const mod = await import("@opencraft/design-system-web/valdi-pages");
   function ValdiGalleryMount({
     dark,
     locale,

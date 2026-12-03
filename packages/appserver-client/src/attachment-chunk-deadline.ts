@@ -1,3 +1,9 @@
+import {
+  createPortableAbortController,
+  portableClearTimeout,
+  portableSetTimeout,
+} from "@opencraft/appserver-protocol/portable-runtime";
+
 /** Minimum uplink rate assumed before a transport reports send progress. */
 const ATTACHMENT_FALLBACK_BYTES_PER_MS = 16;
 /** Ceiling for draining one chunk once the transport reports progress. */
@@ -9,7 +15,7 @@ const ATTACHMENT_SEND_CEILING_MS = 10 * 60_000;
  * deadline only bounds a slow drain and the Host acknowledgement after it.
  */
 export class AttachmentChunkDeadline {
-  private readonly controller = new AbortController();
+  private readonly controller = createPortableAbortController();
   private timer: unknown;
   private reported = false;
   private sent = false;
@@ -21,7 +27,10 @@ export class AttachmentChunkDeadline {
   private readonly clock: { setTimeout(run: () => void, ms: number): unknown; clearTimeout(id: unknown): void };
 
   constructor(frameBytes: number, final: boolean,
-    clock: { setTimeout(run: () => void, ms: number): unknown; clearTimeout(id: unknown): void } = globalThis as never) {
+    clock: { setTimeout(run: () => void, ms: number): unknown; clearTimeout(id: unknown): void } = {
+      setTimeout: portableSetTimeout,
+      clearTimeout: portableClearTimeout,
+    }) {
     this.final = final;
     this.clock = clock;
     // Without progress reports, allow a conservative weak-uplink transfer time.

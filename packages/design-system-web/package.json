@@ -45,6 +45,9 @@
     "./material-surface.web": "./src/material-surface.web.scss",
     "./timeline-engine": "./src/timeline-engine.tsx",
     "./valdi-selection": "./src/valdi-selection.ts",
+    "./valdi-core": "./src/valdi-core.tsx",
+    "./valdi-chat": "./src/valdi-chat.tsx",
+    "./valdi-pages": "./src/valdi-pages.tsx",
     "./valdi": "./src/valdi.tsx"
   },
   "scripts": {

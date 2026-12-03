@@ -1,3 +1,4 @@
+import "./portable-runtime";
 import type { AppServerNotification } from "./methods";
 
 export interface AppServerRequestOptions {

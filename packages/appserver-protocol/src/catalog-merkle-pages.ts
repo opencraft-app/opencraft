@@ -1,5 +1,6 @@
 import type { Thread } from "./generated/v2";
 import type { CatalogMerkleNode, CatalogMerkleReply, createCatalogMerkle } from "./catalog-merkle";
+import { portableStructuredClone } from "./portable-runtime";
 
 export interface CatalogMerkleCapture {
   root: CatalogMerkleNode;
@@ -53,7 +54,7 @@ export function createCatalogMerklePager(tools: ReturnType<typeof createCatalogM
           const current = leaves[tools.bucket(id)]!.rows!.find(row => row.id === id);
           if (current) live.set(id, current);
         }
-        base.data = structuredClone([...live.values()]);
+        base.data = portableStructuredClone([...live.values()]);
         if (query.root === view.root.hash) reply.mode = "equal";
         else reply.leaves = tools.leaves(view.root).map(n => n.hash);
         return { ...base, catalogMerkle: reply };
@@ -77,7 +78,7 @@ export function createCatalogMerklePager(tools: ReturnType<typeof createCatalogM
         if (data.length >= limit) break;
       }
       const next = offset + data.length;
-      return { ...base, data: structuredClone(data),
+      return { ...base, data: portableStructuredClone(data),
         nextCursor: next < changed ? prefix + JSON.stringify({ id, buckets, offset: next }) : null,
         catalogMerkle: { ...reply, mode: "rows" as const } };
     }

@@ -523,11 +523,57 @@ function buildParagraphFromItems(items: readonly Exclude<IntermediateItem, { kin
   return { type: "paragraph", children };
 }
 
+function isAtomicLeftBoundary(text: string, index: number): boolean {
+  if (index <= 0) return true;
+  return !/[A-Za-z0-9_/@$#.-]/u.test(text[index - 1]!);
+}
+
+function isAtomicRightBoundary(text: string, index: number): boolean {
+  if (index >= text.length) return true;
+  const next = text[index]!;
+  if (/[A-Za-z0-9_/-]/u.test(next)) return false;
+  if (next === "." && index + 1 < text.length && /[A-Za-z0-9_]/u.test(text[index + 1]!)) {
+    return false;
+  }
+  return true;
+}
+
 function paragraphsFromPlainText(
   text: string,
   marks?: ComposerTextInline["marks"],
   linkHref?: string,
+  preservedAtomics?: readonly ComposerProjectedAtomicSpan[],
 ): IntermediateItem[] {
+  if (preservedAtomics && preservedAtomics.length > 0 && text.length > 0) {
+    const out: IntermediateItem[] = [];
+    let cursor = 0;
+    for (const span of preservedAtomics) {
+      if (!span.text) continue;
+      let searchFrom = cursor;
+      let foundAt = -1;
+      while (searchFrom <= text.length - span.text.length) {
+        const idx = text.indexOf(span.text, searchFrom);
+        if (idx < 0) break;
+        if (isAtomicLeftBoundary(text, idx) && isAtomicRightBoundary(text, idx + span.text.length)) {
+          foundAt = idx;
+          break;
+        }
+        searchFrom = idx + 1;
+      }
+      if (foundAt >= 0) {
+        if (foundAt > cursor) {
+          out.push(...paragraphsFromPlainText(text.slice(cursor, foundAt), marks, linkHref));
+        }
+        out.push({ kind: "atomic", inline: span.inline });
+        cursor = foundAt + span.text.length;
+      }
+    }
+    if (cursor < text.length) {
+      out.push(...paragraphsFromPlainText(text.slice(cursor), marks, linkHref));
+    }
+    return out;
+  }
+
   const lines = text.split("\n");
   const out: IntermediateItem[] = [];
   lines.forEach((line, index) => {
@@ -537,6 +583,42 @@ function paragraphsFromPlainText(
     }
   });
   return out;
+}
+
+function tryParsePastedCodeBlock(
+  insertedText: string,
+): Extract<ComposerBlockNode, { readonly type: "code-block" }> | null {
+  if (!insertedText.includes("\n") || insertedText.length <= 1) return null;
+
+  const fenceMatch = /^```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)\n?```[ \t]*$/u.exec(insertedText);
+  if (fenceMatch) {
+    const language = fenceMatch[1]?.trim();
+    return {
+      type: "code-block",
+      ...(language ? { language } : {}),
+      text: fenceMatch[2] ?? "",
+    };
+  }
+
+  const trimmed = insertedText.trim();
+  if (
+    trimmed.includes("\n") &&
+    ((trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+      (trimmed.startsWith("[") && trimmed.endsWith("]")))
+  ) {
+    try {
+      JSON.parse(trimmed);
+      return {
+        type: "code-block",
+        language: "json",
+        text: insertedText,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function collectParagraphSliceItems(
@@ -602,6 +684,7 @@ export function applyTextReplacementToProjection(
   rawDeleteFrom: number,
   rawDeleteTo: number,
   rawInsertedText: string,
+  preservedAtomics?: readonly ComposerProjectedAtomicSpan[],
 ): ComposerTextProjection {
   const insertedText = rawInsertedText.replace(/\r\n?/gu, "\n");
   const deleteFrom = clampOffset(Math.min(rawDeleteFrom, rawDeleteTo), projection.text.length);
@@ -643,11 +726,19 @@ export function applyTextReplacementToProjection(
         version: 1,
         blocks: block.node.children,
       });
+      const innerPreserved = preservedAtomics
+        ?.filter((s) => s.start >= block.start && s.end <= block.end)
+        .map((s) => ({
+          ...s,
+          start: s.start - block.start,
+          end: s.end - block.start,
+        }));
       const updatedInner = applyTextReplacementToProjection(
         innerProjection,
         deleteFrom - block.start,
         deleteTo - block.start,
         insertedText,
+        innerPreserved,
       );
       const nextBlocks = [...projection.document.blocks];
       nextBlocks[i] = {
@@ -749,6 +840,73 @@ export function applyTextReplacementToProjection(
 
   const firstAffected = affectedBlocks[0];
   const lastAffected = affectedBlocks.at(-1);
+
+  // Preserve an intact `quote` block when deleting empty trailing paragraph(s) immediately after it.
+  if (
+    firstAffected?.kind === "structured" &&
+    firstAffected.node.type === "quote" &&
+    deleteFrom === firstAffected.end &&
+    insertedText.length === 0 &&
+    affectedBlocks.length > 1 &&
+    affectedBlocks.slice(1).every((b) => b.end === b.start && deleteTo >= b.end)
+  ) {
+    const combined = [...leadingBlocks, firstAffected.node, ...trailingBlocks];
+    return projectComposerDocument({
+      version: 1,
+      blocks: combined,
+    });
+  }
+
+  // Structured multiline paste: fenced code block or complete multiline JSON object/array.
+  const pastedCodeBlock =
+    (!preservedAtomics || preservedAtomics.length === 0)
+      ? tryParsePastedCodeBlock(insertedText)
+      : null;
+  if (pastedCodeBlock) {
+    const prefixItems: IntermediateItem[] = [];
+    if (firstAffected && deleteFrom > firstAffected.start) {
+      if (firstAffected.kind === "paragraph") {
+        prefixItems.push(...collectParagraphSliceItems(firstAffected, firstAffected.start, deleteFrom));
+      } else {
+        prefixItems.push(...paragraphsFromPlainText(firstAffected.text.slice(0, deleteFrom - firstAffected.start)));
+      }
+    }
+    const suffixItems: IntermediateItem[] = [];
+    if (lastAffected && deleteTo < lastAffected.end) {
+      if (lastAffected.kind === "paragraph") {
+        suffixItems.push(...collectParagraphSliceItems(lastAffected, deleteTo, lastAffected.end));
+      } else {
+        suffixItems.push(...paragraphsFromPlainText(lastAffected.text.slice(deleteTo - lastAffected.start)));
+      }
+    }
+    const emitBlocksFromItems = (seq: readonly IntermediateItem[]): ComposerBlockNode[] => {
+      if (seq.length === 0) return [];
+      const out: ComposerBlockNode[] = [];
+      let cur: Exclude<IntermediateItem, { kind: "paragraph-break" }>[] = [];
+      for (const it of seq) {
+        if (it.kind === "paragraph-break") {
+          out.push(buildParagraphFromItems(cur));
+          cur = [];
+        } else {
+          cur.push(it);
+        }
+      }
+      out.push(buildParagraphFromItems(cur));
+      return out;
+    };
+    const combined: ComposerBlockNode[] = [
+      ...leadingBlocks,
+      ...emitBlocksFromItems(prefixItems),
+      pastedCodeBlock,
+      ...emitBlocksFromItems(suffixItems),
+      ...trailingBlocks,
+    ];
+    return projectComposerDocument({
+      version: 1,
+      blocks: combined,
+    });
+  }
+
   const items: IntermediateItem[] = [];
 
   if (firstAffected && deleteFrom > firstAffected.start) {
@@ -763,7 +921,14 @@ export function applyTextReplacementToProjection(
   if (insertedText.length > 0) {
     const inherited =
       deleteFrom === deleteTo ? formattingStrictlyAt(projection, deleteFrom) : {};
-    items.push(...paragraphsFromPlainText(insertedText, inherited.marks, inherited.linkHref));
+    items.push(
+      ...paragraphsFromPlainText(
+        insertedText,
+        inherited.marks,
+        inherited.linkHref,
+        preservedAtomics,
+      ),
+    );
   }
 
   if (lastAffected && deleteTo < lastAffected.end) {
@@ -795,7 +960,14 @@ export function applyTextReplacementToProjection(
     middleBlocks.push(buildParagraphFromItems(currentParagraphItems));
   }
 
-  const combined = [...leadingBlocks, ...middleBlocks, ...trailingBlocks];
+  const wrappedMiddleBlocks: ComposerBlockNode[] =
+    middleBlocks.length > 0 &&
+    affectedBlocks.length > 0 &&
+    affectedBlocks.every((b) => b.kind === "structured" && b.node.type === "quote")
+      ? [{ type: "quote", children: middleBlocks }]
+      : middleBlocks;
+
+  const combined = [...leadingBlocks, ...wrappedMiddleBlocks, ...trailingBlocks];
   const normalizedBlocks: ComposerBlockNode[] =
     combined.length === 0 ? [{ type: "paragraph", children: [] }] : combined;
 
@@ -890,11 +1062,50 @@ export function reconcileComposerTextEdit(
     }
   }
 
+  let preservedAtomics: ComposerProjectedAtomicSpan[] | undefined;
+  if (insertedText.length > 0 && previous.atomicSpans.length > 0) {
+    let expandedFrom = deleteFrom;
+    let expandedTo = deleteTo;
+    for (const span of previous.atomicSpans) {
+      const caretInsideSpan =
+        collapsedPrevCaret !== undefined &&
+        collapsedPrevCaret > span.start &&
+        collapsedPrevCaret < span.end;
+      if (caretInsideSpan) continue;
+      if (expandedFrom > span.start && expandedFrom < span.end) {
+        expandedFrom = span.start;
+      }
+      if (expandedTo > span.start && expandedTo < span.end) {
+        expandedTo = span.end;
+      }
+    }
+    if (expandedFrom < deleteFrom || expandedTo > deleteTo) {
+      insertedText =
+        previous.text.slice(expandedFrom, deleteFrom) +
+        insertedText +
+        previous.text.slice(deleteTo, expandedTo);
+      deleteFrom = expandedFrom;
+      deleteTo = expandedTo;
+    }
+    const candidates = previous.atomicSpans.filter((span) => {
+      if (span.start < deleteFrom || span.end > deleteTo) return false;
+      const caretInsideSpan =
+        collapsedPrevCaret !== undefined &&
+        collapsedPrevCaret > span.start &&
+        collapsedPrevCaret < span.end;
+      return !caretInsideSpan;
+    });
+    if (candidates.length > 0) {
+      preservedAtomics = candidates;
+    }
+  }
+
   const nextProjection = applyTextReplacementToProjection(
     previous,
     deleteFrom,
     deleteTo,
     insertedText,
+    preservedAtomics,
   );
 
   const effectiveInsertedLength = Math.max(
@@ -1277,6 +1488,38 @@ export class ComposerTextProjectionSession {
 
   setSelection(selection: ComposerSelectionRange): void {
     this.#selection = normalizeSelection(selection, this.#projection.text.length);
+  }
+
+  /**
+   * Steps caret or selection focus across an adjacent `@mention`, `$skill`, or `/command`
+   * atomic token in a single keystroke (`ArrowLeft` / `ArrowRight`), matching ProseMirror
+   * atomic inline node cursor semantics. Returns `null` when normal character movement applies.
+   */
+  stepAtomicCursor(direction: -1 | 1, expandSelection = false): ComposerSelectionRange | null {
+    const spans = this.#projection.atomicSpans;
+    if (spans.length === 0) return null;
+    const [from, to] = normalizeSelection(this.#selection, this.#projection.text.length);
+    if (!expandSelection && from !== to) {
+      return null;
+    }
+    if (direction === -1) {
+      const caret = from;
+      const hit = spans.find((span) => caret > span.start && caret <= span.end);
+      if (!hit) return null;
+      const nextRange: ComposerSelectionRange = expandSelection
+        ? [hit.start, to]
+        : [hit.start, hit.start];
+      this.#selection = nextRange;
+      return nextRange;
+    }
+    const caret = to;
+    const hit = spans.find((span) => caret >= span.start && caret < span.end);
+    if (!hit) return null;
+    const nextRange: ComposerSelectionRange = expandSelection
+      ? [from, hit.end]
+      : [hit.end, hit.end];
+    this.#selection = nextRange;
+    return nextRange;
   }
 
   applyUserTextEdit(

@@ -97,6 +97,48 @@ export function observeScrollFrameDiagnostics(port: ScrollFrameDiagnosticPort): 
   return () => { disposed = true; active = false; unsubscribe(); unlisten?.(); clear(); };
 }
 
+function composedContains(ancestor: Node, descendant: Node | null): boolean {
+  let cur: Node | null = descendant;
+  while (cur !== null) {
+    if (cur === ancestor) return true;
+    if (cur.parentNode) {
+      cur = cur.parentNode;
+    } else if ("host" in cur && (cur as ShadowRoot).host) {
+      cur = (cur as ShadowRoot).host;
+    } else {
+      break;
+    }
+  }
+  return false;
+}
+
+function composedClosest<T extends Element = HTMLElement>(node: Node | null, selector: string): T | null {
+  let cur: Node | null = node;
+  while (cur !== null) {
+    if (cur.nodeType === 1 && (cur as Element).matches(selector)) {
+      return cur as T;
+    }
+    if (cur.parentElement) {
+      cur = cur.parentElement;
+    } else {
+      const rootNode = cur.getRootNode?.();
+      cur = rootNode && "host" in rootNode ? (rootNode as ShadowRoot).host : null;
+    }
+  }
+  return null;
+}
+
+function deepElementFromPoint(doc: Document, x: number, y: number): Element | null {
+  let el = doc.elementFromPoint?.(x, y) ?? null;
+  let guard = 0;
+  while (el && el.shadowRoot && typeof el.shadowRoot.elementFromPoint === "function" && guard++ < 8) {
+    const inner = el.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === el) break;
+    el = inner;
+  }
+  return el;
+}
+
 /** Owned by the existing viewport; no document-wide observer or paragraph scan. */
 export function observeWebScrollFrames(root: HTMLDivElement, owner: object, isCurrent: () => boolean): () => void {
   let anchor: { target: Range | HTMLElement; node: Node; kind: "text" | "block" } | null = null;
@@ -114,8 +156,8 @@ export function observeWebScrollFrames(root: HTMLDivElement, owner: object, isCu
         const position = caretDocument.caretPositionFromPoint?.(x, y);
         if (position) { range = doc.createRange(); range.setStart(position.offsetNode, position.offset); range.collapse(true); }
       }
-      if (range && range.startContainer.nodeType === 3 && root.contains(range.startContainer)
-        && range.startContainer.parentElement?.closest("[data-virtualized-turn-key]")) {
+      if (range && range.startContainer.nodeType === 3 && composedContains(root, range.startContainer)
+        && composedClosest(range.startContainer, "[data-virtualized-turn-key]")) {
         const text = range.startContainer as Text;
         if (range.startOffset < text.length) range.setEnd(text, range.startOffset + 1);
         const rect = range.getBoundingClientRect();
@@ -123,8 +165,12 @@ export function observeWebScrollFrames(root: HTMLDivElement, owner: object, isCu
           return { target: range, node: text, kind: "text" as const };
         }
       }
-      const block = doc.elementFromPoint(x, y)?.closest<HTMLElement>("p, pre, li, h1, h2, h3, h4, h5, h6");
-      if (block && root.contains(block) && block.closest("[data-virtualized-turn-key]")) {
+      const hit = deepElementFromPoint(doc, x, y);
+      const block = composedClosest<HTMLElement>(
+        hit,
+        "p, pre, li, h1, h2, h3, h4, h5, h6, label, .oc-chat-doc, [data-valdi-text]",
+      );
+      if (block && composedContains(root, block) && composedClosest(block, "[data-virtualized-turn-key]")) {
         return { target: block, node: block, kind: "block" as const };
       }
     }
@@ -141,7 +187,7 @@ export function observeWebScrollFrames(root: HTMLDivElement, owner: object, isCu
       if (!isCurrent() || !root.isConnected || doc.visibilityState === "hidden" || root.clientHeight === 0) return null;
       const bounds = root.getBoundingClientRect();
       if (Math.abs(bounds.height - root.clientHeight) > 1) return null;
-      if (anchor && !root.contains(anchor.node)) anchor = null;
+      if (anchor && !composedContains(root, anchor.node)) anchor = null;
       anchor ??= pick(bounds);
       const rect = anchor?.target.getBoundingClientRect();
       const point = anchor && rect && rect.height > 0

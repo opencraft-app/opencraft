@@ -67,6 +67,7 @@ class WorkbenchWebViewController(
     private val onExternalUrl: (String) -> Unit,
     private val onRequestAudioPermission: (PermissionRequest) -> Unit,
     private val onShowFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean,
+    private val onNativeShellMessage: (String) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -91,8 +92,10 @@ class WorkbenchWebViewController(
         private set
 
     var canNavigateBackInBundled: Boolean = false
+    var initialWebEngineQuery: String? = null
     private var activeSource: MobileContentSource = MobileContentSource.Bundled
     private var pendingPairingUrl: String? = null
+    private var pendingInboundRawUrl: String? = null
     private var pendingNotificationClick: MobileNotificationClickPayload? = null
     private var startupTimeoutRunnable: Runnable? = null
 
@@ -161,11 +164,24 @@ class WorkbenchWebViewController(
         }
     }
 
+    fun deliverInboundRawUrl(rawUrl: String) {
+        if (activeSource !is MobileContentSource.Bundled) return
+        if (isActiveRuntime && isReady) {
+            publishEvent(MobileContainerEvent.InboundLink(rawUrl))
+        } else {
+            pendingInboundRawUrl = rawUrl
+        }
+    }
+
     fun markReadyAndFlushPending() {
         if (!isActiveRuntime) return
         cancelStartupTimeout()
         isReady = true
         onStateChange(true, false, false)
+        pendingInboundRawUrl?.let { queuedRaw ->
+            pendingInboundRawUrl = null
+            publishEvent(MobileContainerEvent.InboundLink(queuedRaw))
+        }
         pendingPairingUrl?.let { queued ->
             pendingPairingUrl = null
             publishEvent(MobileContainerEvent.Pair(queued))
@@ -220,6 +236,15 @@ class WorkbenchWebViewController(
                     return@post
                 }
                 onRequest(parsed)
+            }
+        }
+
+        @JavascriptInterface
+        fun postShellMessage(raw: String?) {
+            if (raw == null || !isActiveRuntime || runtimeId != boundRuntimeId) return
+            mainHandler.post {
+                if (!isActiveRuntime || runtimeId != boundRuntimeId) return@post
+                onNativeShellMessage(raw)
             }
         }
 
@@ -422,12 +447,20 @@ class WorkbenchWebViewController(
                         JSONObject()
                             .put("valdi", true)
                             .put("valdiNativeOverlay", false)
+                            .put("valdiNativeShell", initialWebEngineQuery == null)
+                            .put("valdiPairingOverlay", true)
                             .put("valdiModelSheet", true)
+                            .put("valdiNativeChat", true)
+                            .put("valdiPureNativeShell", true)
                             .put("qrScanner", true)
                             .put("notifications", true),
                     )
                     .put("appUpdate", appUpdateJson)
                     .toString()
+
+                val baseOriginUrl = initialWebEngineQuery?.takeIf { it.isNotEmpty() }?.let { query ->
+                    "${MobileContainerConstants.ORIGIN}/?$query"
+                } ?: "${MobileContainerConstants.ORIGIN}/"
 
                 val bootstrapScript = """
                     (() => {
@@ -448,13 +481,14 @@ class WorkbenchWebViewController(
                       });
                       Object.defineProperty(window, "opencraftMobile", { value: identity, configurable: false, enumerable: true, writable: false });
                       Object.defineProperty(window, "opencraftMobileHost", { value: bridge, configurable: false, enumerable: false, writable: false });
+                      Object.defineProperty(window, "__opencraftNativeShellPost", { value: (raw) => rawHost.postShellMessage(String(raw)), configurable: false, enumerable: false, writable: false });
                       Object.defineProperty(window, "__opencraftNativeReadResource", { value: readResource, configurable: false, enumerable: false, writable: false });
                     })();
                 """.trimIndent()
 
                 val hydratedHtml = manifest.html.replace("/*OPENCRAFT_MOBILE_IDENTITY*/", bootstrapScript)
                 wv.loadDataWithBaseURL(
-                    "${MobileContainerConstants.ORIGIN}/",
+                    baseOriginUrl,
                     hydratedHtml,
                     "text/html",
                     "UTF-8",

@@ -389,11 +389,14 @@ const WEB_SEARCH_SITE_OPERATOR = /\bsite:([^\s]+)/giu;
 const WEB_SEARCH_OR_OPERATOR = /\bOR\b/gu;
 
 function searchHostname(value: string): string | null {
-  try {
-    return new URL(`https://${value}`).hostname.replace(/^www\./u, "");
-  } catch {
-    return null;
-  }
+  const cleaned = value.trim().replace(/^https?:\/\//iu, "");
+  const hostPart = cleaned.split(/[/?#]/u)[0] ?? "";
+  if (!hostPart || hostPart.includes("@") || hostPart.includes("\\") || /\s/u.test(hostPart)) return null;
+  const hostOnly = hostPart.startsWith("[")
+    ? hostPart.slice(0, hostPart.indexOf("]") + 1)
+    : (hostPart.split(":")[0] ?? "");
+  if (!hostOnly || !/^[a-zA-Z0-9.[\]-]+$/u.test(hostOnly)) return null;
+  return hostOnly.toLowerCase().replace(/^www\./u, "");
 }
 
 

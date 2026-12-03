@@ -39,11 +39,10 @@ const itemPath = (v: unknown) => {
   if (!/^\d+(?:\.\d+){0,7}$/u.test(s)) throw Error('invalid_chat_record');
   return s;
 };
+import { utf8ByteLength } from "./portable-runtime";
+
 export function parseForwardedRecord(value: unknown): ForwardedRecord {
-  if (
-    new TextEncoder().encode(JSON.stringify(value)).length >
-    FORWARDED_RECORD_MAX_BYTES
-  )
+  if (utf8ByteLength(JSON.stringify(value)) > FORWARDED_RECORD_MAX_BYTES)
     throw Error('chat_record_too_large');
   let count = 0;
   const paths = new Set<string>();

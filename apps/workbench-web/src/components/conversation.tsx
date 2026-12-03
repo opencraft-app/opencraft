@@ -108,10 +108,7 @@ import {
 } from "./conversation/document-context";
 import { UserMessageBlock } from "./conversation/user-message";
 import {
-  ValdiAgentActivitySlot,
-  ValdiReasoningUnitSlot,
-  ValdiSubagentUnitSlot,
-  ValdiThinkingPlaceholderSlot,
+  ValdiAssistantFrameSlot,
   ValdiTimelineBlockSlot,
   ValdiTurnActionsSlot,
   ValdiUserMessageSlot,
@@ -548,64 +545,91 @@ function Frame({
     && !hasMessageActions
     && actions?.sentAtMs == null) return null;
   const virtualizeSingleSlot = allowSingleSlotVirtualization;
+  const visibleChangeSummary =
+    assistantPlan?.changeSummary == null
+    || (documentContext.composerChangeSummaryTurnId === frame.turnId
+      && (assistantPlan.changeSummary.status === "pending" || assistantPlan.changeSummary.status === "running"))
+      ? null
+      : assistantPlan.changeSummary;
+  const renderWebAssistantUnit = (unit: (typeof units)[number]) =>
+    unit.type === "agent-activity" ? (
+      <AgentActivity
+        persistedCollapsed={activityCollapsedById[unit.id]}
+        onCollapsedChange={(collapsed) => onActivityCollapsedChange(unit.id, collapsed)}
+        innerCollapsedById={activityCollapsedById}
+        onInnerCollapsedChange={onActivityCollapsedChange}
+        onRetry={onRetry}
+        unit={unit}
+      />
+    ) : unit.type === "subagent-activity"
+      ? <SubagentActivityGroup unit={unit} />
+      : unit.type === "reasoning" ? <ReasoningBlock block={unit.block}
+        presentation={unit.presentation} active={unit.active}
+        collapsed={activityCollapsedById[unit.id] ?? true}
+        onCollapsedChange={(collapsed) => onActivityCollapsedChange(unit.id, collapsed)} />
+      : <GenericBlock block={unit.block} onRetry={onRetry} />;
+  const webAssistantBody = (
+    <>
+      {units.map((unit) => (
+        <div
+          className="thread-frame__slot"
+          data-presentation-slot-id={unit.id}
+          data-content-search-unit-keys={unit.type === "agent-activity" ? undefined : JSON.stringify(blockItemIds(unit.type === "subagent-activity" ? unit.blocks : [unit.block]))}
+          data-source-item-id={unit.type === "assistant-content" ? unit.block.sourceItemIds[0] : undefined}
+          data-assistant-copy-content={unit.type === "assistant-content" && actions?.copyBlockIds.includes(unit.block.id) ? "" : undefined}
+          ref={unit.type === "agent-activity" ? undefined : followContentRef}
+          data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
+          key={unit.id}
+        >
+          {renderWebAssistantUnit(unit)}
+        </div>
+      ))}
+      {visibleChangeSummary === null ? null : (
+        <div className="thread-frame__slot" data-turn-resource-id={visibleChangeSummary.id}
+          data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
+          key={visibleChangeSummary.id}>
+          <GenericBlock block={visibleChangeSummary} />
+        </div>
+      )}
+      {thinkingId === null ? null : (
+        <div
+          aria-live="polite"
+          className="thread-thinking-placeholder thread-frame__slot"
+          ref={followContentRef}
+          data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
+          key={thinkingId}
+        >
+          <span aria-hidden="true" /><CadencedShimmer active>{thinkingLabel === "Thinking"
+            ? <ThinkingLabel />
+            : thinkingLabel}</CadencedShimmer>
+        </div>
+      )}
+    </>
+  );
   const content = (
     <div ref={frameRef} className={`thread-frame thread-frame--${visibleFrame.type}`} data-frame-key={visibleFrame.id}>
       {visibleFrame.type === "assistant"
-        ? units.map((unit) => {
-          const webUnitNode = unit.type === "agent-activity" ? (
-              <AgentActivity
-                persistedCollapsed={activityCollapsedById[unit.id]}
-                onCollapsedChange={(collapsed) => onActivityCollapsedChange(unit.id, collapsed)}
-                innerCollapsedById={activityCollapsedById}
-                onInnerCollapsedChange={onActivityCollapsedChange}
-                onRetry={onRetry}
-                unit={unit}
-              />
-            ) : unit.type === "subagent-activity"
-              ? <SubagentActivityGroup unit={unit} />
-              : unit.type === "reasoning" ? <ReasoningBlock block={unit.block}
-                presentation={unit.presentation} active={unit.active}
-                collapsed={activityCollapsedById[unit.id] ?? true}
-                onCollapsedChange={(collapsed) => onActivityCollapsedChange(unit.id, collapsed)} />
-              : <GenericBlock block={unit.block} onRetry={onRetry} />;
-          const content = isValdiTimeline
-            ? unit.type === "agent-activity"
-              ? (
-                <ValdiAgentActivitySlot
-                  unit={unit}
-                  persistedCollapsed={activityCollapsedById[unit.id]}
-                  innerCollapsedById={activityCollapsedById}
-                  onInnerCollapsedChange={onActivityCollapsedChange}
-                  webFallback={webUnitNode}
-                />
-              )
-              : unit.type === "subagent-activity"
-                ? <ValdiSubagentUnitSlot unit={unit} />
-                : unit.type === "reasoning"
-                  ? (
-                    <ValdiReasoningUnitSlot
-                      unit={unit}
-                      collapsed={activityCollapsedById[unit.id] ?? true}
-                      onInnerCollapsedChange={onActivityCollapsedChange}
-                    />
-                  )
-                  : <ValdiTimelineBlockSlot block={unit.block} onRetry={onRetry} webFallback={webUnitNode} />
-            : webUnitNode;
-          return (
-            <div
-              className="thread-frame__slot"
-              data-presentation-slot-id={unit.id}
-              data-content-search-unit-keys={unit.type === "agent-activity" ? undefined : JSON.stringify(blockItemIds(unit.type === "subagent-activity" ? unit.blocks : [unit.block]))}
-              data-source-item-id={unit.type === "assistant-content" ? unit.block.sourceItemIds[0] : undefined}
-              data-assistant-copy-content={unit.type === "assistant-content" && actions?.copyBlockIds.includes(unit.block.id) ? "" : undefined}
-              ref={unit.type === "agent-activity" ? undefined : followContentRef}
-              data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
-              key={unit.id}
-            >
-              {content}
-            </div>
-          );
-        })
+        ? (isValdiTimeline ? (
+          <ValdiAssistantFrameSlot
+            activityCollapsedById={activityCollapsedById}
+            changeSummary={visibleChangeSummary}
+            frameId={visibleFrame.id}
+            onActivityCollapsedChange={onActivityCollapsedChange}
+            onRetry={onRetry}
+            renderWebBlockFallback={(block) => <GenericBlock block={block} />}
+            renderWebUnitFallback={renderWebAssistantUnit}
+            thinkingLabel={
+              thinkingId === null
+                ? null
+                : thinkingLabel === "Thinking"
+                  ? intl.formatMessage({ id: "chat.thinking", defaultMessage: "Thinking" })
+                  : thinkingLabel
+            }
+            units={units}
+            virtualizeSingleSlot={virtualizeSingleSlot}
+            webFallback={webAssistantBody}
+          />
+        ) : webAssistantBody)
         : visibleFrame.blocks.map((block) => (
           <div
             className="thread-frame__slot"
@@ -618,40 +642,6 @@ function Frame({
               : <GenericBlock block={block} onRetry={onRetry} />}
           </div>
         ))}
-      {assistantPlan?.changeSummary == null
-        || (documentContext.composerChangeSummaryTurnId === frame.turnId
-          && (assistantPlan.changeSummary.status === "pending" || assistantPlan.changeSummary.status === "running")) ? null : (
-        <div className="thread-frame__slot" data-turn-resource-id={assistantPlan.changeSummary.id}
-          data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
-          key={assistantPlan.changeSummary.id}>
-          {isValdiTimeline
-            ? <ValdiTimelineBlockSlot block={assistantPlan.changeSummary} webFallback={<GenericBlock block={assistantPlan.changeSummary} />} />
-            : <GenericBlock block={assistantPlan.changeSummary} />}
-        </div>
-      )}
-      {thinkingId === null ? null : (
-        <div
-          aria-live="polite"
-          className="thread-thinking-placeholder thread-frame__slot"
-          ref={followContentRef}
-          data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
-          key={thinkingId}
-        >
-          {isValdiTimeline ? (
-            <ValdiThinkingPlaceholderSlot
-              label={
-                thinkingLabel === "Thinking"
-                  ? intl.formatMessage({ id: "chat.thinking", defaultMessage: "Thinking" })
-                  : thinkingLabel
-              }
-            />
-          ) : (
-            <><span aria-hidden="true" /><CadencedShimmer active>{thinkingLabel === "Thinking"
-              ? <ThinkingLabel />
-              : thinkingLabel}</CadencedShimmer></>
-          )}
-        </div>
-      )}
       {visibleFrame.type === "assistant" && (hasMessageActions || actions !== null) ? (
         // Reserve the same action lane while the answer streams. Completing a
         // Turn reveals its affordances without adding height below the text.
@@ -1238,7 +1228,8 @@ export function Conversation({
   const presentedDocumentContext = useMemo<ConversationDocumentContextValue>(() => ({
     ...documentContext,
     onMeasurementRequest: viewportOwner.requestLayoutMeasurement,
-  }), [documentContext, viewportOwner]);
+    onQuoteToChat: onAddSelectionToChat ?? documentContext?.onQuoteToChat,
+  }), [documentContext, onAddSelectionToChat, viewportOwner]);
   const footerElement = footer === undefined && activeTodo === null ? null : (
     <div
       className="thread-scroll-footer"

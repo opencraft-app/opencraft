@@ -3,7 +3,12 @@ import { useIntl } from "@opencraft/i18n/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button, IconButton } from "@opencraft/design-system-web/button";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
-import { AssetsSurface, ValdiSurface } from "@opencraft/design-system-web/valdi";
+import {
+  AssetsEditorSurface,
+  AssetsProviderPickerSurface,
+  AssetsSurface,
+  ValdiSurface,
+} from "@opencraft/design-system-web/valdi-pages";
 import { ModalContent } from "@opencraft/design-system-web/modal-content";
 import { AdaptiveSheetHandle } from "@opencraft/design-system-web/adaptive-sheet";
 import { useWorkbenchPresentationRoot } from "@opencraft/design-system-web/presentation-root";
@@ -12,7 +17,6 @@ import {
   SettingsCollectionDocument,
   SettingsCollectionNavigation,
   SettingsCollectionSection,
-  SettingsCollectionPanel,
   SettingsCollectionRow,
   SettingsCollectionFooter,
 } from "@opencraft/extension-react/settings-collection";
@@ -50,7 +54,7 @@ import { parseAssetCatalog, connectionLabel, catalogRevision, mergeAssetCatalog 
 import { ASSETS_CONNECTIONS_RESOURCE, ASSETS_VARIABLES_RESOURCE } from "./navigation";
 import { AssetDetails } from "./details";
 import { useAssetsModelGateway } from "./use-assets-models";
-import { DatabaseIcon, CloudIcon, CodeIcon, ServerIcon } from "@opencraft/design-system-web/action-icons";
+import { DatabaseIcon, CloudIcon, ServerIcon } from "@opencraft/design-system-web/action-icons";
 import "./view.scss";
 
 const snapshotReplicaByScope = new Map<string, SandboxConfigurationsSnapshot>();
@@ -204,6 +208,7 @@ function AccountAssets({
     [catalogReadError, setCatalogReadError] = useState(""),
     [notice, setNotice] = useState("");
   const [showEndpoints, setShowEndpoints] = useState(false);
+  const [showUsageNotes, setShowUsageNotes] = useState(false);
   const invalidEndpoint = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     const field = invalidEndpoint.current;
@@ -900,360 +905,297 @@ function AccountAssets({
             }}
           >
             <AdaptiveSheetHandle onDismiss={() => setPicker(false)} />
-            <SettingsCollectionPanel
-              title={
-                <Dialog.Title asChild>
-                  <span>{f("chooseProvider")}</span>
-                </Dialog.Title>
-              }
-              actions={
-                <Dialog.Close asChild>
-                  <SettingsButton variant="quiet">{f("cancel")}</SettingsButton>
-                </Dialog.Close>
-              }
-            >
-              <Dialog.Description className="asset-catalog__subtle">{f("providerAbout")}</Dialog.Description>
-              <SettingsCollection className="asset-catalog__provider-groups">
-                {(["git", "e2b"] as const).map((kind) => (
-                  <SettingsCollectionSection
-                    key={kind}
-                    title={f(kind === "git" ? "codeAccessRole" : "provisioningRole")}
-                  >
-                    <SettingsGroup>
-                      {assetProviders
-                        .filter((provider) => provider.editor === kind)
-                        .map((provider) => (
-                          <SettingsCollectionRow
-                            key={provider.id}
-                            label={titleFor(provider)}
-                            description={intl.formatMessage(provider.about)}
-                            icon={provider.id === "e2b" ? <CloudIcon /> : <CodeIcon />}
-                            aria-label={`${f("choose")} ${titleFor(provider)}`}
-                            disabled={navigationBusy || (provider.editor === "git" ? !canManageGit : !canMutate)}
-                            onClick={() => openProvider(provider)}
-                          />
-                        ))}
-                    </SettingsGroup>
-                  </SettingsCollectionSection>
-                ))}
-              </SettingsCollection>
-            </SettingsCollectionPanel>
+            <Dialog.Title style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0, 0, 0, 0)" }}>
+              {f("chooseProvider")}
+            </Dialog.Title>
+            <Dialog.Description style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0, 0, 0, 0)" }}>
+              {f("providerAbout")}
+            </Dialog.Description>
+            <ValdiSurface
+              component={AssetsProviderPickerSurface}
+              style={{ width: "100%" }}
+              viewModel={{
+                touch,
+                title: f("chooseProvider"),
+                description: f("providerAbout"),
+                cancelLabel: f("cancel"),
+                groups: (["git", "e2b"] as const).map((kind) => ({
+                  id: kind,
+                  title: f(kind === "git" ? "codeAccessRole" : "provisioningRole"),
+                  items: assetProviders
+                    .filter((provider) => provider.editor === kind)
+                    .map((provider) => ({
+                      id: provider.id,
+                      label: titleFor(provider),
+                      description: intl.formatMessage(provider.about),
+                      kind: provider.id === "e2b" ? ("cloud" as const) : ("git" as const),
+                      disabled: navigationBusy || (provider.editor === "git" ? !canManageGit : !canMutate),
+                    })),
+                })),
+                onSelectProvider: (providerId) => {
+                  const matched = assetProviders.find((p) => p.id === providerId);
+                  if (matched) openProvider(matched);
+                },
+                onCancel: () => setPicker(false),
+              }}
+            />
           </ModalContent>
         </Dialog.Root>
 
         {editor ? (
           <SettingsCollection hidden={!editingHere} className="asset-catalog__sections asset-catalog__editor">
-            <SettingsActions align="start">
-              <SettingsButton variant="quiet" disabled={navigationBusy} onClick={closeEditor}>
-                <ChevronLeftIcon />
-                {returnEnvironment ? f("editEnvironment") : f("back")}
-              </SettingsButton>
-            </SettingsActions>
-            {editor.kind === "variables" ? (
-              VariablesEditor ? (
-                <VariablesEditor scope={scope} onStateChange={envStateChanged} />
-              ) : null
-            ) : editor.kind === "git" ? (
-              <>
-                <p className="asset-catalog__subtle">{f("codeAccountHint")}</p>
-                {git.renderEditor(editor.host, gitDraftChanged)}
-              </>
-            ) : (
-              <SettingsSection
-                title={
-                  <span tabIndex={-1} ref={editorHeading}>
-                    {f(
-                      editor.kind === "connection"
-                        ? editor.id
-                          ? "editConnection"
-                          : "newConnection"
-                        : editor.id
-                          ? "editEnvironment"
-                          : "newEnvironment",
-                    )}
-                  </span>
-                }
-              >
-                <form
-                  noValidate
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const form = event.currentTarget;
-                    // Use native constraints once, then reveal the first invalid field.
-                    // Opening details during native interactive validation lets later
-                    // invalid fields steal focus from the first one.
-                    if (!form.checkValidity()) {
-                      const field = form.querySelector<HTMLInputElement>("input:invalid");
-                      if (
-                        !showEndpoints &&
-                        editor.kind === "connection" &&
-                        field &&
-                        [formId + "-api", formId + "-domain"].includes(field.id)
-                      ) {
-                        invalidEndpoint.current = field;
-                        setShowEndpoints(true);
-                      } else form.reportValidity();
-                      return;
-                    }
-                    void save();
-                  }}
-                  aria-busy={busy}
-                >
-                  <SettingsCollectionSection title={f("basicInfo")}>
-                    <SettingsGroup>
-                      {snapshot?.canManagePlatform && !editor.id && !returnEnvironment ? (
-                        <SettingsRow layout="stacked" label={f("source")}>
-                          <SettingsChoiceSelect
-                            label={f("source")}
-                            value={editor.source}
-                            disabled={busy || mutationUnknown.current}
-                            options={[
-                              { value: "personal", label: f("personal") },
-                              { value: "platform", label: f("platform") },
-                            ]}
-                            onValueChange={(value) => {
-                              if (value !== "personal" && value !== "platform") return;
-                              if (mutationUnknown.current || busy) return;
-                              setEditor({
-                                ...editor,
-                                source: value,
-                                revision: catalogRevision(snapshot, value),
-                                ...(editor.kind === "environment" ? { credentialId: "" } : { apiKey: "" }),
-                              });
-                              setRotation(false);
-                            }}
-                          />
-                        </SettingsRow>
-                      ) : (
-                        <SettingsRow label={f("source")} controlWidth="compact">
-                          {f(editor.source)}
-                        </SettingsRow>
-                      )}
-                      <SettingsRow layout="stacked" label={f("name")} htmlFor={formId + "-name"}>
-                        <SettingsTextInput
-                          id={formId + "-name"}
-                          required
-                          maxLength={120}
-                          value={editor.name}
-                          disabled={busy}
-                          onChange={(event) => setEditor({ ...editor, name: event.target.value })}
-                        />
-                      </SettingsRow>
-                    </SettingsGroup>
-                  </SettingsCollectionSection>
-                  <SettingsCollectionSection
-                    title={f(editor.kind === "environment" ? "environmentSetup" : "accessCredentials")}
-                  >
-                    <SettingsGroup>
-                      {editor.kind === "environment" ? (
-                        <>
-                          <SettingsRow
-                            layout="stacked"
-                            label={f("connection")}
-                            description={f("creationConnectionHint")}
-                            htmlFor={formId + "-connection"}
-                          >
-                            <div className="asset-catalog__field">
-                              <SettingsChoiceSelect
-                                id={formId + "-connection"}
-                                label={f("chooseConnection")}
-                                placeholder={f("chooseConnection")}
-                                value={editor.credentialId}
-                                options={
-                                  editorConnections.map((c) => ({
-                                    value: c.id,
-                                    label: connectionLabel(c, editorConnections),
-                                  })) ?? []
-                                }
-                                disabled={busy || !editorConnections.length}
-                                onValueChange={(credentialId) => setEditor({ ...editor, credentialId })}
-                              />
-                              <SettingsButton
-                                variant="quiet"
-                                disabled={busy}
-                                onClick={() => {
-                                  returnInitial.current = initial.current;
-                                  setReturnEnvironment(editor);
-                                  beginConnection(undefined, editor.source);
-                                }}
-                              >
-                                {f("createConnection")}
-                              </SettingsButton>
-                            </div>
-                          </SettingsRow>
-                          {!editorConnections.length ? (
-                            <SettingsNotice>{f("connectionNeeded")}</SettingsNotice>
-                          ) : editor.credentialId && !editorConnections.some((c) => c.id === editor.credentialId) ? (
-                            <SettingsNotice tone="error">{f("credential_missing")}</SettingsNotice>
-                          ) : null}
-                          <SettingsRow layout="stacked" label={f("template")} htmlFor={formId + "-template"}>
-                            <SettingsTextInput
-                              id={formId + "-template"}
-                              required
-                              maxLength={128}
-                              pattern="[a-zA-Z0-9_\-]+"
-                              value={editor.templateId}
-                              disabled={busy}
-                              onChange={(event) =>
-                                setEditor({
-                                  ...editor,
-                                  templateId: event.target.value,
-                                })
-                              }
-                            />
-                          </SettingsRow>
-                        </>
-                      ) : (
-                        <>
-                          <SettingsRow
-                            layout="stacked"
-                            label={f("apiKey")}
-                            description={f("secretsHint")}
-                            htmlFor={formId + "-key"}
-                          >
-                            <SettingsTextInput
-                              id={formId + "-key"}
-                              type="password"
-                              autoComplete="new-password"
-                              required={!editor.id}
-                              maxLength={4096}
-                              disabled={busy}
-                              value={editor.apiKey}
-                              placeholder={editor.id ? f("savedKey") : undefined}
-                              onChange={(event) =>
-                                setEditor({
-                                  ...editor,
-                                  apiKey: event.target.value,
-                                })
-                              }
-                            />
-                          </SettingsRow>
-                        </>
-                      )}
-                    </SettingsGroup>
-                    {editor.kind === "connection" ? (
-                      <SettingsCollectionFooter>{f("connectionSaveHint")}</SettingsCollectionFooter>
-                    ) : null}
-                  </SettingsCollectionSection>
-                  {editor.kind === "connection" ? (
-                    <AssetDetails label={f("endpointSettings")} open={showEndpoints} onOpenChange={setShowEndpoints}>
-                      <p className="asset-catalog__subtle">
-                        {f(snapshot?.allowCustomEndpoints || editor.id ? "customHint" : "officialEndpoints")}
-                      </p>
-                      <SettingsGroup>
-                        <SettingsRow label={f("apiUrl")} htmlFor={formId + "-api"}>
-                          <SettingsTextInput
-                            id={formId + "-api"}
-                            type="url"
-                            required
-                            disabled={busy || !!editor.id || !snapshot?.allowCustomEndpoints}
-                            value={editor.apiUrl}
-                            onChange={(event) =>
-                              setEditor({
-                                ...editor,
-                                apiUrl: event.target.value,
-                              })
-                            }
-                          />
-                        </SettingsRow>
-                        <SettingsRow label={f("sandboxUrl")} htmlFor={formId + "-domain"}>
-                          <SettingsTextInput
-                            id={formId + "-domain"}
-                            type="url"
-                            required
-                            disabled={busy || !!editor.id || !snapshot?.allowCustomEndpoints}
-                            value={editor.sandboxUrl}
-                            onChange={(event) =>
-                              setEditor({
-                                ...editor,
-                                sandboxUrl: event.target.value,
-                              })
-                            }
-                          />
-                        </SettingsRow>
-                      </SettingsGroup>
-                    </AssetDetails>
-                  ) : null}
-                  {editor.kind === "environment" ? (
-                    <>
-                      <p className="asset-catalog__subtle">{f("environmentSaveHint")}</p>
-                      <AssetDetails label={f("usageNotes")}>
-                        <p className="asset-catalog__subtle">{f("runtimeHint")}</p>
-                      </AssetDetails>
-                    </>
-                  ) : null}
-                  <SettingsActions align="start" wrap>
-                    <SettingsButton
-                      type="submit"
-                      variant="primary"
-                      disabled={
-                        busy ||
-                        !editor.name.trim() ||
-                        (editor.kind === "connection"
-                          ? !editor.id && !editor.apiKey
-                          : !editor.templateId.trim() || !editorConnections.some((c) => c.id === editor.credentialId))
-                      }
-                    >
-                      {busy
-                        ? f(mutationInFlight.current ? "saving" : "loading")
-                        : returnEnvironment && editor.kind === "connection"
-                          ? f("returnEnvironment")
-                          : f("save")}
-                    </SettingsButton>
-                    <SettingsButton variant="quiet" disabled={busy} onClick={closeEditor}>
-                      {f("cancel")}
-                    </SettingsButton>
-                  </SettingsActions>
-                </form>
-                {editor.kind === "connection" && editor.id ? (
-                  <SettingsSection
-                    title={f("connectionUsage")}
-                    description={editorUsage.length ? f("inUse") : f("notUsed")}
-                  >
-                    {editorUsage.length ? (
-                      <SettingsGroup>
-                        {editorUsage.map((e) => (
-                          <SettingsListItem
-                            key={`${assetSource(e)}:${e.id}`}
-                            label={e.name}
-                            description="E2B"
-                            actions={
-                              <SettingsButton
-                                variant="quiet"
-                                disabled={busy}
-                                onClick={() => guard(() => beginEnvironment(e))}
-                              >
-                                {f("manage")}
-                              </SettingsButton>
-                            }
-                          />
-                        ))}
-                      </SettingsGroup>
-                    ) : null}
-                  </SettingsSection>
-                ) : null}
-                {editor.id ? (
-                  <SettingsActions align="start">
-                    <SettingsButton
-                      variant="danger"
-                      disabled={!canMutate || editorUsage.length > 0}
-                      onClick={() => {
-                        rememberTrigger();
-                        setDeletion({
-                          kind: editor.kind,
-                          source: editor.source,
-                          id: editor.id!,
-                          name: editor.name,
-                          revision: editor.revision,
-                        });
-                      }}
-                    >
-                      {f(editor.kind === "connection" ? "removeConnection" : "removeEnvironment")}
-                    </SettingsButton>
-                  </SettingsActions>
-                ) : null}
-              </SettingsSection>
-            )}
+            <span tabIndex={-1} ref={editorHeading} style={{ outline: "none" }} />
+            <ValdiSurface
+              component={AssetsEditorSurface}
+              data-testid="valdi-assets-editor-surface"
+              style={{ width: "100%" }}
+              viewModel={{
+                touch,
+                kind: editor.kind,
+                busy,
+                navigationBusy,
+                backLabel: returnEnvironment ? f("editEnvironment") : f("back"),
+                subtleHint: editor.kind === "git" ? f("codeAccountHint") : undefined,
+                headingTitle:
+                  editor.kind === "connection"
+                    ? f(editor.id ? "editConnection" : "newConnection")
+                    : editor.kind === "environment"
+                      ? f(editor.id ? "editEnvironment" : "newEnvironment")
+                      : undefined,
+                basicInfoTitle: f("basicInfo"),
+                sourceLabel:
+                  editor.kind === "connection" || editor.kind === "environment"
+                    ? f("source")
+                    : undefined,
+                canSelectSource: Boolean(
+                  (editor.kind === "connection" || editor.kind === "environment") &&
+                    snapshot?.canManagePlatform &&
+                    !editor.id &&
+                    !returnEnvironment &&
+                    !mutationUnknown.current,
+                ),
+                sourceValue:
+                  editor.kind === "connection" || editor.kind === "environment"
+                    ? editor.source
+                    : undefined,
+                sourceStaticText:
+                  editor.kind === "connection" || editor.kind === "environment"
+                    ? f(editor.source)
+                    : undefined,
+                sourceOptions: [
+                  { id: "personal", title: f("personal") },
+                  { id: "platform", title: f("platform") },
+                ],
+                nameLabel:
+                  editor.kind === "connection" || editor.kind === "environment"
+                    ? f("name")
+                    : undefined,
+                nameValue:
+                  editor.kind === "connection" || editor.kind === "environment"
+                    ? editor.name
+                    : undefined,
+                setupSectionTitle:
+                  editor.kind === "environment"
+                    ? f("environmentSetup")
+                    : editor.kind === "connection"
+                      ? f("accessCredentials")
+                      : undefined,
+                connectionLabel: editor.kind === "environment" ? f("connection") : undefined,
+                connectionDescription:
+                  editor.kind === "environment" ? f("creationConnectionHint") : undefined,
+                chooseConnectionLabel:
+                  editor.kind === "environment" ? f("chooseConnection") : undefined,
+                selectedConnectionId:
+                  editor.kind === "environment" ? editor.credentialId : undefined,
+                connectionOptions:
+                  editor.kind === "environment"
+                    ? editorConnections.map((c) => ({
+                        id: c.id,
+                        title: connectionLabel(c, editorConnections),
+                      }))
+                    : undefined,
+                createConnectionLabel:
+                  editor.kind === "environment" ? f("createConnection") : undefined,
+                connectionNoticeText:
+                  editor.kind === "environment"
+                    ? !editorConnections.length
+                      ? f("connectionNeeded")
+                      : editor.credentialId &&
+                          !editorConnections.some((c) => c.id === editor.credentialId)
+                        ? f("credential_missing")
+                        : undefined
+                    : undefined,
+                connectionNoticeTone:
+                  editor.kind === "environment" &&
+                  editorConnections.length > 0 &&
+                  editor.credentialId &&
+                  !editorConnections.some((c) => c.id === editor.credentialId)
+                    ? "danger"
+                    : "info",
+                templateLabel: editor.kind === "environment" ? f("template") : undefined,
+                templateValue: editor.kind === "environment" ? editor.templateId : undefined,
+                apiKeyLabel: editor.kind === "connection" ? f("apiKey") : undefined,
+                apiKeyDescription: editor.kind === "connection" ? f("secretsHint") : undefined,
+                apiKeyPlaceholder:
+                  editor.kind === "connection" && editor.id ? f("savedKey") : undefined,
+                apiKeyValue: editor.kind === "connection" ? editor.apiKey : undefined,
+                sectionFooterHint:
+                  editor.kind === "connection" ? f("connectionSaveHint") : undefined,
+                endpointSettingsLabel:
+                  editor.kind === "connection" ? f("endpointSettings") : undefined,
+                endpointsOpen: showEndpoints,
+                endpointHintText:
+                  editor.kind === "connection"
+                    ? f(
+                        snapshot?.allowCustomEndpoints || editor.id
+                          ? "customHint"
+                          : "officialEndpoints",
+                      )
+                    : undefined,
+                apiUrlLabel: editor.kind === "connection" ? f("apiUrl") : undefined,
+                apiUrlValue: editor.kind === "connection" ? editor.apiUrl : undefined,
+                sandboxUrlLabel: editor.kind === "connection" ? f("sandboxUrl") : undefined,
+                sandboxUrlValue: editor.kind === "connection" ? editor.sandboxUrl : undefined,
+                endpointsDisabled:
+                  editor.kind === "connection"
+                    ? Boolean(editor.id || !snapshot?.allowCustomEndpoints)
+                    : true,
+                environmentSaveHint:
+                  editor.kind === "environment" ? f("environmentSaveHint") : undefined,
+                usageNotesLabel: editor.kind === "environment" ? f("usageNotes") : undefined,
+                usageNotesOpen: showUsageNotes,
+                runtimeHintText: editor.kind === "environment" ? f("runtimeHint") : undefined,
+                saveLabel: busy
+                  ? f(mutationInFlight.current ? "saving" : "loading")
+                  : returnEnvironment && editor.kind === "connection"
+                    ? f("returnEnvironment")
+                    : f("save"),
+                saveDisabled:
+                  busy ||
+                  ((editor.kind === "connection" || editor.kind === "environment") &&
+                    (!editor.name.trim() ||
+                      (editor.kind === "connection"
+                        ? !editor.id && !editor.apiKey
+                        : !editor.templateId.trim() ||
+                          !editorConnections.some((c) => c.id === editor.credentialId)))),
+                cancelLabel: f("cancel"),
+                connectionUsageTitle:
+                  editor.kind === "connection" && editor.id ? f("connectionUsage") : undefined,
+                connectionUsageDescription:
+                  editor.kind === "connection" && editor.id
+                    ? editorUsage.length
+                      ? f("inUse")
+                      : f("notUsed")
+                    : undefined,
+                usageItems:
+                  editor.kind === "connection" && editor.id
+                    ? editorUsage.map((e) => ({
+                        id: `${assetSource(e)}:${e.id}`,
+                        name: e.name,
+                        providerLabel: "E2B",
+                        manageLabel: f("manage"),
+                      }))
+                    : undefined,
+                removeLabel:
+                  (editor.kind === "connection" || editor.kind === "environment") && editor.id
+                    ? f(editor.kind === "connection" ? "removeConnection" : "removeEnvironment")
+                    : undefined,
+                removeDisabled: !canMutate || editorUsage.length > 0,
+                onBack: closeEditor,
+                onCancel: closeEditor,
+                onChangeSource: (value) => {
+                  if (value !== "personal" && value !== "platform") return;
+                  if (
+                    !snapshot ||
+                    mutationUnknown.current ||
+                    busy ||
+                    (editor.kind !== "connection" && editor.kind !== "environment")
+                  ) {
+                    return;
+                  }
+                  setEditor({
+                    ...editor,
+                    source: value,
+                    revision: catalogRevision(snapshot, value),
+                    ...(editor.kind === "environment" ? { credentialId: "" } : { apiKey: "" }),
+                  });
+                  setRotation(false);
+                },
+                onChangeName: (name) => {
+                  if (editor.kind === "connection" || editor.kind === "environment") {
+                    setEditor({ ...editor, name: name.slice(0, 120) });
+                  }
+                },
+                onSelectConnection: (credentialId) => {
+                  if (editor.kind === "environment") {
+                    setEditor({ ...editor, credentialId });
+                  }
+                },
+                onCreateConnection: () => {
+                  if (editor.kind === "environment") {
+                    returnInitial.current = initial.current;
+                    setReturnEnvironment(editor);
+                    beginConnection(undefined, editor.source);
+                  }
+                },
+                onChangeTemplate: (templateId) => {
+                  if (editor.kind === "environment") {
+                    setEditor({ ...editor, templateId: templateId.slice(0, 128) });
+                  }
+                },
+                onChangeApiKey: (apiKey) => {
+                  if (editor.kind === "connection") {
+                    setEditor({ ...editor, apiKey: apiKey.slice(0, 4096) });
+                  }
+                },
+                onToggleEndpoints: (open) => setShowEndpoints(open),
+                onChangeApiUrl: (apiUrl) => {
+                  if (editor.kind === "connection") {
+                    setEditor({ ...editor, apiUrl });
+                  }
+                },
+                onChangeSandboxUrl: (sandboxUrl) => {
+                  if (editor.kind === "connection") {
+                    setEditor({ ...editor, sandboxUrl });
+                  }
+                },
+                onToggleUsageNotes: (open) => setShowUsageNotes(open),
+                onSave: () => {
+                  void save();
+                },
+                onManageUsageEnvironment: (compositeId) => {
+                  const matched = editorUsage.find(
+                    (e) => `${assetSource(e)}:${e.id}` === compositeId,
+                  );
+                  if (matched) guard(() => beginEnvironment(matched));
+                },
+                onRemove: () => {
+                  if (
+                    (editor.kind === "connection" || editor.kind === "environment") &&
+                    editor.id
+                  ) {
+                    rememberTrigger();
+                    setDeletion({
+                      kind: editor.kind,
+                      source: editor.source,
+                      id: editor.id,
+                      name: editor.name,
+                      revision: editor.revision,
+                    });
+                  }
+                },
+              }}
+            >
+              {editor.kind === "variables" && VariablesEditor ? (
+                <div slot="contributed-editor">
+                  <VariablesEditor scope={scope} onStateChange={envStateChanged} />
+                </div>
+              ) : editor.kind === "git" ? (
+                <div slot="contributed-editor">
+                  {git.renderEditor(editor.host, gitDraftChanged)}
+                </div>
+              ) : null}
+            </ValdiSurface>
           </SettingsCollection>
         ) : null}
 

@@ -7,6 +7,7 @@ import type {
   ChatScrollToBottomSurface,
   ChatThinkingSurface,
   ChatTurnActionsSurface,
+  ChatTurnSurface,
   ValdiSurface,
 } from "./valdi";
 
@@ -37,6 +38,7 @@ export interface ValdiTimelineSurfaces {
   readonly ChatScrollToBottomSurface: typeof ChatScrollToBottomSurface;
   readonly ChatThinkingSurface: typeof ChatThinkingSurface;
   readonly ChatTurnActionsSurface: typeof ChatTurnActionsSurface;
+  readonly ChatTurnSurface: typeof ChatTurnSurface;
 }
 
 let cachedValdiSurfaces: ValdiTimelineSurfaces | null = null;
@@ -58,7 +60,7 @@ export function registerValdiRuntimeModule(surfaces: ValdiTimelineSurfaces): voi
 export function preloadValdiRuntimeModule(): Promise<ValdiTimelineSurfaces> {
   if (cachedValdiSurfaces) return Promise.resolve(cachedValdiSurfaces);
   if (!pendingValdiSurfaces) {
-    pendingValdiSurfaces = import("./valdi").then((mod) => {
+    pendingValdiSurfaces = import("./valdi-chat").then((mod) => {
       const surfaces: ValdiTimelineSurfaces = {
         ValdiSurface: mod.ValdiSurface,
         ChatActivitySurface: mod.ChatActivitySurface,
@@ -68,6 +70,7 @@ export function preloadValdiRuntimeModule(): Promise<ValdiTimelineSurfaces> {
         ChatScrollToBottomSurface: mod.ChatScrollToBottomSurface,
         ChatThinkingSurface: mod.ChatThinkingSurface,
         ChatTurnActionsSurface: mod.ChatTurnActionsSurface,
+        ChatTurnSurface: mod.ChatTurnSurface,
       };
       cachedValdiSurfaces = surfaces;
       return surfaces;

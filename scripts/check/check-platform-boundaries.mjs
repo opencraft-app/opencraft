@@ -136,6 +136,10 @@ const purePackageRules = [
 
 for (const directory of [
   "packages/appserver-protocol/src",
+  "packages/appserver-replica/src",
+  "packages/appserver-client/src",
+  "packages/appserver-session/src",
+  "packages/chat-navigation/src",
   "packages/agent-bridge-protocol/src",
   "packages/agent-bridge-assembler/src",
   "packages/sandbox/src",

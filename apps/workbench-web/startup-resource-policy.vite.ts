@@ -90,9 +90,13 @@
 // foreground recovery hints, and persistent stream-fade compositor isolation
 // live on the required connection/transcript startup graph, measuring
 // 1,241,695 B gzip in `build:web` (1,222,577 B in `build:web:release`).
-// Reserve ~805 B for chunk-hash variance; JS/CSS/chunk limits and demand-only
-// boundaries remain unchanged.
-export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_242_500 });
+// Pure-ES2022 four-platform session/protocol runtime primitives (`portable-runtime`,
+// enabling JSCore/QuickJS parity without DOM/Node coupling) and the lazy Valdi
+// draft hero stub measure 1,244,729 B gzip (+3,034 B over 1,241,695 B; raw JS
+// 3,680,505 B, CSS 677,757 B, 125 JS chunks) while `new-thread-draft-valdi-hero`
+// and all Valdi Web packs remain demand-only. Reserve ~771 B for chunk-hash
+// variance; JS/CSS/chunk limits remain unchanged.
+export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_245_500 });
 export const startupJavaScriptChunkBudget = 126;
 export const requiredStartupModule = /\/(?:apps\/workbench-web\/src\/(?:workbench-entry|main)\.tsx?|plugins\/(?:builtin-agents|headless-model-services)\/src\/runtime-entry\.tsx?|plugins\/builtin-agents\/src\/index\.tsx?)$/;
 /** Trusted build owners may add roots and exclusions without relaxing core limits. */
@@ -143,6 +147,7 @@ const demandOnlyPatterns = [
   /\/panels\/workspace-resource-panel\./,
   // Headless-only read receipt authority; discovered through a dynamic import at startup.
   /\/apps\/workbench-web\/src\/runtime\/server-thread-read-receipts\.ts$/,
+  /\/apps\/workbench-web\/src\/components\/new-thread-draft-valdi-hero\.tsx$/,
 ];
 export const demandOnlyModule = new RegExp(demandOnlyPatterns.map(pattern => pattern.source).join("|"));
 export interface StartupResourceReport {
