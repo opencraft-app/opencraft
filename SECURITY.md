@@ -264,3 +264,43 @@ tag. `apps/local-agent-host` still requires the `/api/events.mux` and
 `/api/events.host` downlinks, which the fixed engines replaced with the
 launch-token/signed-cookie browser flow, so the coordinated engine migration
 remains required instead of a dependency-only update.
+
+### Dependency security updates (2026-12-03)
+
+The root workspace moves the following dependency lines to releases that clear the
+2026-12-03 OSV scan. `tar` crosses a major line; the other live packages stay on
+their existing major lines.
+
+- `cross-spawn` 7.1.0 clears [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
+- `minimatch` 11.0.8 clears [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) and [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw).
+- `sharp` 0.35.5 clears [GHSA-rgj7-g3m4-5g8c](https://github.com/advisories/GHSA-rgj7-g3m4-5g8c) and [GHSA-wq5f-xc86-pv6w](https://github.com/advisories/GHSA-wq5f-xc86-pv6w).
+- `tar` 8.1.0 clears the 20 advisories recorded for this line, including [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm), [GHSA-3wwj-8j6r-q339](https://github.com/advisories/GHSA-3wwj-8j6r-q339), [GHSA-4pf9-5fpx-xmr6](https://github.com/advisories/GHSA-4pf9-5fpx-xmr6) and [GHSA-6wwr-g865-f46r](https://github.com/advisories/GHSA-6wwr-g865-f46r).
+- `undici` 7.30.2 clears the 23 advisories recorded for this line, including [GHSA-2gqq-gqf2-x968](https://github.com/advisories/GHSA-2gqq-gqf2-x968), [GHSA-2jfj-6hjv-fm6j](https://github.com/advisories/GHSA-2jfj-6hjv-fm6j), [GHSA-2m5v-pch6-74hx](https://github.com/advisories/GHSA-2m5v-pch6-74hx) and [GHSA-3wwx-pv8p-q78v](https://github.com/advisories/GHSA-3wwx-pv8p-q78v).
+- `ws` 8.23.0 clears [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
+- `@opentelemetry/core` 2.12.0 for the 2.x SDK packages and 3.1.1 for the 3.x OTLP transformer tree clears [GHSA-8988-4f7v-96qf](https://github.com/advisories/GHSA-8988-4f7v-96qf). The personal-assistant package also moves `@opentelemetry/resources` to 2.12.0 and `@opentelemetry/sdk-logs` to 0.223.0, which select the fixed core; the 3.x transformer keeps its own 3.1.1 core copy.
+- `glob` 14.0.6 clears [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c).
+
+The scan proposed `tar` 7.5.24, but a live OSV query on 2026-12-03 still
+reports 19 of the 20 advisories for 7.5.24. The first fully clean release is
+8.1.0; 8.0.0 still has [GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp),
+fixed in 8.0.2. tar 8 keeps the high-level `create`/`extract`/`list` commands and
+the CommonJS entry point, but requires Node.js 22 and removed the stream-based
+`Parser`, `ReadEntry` and `Pack` APIs. `scripts/full-release/archive.mjs` now
+drives the tar 8 `Parser` state machine directly, and
+`apps/personal-assistant` passes its exporter through the new
+`SimpleLogRecordProcessor({ exporter })` options object. `npm install` for the
+lock update used `--legacy-peer-deps` because `@opentelemetry/api` 1.10.0 is
+required by the 3.x OTLP transformer while the 2.x SDK packages still declare
+peers below 1.10.0; the frozen `npm ci` that CI runs succeeds from the committed
+lock.
+
+`npm ci --ignore-scripts --no-audit --no-fund` exits 0 and leaves the lockfile
+unchanged. `npm ls cross-spawn minimatch sharp tar undici ws glob
+@opentelemetry/core --all` exits 0. An OSV query over the installed target
+versions reports no hits. The personal-assistant suite passes 522 of 568 tests
+with 46 skipped, its integration suite passes 28 of 31 with 3 skipped, the
+telemetry suite passes 9, the web deployment closure/full-release suites pass
+39, and the Miniflare RelayHub suite passes 6. A tar 8 create/extract/list smoke
+also passes. The lockfile also drops the stale `apps/mobile` workspace entry,
+the tar 7-only dependencies, and the old nested Miniflare sharp platform
+binaries; no audit rule or finding is suppressed.
