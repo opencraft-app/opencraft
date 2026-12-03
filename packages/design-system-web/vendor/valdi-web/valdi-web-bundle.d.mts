@@ -47,6 +47,10 @@ export type IconName =
   | "pagecontrol"
   | "list"
   | "sheet"
+  | "sidebarLeft"
+  | "sidebarLeftOpen"
+  | "panelRight"
+  | "panelRightOpen"
   | "server"
   | "laptop"
   | "terminal"
@@ -71,6 +75,8 @@ export type IconName =
   | "more"
   | "filter"
   | "edit"
+  | "patch"
+  | "diffFile"
   | "fork"
   | "archive"
   | "trash"
@@ -85,7 +91,34 @@ export type IconName =
   | "database"
   | "sidebar"
   | "sidebarCollapsed"
-  | "sidebarEmpty";
+  | "sidebarEmpty"
+  | "arrowUp"
+  | "arrowDown"
+  | "reply"
+  | "forward"
+  | "download"
+  | "share"
+  | "users"
+  | "hook"
+  | "stop"
+  | "attachment"
+  | "image"
+  | "file"
+  | "at"
+  | "lightning"
+  | "lightningOutline"
+  | "lightningFilled"
+  | "model"
+  | "reset"
+  | "cloud"
+  | "brandCodex"
+  | "brandClaude"
+  | "brandCursor"
+  | "brandCodebuddy"
+  | "brandGemini"
+  | "brandPi"
+  | "brandOpenCraft"
+  | "qrCode";
 
 export type HapticStyle = "selection" | "light" | "medium" | "warning";
 
@@ -128,6 +161,131 @@ export type ColorTokens = {
 export declare function setValdiThemeColors(mode: "light" | "dark", overrides?: Partial<ColorTokens> | null): void;
 export declare function setValdiTouchDensity(touch: boolean): void;
 export declare function valdiTouch(explicit?: boolean): boolean;
+
+export type ValdiUiDensity = "touch" | "compact";
+
+export interface SafeEdgeInsets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+export interface SafeHeaderControlsInsets {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+}
+
+export interface WindowSafeArea {
+  readonly edge: SafeEdgeInsets;
+  readonly header: SafeHeaderControlsInsets;
+}
+
+export interface RawSafeAreaInput {
+  readonly safeAreaTop?: number;
+  readonly safeAreaRight?: number;
+  readonly safeAreaBottom?: number;
+  readonly safeAreaLeft?: number;
+  readonly safeHeaderLeft?: number;
+  readonly safeHeaderRight?: number;
+  readonly safeHeaderTop?: number;
+}
+
+export interface SplitShellSafeAreaOptions {
+  readonly splitSidebarVisible: boolean;
+  readonly sidebarWidth?: number;
+  readonly baseHeaderInsetX?: number;
+  readonly headerControlClearanceGap?: number;
+  readonly headerControlButtonHeight?: number;
+}
+
+export interface SplitShellSafeAreaAllocation {
+  readonly sidebarTopPad: number;
+  readonly sidebarBottomPad: number;
+  readonly sidebarHeaderLeftPad: number;
+  readonly sidebarHeaderRightPad: number;
+  readonly sidebarHeaderBottomPad: number;
+  readonly sidebarBodyLeftPad: number;
+  readonly stageSafeArea: WindowSafeArea;
+  readonly drawerTopPad: number;
+  readonly drawerBottomPad: number;
+  readonly drawerHeaderLeftPad: number;
+  readonly drawerHeaderBottomPad: number;
+  readonly drawerBodyLeftPad: number;
+}
+
+export declare const ZERO_WINDOW_SAFE_AREA: WindowSafeArea;
+export declare function resolveWindowSafeArea(
+  input?: RawSafeAreaInput | null,
+  fallback?: WindowSafeArea,
+): WindowSafeArea;
+export declare function allocateSplitShellSafeArea(
+  safeArea: WindowSafeArea,
+  options: SplitShellSafeAreaOptions,
+): SplitShellSafeAreaAllocation;
+export declare function resolveStageHeaderPadding(
+  safeArea: WindowSafeArea,
+  options?: {
+    readonly baseInsetX?: number;
+    readonly baseTop?: number;
+    readonly baseBottom?: number;
+    readonly clearanceGap?: number;
+    readonly buttonHeight?: number;
+  },
+): {
+  readonly paddingTop: number;
+  readonly paddingBottom: number;
+  readonly paddingLeft: number;
+  readonly paddingRight: number;
+};
+
+export interface ValdiEnvironmentState {
+  readonly density: ValdiUiDensity;
+  readonly dark: boolean;
+  readonly reducedMotion: boolean;
+  readonly safeArea: WindowSafeArea;
+}
+
+export interface ValdiEnvironmentPatch {
+  readonly density?: ValdiUiDensity;
+  readonly touch?: boolean;
+  readonly dark?: boolean;
+  readonly reducedMotion?: boolean;
+  readonly safeArea?: WindowSafeArea;
+}
+
+export interface ValdiEnvironmentContext {
+  readonly __ocEnvScopeId?: string;
+  readonly density?: ValdiUiDensity;
+  readonly dark?: boolean;
+  readonly reducedMotion?: boolean;
+  readonly safeArea?: WindowSafeArea;
+}
+
+export interface ResolvedValdiEnvironment {
+  readonly density: ValdiUiDensity;
+  readonly touch: boolean;
+  readonly dark: boolean;
+  readonly reducedMotion: boolean;
+  readonly safeArea: WindowSafeArea;
+  readonly c: ColorTokens;
+}
+
+export type ValdiEnvironmentScopeProps = {
+  readonly density?: ValdiUiDensity;
+  readonly touch?: boolean;
+  readonly dark?: boolean;
+  readonly reducedMotion?: boolean;
+  readonly safeArea?: WindowSafeArea;
+};
+
+export declare const ValdiEnvironmentScope: ValdiComponentConstructor<ValdiEnvironmentScopeProps, ValdiEnvironmentContext>;
+export declare function resolveRendererEnvironmentScopeId(renderer: unknown): string;
+export declare function setScopeEnvironment(scopeId: string, patch: ValdiEnvironmentPatch, batchRenderer?: unknown): void;
+export declare function clearScopeEnvironment(scopeId: string): void;
+export declare function provideValdiEnvironment(component: unknown, patch: ValdiEnvironmentPatch): void;
+export declare function resolveEnvironment(component: unknown, overrides?: ValdiEnvironmentPatch): ResolvedValdiEnvironment;
 
 export type ActionSheetAction = {
   readonly id: string;
@@ -621,6 +779,25 @@ export type ChatSettingsProps = {
   readonly rightPanelDescription: string;
   readonly openPagesInRightPanel: boolean;
   readonly savingRightPanel?: boolean;
+  readonly composerEngineTitle?: string;
+  readonly composerEngineDescription?: string;
+  readonly composerEngineWebLabel?: string;
+  readonly composerEngineValdiLabel?: string;
+  readonly composerEngine?: "web" | "valdi";
+  readonly savingComposerEngine?: boolean;
+  readonly timelineEngineTitle?: string;
+  readonly timelineEngineDescription?: string;
+  readonly timelineEngineWebLabel?: string;
+  readonly timelineEngineValdiLabel?: string;
+  readonly timelineEngine?: "web" | "valdi";
+  readonly savingTimelineEngine?: boolean;
+  readonly mobileNativeChatTitle?: string;
+  readonly mobileNativeChatDescription?: string;
+  readonly mobileNativeChatEnabled?: boolean;
+  readonly savingMobileNativeChat?: boolean;
+  readonly pureNativeShellTitle?: string;
+  readonly pureNativeShellDescription?: string;
+  readonly pureNativeShellEnabled?: boolean;
   readonly externalNotificationsOwner?: boolean;
   readonly notificationsGroupTitle: string;
   readonly notifyTitle: string;
@@ -635,6 +812,10 @@ export type ChatSettingsProps = {
   readonly errorMessage?: string;
   readonly onChangeImmediateFollowUp: (enabled: boolean) => void;
   readonly onChangeOpenPagesInRightPanel: (enabled: boolean) => void;
+  readonly onChangeComposerEngine?: (engine: "web" | "valdi") => void;
+  readonly onChangeTimelineEngine?: (engine: "web" | "valdi") => void;
+  readonly onChangeMobileNativeChat?: (enabled: boolean) => void;
+  readonly onChangePureNativeShell?: (enabled: boolean) => void;
   readonly onChangeNotifyEnabled: (enabled: boolean) => void;
   readonly onTestNotification: () => void;
   readonly onOpenImSettings?: () => void;
@@ -737,6 +918,249 @@ export type PluginsSettingsProps = {
 };
 
 export declare const ChatSettingsSurface: ValdiComponentConstructor<ChatSettingsProps>;
+
+export type ComposerPrimaryActionKind = "send" | "stop" | "queue" | "steer";
+
+export type ComposerBufferSyncCommand = {
+  readonly seq: number;
+  readonly text: string;
+  readonly selection: readonly [number, number];
+};
+
+export type ComposerFocusCommand = {
+  readonly seq: number;
+  readonly focused: boolean;
+};
+
+export type ComposerInlineTokenSpan = {
+  readonly start: number;
+  readonly end: number;
+  readonly kind: "mention" | "command" | "skill";
+  readonly clickableUri?: string;
+};
+
+export type ComposerLocalQueuedItem = {
+  readonly id: string;
+  readonly preview: string;
+  readonly statusLabel?: string;
+  readonly canWithdraw?: boolean;
+  readonly withdrawLabel?: string;
+  readonly canRetry?: boolean;
+  readonly retryLabel?: string;
+  readonly canCancel?: boolean;
+  readonly cancelLabel?: string;
+};
+
+export type ComposerServerQueuedItem = {
+  readonly id: string;
+  readonly preview: string;
+  readonly senderLabel?: string;
+  readonly imageUrls?: readonly string[];
+  readonly extraImageCount?: number;
+  readonly hasUnresolvedImages?: boolean;
+  readonly deliveryStatusLabel?: string;
+  readonly canRetryUnconfirmed?: boolean;
+  readonly retryUnconfirmedLabel?: string;
+  readonly retryBusy?: boolean;
+  readonly canMoveUp?: boolean;
+  readonly moveUpLabel?: string;
+  readonly canMoveDown?: boolean;
+  readonly moveDownLabel?: string;
+  readonly editing?: boolean;
+  readonly editLabel?: string;
+  readonly cancelEditLabel?: string;
+  readonly steerable?: boolean;
+  readonly steerLabel?: string;
+  readonly deletable?: boolean;
+  readonly deleteLabel?: string;
+};
+
+export type ComposerContextChipItem = {
+  readonly id: string;
+  readonly badge?: string;
+  readonly title: string;
+  readonly removeLabel: string;
+};
+
+export type ComposerContextCardItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly removeLabel: string;
+  readonly disabled?: boolean;
+};
+
+export type ComposerAttachmentCardItem = {
+  readonly id: string;
+  readonly name: string;
+  readonly isImage: boolean;
+  readonly previewUrl?: string;
+  readonly statusLabel: string;
+  readonly lifecycle: "pending" | "uploading" | "processing" | "ready" | "failed";
+  readonly canRetry?: boolean;
+  readonly retryLabel?: string;
+  readonly removeLabel: string;
+  readonly openLabel?: string;
+};
+
+export type ComposerSuggestionItem = {
+  readonly id: string;
+  readonly kind: "command" | "skill" | "mention";
+  readonly prefix: string;
+  readonly label: string;
+  readonly detail?: string;
+  readonly icon: IconName;
+  readonly sectionHeading?: string;
+};
+
+export type ComposerSuggestionsViewModel = {
+  readonly kind: "command" | "skill" | "mention";
+  readonly ariaLabel: string;
+  readonly heading: string;
+  readonly statusText?: string;
+  readonly isError?: boolean;
+  readonly retryLabel?: string;
+  readonly selectedIndex: number;
+  readonly items: readonly ComposerSuggestionItem[];
+};
+
+export type ComposerPermissionItem = {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly sectionHeading?: string;
+  readonly selected?: boolean;
+  readonly disabled?: boolean;
+  readonly dangerous?: boolean;
+};
+
+export type ComposerReplyBannerViewModel = {
+  readonly authorLabel: string;
+  readonly preview: string;
+  readonly cancelLabel: string;
+};
+
+export type ComposerDictationViewModel = {
+  readonly phase: "starting" | "listening" | "transcribing" | "failed";
+  readonly statusLabel: string;
+  readonly level: number;
+  readonly canSend: boolean;
+  readonly cancelLabel: string;
+  readonly sendLabel: string;
+  readonly retryLabel?: string;
+};
+
+export type ComposerSurfaceProps = {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly compactOverlay?: boolean;
+  readonly presentation?: "workbench" | "message";
+  readonly value: string;
+  readonly inlineSpans?: readonly ComposerInlineTokenSpan[];
+  readonly composing?: boolean;
+  readonly bufferSync?: ComposerBufferSyncCommand;
+  readonly focusRequest?: ComposerFocusCommand;
+  readonly placeholder?: string;
+  readonly placeholderPending?: boolean;
+  readonly inputAriaLabel?: string;
+  readonly returnSubmits?: boolean;
+  readonly isStreaming?: boolean;
+  readonly isRecovering?: boolean;
+  readonly isUnstable?: boolean;
+  readonly isStopping?: boolean;
+  readonly disabled?: boolean;
+  readonly submissionDisabled?: boolean;
+  readonly draftError?: string;
+  readonly dismissErrorLabel?: string;
+  readonly localQueuedItems?: readonly ComposerLocalQueuedItem[];
+  readonly queuedItems?: readonly ComposerServerQueuedItem[];
+  readonly queueHeaderLabel?: string;
+  readonly queuePaused?: boolean;
+  readonly queueResumeLabel?: string;
+  readonly contextChips?: readonly ComposerContextChipItem[];
+  readonly contextChipsAriaLabel?: string;
+  readonly handoffCard?: ComposerContextCardItem;
+  readonly contextCards?: readonly ComposerContextCardItem[];
+  readonly attachments?: readonly ComposerAttachmentCardItem[];
+  readonly attachmentsAriaLabel?: string;
+  readonly suggestions?: ComposerSuggestionsViewModel | null;
+  readonly replyBanner?: ComposerReplyBannerViewModel | null;
+  readonly dictation?: ComposerDictationViewModel | null;
+  readonly attachmentsEnabled?: boolean;
+  readonly addLabel?: string;
+  readonly addMenuOpen?: boolean;
+  readonly attachFilesLabel?: string;
+  readonly hasWebAddMenuSlot?: boolean;
+  readonly executionHostLabel?: string;
+  readonly modelDisplayOnly?: boolean;
+  readonly modelLabel?: string;
+  readonly effortLabel?: string;
+  readonly fastActive?: boolean;
+  readonly modelButtonAriaLabel?: string;
+  readonly modelDisabled?: boolean;
+  readonly modelPickerOpen?: boolean;
+  readonly modelPickerProps?: ModelPickerSurfaceProps | null;
+  readonly permissionsVisible?: boolean;
+  readonly permissionLabel?: string;
+  readonly permissionsAriaLabel?: string;
+  readonly permissionsOpen?: boolean;
+  readonly permissionItems?: readonly ComposerPermissionItem[];
+  readonly permissionsStatusText?: string;
+  readonly permissionsStatusError?: boolean;
+  readonly mentionSuggestionsEnabled?: boolean;
+  readonly mentionButtonLabel?: string;
+  readonly hasWebFloatingSlot?: boolean;
+  readonly hasWebHeaderSlot?: boolean;
+  readonly hasWebAttachedSlot?: boolean;
+  readonly hasWebLeadingEntrySlot?: boolean;
+  readonly hasWebEntrySlot?: boolean;
+  readonly hasWebEndSlot?: boolean;
+  readonly hasWebNavigationSlot?: boolean;
+  readonly stopVisible: boolean;
+  readonly primaryAction: ComposerPrimaryActionKind | null;
+  readonly primaryActionLabel: string;
+  readonly stopLabel: string;
+  readonly primaryDisabled: boolean;
+  readonly onTextChange: (text: string, selectionStart: number, selectionEnd: number) => void;
+  readonly onWillChangeSelection?: (selectionStart: number, selectionEnd: number) => void;
+  readonly onSelectionChange?: (selectionStart: number, selectionEnd: number) => void;
+  readonly onOpenInlineUri?: (uri: string) => void;
+  readonly onFocusChange?: (focused: boolean) => void;
+  readonly onReturnSubmit?: () => void;
+  readonly onPrimaryAction: () => void;
+  readonly onStopAction: () => void;
+  readonly onDismissError?: () => void;
+  readonly onPressAdd?: () => void;
+  readonly onAttachFiles?: () => void;
+  readonly onCloseOverlays?: () => void;
+  readonly onToggleModelPicker?: () => void;
+  readonly onTogglePermissions?: () => void;
+  readonly onSelectPermission?: (id: string) => void;
+  readonly onInsertMentionTrigger?: () => void;
+  readonly onSelectSuggestion?: (id: string) => void;
+  readonly onRetrySuggestions?: () => void;
+  readonly onRemoveContext?: (id: string) => void;
+  readonly onCancelHandoff?: () => void;
+  readonly onOpenAttachment?: (id: string) => void;
+  readonly onRetryAttachment?: (id: string) => void;
+  readonly onRemoveAttachment?: (id: string) => void;
+  readonly onWithdrawQueued?: (id: string) => void;
+  readonly onRetryLocalQueued?: (id: string) => void;
+  readonly onRetryUnconfirmedQueued?: (id: string) => void;
+  readonly onMoveQueued?: (id: string, direction: -1 | 1) => void;
+  readonly onDeleteQueued?: (id: string) => void;
+  readonly onEditQueued?: (id: string) => void;
+  readonly onCancelQueueEdit?: () => void;
+  readonly onSteerQueued?: (id: string) => void;
+  readonly onResumeQueue?: () => void;
+  readonly onDictationCancel?: () => void;
+  readonly onDictationSend?: () => void;
+  readonly onDictationRetry?: () => void;
+  readonly onCancelReply?: () => void;
+  readonly onHaptic?: (style: string) => void;
+};
+
+export declare const ComposerSurface: ValdiComponentConstructor<ComposerSurfaceProps>;
 export declare const PluginsSettingsSurface: ValdiComponentConstructor<PluginsSettingsProps>;
 
 export declare const ActionSheet: ValdiComponentConstructor<{
@@ -960,8 +1384,10 @@ export type AppearanceThemeCardItem = {
   readonly label: string;
   readonly description?: string;
   readonly sidebarBg: string;
+  readonly sidebarGradient?: string;
   readonly headerBg: string;
   readonly canvasBg: string;
+  readonly canvasGradient?: string;
   readonly pillBg: string;
   readonly previewBorder: string;
 };
@@ -2573,6 +2999,7 @@ export type ModelPickerEffortOption = {
 export type ModelPickerSurfaceProps = {
   readonly dark?: boolean;
   readonly touch?: boolean;
+  readonly presentation?: "popover" | "sheet";
   readonly layer: "models" | "effort";
   readonly reasoningLabel: string;
   readonly activeEffortId?: string | null;
@@ -2584,6 +3011,7 @@ export type ModelPickerSurfaceProps = {
   readonly fastModeActive?: boolean;
   readonly fastModeLabel?: string;
   readonly canResetEffort?: boolean;
+  readonly effortAtDefault?: boolean;
   readonly resetEffortLabel?: string;
   readonly effortDisabled?: boolean;
   readonly machineSectionLabel?: string;
@@ -2594,15 +3022,21 @@ export type ModelPickerSurfaceProps = {
   readonly selectedAgentId?: string;
   readonly crossMachineNotice?: string;
   readonly handoffNotice?: string;
+  readonly readiness?: AgentReadinessProps;
   readonly searchLabel: string;
   readonly clearSearchLabel?: string;
   readonly query: string;
   readonly modelsHeading: string;
   readonly families: readonly ModelPickerFamilyItem[];
+  readonly loading?: boolean;
+  readonly loadingLabel?: string;
   readonly emptySearchText?: string;
+  readonly emptyCatalogTitle?: string;
+  readonly emptyCatalogHint?: string;
   readonly statusMessage?: string;
   readonly statusError?: boolean;
   readonly retryLabel?: string;
+  readonly manageAgentsLabel?: string;
   readonly configureLabel?: string;
   readonly busy?: boolean;
   readonly onSwitchToModels: () => void;
@@ -2614,6 +3048,7 @@ export type ModelPickerSurfaceProps = {
   readonly onQueryChange: (query: string) => void;
   readonly onSelectFamily: (familyId: string) => void;
   readonly onRetry?: () => void;
+  readonly onManageAgents?: () => void;
   readonly onConfigure?: () => void;
   readonly onHaptic?: (style: string) => void;
 };
@@ -2684,6 +3119,1120 @@ export type SidebarThreadsSurfaceProps = {
 export declare const MachinesSettingsSurface: ValdiComponentConstructor<MachinesSettingsProps>;
 export declare const ModelPickerSurface: ValdiComponentConstructor<ModelPickerSurfaceProps>;
 export declare const SidebarThreadsSurface: ValdiComponentConstructor<SidebarThreadsSurfaceProps>;
+
+export type ChatValdiCodeTokenRole =
+  | "plain"
+  | "keyword"
+  | "string"
+  | "comment"
+  | "number"
+  | "type"
+  | "diff-add"
+  | "diff-del"
+  | "diff-meta";
+
+export interface ChatValdiCodeToken {
+  readonly text: string;
+  readonly role: ChatValdiCodeTokenRole;
+}
+
+export interface ChatValdiRichSpan {
+  readonly text: string;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly strikethrough?: boolean;
+  readonly code?: boolean;
+  readonly linkHref?: string;
+  readonly referencePath?: string;
+  readonly referenceKind?: "variable" | "workspace-file";
+  readonly mentionActorId?: string;
+  readonly mentionSelf?: boolean;
+  readonly colorSwatch?: string;
+}
+
+export interface ChatValdiListItem {
+  readonly key: string;
+  readonly checked: boolean | null;
+  readonly blocks: readonly ChatValdiDocBlock[];
+}
+
+export type ChatValdiDocBlock =
+  | {
+      readonly kind: "paragraph";
+      readonly key: string;
+      readonly spans: readonly ChatValdiRichSpan[];
+    }
+  | {
+      readonly kind: "heading";
+      readonly key: string;
+      readonly depth: 1 | 2 | 3 | 4 | 5 | 6;
+      readonly spans: readonly ChatValdiRichSpan[];
+    }
+  | {
+      readonly kind: "code-fence";
+      readonly key: string;
+      readonly language: string | null;
+      readonly code: string;
+      readonly tokens: readonly ChatValdiCodeToken[];
+    }
+  | {
+      readonly kind: "blockquote";
+      readonly key: string;
+      readonly blocks: readonly ChatValdiDocBlock[];
+    }
+  | {
+      readonly kind: "list";
+      readonly key: string;
+      readonly ordered: boolean;
+      readonly start: number;
+      readonly items: readonly ChatValdiListItem[];
+    }
+  | {
+      readonly kind: "table";
+      readonly key: string;
+      readonly align: readonly ("left" | "center" | "right" | null)[];
+      readonly header: readonly (readonly ChatValdiRichSpan[])[];
+      readonly rows: readonly (readonly (readonly ChatValdiRichSpan[])[])[];
+      readonly markdownSource: string;
+    }
+  | {
+      readonly kind: "image";
+      readonly key: string;
+      readonly src: string;
+      readonly alt: string;
+      readonly title: string | null;
+    }
+  | {
+      readonly kind: "divider";
+      readonly key: string;
+    }
+  | {
+      readonly kind: "embed";
+      readonly key: string;
+      readonly embedKind: "math" | "mermaid" | "directive";
+      readonly slotName: string;
+      readonly rawSource: string;
+      readonly label?: string;
+    };
+
+export interface ChatValdiReplyQuote {
+  readonly author: string;
+  readonly preview: string;
+}
+
+export interface ChatValdiMediaItem {
+  readonly id: string;
+  readonly src: string | null;
+  readonly alt: string;
+  readonly loading?: boolean;
+}
+
+export interface ChatValdiAttachmentChip {
+  readonly id: string;
+  readonly kind: "file" | "context" | "comment" | "mcp";
+  readonly label: string;
+  readonly detail?: string;
+  readonly target?: string | null;
+}
+
+export type ChatCodeBlockViewProps = {
+  readonly blockKey: string;
+  readonly language: string | null;
+  readonly code: string;
+  readonly tokens: readonly ChatValdiCodeToken[];
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly copied?: boolean;
+  readonly copyLabel?: string;
+  readonly copiedLabel?: string;
+  readonly onCopy?: (text: string, key: string) => void;
+};
+
+export type ChatQuoteCardViewProps = {
+  readonly author?: string;
+  readonly preview?: string;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly onPress?: () => void;
+};
+
+export type ChatMediaGridViewProps = {
+  readonly items: readonly ChatValdiMediaItem[];
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly onOpenMedia?: (id: string) => void;
+};
+
+export type ChatAttachmentChipsViewProps = {
+  readonly items: readonly ChatValdiAttachmentChip[];
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly onOpenAttachment?: (id: string, target?: string | null) => void;
+};
+
+export type ChatDocumentViewProps = {
+  readonly blocks: readonly ChatValdiDocBlock[];
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly baseFontSize?: number;
+  readonly copiedKey?: string | null;
+  readonly copyLabel?: string;
+  readonly copiedLabel?: string;
+  readonly hasWebEmbedSlots?: boolean;
+  readonly onOpenLink?: (href: string) => void;
+  readonly onOpenReference?: (path: string) => void;
+  readonly onPressMention?: (actorId: string) => void;
+  readonly onCopyText?: (text: string, key: string) => void;
+  readonly onOpenImage?: (src: string, alt: string) => void;
+};
+
+export type ChatValdiMessageAppearance =
+  | "user-bubble"
+  | "assistant-stream"
+  | "im-incoming"
+  | "im-outgoing";
+
+export interface ChatValdiForwardedRecord {
+  readonly id: string;
+  readonly title: string;
+  readonly summaryLines: readonly string[];
+  readonly countLabel?: string;
+}
+
+export interface ChatValdiMessageMenuAction {
+  readonly id: string;
+  readonly label: string;
+  readonly icon?: IconName;
+  readonly destructive?: boolean;
+}
+
+export interface ChatValdiStatusBadge {
+  readonly label: string;
+  readonly tone: "neutral" | "accent" | "warning" | "danger";
+}
+
+export interface ChatMessageSurfaceProps {
+  readonly id: string;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly appearance: ChatValdiMessageAppearance;
+  readonly timeDividerText?: string;
+  readonly senderName?: string;
+  readonly senderInitial?: string;
+  readonly senderAvatarUrl?: string;
+  readonly senderIsBot?: boolean;
+  readonly showOutgoingAvatar?: boolean;
+  readonly senderBadge?: string;
+  readonly scheduledBadge?: string;
+  readonly slashCommandName?: string;
+  readonly replyQuote?: ChatValdiReplyQuote;
+  readonly forwardedRecord?: ChatValdiForwardedRecord;
+  readonly blocks: readonly ChatValdiDocBlock[];
+  readonly collapsible?: {
+    readonly collapsed: boolean;
+    readonly toggleLabel: string;
+  };
+  readonly mediaItems?: readonly ChatValdiMediaItem[];
+  readonly attachments?: readonly ChatValdiAttachmentChip[];
+  readonly statusBadge?: ChatValdiStatusBadge;
+  readonly statusBadges?: readonly ChatValdiStatusBadge[];
+  readonly timestampText?: string;
+  readonly copyText?: string;
+  readonly copyLabel?: string;
+  readonly copiedLabel?: string;
+  readonly forkLabel?: string;
+  readonly retryLabel?: string;
+  readonly menuTriggerLabel?: string;
+  readonly menuOpen?: boolean;
+  readonly menuActions?: readonly ChatValdiMessageMenuAction[];
+  readonly hasWebEmbedSlots?: boolean;
+  readonly hasActionsSlot?: boolean;
+  readonly onToggleCollapse?: () => void;
+  readonly onCopy?: (text: string) => void;
+  readonly onFork?: () => void;
+  readonly onRetry?: () => void;
+  readonly onToggleMenu?: (open: boolean) => void;
+  readonly onSelectMenuAction?: (actionId: string) => void;
+  readonly onOpenLink?: (href: string) => void;
+  readonly onOpenReference?: (path: string) => void;
+  readonly onPressMention?: (actorId: string) => void;
+  readonly onOpenMedia?: (id: string) => void;
+  readonly onOpenImage?: (src: string, alt: string) => void;
+  readonly onOpenAttachment?: (id: string, target?: string | null) => void;
+  readonly onOpenForwardedRecord?: (id: string) => void;
+  readonly onPressReplyQuote?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export type ChatValdiToolIcon =
+  | "none"
+  | "terminal"
+  | "patch"
+  | "wrench"
+  | "search"
+  | "read"
+  | "files"
+  | "stop"
+  | "agent"
+  | "image"
+  | "browser"
+  | "computer"
+  | "thinking";
+
+export interface ChatValdiActivityPatchFile {
+  readonly key: string;
+  readonly verb: string;
+  readonly pathLabel: string;
+  readonly targetPath: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly diffTokens?: readonly ChatValdiCodeToken[];
+}
+
+export interface ChatValdiSubagentMember {
+  readonly key: string;
+  readonly threadId: string | null;
+  readonly displayName: string;
+  readonly status: "waiting" | "working" | "done" | "failed" | "unknown";
+}
+
+export interface ChatValdiActivityToolImageItem {
+  readonly id: string;
+  readonly src: string | null;
+  readonly alt: string;
+}
+
+export type ChatValdiActivityRow =
+  | {
+      readonly kind: "command";
+      readonly id: string;
+      readonly state: "running" | "completed" | "failed" | "interrupted";
+      readonly summary: string;
+      readonly command: string;
+      readonly cwd: string | null;
+      readonly exitCode: number | null;
+      readonly startedAtMs?: number | null;
+      readonly turnInProgress?: boolean;
+      readonly durationLabel: string | null;
+      readonly outputPreview: string | null;
+      readonly rawOutput?: string | null;
+      readonly outputTokens?: readonly ChatValdiCodeToken[];
+      readonly reviewBadge?: string | null;
+      readonly reviewWarning?: boolean;
+      readonly canExpand: boolean;
+    }
+  | {
+      readonly kind: "patch";
+      readonly id: string;
+      readonly state: "running" | "completed" | "failed" | "interrupted";
+      readonly summary: string;
+      readonly files: readonly ChatValdiActivityPatchFile[];
+      readonly reviewBadge?: string | null;
+      readonly reviewWarning?: boolean;
+    }
+  | {
+      readonly kind: "tool";
+      readonly id: string;
+      readonly icon: ChatValdiToolIcon;
+      readonly state: "running" | "completed" | "failed" | "interrupted";
+      readonly summary: string;
+      readonly detail: string | null;
+      readonly durationLabel: string | null;
+      readonly inputPreview: string | null;
+      readonly outputPreview: string | null;
+      readonly errorText: string | null;
+      readonly imageItems?: readonly ChatValdiActivityToolImageItem[];
+      readonly reviewBadge?: string | null;
+      readonly reviewWarning?: boolean;
+      readonly canExpand: boolean;
+    }
+  | {
+      readonly kind: "subagent";
+      readonly id: string;
+      readonly state: "running" | "completed" | "failed" | "interrupted";
+      readonly actionLabel: string;
+      readonly statusLabel: string;
+      readonly prompt: string | null;
+      readonly members: readonly ChatValdiSubagentMember[];
+      readonly canExpand: boolean;
+    }
+  | {
+      readonly kind: "reasoning";
+      readonly id: string;
+      readonly active: boolean;
+      readonly title: string;
+      readonly bodyBlocks: readonly ChatValdiDocBlock[];
+      readonly canExpand: boolean;
+    }
+  | {
+      readonly kind: "worked-divider";
+      readonly id: string;
+      readonly label: string;
+    };
+
+export interface ChatValdiActivityGroup {
+  readonly id: string;
+  readonly standalone: boolean;
+  readonly headerText: string | null;
+  readonly icon: ChatValdiToolIcon | null;
+  readonly running: boolean;
+  readonly canExpand: boolean;
+  readonly open: boolean;
+  readonly rows: readonly ChatValdiActivityRow[];
+}
+
+export interface ChatActivitySurfaceProps {
+  readonly id: string;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly showOuterToggle: boolean;
+  readonly outerOpen: boolean;
+  readonly outerWorking: boolean;
+  readonly outerHeaderLabel: string | null;
+  readonly preToggleGroups: readonly ChatValdiActivityGroup[];
+  readonly bodyGroups: readonly ChatValdiActivityGroup[];
+  readonly inlineSubagentRow?: Extract<ChatValdiActivityRow, { kind: "subagent" }> | null;
+  readonly expandedRowIds?: Readonly<Record<string, boolean>>;
+  readonly forceExpandedRowIds?: Readonly<Record<string, boolean>>;
+  readonly copyCommandLabel?: string;
+  readonly copyOutputLabel?: string;
+  readonly copiedLabel?: string;
+  readonly onToggleOuter?: (collapsed: boolean) => void;
+  readonly onToggleGroup?: (groupId: string, collapsed: boolean) => void;
+  readonly onToggleRow?: (rowId: string, expanded: boolean) => void;
+  readonly onOpenFile?: (path: string) => void;
+  readonly onOpenSubagent?: (threadId: string, displayName: string) => void;
+  readonly onInspectRow?: (rowId: string) => void;
+  readonly onCopyText?: (text: string) => void;
+  readonly onOpenImage?: (src: string, alt: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ChatThinkingSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly label: string;
+}
+
+export type ChatValdiResourceCard =
+  | {
+      readonly kind: "turn-diff";
+      readonly id: string;
+      readonly headerTitle?: string;
+      readonly additions: number;
+      readonly deletions: number;
+      readonly statsAvailable: boolean;
+      readonly canReview?: boolean;
+      readonly viewChangesLabel?: string;
+      readonly maxVisibleFiles?: number;
+      readonly showMoreFilesLabel?: string;
+      readonly collapseFilesLabel?: string;
+      readonly files: readonly {
+        readonly path: string;
+        readonly additions: number;
+        readonly deletions: number;
+      }[];
+      readonly diffTokens?: readonly ChatValdiCodeToken[];
+    }
+  | {
+      readonly kind: "plan";
+      readonly id: string;
+      readonly title: string;
+      readonly completed: boolean;
+      readonly rawText?: string;
+      readonly isLong?: boolean;
+      readonly streamingLabel?: string;
+      readonly copyLabel?: string;
+      readonly copiedLabel?: string;
+      readonly downloadLabel?: string;
+      readonly expandLabel?: string;
+      readonly collapseLabel?: string;
+      readonly blocks: readonly ChatValdiDocBlock[];
+    }
+  | {
+      readonly kind: "todo";
+      readonly id: string;
+      readonly summaryLabel: string;
+      readonly explanation: string | null;
+      readonly compact?: boolean;
+      readonly entries: readonly {
+        readonly id: string;
+        readonly text: string;
+        readonly status: "pending" | "in-progress" | "complete";
+      }[];
+    }
+  | {
+      readonly kind: "compaction";
+      readonly id: string;
+      readonly label: string;
+      readonly completed: boolean;
+    }
+  | {
+      readonly kind: "error";
+      readonly id: string;
+      readonly message: string;
+      readonly streamingNotice: boolean;
+      readonly canRetry: boolean;
+      readonly retryLabel?: string;
+    }
+  | {
+      readonly kind: "automation";
+      readonly id: string;
+      readonly title: string;
+      readonly subtitle: string;
+      readonly canOpen: boolean;
+    }
+  | {
+      readonly kind: "transcript";
+      readonly id: string;
+      readonly entries: readonly { readonly speaker: string; readonly text: string }[];
+    }
+  | {
+      readonly kind: "image";
+      readonly id: string;
+      readonly src: string | null;
+      readonly alt: string;
+      readonly status: string;
+    };
+
+export interface ChatResourceSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly card: ChatValdiResourceCard;
+  readonly diffOpen?: boolean;
+  readonly onToggleDiff?: (open: boolean) => void;
+  readonly allFilesOpen?: boolean;
+  readonly onToggleAllFiles?: (open: boolean) => void;
+  readonly planExpanded?: boolean;
+  readonly onTogglePlanExpanded?: (open: boolean) => void;
+  readonly todoPopupOpen?: boolean;
+  readonly onToggleTodoPopup?: (open: boolean) => void;
+  readonly onOpenFile?: (path: string) => void;
+  readonly onReviewTurnDiff?: (path?: string) => void;
+  readonly onCopyText?: (text: string) => void;
+  readonly onDownloadPlan?: (rawText: string, title: string) => void;
+  readonly onRetry?: () => void;
+  readonly onOpenAutomation?: () => void;
+  readonly onOpenImage?: (src: string, alt: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export type ChatValdiInteractionModel =
+  | {
+      readonly kind: "approval";
+      readonly id: string;
+      readonly requestId: string;
+      readonly identityLabel: "Terminal" | "Internet access" | "Edit files" | "Ask permission";
+      readonly title: string;
+      readonly commandSubtitle: string | null;
+      readonly description: string | null;
+      readonly details: readonly { readonly label: string; readonly value: string }[];
+      readonly state: "pending" | "accepted" | "declined" | "cancelled";
+      readonly disabled: boolean;
+      readonly submitting: boolean;
+      readonly error: string | null;
+      readonly allowOnce: boolean;
+      readonly allowDeny: boolean;
+      readonly allowAlways: boolean;
+      readonly approveLabel: string;
+      readonly scopedLabel: string | null;
+      readonly leadingNetworkLabel: string | null;
+    }
+  | {
+      readonly kind: "question";
+      readonly id: string;
+      readonly requestId: string;
+      readonly state: "pending" | "answered" | "cancelled";
+      readonly stepLabel: string | null;
+      readonly header: string | null;
+      readonly prompt: string;
+      readonly detail: string | null;
+      readonly multiSelect: boolean;
+      readonly options: readonly {
+        readonly id: string;
+        readonly label: string;
+        readonly description: string | null;
+        readonly selected: boolean;
+      }[];
+      readonly allowOther: boolean;
+      readonly otherValue: string;
+      readonly canGoBack: boolean;
+      readonly isLastQuestion: boolean;
+      readonly submitLabel: string;
+      readonly disabled: boolean;
+      readonly submitting: boolean;
+      readonly error: string | null;
+      readonly settledSummary: string | null;
+    }
+  | {
+      readonly kind: "async-question";
+      readonly id: string;
+      readonly titleBlocks: readonly ChatValdiDocBlock[];
+      readonly options: readonly {
+        readonly index: number;
+        readonly label: string;
+        readonly selected: boolean;
+      }[];
+      readonly otherText: string;
+      readonly state: "pending" | "answered" | "expired";
+      readonly queued: boolean;
+      readonly submitting: boolean;
+      readonly answeredValue: string | null;
+      readonly error: string | null;
+      readonly canAnswer: boolean;
+    };
+
+export type ChatValdiApprovalDecision =
+  | "approve-once"
+  | "approve-scoped"
+  | "approve-always"
+  | "approve-network-host"
+  | "decline";
+
+export interface ChatInteractionSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly card: ChatValdiInteractionModel;
+  readonly denyLabel?: string;
+  readonly otherPlaceholder?: string;
+  readonly customAnswerPlaceholder?: string;
+  readonly sendAnswerLabel?: string;
+  readonly onApprovalDecision?: (decision: ChatValdiApprovalDecision) => void;
+  readonly onSelectQuestionOption?: (optionId: string) => void;
+  readonly onChangeQuestionOther?: (value: string) => void;
+  readonly onBackQuestion?: () => void;
+  readonly onSkipQuestion?: () => void;
+  readonly onSubmitQuestion?: () => void;
+  readonly onSelectAsyncOption?: (index: number) => void;
+  readonly onChangeAsyncOther?: (value: string) => void;
+  readonly onSubmitAsyncAnswer?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export declare const ChatAttachmentChipsView: ValdiComponentConstructor<ChatAttachmentChipsViewProps>;
+export declare const ChatCodeBlockView: ValdiComponentConstructor<ChatCodeBlockViewProps>;
+export declare const ChatDocumentView: ValdiComponentConstructor<ChatDocumentViewProps>;
+export declare const ChatMediaGridView: ValdiComponentConstructor<ChatMediaGridViewProps>;
+export declare const ChatQuoteCardView: ValdiComponentConstructor<ChatQuoteCardViewProps>;
+export declare const ChatMessageSurface: ValdiComponentConstructor<ChatMessageSurfaceProps>;
+export declare const ChatActivitySurface: ValdiComponentConstructor<ChatActivitySurfaceProps>;
+export declare const ChatThinkingSurface: ValdiComponentConstructor<ChatThinkingSurfaceProps>;
+export declare const ChatResourceSurface: ValdiComponentConstructor<ChatResourceSurfaceProps>;
+export declare const ChatInteractionSurface: ValdiComponentConstructor<ChatInteractionSurfaceProps>;
+
+export interface ChatValdiHookStatRow {
+  readonly id: string;
+  readonly name: string;
+  readonly statusLabel: string;
+  readonly durationLabel?: string;
+  readonly failed?: boolean;
+}
+
+export interface ChatTurnActionsSurfaceProps {
+  readonly id: string;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly visible: boolean;
+  readonly reserveSpace?: boolean;
+  readonly hasContributedSlot?: boolean;
+  readonly canCopy?: boolean;
+  readonly copyLabel: string;
+  readonly copiedLabel: string;
+  readonly showFork?: boolean;
+  readonly forkDisabled?: boolean;
+  readonly forkBusy?: boolean;
+  readonly forkLabel: string;
+  readonly forkError?: string | null;
+  readonly showRetry?: boolean;
+  readonly retryLabel: string;
+  readonly showHookStats?: boolean;
+  readonly hookBusy?: boolean;
+  readonly hookLabel: string;
+  readonly hookSummaryTitle?: string;
+  readonly hookRows?: readonly ChatValdiHookStatRow[];
+  readonly timestampText?: string | null;
+  readonly timestampTooltip?: string;
+  readonly onCopy?: () => void;
+  readonly onFork?: () => void;
+  readonly onRetry?: () => void;
+  readonly onInspectHooks?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ChatScrollToBottomSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly show: boolean;
+  readonly label: string;
+  readonly showWorkingDots?: boolean;
+  readonly onPress: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ChatReplyBannerSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly authorLabel: string;
+  readonly preview: string;
+  readonly cancelLabel: string;
+  readonly onCancel: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ImValdiAvatarMember {
+  readonly id: string;
+  readonly initial: string;
+  readonly avatarUrl?: string | null;
+  readonly isBot?: boolean;
+}
+
+export interface ImChannelHeaderSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title: string;
+  readonly avatarMembers: readonly ImValdiAvatarMember[];
+  readonly assistantOnline?: boolean;
+  readonly assistantOnlineLabel?: string;
+  readonly statusText?: string | null;
+  readonly crewDeskLabel?: string | null;
+  readonly latestMessagesLabel?: string | null;
+  readonly groupMembersLabel?: string | null;
+  readonly moreOptionsLabel?: string | null;
+  readonly settingsMenuLabel?: string | null;
+  readonly onOpenCrewDesk?: () => void;
+  readonly onJumpLatestMessages?: () => void;
+  readonly onOpenGroupMembers?: () => void;
+  readonly onOpenAssistantSettings?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ImValdiWorkTaskItem {
+  readonly id: string;
+  readonly title: string;
+  readonly statusLabel: string;
+}
+
+export interface ImDockStatusSurfaceProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly unreadMentionLabel?: string | null;
+  readonly unreadMentionAriaLabel?: string;
+  readonly unreadMentionDisabled?: boolean;
+  readonly workSummaryStatus?: string | null;
+  readonly workSummaryTitle?: string | null;
+  readonly workCount?: number;
+  readonly workModalTitle?: string;
+  readonly workEmptyLabel?: string;
+  readonly workItems?: readonly ImValdiWorkTaskItem[];
+  readonly notices?: readonly { readonly key: string; readonly text: string; readonly tone?: "neutral" | "warning" }[];
+  readonly readonlyBannerText?: string | null;
+  readonly onJumpUnreadMention?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ImChatSwitcherTriggerProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ImChatSwitcherCardItem {
+  readonly id: string;
+  readonly title: string;
+  readonly preview: string;
+  readonly dateLabel?: string;
+  readonly unreadBadge?: string;
+  readonly current: boolean;
+  readonly isBot?: boolean;
+  readonly initial: string;
+  readonly avatarUrl?: string | null;
+}
+
+export interface ImChatSwitcherModalProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly searchPlaceholder: string;
+  readonly query: string;
+  readonly emptyText: string;
+  readonly footerCountLabel: string;
+  readonly doneLabel: string;
+  readonly items: readonly ImChatSwitcherCardItem[];
+  readonly onChangeQuery: (query: string) => void;
+  readonly onSelectChat: (id: string) => void;
+  readonly onClose: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export interface ImForwardDestinationItem {
+  readonly id: string;
+  readonly title: string;
+  readonly initial: string;
+  readonly isBot?: boolean;
+  readonly selected: boolean;
+}
+
+export interface ImForwardModalProps {
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly mode: "forward" | "share";
+  readonly title: string;
+  readonly description: string;
+  readonly previewText: string;
+  readonly destinationLabel?: string;
+  readonly query?: string;
+  readonly loadingText?: string;
+  readonly emptyText?: string;
+  readonly destinations?: readonly ImForwardDestinationItem[];
+  readonly errorText?: string;
+  readonly busy?: boolean;
+  readonly canConfirm?: boolean;
+  readonly cancelLabel: string;
+  readonly confirmLabel?: string;
+  readonly downloadLabel?: string;
+  readonly retryLabel?: string;
+  readonly onChangeQuery?: (query: string) => void;
+  readonly onSelectDestination?: (id: string) => void;
+  readonly onCancel: () => void;
+  readonly onConfirm?: () => void;
+  readonly onDownload?: () => void;
+  readonly onRetry?: () => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export declare const ChatTurnActionsSurface: ValdiComponentConstructor<ChatTurnActionsSurfaceProps>;
+export declare const ChatScrollToBottomSurface: ValdiComponentConstructor<ChatScrollToBottomSurfaceProps>;
+export declare const ChatReplyBannerSurface: ValdiComponentConstructor<ChatReplyBannerSurfaceProps>;
+export declare const ImChannelHeaderSurface: ValdiComponentConstructor<ImChannelHeaderSurfaceProps>;
+export declare const ImDockStatusSurface: ValdiComponentConstructor<ImDockStatusSurfaceProps>;
+export declare const ImChatSwitcherTriggerSurface: ValdiComponentConstructor<ImChatSwitcherTriggerProps>;
+export declare const ImChatSwitcherModalSurface: ValdiComponentConstructor<ImChatSwitcherModalProps>;
+export declare const ImForwardModalSurface: ValdiComponentConstructor<ImForwardModalProps>;
+
+export interface MobileNativeChatLabels {
+  readonly sidebarButton: string;
+  readonly newChatButton: string;
+  readonly searchButton: string;
+  readonly rightPanelButton: string;
+  readonly loadOlder: string;
+  readonly loadingOlder: string;
+  readonly backToLatest: string;
+  readonly copyCode: string;
+  readonly copied: string;
+  readonly copyCommand: string;
+  readonly copyOutput: string;
+  readonly copyResponse: string;
+  readonly copyMessage: string;
+  readonly forkTurn: string;
+  readonly retryTurn: string;
+  readonly hooksLabel: string;
+  readonly hooksSummary: string;
+  readonly reviewDiff: string;
+  readonly showMoreFiles: string;
+  readonly showFewerFiles: string;
+  readonly writingPlan: string;
+  readonly copyPlan: string;
+  readonly expandPlan: string;
+  readonly collapsePlan: string;
+  readonly denyApproval: string;
+  readonly otherOptionPlaceholder: string;
+  readonly sendAnswer: string;
+  readonly closePreview?: string;
+  readonly openOriginal?: string;
+  readonly cancelAction?: string;
+  readonly quoteReply?: string;
+}
+
+export interface MobileNativeChatHeaderModel {
+  readonly title: string;
+  readonly subtitle?: string | null;
+  readonly isStreaming?: boolean;
+  readonly isReconnecting?: boolean;
+  readonly showSidebarButton?: boolean;
+  readonly showSearchButton?: boolean;
+  readonly showNewChatButton?: boolean;
+  readonly showRightPanelButton?: boolean;
+  readonly rightPanelActive?: boolean;
+}
+
+export interface MobileNativeChatEmptyModel {
+  readonly heading: string;
+  readonly description?: string | null;
+  readonly workspaceLabel?: string | null;
+  readonly hostLabel?: string | null;
+}
+
+export type MobileNativeChatTimelineItem =
+  | {
+      readonly kind: "user-message";
+      readonly key: string;
+      readonly id: string;
+      readonly blocks: readonly ChatValdiDocBlock[];
+      readonly attachments?: readonly ChatValdiAttachmentChip[];
+      readonly mediaItems?: readonly ChatValdiMediaItem[];
+      readonly replyQuote?: ChatValdiReplyQuote;
+      readonly timestampText?: string;
+      readonly statusBadge?: { readonly label: string; readonly tone: "neutral" | "accent" | "warning" | "danger" };
+      readonly copyText?: string;
+    }
+  | {
+      readonly kind: "activity";
+      readonly key: string;
+      readonly id: string;
+      readonly showOuterToggle: boolean;
+      readonly initialOuterOpen: boolean;
+      readonly outerWorking: boolean;
+      readonly outerHeaderLabel: string | null;
+      readonly preToggleGroups: readonly ChatValdiActivityGroup[];
+      readonly bodyGroups: readonly ChatValdiActivityGroup[];
+      readonly inlineSubagentRow: Extract<ChatValdiActivityRow, { readonly kind: "subagent" }> | null;
+    }
+  | {
+      readonly kind: "reasoning";
+      readonly key: string;
+      readonly id: string;
+      readonly active: boolean;
+      readonly header: string;
+      readonly bodyBlocks: readonly ChatValdiDocBlock[];
+      readonly canExpand: boolean;
+      readonly initialOpen?: boolean;
+    }
+  | {
+      readonly kind: "assistant-text";
+      readonly key: string;
+      readonly id: string;
+      readonly blocks: readonly ChatValdiDocBlock[];
+    }
+  | {
+      readonly kind: "resource";
+      readonly key: string;
+      readonly id: string;
+      readonly turnId?: string;
+      readonly card: ChatValdiResourceCard;
+    }
+  | {
+      readonly kind: "thinking-placeholder";
+      readonly key: string;
+      readonly id: string;
+      readonly label: string;
+    }
+  | {
+      readonly kind: "turn-actions";
+      readonly key: string;
+      readonly id: string;
+      readonly turnId: string;
+      readonly visible: boolean;
+      readonly canCopy: boolean;
+      readonly copyText: string;
+      readonly showFork: boolean;
+      readonly forkDisabled?: boolean;
+      readonly forkBusy?: boolean;
+      readonly forkError?: string | null;
+      readonly showRetry: boolean;
+      readonly showHookStats: boolean;
+      readonly hookBusy?: boolean;
+      readonly hookRows?: readonly ChatValdiHookStatRow[];
+      readonly timestampText?: string | null;
+    };
+
+export interface MobileNativeChatComposerData {
+  readonly visible: boolean;
+  readonly presentation?: "workbench" | "message";
+  readonly value: string;
+  readonly inlineSpans?: readonly ComposerInlineTokenSpan[];
+  readonly bufferSync?: ComposerBufferSyncCommand;
+  readonly focusRequest?: ComposerFocusCommand;
+  readonly placeholder?: string;
+  readonly placeholderPending?: boolean;
+  readonly returnSubmits?: boolean;
+  readonly isStreaming: boolean;
+  readonly isRecovering?: boolean;
+  readonly isUnstable?: boolean;
+  readonly isStopping?: boolean;
+  readonly disabled?: boolean;
+  readonly submissionDisabled?: boolean;
+  readonly draftError?: string;
+  readonly dismissErrorLabel?: string;
+  readonly replyBanner?: ComposerReplyBannerViewModel | null;
+  readonly localQueuedItems?: readonly ComposerLocalQueuedItem[];
+  readonly queuedItems?: readonly ComposerServerQueuedItem[];
+  readonly queueHeaderLabel?: string;
+  readonly queuePaused?: boolean;
+  readonly queueResumeLabel?: string;
+  readonly contextChips?: readonly ComposerContextChipItem[];
+  readonly contextChipsAriaLabel?: string;
+  readonly handoffCard?: ComposerSurfaceProps["handoffCard"];
+  readonly contextCards?: readonly ComposerContextCardItem[];
+  readonly attachments?: readonly ComposerAttachmentCardItem[];
+  readonly attachmentsAriaLabel?: string;
+  readonly suggestions?: ComposerSuggestionsViewModel | null;
+  readonly dictation?: ComposerDictationViewModel | null;
+  readonly attachmentsEnabled?: boolean;
+  readonly addLabel?: string;
+  readonly attachFilesLabel?: string;
+  readonly executionHostLabel?: string;
+  readonly modelDisplayOnly?: boolean;
+  readonly modelLabel?: string;
+  readonly effortLabel?: string;
+  readonly fastActive?: boolean;
+  readonly modelSelectionError?: boolean;
+  readonly modelTriggerTitle?: string;
+  readonly showPermissions?: boolean;
+  readonly permissionsLabel?: string;
+  readonly permissionsTitle?: string;
+  readonly permissionsAriaLabel?: string;
+  readonly permissionsOpen?: boolean;
+  readonly permissionItems?: readonly ComposerPermissionItem[];
+  readonly permissionsStatusText?: string;
+  readonly permissionsStatusError?: boolean;
+  readonly mentionSuggestionsEnabled?: boolean;
+  readonly mentionButtonLabel?: string;
+  readonly stopVisible?: boolean;
+  readonly primaryAction: ComposerPrimaryActionKind;
+  readonly primaryActionLabel: string;
+  readonly stopLabel?: string;
+  readonly primaryDisabled: boolean;
+}
+
+export interface MobileNativeChatSurfaceProps {
+  readonly conversationKey: string;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly transparentStage?: boolean;
+  readonly safeAreaTop?: number;
+  readonly safeAreaBottom?: number;
+  readonly keyboardHeight?: number;
+  readonly scrollToBottomSeq?: number;
+  readonly hasOlderHistory?: boolean;
+  readonly loadingOlderHistory?: boolean;
+  readonly bannerMessage?: string | null;
+  readonly bannerTone?: "neutral" | "warning" | "danger";
+  readonly header: MobileNativeChatHeaderModel;
+  readonly emptyState?: MobileNativeChatEmptyModel | null;
+  readonly items: readonly MobileNativeChatTimelineItem[];
+  readonly activeTodo?: ChatValdiResourceCard | null;
+  readonly pendingInteraction?: ChatValdiInteractionModel | null;
+  readonly composer: MobileNativeChatComposerData;
+  readonly labels: MobileNativeChatLabels;
+  readonly onAction?: (action: string, payloadJson: string) => void;
+  readonly onHaptic?: (style: string) => void;
+}
+
+export declare const MobileNativeChatSurface: ValdiComponentConstructor<MobileNativeChatSurfaceProps>;
+
+export interface BrandMarkProps {
+  readonly size?: number;
+  readonly dark?: boolean;
+  readonly productName?: string;
+}
+export declare const BrandMark: ValdiComponentConstructor<BrandMarkProps>;
+
+export interface EdgeFadeScrimProps {
+  readonly edge: "top" | "bottom";
+  readonly dark?: boolean;
+  readonly tone?: "canvas" | "surface";
+  readonly height: number;
+  readonly offset?: number;
+}
+export declare const EdgeFadeScrim: ValdiComponentConstructor<EdgeFadeScrimProps>;
+
+export interface GlassIconPillProps {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly iconSize?: number;
+  readonly size?: number;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly selected?: boolean;
+  readonly disabled?: boolean;
+  readonly forceSelfDrawn?: boolean;
+  readonly haptic?: HapticStyle;
+  readonly onPress: () => void;
+}
+export declare const GlassIconPill: ValdiComponentConstructor<GlassIconPillProps>;
+export declare function parseIosMajorVersion(versionRaw: string | undefined | null): number;
+export declare function shouldUseNativeIos26LiquidGlass(forceSelfDrawn?: boolean): boolean;
+export declare function buildHollowCapsuleRingPath(
+  width: number,
+  height: number,
+  ringThickness?: number,
+): Uint8Array;
+
+export interface GlassActionGroupItem {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly selected?: boolean;
+  readonly disabled?: boolean;
+  readonly haptic?: HapticStyle;
+  readonly onPress: () => void;
+}
+
+export interface GlassActionGroupPillProps {
+  readonly id?: string;
+  readonly items: readonly GlassActionGroupItem[];
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly height?: number;
+  readonly iconSize?: number;
+  readonly forceSelfDrawn?: boolean;
+}
+export declare const GlassActionGroupPill: ValdiComponentConstructor<GlassActionGroupPillProps>;
+
+export interface MediaLightboxItem {
+  readonly id: string;
+  readonly src: string;
+  readonly alt?: string;
+  readonly caption?: string;
+}
+
+export interface MediaLightboxProps {
+  readonly open: boolean;
+  readonly items: readonly MediaLightboxItem[];
+  readonly activeIndex: number;
+  readonly safeAreaTop?: number;
+  readonly safeAreaBottom?: number;
+  readonly closeLabel: string;
+  readonly previousLabel?: string;
+  readonly nextLabel?: string;
+  readonly openExternalLabel?: string;
+  readonly onChangeIndex?: (index: number) => void;
+  readonly onOpenExternal?: (src: string) => void;
+  readonly onDismiss: () => void;
+}
+export declare const MediaLightbox: ValdiComponentConstructor<MediaLightboxProps>;
+
+export interface PopoverMenuItem {
+  readonly id: string;
+  readonly label: string;
+  readonly subtitle?: string;
+  readonly icon?: IconName;
+  readonly selected?: boolean;
+  readonly destructive?: boolean;
+  readonly disabled?: boolean;
+  readonly sectionHeading?: string;
+}
+
+export interface PopoverMenuProps {
+  readonly open: boolean;
+  readonly dark?: boolean;
+  readonly touch?: boolean;
+  readonly title?: string;
+  readonly previewText?: string;
+  readonly items: readonly PopoverMenuItem[];
+  readonly presentation?: "auto" | "sheet" | "anchored";
+  readonly anchorX?: number;
+  readonly anchorY?: number;
+  readonly viewportWidth?: number;
+  readonly viewportHeight?: number;
+  readonly safeAreaBottom?: number;
+  readonly cancelLabel?: string;
+  readonly onSelect: (id: string) => void;
+  readonly onDismiss: () => void;
+}
+export declare const PopoverMenu: ValdiComponentConstructor<PopoverMenuProps>;
 
 export declare const lightColors: ColorTokens;
 export declare const darkColors: ColorTokens;

@@ -3,9 +3,43 @@ import * as DropdownMenu from "@opencraft/design-system-web/dropdown-menu";
 import { isTouchInteraction, isTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { ModelIcon, LightningIcon } from "@opencraft/design-system-web/action-icons";
 import { useIntl } from "@opencraft/i18n/react";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { hasNativeValdiModelSheet } from "./native-model-picker-bridge";
-import type { useInputAuxiliaryMenuFocus } from "./use-input-auxiliary-menu-focus";
+import { queryAllMenuFocusables, type useInputAuxiliaryMenuFocus } from "./use-input-auxiliary-menu-focus";
+
+type ComposerModelMenuModule = typeof import("./composer-model-menu");
+let cachedComposerModelMenu: ComposerModelMenuModule | null = null;
+let pendingComposerModelMenu: Promise<ComposerModelMenuModule> | null = null;
+
+export function preloadComposerModelMenu(): Promise<ComposerModelMenuModule> {
+  if (cachedComposerModelMenu) return Promise.resolve(cachedComposerModelMenu);
+  if (!pendingComposerModelMenu) {
+    pendingComposerModelMenu = import("./composer-model-menu").then(mod => {
+      cachedComposerModelMenu = mod;
+      void mod.preloadValdiModelPicker();
+      return mod;
+    });
+  }
+  return pendingComposerModelMenu;
+}
+
+export function DeferredComposerModelMenu(
+  props: ComponentProps<ComposerModelMenuModule["ComposerModelMenu"]>,
+) {
+  const [mod, setMod] = useState<ComposerModelMenuModule | null>(() => cachedComposerModelMenu);
+  useEffect(() => {
+    if (mod) return undefined;
+    let cancelled = false;
+    void preloadComposerModelMenu().then(loaded => {
+      if (!cancelled) setMod(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mod]);
+  if (!mod) return null;
+  return <mod.ComposerModelMenu {...props} />;
+}
 
 /** The same menu owns source browsing, model choices and supported controls. */
 export function ComposerModelPicker({ policyRestricted, label, fullLabel, effortLabel, disabled, open, onOpenChange,
@@ -25,6 +59,21 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
   const intl = useIntl();
   const content = useRef<HTMLDivElement | null>(null);
   const nativeSheet = hasNativeValdiModelSheet();
+
+  useEffect(() => {
+    if (disabled || nativeSheet || typeof window === "undefined") return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(() => { void preloadComposerModelMenu(); }, { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => { void preloadComposerModelMenu(); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [disabled, nativeSheet]);
+
   const contentFocus = { ...focus.contentProps, onOpenAutoFocus(event: Event) {
     focus.contentProps.onOpenAutoFocus(event);
     if (!event.defaultPrevented) {
@@ -33,16 +82,19 @@ export function ComposerModelPicker({ policyRestricted, label, fullLabel, effort
       const doc = content.current?.ownerDocument;
       const touchMode = Boolean(doc && (isTouchInteraction(doc) || isTouchPresentation(doc)));
       const selector = touchMode
-        ? '[role="slider"], [role="menuitem"][data-selected], [role="menuitem"]:not([data-disabled])'
-        : '[role="slider"], input[type="search"], [role="menuitem"]:not([data-disabled])';
-      (content.current?.querySelector<HTMLElement>(selector) ?? content.current)?.focus({ preventScroll: true });
+        ? '.oc-segment-option[aria-checked="true"], [role="slider"], .oc-model-choice-row[data-selected="true"], .oc-model-choice-row:not([aria-disabled="true"]), [role="menuitem"][data-selected], [role="menuitem"]:not([data-disabled])'
+        : '.oc-segment-option[aria-checked="true"], [role="slider"], input#oc-model-search, input[type="search"], .oc-model-choice-row:not([aria-disabled="true"]), [role="menuitem"]:not([data-disabled])';
+      const target = queryAllMenuFocusables(content.current, selector)[0] ?? content.current;
+      target?.focus({ preventScroll: true });
     }
   } };
   return <DropdownMenu.Root open={open} onOpenChange={onOpenChange} dismissOnWindowBlur={!nativeSheet}>
     <div className="opencraft-composer-picker opencraft-composer-picker--intelligence">
       <DropdownMenu.Trigger asChild>
         <DisclosureButton {...focus.triggerProps} className="opencraft-composer-mode opencraft-composer-mode--intelligence opencraft-composer-mode--depth"
-          type="button" disabled={disabled} aria-label={fullLabel} title={fullLabel}>
+          type="button" disabled={disabled} aria-label={fullLabel} title={fullLabel}
+          onPointerEnter={event => { if (event.pointerType === "mouse" && !nativeSheet) void preloadComposerModelMenu(); }}
+          onFocus={() => { if (!nativeSheet) void preloadComposerModelMenu(); }}>
           <ModelIcon className="opencraft-composer-mode__model-icon" size={16} aria-hidden="true" />
           <span className="opencraft-composer-mode__model-label">{label}</span>
           {effortLabel ? <span className="opencraft-composer-mode__effort-label">{effortLabel}</span> : null}

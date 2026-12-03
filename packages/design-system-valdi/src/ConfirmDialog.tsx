@@ -1,8 +1,8 @@
 import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { StatefulComponent } from "valdi_core/src/Component";
 import { Button } from "./Button";
+import { resolveEnvironment } from "./Environment";
 import { triggerHaptic } from "./haptics";
-import { themeColors, themeMetrics } from "./tokens";
 
 type Props = {
   id: string;
@@ -34,10 +34,9 @@ export class ConfirmDialog extends StatefulComponent<Props, State> {
   }
 
   onRender(): void {
-    const { id, title, message, cancelTitle, confirmTitle, destructive, touch, disabled, dark, onCancel, onConfirm } =
+    const { id, title, message, cancelTitle, confirmTitle, destructive, disabled, onCancel, onConfirm } =
       this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { touch, dark, c, m } = resolveEnvironment(this);
     const entered = this.state.entered;
 
     <view

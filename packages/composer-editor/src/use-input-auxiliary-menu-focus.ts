@@ -6,6 +6,20 @@ function editorHasFocus(editor: HTMLElement | null): boolean {
   return editor.contains(root.activeElement);
 }
 
+export function queryAllMenuFocusables<T extends HTMLElement = HTMLElement>(
+  container: HTMLElement | null | undefined,
+  selector: string,
+): T[] {
+  if (!container) return [];
+  const results = Array.from(container.querySelectorAll<T>(selector));
+  for (const host of Array.from(container.querySelectorAll<HTMLElement>("[data-valdi-surface] > div"))) {
+    if (host.shadowRoot) {
+      results.push(...Array.from(host.shadowRoot.querySelectorAll<T>(selector)));
+    }
+  }
+  return results;
+}
+
 /** Opt-in presentation adapter for non-modal Radix menus beside an editor.
  * Pointer editing keeps its existing focus lease; keyboard/AT retain Radix focus.
  * No keyboard API, timer, selection rewrite or blur/refocus loop is involved.
@@ -34,8 +48,11 @@ export function useInputAuxiliaryMenuFocus(options: {
       if (!preserve.current || !editorHasFocus(editor) || event.isComposing || event.keyCode === 229) return;
       if (event.target instanceof Node && content.current?.contains(event.target)) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        const items = content.current?.querySelectorAll<HTMLElement>(':is([role^="menuitem"], [role="slider"]):not([aria-disabled="true"])');
-        const target = event.key === "ArrowUp" ? items?.[items.length - 1] : items?.[0];
+        const items = queryAllMenuFocusables(
+          content.current,
+          ':is([role^="menuitem"], [role="slider"], .oc-segment-option, .oc-model-choice-row):not([aria-disabled="true"])',
+        );
+        const target = event.key === "ArrowUp" ? items[items.length - 1] : items[0];
         if (target) {
           preserve.current = false;
           event.preventDefault();
@@ -88,8 +105,8 @@ export function useInputAuxiliaryMenuFocus(options: {
         if (!preserve.current) return;
         const editor = latest.current.getEditor();
         if (!editorHasFocus(editor)) { preserve.current = false; return; }
-        const target = event.target as Element;
-        if (target.closest('input, textarea, [contenteditable="true"], a[href]')) {
+        const path = typeof event.nativeEvent.composedPath === "function" ? event.nativeEvent.composedPath() : [event.target];
+        if (path.some(node => node instanceof Element && node.matches('input, textarea, [contenteditable="true"], a[href]'))) {
           preserve.current = false;
           return;
         }

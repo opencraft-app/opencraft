@@ -22,7 +22,7 @@ import type {
   AgentUsageSnapshot,
   AgentUsageWindow,
 } from "@opencraft/appserver-protocol";
-import { useAppServerHosts } from "../runtime/appserver-runtime-context";
+import { useWorkbenchCatalogServices } from "../runtime/appserver-runtime-context";
 import {
   buildUsageMachineOptions,
   isQuotaRelevantThreadId,
@@ -160,7 +160,7 @@ function useAgentUsageSnapshot({
 
 export function AgentUsage({ hostId, threadId, busy }: { hostId: string; threadId: string | null; busy: boolean }) {
   const intl = useIntl();
-  const { agentRuntimes, threadAttention, profiles, hosts } = useAppServerHosts();
+  const { agentRuntimes, threadAttention, profiles, hosts } = useWorkbenchCatalogServices();
   const scope = useSyncExternalStore(threadAttention.subscribe, () => threadAttention.getScope() ?? "anonymous");
 
   const hostIdsKey = hosts.map(host => host.hostId).join("\0");
@@ -653,7 +653,7 @@ export function ConversationContextUsage({
   readonly portalContainer?: HTMLElement | null;
   readonly onOpenTokenUsage?: () => void;
 }) {
-  const { agentRuntimes, threadAttention, profiles } = useAppServerHosts();
+  const { agentRuntimes, threadAttention, profiles } = useWorkbenchCatalogServices();
   const scope = useSyncExternalStore(threadAttention.subscribe, () => threadAttention.getScope() ?? "anonymous");
   const subscribe = useCallback((listener: () => void) => agentRuntimes.subscribe(hostId, listener), [agentRuntimes, hostId]);
   const read = useCallback(() => agentRuntimes.getSnapshot(hostId).phase, [agentRuntimes, hostId]);

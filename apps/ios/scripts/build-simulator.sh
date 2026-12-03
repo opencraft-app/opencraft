@@ -35,6 +35,7 @@ xcodebuild \
 app_path="$derived_data/Build/Products/Debug-iphonesimulator/OpenCraft.app"
 test -s "$app_path/Frameworks/OpenCraftValdi.framework/OpenCraftValdi"
 test -s "$app_path/Frameworks/OpenCraftValdi.framework/opencraft_design_valdi.valdimodule"
+find "$app_path/Frameworks/OpenCraftValdi.framework" -exec touch {} +
 /usr/bin/codesign --force --sign - "$app_path/Frameworks/OpenCraftValdi.framework"
 /usr/bin/codesign --force --sign - --preserve-metadata=entitlements "$app_path"
 test -d "$app_path/WebBundle/mobile-resources"

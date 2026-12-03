@@ -397,6 +397,127 @@ test("model picker sheet requests and events preserve typed runtime boundaries",
   );
 });
 
+test("native 120fps chat surface requests and inbound actions enforce session, stageRect, and payload boundaries", () => {
+  const chatIdentity = {
+    version: 1 as const,
+    runtimeId: "native-chat-doc",
+    capabilities: { valdi: true, valdiModelSheet: true, valdiNativeChat: true },
+  };
+  const largeItemsPayload = Array.from({ length: 120 }, (_, i) => ({
+    kind: "assistant-text",
+    key: `txt:${i}`,
+    id: `blk-${i}`,
+    blocks: [{ kind: "paragraph", key: `p-${i}`, spans: [{ kind: "text", text: "x".repeat(650) }] }],
+  }));
+  const presentReq = {
+    ...chatIdentity,
+    type: "native-chat-present",
+    sessionId: "1",
+    stageRect: { x: 240, y: 0, width: 954, height: 834 },
+    viewModel: {
+      conversationKey: "thread:mac:t1",
+      items: largeItemsPayload,
+    },
+  };
+  const rawPresent = JSON.stringify(presentReq);
+  assert.ok(rawPresent.length > 65536, "Expected multi-turn native chat payload to exceed legacy 64KB non-chat limit");
+  const parsedPresent = parseMobileContainerRequest(rawPresent, chatIdentity.runtimeId);
+  assert.equal(parsedPresent?.type, "native-chat-present");
+
+  const updateReq = {
+    ...chatIdentity,
+    type: "native-chat-update",
+    sessionId: "1",
+    viewModel: { conversationKey: "thread:mac:t1", items: [] },
+  };
+  assert.equal(parseMobileContainerRequest(JSON.stringify(updateReq), chatIdentity.runtimeId)?.type, "native-chat-update");
+
+  const dismissReq = {
+    ...chatIdentity,
+    type: "native-chat-dismiss",
+    sessionId: "1",
+  };
+  assert.equal(parseMobileContainerRequest(JSON.stringify(dismissReq), chatIdentity.runtimeId)?.type, "native-chat-dismiss");
+
+  // Reject negative/zero stageRect, invalid sessionId, or retired runtimeId
+  assert.equal(
+    parseMobileContainerRequest(
+      JSON.stringify({ ...presentReq, stageRect: { x: 0, y: 0, width: 0, height: 834 } }),
+      chatIdentity.runtimeId,
+    ),
+    null,
+  );
+  assert.equal(
+    parseMobileContainerRequest(JSON.stringify({ ...presentReq, sessionId: "../escape" }), chatIdentity.runtimeId),
+    null,
+  );
+  assert.equal(parseMobileContainerRequest(rawPresent, "retired-doc"), null);
+
+  // Inbound native-chat-action validation
+  assert.equal(
+    isMobileContainerEvent(
+      {
+        ...chatIdentity,
+        type: "native-chat-action",
+        sessionId: "1",
+        action: "composer-text-change",
+        payloadJson: '{"text":"hello","selectionStart":5,"selectionEnd":5}',
+      },
+      chatIdentity.runtimeId,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileContainerEvent(
+      {
+        ...chatIdentity,
+        type: "native-chat-action",
+        sessionId: "1",
+        action: "../bad-action",
+        payloadJson: "{}",
+      },
+      chatIdentity.runtimeId,
+    ),
+    false,
+  );
+});
+
+test("switch-bundled-shell validates mode and stays scoped to the active container runtime", () => {
+  const shellIdentity = {
+    version: 1 as const,
+    runtimeId: "shell-switch-doc",
+    capabilities: { valdi: true, valdiPureNativeShell: true },
+  };
+  assert.deepEqual(
+    parseMobileContainerRequest(
+      JSON.stringify({ ...shellIdentity, type: "switch-bundled-shell", mode: "pure-native" }),
+      shellIdentity.runtimeId,
+    ),
+    { ...shellIdentity, type: "switch-bundled-shell", mode: "pure-native" },
+  );
+  assert.deepEqual(
+    parseMobileContainerRequest(
+      JSON.stringify({ ...shellIdentity, type: "switch-bundled-shell", mode: "web" }),
+      shellIdentity.runtimeId,
+    ),
+    { ...shellIdentity, type: "switch-bundled-shell", mode: "web" },
+  );
+  assert.equal(
+    parseMobileContainerRequest(
+      JSON.stringify({ ...shellIdentity, type: "switch-bundled-shell", mode: "hybrid" }),
+      shellIdentity.runtimeId,
+    ),
+    null,
+  );
+  assert.equal(
+    parseMobileContainerRequest(
+      JSON.stringify({ ...shellIdentity, type: "switch-bundled-shell", mode: "pure-native" }),
+      "retired-doc",
+    ),
+    null,
+  );
+});
+
 test("inbound-link routes Desktop Remote Control #code= QR pairing and /s/ share links to Cloud Relay while keeping direct servers on mobile-connection", () => {
   const linkIdentity = { version: 1 as const, runtimeId: "inbound-link-doc", capabilities: { qrScanner: true } };
   const desktopQr =

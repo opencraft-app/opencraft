@@ -31,6 +31,7 @@ import type {
 import { useStableEvent } from "@opencraft/react-runtime";
 import {
   type ReactNode,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -89,19 +90,26 @@ interface PendingScrollRequest {
   readonly turnKey: string;
 }
 
-function MeasuredTurnRow({
+const MeasuredTurnRow = memo(function MeasuredTurnRow({
+  entry,
+  isLatest,
   turnKey,
   constrainedHeightPx,
   observeTurn,
-  children,
+  renderTurn,
 }: {
+  readonly entry: TimelineTurnView;
+  readonly isLatest: boolean;
   readonly turnKey: string;
   readonly constrainedHeightPx: number | undefined;
   readonly observeTurn: (
     turnKey: string,
     element: HTMLDivElement | null,
   ) => void;
-  readonly children: ReactNode;
+  readonly renderTurn: (
+    entry: TimelineTurnView,
+    isLatest: boolean,
+  ) => ReactNode;
 }) {
   const attach = useCallback(
     (element: HTMLDivElement | null) => observeTurn(turnKey, element),
@@ -117,9 +125,27 @@ function MeasuredTurnRow({
       }
     >
       <div data-virtualized-turn-content="" ref={attach}>
-        {children}
+        {renderTurn(entry, isLatest)}
       </div>
     </div>
+  );
+});
+
+function sameRenderedViewportWindow(
+  a: VirtualizedTurnViewportState,
+  b: VirtualizedTurnViewportState,
+): boolean {
+  if (
+    a.viewportHeightPx !== b.viewportHeightPx ||
+    a.renderedRange.startIndex !== b.renderedRange.startIndex ||
+    a.renderedRange.endIndex !== b.renderedRange.endIndex
+  ) {
+    return false;
+  }
+  return (
+    a.turnKeys === b.turnKeys ||
+    (a.turnKeys.length === b.turnKeys.length &&
+      a.turnKeys.every((key, idx) => key === b.turnKeys[idx]))
   );
 }
 
@@ -183,8 +209,9 @@ export function VirtualizedConversationTurns({
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const previousLayout = useRef(layout);
+  // Continuous 120Hz scroll physics live in `viewportRef`; React `viewport` state
+  // commits only discrete window-slice / viewport-height / turn-key transitions.
   const viewportRef = useRef(viewport);
-  viewportRef.current = viewport;
   const measuredHeightsRef = useRef(measuredHeightsByKey);
   measuredHeightsRef.current = measuredHeightsByKey;
   const entriesRef = useRef(entries);
@@ -225,13 +252,15 @@ export function VirtualizedConversationTurns({
         distance,
         getBottomScrollPaddingPx(),
       );
+      const next = updateTurnViewportState(
+        viewportRef.current,
+        layoutRef.current,
+        virtualDistance,
+        element.clientHeight,
+      );
+      viewportRef.current = next;
       setViewport((current) =>
-        updateTurnViewportState(
-          current,
-          layoutRef.current,
-          virtualDistance,
-          element.clientHeight,
-        ),
+        sameRenderedViewportWindow(current, next) ? current : next,
       );
     },
     [getBottomScrollPaddingPx],
@@ -658,7 +687,12 @@ export function VirtualizedConversationTurns({
       viewportOwner.captureReadingAnchor(measuredHeightsRef.current);
   });
 
-  let renderedRange = viewport.renderedRange;
+  const liveViewport: VirtualizedTurnViewportState = {
+    ...viewport,
+    distanceFromBottomPx: viewportRef.current.distanceFromBottomPx,
+    viewportHeightPx: viewportRef.current.viewportHeightPx,
+  };
+  let renderedRange = liveViewport.renderedRange;
   if (pendingScrollRequest !== null) {
     const targetDistance =
       pendingScrollRequest.align === "top"
@@ -666,23 +700,28 @@ export function VirtualizedConversationTurns({
             layout,
             turnKey: pendingScrollRequest.turnKey,
             topAlignmentInsetPx: pendingScrollRequest.topAlignmentInsetPx,
-            viewportHeightPx: viewport.viewportHeightPx,
+            viewportHeightPx: liveViewport.viewportHeightPx,
           })
         : distanceFromBottomToCenterTurn(
             layout,
             pendingScrollRequest.turnKey,
-            viewport.viewportHeightPx,
+            liveViewport.viewportHeightPx,
           );
     if (targetDistance !== null) {
       renderedRange = computeTurnRange(
         layout,
         targetDistance,
-        viewport.viewportHeightPx,
+        liveViewport.viewportHeightPx,
         OPENCRAFT_TURN_VIRTUALIZER_CONFIG.overscanTurnCount,
       );
     }
   } else {
-    renderedRange = reconcileRenderedRangeForEntries(viewport, layout);
+    renderedRange = reconcileRenderedRangeForEntries(liveViewport, layout);
+    viewportRef.current = {
+      ...liveViewport,
+      renderedRange,
+      turnKeys: layout.turnKeys,
+    };
   }
   const windowSlice = createTurnWindowSlice(entries, layout, renderedRange);
 
@@ -713,12 +752,13 @@ export function VirtualizedConversationTurns({
           return (
             <MeasuredTurnRow
               key={timelineTurnRenderKey(turn)}
+              entry={turn}
+              isLatest={isLatest}
               turnKey={turn.turnKey}
               constrainedHeightPx={constrained}
               observeTurn={observeTurn}
-            >
-              {renderTurn(turn, isLatest)}
-            </MeasuredTurnRow>
+              renderTurn={renderTurn}
+            />
           );
         })}
       </div>

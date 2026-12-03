@@ -1,8 +1,10 @@
+import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { Component, StatefulComponent } from "valdi_core/src/Component";
+import { TouchEventState } from "valdi_tsx/src/GestureEvents";
 import { Button } from "./Button";
+import { resolveEnvironment } from "./Environment";
 import { triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 type PageHeaderProps = {
   title: string;
@@ -14,9 +16,8 @@ type PageHeaderProps = {
 /** Canonical OpenCraft Settings page header matching `.settings-control-page-header`. */
 export class SettingsPageHeader extends Component<PageHeaderProps> {
   onRender(): void {
-    const { title, description, touch, dark } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { title, description } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
 
     <view width="100%" flexDirection="row" alignItems="flex-start" justifyContent="space-between" gap={16}>
       <view flexGrow={1} flexShrink={1} minWidth={0} gap={8}>
@@ -61,11 +62,8 @@ export class SettingsGroup extends Component<GroupProps> {
       appearance = "card",
       clip = true,
       zIndex,
-      touch,
-      dark,
     } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { touch, dark, c, m } = resolveEnvironment(this);
     const hasAction = Boolean(actionTitle && onAction);
     const hasHeading = Boolean(title || description || hasAction);
     const isPlain = appearance === "plain";
@@ -111,7 +109,8 @@ export class SettingsGroup extends Component<GroupProps> {
           borderRadius={m.radii.card}
           backgroundColor={c.surface}
           borderWidth={0.5}
-          borderColor={c.border}
+          borderColor={dark ? c.glassBorder : c.border}
+          boxShadow={dark ? "complex 0 4 18 rgba(0, 0, 0, 0.24)" : "complex 0 2 12 rgba(15, 23, 42, 0.038)"}
           slowClipping={clip}
         >
           <slot />
@@ -133,9 +132,8 @@ type FormRowProps = {
 /** Canonical two-column OpenCraft Settings control row matching `.settings-control-row`. */
 export class SettingsFormRow extends Component<FormRowProps> {
   onRender(): void {
-    const { title, description, divider = false, stacked = false, touch, dark } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { title, description, divider = false, stacked = false } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
 
     <view width="100%">
       {divider && <view height={0.5} marginLeft={16} marginRight={16} backgroundColor={c.border} />}
@@ -199,8 +197,8 @@ export class SettingsListItem extends StatefulComponent<ListItemProps, ListItemS
     }
   }
 
-  private statusColor(tone: ListItemStatusTone, dark?: boolean): string {
-    const c = themeColors(dark);
+  private statusColor(tone: ListItemStatusTone): string {
+    const { c } = resolveEnvironment(this);
     if (tone === "active") return c.success;
     if (tone === "danger") return c.danger;
     if (tone === "warning") return c.warning;
@@ -219,12 +217,9 @@ export class SettingsListItem extends StatefulComponent<ListItemProps, ListItemS
       avatarUrl,
       statusTone,
       divider = false,
-      touch,
-      dark,
       onOpen,
     } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { c, m } = resolveEnvironment(this);
     const showAvatar = Boolean(avatarUrl && this.state.failedAvatarUrl !== avatarUrl);
 
     <view width="100%">
@@ -311,7 +306,7 @@ export class SettingsListItem extends StatefulComponent<ListItemProps, ListItemS
                     width={6}
                     height={6}
                     borderRadius={3}
-                    backgroundColor={this.statusColor(statusTone, dark)}
+                    backgroundColor={this.statusColor(statusTone)}
                     accessibilityNavigation="ignored"
                   />
                 )}
@@ -335,6 +330,8 @@ export class SettingsListItem extends StatefulComponent<ListItemProps, ListItemS
 type RowProps = {
   id: string;
   title: string;
+  subtitle?: string;
+  leadingIcon?: IconName;
   accessibilityLabel?: string;
   detail?: string;
   selected?: boolean;
@@ -350,14 +347,31 @@ type RowState = { pressing: boolean };
 export class SettingsRow extends StatefulComponent<RowProps, RowState> {
   state: RowState = { pressing: false };
 
+  private setPressing(pressing: boolean): void {
+    if (this.state.pressing === pressing) return;
+    this.animate({ duration: 0.1, curve: AnimationCurve.EaseOut, beginFromCurrentState: true }, () => {
+      this.setState({ pressing });
+    });
+  }
+
   onRender(): void {
-    const { id, title, accessibilityLabel, detail, selected, disabled, divider, touch, dark, onSelect } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const {
+      id,
+      title,
+      subtitle,
+      leadingIcon,
+      accessibilityLabel,
+      detail,
+      selected,
+      disabled,
+      divider,
+      onSelect,
+    } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const pressing = this.state.pressing && !disabled;
 
     <view width="100%">
-      {divider && <view height={0.5} marginLeft={16} marginRight={16} backgroundColor={c.border} />}
+      {divider && <view height={0.5} marginLeft={leadingIcon ? 54 : 16} marginRight={16} backgroundColor={c.border} />}
       <view width="100%" paddingLeft={6} paddingRight={6} paddingTop={4} paddingBottom={4}>
         <view
           class="oc-settings-row"
@@ -365,37 +379,70 @@ export class SettingsRow extends StatefulComponent<RowProps, RowState> {
           minHeight={m.sizes.rowMinHeight - 8}
           paddingLeft={m.sizes.rowPaddingX - 6}
           paddingRight={m.sizes.rowPaddingX - 6}
-          paddingTop={6}
-          paddingBottom={6}
+          paddingTop={subtitle ? 8 : 6}
+          paddingBottom={subtitle ? 8 : 6}
           borderRadius={m.radii.control + 2}
-          gap={8}
+          gap={11}
           flexDirection="row"
           alignItems="center"
           backgroundColor={pressing ? c.trackSubtle : undefined}
+          scaleX={pressing ? 0.99 : 1}
+          scaleY={pressing ? 0.99 : 1}
           accessibilityId={id}
           accessibilityLabel={accessibilityLabel ?? (detail ? `${title}, ${detail}` : title)}
           accessibilityCategory="button"
           accessibilityStateSelected={selected}
           accessibilityStateDisabled={disabled}
-          onTouchStart={disabled ? undefined : () => this.setState({ pressing: true })}
-          onTouchEnd={disabled ? undefined : () => this.setState({ pressing: false })}
-          onTap={disabled ? undefined : onSelect}
+          onTouch={
+            disabled
+              ? undefined
+              : (e) => {
+                  const down = e.state === TouchEventState.Started || e.state === TouchEventState.Changed;
+                  this.setPressing(down);
+                }
+          }
+          onTap={
+            disabled
+              ? undefined
+              : () => {
+                  triggerHaptic("selection");
+                  onSelect();
+                }
+          }
         >
-          <label
-            value={title}
-            font={m.fonts.body}
-            color={disabled ? c.disabled : c.ink}
-            flexGrow={1}
-            flexShrink={1}
-            minWidth={0}
-            numberOfLines={0}
-          />
+          {leadingIcon && (
+            <view
+              width={30}
+              height={30}
+              borderRadius={8}
+              backgroundColor={c.recessed}
+              borderWidth={0.5}
+              borderColor={c.border}
+              alignItems="center"
+              justifyContent="center"
+              flexShrink={0}
+              accessibilityNavigation="ignored"
+            >
+              <Icon name={leadingIcon} size={15.5} color={disabled ? c.disabled : c.ink} />
+            </view>
+          )}
+          <view flexGrow={1} flexShrink={1} minWidth={0} gap={2}>
+            <label
+              value={title}
+              font={m.fonts.body}
+              color={disabled ? c.disabled : c.ink}
+              numberOfLines={0}
+            />
+            {subtitle && (
+              <label value={subtitle} font={m.fonts.detail} color={c.muted} numberOfLines={2} />
+            )}
+          </view>
           {detail && (
             <label
               value={detail}
               font={m.fonts.detail}
               color={disabled ? c.disabled : c.muted}
-              maxWidth="58%"
+              maxWidth="52%"
               flexShrink={1}
               textAlign="right"
               numberOfLines={1}

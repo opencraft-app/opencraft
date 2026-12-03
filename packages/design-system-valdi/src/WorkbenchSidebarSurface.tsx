@@ -302,6 +302,7 @@ type SidebarInternalState = {
   filterOpen: boolean;
   accountOpen: boolean;
   usageCardVisible: boolean;
+  pressedNavId: string | null;
   failedAccountAvatarUrl?: string;
 };
 
@@ -319,6 +320,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
     filterOpen: false,
     accountOpen: false,
     usageCardVisible: false,
+    pressedNavId: null,
     failedAccountAvatarUrl: undefined,
   };
 
@@ -440,10 +442,10 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
       {isSettingsMode ? (
         <view flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} flexDirection="column">
           <view
-            paddingLeft={12}
-            paddingRight={8}
-            paddingTop={6}
-            paddingBottom={6}
+            paddingLeft={14}
+            paddingRight={10}
+            paddingTop={8}
+            paddingBottom={10}
             flexDirection="row"
             alignItems="center"
             justifyContent="space-between"
@@ -451,7 +453,7 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
           >
             <label
               value={vm.settingsTitle ?? vm.dock?.settingsLabel ?? ""}
-              font={systemSemiboldFont(m.touch ? 14 : 13)}
+              font={systemSemiboldFont(m.touch ? 17 : 14.5)}
               color={c.ink}
               flexShrink={1}
               numberOfLines={1}
@@ -466,30 +468,31 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   triggerHaptic("selection");
                   vm.onReturnToContext?.();
                 }}
-                minHeight={m.touch ? 34 : 26}
+                minHeight={m.touch ? 34 : 28}
                 paddingLeft={8}
                 paddingRight={8}
                 borderRadius={m.radii.control}
                 flexDirection="row"
                 alignItems="center"
-                gap={4}
+                gap={5}
               >
-                <Icon name="arrowLeft" size={13} color={c.muted} />
-                <label value={vm.returnToChatLabel} font={systemMediumFont(12)} color={c.muted} />
+                <Icon name="arrowLeft" size={13.5} color={c.muted} />
+                <label value={vm.returnToChatLabel} font={systemMediumFont(m.touch ? 13 : 12)} color={c.muted} />
               </view>
             )}
           </view>
 
           <scroll flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0}>
-            <view paddingLeft={8} paddingRight={8} paddingTop={2} paddingBottom={12} gap={10}>
+            <view paddingLeft={8} paddingRight={8} paddingTop={4} paddingBottom={14} gap={14}>
               {(vm.settingsGroups ?? []).forEach((group) => {
-                <view key={group.id} gap={2}>
+                <view key={group.id} gap={3}>
                   {group.title && (
-                    <view paddingLeft={10} paddingRight={8} paddingTop={2} paddingBottom={3}>
+                    <view paddingLeft={12} paddingRight={8} paddingTop={4} paddingBottom={4}>
                       <label
                         value={group.title}
-                        font={systemMediumFont(m.touch ? 12 : 11.5)}
-                        color={c.disabled}
+                        font={systemMediumFont(m.touch ? 12.5 : 11.5)}
+                        color={c.muted}
+                        opacity={0.76}
                         accessibilityCategory="header"
                         numberOfLines={1}
                       />
@@ -508,21 +511,30 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                         triggerHaptic("selection");
                         vm.onSelectSetting?.(item.id);
                       }}
-                      minHeight={m.touch ? 44 : 34}
-                      paddingLeft={10}
+                      minHeight={m.touch ? 44 : 35}
+                      paddingLeft={12}
                       paddingRight={10}
-                      borderRadius={m.radii.control}
+                      borderRadius={10}
                       backgroundColor={active ? c.navCurrent : undefined}
+                      borderWidth={active ? 0.5 : 0}
+                      borderColor={active ? (dark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.055)") : undefined}
+                      boxShadow={
+                        active
+                          ? dark
+                            ? "complex 0 1 4 rgba(0, 0, 0, 0.24)"
+                            : "complex 0 1 3 rgba(15, 23, 42, 0.045)"
+                          : undefined
+                      }
                       flexDirection="row"
                       alignItems="center"
-                      gap={9}
+                      gap={11}
                     >
                       <view width={20} height={20} alignItems="center" justifyContent="center">
-                        <Icon name={item.icon} size={m.touch ? 18 : 16.5} color={active ? c.ink : c.muted} />
+                        <Icon name={item.icon} size={m.touch ? 18.5 : 16.5} color={active ? c.ink : c.muted} />
                       </view>
                       <label
                         value={item.title}
-                        font={active ? systemMediumFont(m.touch ? 14 : 13) : systemFont(m.touch ? 14 : 13)}
+                        font={active ? systemMediumFont(m.touch ? 14.5 : 13) : systemFont(m.touch ? 14.5 : 13)}
                         color={c.ink}
                         flexGrow={1}
                         flexShrink={1}
@@ -684,29 +696,32 @@ export class WorkbenchSidebarSurface extends StatefulComponent<WorkbenchSidebarP
                   accessibilityId="oc-sidebar-new-task"
                   accessibilityLabel={vm.newTaskTitle}
                   accessibilityCategory="button"
+                  onTouchStart={() => this.setState({ pressedNavId: "__new_task__" })}
+                  onTouchEnd={() => {
+                    if (this.state.pressedNavId === "__new_task__") {
+                      this.setState({ pressedNavId: null });
+                    }
+                  }}
                   onTap={() => {
+                    this.setState({ pressedNavId: null });
                     triggerHaptic("light");
                     vm.onNewTask();
                   }}
                   minHeight={m.touch ? 44 : 34}
                   paddingLeft={10}
                   paddingRight={10}
-                  marginBottom={2}
                   borderRadius={m.radii.control}
-                  backgroundColor={c.surface}
-                  borderWidth={0.5}
-                  borderColor={c.border}
-                  boxShadow={dark ? "complex 0 1 2 rgba(0, 0, 0, 0.22)" : "complex 0 1 2 rgba(24, 24, 28, 0.04)"}
+                  backgroundColor={this.state.pressedNavId === "__new_task__" ? c.trackSubtle : undefined}
                   flexDirection="row"
                   alignItems="center"
                   gap={9}
                 >
                   <view width={20} height={20} alignItems="center" justifyContent="center">
-                    <Icon name="compose" size={m.touch ? 18 : 16} color={c.ink} />
+                    <Icon name="compose" size={m.touch ? 18 : 16.5} color={c.muted} />
                   </view>
                   <label
                     value={vm.newTaskTitle}
-                    font={systemMediumFont(m.touch ? 14 : 13)}
+                    font={systemFont(m.touch ? 14 : 13)}
                     color={c.ink}
                     flexGrow={1}
                     flexShrink={1}

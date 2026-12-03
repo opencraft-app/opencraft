@@ -45,10 +45,35 @@ import "./inbox-valdi-modals.scss";
 
 export function useValdiTouch(): boolean {
   return useSyncExternalStore(
-    (onChange) => subscribeTouchPresentation(document, onChange),
-    () => isTouchPresentation(document),
+    (onChange) => (typeof document === "undefined" ? () => {} : subscribeTouchPresentation(document, onChange)),
+    () => (typeof document === "undefined" ? false : isTouchPresentation(document)),
     () => false,
   );
+}
+
+function readValdiDark(): boolean {
+  if (typeof document === "undefined") return false;
+  return (
+    document.documentElement.dataset.theme === "dark" ||
+    document.documentElement.classList.contains("dark")
+  );
+}
+
+export function useValdiDarkTheme(enabled = true): boolean {
+  const [dark, setDark] = useState(readValdiDark);
+  useEffect(() => {
+    if (!enabled || typeof document === "undefined") return undefined;
+    setDark(readValdiDark());
+    const observer = new MutationObserver(() => {
+      setDark(readValdiDark());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class"],
+    });
+    return () => observer.disconnect();
+  }, [enabled]);
+  return dark;
 }
 
 export function ValdiModalHost({

@@ -9,6 +9,7 @@ import {
 } from "@opencraft/design-system/theme-engine";
 import { resolveBuiltinAppearanceCatalog, type AppearanceThemeDescriptor, type CatalogEntry } from "./appearance-catalog";
 import { resolveWindowAppearanceIntent, projectWindowAppearance, type WindowAppearanceProjection, type WindowAppearanceProjector } from "./runtime/window-appearance";
+import { subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import { readWindowPresentation } from "./runtime/window-presentation";
 import type { ExtensionContributionSnapshot, ExtensionContributionStore } from "@opencraft/extension-runtime";
 import { applyWorkbenchProductPresentation, workbenchProductId, workbenchPresentation } from "./workbench-product";
@@ -210,6 +211,9 @@ export function initializeAppearanceTheme(): void {
   if (!initialized) {
     initialized = true;
     systemAppearance.addEventListener("change", () => publish(snapshot(current.preference, current.requestedThemeId)));
+    if (typeof document !== "undefined" && document.documentElement) {
+      subscribeTouchPresentation(document, () => projectDocument());
+    }
   }
   projectDocument();
 }

@@ -80,7 +80,10 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private let onSourceSettings: () -> Void
     private let onScanQR: () -> Void
     private let onCommitSource: ((MobileContentSource) -> Result<Void, ContentSourceError>)?
+    var initialWebEngineQuery: String?
+    var onSwitchBundledShell: ((String) -> Void)?
 
+    private let valdiChatView = ValdiChatView(frame: .zero)
     private let valdiOverlay = ValdiOverlayView(frame: .zero)
     let nativeShellView = ValdiNativeShellView(frame: .zero)
     private var webView: WKWebView?
@@ -90,6 +93,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     private var isReady = false
     private(set) var canNavigateBack = false
     private var isDarkAppearance = false
+    private var isTouchDensity = true
     private var packagedManifest: PackagedBundleManifest?
     private var startupTimer: Timer?
     private var processRecoveryTimestamps: [Date] = []
@@ -183,6 +187,85 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             return true
         }
         startFreshRuntime()
+    }
+
+    private var lastSyncedWebSafeAreaKey: String = ""
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        valdiChatView.relayout(inContainerBounds: view.bounds)
+        syncWindowSafeAreaToWebView(force: false)
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        syncWindowSafeAreaToWebView(force: false)
+    }
+
+    private func syncWindowSafeAreaToWebView(force: Bool) {
+        guard isActiveRuntime, let webView else { return }
+        let viewInsets = view.safeAreaInsets
+        let winInsets = view.window?.safeAreaInsets ?? viewInsets
+        let rootInsets = view.window?.rootViewController?.view.safeAreaInsets ?? viewInsets
+        let frameInWindow = view.window.map { view.convert(view.bounds, to: $0) } ?? view.frame
+        let consumedTop = max(0, frameInWindow.minY)
+        let consumedLeft = max(0, frameInWindow.minX)
+        let edgeTop = max(viewInsets.top, max(0, max(winInsets.top, rootInsets.top) - consumedTop))
+        let edgeRight = max(viewInsets.right, winInsets.right, rootInsets.right)
+        let edgeBottomRaw = max(viewInsets.bottom, winInsets.bottom, rootInsets.bottom)
+        let edgeLeft = max(viewInsets.left, max(0, max(winInsets.left, rootInsets.left) - consumedLeft))
+        var edgeBottom = edgeBottomRaw
+        var headerLeft: CGFloat = 0
+        var headerRight: CGFloat = 0
+        var headerTop: CGFloat = edgeTop
+
+        if #available(iOS 26.0, *) {
+            let horizRegion = UIView.LayoutRegion.safeArea(cornerAdaptation: .horizontal)
+            let vertRegion = UIView.LayoutRegion.safeArea(cornerAdaptation: .vertical)
+            let horizView = view.edgeInsets(for: horizRegion)
+            let vertView = view.edgeInsets(for: vertRegion)
+            let horizWin = view.window?.edgeInsets(for: horizRegion) ?? horizView
+            let vertWin = view.window?.edgeInsets(for: vertRegion) ?? vertView
+            let horizRoot = view.window?.rootViewController?.view.edgeInsets(for: horizRegion) ?? horizView
+            let vertRoot = view.window?.rootViewController?.view.edgeInsets(for: vertRegion) ?? vertView
+            let totalHorizLeft = max(horizView.left, max(0, max(horizWin.left, horizRoot.left) - consumedLeft))
+            let totalHorizRight = max(horizView.right, horizWin.right, horizRoot.right)
+            let totalVertTop = max(vertView.top, max(0, max(vertWin.top, vertRoot.top) - consumedTop))
+            let totalVertBottom = max(vertView.bottom, vertWin.bottom, vertRoot.bottom)
+            headerLeft = max(0, totalHorizLeft - edgeLeft)
+            headerRight = max(0, totalHorizRight - edgeRight)
+            headerTop = max(edgeTop, totalVertTop)
+            edgeBottom = max(edgeBottomRaw, totalVertBottom)
+        }
+
+        let topPx = Int(edgeTop.rounded())
+        let rightPx = Int(edgeRight.rounded())
+        let bottomPx = Int(edgeBottom.rounded())
+        let leftPx = Int(edgeLeft.rounded())
+        let hdrLeftPx = Int(headerLeft.rounded())
+        let hdrRightPx = Int(headerRight.rounded())
+        let hdrTopPx = Int(headerTop.rounded())
+        let nextKey = "\(topPx):\(rightPx):\(bottomPx):\(leftPx)|\(hdrLeftPx):\(hdrRightPx):\(hdrTopPx)"
+        if !force && nextKey == lastSyncedWebSafeAreaKey {
+            return
+        }
+        lastSyncedWebSafeAreaKey = nextKey
+
+        let script = """
+        (() => {
+          const root = document.documentElement;
+          if (!root) return false;
+          root.style.setProperty("--safe-layout-inset-top", "\(topPx)px");
+          root.style.setProperty("--safe-layout-inset-right", "\(rightPx)px");
+          root.style.setProperty("--safe-layout-inset-bottom", "\(bottomPx)px");
+          root.style.setProperty("--safe-layout-inset-left", "\(leftPx)px");
+          root.dataset.opencraftSafeHeaderLeft = "\(hdrLeftPx)";
+          root.dataset.opencraftSafeHeaderRight = "\(hdrRightPx)";
+          root.dataset.opencraftSafeHeaderTop = "\(hdrTopPx)";
+          return true;
+        })()
+        """
+        webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
     override var canBecomeFirstResponder: Bool {
@@ -384,10 +467,46 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         recordTouchPoint(recognizer.location(in: view))
     }
 
+    private var edgePanCommittedHaptic = false
+
     @objc private func handleLeftEdgeBackPan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-        guard recognizer.state == .ended else { return }
         let translation = recognizer.translation(in: view)
         let velocity = recognizer.velocity(in: view)
+        let isNativeChatDrawerPan = !valdiChatView.isHidden && view.bounds.width <= 768.0 && valdiChatView.activeSessionId != nil
+
+        if isNativeChatDrawerPan {
+            switch recognizer.state {
+            case .began:
+                edgePanCommittedHaptic = false
+                valdiChatView.setInteractiveDrawerTranslation(max(0.0, translation.x))
+            case .changed:
+                let tx = max(0.0, translation.x)
+                valdiChatView.setInteractiveDrawerTranslation(tx)
+                if !edgePanCommittedHaptic && tx >= 72.0 {
+                    edgePanCommittedHaptic = true
+                    valdiOverlay.triggerHapticStyle("selection")
+                } else if edgePanCommittedHaptic && tx < 56.0 {
+                    edgePanCommittedHaptic = false
+                }
+            case .ended:
+                edgePanCommittedHaptic = false
+                if (translation.x >= 64.0 || velocity.x >= 480.0), let sessionId = valdiChatView.activeSessionId {
+                    valdiOverlay.triggerHapticStyle("light")
+                    valdiChatView.completeInteractiveDrawerDismiss()
+                    publishEvent(.nativeChatAction(sessionId: sessionId, action: "open-sidebar", payloadJSON: "{}"))
+                } else {
+                    valdiChatView.cancelInteractiveDrawerGesture()
+                }
+            case .cancelled, .failed:
+                edgePanCommittedHaptic = false
+                valdiChatView.cancelInteractiveDrawerGesture()
+            default:
+                break
+            }
+            return
+        }
+
+        guard recognizer.state == .ended else { return }
         guard translation.x >= 56.0 || velocity.x >= 500.0 else { return }
         if performBackNavigation() {
             valdiOverlay.triggerHapticStyle("light")
@@ -396,6 +515,9 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === leftEdgeBackGesture {
+            if !valdiChatView.isHidden && source == .bundled && isReady && view.bounds.width <= 768.0 {
+                return true
+            }
             // Narrow viewports (<= 768pt) delegate interactive 120fps edge drag directly
             // to Web's useMobileSidebarGesture; wide iPad / landscape viewports use native edge back.
             return source == .bundled && isReady && canNavigateBack && view.bounds.width > 768.0
@@ -439,18 +561,26 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         valdiOverlay.onOpenSourceSettings = { [weak self] in
             self?.presentWorkspaceSourceSettings(prefillURL: nil)
         }
+        valdiOverlay.onScanQR = { [weak self] in
+            guard let self else { return }
+            if self.activeValdiSourceSettings {
+                self.activeValdiSourceSettings = false
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
+            }
+            self.onScanQR()
+        }
         valdiOverlay.onCloseOverlay = { [weak self] in
             guard let self else { return }
             if self.activeValdiSourceSettings {
                 self.activeValdiSourceSettings = false
-                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
             } else if let requestId = self.activeValdiConfirmId {
                 self.activeValdiConfirmId = nil
-                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
                 self.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: false))
             } else if let requestId = self.activeValdiSheetId {
                 self.activeValdiSheetId = nil
-                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
                 self.publishEvent(.actionSheetResult(requestId: requestId, actionId: nil))
             }
         }
@@ -471,7 +601,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             switch onCommitSource(next) {
             case .success:
                 self.activeValdiSourceSettings = false
-                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+                self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
             case .failure:
                 self.valdiOverlay.triggerHapticStyle("warning")
                 self.presentValdiGlassSourceSheet(prefillURL: rawURL, errorMessage: self.strings.saveFailed)
@@ -492,13 +622,13 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             }
             guard let requestId = self.activeValdiConfirmId else { return }
             self.activeValdiConfirmId = nil
-            self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+            self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
             self.publishEvent(.confirmDialogResult(requestId: requestId, confirmed: confirmed))
         }
         valdiOverlay.onActionSheetResult = { [weak self] actionId in
             guard let self, let requestId = self.activeValdiSheetId else { return }
             self.activeValdiSheetId = nil
-            self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance], interactiveModal: false, floatingControlVisible: false)
+            self.valdiOverlay.applyState(["mode": "idle", "dark": self.isDarkAppearance, "touch": self.isTouchDensity], interactiveModal: false, floatingControlVisible: false)
             self.publishEvent(.actionSheetResult(requestId: requestId, actionId: actionId))
         }
         valdiOverlay.onWelcomeConnect = { [weak self] in
@@ -514,6 +644,12 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             guard ["light", "dark", "system"].contains(pref) else { return }
             self?.publishEvent(.themePreference(preference: pref))
         }
+        valdiChatView.frame = view.bounds
+        valdiChatView.onAction = { [weak self] sessionId, action, payloadJSON in
+            self?.publishEvent(.nativeChatAction(sessionId: sessionId, action: action, payloadJSON: payloadJSON))
+        }
+        view.insertSubview(valdiChatView, belowSubview: nativeShellView)
+
         valdiOverlay.onConnectInboundLink = { [weak self] kind, targetUrl in
             guard let self else { return }
             if self.nativeShellView.standaloneModeActive {
@@ -700,6 +836,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             activeModelPickerSheet = nil
             sheet.dismiss(animated: false)
         }
+        valdiChatView.dismissSession(nil)
         isActiveRuntime = false
         isReady = false
         canNavigateBack = false
@@ -864,6 +1001,9 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         let valdiPairingOverlayLiteral = hasValdiPairingOverlay ? "true" : "false"
         let hasValdiModelSheet = ValdiModelPickerSheetController.isAvailable()
         let valdiModelSheetLiteral = hasValdiModelSheet ? "true" : "false"
+        let hasValdiNativeChat = ValdiChatView.isAvailable()
+        let valdiNativeChatLiteral = hasValdiNativeChat ? "true" : "false"
+        let valdiPureNativeLiteral = ValdiNativeWorkbenchViewController.isAvailable() ? "true" : "false"
         let initialPref = ((lastStandalonePersisted["themePreference"] as? String) ?? "system").replacingOccurrences(of: "\"", with: "")
         let initialTheme = ((lastStandalonePersisted["themeId"] as? String) ?? "porcelain").replacingOccurrences(of: "\"", with: "")
 
@@ -873,7 +1013,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             localStorage.setItem("opencraft.appearance-theme", "\(initialPref)");
             localStorage.setItem("opencraft.appearance-theme-id", "\(initialTheme)");
           } catch {}
-          const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, valdiNativeShell: \(valdiNativeShellLiteral), valdiPairingOverlay: \(valdiPairingOverlayLiteral), valdiModelSheet: \(valdiModelSheetLiteral), qrScanner: true, notifications: true });
+          const capabilities = Object.freeze({ valdi: true, valdiNativeOverlay: false, valdiNativeShell: \(valdiNativeShellLiteral), valdiPairingOverlay: \(valdiPairingOverlayLiteral), valdiModelSheet: \(valdiModelSheetLiteral), valdiNativeChat: \(valdiNativeChatLiteral), valdiPureNativeShell: \(valdiPureNativeLiteral), qrScanner: true, notifications: true });
           const identity = Object.freeze({ version: \(MobileContainerConstants.version), runtimeId: "\(currentRuntimeId)", capabilities });
           const bridge = Object.freeze({
             postMessage(raw) {
@@ -905,10 +1045,17 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         })();
         """
         controller.addUserScript(WKUserScript(source: bridgeBootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let query = initialWebEngineQuery, !query.isEmpty {
+            let escapedQuery = query
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            let queryScript = "try { window.history.replaceState(null, \"\", \"/?\(escapedQuery)\"); } catch {}"
+            controller.addUserScript(WKUserScript(source: queryScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         config.userContentController = controller
 
         let wv = makeConfiguredWebView(configuration: config, allowsSwipeHistory: false)
-        let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(currentRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"valdiNativeShell\":\(valdiNativeShellLiteral),\"valdiPairingOverlay\":\(valdiPairingOverlayLiteral),\"valdiModelSheet\":\(valdiModelSheetLiteral),\"qrScanner\":true,\"notifications\":true}};"
+        let identityScript = "window.opencraftMobile={\"version\":\(MobileContainerConstants.version),\"runtimeId\":\"\(currentRuntimeId)\",\"capabilities\":{\"valdi\":true,\"valdiNativeOverlay\":false,\"valdiNativeShell\":\(valdiNativeShellLiteral),\"valdiPairingOverlay\":\(valdiPairingOverlayLiteral),\"valdiModelSheet\":\(valdiModelSheetLiteral),\"valdiNativeChat\":\(valdiNativeChatLiteral),\"valdiPureNativeShell\":\(valdiPureNativeLiteral),\"qrScanner\":true,\"notifications\":true}};"
         let hydratedHTML = manifest.html.replacingOccurrences(of: "/*OPENCRAFT_MOBILE_IDENTITY*/", with: identityScript)
         wv.loadHTMLString(hydratedHTML, baseURL: URL(string: "\(MobileContainerConstants.origin)/"))
 
@@ -983,8 +1130,8 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             wv.isInspectable = true
         }
         #endif
-        view.insertSubview(wv, belowSubview: nativeShellView)
-        let initialLeading = (source == .bundled && ValdiNativeShellView.isAvailable()) ? nativeShellView.currentStageFrame.origin.x : 0.0
+        view.insertSubview(wv, belowSubview: valdiChatView)
+        let initialLeading = (source == .bundled && ValdiNativeShellView.isAvailable() && initialWebEngineQuery == nil) ? nativeShellView.currentStageFrame.origin.x : 0.0
         let leading = wv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: initialLeading)
         webViewLeadingConstraint = leading
         NSLayoutConstraint.activate([
@@ -1054,11 +1201,15 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             startupTimer = nil
             webRuntimeReady = true
             isReady = true
+            syncWindowSafeAreaToWebView(force: true)
             onStateChange(true, false, false)
             publishVisibility(active: UIApplication.shared.applicationState == .active)
             if let queuedEvent = pendingPairingEvent {
                 pendingPairingEvent = nil
                 publishEvent(queuedEvent)
+            }
+            if initialWebEngineQuery != nil {
+                publishEvent(.navigateSettings(section: "chat"))
             }
             MobileNotificationCenter.shared.flushPendingClickIfNeeded()
         case .navigation(let canGoBack):
@@ -1067,6 +1218,9 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
                 nativeShellView.canNavigateBack = canGoBack
             }
         case .appearance(let appearance):
+            if let density = appearance.uiDensity {
+                isTouchDensity = (density == .touch)
+            }
             if !nativeShellView.standaloneModeActive {
                 isDarkAppearance = (appearance.resolvedTheme == .dark)
                 onAppearance(appearance)
@@ -1120,6 +1274,14 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             updateNativeModelPickerSheet(sessionId: sessionId, viewModelJSON: viewModelJSON)
         case .modelPickerDismiss(let sessionId):
             dismissNativeModelPickerSheet(sessionId: sessionId)
+        case .nativeChatPresent(let sessionId, let stageRect, let viewModelJSON):
+            presentOrUpdateNativeChat(sessionId: sessionId, stageRect: stageRect, viewModelJSON: viewModelJSON, isPresent: true)
+        case .nativeChatUpdate(let sessionId, let stageRect, let viewModelJSON):
+            presentOrUpdateNativeChat(sessionId: sessionId, stageRect: stageRect, viewModelJSON: viewModelJSON, isPresent: false)
+        case .nativeChatDismiss(let sessionId):
+            valdiChatView.dismissSession(sessionId)
+        case .switchBundledShell(let mode):
+            onSwitchBundledShell?(mode)
         case .pairingBannerSync(let visible, let tone, let title, let message, let actionLabel, let actionKind, let dismissible):
             guard ValdiOverlayView.isRuntimeLinked() else { break }
             valdiPairingSyncSequence &+= 1
@@ -1347,6 +1509,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        syncWindowSafeAreaToWebView(force: true)
         if case .selfHosted = source, isActiveRuntime {
             onStateChange(false, false, false)
         }
@@ -1461,15 +1624,18 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         var state: [String: Any] = [
             "mode": "source-settings",
             "dark": isDarkAppearance,
+            "touch": isTouchDensity,
             "sourceKind": currentKind,
             "sourceUrl": currentURL,
             "sourceLabel": strings.source,
             "sourceDescription": strings.description,
             "bundledLabel": strings.bundled,
-            "selfHostedLabel": "HTTPS",
+            "selfHostedLabel": strings.selfHosted,
             "urlLabel": strings.url,
             "urlPlaceholder": "https://opencraft.example.com",
-            "clearLabel": "×",
+            "clearLabel": strings.clearInput,
+            "privacyHint": strings.privacy,
+            "scanQrLabel": strings.scanQR,
             "applyLabel": strings.apply,
             "cancelLabel": strings.cancel,
         ]
@@ -1531,6 +1697,34 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
         sheet.dismiss(animated: true)
     }
 
+    private func presentOrUpdateNativeChat(
+        sessionId: String,
+        stageRect: MobileAnchorRect?,
+        viewModelJSON: String,
+        isPresent: Bool
+    ) {
+        guard ValdiChatView.isAvailable(),
+              let data = viewModelJSON.data(using: .utf8),
+              let rawProps = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return
+        }
+        let rect: CGRect
+        let hasRect: Bool
+        if let stageRect, stageRect.width > 1.0, stageRect.height > 1.0 {
+            rect = CGRect(x: stageRect.x, y: stageRect.y, width: stageRect.width, height: stageRect.height)
+            hasRect = true
+        } else {
+            rect = .zero
+            hasRect = false
+        }
+        if isPresent || valdiChatView.activeSessionId != sessionId {
+            valdiChatView.presentSession(sessionId, rawProps: rawProps, stageRect: rect, hasStageRect: hasRect)
+        } else {
+            valdiChatView.updateSession(sessionId, rawProps: rawProps, stageRect: rect, hasStageRect: hasRect)
+        }
+    }
+
     private func presentConfirmDialog(
         requestId: String,
         title: String,
@@ -1545,6 +1739,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             var state: [String: Any] = [
                 "mode": "confirm-dialog",
                 "dark": isDarkAppearance,
+                "touch": isTouchDensity,
                 "dialogTitle": title,
                 "dialogConfirmLabel": confirmLabel,
                 "dialogCancelLabel": cancelLabel,
@@ -1624,6 +1819,7 @@ final class WorkbenchHostViewController: UIViewController, WKNavigationDelegate,
             var state: [String: Any] = [
                 "mode": "action-sheet",
                 "dark": isDarkAppearance,
+                "touch": isTouchDensity,
                 "sheetCancelLabel": cancelLabel,
                 "sheetActions": rawActions,
             ]
@@ -1739,11 +1935,13 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
     let pairingDelivery: WorkbenchPairingDelivery?
     let prefillSourceDelivery: WorkbenchPairingDelivery?
     let backgroundColor: UIColor
+    var initialWebEngineQuery: String? = nil
     let onAppearance: (MobileAppearance) -> Void
     let onStateChange: (_ ready: Bool, _ opening: Bool, _ failed: Bool) -> Void
     let onSourceSettings: () -> Void
     let onScanQR: () -> Void
     let onCommitSource: (MobileContentSource) -> Result<Void, ContentSourceError>
+    var onSwitchBundledShell: ((String) -> Void)? = nil
 
     final class Coordinator {
         var lastReloadTrigger: Int
@@ -1775,6 +1973,8 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
             onCommitSource: onCommitSource
         )
         vc.backgroundColor = backgroundColor
+        vc.initialWebEngineQuery = initialWebEngineQuery
+        vc.onSwitchBundledShell = onSwitchBundledShell
         if let pairingDelivery {
             vc.deliverPairingURL(pairingDelivery.url, isRawInboundLink: pairingDelivery.isRawInboundLink)
         }
@@ -1786,6 +1986,7 @@ struct WorkbenchWebViewContainer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: WorkbenchHostViewController, context: Context) {
         uiViewController.backgroundColor = backgroundColor
+        uiViewController.onSwitchBundledShell = onSwitchBundledShell
         if context.coordinator.lastReloadTrigger != reloadTrigger {
             context.coordinator.lastReloadTrigger = reloadTrigger
             uiViewController.retry()

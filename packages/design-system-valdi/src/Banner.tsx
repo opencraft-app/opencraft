@@ -1,6 +1,6 @@
 import { Component } from "valdi_core/src/Component";
+import { resolveEnvironment } from "./Environment";
 import { Icon, IconName } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 type Tone = "info" | "success" | "warning" | "danger";
 
@@ -34,13 +34,10 @@ export class Banner extends Component<Props> {
       message,
       actionTitle,
       dismissLabel,
-      touch,
-      dark,
       onAction,
       onDismiss,
     } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { c, m } = resolveEnvironment(this);
     const bg =
       tone === "success"
         ? c.successSurface

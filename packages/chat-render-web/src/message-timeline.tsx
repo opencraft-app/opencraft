@@ -2,13 +2,13 @@ import { historyPresentationAttributes } from "./history-presentation";
 import type { ConversationRecoveryPresentation } from "@opencraft/chat-core";
 import { ScrollToBottomButton } from './scroll-to-bottom-button';
 import { shouldShowScrollToBottomAction } from '@opencraft/timeline-virtualizer';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { hasTimelineInteraction } from '@opencraft/timeline-host-web';
 import { createWebTimelineViewportOwner, type WebTimelineViewportOwner, type WebTimelineMeasurement } from '@opencraft/timeline-host-web/timeline';
 import { buildTimelineLayout, createTimelineViewportState, createTimelineWindowSlice,
-  createTimelineMeasurementTransaction, reconcileTimelineLayoutViewport, TIMELINE_VIRTUALIZER_CONFIG,
-  type TimelineLayout, type VirtualizedTimelineEntry } from '@opencraft/timeline-virtualizer/timeline';
+  createTimelineMeasurementTransaction, reconcileTimelineLayoutViewport, updateTimelineViewportState, TIMELINE_VIRTUALIZER_CONFIG,
+  type TimelineLayout, type TimelineViewportState, type VirtualizedTimelineEntry } from '@opencraft/timeline-virtualizer/timeline';
 
 export interface MessageTimelineCheckpoint {
   readonly layout: TimelineLayout;
@@ -18,9 +18,39 @@ export interface MessageTimelineCheckpoint {
 }
 
 const config = { ...TIMELINE_VIRTUALIZER_CONFIG, gapPx: 0, estimatedEntryHeightPx: 96, overscanEntryCount: 4 };
-function MeasuredEntry({ owner, id, children }: { owner: WebTimelineViewportOwner; id: string; children: ReactNode }) {
+const MeasuredEntry = memo(function MeasuredEntry<T extends VirtualizedTimelineEntry>({
+  owner,
+  id,
+  entry,
+  renderEntry,
+}: {
+  owner: WebTimelineViewportOwner;
+  id: string;
+  entry: T;
+  renderEntry: (entry: T) => ReactNode;
+}) {
   const attach = useCallback((element: HTMLDivElement | null) => owner.observeEntry(id, element), [owner, id]);
-  return <div ref={attach} data-timeline-entry={id}>{children}</div>;
+  return <div ref={attach} data-timeline-entry={id}>{renderEntry(entry)}</div>;
+}) as <T extends VirtualizedTimelineEntry>(props: {
+  owner: WebTimelineViewportOwner;
+  id: string;
+  entry: T;
+  renderEntry: (entry: T) => ReactNode;
+}) => ReactNode;
+
+function sameTimelineWindow(a: TimelineViewportState, b: TimelineViewportState): boolean {
+  if (
+    a.viewportHeightPx !== b.viewportHeightPx ||
+    a.renderedRange.startIndex !== b.renderedRange.startIndex ||
+    a.renderedRange.endIndex !== b.renderedRange.endIndex
+  ) {
+    return false;
+  }
+  return (
+    a.entryKeys === b.entryKeys ||
+    (a.entryKeys.length === b.entryKeys.length &&
+      a.entryKeys.every((key, idx) => key === b.entryKeys[idx]))
+  );
 }
 
 /** A Web adapter of the same measurement/window/scroll owners as ordinary Chat.
@@ -104,11 +134,16 @@ export function MessageTimeline<T extends VirtualizedTimelineEntry>({ entries: i
     const unsubscribe = scroll.subscribe(snapshot => {
       if (!snapshot.viewportHeightPx) return;
       setShowLatest(shouldShowScrollToBottomAction({ isScrolledFromBottom: snapshot.isScrolledFromBottom, scrollDistanceFromBottomPx: snapshot.distanceFromBottomPx, responseSpacerHeightPx: null }));
-      retainInteractions();
       const current = live.current;
-      publish({ ...current, viewport: createTimelineViewportState(current.layout, snapshot.distanceFromBottomPx, snapshot.viewportHeightPx, config) });
+      const nextViewport = updateTimelineViewportState(current.viewport, current.layout, snapshot.distanceFromBottomPx, snapshot.viewportHeightPx, config);
+      const next = { ...current, viewport: nextViewport };
+      live.current = next;
+      if (!sameTimelineWindow(current.viewport, nextViewport)) {
+        setModel(next);
+      }
       capture(); read();
     });
+    const retainAfterClick = () => queueMicrotask(retainInteractions);
     // The viewport owner already batches ResizeObserver records before paint.
     owner.setMeasurementListener(batch => commitMeasurements(batch.measurements, true));
     // The inverted scroller keeps its distance from the bottom across viewport
@@ -119,10 +154,12 @@ export function MessageTimeline<T extends VirtualizedTimelineEntry>({ entries: i
     scroll.scrollToDistanceFromBottomPx(initial.distance, 'instant');
     document.addEventListener('selectionchange', retainInteractions);
     document.addEventListener('focusin', retainInteractions); document.addEventListener('focusout', retainInteractions);
+    document.addEventListener('click', retainAfterClick);
     document.addEventListener('visibilitychange', read); window.addEventListener('focus', read);
     return () => {
       document.removeEventListener('selectionchange', retainInteractions);
       document.removeEventListener('focusin', retainInteractions); document.removeEventListener('focusout', retainInteractions);
+      document.removeEventListener('click', retainAfterClick);
       capture(); document.removeEventListener('visibilitychange', read); window.removeEventListener('focus', read);
       unobserve(); unsubscribe(); unbind(); owner.setMeasurementListener(null); owner.dispose();
     };
@@ -169,7 +206,7 @@ export function MessageTimeline<T extends VirtualizedTimelineEntry>({ entries: i
     style={{ display: 'flex', flexDirection: 'column-reverse', overflowAnchor: 'none' }}>
     <div style={{ flex: 'none', minHeight: `max(100%, ${slice.totalHeightPx}px)`, boxSizing: 'border-box' }}>
       <div role="list" {...historyPresentationAttributes(historyPresentation)} inert={historyPresentation.startsWith("warm-") || undefined} style={{ paddingTop: slice.marginTopPx, paddingBottom: slice.paddingBottomPx }}>
-        {slice.entries.map(entry => entry.timelineKey === dockKey ? <div key={dockKey} aria-hidden="true" style={{height: footerHeight}} /> : <MeasuredEntry key={entry.timelineKey} owner={owner} id={entry.timelineKey}>{renderEntry(entry)}</MeasuredEntry>)}
+        {slice.entries.map(entry => entry.timelineKey === dockKey ? <div key={dockKey} aria-hidden="true" style={{height: footerHeight}} /> : <MeasuredEntry key={entry.timelineKey} owner={owner} id={entry.timelineKey} entry={entry} renderEntry={renderEntry} />)}
       </div>
     </div>
   </div>;

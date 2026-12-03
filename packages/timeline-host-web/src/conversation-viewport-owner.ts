@@ -84,7 +84,75 @@ export type WebConversationMeasurementListener = (
   batch: WebConversationMeasurementBatch,
 ) => void;
 
-/** Separate the two measurements from follow-policy ownership. */
+function containsAcrossShadow(container: Element, target: Node | null): boolean {
+  let cur: Node | null = target;
+  while (cur) {
+    if (container.contains(cur)) return true;
+    const root = typeof cur.getRootNode === "function" ? cur.getRootNode() : null;
+    cur = typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot ? root.host : null;
+  }
+  return false;
+}
+
+function closestAcrossShadow<T extends Element = HTMLElement>(
+  node: Element | null,
+  selector: string,
+): T | null {
+  let cur: Element | null = node;
+  while (cur) {
+    const matched = cur.closest<T>(selector);
+    if (matched) return matched;
+    const root = typeof cur.getRootNode === "function" ? cur.getRootNode() : null;
+    cur = typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot ? root.host : null;
+  }
+  return null;
+}
+
+function collectRowTextCandidates(row: HTMLElement): readonly HTMLElement[] {
+  const candidates: HTMLElement[] = [];
+  for (const el of row.querySelectorAll<HTMLElement>(
+    "p:not(.thread-role-heading):not(.sr-only), pre:not(.sr-only), li:not(.sr-only), h1:not(.thread-role-heading):not(.sr-only), h2:not(.thread-role-heading):not(.sr-only), h3:not(.thread-role-heading):not(.sr-only), h4:not(.thread-role-heading):not(.sr-only), h5:not(.thread-role-heading):not(.sr-only), h6:not(.thread-role-heading):not(.sr-only), [data-valdi-surface] > div",
+  )) {
+    const sr = el.shadowRoot;
+    if (sr) {
+      for (const span of sr.querySelectorAll<HTMLElement>("span")) {
+        if (span.style?.userSelect === "text") {
+          candidates.push(span);
+        }
+      }
+      continue;
+    }
+    if (!el.classList?.contains("thread-role-heading") && !el.classList?.contains("sr-only")) {
+      candidates.push(el);
+    }
+  }
+  return candidates;
+}
+
+function findComposerOcclusionSurfaces(footer: HTMLElement): readonly HTMLElement[] {
+  const lightSurfaces = Array.from(footer.querySelectorAll<HTMLElement>("[data-composer-occlusion-surface]"));
+  if (lightSurfaces.length > 0) return lightSurfaces;
+  const shadowSurfaces: HTMLElement[] = [];
+  for (const host of footer.querySelectorAll<HTMLElement>("[data-valdi-surface] > div")) {
+    const sr = host.shadowRoot;
+    if (!sr) continue;
+    for (const id of ["oc-valdi-composer-shell", "oc-valdi-queue-tray", "oc-valdi-local-queued"]) {
+      const el = sr.getElementById(id);
+      if (el instanceof HTMLElement) shadowSurfaces.push(el);
+    }
+  }
+  return shadowSurfaces;
+}
+
+function findComposerEditorOcclusionSurface(footer: HTMLElement): HTMLElement | null {
+  const lightEditor = footer.querySelector<HTMLElement>('[data-composer-occlusion-surface="editor"]');
+  if (lightEditor) return lightEditor;
+  for (const host of footer.querySelectorAll<HTMLElement>("[data-valdi-surface] > div")) {
+    const el = host.shadowRoot?.getElementById("oc-valdi-composer-shell");
+    if (el instanceof HTMLElement) return el;
+  }
+  return null;
+}
 export type WebConversationLatestTurnMeasurement =
   | (LatestTurnMeasurementChange & {
       readonly kind: "turn-height";
@@ -221,7 +289,7 @@ export class WebConversationViewportOwner {
       && root.clientWidth === anchor.width && root.clientHeight === anchor.viewportHeight
       && this.scrollController.getLastScrollDistanceFromBottomPx() === anchor.controllerDistance
       && Math.abs(anchor.row.offsetHeight - (measuredHeights[anchor.turnKey] ?? -1)) <= 1
-      && root.contains(anchor.element) && anchor.row.contains(anchor.element)) {
+      && containsAcrossShadow(root, anchor.element) && containsAcrossShadow(anchor.row, anchor.element)) {
       const rect = anchor.element.getBoundingClientRect();
       // A different Turn may have reflowed before its ResizeObserver receipt.
       // Even if this text moved outside the viewport, its old top is still the
@@ -234,7 +302,7 @@ export class WebConversationViewportOwner {
       // A child may already have reflowed before its RO batch is delivered.
       // Do not replace the pre-reflow anchor with that intermediate geometry.
       if (Math.abs(row.offsetHeight - (measuredHeights[key] ?? -1)) > 1) return;
-      for (const text of row.querySelectorAll<HTMLElement>('p, pre, li, h1, h2, h3, h4, h5, h6')) {
+      for (const text of collectRowTextCandidates(row)) {
         const rect = text.getBoundingClientRect();
         if (rect.width > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom) {
           this.readingAnchor = {
@@ -262,7 +330,7 @@ export class WebConversationViewportOwner {
    * the layout delta onto whatever user movement has happened since this read. */
   readingAnchorCorrection(): { distanceFromBottomPx: number; baseDistanceFromBottomPx: number } | null {
     const root = this.scrollElementRef.current, anchor = this.readingAnchor;
-    if (!root || !anchor || !root.contains(anchor.element) || this.reflowLease
+    if (!root || !anchor || !containsAcrossShadow(root, anchor.element) || this.reflowLease
       || this.scrollController.getState().isScrollAnimationActive || -root.scrollTop <= 24
       || this.scrollController.getLastScrollDistanceFromBottomPx() !== anchor.controllerDistance
       || root.clientWidth !== anchor.width || root.clientHeight !== anchor.viewportHeight) return null;
@@ -764,22 +832,46 @@ export class WebConversationViewportOwner {
     return measurements;
   }
 
-  captureReflowAnchor(target: EventTarget | null): void {
+  captureReflowAnchor(
+    targetOrEvent:
+      | EventTarget
+      | { readonly target: EventTarget | null; readonly composedPath?: () => EventTarget[] }
+      | null,
+  ): void {
     const scrollElement = this.scrollElementRef.current;
-    if (scrollElement === null || !(target instanceof HTMLElement)) return;
-    const anchor = target.closest<HTMLElement>(
-      "[aria-expanded], [data-timeline-preserve-on-reflow='true']",
-    );
+    if (scrollElement === null || targetOrEvent === null) return;
+    const isEventLike =
+      typeof targetOrEvent === "object" &&
+      !(targetOrEvent instanceof Node) &&
+      "target" in targetOrEvent;
+    const candidates: EventTarget[] =
+      isEventLike && typeof targetOrEvent.composedPath === "function"
+        ? targetOrEvent.composedPath()
+        : [isEventLike ? targetOrEvent.target : targetOrEvent].filter(
+            (x): x is EventTarget => x !== null,
+          );
+    let anchor: HTMLElement | null = null;
+    for (const item of candidates) {
+      if (item instanceof HTMLElement) {
+        anchor = closestAcrossShadow<HTMLElement>(
+          item,
+          "[aria-expanded], [data-timeline-preserve-on-reflow='true']",
+        );
+        if (anchor) break;
+      }
+    }
     if (
-      anchor === null
-      || anchor.dataset.timelineReflowOwned === "true"
-      || anchor.closest("[data-thread-user-message-navigation-content='true']") === null
-    ) return;
+      anchor === null ||
+      anchor.dataset.timelineReflowOwned === "true" ||
+      closestAcrossShadow(anchor, "[data-thread-user-message-navigation-content='true']") === null
+    ) {
+      return;
+    }
     this.cancelReflowAnchor();
     const lease = beginTimelineElementReflow(anchor, scrollElement, {
       durationMs: OPENCRAFT_REFLOW_PRESERVATION_MS,
       onPositionChanged: () => this.scrollController.reportGeometry(),
-      onFinish: reason => this.finishReflowAnchor(lease, reason),
+      onFinish: (reason) => this.finishReflowAnchor(lease, reason),
     });
     this.reflowLease = lease;
   }
@@ -801,7 +893,7 @@ export class WebConversationViewportOwner {
   readonly beginReflowAnchor = (anchor: HTMLElement): TimelineReflowLease | null => {
     this.cancelReflowAnchor();
     const scrollElement = this.scrollElementRef.current;
-    if (this.disposed || scrollElement === null || !scrollElement.contains(anchor)) return null;
+    if (this.disposed || scrollElement === null || !containsAcrossShadow(scrollElement, anchor)) return null;
     const lease = beginTimelineElementReflow(anchor, scrollElement, {
       onPositionChanged: () => this.scrollController.reportGeometry(),
       onFinish: reason => this.finishReflowAnchor(lease, reason),
@@ -901,7 +993,7 @@ export class WebConversationViewportOwner {
       }
       // Reuse the footer's paint observation, independently of scroll policy.
       // Floating file/status pills affect reservation, never the editor's bottom.
-      const surfaces = footer.querySelectorAll<HTMLElement>("[data-composer-occlusion-surface]");
+      const surfaces = findComposerOcclusionSurfaces(footer);
       const footerBottom = footer.getBoundingClientRect().bottom;
       // The shell and a non-empty attached rail paint the editing surface.
       // Floating summaries do not. Empty rails have no box and must not turn
@@ -913,7 +1005,7 @@ export class WebConversationViewportOwner {
           occlusionHeightPx = Math.max(occlusionHeightPx, footerBottom - bounds.top);
       }
       scrollElement.style.setProperty("--thread-composer-occlusion-height", `${occlusionHeightPx}px`);
-      const editor = footer.querySelector<HTMLElement>('[data-composer-occlusion-surface="editor"]');
+      const editor = findComposerEditorOcclusionSurface(footer);
       const editorBounds = editor?.getBoundingClientRect();
       let bottomInsetPx = 0;
       if (editor && editorBounds && editorBounds.width > 0 && editorBounds.height > 0) {
@@ -956,7 +1048,7 @@ export class WebConversationViewportOwner {
       if (compensatedDistance !== null) {
         this.scrollController.scrollToDistanceFromBottomPx(compensatedDistance, "instant");
       }
-    }, () => footer.querySelectorAll<HTMLElement>("[data-composer-occlusion-surface]"));
+    }, () => findComposerOcclusionSurfaces(footer));
   }
 
   private ensureResizeObserver(): ResizeObserver {

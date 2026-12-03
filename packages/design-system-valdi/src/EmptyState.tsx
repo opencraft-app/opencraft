@@ -1,7 +1,7 @@
 import { Component } from "valdi_core/src/Component";
 import { Button } from "./Button";
+import { resolveEnvironment } from "./Environment";
 import { Icon, IconName } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 type Props = {
   id?: string;
@@ -17,9 +17,8 @@ type Props = {
 /** Quiet OpenCraft empty state container with neutral icon tile and optional action. */
 export class EmptyState extends Component<Props> {
   onRender(): void {
-    const { id, icon = "sparkle", title, description, actionTitle, touch, dark, onAction } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { id, icon = "sparkle", title, description, actionTitle, onAction } = this.viewModel;
+    const { touch, dark, c, m } = resolveEnvironment(this);
 
     <view
       accessibilityId={id}

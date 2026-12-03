@@ -78,6 +78,7 @@ import {
   type ReactNode,
   Suspense,
   lazy,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -88,7 +89,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { VirtualizedConversationTurns, type WebVirtualizedTurnListApi } from "./conversation/virtualized-conversation-turns";
-import { assistantMessageActions, getTimelineUserMessageTargetKey, isTimelineTurnSettled } from "@opencraft/chat-core";
+import {
+  assistantMessageActions,
+  getTimelineUserMessageTargetKey,
+  isTimelineTurnSettled,
+} from "@opencraft/chat-core";
 import { extractMarkdownElement } from "@opencraft/chat-render-web";
 import { ActivitySummaryRow } from "./conversation-renderers/activity/activity-summary-row";
 import { PlanBlock, TodoBlock, CompactionBlock } from "./conversation-renderers/plan-and-compaction";
@@ -102,6 +107,37 @@ import {
   type ConversationDocumentContextValue,
 } from "./conversation/document-context";
 import { UserMessageBlock } from "./conversation/user-message";
+import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
+
+type ValdiTimelineSlotsModule = typeof import("./conversation/valdi-timeline-slots");
+let cachedValdiTimelineSlots: ValdiTimelineSlotsModule | null = null;
+let pendingValdiTimelineSlotsImport: Promise<ValdiTimelineSlotsModule> | null = null;
+
+export function preloadValdiTimelineSlots(): Promise<ValdiTimelineSlotsModule> {
+  if (cachedValdiTimelineSlots) return Promise.resolve(cachedValdiTimelineSlots);
+  if (!pendingValdiTimelineSlotsImport) {
+    pendingValdiTimelineSlotsImport = import("./conversation/valdi-timeline-slots").then((mod) => {
+      cachedValdiTimelineSlots = mod;
+      return mod;
+    });
+  }
+  return pendingValdiTimelineSlotsImport;
+}
+
+function useValdiTimelineSlots(enabled: boolean): ValdiTimelineSlotsModule | null {
+  const [slots, setSlots] = useState<ValdiTimelineSlotsModule | null>(() => cachedValdiTimelineSlots);
+  useEffect(() => {
+    if (!enabled || slots) return undefined;
+    let cancelled = false;
+    void preloadValdiTimelineSlots().then((loaded) => {
+      if (!cancelled) setSlots(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, slots]);
+  return enabled ? slots : null;
+}
 import { TurnDiffBlock } from "./conversation/turn-diff-resource";
 import { DiffReadingPositionContext, UnifiedDiffPreview, type DiffReadingPosition } from "./conversation-renderers/unified-diff-preview";
 import {
@@ -466,6 +502,9 @@ function Frame({
   threadDetailLevel: ConversationDetailLevel;
 }) {
   const intl = useIntl();
+  const timelineEngine = useTimelineEngineContext();
+  const valdiSlots = useValdiTimelineSlots(timelineEngine === "valdi");
+  const isValdiTimeline = timelineEngine === "valdi" && valdiSlots !== null;
   const followContentRef = useLatestTurnFollowContentRef();
   const documentContext = useContext(ConversationDocumentContext);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -486,14 +525,30 @@ function Frame({
         data-virtualized-turn-content={allowSingleSlotVirtualization ? "" : undefined}
       >
         {visibleFrame.blocks.map((block) => block.type === "user-message"
-          ? <UserMessageBlock
-              block={block}
-              hookStatsAccessory={block.deliveryStatus === "not-sent" && visibleFrame.hookStats !== null
-                ? <HookStatsButton detailLevel="STEPS_COMMANDS" stats={visibleFrame.hookStats} />
-                : undefined}
-              key={block.id}
-            />
-          : <div className="thread-user-message" key={block.id}><GenericBlock block={block} richText={false} /></div>)}
+          ? (isValdiTimeline ? (
+              <valdiSlots.ValdiUserMessageSlot
+                block={block}
+                hookStatsAccessory={block.deliveryStatus === "not-sent" && visibleFrame.hookStats !== null
+                  ? <HookStatsButton detailLevel="STEPS_COMMANDS" stats={visibleFrame.hookStats} />
+                  : undefined}
+                key={block.id}
+              />
+            ) : (
+              <UserMessageBlock
+                block={block}
+                hookStatsAccessory={block.deliveryStatus === "not-sent" && visibleFrame.hookStats !== null
+                  ? <HookStatsButton detailLevel="STEPS_COMMANDS" stats={visibleFrame.hookStats} />
+                  : undefined}
+                key={block.id}
+              />
+            ))
+          : (
+            <div className="thread-user-message" key={block.id}>
+              {isValdiTimeline
+                ? <valdiSlots.ValdiTimelineBlockSlot block={block} webFallback={<GenericBlock block={block} richText={false} />} />
+                : <GenericBlock block={block} richText={false} />}
+            </div>
+          ))}
       </div>
     );
   }
@@ -519,7 +574,7 @@ function Frame({
     <div ref={frameRef} className={`thread-frame thread-frame--${visibleFrame.type}`} data-frame-key={visibleFrame.id}>
       {visibleFrame.type === "assistant"
         ? units.map((unit) => {
-          const content = unit.type === "agent-activity" ? (
+          const webUnitNode = unit.type === "agent-activity" ? (
               <AgentActivity
                 persistedCollapsed={activityCollapsedById[unit.id]}
                 onCollapsedChange={(collapsed) => onActivityCollapsedChange(unit.id, collapsed)}
@@ -535,6 +590,29 @@ function Frame({
                 collapsed={activityCollapsedById[unit.id] ?? true}
                 onCollapsedChange={(collapsed) => onActivityCollapsedChange(unit.id, collapsed)} />
               : <GenericBlock block={unit.block} onRetry={onRetry} />;
+          const content = isValdiTimeline
+            ? unit.type === "agent-activity"
+              ? (
+                <valdiSlots.ValdiAgentActivitySlot
+                  unit={unit}
+                  persistedCollapsed={activityCollapsedById[unit.id]}
+                  innerCollapsedById={activityCollapsedById}
+                  onInnerCollapsedChange={onActivityCollapsedChange}
+                  webFallback={webUnitNode}
+                />
+              )
+              : unit.type === "subagent-activity"
+                ? <valdiSlots.ValdiSubagentUnitSlot unit={unit} />
+                : unit.type === "reasoning"
+                  ? (
+                    <valdiSlots.ValdiReasoningUnitSlot
+                      unit={unit}
+                      collapsed={activityCollapsedById[unit.id] ?? true}
+                      onInnerCollapsedChange={onActivityCollapsedChange}
+                    />
+                  )
+                  : <valdiSlots.ValdiTimelineBlockSlot block={unit.block} onRetry={onRetry} webFallback={webUnitNode} />
+            : webUnitNode;
           return (
             <div
               className="thread-frame__slot"
@@ -557,7 +635,9 @@ function Frame({
             data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
             key={block.id}
           >
-            <GenericBlock block={block} onRetry={onRetry} />
+            {isValdiTimeline
+              ? <valdiSlots.ValdiTimelineBlockSlot block={block} onRetry={onRetry} webFallback={<GenericBlock block={block} onRetry={onRetry} />} />
+              : <GenericBlock block={block} onRetry={onRetry} />}
           </div>
         ))}
       {assistantPlan?.changeSummary == null
@@ -566,7 +646,9 @@ function Frame({
         <div className="thread-frame__slot" data-turn-resource-id={assistantPlan.changeSummary.id}
           data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
           key={assistantPlan.changeSummary.id}>
-          <GenericBlock block={assistantPlan.changeSummary} />
+          {isValdiTimeline
+            ? <valdiSlots.ValdiTimelineBlockSlot block={assistantPlan.changeSummary} webFallback={<GenericBlock block={assistantPlan.changeSummary} />} />
+            : <GenericBlock block={assistantPlan.changeSummary} />}
         </div>
       )}
       {thinkingId === null ? null : (
@@ -577,16 +659,46 @@ function Frame({
           data-virtualized-turn-content={virtualizeSingleSlot ? "" : undefined}
           key={thinkingId}
         >
-          <span aria-hidden="true" /><CadencedShimmer active>{thinkingLabel === "Thinking"
-            ? <ThinkingLabel />
-            : thinkingLabel}</CadencedShimmer>
+          {isValdiTimeline ? (
+            <valdiSlots.ValdiThinkingPlaceholderSlot
+              label={
+                thinkingLabel === "Thinking"
+                  ? intl.formatMessage({ id: "chat.thinking", defaultMessage: "Thinking" })
+                  : thinkingLabel
+              }
+            />
+          ) : (
+            <><span aria-hidden="true" /><CadencedShimmer active>{thinkingLabel === "Thinking"
+              ? <ThinkingLabel />
+              : thinkingLabel}</CadencedShimmer></>
+          )}
         </div>
       )}
       {visibleFrame.type === "assistant" && (hasMessageActions || actions !== null) ? (
         // Reserve the same action lane while the answer streams. Completing a
         // Turn reveals its affordances without adding height below the text.
         <div className="thread-message-actions" aria-hidden={!showActions || undefined}>
-          {showActions ? <>
+          {isValdiTimeline ? (
+            <valdiSlots.ValdiTurnActionsSlot
+              contributedActions={contributedActions}
+              copyMarkdownTexts={
+                actions
+                  ? visibleFrame.blocks
+                      .filter((b): b is Extract<TimelineBlock, { type: "text" }> => b.type === "text" && actions.copyBlockIds.includes(b.id))
+                      .map((b) => b.text)
+                  : undefined
+              }
+              copyText={assistantCopyText}
+              detailLevel={threadDetailLevel}
+              hookStats={visibleFrame.hookStats}
+              id={visibleFrame.id}
+              onFork={onFork}
+              onRetry={onRetry}
+              sentAtMs={actions?.sentAtMs}
+              showFork={Boolean(showFork)}
+              visible={showActions}
+            />
+          ) : showActions ? <>
           {contributedActions}
           {assistantCopyText.length > 0 ? <AssistantCopyButton value={assistantCopyText} getHtml={() => {
             const nodes = frameRef.current?.querySelectorAll<HTMLElement>("[data-assistant-copy-content] .opencraft-chat-document");
@@ -607,7 +719,7 @@ function Frame({
     : content;
 }
 
-function Turn({
+const Turn = memo(function Turn({
   startAfterTurnIntro = false,
   activityCollapsedById,
   onActivityCollapsedChange,
@@ -702,7 +814,7 @@ function Turn({
         ? <VisibleTurnReceipt turnId={turn.turnId} /> : null}
     </section>
   );
-}
+});
 
 export interface ConversationRestoreSnapshot {
   readonly activityContentMeasurements?: Readonly<Record<string, import("@opencraft/timeline-host-web").ConversationContentMeasurement>>;
@@ -790,7 +902,7 @@ function distanceFromBottom(element: HTMLDivElement): number {
   }).distanceFromBottomPx;
 }
 
-function AnimatedTurn({
+const AnimatedTurn = memo(function AnimatedTurn({
   activityCollapsedById,
   offset,
   onActivityCollapsedChange,
@@ -809,7 +921,7 @@ function AnimatedTurn({
 }) {
   // Latest/historical is a position, not a React lifetime boundary.
   return <motion.div style={{ y: offset ?? 0 }}><Turn activityCollapsedById={activityCollapsedById} isMostRecentTurn={isMostRecentTurn} onActivityCollapsedChange={onActivityCollapsedChange} onRetry={onRetry} threadDetailLevel={threadDetailLevel} turn={turn} /></motion.div>;
-}
+});
 
 
 /** Product presentation policy, never inferred from provider, phase or status. */
@@ -858,6 +970,7 @@ export function Conversation({
   const presentationActive = usePresentationActive();
   active = active && presentationActive;
   const intl = useIntl();
+  const timelineEngine = useTimelineEngineContext();
   const allowEntryMotion = useConversationEntryMotion(timeline);
   const groupTurns = useMemo(() => createTimelineTurnGrouper(), []);
   const entries = useMemo(() => groupTurns(timeline), [groupTurns, timeline]);
@@ -952,7 +1065,7 @@ export function Conversation({
     );
   }, [initialRestoreSnapshot?.distanceFromBottomPx, scrollController]);
   const handleReflowAnchorCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
-    viewportOwner.captureReflowAnchor(event.target);
+    viewportOwner.captureReflowAnchor(event.nativeEvent);
   }, [viewportOwner]);
   const virtualizerApiRef = useRef<WebVirtualizedTurnListApi | null>(null);
   const virtualizerRestoreSnapshotRef = useRef<ReturnType<WebVirtualizedTurnListApi["captureRestoreSnapshot"]> | null>(
@@ -1109,23 +1222,35 @@ export function Conversation({
     viewportOwner.dispose();
   }, [activityDisclosures, cancelPendingTargetPosition, chatReadingPositions, chatMediaLayouts, commandViews, diffReadingPositions, scrollController, viewportOwner]);
 
-  const renderTurn = (turn: TimelineTurnView, isLatest: boolean, offset?: MotionValue<number> | null) => (
-    <TurnRenderErrorBoundary resetKey={turn.turnKey}>
-      <ConversationTurnAuthority readOnly={readOnlyTurnIds?.has(turn.turnId) === true}>
-        {scrollPolicy === "response-placement" ? (
-          <AnimatedTurn activityCollapsedById={activityCollapsedById} isMostRecentTurn={isLatest}
-            offset={offset ?? null} onActivityCollapsedChange={handleActivityCollapsedChange}
-            onRetry={readOnlyTurnIds?.has(turn.turnId) || onContinueTurn === undefined || continuableTurnId !== turn.turnId ? undefined : () => onContinueTurn(turn.turnId)}
-            threadDetailLevel={threadDetailLevel} turn={turn} />
-        ) : (
-          <Turn activityCollapsedById={activityCollapsedById} isMostRecentTurn={isLatest}
-            onActivityCollapsedChange={handleActivityCollapsedChange}
-            onRetry={readOnlyTurnIds?.has(turn.turnId) || onContinueTurn === undefined || continuableTurnId !== turn.turnId ? undefined : () => onContinueTurn(turn.turnId)}
-            threadDetailLevel={threadDetailLevel} turn={turn} />
-        )}
-      </ConversationTurnAuthority>
-    </TurnRenderErrorBoundary>
-  );
+  const handleRetryContinuableTurn = useCallback(() => {
+    if (continuableTurnId !== null) {
+      onContinueTurn?.(continuableTurnId);
+    }
+  }, [continuableTurnId, onContinueTurn]);
+
+  const renderTurn = useCallback((turn: TimelineTurnView, isLatest: boolean, offset?: MotionValue<number> | null) => {
+    const isReadOnly = readOnlyTurnIds?.has(turn.turnId) === true;
+    const retryTurn = isReadOnly || onContinueTurn === undefined || continuableTurnId !== turn.turnId
+      ? undefined
+      : handleRetryContinuableTurn;
+    return (
+      <TurnRenderErrorBoundary resetKey={turn.turnKey}>
+        <ConversationTurnAuthority readOnly={isReadOnly}>
+          {scrollPolicy === "response-placement" ? (
+            <AnimatedTurn activityCollapsedById={activityCollapsedById} isMostRecentTurn={isLatest}
+              offset={offset ?? null} onActivityCollapsedChange={handleActivityCollapsedChange}
+              onRetry={retryTurn}
+              threadDetailLevel={threadDetailLevel} turn={turn} />
+          ) : (
+            <Turn activityCollapsedById={activityCollapsedById} isMostRecentTurn={isLatest}
+              onActivityCollapsedChange={handleActivityCollapsedChange}
+              onRetry={retryTurn}
+              threadDetailLevel={threadDetailLevel} turn={turn} />
+          )}
+        </ConversationTurnAuthority>
+      </TurnRenderErrorBoundary>
+    );
+  }, [activityCollapsedById, continuableTurnId, handleActivityCollapsedChange, handleRetryContinuableTurn, onContinueTurn, readOnlyTurnIds, scrollPolicy, threadDetailLevel]);
   const interactionContext = useMemo<ConversationInteractionContextValue>(() => ({
     respond: onRespondInteraction ?? null,
   }), [onRespondInteraction]);
@@ -1136,6 +1261,7 @@ export function Conversation({
     ...documentContext,
     onMeasurementRequest: viewportOwner.requestLayoutMeasurement,
   }), [documentContext, viewportOwner]);
+  const valdiSlots = useValdiTimelineSlots(timelineEngine === "valdi");
   const footerElement = footer === undefined && activeTodo === null ? null : (
     <div
       className="thread-scroll-footer"
@@ -1156,7 +1282,9 @@ export function Conversation({
         </div>
         {activeTodo === null ? null : (
           <div className="thread-in-progress-fixed-content" data-in-progress-fixed-content="true">
-            <TodoBlock block={activeTodo} />
+            {timelineEngine === "valdi" && valdiSlots
+              ? <valdiSlots.ValdiTimelineBlockSlot block={activeTodo} compactTodo webFallback={<TodoBlock block={activeTodo} />} />
+              : <TodoBlock block={activeTodo} />}
           </div>
         )}
         {footer}
@@ -1184,6 +1312,7 @@ export function Conversation({
               <ConversationSearchTargetContext.Provider value={searchTarget}><ConversationDocumentContext.Provider value={presentedDocumentContext}>
                 <div
                   className="thread-scroll-layout"
+                  data-timeline-engine={timelineEngine}
                   data-live-embedded-surface={surfaceCapabilities.hasLiveEmbeddedSurface || undefined}
                 >
                   <div

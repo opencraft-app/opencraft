@@ -1,5 +1,6 @@
 import { Component } from "valdi_core/src/Component";
-import { radii, themeColors } from "./tokens";
+import { resolveEnvironment } from "./Environment";
+import { radii } from "./tokens";
 
 type Props = {
   id: string;
@@ -7,6 +8,7 @@ type Props = {
   count: number;
   current: number;
   showBackground?: boolean;
+  touch?: boolean;
   dark?: boolean;
   onChange?(index: number): void;
 };
@@ -14,10 +16,10 @@ type Props = {
 /** Cross-platform iOS-style dot page indicator with optional capsule backdrop. */
 export class PageControl extends Component<Props> {
   onRender(): void {
-    const { id, label, count, current, showBackground = true, dark, onChange } = this.viewModel;
-    const c = themeColors(dark);
+    const { id, label, count, current, showBackground = true, onChange } = this.viewModel;
+    const { c, m } = resolveEnvironment(this);
     const indices = Array.from({ length: Math.max(0, count) }, (_, index) => index);
-    <view accessibilityId={id} accessibilityLabel={label} minHeight={36} justifyContent="center" alignItems="center">
+    <view accessibilityId={id} accessibilityLabel={label} minHeight={m.touch ? 36 : 28} justifyContent="center" alignItems="center">
       <view
         flexDirection="row"
         alignItems="center"

@@ -11,7 +11,11 @@ import {
   AgentIcon,
   AppearanceIcon,
   ArchiveIcon,
+  ArrowDownIcon,
   ArrowLeftIcon,
+  ArrowUpIcon,
+  AtSignIcon,
+  AttachmentIcon,
   BellIcon,
   ChatIcon,
   CheckIcon,
@@ -21,10 +25,14 @@ import {
   ChevronUpIcon,
   ClockIcon,
   CloseIcon,
+  CloudIcon,
   ComposeIcon,
   CopyIcon,
   DatabaseIcon,
   DeleteIcon,
+  DiffFileIcon,
+  DocumentIcon,
+  DownloadIcon,
   EditIcon,
   ExternalLinkIcon,
   FilterIcon,
@@ -33,10 +41,13 @@ import {
   GaugeIcon,
   GridIcon,
   HomeIcon,
+  HookIcon,
+  ImageIcon,
   InfoIcon,
   KeyboardIcon,
   LaptopIcon,
   LayersIcon,
+  LightningIcon,
   LinkIcon,
   ListIcon,
   LoadingRingIcon,
@@ -44,24 +55,34 @@ import {
   LogoutIcon,
   MicrophoneIcon,
   MinusIcon,
+  ModelIcon,
   MoreIcon,
+  PatchActivityIcon,
+  PeopleIcon,
   PermissionShieldIcon,
   PersonIcon,
   PinIcon,
+  RedoIcon,
   RefreshIcon,
+  ResetIcon,
   SearchIcon,
   ServerIcon,
   SettingsGearIcon,
+  ShareIcon,
   SidebarEmptyIcon,
   SidebarToggleIcon,
   SlidersIcon,
   SparklesIcon,
+  StopActivityIcon,
   SunriseIcon,
   TargetIcon,
   TerminalIcon,
+  UndoIcon,
   WarningIcon,
   ExtensionsIcon,
 } from "../../packages/design-system-web/src/action-icons";
+import { sidebarToggleGlyphs } from "@opencraft/design-system/sidebar-toggle-glyphs";
+import { agentBrandArtwork } from "../../packages/design-system-web/src/agent-brand-artwork";
 
 // StyleLab-only control preview glyphs rendered through the shared ActionGlyph frame.
 const styleLabGlyphs = {
@@ -189,7 +210,80 @@ const canonicalGlyphs: Record<string, ReactElement> = {
   shield: <PermissionShieldIcon />,
   sidebar: <SidebarToggleIcon sidebarOpen={true} />,
   sidebarCollapsed: <SidebarToggleIcon sidebarOpen={false} />,
+  sidebarLeft: <SidebarToggleIcon sidebarOpen={false} />,
+  sidebarLeftOpen: <SidebarToggleIcon sidebarOpen={true} />,
+  panelRight: (
+    <svg width="20" height="20" viewBox={sidebarToggleGlyphs.viewBox} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path transform="translate(20 0) scale(-1 1)" d={sidebarToggleGlyphs.hidden} fill="currentColor" />
+    </svg>
+  ),
+  panelRightOpen: (
+    <svg width="20" height="20" viewBox={sidebarToggleGlyphs.viewBox} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path transform="translate(20 0) scale(-1 1)" d={sidebarToggleGlyphs.visible} fill="currentColor" />
+    </svg>
+  ),
   sidebarEmpty: <SidebarEmptyIcon />,
+  cloud: <CloudIcon />,
+  model: <ModelIcon />,
+  lightning: <LightningIcon filled={false} />,
+  lightningOutline: <LightningIcon filled={false} />,
+  lightningFilled: <LightningIcon filled={true} />,
+  reset: <ResetIcon />,
+  patch: <PatchActivityIcon />,
+  diffFile: <DiffFileIcon />,
+  arrowUp: <ArrowUpIcon />,
+  arrowDown: <ArrowDownIcon />,
+  reply: <UndoIcon />,
+  forward: <RedoIcon />,
+  download: <DownloadIcon />,
+  share: <ShareIcon />,
+  users: <PeopleIcon />,
+  hook: <HookIcon />,
+  stop: <StopActivityIcon />,
+  attachment: <AttachmentIcon />,
+  image: <ImageIcon />,
+  file: <DocumentIcon />,
+  at: <AtSignIcon />,
+  brandOpenCraft: (
+    <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="m23 20-12 12 12 12m18-24 12 12-12 12M36 17l-8 30" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  qrCode: (
+    <ActionGlyph kind="qr-code">
+      <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.4" />
+      <rect x="14" y="3.5" width="6.5" height="6.5" rx="1.4" />
+      <rect x="3.5" y="14" width="6.5" height="6.5" rx="1.4" />
+      <rect x="5.9" y="5.9" width="1.7" height="1.7" rx="0.4" fill="currentColor" stroke="none" />
+      <rect x="16.4" y="5.9" width="1.7" height="1.7" rx="0.4" fill="currentColor" stroke="none" />
+      <rect x="5.9" y="16.4" width="1.7" height="1.7" rx="0.4" fill="currentColor" stroke="none" />
+      <path d="M14 14h2.5v2.5H14V14Zm4 0h2.5v2.5H18V14Zm-2 4h4.5v2.5H16V18Zm-2 1.25v1.25" />
+    </ActionGlyph>
+  ),
+};
+
+function normalizeBrandDataUri(dataUri: string): string {
+  const prefix = "data:image/svg+xml;base64,";
+  const rawSvg = dataUri.startsWith(prefix) ? Buffer.from(dataUri.slice(prefix.length), "base64").toString("utf8") : dataUri;
+  let svg = rawSvg
+    .replace(/<title>[\s\S]*?<\/title>/gu, "")
+    .replace(/\s+style="[^"]*"/gu, "")
+    .replace(/\bwidth="[^"]*"/u, 'width="72"')
+    .replace(/\bheight="[^"]*"/u, 'height="72"')
+    .replaceAll("currentColor", "#000000");
+  if (!svg.includes('xmlns="http://www.w3.org/2000/svg"')) {
+    svg = svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
+  }
+  return `${prefix}${Buffer.from(svg, "utf8").toString("base64")}`;
+}
+
+const brandDataUris: Record<string, string> = {
+  brandCodex: normalizeBrandDataUri(agentBrandArtwork.codex),
+  brandClaude: normalizeBrandDataUri(agentBrandArtwork.claude),
+  brandCursor: normalizeBrandDataUri(agentBrandArtwork.cursor),
+  brandCodebuddy: normalizeBrandDataUri(agentBrandArtwork.codebuddy),
+  brandGemini: normalizeBrandDataUri(agentBrandArtwork.gemini),
+  brandPi: normalizeBrandDataUri(agentBrandArtwork.pi),
 };
 
 function serializeSkiaCompatibleSvg(name: string, element: ReactElement): string {
@@ -216,7 +310,11 @@ function serializeSkiaCompatibleSvg(name: string, element: ReactElement): string
   return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
 }
 
-const iconNames = Object.keys(canonicalGlyphs);
+const serializedIcons: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(canonicalGlyphs).map(([name, el]) => [name, serializeSkiaCompatibleSvg(name, el)])),
+  ...brandDataUris,
+};
+const iconNames = Object.keys(serializedIcons);
 const output = new URL("../../packages/design-system-valdi/src/icons.generated.ts", import.meta.url);
 
 const lines = [
@@ -227,9 +325,7 @@ const lines = [
   ...iconNames.map((name, idx) => `  | ${JSON.stringify(name)}${idx === iconNames.length - 1 ? ";" : ""}`),
   "",
   "export const VALDI_ICON_DATA_URIS: Record<IconName, string> = {",
-  ...iconNames.map(
-    (name) => `  ${JSON.stringify(name)}: ${JSON.stringify(serializeSkiaCompatibleSvg(name, canonicalGlyphs[name]!))},`,
-  ),
+  ...iconNames.map((name) => `  ${JSON.stringify(name)}: ${JSON.stringify(serializedIcons[name]!)},`),
   "};",
   "",
 ];

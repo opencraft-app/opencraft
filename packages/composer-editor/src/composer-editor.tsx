@@ -5,8 +5,7 @@ import { isTouchTextEntry } from "@opencraft/design-system-web/input-presentatio
 import { useOverlayPresentationActive } from "@opencraft/design-system-web/presentation-root";
 import { parseConversationRef, encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { useConversationReferences } from "./conversation-references";
-import { ComposerModelPicker } from "./composer-model-picker";
-import { ComposerModelMenu } from "./composer-model-menu";
+import { ComposerModelPicker, DeferredComposerModelMenu } from "./composer-model-picker";
 import { modelChoiceFamilies } from "./model-choice-families";
 import { modelEffortLabel } from "./model-choice-labels";
 import { ModelIcon as BrainCircuit, CheckIcon as Check, ChevronDownIcon as ChevronDown, AttachmentIcon as Paperclip, AddIcon as Plus, CloseIcon as X } from "@opencraft/design-system-web/action-icons";
@@ -98,9 +97,9 @@ const LocalQueuedMessages = lazy(() => import("./local-queued-messages").then(mo
 const ComposerQueueTray = lazy(() => import("./queue-tray").then(module => ({ default: module.ComposerQueueTray })));
 import { useMeasuredComposerFooterLayout } from "./responsive-footer";
 
-type SuggestionKind = "mention" | "skill" | "command";
+export type SuggestionKind = "mention" | "skill" | "command";
 
-interface Suggestion {
+export interface Suggestion {
   id: string;
   kind: SuggestionKind;
   label: string;
@@ -268,10 +267,12 @@ export interface ComposerExecutionTarget {
 
 type SelectionPicker = "intelligence" | "permissions";
 
-function readableModelIdentifier(value: string): string | null {
+export function readableModelIdentifier(value: string): string | null {
   const body = value.replace(/^:/, "");
   const colon = body.lastIndexOf(":");
-  const rest = (colon >= 0 ? body.slice(colon + 1) : body).replace(/\[[^\]]+\]$/u, "");
+  const rawRest = colon >= 0 ? body.slice(colon + 1) : body;
+  const bracketStart = rawRest.endsWith("]") ? rawRest.lastIndexOf("[") : -1;
+  const rest = bracketStart >= 0 && bracketStart < rawRest.length - 2 ? rawRest.slice(0, bracketStart) : rawRest;
   if (!/[A-Za-z]/u.test(rest)) return null;
   const label = rest.split(/[-_\s]+/u).filter(Boolean)
     .map(part => /^gpt$/iu.test(part) ? "GPT" : /^\d/u.test(part) ? part : `${part[0]?.toUpperCase() ?? ""}${part.slice(1).toLowerCase()}`)
@@ -279,7 +280,7 @@ function readableModelIdentifier(value: string): string | null {
   return label || null;
 }
 
-function permissionModeFromStoredValue(value: string): "read-only" | "accept-edits" | "auto" | "full" | null {
+export function permissionModeFromStoredValue(value: string): "read-only" | "accept-edits" | "auto" | "full" | null {
   const token = value.toLowerCase().replaceAll("_", "-");
   if (/(?:^|[-:])full$/u.test(token) || token.endsWith("full-access") || token.endsWith("dangerfullaccess")) return "full";
   if (/(?:^|[-:])read-only$/u.test(token) || token.endsWith("readonly")) return "read-only";
@@ -288,7 +289,7 @@ function permissionModeFromStoredValue(value: string): "read-only" | "accept-edi
   return null;
 }
 
-function compactModelLabel(label: string): string {
+export function compactModelLabel(label: string): string {
   return label.replace(/^GPT[-\s]+/iu, "").replace(/-(?=[\p{L}])/gu, " ");
 }
 
@@ -346,7 +347,7 @@ function permissionMenuLeadingIcon(mode: ComposerPermissionOption["mode"]): Reac
   return <PermissionDocumentIcon size={18} editable />;
 }
 
-function formatSelectionLabel(value: string): string {
+export function formatSelectionLabel(value: string): string {
   return value
     .replace(/^:/, "")
     .split(/[-_\s]+/u)
@@ -359,7 +360,7 @@ function formatSelectionLabel(value: string): string {
     .join(" ");
 }
 
-const permissionModeMessages = defineMessages({
+export const permissionModeMessages = defineMessages({
   "read-only": { id: "composer.permissions.readOnly", defaultMessage: "Read only" },
   "accept-edits": { id: "composer.permissions.acceptEdits", defaultMessage: "Accept edits" },
   auto: { id: "composer.permissions.auto", defaultMessage: "Auto review" },
@@ -372,17 +373,17 @@ const permissionDescriptionMessages = defineMessages({
   full: { id: "composer.permissions.full.description", defaultMessage: "Full access to files and the execution environment." },
 });
 
-function displayPermissionLabel(permission: ComposerPermissionOption, intl: IntlShape): string {
+export function displayPermissionLabel(permission: ComposerPermissionOption, intl: IntlShape): string {
   return permission.mode == null ? permission.label : intl.formatMessage(permissionModeMessages[permission.mode]);
 }
 
-function displayPermissionDescription(permission: ComposerPermissionOption, intl: IntlShape): string | null {
+export function displayPermissionDescription(permission: ComposerPermissionOption, intl: IntlShape): string | null {
   // Engine-owned custom profiles retain their supplied policy description.
   return permission.mode == null || !permission.description || !intl.locale.startsWith("zh")
     ? permission.description : intl.formatMessage(permissionDescriptionMessages[permission.mode]);
 }
 
-const localCommandSuggestions: Suggestion[] = [
+export const localCommandSuggestions: Suggestion[] = [
   {
     id: "cmd-plan",
     kind: "command",
@@ -720,7 +721,7 @@ function querySuggestion(state: EditorState): SuggestionQuery | null {
   return matches.sort((left, right) => right.from - left.from)[0] ?? null;
 }
 
-function catalogSuggestion(entry: ComposerCatalogEntry): Suggestion {
+export function catalogSuggestion(entry: ComposerCatalogEntry): Suggestion {
   return {
     id: entry.id,
     kind:
@@ -734,7 +735,7 @@ function catalogSuggestion(entry: ComposerCatalogEntry): Suggestion {
   };
 }
 
-function filesFromTransfer(dataTransfer: DataTransfer | null): File[] {
+export function filesFromTransfer(dataTransfer: DataTransfer | null): File[] {
   return dataTransfer == null ? [] : Array.from(dataTransfer.files);
 }
 
@@ -828,6 +829,13 @@ export interface OpenCraftComposerProps {
   presentation?: "workbench" | "message";
   /** Composer-owned chrome rendered above attachments and the editor. */
   chromeHeader?: ReactNode;
+  /** Native-capable reply quote banner rendered inside Valdi ComposerSurface or Web chrome header. */
+  replyBanner?: {
+    readonly authorLabel: string;
+    readonly preview: string;
+    readonly cancelLabel: string;
+  } | null;
+  onCancelReply?: () => void;
   /** Host projection rendered after the queue in the shared attached rail. */
   attachedContent?: ReactNode;
   /** Independent host projection above the attached rail and editor. */
@@ -930,6 +938,8 @@ export const OpenCraftComposer = forwardRef<
     controller,
     presentation = "workbench",
     chromeHeader,
+    replyBanner,
+    onCancelReply,
     attachedContent,
     floatingContent,
     addMenuContent,
@@ -1859,12 +1869,14 @@ export const OpenCraftComposer = forwardRef<
     if (mount == null) return;
     dismissedSuggestionRef.current = null;
 
+    const initialDoc = composerDocumentToProseMirror(
+      controller.getSnapshot().input.document,
+      composerSchema,
+    );
     const editorState = EditorState.create({
       schema: composerSchema,
-      doc: composerDocumentToProseMirror(
-        controller.getSnapshot().input.document,
-        composerSchema,
-      ),
+      doc: initialDoc,
+      selection: TextSelection.atEnd(initialDoc),
       plugins: [
         history(),
         createTransientTextPlugin(),
@@ -2135,6 +2147,7 @@ export const OpenCraftComposer = forwardRef<
       const nextState = EditorState.create({
         schema: composerSchema,
         doc: desired,
+        selection: TextSelection.atEnd(desired),
         plugins: view.state.plugins,
       });
       view.updateState(nextState);
@@ -2498,6 +2511,7 @@ export const OpenCraftComposer = forwardRef<
       onFocusCapture={event => {
         if (event.target === editorViewRef.current?.dom) setEditingController(controller);
       }}
+      data-composer-engine="web"
       data-composer-editing={editingActive ? "true" : "false"}
       data-composer-presentation={presentation}
       data-composer-layout={chromeHeader != null ? "stacked" : "auto-single-line"}
@@ -2563,9 +2577,29 @@ export const OpenCraftComposer = forwardRef<
         data-loading={isRecovering && !isUnstable ? "true" : undefined}
         data-warning={isUnstable ? "true" : undefined}>
         <ComposerRecoveryScan active={isRecovering} />
-        {chromeHeader === undefined ? null : (
-          <div className="opencraft-composer-chrome-header">{chromeHeader}</div>
-        )}
+        {chromeHeader !== undefined ? (
+          chromeHeader === null || chromeHeader === false ? null : (
+            <div className="opencraft-composer-chrome-header">{chromeHeader}</div>
+          )
+        ) : replyBanner ? (
+          <div className="opencraft-composer-chrome-header">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {replyBanner.authorLabel}
+                </strong>
+                <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {replyBanner.preview}
+                </span>
+              </div>
+              {onCancelReply ? (
+                <IconButton aria-label={replyBanner.cancelLabel} title={replyBanner.cancelLabel} onClick={onCancelReply}>
+                  <X size={16} />
+                </IconButton>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         {composerSnapshot.draft.lifecycle.phase === "failed" && (
           <div className="opencraft-composer-error" role="alert">
             <span>
@@ -2971,7 +3005,7 @@ export const OpenCraftComposer = forwardRef<
                 label={compactSelectedModelLabel} fullLabel={intelligenceLabel} effortLabel={visibleEffortValue != null ? effortLabel : undefined}
                 disabled={disabled} open={openPicker === "intelligence"} onOpenChange={changePicker("intelligence")}
                 portalContainer={portalContainer} focus={intelligenceFocus} displayFast={displayFast}>
-                <ComposerModelMenu key={draftId} catalog={selectionCatalog} selected={selectedModelValue}
+                <DeferredComposerModelMenu key={draftId} catalog={selectionCatalog} selected={selectedModelValue}
                   agentCycleRequest={openPicker === "intelligence" ? agentCycleRequest : null}
                   preferEffortLayer={existingConversation || effortLayerArmed} onEffortLayerArmed={() => setEffortLayerArmed(true)}
                   switchingAgentId={switchingAgentId} agentSelectionError={agentSelectionError} onConfigure={manageModels}
@@ -3178,7 +3212,7 @@ export const OpenCraftComposer = forwardRef<
 });
 
 /** Compact byte amounts keep preparation, transfer and ready in the same metadata slot. */
-function attachmentByteLabel(bytes: number, intl: IntlShape): string {
+export function attachmentByteLabel(bytes: number, intl: IntlShape): string {
   const divisor = bytes >= 1024 * 1024 ? 1024 * 1024 : bytes >= 1024 ? 1024 : 1;
   return intl.formatNumber(bytes / divisor, { maximumFractionDigits: 1 }) + " " + (divisor === 1 ? "B" : divisor === 1024 ? "KB" : "MB");
 }

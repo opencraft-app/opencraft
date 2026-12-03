@@ -1,6 +1,13 @@
 import { captureLocalDiagnostics } from "./runtime/local-diagnostics";
 import { getRuntimeDiagnosticsSnapshot } from "./runtime-diagnostics";
 import { captureRuntimeEnvironment, probeCssSupports } from "./runtime-diagnostic-snapshot";
+import {
+  findComposerEditorElement,
+  findComposerShellElement,
+  findComposerSubmitElement,
+  isEditableComposerElement,
+  resolveDeepActiveElement,
+} from "./runtime/composer-dom-probe";
 import { captureViewportHistory } from "./runtime/viewport-history";
 import { measureViewportProbes } from "./runtime/viewport-probes";
 
@@ -18,11 +25,11 @@ const properties = ["position", "top", "bottom", "height", "min-height", "max-he
   "--shell-content-safe-bottom", "--safe-layout-inset-bottom", "--inset-scene-dock", "--shell-conversation-bottom-bleed"];
 
 export function captureBrowserLayout() {
-  const active = document.activeElement;
-  const focusedComposer = active?.closest(".opencraft-composer-shell");
+  const active = resolveDeepActiveElement(document);
+  const focusedComposer = findComposerShellElement(active);
   return {
     at: Date.now(), visibility: document.visibilityState, focusedTag: active?.tagName ?? null,
-    focusedEditable: active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA)$/.test(active.tagName)),
+    focusedEditable: isEditableComposerElement(active),
     scrollX: window.scrollX, scrollY: window.scrollY,
     pageTop: window.visualViewport?.pageTop ?? null, pageLeft: window.visualViewport?.pageLeft ?? null,
     screen: { width: screen.width, height: screen.height, availableWidth: screen.availWidth, availableHeight: screen.availHeight },
@@ -30,9 +37,9 @@ export function captureBrowserLayout() {
     state: Object.fromEntries(["timelineKeyboardOpen", "timelineViewportOccluded", "timelineTracksVisualViewport", "timelineEditingViewportReduced", "keyboardClearance", "uiDensity", "windowHost", "windowDisplayMode"]
       .map(key => [key, document.documentElement.dataset[key] ?? null])),
     elements: Object.fromEntries(Object.entries(elements).map(([name, selector]) => {
-      const element = name === "composer" && focusedComposer ? focusedComposer
-        : name === "editor" && focusedComposer ? active
-        : name === "send" && focusedComposer ? focusedComposer.querySelector(selector)
+      const element = name === "composer" ? (focusedComposer ?? findComposerShellElement(document))
+        : name === "editor" ? (focusedComposer ? active : findComposerEditorElement(document))
+        : name === "send" ? (findComposerSubmitElement(focusedComposer) ?? findComposerSubmitElement(document))
         : document.querySelector(selector);
       if (!element) return [name, null];
       const rect = element.getBoundingClientRect(), style = getComputedStyle(element);

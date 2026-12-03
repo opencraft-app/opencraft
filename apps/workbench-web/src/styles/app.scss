@@ -4646,6 +4646,13 @@ html[data-opencraft-window-type="electron"] .thread-scroll {
   border-radius: var(--radius-xl, 12px);
   box-shadow: 0 1px 2px color-mix(in srgb, #000 4%, transparent);
 
+  &--valdi {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
   &__copy {
     min-width: 0;
   }
@@ -9231,6 +9238,10 @@ html[data-opencraft-window-type="electron"] .thread-scroll {
     align-self: end;
   }
 }
+.opencraft-valdi-composer-surface > [slot="navigation-actions"] {
+  display: inline-flex;
+  align-items: center;
+}
 
 // Composer action buttons are native tap targets.  Keep browser click
 // classification available while preventing double-tap zoom from becoming a
@@ -11890,6 +11901,12 @@ html[data-window-host="browser"] body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  .opencraft-composer-valdi-model-picker {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 0 1 auto;
+  }
   &[data-multi-machine="true"] {
     background: var(--color-background-elevated-primary-opaque);
   }

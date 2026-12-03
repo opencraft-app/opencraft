@@ -1,7 +1,7 @@
 import { StatefulComponent } from "valdi_core/src/Component";
 import { systemSemiboldFont } from "valdi_core/src/SystemFont";
+import { resolveEnvironment } from "./Environment";
 import { triggerHaptic } from "./haptics";
-import { themeColors, themeMetrics } from "./tokens";
 
 export type ActionSheetAction = {
   id: string;
@@ -39,9 +39,8 @@ export class ActionSheet extends StatefulComponent<Props, State> {
   }
 
   onRender(): void {
-    const { id, title, message, actions, cancelTitle, bottomInset = 20, touch, dark, onCancel } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { id, title, message, actions, cancelTitle, bottomInset = 20, onCancel } = this.viewModel;
+    const { dark, c, m } = resolveEnvironment(this);
     const entered = this.state.entered;
     const glassBorder = c.glassBorder;
     const sheetBg = c.alert;

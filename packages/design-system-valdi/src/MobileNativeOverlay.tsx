@@ -2,8 +2,10 @@ import { AnimationCurve } from "valdi_core/src/AnimationOptions";
 import { StatefulComponent } from "valdi_core/src/Component";
 import { ActionSheet, type ActionSheetAction } from "./ActionSheet";
 import { Banner } from "./Banner";
+import { BrandMark } from "./BrandMark";
 import { Button } from "./Button";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon } from "./Icon";
 import { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
@@ -14,7 +16,7 @@ import {
 } from "./presenters/MobilePairingOverlayPresenter";
 import { SegmentedControl } from "./SegmentedControl";
 import { TextField } from "./TextField";
-import { radii, themeColors, type } from "./tokens";
+import { radii, type } from "./tokens";
 
 export type MobileOverlayMode = "idle" | "welcome" | "source-settings" | "confirm-dialog" | "action-sheet";
 
@@ -28,6 +30,7 @@ export type OverlayActionItem = {
 export type MobileNativeOverlayProps = {
   mode?: MobileOverlayMode;
   dark?: boolean;
+  touch?: boolean;
   safeAreaTop?: number;
   safeAreaBottom?: number;
   safeAreaRight?: number;
@@ -46,8 +49,10 @@ export type MobileNativeOverlayProps = {
   urlPlaceholder?: string;
   clearLabel?: string;
   privacyHint?: string;
+  scanQrLabel?: string;
   applyLabel?: string;
   cancelLabel?: string;
+  onScanQr?: () => void;
   // Delegated ConfirmDialog props
   dialogTitle?: string;
   dialogMessage?: string;
@@ -127,11 +132,19 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
 
   onCreate(): void {
     registerHapticHandler(this.viewModel.onHaptic);
+    provideValdiEnvironment(this, {
+      touch: this.viewModel.touch ?? true,
+      dark: Boolean(this.viewModel.dark),
+    });
     this.syncFromViewModel(undefined);
   }
 
   onViewModelUpdate(previous?: Readonly<MobileNativeOverlayProps>): void {
     registerHapticHandler(this.viewModel.onHaptic);
+    provideValdiEnvironment(this, {
+      touch: this.viewModel.touch ?? true,
+      dark: Boolean(this.viewModel.dark),
+    });
     this.syncFromViewModel(previous);
   }
 
@@ -244,8 +257,7 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
   onRender(): void {
     const vm = this.viewModel;
     const mode = vm.mode ?? "idle";
-    const dark = Boolean(vm.dark);
-    const c = themeColors(dark);
+    const { touch, dark, c } = resolveEnvironment(this);
     const safeTop = vm.safeAreaTop ?? 0;
     const safeBottom = vm.safeAreaBottom ?? 0;
     const keyboard = vm.keyboardHeight ?? 0;
@@ -253,6 +265,7 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
     if (vm.welcomeVisible || mode === "welcome") {
       const welcomeProps: MobileWelcomeProps = {
         dark,
+        touch,
         safeAreaTop: safeTop,
         safeAreaBottom: safeBottom,
         hasSourceSettings: true,
@@ -353,13 +366,13 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
           accessibilityLabel={sourceTitle}
           width="100%"
           maxWidth={440}
-          borderRadius={radii.alert}
+          borderRadius={22}
           glassStyle="regular"
           backgroundColor={c.alert}
           glassTintColor={c.glassTint}
           borderWidth={0.5}
           borderColor={c.glassBorder}
-          boxShadow={dark ? "complex 0 18 44 rgba(0, 0, 0, 0.36)" : "complex 0 16 38 rgba(24, 24, 28, 0.14)"}
+          boxShadow={dark ? "complex 0 18 44 rgba(0, 0, 0, 0.44)" : "complex 0 16 38 rgba(24, 24, 28, 0.14)"}
           padding={18}
           gap={14}
           translationY={entered ? 0 : 160}
@@ -374,11 +387,14 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
               accessibilityNavigation="ignored"
             />
           </view>
-          <view gap={4} paddingLeft={4} paddingRight={4}>
-            <label value={sourceTitle} font={type.section} color={c.ink} accessibilityCategory="header" />
-            {vm.sourceDescription && (
-              <label value={vm.sourceDescription} font={type.detail} color={c.muted} numberOfLines={0} />
-            )}
+          <view flexDirection="row" alignItems="center" gap={12} paddingLeft={2} paddingRight={2}>
+            <BrandMark size={36} dark={dark} />
+            <view flexGrow={1} flexShrink={1} minWidth={0} gap={3}>
+              <label value={sourceTitle} font={type.section} color={c.ink} accessibilityCategory="header" />
+              {vm.sourceDescription && (
+                <label value={vm.sourceDescription} font={type.detail} color={c.muted} numberOfLines={0} />
+              )}
+            </view>
           </view>
           <SegmentedControl
             id="oc-source-kind"
@@ -389,7 +405,6 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
               { id: "self-hosted", title: vm.selfHostedLabel ?? "" },
             ]}
             disabled={vm.pending}
-            dark={dark}
             onChange={(id) => this.setState({ remoteSelected: id === "self-hosted" })}
           />
           {this.state.remoteSelected && (
@@ -397,11 +412,11 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
               <TextField
                 id="oc-source-url"
                 label={vm.urlLabel ?? ""}
+                leadingIcon="link"
                 value={this.state.draftUrl}
                 placeholder={vm.urlPlaceholder}
                 clearTitle={vm.clearLabel}
                 disabled={vm.pending}
-                dark={dark}
                 contentType="url"
                 autocapitalization="none"
                 onChange={(value) => this.setState({ draftUrl: value })}
@@ -412,19 +427,30 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
                   }
                 }}
               />
+              {vm.scanQrLabel && vm.onScanQr && (
+                <Button
+                  id="oc-source-scan-qr"
+                  title={vm.scanQrLabel}
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon="qrCode"
+                  disabled={vm.pending}
+                  onPress={() => vm.onScanQr?.()}
+                />
+              )}
               {vm.privacyHint && (
                 <label
                   value={vm.privacyHint}
                   font={type.detail}
                   color={c.muted}
-                  marginLeft={8}
-                  marginRight={8}
+                  marginLeft={4}
+                  marginRight={4}
                   numberOfLines={0}
                 />
               )}
             </view>
           )}
-          {vm.sourceError && <Banner id="oc-source-error" tone="danger" title={vm.sourceError} dark={dark} />}
+          {vm.sourceError && <Banner id="oc-source-error" tone="danger" title={vm.sourceError} />}
           <view flexDirection="row" gap={10} paddingTop={4}>
             <view flexGrow={1} flexBasis={0}>
               <Button
@@ -432,7 +458,6 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
                 title={cancelTitle}
                 variant="quiet"
                 disabled={vm.pending}
-                dark={dark}
                 onPress={() => {
                   triggerHaptic("selection");
                   vm.onCloseOverlay?.();
@@ -445,7 +470,6 @@ export class MobileNativeOverlay extends StatefulComponent<MobileNativeOverlayPr
                 title={applyTitle}
                 variant="primary"
                 disabled={vm.pending}
-                dark={dark}
                 onPress={() => {
                   triggerHaptic("medium");
                   vm.onSaveSource?.(this.state.remoteSelected ? "self-hosted" : "bundled", this.state.draftUrl);

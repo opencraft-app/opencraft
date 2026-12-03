@@ -1,3 +1,6 @@
 #import "ValdiOverlayView.h"
 #import "ValdiModelPickerSheet.h"
 #import "ValdiNativeShellView.h"
+#import "ValdiChatView.h"
+#import "ValdiNativeWorkbenchViewController.h"
+#import "ValdiIconImageLoader.h"

@@ -1,12 +1,10 @@
 import React from "react";
 import { useIntl } from "@opencraft/i18n/react";
 
-/** Both message roles use the application locale and the viewer's local day. */
-export function MessageTimestamp({ sentAtMs, assistant = false }: {
-  readonly sentAtMs: number | null | undefined;
-  readonly assistant?: boolean;
-}) {
-  const intl = useIntl();
+export function formatConversationSentTimestamp(
+  sentAtMs: number | null | undefined,
+  intl: Pick<ReturnType<typeof useIntl>, "formatDate">,
+): { readonly text: string; readonly tooltip: string; readonly iso: string } | null {
   if (sentAtMs == null) return null;
   const sent = new Date(sentAtMs);
   if (!Number.isFinite(sent.getTime())) return null;
@@ -25,9 +23,32 @@ export function MessageTimestamp({ sentAtMs, assistant = false }: {
     options.month = "short";
     options.day = "numeric";
   }
+  return {
+    text: intl.formatDate(sent, options),
+    tooltip: intl.formatDate(sent, {
+      ...options,
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      weekday: "long",
+      second: "2-digit",
+      timeZoneName: "short",
+    }),
+    iso: sent.toISOString(),
+  };
+}
+
+/** Both message roles use the application locale and the viewer's local day. */
+export function MessageTimestamp({ sentAtMs, assistant = false }: {
+  readonly sentAtMs: number | null | undefined;
+  readonly assistant?: boolean;
+}) {
+  const intl = useIntl();
+  const formatted = formatConversationSentTimestamp(sentAtMs, intl);
+  if (formatted === null) return null;
   return <time
     data-assistant-message-sent-time={assistant ? "" : undefined}
-    dateTime={sent.toISOString()}
-    title={intl.formatDate(sent, { ...options, year: "numeric", month: "long", day: "numeric", weekday: "long", second: "2-digit", timeZoneName: "short" })}
-  >{intl.formatDate(sent, options)}</time>;
+    dateTime={formatted.iso}
+    title={formatted.tooltip}
+  >{formatted.text}</time>;
 }

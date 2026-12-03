@@ -4,7 +4,7 @@ import { ArrowUpRightIcon as ArrowUpRight } from "@opencraft/design-system-web/a
 import { CONNECTOR_CATALOG, connectorDefinition, type ConnectorInstance } from "@opencraft/connector-core";
 import { connectorErrorMessage, type ConnectorOperation, type ConnectorManager } from "@opencraft/workbench-runtime";
 import { SegmentedControl, SettingsNotice, SettingsSelect, SettingsTextInput } from "@opencraft/extension-react";
-import { useAppServerHosts } from "../../runtime/appserver-runtime-context";
+import { useWorkbenchCatalogServices } from "../../runtime/appserver-runtime-context";
 import { ModalHost } from "../modal/modal-host";
 import { Button } from "../ui/button";
 import { ConnectorIcon } from "./connector-icon";
@@ -13,7 +13,7 @@ import { ConnectorSetup } from "./connector-setup";
 import "./connector-library.scss";
 
 export function WorkbenchConnectorLibrary({ hostId }: { hostId: string }) {
-  const { connectorManager } = useAppServerHosts();
+  const { connectorManager } = useWorkbenchCatalogServices();
   return <ConnectorLibrary key={hostId} hostId={hostId} manager={connectorManager} />;
 }
 

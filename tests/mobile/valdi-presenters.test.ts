@@ -234,3 +234,40 @@ test("SidebarDockPresenter keeps bottom dock selection strictly mutually exclusi
     dockSettingsActive: false,
   });
 });
+
+test("Valdi model picker icons and preload contract cover agent brands, actions, and ShadowRoot focus lookup", async () => {
+  const { VALDI_ICON_DATA_URIS } = await import("../../packages/design-system-valdi/src/icons.generated");
+  const requiredIcons = [
+    "brandCodex",
+    "brandClaude",
+    "brandCursor",
+    "brandCodebuddy",
+    "brandGemini",
+    "brandPi",
+    "model",
+    "lightning",
+    "lightningFilled",
+    "reset",
+    "cloud",
+  ] as const;
+  for (const name of requiredIcons) {
+    const uri = VALDI_ICON_DATA_URIS[name];
+    assert.ok(uri?.startsWith("data:image/svg+xml;base64,"), `Missing SVG data URI for ${name}`);
+  }
+  assert.equal(new Set(requiredIcons.map(name => VALDI_ICON_DATA_URIS[name])).size, requiredIcons.length);
+
+  const { queryAllMenuFocusables } = await import("../../packages/composer-editor/src/use-input-auxiliary-menu-focus");
+  assert.deepEqual(queryAllMenuFocusables(null, "input"), []);
+
+  const prevLocation = (globalThis as { location?: unknown }).location;
+  (globalThis as { location?: unknown }).location = new URL("https://opencraft.local/");
+  try {
+    const { preloadValdiModelPicker } = await import("../../packages/composer-editor/src/composer-model-menu");
+    const valdiMod = await preloadValdiModelPicker();
+    assert.equal(typeof valdiMod.ModelPickerSurface, "function");
+    assert.equal(typeof valdiMod.ValdiSurface, "function");
+  } finally {
+    if (prevLocation === undefined) delete (globalThis as { location?: unknown }).location;
+    else (globalThis as { location?: unknown }).location = prevLocation;
+  }
+});

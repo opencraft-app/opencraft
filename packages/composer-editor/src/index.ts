@@ -3,6 +3,24 @@ export { modelChoiceFamilies, chooseFamilyModel } from "./model-choice-families"
 export { modelEffortLabel } from "./model-choice-labels";
 export { ComposerAttachedRail } from "./attached-rail";
 export { OpenCraftComposer, composerSchema } from "./composer-editor";
+export {
+  catalogSuggestion,
+  compactModelLabel,
+  displayPermissionDescription,
+  displayPermissionLabel,
+  hasPermissionProfileChoices,
+  localCommandSuggestions,
+  permissionModeFromStoredValue,
+  readableModelIdentifier,
+  type Suggestion,
+} from "./composer-editor";
+export {
+  ComposerEngineProvider,
+  SwitchableOpenCraftComposer,
+  preloadValdiComposer,
+  useComposerEngineContext,
+  type ComposerEngineKind,
+} from "./composer-engine-context";
 export { composerAgentBrand } from "./agent-menu-sources";
 export type {
   OpenCraftComposerHandle,
@@ -13,6 +31,7 @@ export type {
   ComposerExecutionTarget,
   ComposerAgentContinuation,
   ComposerAgentCycleDirection,
+  ComposerAgentModelGroup,
   ComposerModelOption,
   ComposerPermissionOption,
   ComposerReasoningEffortOption,
@@ -36,5 +55,5 @@ export type {
 
 export { groupComposerModels } from "./session-model-picker";
 
-export { ConversationReferenceProvider } from "./conversation-references";
+export { ConversationReferenceProvider, useConversationReferences } from "./conversation-references";
 export type { ConversationReferencePort } from "./conversation-references";

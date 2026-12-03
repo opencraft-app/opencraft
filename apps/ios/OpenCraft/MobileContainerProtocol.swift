@@ -18,12 +18,19 @@ public struct MobileAppearance: Equatable, Sendable {
         case dark
     }
 
+    public enum UiDensity: String, Equatable, Sendable {
+        case touch
+        case compact
+    }
+
     public let resolvedTheme: Theme
     public let edgeBackgroundColor: String
+    public let uiDensity: UiDensity?
 
-    public init(resolvedTheme: Theme, edgeBackgroundColor: String) {
+    public init(resolvedTheme: Theme, edgeBackgroundColor: String, uiDensity: UiDensity? = nil) {
         self.resolvedTheme = resolvedTheme
         self.edgeBackgroundColor = edgeBackgroundColor
+        self.uiDensity = uiDensity
     }
 
     public var uiColor: UIColor? {
@@ -79,6 +86,10 @@ public enum MobileContainerRequest: Equatable, Sendable {
     case modelPickerPresent(sessionId: String, viewModelJSON: String)
     case modelPickerUpdate(sessionId: String, viewModelJSON: String)
     case modelPickerDismiss(sessionId: String)
+    case nativeChatPresent(sessionId: String, stageRect: MobileAnchorRect?, viewModelJSON: String)
+    case nativeChatUpdate(sessionId: String, stageRect: MobileAnchorRect?, viewModelJSON: String)
+    case nativeChatDismiss(sessionId: String)
+    case switchBundledShell(mode: String)
     case pairingBannerSync(visible: Bool, tone: String?, title: String?, message: String?, actionLabel: String?, actionKind: String?, dismissible: Bool)
 }
 
@@ -101,9 +112,10 @@ public enum MobileContainerEvent: Equatable, Sendable {
     case notificationClick(notificationId: String, hostId: String, threadId: String, turnId: String, status: String)
     case modelPickerAction(sessionId: String, action: String, value: String?)
     case modelPickerDismissed(sessionId: String)
+    case nativeChatAction(sessionId: String, action: String, payloadJSON: String)
     case pairingBannerAction(action: String)
 
-    public func serializedPayload(runtimeId: String, hasValdiNativeShell: Bool = false, hasValdiPairingOverlay: Bool = false, hasValdiModelSheet: Bool = false) -> String? {
+    public func serializedPayload(runtimeId: String, hasValdiNativeShell: Bool = false, hasValdiPairingOverlay: Bool = false, hasValdiModelSheet: Bool = false, hasValdiNativeChat: Bool = false, hasValdiPureNativeShell: Bool = false) -> String? {
         var dict: [String: Any] = [
             "version": MobileContainerConstants.version,
             "runtimeId": runtimeId,
@@ -113,6 +125,8 @@ public enum MobileContainerEvent: Equatable, Sendable {
                 "valdiNativeShell": hasValdiNativeShell,
                 "valdiPairingOverlay": hasValdiPairingOverlay,
                 "valdiModelSheet": hasValdiModelSheet,
+                "valdiNativeChat": hasValdiNativeChat,
+                "valdiPureNativeShell": hasValdiPureNativeShell,
                 "qrScanner": true,
                 "notifications": true,
             ],
@@ -164,6 +178,11 @@ public enum MobileContainerEvent: Equatable, Sendable {
         case .modelPickerDismissed(let sessionId):
             dict["type"] = "model-picker-dismissed"
             dict["sessionId"] = sessionId
+        case .nativeChatAction(let sessionId, let action, let payloadJSON):
+            dict["type"] = "native-chat-action"
+            dict["sessionId"] = sessionId
+            dict["action"] = action
+            dict["payloadJson"] = payloadJSON
         case .pairingBannerAction(let action):
             dict["type"] = "pairing-banner-action"
             dict["action"] = action
@@ -461,7 +480,7 @@ public enum MobileContainerProtocol {
     }
 
     public static func parseRequest(_ raw: String, expectedRuntimeId: String) -> MobileContainerRequest? {
-        guard raw.utf8.count <= 65536,
+        guard raw.utf8.count <= 4_194_304,
               isValidRuntimeId(expectedRuntimeId),
               let data = raw.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -471,6 +490,10 @@ public enum MobileContainerProtocol {
               runtimeId == expectedRuntimeId,
               let type = object["type"] as? String
         else {
+            return nil
+        }
+        let isLargePayloadAllowed = (type == "native-chat-present" || type == "native-chat-update")
+        if !isLargePayloadAllowed && raw.utf8.count > 65536 {
             return nil
         }
 
@@ -518,7 +541,16 @@ public enum MobileContainerProtocol {
             else {
                 return nil
             }
-            return .appearance(MobileAppearance(resolvedTheme: theme, edgeBackgroundColor: edgeColor))
+            var parsedDensity: MobileAppearance.UiDensity?
+            if let densityRaw = object["uiDensity"] {
+                guard let densityStr = densityRaw as? String,
+                      let density = MobileAppearance.UiDensity(rawValue: densityStr)
+                else {
+                    return nil
+                }
+                parsedDensity = density
+            }
+            return .appearance(MobileAppearance(resolvedTheme: theme, edgeBackgroundColor: edgeColor, uiDensity: parsedDensity))
         case "haptic":
             guard let style = object["style"] as? String,
                   ["selection", "light", "warning"].contains(style)
@@ -596,8 +628,8 @@ public enum MobileContainerProtocol {
                 guard let dict = anchorRaw as? [String: Any],
                       let x = (dict["x"] as? NSNumber)?.doubleValue, x.isFinite,
                       let y = (dict["y"] as? NSNumber)?.doubleValue, y.isFinite,
-                      let width = (dict["width"] as? NSNumber)?.doubleValue, width.isFinite, width >= 0,
-                      let height = (dict["height"] as? NSNumber)?.doubleValue, height.isFinite, height >= 0
+                      let width = (dict["width"] as? NSNumber)?.doubleValue, width.isFinite, width > 0,
+                      let height = (dict["height"] as? NSNumber)?.doubleValue, height.isFinite, height > 0
                 else {
                     return nil
                 }
@@ -656,6 +688,44 @@ public enum MobileContainerProtocol {
                 return nil
             }
             return .modelPickerDismiss(sessionId: sessionId)
+        case "native-chat-present", "native-chat-update":
+            guard let sessionId = object["sessionId"] as? String,
+                  sessionId.range(of: requestIdPattern, options: .regularExpression) != nil,
+                  let vmDict = object["viewModel"] as? [String: Any],
+                  let vmData = try? JSONSerialization.data(withJSONObject: vmDict),
+                  let vmJSON = String(data: vmData, encoding: .utf8)
+            else {
+                return nil
+            }
+            var parsedStageRect: MobileAnchorRect?
+            if let stageRaw = object["stageRect"] {
+                guard let dict = stageRaw as? [String: Any],
+                      let x = (dict["x"] as? NSNumber)?.doubleValue, x.isFinite,
+                      let y = (dict["y"] as? NSNumber)?.doubleValue, y.isFinite,
+                      let width = (dict["width"] as? NSNumber)?.doubleValue, width.isFinite, width > 0,
+                      let height = (dict["height"] as? NSNumber)?.doubleValue, height.isFinite, height > 0
+                else {
+                    return nil
+                }
+                parsedStageRect = MobileAnchorRect(x: x, y: y, width: width, height: height)
+            }
+            return type == "native-chat-present"
+                ? .nativeChatPresent(sessionId: sessionId, stageRect: parsedStageRect, viewModelJSON: vmJSON)
+                : .nativeChatUpdate(sessionId: sessionId, stageRect: parsedStageRect, viewModelJSON: vmJSON)
+        case "native-chat-dismiss":
+            guard let sessionId = object["sessionId"] as? String,
+                  sessionId.range(of: requestIdPattern, options: .regularExpression) != nil
+            else {
+                return nil
+            }
+            return .nativeChatDismiss(sessionId: sessionId)
+        case "switch-bundled-shell":
+            guard let mode = object["mode"] as? String,
+                  mode == "pure-native" || mode == "web"
+            else {
+                return nil
+            }
+            return .switchBundledShell(mode: mode)
         case "pairing-banner-sync":
             guard let visibleRaw = object["visible"],
                   CFGetTypeID(visibleRaw as CFTypeRef) == CFBooleanGetTypeID(),

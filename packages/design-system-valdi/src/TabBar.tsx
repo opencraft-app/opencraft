@@ -1,7 +1,8 @@
 import { StatefulComponent } from "valdi_core/src/Component";
 import { systemFont, systemSemiboldFont } from "valdi_core/src/SystemFont";
+import { resolveEnvironment } from "./Environment";
+import { triggerHaptic } from "./haptics";
 import { Icon, IconName } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 export type TabBarItem = {
   id: string;
@@ -20,11 +21,13 @@ type Props = {
   onChange(id: string): void;
 };
 
-type State = { displayedIndex: number };
+type State = { displayedIndex: number; trackWidth: number };
+
+const isWeb = typeof (globalThis as { document?: unknown }).document !== "undefined";
 
 /** Adaptive OpenCraft segmented tab bar (macOS rounded-rect + iPadOS touch density). */
 export class TabBar extends StatefulComponent<Props, State> {
-  state: State = { displayedIndex: 0 };
+  state: State = { displayedIndex: 0, trackWidth: 0 };
 
   private resolveIndex(): number {
     return Math.max(
@@ -43,12 +46,15 @@ export class TabBar extends StatefulComponent<Props, State> {
       !previousViewModel ||
       (previousViewModel.value !== this.viewModel.value && nextIndex !== this.state.displayedIndex)
     ) {
-      this.setState({ displayedIndex: nextIndex });
+      this.animate({ stiffness: 360, damping: 32, beginFromCurrentState: true }, () => {
+        this.setState({ displayedIndex: nextIndex });
+      });
     }
   }
 
   private selectTab(index: number, id: string): void {
     if (index !== this.state.displayedIndex) {
+      triggerHaptic("selection");
       this.animate({ stiffness: 360, damping: 32, beginFromCurrentState: true }, () => {
         this.setState({ displayedIndex: index });
       });
@@ -57,10 +63,12 @@ export class TabBar extends StatefulComponent<Props, State> {
   }
 
   onRender(): void {
-    const { id, label, items, value, touch, dark } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
-    const tabWidth = items.length ? 100 / items.length : 0;
+    const { id, label, items, value } = this.viewModel;
+    const { dark, c, m } = resolveEnvironment(this);
+    const count = Math.max(1, items.length);
+    const tabWidth = items.length ? 100 / count : 0;
+    const hasNativeMeasuredWidth = !isWeb && this.state.trackWidth > 4 && items.length > 0;
+    const tabWidthPx = hasNativeMeasuredWidth ? this.state.trackWidth / count : 0;
     const barHeight = m.touch ? 54 : 44;
     const outerRadius = m.touch ? 14 : 11;
     const innerRadius = m.touch ? 11 : 8;
@@ -79,15 +87,26 @@ export class TabBar extends StatefulComponent<Props, State> {
       borderColor={c.glassBorder}
       boxShadow={dark ? "complex 0 6 18 rgba(0, 0, 0, 0.24)" : "complex 0 4 14 rgba(24, 24, 28, 0.06)"}
     >
-      <view width="100%" height="100%" flexDirection="row" alignItems="center">
+      <view
+        width="100%"
+        height="100%"
+        flexDirection="row"
+        alignItems="center"
+        onLayout={(frame) => {
+          if (!isWeb && frame.width > 4 && Math.abs(frame.width - this.state.trackWidth) > 0.5) {
+            this.setState({ trackWidth: frame.width });
+          }
+        }}
+      >
         {items.length > 0 && (
           <view
             class="oc-tab-indicator"
             position="absolute"
             top={0}
             bottom={0}
-            left={`${this.state.displayedIndex * tabWidth}%`}
-            width={`${tabWidth}%`}
+            left={hasNativeMeasuredWidth ? 0 : `${this.state.displayedIndex * tabWidth}%`}
+            width={hasNativeMeasuredWidth ? tabWidthPx : `${tabWidth}%`}
+            translationX={hasNativeMeasuredWidth ? this.state.displayedIndex * tabWidthPx : undefined}
             borderRadius={innerRadius}
             backgroundColor={c.segmentThumb}
             borderWidth={0.5}

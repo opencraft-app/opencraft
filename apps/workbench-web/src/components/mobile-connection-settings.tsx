@@ -220,7 +220,9 @@ export function MobileConnectionSettings({
         }
 
         const smartWs = resolveMobileServerWebSocketUrl(trimmed, {
-          allowInsecureLoopback: typeof window !== "undefined" && window.location.protocol === "http:",
+          allowInsecureLoopback:
+            typeof window !== "undefined" &&
+            (window.location.protocol === "http:" || mobileContainer(window) !== null),
         });
         let resolvedWsHref: string;
         if (smartWs) {

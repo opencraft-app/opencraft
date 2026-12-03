@@ -21,6 +21,8 @@ export interface MobileContainerCapabilities {
   readonly valdiNativeShell?: boolean;
   readonly valdiPairingOverlay?: boolean;
   readonly valdiModelSheet?: boolean;
+  readonly valdiNativeChat?: boolean;
+  readonly valdiPureNativeShell?: boolean;
   readonly notifications?: boolean;
 }
 export interface MobileContainerAppUpdateInfo {
@@ -57,7 +59,12 @@ export type MobileContainerRequest = MobileContainerIdentity &
     | { readonly type: "resource"; readonly requestId: string; readonly resourceId: string }
     | { readonly type: "navigation"; readonly canGoBack: boolean }
     | { readonly type: "external"; readonly url: string }
-    | { readonly type: "appearance"; readonly resolvedTheme: "light" | "dark"; readonly edgeBackgroundColor: string }
+    | {
+        readonly type: "appearance";
+        readonly resolvedTheme: "light" | "dark";
+        readonly edgeBackgroundColor: string;
+        readonly uiDensity?: "touch" | "compact";
+      }
     | { readonly type: "surface-state"; readonly surface: "welcome" | "workbench" }
     | { readonly type: "haptic"; readonly style: "selection" | "light" | "warning" }
     | {
@@ -92,6 +99,20 @@ export type MobileContainerRequest = MobileContainerIdentity &
     | { readonly type: "model-picker-present"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
     | { readonly type: "model-picker-update"; readonly sessionId: string; readonly viewModel: Record<string, unknown> }
     | { readonly type: "model-picker-dismiss"; readonly sessionId: string }
+    | {
+        readonly type: "native-chat-present";
+        readonly sessionId: string;
+        readonly stageRect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+        readonly viewModel: Record<string, unknown>;
+      }
+    | {
+        readonly type: "native-chat-update";
+        readonly sessionId: string;
+        readonly stageRect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+        readonly viewModel: Record<string, unknown>;
+      }
+    | { readonly type: "native-chat-dismiss"; readonly sessionId: string }
+    | { readonly type: "switch-bundled-shell"; readonly mode: "pure-native" | "web" }
     | {
         readonly type: "pairing-banner-sync";
         readonly visible: boolean;
@@ -151,6 +172,12 @@ export type MobileContainerEvent = MobileContainerIdentity &
     | { readonly type: "model-picker-dismissed"; readonly sessionId: string }
     | { readonly type: "pairing-banner-action"; readonly action: "dismiss" | "switch-computer" }
     | {
+        readonly type: "native-chat-action";
+        readonly sessionId: string;
+        readonly action: string;
+        readonly payloadJson: string;
+      }
+    | {
         readonly type: "apk-update-progress";
         readonly requestId: string;
         readonly bytesDownloaded: number;
@@ -184,6 +211,8 @@ export function isMobileContainerCapabilities(value: unknown): value is MobileCo
     (value.valdiNativeShell === undefined || typeof value.valdiNativeShell === "boolean") &&
     (value.valdiPairingOverlay === undefined || typeof value.valdiPairingOverlay === "boolean") &&
     (value.valdiModelSheet === undefined || typeof value.valdiModelSheet === "boolean") &&
+    (value.valdiNativeChat === undefined || typeof value.valdiNativeChat === "boolean") &&
+    (value.valdiPureNativeShell === undefined || typeof value.valdiPureNativeShell === "boolean") &&
     (value.notifications === undefined || typeof value.notifications === "boolean")
   );
 }
@@ -287,10 +316,17 @@ export function mobileNavigationDisposition(
   return externalMobileUrl(url) ? "external" : "reject";
 }
 export function parseMobileContainerRequest(raw: string, runtimeId: string): MobileContainerRequest | null {
-  if (raw.length > 65536) return null;
+  if (raw.length > 4_194_304) return null;
   try {
     const value: unknown = JSON.parse(raw);
     if (!isMobileContainerIdentity(value) || value.runtimeId !== runtimeId || !record(value)) return null;
+    if (
+      value.type !== "native-chat-present" &&
+      value.type !== "native-chat-update" &&
+      raw.length > 65536
+    ) {
+      return null;
+    }
     const capabilities = value.capabilities
       ? {
           ...(value.capabilities.valdi === undefined ? {} : { valdi: value.capabilities.valdi }),
@@ -306,6 +342,12 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
           ...(value.capabilities.valdiModelSheet === undefined
             ? {}
             : { valdiModelSheet: value.capabilities.valdiModelSheet }),
+          ...(value.capabilities.valdiNativeChat === undefined
+            ? {}
+            : { valdiNativeChat: value.capabilities.valdiNativeChat }),
+          ...(value.capabilities.valdiPureNativeShell === undefined
+            ? {}
+            : { valdiPureNativeShell: value.capabilities.valdiPureNativeShell }),
           ...(value.capabilities.qrScanner === undefined ? {} : { qrScanner: value.capabilities.qrScanner }),
           ...(value.capabilities.notifications === undefined
             ? {}
@@ -327,6 +369,12 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
       return { ...base, type: value.type };
     }
     if (
+      value.type === "switch-bundled-shell" &&
+      (value.mode === "pure-native" || value.mode === "web")
+    ) {
+      return { ...base, type: "switch-bundled-shell", mode: value.mode };
+    }
+    if (
       value.type === "resource" &&
       validRequestId(value.requestId) &&
       typeof value.resourceId === "string" &&
@@ -345,13 +393,15 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
       /^(?:#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})|rgba?\([\d\s.,%]+\))$/u.test(
         value.edgeBackgroundColor,
       ) &&
-      value.edgeBackgroundColor.length <= 100
+      value.edgeBackgroundColor.length <= 100 &&
+      (value.uiDensity === undefined || value.uiDensity === "touch" || value.uiDensity === "compact")
     ) {
       return {
         ...base,
         type: "appearance",
         resolvedTheme: value.resolvedTheme,
         edgeBackgroundColor: value.edgeBackgroundColor,
+        ...(value.uiDensity === undefined ? {} : { uiDensity: value.uiDensity }),
       };
     }
     if (
@@ -497,6 +547,52 @@ export function parseMobileContainerRequest(raw: string, runtimeId: string): Mob
       return null;
     }
     if (
+      (value.type === "native-chat-present" || value.type === "native-chat-update") &&
+      validRequestId(value.sessionId) &&
+      record(value.viewModel)
+    ) {
+      let stageRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | undefined;
+      if (value.stageRect !== undefined) {
+        if (
+          !record(value.stageRect) ||
+          typeof value.stageRect.x !== "number" ||
+          !Number.isFinite(value.stageRect.x) ||
+          typeof value.stageRect.y !== "number" ||
+          !Number.isFinite(value.stageRect.y) ||
+          typeof value.stageRect.width !== "number" ||
+          !Number.isFinite(value.stageRect.width) ||
+          value.stageRect.width <= 0 ||
+          typeof value.stageRect.height !== "number" ||
+          !Number.isFinite(value.stageRect.height) ||
+          value.stageRect.height <= 0
+        ) {
+          return null;
+        }
+        stageRect = {
+          x: value.stageRect.x,
+          y: value.stageRect.y,
+          width: value.stageRect.width,
+          height: value.stageRect.height,
+        };
+      }
+      return {
+        ...base,
+        type: value.type,
+        sessionId: value.sessionId,
+        ...(stageRect === undefined ? {} : { stageRect }),
+        viewModel: value.viewModel,
+      };
+    }
+    if (value.type === "native-chat-dismiss" && validRequestId(value.sessionId)) {
+      return { ...base, type: "native-chat-dismiss", sessionId: value.sessionId };
+    }
+    if (
+      value.type === "switch-bundled-shell" &&
+      (value.mode === "pure-native" || value.mode === "web")
+    ) {
+      return { ...base, type: "switch-bundled-shell", mode: value.mode };
+    }
+    if (
       value.type === "apk-update-download" &&
       validRequestId(value.requestId) &&
       typeof value.url === "string" &&
@@ -598,6 +694,15 @@ export function isMobileContainerEvent(value: unknown, runtimeId: string): value
   }
   if (value.type === "model-picker-dismissed") {
     return validRequestId(value.sessionId);
+  }
+  if (value.type === "native-chat-action") {
+    return (
+      validRequestId(value.sessionId) &&
+      typeof value.action === "string" &&
+      /^[a-z0-9-]{1,80}$/.test(value.action) &&
+      typeof value.payloadJson === "string" &&
+      value.payloadJson.length <= 262_144
+    );
   }
   if (value.type === "pairing-banner-action") {
     return value.action === "dismiss" || value.action === "switch-computer";

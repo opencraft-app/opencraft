@@ -1,7 +1,7 @@
 import { Component } from "valdi_core/src/Component";
 import type { TextFieldAutocapitalization, TextFieldContentType } from "valdi_tsx/src/NativeTemplateElements";
+import { resolveEnvironment } from "./Environment";
 import { Icon, type IconName } from "./Icon";
-import { themeColors, themeMetrics } from "./tokens";
 
 type Props = {
   id: string;
@@ -40,9 +40,7 @@ export class TextField extends Component<Props> {
       leadingIcon,
       hideLabel,
       inline,
-      touch,
       disabled,
-      dark,
       contentType = "noSuggestions",
       autocapitalization = "sentences",
       rightActionTitle,
@@ -51,8 +49,7 @@ export class TextField extends Component<Props> {
       onChange,
       onSubmit,
     } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { c, m } = resolveEnvironment(this);
     const inputHeight = m.sizes.inputHeight;
     const radius = m.radii.control;
 

@@ -34,6 +34,17 @@ export function timelineReflowScrollAdjustment(
  * the viewport, while this adapter stabilizes the user's local interaction
  * anchor through an animated disclosure.
  */
+function closestAcrossShadow(node: Element | null, selector: string): Element | null {
+  let cur: Element | null = node;
+  while (cur) {
+    const matched = cur.closest(selector);
+    if (matched) return matched;
+    const root = cur.getRootNode();
+    cur = typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot ? root.host : null;
+  }
+  return null;
+}
+
 export function beginTimelineElementReflow(
   element: HTMLElement,
   scrollElement: HTMLElement,
@@ -95,7 +106,7 @@ export function beginTimelineElementReflow(
     schedule();
   };
 
-  const turn = element.closest(options.turnSelector ?? "[data-turn-key]");
+  const turn = closestAcrossShadow(element, options.turnSelector ?? "[data-turn-key]");
   const observer = turn === null || typeof ResizeObserver === "undefined"
     ? null
     : new ResizeObserver(handleResize);

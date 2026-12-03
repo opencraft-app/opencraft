@@ -65,19 +65,6 @@ export class VoiceInputSettingsSurface extends StatefulComponent<VoiceInputSetti
     const statusColor = vm.hunyuanTone === "ready" ? c.success : vm.hunyuanTone === "loading" ? c.muted : c.disabled;
 
     <view width="100%">
-      {menuOpen && (
-        <view
-          position="absolute"
-          top={0}
-          left={0}
-          right={0}
-          bottom={0}
-          zIndex={30}
-          onTap={() => this.setState({ openMenu: null })}
-          accessibilityNavigation="ignored"
-        />
-      )}
-
       <view width="100%" gap={32}>
         <SettingsPageHeader title={vm.title} description={vm.subtitle} touch={vm.touch} dark={dark}>
           <Button

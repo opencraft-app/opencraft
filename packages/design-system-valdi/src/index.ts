@@ -65,8 +65,121 @@ export {
   type ValdiThreadGrantSection,
 } from "./InboxModalsSurface";
 export { Banner } from "./Banner";
+export { BrandMark, type BrandMarkProps } from "./BrandMark";
 export { Button } from "./Button";
+export {
+  EdgeFadeScrim,
+  GlassActionGroupPill,
+  GlassIconPill,
+  buildHollowCapsuleRingPath,
+  parseIosMajorVersion,
+  shouldUseNativeIos26LiquidGlass,
+  type EdgeFadeScrimProps,
+  type GlassActionGroupItem,
+  type GlassActionGroupPillProps,
+  type GlassIconPillProps,
+} from "./FloatingChrome";
+export {
+  MediaLightbox,
+  type MediaLightboxItem,
+  type MediaLightboxProps,
+} from "./MediaLightbox";
+export {
+  PopoverMenu,
+  type PopoverMenuItem,
+  type PopoverMenuProps,
+} from "./PopoverMenu";
+export {
+  ChatActivitySurface,
+  ChatResourceSurface,
+  ChatThinkingSurface,
+  type ChatActivitySurfaceProps,
+  type ChatResourceSurfaceProps,
+  type ChatThinkingSurfaceProps,
+  type ChatValdiActivityGroup,
+  type ChatValdiActivityPatchFile,
+  type ChatValdiActivityRow,
+  type ChatValdiActivityToolImageItem,
+  type ChatValdiResourceCard,
+  type ChatValdiSubagentMember,
+  type ChatValdiToolIcon,
+} from "./ChatActivitySurface";
+export {
+  ChatAttachmentChipsView,
+  ChatCodeBlockView,
+  ChatDocumentView,
+  ChatMediaGridView,
+  ChatQuoteCardView,
+  type ChatAttachmentChipsViewProps,
+  type ChatCodeBlockViewProps,
+  type ChatDocumentViewProps,
+  type ChatMediaGridViewProps,
+  type ChatQuoteCardViewProps,
+  type ChatValdiAttachmentChip,
+  type ChatValdiCodeToken,
+  type ChatValdiCodeTokenRole,
+  type ChatValdiDocBlock,
+  type ChatValdiListItem,
+  type ChatValdiMediaItem,
+  type ChatValdiReplyQuote,
+  type ChatValdiRichSpan,
+} from "./ChatDocumentView";
+export {
+  ChatInteractionSurface,
+  type ChatInteractionSurfaceProps,
+  type ChatValdiApprovalDecision,
+  type ChatValdiInteractionModel,
+} from "./ChatInteractionSurface";
+export {
+  ChatMessageSurface,
+  type ChatMessageSurfaceProps,
+  type ChatValdiForwardedRecord,
+  type ChatValdiMessageAppearance,
+  type ChatValdiMessageMenuAction,
+  type ChatValdiStatusBadge,
+} from "./ChatMessageSurface";
+export {
+  ChatReplyBannerSurface,
+  ChatScrollToBottomSurface,
+  ChatTurnActionsSurface,
+  ImChannelHeaderSurface,
+  ImChatSwitcherModalSurface,
+  ImChatSwitcherTriggerSurface,
+  ImDockStatusSurface,
+  ImForwardModalSurface,
+  type ChatReplyBannerSurfaceProps,
+  type ChatScrollToBottomSurfaceProps,
+  type ChatTurnActionsSurfaceProps,
+  type ChatValdiHookStatRow,
+  type ImChannelHeaderSurfaceProps,
+  type ImChatSwitcherCardItem,
+  type ImChatSwitcherModalProps,
+  type ImChatSwitcherTriggerProps,
+  type ImDockStatusSurfaceProps,
+  type ImForwardDestinationItem,
+  type ImForwardModalProps,
+  type ImValdiAvatarMember,
+  type ImValdiWorkTaskItem,
+} from "./ChatChromeSurface";
 export { ChatSettingsSurface, type ChatSettingsProps } from "./ChatSettingsSurface";
+export {
+  ComposerSurface,
+  type ComposerAttachmentCardItem,
+  type ComposerBufferSyncCommand,
+  type ComposerContextCardItem,
+  type ComposerContextChipItem,
+  type ComposerDictationViewModel,
+  type ComposerFocusCommand,
+  type ComposerInlineTokenSpan,
+  type ComposerLocalQueuedItem,
+  type ComposerPermissionItem,
+  type ComposerPrimaryActionKind,
+  type ComposerReplyBannerViewModel,
+  type ComposerServerQueuedItem,
+  type ComposerSuggestionItem,
+  type ComposerSuggestionsViewModel,
+  type ComposerSurfaceProps,
+} from "./ComposerSurface";
 export {
   ConversationSearchSurface,
   type ConversationSearchResultItem,
@@ -75,6 +188,32 @@ export {
 } from "./ConversationSearchSurface";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { EmptyState } from "./EmptyState";
+export {
+  ValdiEnvironmentScope,
+  clearScopeEnvironment,
+  provideValdiEnvironment,
+  resolveEnvironment,
+  resolveRendererEnvironmentScopeId,
+  setScopeEnvironment,
+  type ResolvedValdiEnvironment,
+  type ValdiEnvironmentContext,
+  type ValdiEnvironmentPatch,
+  type ValdiEnvironmentScopeProps,
+  type ValdiEnvironmentState,
+  type ValdiUiDensity,
+} from "./Environment";
+export {
+  ZERO_WINDOW_SAFE_AREA,
+  allocateSplitShellSafeArea,
+  resolveStageHeaderPadding,
+  resolveWindowSafeArea,
+  type RawSafeAreaInput,
+  type SafeEdgeInsets,
+  type SafeHeaderControlsInsets,
+  type SplitShellSafeAreaAllocation,
+  type SplitShellSafeAreaOptions,
+  type WindowSafeArea,
+} from "./SafeArea";
 export { Gallery, type GalleryProps } from "./Gallery";
 export { Icon, type IconName } from "./Icon";
 export { LabPlayground, type LabState } from "./LabPlaygrounds";
@@ -85,6 +224,25 @@ export {
   type PendingPersonalMachineRowItem,
   type PersonalMachinesSectionModel,
 } from "./MachinesSettingsSurface";
+export { MobileNativeOverlay, type MobileNativeOverlayProps, type MobileOverlayMode } from "./MobileNativeOverlay";
+export {
+  MobileNativeChatSurface,
+  type MobileNativeChatComposerData,
+  type MobileNativeChatEmptyModel,
+  type MobileNativeChatHeaderModel,
+  type MobileNativeChatLabels,
+  type MobileNativeChatSurfaceProps,
+  type MobileNativeChatTimelineItem,
+} from "./MobileNativeChatSurface";
+export {
+  MobileNativePageShell,
+  type MobileNativePageKind,
+  type MobileNativePageShellProps,
+} from "./MobileNativePageShell";
+export {
+  MobileNativeWorkbenchApp,
+  type MobileNativeWorkbenchAppProps,
+} from "./MobileNativeWorkbenchApp";
 export { MobileWelcomeSurface, type MobileWelcomeProps } from "./MobileWelcomeSurface";
 export {
   ModelPickerSurface,

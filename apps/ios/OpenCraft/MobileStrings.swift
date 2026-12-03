@@ -4,6 +4,8 @@ public struct MobileStrings: Sendable {
     public let brand: String
     public let source: String
     public let bundled: String
+    public let selfHosted: String
+    public let clearInput: String
     public let description: String
     public let consent: String
     public let url: String
@@ -53,6 +55,8 @@ public struct MobileStrings: Sendable {
         brand: "OpenCraft",
         source: "Workspace source",
         bundled: "Built-in workspace",
+        selfHosted: "Self-hosted",
+        clearInput: "Clear",
         description: "Use the built-in workspace or open your own OpenCraft website.",
         consent: "Load my self-hosted website",
         url: "HTTPS address",
@@ -84,6 +88,8 @@ public struct MobileStrings: Sendable {
         brand: "OpenCraft",
         source: "工作台来源",
         bundled: "内置工作台",
+        selfHosted: "自托管服务",
+        clearInput: "清除",
         description: "使用内置工作台，或打开你自己的 OpenCraft 网站。",
         consent: "加载我的自托管网站",
         url: "HTTPS 地址",
@@ -115,6 +121,8 @@ public struct MobileStrings: Sendable {
         brand: "OpenCraft",
         source: "Sumber ruang kerja",
         bundled: "Ruang kerja terbina dalam",
+        selfHosted: "Hos sendiri",
+        clearInput: "Kosongkan",
         description: "Gunakan ruang kerja terbina dalam atau buka laman OpenCraft anda sendiri.",
         consent: "Muatkan laman hos sendiri saya",
         url: "Alamat HTTPS",
@@ -146,6 +154,8 @@ public struct MobileStrings: Sendable {
         brand: "OpenCraft",
         source: "แหล่งพื้นที่ทำงาน",
         bundled: "พื้นที่ทำงานในตัว",
+        selfHosted: "โฮสต์เอง",
+        clearInput: "ล้าง",
         description: "ใช้พื้นที่ทำงานในตัว หรือเปิดเว็บไซต์ OpenCraft ของคุณเอง",
         consent: "โหลดเว็บไซต์ที่โฮสต์เองของฉัน",
         url: "ที่อยู่ HTTPS",

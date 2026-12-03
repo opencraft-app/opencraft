@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./valdi-composer": "./src/valdi-composer-editor.tsx",
     "./image-attachment-preview": "./src/image-attachment-preview.tsx",
     "./message.web": "./src/message.web.scss"
   },

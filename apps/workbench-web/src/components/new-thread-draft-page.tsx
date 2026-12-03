@@ -4,7 +4,8 @@ import { useObservedReadiness } from '../runtime/observability-react';
 import { ThreadGoalSurface } from "./thread-goal-surface";
 import { FormattedMessage, useIntl } from "@opencraft/i18n/react";
 import { ThreadComposerPresentation } from "./thread-composer-presentation";
-import { OpenCraftComposer, type OpenCraftComposerHandle, type ComposerEffectiveSelections, type ComposerSelectionCatalog, type ComposerShortcutCommand } from "@opencraft/composer-editor";
+import { ComposerEngineProvider, SwitchableOpenCraftComposer, type OpenCraftComposerHandle, type ComposerEffectiveSelections, type ComposerSelectionCatalog, type ComposerShortcutCommand } from "@opencraft/composer-editor";
+import { useComposerEngine } from "../runtime/use-composer-engine";
 import type { ComposerAttachment, ComposerCatalog, ComposerController, ComposerFollowUpAction, SubmitIntent } from "@opencraft/composer-core";
 import { draftSubmissionOwnsNavigation, type MachineResourceLifecycle, type NewThreadDraftSnapshot, type ThreadGoalResource } from "@opencraft/workbench-runtime";
 import { type ReactNode, lazy, Suspense, useEffect, useRef } from "react";
@@ -108,6 +109,7 @@ export function NewThreadDraftPage({
   onSubmit,
 }: NewThreadDraftPageProps) {
   const intl = useIntl();
+  const composerEngine = useComposerEngine();
   const composerRef = useRef<OpenCraftComposerHandle>(null);
   useObservedReadiness(draft.scopeId, connectionPhase === 'ready' && !personalDefaultsPending && !setupBlocksSubmission && !draftSubmissionOwnsNavigation(draft.phase));
   const portalContainer = useWorkbenchPresentationRoot();
@@ -124,7 +126,7 @@ export function NewThreadDraftPage({
   }, [draft.id]);
 
 
-  const composer = (goalMenuItem: ((closeMenu: (afterClose?: () => void) => void) => ReactNode) | null, goalBusy = false, goalContent: ReactNode = null) => <OpenCraftComposer
+  const composer = (goalMenuItem: ((closeMenu: (afterClose?: () => void) => void) => ReactNode) | null, goalBusy = false, goalContent: ReactNode = null) => <ComposerEngineProvider value={composerEngine}><SwitchableOpenCraftComposer
     attachedContent={goalContent}
     ref={composerRef}
     portalContainer={portalContainer}
@@ -170,7 +172,7 @@ export function NewThreadDraftPage({
     modelSelectionPolicy={modelSelectionPolicy}
     onSubmit={onSubmit}
     onCancel={() => undefined}
-  />;
+  /></ComposerEngineProvider>;
 
   return (
     <div

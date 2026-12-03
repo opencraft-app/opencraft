@@ -1,4 +1,5 @@
 #import "ValdiOverlayView.h"
+#import "ValdiIconImageLoader.h"
 
 #if !defined(OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK) || !OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK
 #error "OPENCRAFT_ENABLE_VALDI_XCFRAMEWORK=1 is mandatory for OpenCraft iOS builds."
@@ -136,6 +137,7 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
         OpenCraftInstallValdiGlassGestureCompatibility();
         manager = [SCValdiRuntimeManager new];
         [manager updateConfiguration:^(SCValdiConfiguration *configuration) {
+            configuration.imageLoaders = @[[ValdiIconImageLoader sharedLoader]];
 #if DEBUG
             BOOL enableHotReload = [[[NSProcessInfo processInfo] environment][@"OPENCRAFT_VALDI_HOTRELOAD"] isEqualToString:@"1"];
             configuration.enableDebuggerService = enableHotReload;
@@ -255,6 +257,15 @@ static SCValdiRuntime *OpenCraftValdiMainRuntime(void) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (strongSelf && strongSelf.onSaveSource) {
                 strongSelf.onSaveSource(kind, url);
+            }
+        });
+        return YES;
+    }];
+    vm[@"onScanQr"] = [SCValdiFunctionWithBlock functionWithBlock:^BOOL(SCValdiMarshaller *marshaller) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && strongSelf.onScanQR) {
+                strongSelf.onScanQR();
             }
         });
         return YES;
@@ -408,6 +419,8 @@ floatingControlVisible:(BOOL)floatingControlVisible {
     _lastState = [state copy] ?: @{};
     _interactiveModal = interactiveModal;
     _floatingControlVisible = floatingControlVisible;
+    BOOL dark = [_lastState[@"dark"] respondsToSelector:@selector(boolValue)] && [_lastState[@"dark"] boolValue];
+    self.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
     [self refreshDisplayVisibility];
 }
 

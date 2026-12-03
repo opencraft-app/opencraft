@@ -76,6 +76,9 @@ struct MobileShellView: View {
     @State private var reloadTrigger = 0
     @State private var pairingDelivery: WorkbenchPairingDelivery?
     @State private var prefillSourceDelivery: WorkbenchPairingDelivery?
+    @State private var bundledShellMode: String = UserDefaults.standard.string(forKey: "opencraft.bundled.shellMode.v1") ?? "pure-native"
+    @State private var initialWebEngineQuery: String? = nil
+    @State private var nativeRouteHint: String? = nil
 
     private var isDark: Bool {
         if let appearance {
@@ -89,8 +92,12 @@ struct MobileShellView: View {
             return custom
         }
         return isDark
-            ? UIColor(red: 0.11, green: 0.11, blue: 0.118, alpha: 1.0)
+            ? UIColor(red: 24.0 / 255.0, green: 24.0 / 255.0, blue: 24.0 / 255.0, alpha: 1.0)
             : UIColor.white
+    }
+
+    private var isPureNativeBundled: Bool {
+        source == .bundled && bundledShellMode != "web" && ValdiNativeWorkbenchViewController.isAvailable()
     }
 
     var body: some View {
@@ -99,49 +106,90 @@ struct MobileShellView: View {
                 .ignoresSafeArea()
 
             if let source {
-                WorkbenchWebViewContainer(
-                    source: source,
-                    reloadTrigger: reloadTrigger,
-                    pairingDelivery: pairingDelivery,
-                    prefillSourceDelivery: prefillSourceDelivery,
-                    backgroundColor: edgeUIColor,
-                    onAppearance: { next in
-                        DispatchQueue.main.async {
-                            appearance = next
+                if isPureNativeBundled {
+                    ValdiNativeWorkbenchContainer(
+                        pairingDelivery: pairingDelivery,
+                        initialRouteHint: nativeRouteHint,
+                        onAppearance: { next in
+                            DispatchQueue.main.async {
+                                appearance = next
+                            }
+                        },
+                        onSourceSettings: {
+                            activeSheet = .sourceSettings(prefill: nil)
+                        },
+                        onScanQR: {
+                            activeSheet = .qrScanner(forSelfHostedSource: false)
+                        },
+                        onSwitchToWebWorkbench: { composerEngine, timelineEngine, activeServerUrl in
+                            let c = (composerEngine == "valdi") ? "valdi" : "web"
+                            let t = (timelineEngine == "valdi") ? "valdi" : "web"
+                            initialWebEngineQuery = "composer=\(c)&timeline=\(t)&nativeChat=0"
+                            if !activeServerUrl.isEmpty {
+                                let nextSeq = (pairingDelivery?.sequence ?? 0) &+ 1
+                                pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: activeServerUrl)
+                            }
+                            ready = false
+                            opening = true
+                            failed = false
+                            UserDefaults.standard.set("web", forKey: "opencraft.bundled.shellMode.v1")
+                            bundledShellMode = "web"
                         }
-                    },
-                    onStateChange: { nextReady, nextOpening, nextFailed in
-                        DispatchQueue.main.async {
-                            ready = nextReady
-                            opening = nextOpening
-                            failed = nextFailed
+                    )
+                    .id("pure-native-bundled")
+                    .ignoresSafeArea(.container, edges: [.top, .bottom, .horizontal])
+                } else {
+                    WorkbenchWebViewContainer(
+                        source: source,
+                        reloadTrigger: reloadTrigger,
+                        pairingDelivery: pairingDelivery,
+                        prefillSourceDelivery: prefillSourceDelivery,
+                        backgroundColor: edgeUIColor,
+                        initialWebEngineQuery: initialWebEngineQuery,
+                        onAppearance: { next in
+                            DispatchQueue.main.async {
+                                appearance = next
+                            }
+                        },
+                        onStateChange: { nextReady, nextOpening, nextFailed in
+                            DispatchQueue.main.async {
+                                ready = nextReady
+                                opening = nextOpening
+                                failed = nextFailed
+                            }
+                        },
+                        onSourceSettings: {
+                            activeSheet = .sourceSettings(prefill: nil)
+                        },
+                        onScanQR: {
+                            activeSheet = .qrScanner(forSelfHostedSource: false)
+                        },
+                        onCommitSource: commitSource,
+                        onSwitchBundledShell: { mode in
+                            guard mode == "pure-native" else { return }
+                            nativeRouteHint = "settings:chat"
+                            UserDefaults.standard.set("pure-native", forKey: "opencraft.bundled.shellMode.v1")
+                            bundledShellMode = "pure-native"
                         }
-                    },
-                    onSourceSettings: {
-                        activeSheet = .sourceSettings(prefill: nil)
-                    },
-                    onScanQR: {
-                        activeSheet = .qrScanner(forSelfHostedSource: false)
-                    },
-                    onCommitSource: commitSource
-                )
-                .id(source.identity)
-                .ignoresSafeArea(.container, edges: source == .bundled ? .all : [.bottom, .horizontal])
+                    )
+                    .id("\(source.identity):\(bundledShellMode):\(initialWebEngineQuery ?? "")")
+                    .ignoresSafeArea(.container, edges: source == .bundled ? .all : [.bottom, .horizontal])
 
-                if failed {
-                    statusOverlay(
-                        message: strings.failed,
-                        showSpinner: false,
-                        primaryActionTitle: strings.retry,
-                        primaryAction: { reloadTrigger &+= 1 }
-                    )
-                } else if source == .bundled && opening {
-                    statusOverlay(
-                        message: strings.loading,
-                        showSpinner: true,
-                        primaryActionTitle: nil,
-                        primaryAction: nil
-                    )
+                    if failed {
+                        statusOverlay(
+                            message: strings.failed,
+                            showSpinner: false,
+                            primaryActionTitle: strings.retry,
+                            primaryAction: { reloadTrigger &+= 1 }
+                        )
+                    } else if source == .bundled && opening {
+                        statusOverlay(
+                            message: strings.loading,
+                            showSpinner: true,
+                            primaryActionTitle: nil,
+                            primaryAction: nil
+                        )
+                    }
                 }
             } else if readError {
                 statusOverlay(
@@ -159,7 +207,7 @@ struct MobileShellView: View {
                     .controlSize(.regular)
             }
 
-            if !ready {
+            if !ready && !isPureNativeBundled {
                 VStack {
                     Spacer()
                     HStack {
@@ -308,7 +356,7 @@ struct MobileShellView: View {
             let nextSeq = (pairingDelivery?.sequence ?? 0) &+ 1
             pairingDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: rawUrl, isRawInboundLink: true)
         case .prefillSelfHostedSource(let remoteURL):
-            if ValdiOverlayView.isRuntimeLinked() && source != nil {
+            if !isPureNativeBundled && ValdiOverlayView.isRuntimeLinked() && source != nil {
                 let nextSeq = (prefillSourceDelivery?.sequence ?? 0) &+ 1
                 prefillSourceDelivery = WorkbenchPairingDelivery(sequence: nextSeq, url: remoteURL)
             } else {

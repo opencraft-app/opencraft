@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onOpenSourceSettings)(void);
 @property (nonatomic, copy, nullable) void (^onCloseOverlay)(void);
 @property (nonatomic, copy, nullable) void (^onSaveSource)(NSString *kind, NSString *url);
+@property (nonatomic, copy, nullable) void (^onScanQR)(void);
 @property (nonatomic, copy, nullable) void (^onConfirmResult)(BOOL confirmed);
 @property (nonatomic, copy, nullable) void (^onActionSheetResult)(NSString * _Nullable actionId);
 @property (nonatomic, copy, nullable) void (^onWelcomeConnect)(void);

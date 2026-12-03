@@ -21,6 +21,9 @@ test("UI preference defaults keep Applications unpinned", async () => {
   const runtime = await UiPreferencesRuntime.open({ installation: new MemoryUiPreferenceStore() });
   assert.equal(runtime.get("shell.applicationsPinned"), false);
   assert.equal(runtime.get("chat.defaultFollowUpAction"), "queue");
+  assert.equal(runtime.get("chat.composerEngine"), "web");
+  assert.equal(runtime.get("chat.timelineEngine"), "web");
+  assert.equal(runtime.get("chat.mobileNativeChat"), true);
   assert.equal(runtime.get("chat.openPagesInRightPanel"), true);
   assert.equal(runtime.get("chat.turnNotifications"), false);
   assert.equal(runtime.get("interface.touchFriendly"), "auto");
@@ -43,6 +46,8 @@ test("IndexedDB installation preferences survive runtime recreation", async () =
   await Promise.all([
     first.set("shell.applicationsPinned", true),
     first.set("chat.defaultFollowUpAction", "queue"),
+    first.set("chat.composerEngine", "valdi"),
+    first.set("chat.timelineEngine", "valdi"),
     first.set("chat.turnNotifications", true),
     first.set("interface.keyboardClearance", true),
     first.set("shell.navigationDetent", "compact"),
@@ -61,6 +66,8 @@ test("IndexedDB installation preferences survive runtime recreation", async () =
   const second = await UiPreferencesRuntime.open({ installation: secondStore });
   assert.equal(second.get("shell.applicationsPinned"), true);
   assert.equal(second.get("chat.defaultFollowUpAction"), "queue");
+  assert.equal(second.get("chat.composerEngine"), "valdi");
+  assert.equal(second.get("chat.timelineEngine"), "valdi");
   assert.equal(second.get("chat.turnNotifications"), true);
   assert.equal(second.get("interface.keyboardClearance"), true);
   assert.equal(second.get("shell.navigationDetent"), "compact");

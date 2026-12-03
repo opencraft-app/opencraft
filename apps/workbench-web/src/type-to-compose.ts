@@ -1,4 +1,4 @@
-const TEXT_INPUT_OWNER = "input, textarea, select, button, a, summary, [contenteditable='true'], [role='textbox'], [role='button'], [role='dialog'], [role='menu'], [data-disable-type-to-compose='true']";
+const TEXT_INPUT_OWNER = "input, textarea, select, button, a, summary, [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox'], [role='button'], [role='dialog'], [role='menu'], [data-disable-type-to-compose='true']";
 
 export function shouldTypeToCompose(event: KeyboardEvent): boolean {
   // IME may identify its first key as 229 before isComposing becomes true.

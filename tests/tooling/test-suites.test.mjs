@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -129,7 +129,7 @@ test("CLI argument parser and invocation builder preserve runner, concurrency, a
     ["--import", "tsx", "--test", "--test-concurrency=2", "tests/a.test.ts"],
   );
 
-  const fakeRoot = mkdtempSync(join(tmpdir(), "opencraft-suite-tsx-"));
+  const fakeRoot = realpathSync(mkdtempSync(join(tmpdir(), "opencraft-suite-tsx-")));
   try {
     mkdirSync(join(fakeRoot, "node_modules/tsx/dist"), { recursive: true });
     writeFileSync(join(fakeRoot, "package.json"), JSON.stringify({ name: "fixture", private: true }));

@@ -51,7 +51,9 @@ export class RuntimeErrorBoundary extends Component<
         <section className="runtime-error__card">
           <span className="runtime-error__eyebrow">OpenCraft runtime</span>
           <h1>界面组件未能启动</h1>
-          <p>错误已经回传到本机开发服务器，页面不会再静默黑屏。</p>
+          {import.meta.env.DEV ? (
+            <p>错误已经回传到本机开发服务器，页面不会再静默黑屏。</p>
+          ) : null}
           <pre>{`${error.name}: ${error.message}`}</pre>
           <button type="button" onClick={() => window.location.reload()}>
             重新加载

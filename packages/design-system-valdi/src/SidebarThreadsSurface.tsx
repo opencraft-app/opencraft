@@ -2,11 +2,12 @@ import { Component, StatefulComponent } from "valdi_core/src/Component";
 import { Banner } from "./Banner";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
+import { provideValdiEnvironment, resolveEnvironment } from "./Environment";
 import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { SegmentedControl } from "./SegmentedControl";
 import { TextField } from "./TextField";
-import { themeColors, themeMetrics } from "./tokens";
+import { themeColors } from "./tokens";
 
 export type SidebarValdiThreadRow = {
   readonly key: string;
@@ -97,9 +98,8 @@ class SidebarValdiRowItem extends StatefulComponent<ThreadRowProps, ThreadRowSta
   }
 
   onRender(): void {
-    const { row, moreActionsLabel, touch, dark, onSelect, onOpenActions } = this.viewModel;
-    const c = themeColors(dark);
-    const m = themeMetrics(touch);
+    const { row, moreActionsLabel, onSelect, onOpenActions } = this.viewModel;
+    const { dark, c, m } = resolveEnvironment(this);
     const disabled = Boolean(row.disabled);
     const selected = Boolean(row.selected);
     const pressing = this.state.pressing && !disabled;
@@ -187,7 +187,7 @@ class SidebarValdiRowItem extends StatefulComponent<ThreadRowProps, ThreadRowSta
                 onOpenActions(row.key);
               }}
             >
-              <Icon name="pagecontrol" size={14} color={c.muted} />
+              <Icon name="more" size={15} color={c.muted} />
             </view>
           )}
         </view>
@@ -210,9 +210,10 @@ export class SidebarThreadsSurface extends Component<SidebarThreadsSurfaceProps>
 
   onRender(): void {
     const vm = this.viewModel;
-    const dark = Boolean(vm.dark);
-    const c = themeColors(dark);
-    const m = themeMetrics(vm.touch);
+    if (vm.touch !== undefined || vm.dark !== undefined) {
+      provideValdiEnvironment(this, { touch: vm.touch, dark: vm.dark });
+    }
+    const { dark, c, m } = resolveEnvironment(this);
 
     <view width="100%" paddingLeft={8} paddingRight={8} paddingTop={4} paddingBottom={12} gap={8}>
       <view
@@ -247,7 +248,7 @@ export class SidebarThreadsSurface extends Component<SidebarThreadsSurfaceProps>
               vm.onOpenFilterMenu?.();
             }}
           >
-            <Icon name="slider" size={15} color={vm.filterActive ? c.accent : c.muted} />
+            <Icon name="filter" size={15} color={vm.filterActive ? c.accent : c.muted} />
           </view>
         )}
       </view>

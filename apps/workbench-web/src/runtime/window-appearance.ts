@@ -1,4 +1,5 @@
 import type { ThemeWindowAppearance } from "@opencraft/design-system/theme-options";
+import { readProjectedUiDensity } from "@opencraft/design-system-web/input-presentation";
 import type { WindowPresentation } from "./window-presentation";
 import { isMobileContainerIdentity, resolveMobileContainerTransport } from "@opencraft/client-product/mobile-container";
 
@@ -53,7 +54,12 @@ export function projectWindowAppearance(
   root.dataset.windowEdgeStrategy = edgeStrategy;
   const view = document.defaultView as (Window & { opencraftMobile?: unknown }) | null;
   const mobileTransport = resolveMobileContainerTransport(view);
-  const appearance = { resolvedTheme: requested.resolvedTheme, edgeBackgroundColor: requested.edgeBackgroundColor };
+  const uiDensity = readProjectedUiDensity(document);
+  const appearance = {
+    resolvedTheme: requested.resolvedTheme,
+    edgeBackgroundColor: requested.edgeBackgroundColor,
+    ...(uiDensity === undefined ? {} : { uiDensity }),
+  };
   if (view && isMobileContainerIdentity(view.opencraftMobile) && mobileTransport) {
     mobileTransport.postMessage(JSON.stringify({ ...view.opencraftMobile, type: "appearance", ...appearance }));
   } else if (view?.name === "opencraft-mobile-preview" && view.parent !== view) {
