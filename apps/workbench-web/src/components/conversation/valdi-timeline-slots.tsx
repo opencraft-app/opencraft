@@ -12,12 +12,15 @@ import {
   type UserInputQuestionDraft,
   type UserMessageTimelineBlock,
   aggregateUserInputQuestionAnswers,
-  collectAgentActivityImageSources,
-  compileMarkdownToValdiBlocks,
   createUserInputQuestionDrafts,
   formatHookEventName,
   formatHookSource,
   presentApprovalRequest,
+  selectUserInputQuestionOption,
+} from "@opencraft/chat-core";
+import {
+  collectAgentActivityImageSources,
+  compileMarkdownToValdiBlocks,
   projectAgentActivityUnitToValdi,
   projectApprovalBlockToValdi,
   projectAssistantTextBlockToValdi,
@@ -29,9 +32,8 @@ import {
   projectTimelineResourceBlockToValdi,
   projectUserMessageBlockToValdi,
   renderValdiBlocksToHtml,
-  selectUserInputQuestionOption,
   type ValdiDocBlock,
-} from "@opencraft/chat-core";
+} from "@opencraft/chat-core/valdi-timeline-projection";
 
 export {
   projectApprovalBlockToValdi,

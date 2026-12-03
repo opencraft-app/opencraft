@@ -394,9 +394,7 @@ function collectInlineSpans(
       case "text": {
         const range = node.literalSourceRange;
         const matchedMention =
-          range && mentions
-            ? mentions.find((m) => m.start === range.start && m.end === range.end)
-            : undefined;
+          range && mentions ? mentions.find((m) => m.start === range.start && m.end === range.end) : undefined;
         pushRichSpan(out, {
           text: node.text,
           ...(ctx.bold ? { bold: true } : {}),

@@ -5,6 +5,7 @@ import type { ActorContext } from "@opencraft/identity-core/actors";
 import { ActorStore, type HumanBindingProof } from "./actors.js";
 import { HumanAccounts, type HumanLogin } from "./human-accounts.js";
 import { MembershipStore, type MemberRole } from "./index.js";
+import type { ServerSpacesLedger, SpaceProjection } from "./server-spaces-ledger.js";
 import { CommitFenceDenied, type CommitFence } from "./commit-fence.js";
 import type {
   LocalAccountPasswordExpectation,
@@ -13,6 +14,7 @@ import type {
 
 /** Owner-connection writes the Worker entry supplies, so their SQL stays off network-thread imports. */
 export interface IdentityWriteOwnerOptions {
+  readonly spaces?: Pick<ServerSpacesLedger, "projection" | "revokeDefault" | "enrollDefault" | "operatorMembers" | "operatorMembership">;
   readonly upgradeLocalPassword?: (
     id: string,
     expected: LocalAccountPasswordExpectation,
@@ -121,15 +123,42 @@ export class IdentityWriteOwner {
     enabled: boolean,
     operator: string,
     actorId: string | null,
-  ): void {
-    this.#fenced(token, () => {
+  ): SpaceProjection | undefined {
+    return this.#fenced(token, () => {
       const boundActorId = this.#actors.findHuman(binding)?.id ?? null;
       if (boundActorId !== actorId) throw new CommitFenceDenied();
       this.#members.set(binding, role, enabled, operator, actorId);
+      if (actorId && !enabled && this.#options.spaces?.revokeDefault(actorId, operator))
+        return this.#options.spaces.projection();
     });
   }
-  setActorMembership(token: number, actorId: string, role: MemberRole, enabled: boolean, operator: string): void {
-    this.#fenced(token, () => this.#members.setActor(actorId, role, enabled, operator));
+  setActorMembership(token: number, actorId: string, role: MemberRole, enabled: boolean, operator: string) {
+    return this.#fenced(token, () => {
+      this.#members.setActor(actorId, role, enabled, operator);
+      if (!enabled && this.#options.spaces?.revokeDefault(actorId, operator)) return this.#options.spaces.projection();
+    });
+  }
+  enrollDefaultSpace(token: number, actorId: string, spaceId: string) {
+    return this.#fenced(token, () => {
+      const actor = this.#actors.get(actorId);
+      if (actor?.kind !== "human" || !actor.enabled) throw new CommitFenceDenied();
+      const spaces = this.#spaceOwner();
+      if (spaces.enrollDefault(spaceId, actorId)) return spaces.projection();
+    });
+  }
+  listSpaceMembers(spaceId: string) {
+    return this.#spaceOwner().operatorMembers(spaceId);
+  }
+  setSpaceMembership(token: number, spaceId: string, actorId: string, add: boolean, operator: string) {
+    return this.#fenced(token, () => {
+      const spaces = this.#spaceOwner();
+      const changed = spaces.operatorMembership(spaceId, actorId, add, operator);
+      return { changed, projection: changed ? spaces.projection() : undefined };
+    });
+  }
+  #spaceOwner() {
+    if (!this.#options.spaces) throw new Error("Space membership is unavailable in this owner");
+    return this.#options.spaces;
   }
   close(): void {
     try {
@@ -158,6 +187,9 @@ export const IDENTITY_WRITE_METHODS = [
   "setEnabled",
   "setMembership",
   "setActorMembership",
+  "enrollDefaultSpace",
+  "listSpaceMembers",
+  "setSpaceMembership",
 ] as const satisfies readonly (keyof IdentityWriteOwner)[];
 
 /** Methods a Server owner Worker serves for `IdentityWrites`. */
@@ -181,6 +213,7 @@ export function identityWriteMethods(owner: IdentityWriteOwner): Record<string, 
  * authority older than what the owner committed before it.
  */
 export class IdentityWrites implements LocalAccountPasswordUpgrades {
+  #publishSpaces?: (projection: SpaceProjection) => void;
   readonly #checks = new Map<number, () => boolean>();
   /** Owner calls in issue order; an administration call's sequence is its fence token. */
   #sequence = 0;
@@ -243,7 +276,7 @@ export class IdentityWrites implements LocalAccountPasswordUpgrades {
   async #administer<T>(
     authorize: () => boolean,
     write: (token: number) => Promise<T>,
-    apply: () => void = () => this.actors.ownerCommitted(),
+    apply: (value: T | undefined) => void = () => this.actors.ownerCommitted(),
   ): Promise<T> {
     if (!authorize()) throw new Error("Actor management denied");
     let fenced = 0;
@@ -253,9 +286,9 @@ export class IdentityWrites implements LocalAccountPasswordUpgrades {
         this.#checks.set(token, authorize);
         return write(token);
       },
-      () => {
+      (value) => {
         this.#checks.delete(fenced);
-        apply();
+        apply(value);
       },
     );
   }
@@ -361,7 +394,10 @@ export class IdentityWrites implements LocalAccountPasswordUpgrades {
     await this.#administer(
       authorize,
       (token) => this.owner.setMembership(token, binding, role, enabled, operator, actorId),
-      () => this.membershipCommitted(),
+      (projection) => {
+        if (projection) this.#publishSpaces?.(projection);
+        this.membershipCommitted();
+      },
     );
   }
   async setActorMembership(
@@ -374,8 +410,27 @@ export class IdentityWrites implements LocalAccountPasswordUpgrades {
     await this.#administer(
       authorize,
       (token) => this.owner.setActorMembership(token, actorId, role, enabled, operator),
-      () => this.membershipCommitted(),
+      (projection) => {
+        if (projection) this.#publishSpaces?.(projection);
+        this.membershipCommitted();
+      },
     );
+  }
+  useSpaceProjection(publish: (projection: SpaceProjection) => void): void {
+    this.#publishSpaces = publish;
+  }
+  async enrollDefaultSpace(authorize: () => boolean, actorId: string, spaceId: string): Promise<boolean> {
+    const projection = await this.#administer(authorize, token => this.owner.enrollDefaultSpace(token, actorId, spaceId),
+      value => { if (value) this.#publishSpaces?.(value); });
+    return projection !== undefined;
+  }
+  listSpaceMembers(spaceId: string) {
+    return this.#call(() => this.owner.listSpaceMembers(spaceId));
+  }
+  async setSpaceMembership(authorize: () => boolean, spaceId: string, actorId: string, add: boolean, operator: string): Promise<boolean> {
+    const result = await this.#administer(authorize, token => this.owner.setSpaceMembership(token, spaceId, actorId, add, operator),
+      value => { if (value?.projection) this.#publishSpaces?.(value.projection); });
+    return result.changed;
   }
   private membershipCommitted() {
     try {

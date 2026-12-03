@@ -708,6 +708,12 @@ export const collaborationSpaceMembers = sqliteTable("collaboration_space_member
 }, table => [primaryKey({columns:[table.spaceId, table.actorId]}),
   foreignKey({columns:[table.spaceId],foreignColumns:[collaborationSpaces.id]}),
   check("collaboration_space_role", sql.raw("role IN ('owner','member')"))]);
+export const defaultSpaceEnrollments = sqliteTable("default_space_enrollments", {
+  actorId: text("actor_id").primaryKey(),
+  spaceId: text("space_id").notNull(),
+  // Keep the receipt after removal so another login cannot undo the removal.
+  automatic: integer("automatic").notNull(),
+}, table => [check("default_space_automatic", sql.raw("automatic IN (0,1)"))]);
 export const collaborationSpaceInvitations = sqliteTable("collaboration_space_invitations", {
   digest: text("digest").primaryKey(), spaceId: text("space_id").notNull(), createdBy: text("created_by").notNull(),
   expiresAt: integer("expires_at").notNull(), usedBy: text("used_by"),

@@ -144,7 +144,7 @@ export function createWorkbenchChunkGroups(
     },
     {
       name: "workbench-context",
-      test: /(?:\/runtime\/(?:appserver-runtime-context\.tsx|workbench-application-services\.ts)|\/components\/conversation-appearance\.(?:tsx|scss)|\/packages\/ui-preferences\/src\/(?:index|conversation-appearance)\.ts)$/,
+      test: /(?:\/runtime\/(?:appserver-runtime-context\.tsx|workbench-application-services\.ts)|\/components\/conversation-appearance\.(?:tsx|scss)|\/packages\/ui-preferences\/src\/(?:index|conversation-appearance)\.ts|\/packages\/design-system-web\/src\/timeline-engine\.tsx)$/,
       includeDependenciesRecursively: false,
     },
     // Keep the injected page implementation separate from the startup
@@ -183,7 +183,7 @@ export function createWorkbenchChunkGroups(
     },
     {
       name: "valdi-model-menu",
-      test: /\/packages\/composer-editor\/src\/(?:composer-model-menu\.tsx|native-model-picker-bridge\.ts)$/,
+      test: /\/packages\/composer-editor\/src\/composer-model-menu\.tsx$/,
       includeDependenciesRecursively: false,
     },
     {

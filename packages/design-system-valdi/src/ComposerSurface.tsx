@@ -468,7 +468,9 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
         >
           <view flexShrink={1} minWidth={0} gap={2}>
             <label value={item.preview} font={systemFont(13.5)} color={c.ink} numberOfLines={2} />
-            {item.statusLabel && <label value={item.statusLabel} font={systemFont(11.5)} color={c.muted} numberOfLines={1} />}
+            {item.statusLabel && (
+              <label value={item.statusLabel} font={systemFont(11.5)} color={c.muted} numberOfLines={1} />
+            )}
           </view>
           {item.canWithdraw && (
             <view
@@ -616,12 +618,7 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
                 )}
                 <Icon name="clock" size={13} color={c.muted} />
                 {(Boolean(item.imageUrls && item.imageUrls.length > 0) || item.hasUnresolvedImages) && (
-                  <view
-                    flexDirection="row"
-                    alignItems="center"
-                    gap={3}
-                    accessibilityId={`oc-queue-images-${item.id}`}
-                  >
+                  <view flexDirection="row" alignItems="center" gap={3} accessibilityId={`oc-queue-images-${item.id}`}>
                     {item.imageUrls &&
                       item.imageUrls.forEach((imgUrl, imgIdx) => {
                         <view
@@ -814,8 +811,7 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
         <view flexDirection="row" alignItems="center" gap={8} paddingTop={10} paddingLeft={12} paddingRight={12}>
           {attachments.forEach((att) => {
             const failed = att.lifecycle === "failed";
-            const busy =
-              att.lifecycle === "pending" || att.lifecycle === "uploading" || att.lifecycle === "processing";
+            const busy = att.lifecycle === "pending" || att.lifecycle === "uploading" || att.lifecycle === "processing";
             if (att.isImage) {
               <view
                 key={att.id}
@@ -1151,8 +1147,15 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
               >
                 <Icon name={item.icon} size={15} color={c.muted} />
                 <view flexGrow={1} flexShrink={1} flexBasis={0} minWidth={0} gap={1}>
-                  <label value={`${item.prefix}${item.label}`} font={systemMediumFont(13)} color={c.ink} numberOfLines={1} />
-                  {item.detail && <label value={item.detail} font={systemFont(11.5)} color={c.muted} numberOfLines={1} />}
+                  <label
+                    value={`${item.prefix}${item.label}`}
+                    font={systemMediumFont(13)}
+                    color={c.ink}
+                    numberOfLines={1}
+                  />
+                  {item.detail && (
+                    <label value={item.detail} font={systemFont(11.5)} color={c.muted} numberOfLines={1} />
+                  )}
                 </view>
               </view>;
             })}
@@ -1167,7 +1170,9 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
     const dark = Boolean(vm.dark);
     const c = themeColors(dark);
 
-    {this.renderSuggestions()}
+    {
+      this.renderSuggestions();
+    }
 
     if (vm.addMenuOpen) {
       <view
@@ -1432,12 +1437,7 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
 
     <view width="100%" accessibilityId="oc-valdi-composer-root">
       {/* Fixed child [0]: in-flow attached rails (queue tray, local queued, host floating-content) */}
-      <view
-        key="composer-top-rails"
-        width="100%"
-        gap={8}
-        marginBottom={hasTopRails ? 8 : 0}
-      >
+      <view key="composer-top-rails" width="100%" gap={8} marginBottom={hasTopRails ? 8 : 0}>
         {isWeb && vm.hasWebFloatingSlot && <custom-view webClass="OpenCraftNamedSlot" name="floating-content" />}
         {this.renderLocalQueued()}
         {this.renderQueueTray()}
@@ -1490,11 +1490,7 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
           glassTintColor={c.glassTint}
           borderWidth={vm.isUnstable ? 1 : 0.5}
           borderColor={vm.isUnstable ? c.warning : c.border}
-          boxShadow={
-            dark
-              ? "complex 0 8 26 rgba(0, 0, 0, 0.28)"
-              : "complex 0 6 20 rgba(24, 24, 28, 0.07)"
-          }
+          boxShadow={dark ? "complex 0 8 26 rgba(0, 0, 0, 0.28)" : "complex 0 6 20 rgba(24, 24, 28, 0.07)"}
         >
           {/* Fixed child [0] of <glass>: dynamic header/error/attachment chrome */}
           <view key="shell-top-region" width="100%">
@@ -1537,12 +1533,7 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
                       color={c.accent}
                       numberOfLines={1}
                     />
-                    <label
-                      value={vm.replyBanner.preview}
-                      font={systemFont(12.5)}
-                      color={c.muted}
-                      numberOfLines={1}
-                    />
+                    <label value={vm.replyBanner.preview} font={systemFont(12.5)} color={c.muted} numberOfLines={1} />
                   </view>
                 </view>
                 <view
@@ -1617,7 +1608,9 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
           <view
             key="shell-body-region"
             flexDirection={isInlineRow ? "row" : "column"}
-            alignItems={compactSingleLine && !vm.dictation ? "center" : isMessageMode && !vm.dictation ? "flex-end" : "stretch"}
+            alignItems={
+              compactSingleLine && !vm.dictation ? "center" : isMessageMode && !vm.dictation ? "flex-end" : "stretch"
+            }
             minHeight={compactSingleLine && !vm.dictation ? 46 : isMessageMode && !vm.dictation ? 44 : undefined}
             paddingLeft={isInlineRow ? 6 : 0}
             paddingRight={isInlineRow ? 6 : 0}
@@ -1745,7 +1738,11 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
                     : undefined
                 }
                 onChange={(event) =>
-                  vm.onTextChange(event.text, event.selectionStart ?? event.text.length, event.selectionEnd ?? event.text.length)
+                  vm.onTextChange(
+                    event.text,
+                    event.selectionStart ?? event.text.length,
+                    event.selectionEnd ?? event.text.length,
+                  )
                 }
                 onSelectionChange={
                   vm.onSelectionChange
@@ -1835,7 +1832,12 @@ export class ComposerSurface extends StatefulComponent<ComposerSurfaceProps, Sta
                       backgroundColor={c.trackSubtle}
                       justifyContent="center"
                     >
-                      <label value={vm.executionHostLabel} font={systemMediumFont(12)} color={c.muted} numberOfLines={1} />
+                      <label
+                        value={vm.executionHostLabel}
+                        font={systemMediumFont(12)}
+                        color={c.muted}
+                        numberOfLines={1}
+                      />
                     </view>
                   )}
 

@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { composerDocumentToPlainText, type ComposerDocument } from "@opencraft/composer-core";
 import {
   ComposerTextProjectionSession,
-  composerDocumentToPlainText,
   composerDocumentsEqual,
   isSelectionInsideMultilineBlock,
   projectComposerDocument,
   queryComposerTrigger,
-  type ComposerDocument,
-} from "@opencraft/composer-core";
+} from "@opencraft/composer-core/text-projection";
 
 const complexDocument: ComposerDocument = {
   version: 1,
@@ -79,9 +78,18 @@ test("projection matches composerDocumentToPlainText and preserves untouched str
   if (firstPara?.type === "paragraph") {
     assert.deepEqual(firstPara.children[0], { type: "text", text: "Please " });
     assert.deepEqual(firstPara.children[1], { type: "text", text: "Inspect ", marks: ["strong"] });
-    assert.deepEqual(firstPara.children[2], complexDocument.blocks[0]!.type === "paragraph" ? complexDocument.blocks[0]!.children[1] : null);
-    assert.deepEqual(firstPara.children[4], complexDocument.blocks[0]!.type === "paragraph" ? complexDocument.blocks[0]!.children[3] : null);
-    assert.deepEqual(firstPara.children[6], complexDocument.blocks[0]!.type === "paragraph" ? complexDocument.blocks[0]!.children[5] : null);
+    assert.deepEqual(
+      firstPara.children[2],
+      complexDocument.blocks[0]!.type === "paragraph" ? complexDocument.blocks[0]!.children[1] : null,
+    );
+    assert.deepEqual(
+      firstPara.children[4],
+      complexDocument.blocks[0]!.type === "paragraph" ? complexDocument.blocks[0]!.children[3] : null,
+    );
+    assert.deepEqual(
+      firstPara.children[6],
+      complexDocument.blocks[0]!.type === "paragraph" ? complexDocument.blocks[0]!.children[5] : null,
+    );
   }
 });
 
@@ -184,11 +192,7 @@ test("queryComposerTrigger detects /, @, and $ triggers while masking committed 
   });
 
   // Replace `/rev` with an atomic command token: should NOT re-trigger even without trailing space.
-  session.insertAtomicInline(
-    { type: "command", name: "review" },
-    [0, 4],
-    { trailingSpace: false },
-  );
+  session.insertAtomicInline({ type: "command", name: "review" }, [0, 4], { trailingSpace: false });
   assert.equal(queryComposerTrigger(session.projection, session.selection), null);
 
   // Add space + `@src/ind` -> triggers mention
@@ -201,11 +205,9 @@ test("queryComposerTrigger detects /, @, and $ triggers while masking committed 
   });
 
   // Commit mention, then type `$lint` -> triggers skill
-  session.insertAtomicInline(
-    { type: "mention", id: "1", label: "src/index.ts", mentionKind: "file" },
-    [8, 16],
-    { trailingSpace: true },
-  );
+  session.insertAtomicInline({ type: "mention", id: "1", label: "src/index.ts", mentionKind: "file" }, [8, 16], {
+    trailingSpace: true,
+  });
   session.insertText("$lint");
   const skillTrigger = queryComposerTrigger(session.projection, session.selection);
   assert.equal(skillTrigger?.kind, "skill");
@@ -315,10 +317,7 @@ test("preserves multi-paragraph quote and list block structures (including neste
   }
 
   // 2) Edit inside item-a body of the bullet list without flattening the list or losing item-b's @mention!
-  const listEditText = session.projection.text.replace(
-    "- Keep owner boundary",
-    "- Keep strict owner boundary",
-  );
+  const listEditText = session.projection.text.replace("- Keep owner boundary", "- Keep strict owner boundary");
   const res2 = session.applyUserTextEdit(listEditText);
   const listBlock = res2.projection.document.blocks[1];
   assert.equal(listBlock?.type, "list");
@@ -381,10 +380,7 @@ test("isSelectionInsideMultilineBlock detects code-block/list and newline splits
     assert.equal(composerDocumentToPlainText({ version: 1, blocks: [splitList] }), "- Alpha\n- Beta");
   }
   // Caret lands right at the start of "Beta" (after synthesized `\n- `)!
-  assert.equal(
-    afterListSplit.projection.text.slice(afterListSplit.selection[0]),
-    "Beta",
-  );
+  assert.equal(afterListSplit.projection.text.slice(afterListSplit.selection[0]), "Beta");
 });
 
 test("preserves duplicate and prefix-colliding @mentions in order across autocorrect and sentence rewrites", () => {

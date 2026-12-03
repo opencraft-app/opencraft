@@ -5,7 +5,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./valdi-timeline-projection": "./src/valdi-timeline-projection.ts"
   },
   "dependencies": {
     "@opencraft/chat-document": "0.1.0",

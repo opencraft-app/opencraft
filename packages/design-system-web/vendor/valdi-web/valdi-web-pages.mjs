@@ -17,7 +17,7 @@ import {
 import {
   require_MobileNativeChatSurface,
   require_NewThreadDraftSurface
-} from "./valdi-web-chat-shared-CKFAWTSY.mjs";
+} from "./valdi-web-chat-shared-B6XZ5DL3.mjs";
 import {
   __commonJS,
   __toESM,

@@ -1,19 +1,7 @@
 import { Component } from "valdi_core/src/Component";
 import type { IRenderer } from "valdi_core/src/IRenderer";
-import {
-  ZERO_WINDOW_SAFE_AREA,
-  resolveWindowSafeArea,
-  type RawSafeAreaInput,
-  type WindowSafeArea,
-} from "./SafeArea";
-import {
-  desktopMetrics,
-  themeColors,
-  touchMetrics,
-  valdiTouch,
-  type ColorTokens,
-  type DensityMetrics,
-} from "./tokens";
+import { ZERO_WINDOW_SAFE_AREA, resolveWindowSafeArea, type RawSafeAreaInput, type WindowSafeArea } from "./SafeArea";
+import { desktopMetrics, themeColors, touchMetrics, valdiTouch, type ColorTokens, type DensityMetrics } from "./tokens";
 
 export type ValdiUiDensity = "touch" | "compact";
 
@@ -91,7 +79,9 @@ function resolveScopeIdFromComponent(component: Component<any, any>): string {
   return "root:default";
 }
 
-export function resolveRendererEnvironmentScopeId(renderer: { readonly contextId?: unknown } | null | undefined): string {
+export function resolveRendererEnvironmentScopeId(
+  renderer: { readonly contextId?: unknown } | null | undefined,
+): string {
   const id = renderer?.contextId;
   return id !== undefined && id !== null && String(id).length > 0 ? `root:${String(id)}` : "root:default";
 }
@@ -133,11 +123,7 @@ function notifyScopeSubscribers(scopeId: string, batchRenderer?: IRenderer): voi
  * Updates the container-scoped environment traits (`density`, `dark`, `reducedMotion`, `safeArea`)
  * for a mounted root renderer or subtree without polluting any other Valdi surface.
  */
-export function setScopeEnvironment(
-  scopeId: string,
-  patch: ValdiEnvironmentPatch,
-  batchRenderer?: IRenderer,
-): void {
+export function setScopeEnvironment(scopeId: string, patch: ValdiEnvironmentPatch, batchRenderer?: IRenderer): void {
   const prev = scopedStates.get(scopeId) ?? {
     density: valdiTouch() ? "touch" : "compact",
     dark: false,
@@ -181,10 +167,7 @@ export function clearScopeEnvironment(scopeId: string): void {
  * (e.g. `MobileNativeChatSurface`, `MobileNativePageShell`, `MobileNativeOverlay`)
  * so all nested descendants automatically inherit `density`, `dark`, and `safeArea`.
  */
-export function provideValdiEnvironment(
-  component: Component<any, any>,
-  patch: ValdiEnvironmentPatch,
-): void {
+export function provideValdiEnvironment(component: Component<any, any>, patch: ValdiEnvironmentPatch): void {
   const scopeId = resolveScopeIdFromComponent(component);
   setScopeEnvironment(scopeId, patch, component.renderer);
 }
@@ -229,11 +212,7 @@ export function resolveEnvironment(
   const density: ValdiUiDensity = explicitDensity ?? scoped.density;
   const touch = density === "touch";
   const dark =
-    overrides?.dark !== undefined
-      ? Boolean(overrides.dark)
-      : vm.dark !== undefined
-        ? Boolean(vm.dark)
-        : scoped.dark;
+    overrides?.dark !== undefined ? Boolean(overrides.dark) : vm.dark !== undefined ? Boolean(vm.dark) : scoped.dark;
   const reducedMotion =
     overrides?.reducedMotion !== undefined
       ? Boolean(overrides.reducedMotion)

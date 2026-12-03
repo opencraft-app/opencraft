@@ -19,6 +19,8 @@ import type { RelayHub } from './cluster-port.js';
 import { parseCidr, createSourceAllowList } from './cidr.js';
 import { createSourceEnrollmentIngress, HUB_ENROLLMENT_PATH } from './source-enrollment.js';
 import { createChannelCallbackIngress, parseChannelCallbacks } from './channel-callback.js';
+import { SelectionDirectory } from './selection-directory.js';
+import { openServerPresentation } from './selection-presentation.js';
 
 export interface RelayAuthenticationConfiguration {
   issuer: string;
@@ -38,6 +40,7 @@ export interface RelayConfiguration {
   tlsTermination?: 'trusted-proxy';
   serverSelection?: boolean;
   serverSelectionDefaultsFile?: string;
+  serverPresentationFile?: string;
   serverPaths?: ServerPaths;
   clusterFile?: string;
   hubNetwork?: { stateFile: string; operatorCredentialFile: string; caFile?: string; tlsCertFile?: string; tlsKeyFile?: string; port?: number;
@@ -80,7 +83,7 @@ function file(value: unknown) { return typeof value === 'string' && value.starts
 
 export function parseRelayConfiguration(value: unknown): RelayConfiguration {
   if (!record(value) || value.schemaVersion !== 1 || !port(value.port) || !['127.0.0.1', '0.0.0.0'].includes(String(value.host)) || !Array.isArray(value.routes)
-    || !only(value, ['schemaVersion', 'machineGateway', 'authentication', 'port', 'host', 'routes', 'tlsCertFile', 'tlsKeyFile', 'tlsTermination', 'hubNetwork', 'serverSelection', 'serverSelectionDefaultsFile', 'serverPaths', 'clusterFile', 'channelCallbacks'])) throw new Error('Invalid relay configuration');
+    || !only(value, ['schemaVersion', 'machineGateway', 'authentication', 'port', 'host', 'routes', 'tlsCertFile', 'tlsKeyFile', 'tlsTermination', 'hubNetwork', 'serverSelection', 'serverSelectionDefaultsFile', 'serverPresentationFile', 'serverPaths', 'clusterFile', 'channelCallbacks'])) throw new Error('Invalid relay configuration');
   if (value.machineGateway !== undefined) {
     const gateway = value.machineGateway;
     if (!record(gateway) || !only(gateway, ['credentialFile', 'origin']) || !file(gateway.credentialFile)) throw new Error('Invalid machine gateway configuration');
@@ -89,6 +92,7 @@ export function parseRelayConfiguration(value: unknown): RelayConfiguration {
   if (value.clusterFile !== undefined && (!file(value.clusterFile) || !value.hubNetwork)) throw new Error('Redis relay requires a private cluster file and initial Hub identity');
   if (value.serverSelection !== undefined && typeof value.serverSelection !== 'boolean') throw new Error('Invalid server selection policy');
   if (value.serverSelectionDefaultsFile !== undefined && (value.serverSelection !== true || !file(value.serverSelectionDefaultsFile))) throw new Error('Invalid selection defaults configuration');
+  if (value.serverPresentationFile !== undefined && (value.serverSelection !== true || !file(value.serverPresentationFile))) throw new Error('Invalid server presentation configuration');
   if (value.serverPaths !== undefined) {
     if (value.serverSelection !== true) throw new Error('Server paths require server selection');
     parseServerPaths(value.serverPaths);
@@ -149,6 +153,7 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
   if (auth && !composition.createIdentity) throw new Error('Configured identity gateway requires a server identity adapter');
   if (!auth && composition.createIdentity) throw new Error('Identity adapter requires explicit gateway configuration');
   const selectionDefaults = config.serverSelectionDefaultsFile ? parseSelectionDefaults(await readPrivateJson(config.serverSelectionDefaultsFile)) : undefined;
+  const serverPresentation = config.serverPresentationFile ? await openServerPresentation(config.serverPresentationFile) : undefined;
   let identity: RelayIdentityAdapter | undefined, hub: HubNetwork | undefined, hubOwner: { close(): Promise<void> } | undefined;
   let redis: RelayRedis | undefined, cluster: RedisRelayCluster | undefined;
   let app: ReturnType<typeof createRelayServer> | undefined, listener: Server | undefined, peerListener: Server | undefined;
@@ -250,6 +255,7 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
     app = createRelayServer(routes, {
       ...(config.machineGateway ? { machineGateway: { origin: config.machineGateway.origin, credential: gatewayToken as string } } : {}),
       ingress, requestHandlers: composition.requestHandlers, upgradeHandlers: composition.upgradeHandlers, serverSelection: config.serverSelection === true, selectionDefaults, serverPaths: config.serverPaths, ...(provider ? { authentication: { origin: auth!.origin, provider } } : {}),
+      serverPresentation, ...(redis && config.serverSelection ? { selectionDirectory: new SelectionDirectory(redis) } : {}),
       ...(cluster ? { cluster } : {}),
       ...(relayHub ? { hub: relayHub, operator: { credential: operatorCredential as string }, networkRoute: service => {
         if (!authority || !provider || JSON.stringify(service.authority) !== JSON.stringify(authority)) return null;

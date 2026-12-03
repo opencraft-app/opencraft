@@ -19,6 +19,8 @@ export interface WorkbenchThread {
   accessMode?: "shared" | "private";
   /** Per-reader server fact; unknown on legacy peers, never a permission. */
   createdByViewer?: boolean;
+  /** Server-assigned directory identity for matching space membership. */
+  engineServerId?: string;
   time: string;
   /** Canonical AppServer recency timestamp in seconds. */
   updatedAt: number;

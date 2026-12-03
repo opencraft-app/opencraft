@@ -6,7 +6,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./execution-placement": "./src/execution-placement.ts"
+    "./execution-placement": "./src/execution-placement.ts",
+    "./text-projection": "./src/text-projection.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

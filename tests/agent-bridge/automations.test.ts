@@ -9,6 +9,13 @@ import { ActorStore } from '../../packages/access-control/src/actors';
 import { OrchestrationRuntimeWorker } from '../../packages/access-control/src/orchestration-runtime-store';
 import { ProjectAutomations, type AutomationExecution, type AutomationStorage } from '../../packages/access-control/src/automation-runtime';
 import { automationOccurrence, automationRunKey, parseAutomationSchedule } from '../../packages/access-control/src/automation';
+import { AppHostServer } from '@opencraft/app-host-server';
+import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
+import { createThreadOrchestrationExecution } from '@opencraft/access-control/thread-orchestration-execution';
+import { THREAD_PARTICIPANTS_LIST, type ThreadParticipants } from '@opencraft/plugin-thread-participants/contract';
+import { createThreadParticipantsMetadata } from '@opencraft/plugin-thread-participants/server';
+import { AppServerIdentityOverlay } from '../../apps/opencraft-daemon/src/appserver-identity-overlay';
+import { callConversationHost } from '../../apps/headless-server/src/conversation-execution.mjs';
 
 const instant=Date.parse('2026-11-10T12:00:00Z');
 const target={kind:'cron',threadId:'thread',environment:'host',prompt:'Say OK'};
@@ -202,20 +209,58 @@ test('Server assembly drives once through Broker and cron through input ledger w
   const root=await mkdtemp(join(tmpdir(),'oc-automation-broker-')),owner=await openServerDatabase(root),actors=new ActorStore(owner);
   const context=actors.resolveHuman({provider:'local',subject:'owner',displayName:'Owner',expiresAt:Date.now()+86_400_000})!;
   const receipts=new Map<string,any>();let creates=0,submissions=0;
+  const identity = new AppServerIdentityOverlay({
+    directory: root, resolveTarget: async () => { throw Error('No history read expected'); },
+    createMetadata: createThreadParticipantsMetadata(),
+  });
+  const appHost = new AppHostServer({
+    logicalClientRouting: true, physicalHostLifetime: 'server',
+    createTransport: () => {
+      const listeners = new Set<(frame: string) => void>();
+      return identity.wrapTransport({
+        status: { state: 'open' }, connect: async () => {}, close: async () => { listeners.clear(); },
+        subscribeStatus: () => () => {},
+        subscribeMessage(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+        async send(raw) {
+          const frame = JSON.parse(raw);
+          if (frame.id === undefined) return;
+          const { method, params } = frame;
+          let result = {};
+          if (method === 'opencraft/orchestration/prepare') result = { cwd: root, permissions: 'read-only', ...params.arguments };
+          if (method === 'opencraft/orchestration/create') {
+            assert.equal(params.settings.humanThreadCreator, undefined, 'internal creation evidence must stay off the engine wire');
+            const prefix = params.driver === 'pi' ? 'pi_' : params.driver === 'dsh-acp' ? 'dsh_acp_' : 'child-';
+            result = { threadId: prefix + ++creates, durability: 'immediate' };
+          }
+          if (method === 'opencraft/orchestration/ack') result = { acknowledged: true };
+          if (method === 'opencraft/orchestration/status') {
+            result = { threadId: params.threadId, turnId: 'turn', rootTurnId: 'turn', state: 'completed' };
+          }
+          for (const listener of listeners) listener(JSON.stringify({
+            id: frame.id, result, [LOGICAL_CLIENT_FIELD]: frame[LOGICAL_CLIENT_FIELD],
+          }));
+        },
+      });
+    },
+  });
   const collaboration=new Collaboration(owner,actors,{serverId:'server',hostId:'host',async validate(){},async receipt(_binding,id){return receipts.get(id)??null;},
     async add(_binding,id){
       const link=owner.database.prepare('SELECT authority_id FROM opencraft_input_authorities WHERE thread_id=? AND input_id=?').get(_binding.threadId,'actor-input:'+id);
       if(_binding.threadId==='thread')assert.ok(link,'cron must commit input authority before native admission');
       collaboration.executionStarted(_binding.threadId,'actor-input:'+id,'turn');
       const delegated=collaboration.executionSource(_binding.threadId,{inputId:'actor-input:'+id});
-      assert.equal((await worker.automation('checkDelegation',{id:delegated.delegation.id},Date.now())).derived,true);
+      if (_binding.threadId === 'thread' || _binding.threadId.startsWith('child-'))
+        assert.equal((await worker.automation('checkDelegation',{id:delegated.delegation.id},Date.now())).derived,true);
       submissions++;const receipt={id,state:'delivered',targetTurnId:'turn'};receipts.set(id,receipt);return receipt;},async steer(){},async cancel(){return true;},
     async metadata(ref){return {ref,projectId:'project',cwd:root,runtime:'idle',currentTurnId:null,recovery:null,attention:null,observedAt:Date.now()};}},Date.now);
   const worker=new OrchestrationRuntimeWorker(join(root,'opencraft-server.sqlite'));await worker.start();
-  const broker=new ThreadOrchestrationBroker(collaboration,{async prepare(_id,_thread,args){return {cwd:root,permissions:'read-only',...args};},async create(){creates++;return {threadId:'child'};},async snapshot(threadId){return {threadId,turnId:'turn',rootTurnId:'turn',state:'completed'};}},Date.now,worker);
+  const execution = createThreadOrchestrationExecution(() => appHost, {
+    enabled: ['codex', 'pi', 'dsh-acp'], prepared: id => collaboration.spawnPreparation(id),
+  });
+  const broker=new ThreadOrchestrationBroker(collaboration,execution,Date.now,worker);
   let legacyActive=false;broker.legacySchedule=async()=>legacyActive?{status:'active'}:null;
   const runtime=createProjectAutomations(worker,broker,collaboration,undefined);await runtime.start();
-  t.after(async()=>{await runtime.close();await broker.close();await collaboration.close();await worker.close();actors.close();await owner.close();await rm(root,{recursive:true,force:true});});
+  t.after(async()=>{await runtime.close();await broker.close();await appHost.close();await identity.close();await collaboration.close();await worker.close();actors.close();await owner.close();await rm(root,{recursive:true,force:true});});
   const caller={context};
   for(const kind of ['once','cron'] as const) {
     const task=kind==='once'?{kind,sourceThreadId:'parent',driver:'codex',model:'fixture',environment:'host',prompt:'OK'}:target;
@@ -242,6 +287,24 @@ test('Server assembly drives once through Broker and cron through input ledger w
   legacyActive=true;
   await assert.rejects(runtime.grant(caller,'create',{serverId:'server',projectId:'project',target,permissionProfile:'read-only'},'legacy-conflict'),{code:'legacy_schedule_conflict'});
   await assert.rejects(runtime.grant(caller,'create',{serverId:'server',projectId:'foreign',target,permissionProfile:'read-only'},'wrong-project'));
+
+  const creator = { actorId: context.actorId, displayName: 'Owner' };
+  const list = async (threadId: string, hostId: string) => {
+    const { data } = await callConversationHost(appHost, { hostId, threadId: '' }, 'read-creator', THREAD_PARTICIPANTS_LIST,
+      { threadIds: [threadId] }) as { data: ThreadParticipants[] };
+    return data[0];
+  };
+  assert.deepEqual((await list('child-1', 'local-codex'))?.humanCreator, creator);
+  collaboration.authorizeExecution(context, 'parent', 'direct-input');
+  collaboration.executionStarted('parent', 'direct-input', 'direct-turn');
+  for (const driver of ['pi', 'dsh'] as const) {
+    const child = await broker.invoke('parent', 'direct-turn', 'spawn-' + driver, 'thread_spawn',
+      { driver, prompt: 'Check the project', title: 'Review' }) as { threadId: string };
+    assert.deepEqual((await list(child.threadId, 'opencraft-server'))?.humanCreator, creator);
+  }
+  const robot = await execution.create('external-run', 'parent', { driver: 'pi' }, () => true);
+  assert.ok('threadId' in robot);
+  assert.equal((await list(robot.threadId, 'opencraft-server'))?.humanCreator, undefined);
 });
 
 test('restart unknown reconciles only from inspect proof, without replaying dispatch',async t=>{

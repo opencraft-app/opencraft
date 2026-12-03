@@ -168,6 +168,7 @@ interface PendingRequest {
   readonly historyTiming?: { readonly pairId: string; readonly started: number; nativeStarted?: number };
   usageAttemptId?: string;
   readonly metadataSender?: import("@opencraft/appserver-protocol").MessageSender | null;
+  readonly metadataCreator?: TransportSubmissionContext["threadCreator"];
   readonly clientId: string;
   readonly clientEpoch: number;
   readonly originalId: string | number;
@@ -505,7 +506,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       this.threadClients.get(threadId)?.has(clientId) === true || this.historyWatchers.get(threadId)?.has(clientId) === true) }, clientId);
   }
 
-  private readonly internalRequests = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; threadId: string; method: string; params: RpcRecord; usageAttemptId?:string; recoveryAdmission?: boolean; environmentCreationScope?: EnvironmentExecutionScope; nativeAdmission?: CodexNativeRequestAdmission; finalizeWorkspaceReceipt?: PendingRequest["finalizeWorkspaceReceipt"]; workspaceFinalizing?: boolean }>();
+  private readonly internalRequests = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; threadId: string; method: string; params: RpcRecord; usageAttemptId?:string; recoveryAdmission?: boolean; environmentCreationScope?: EnvironmentExecutionScope; nativeAdmission?: CodexNativeRequestAdmission; finalizeWorkspaceReceipt?: PendingRequest["finalizeWorkspaceReceipt"]; workspaceFinalizing?: boolean; metadataCreator?: TransportSubmissionContext["threadCreator"] }>();
   private readonly threadOperations = new Map<string, Promise<void>>();
   private readonly activeTurns = new Map<string, string>();
   private readonly activeGoalThreads = new Set<string>();
@@ -744,7 +745,7 @@ export class CodexEngineAdapter implements DuplexTransport {
   private readonly orchestrationControl = new CodexOrchestrationControl({
     supported: () => this.nativeCore?.supportsOrchestration === true,
     incarnation: () => this.nativeCore?.callbackIncarnation ?? null,
-    request: (method, params, admit) => this.requestPhysical(method, params, 30_000, undefined, undefined, admit),
+    request: (method, params, admit, creationContext) => this.requestPhysical(method, params, 30_000, undefined, undefined, admit, creationContext),
     materialize: async threadId => {
       const creation = this.provisionalThreads?.get(threadId);
       if (creation) await this.materializeCreation(creation.result, {});
@@ -1832,7 +1833,7 @@ export class CodexEngineAdapter implements DuplexTransport {
           } } : {}),
           executionAuthorityAdmitted,
           ...(["thread/read", "thread/turns/list"].includes(string(message.method)) ? { historyTiming: { pairId: randomUUID(), started: receivedAt } } : {}),
-          ...((message.method === "thread/start" || message.method === "thread/fork") ? { metadataSender: context.sender } : {}) };
+          ...((message.method === "thread/start" || message.method === "thread/fork") ? { metadataSender: context.sender, metadataCreator: context.threadCreator } : {}) };
         const admissionGeneration = this.sessionMcpGeneration;
         pending.nativeAdmission = Object.freeze({ method: pending.method, context: () => {
           if (this.pending.get(physicalId) !== pending || !this.validClientRequest(pending)
@@ -2514,7 +2515,7 @@ export class CodexEngineAdapter implements DuplexTransport {
           }
           if (internal.method === "turn/start" || internal.method === "turn/steer") this.options.collaboration?.started(string(internal.params.threadId),string(internal.params.clientUserMessageId),string(record(record(message.result).turn).id)||string(record(message.result).turnId));
           this.observeUsageAcceptance(internal.method,internal.params,message.result);
-          this.observeMetadataResult(internal.method, internal.params, message.result);
+          this.observeMetadataResult(internal.method, internal.params, message.result, undefined, internal.metadataCreator);
           if (internal.method === "thread/start")
             void this.materializeCreation(message.result, internal.params).then(() => internal.resolve(message.result), internal.reject);
           else internal.resolve(message.result);
@@ -2651,7 +2652,7 @@ export class CodexEngineAdapter implements DuplexTransport {
           threadId: string(pending.params.threadId),
           outcome: "result" in message ? "succeeded" : "failed", pid: this.child?.pid ?? null,
         });
-        if ("result" in message) this.observeMetadataResult(pending.method, pending.params, message.result, pending.metadataSender);
+        if ("result" in message) this.observeMetadataResult(pending.method, pending.params, message.result, pending.metadataSender, pending.metadataCreator);
         if (pending.method === "thread/list" && "result" in message) message.result = this.catalogChanges.projectList(pending.params, message.result);
         if ("result" in message) message = { ...message, result: projectThreadMessageResult(
           this.projectSender, pending.method, pending.params, message.result, { trustedSubmissionSender: !!this.messageSenders }) };
@@ -3512,7 +3513,8 @@ export class CodexEngineAdapter implements DuplexTransport {
         unknown();reject(new Error(`Codex ${method} delivery outcome is unknown after timeout`));
       }, timeoutMs);
       signal?.addEventListener("abort", cancel, { once: true });
-      this.internalRequests.set(id, { resolve: value => { cleanup(); resolve(value); }, reject: error => { cleanup(); reject(error); }, timer, threadId: string(params.threadId), method, params,usageAttemptId, recoveryAdmission: method === "turn/start" && admit !== undefined,environmentCreationScope });
+      this.internalRequests.set(id, { resolve: value => { cleanup(); resolve(value); }, reject: error => { cleanup(); reject(error); }, timer, threadId: string(params.threadId), method, params,usageAttemptId, recoveryAdmission: method === "turn/start" && admit !== undefined,environmentCreationScope,
+        metadataCreator: method === "thread/start" ? context?.threadCreator : undefined });
       const internal = this.internalRequests.get(id)!;
       // Internal local work remains explicitly unowned; a remote workspace hook
       // rejects it unless the real queued/client context was supplied.
@@ -3654,6 +3656,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     params: RpcRecord,
     result: unknown,
     sender?: TransportSubmissionContext["sender"],
+    creator?: TransportSubmissionContext["threadCreator"],
   ): void {
     try {
       if (method === "thread/fork") this.cloneThreadAttachments(string(params.threadId), string(record(record(result).thread).id));
@@ -3666,7 +3669,7 @@ export class CodexEngineAdapter implements DuplexTransport {
         this.recovery?.handled(threadId);
         this.providerRetry?.handled(threadId);
       }
-      this.threadMetadata?.observeResult(method, params, result, sender);
+      this.threadMetadata?.observeResult(method, params, result, sender, creator);
     } catch { this.diagnostic({ event: "thread-metadata-observation-failed" }); }
   }
   /** The trusted submission lookup for collection, which names bridge Threads by their native session. */
@@ -3780,7 +3783,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       projectHistory: (method, params, result) => this.projectExternalHistory(method, params, result),
       projectNotification: (message) => this.projectExternalNotification(message),
       observeTitle: (method, params, result) => this.observeExternalTitle(method, params, result),
-      observeIdentityResult: (method, params, result, sender) => this.observeExternalIdentityResult(method, params, result, sender),
+      observeIdentityResult: (method, params, result, sender, creator) => this.observeExternalIdentityResult(method, params, result, sender, creator),
       beforeUserInput: (method, threadId) => {
         if (!this.bridgeThreadRequest(threadId)) return;
         this.recovery?.handled(threadId, method === "turn/interrupt" ? "user_stop" : "user_input");
@@ -3836,7 +3839,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     });
   }
 
-  private observeMetadataResult(method: string, params: RpcRecord, result: unknown, sender?: import("@opencraft/appserver-protocol").MessageSender | null): void {
+  private observeMetadataResult(method: string, params: RpcRecord, result: unknown, sender?: TransportSubmissionContext["sender"], creator?: TransportSubmissionContext["threadCreator"]): void {
     if (params.threadSource === "thread_title" || this.threadTitles?.owns(string(params.threadId))) return;
     if (method === "turn/start" && !this.ephemeralThreads.has(string(params.threadId))) {
       this.recovery?.started(string(params.threadId), string(record(record(result).turn).id), string(params.clientUserMessageId));
@@ -3856,7 +3859,7 @@ export class CodexEngineAdapter implements DuplexTransport {
     this.threadTitles?.observeResult(method, params, result);
     this.catalogChanges.observeResult(method, params, result);
     this.durableCatalog?.observe(method, params, result);
-    try { this.identity?.observeResult(method, params, result, sender); }
+    try { this.identity?.observeResult(method, params, result, sender, creator); }
     catch { this.diagnostic({ event: "thread-metadata-observation-failed" }); }
   }
 

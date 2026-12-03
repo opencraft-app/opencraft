@@ -597,7 +597,7 @@ try {
     new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const ids = () => historyRows.evaluateAll((rows) => rows.map((row) => row.id));
   const initialIds = await ids();
-  assert.equal(await page.getByText("查看更多", { exact: true }).count(), 0, "Recent has no footer");
+  await page.locator("#oc-sidebar-more-catalog").waitFor({ state: "visible" });
   await page.setViewportSize({ width: 1280, height: 1180 });
   await historyRows.nth(initialIds.length).waitFor();
   await afterLayout();
@@ -645,6 +645,11 @@ try {
     await historyRows.nth(fittedIds.length).waitFor({ state: "detached" });
     assert.deepEqual(await ids(), fittedIds, "Collapse restores the height-fitted page");
   };
+  await collapseHistory();
+  await page.locator("#oc-sidebar-more-catalog").click();
+  await historyRows.nth(fittedIds.length + 9).waitFor();
+  await afterLayout();
+  assert.deepEqual(await ids(), firstPage, "The visible footer appends exactly one page");
   await collapseHistory();
   for (let i = 0; i < 2; i++) {
     await scrollToEnd();

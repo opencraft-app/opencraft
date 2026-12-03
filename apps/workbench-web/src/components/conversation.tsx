@@ -112,8 +112,13 @@ import {
   ValdiTimelineBlockSlot,
   ValdiTurnActionsSlot,
   ValdiUserMessageSlot,
+  loadValdiTimelineSlots,
 } from "./conversation/valdi-timeline-slots-lazy";
-import { useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
+import { preloadValdiRuntimeModule, useTimelineEngineContext } from "@opencraft/design-system-web/timeline-engine";
+
+export async function preloadValdiTimelineSlots(): Promise<void> {
+  await Promise.all([loadValdiTimelineSlots(), preloadValdiRuntimeModule()]);
+}
 import { TurnDiffBlock } from "./conversation/turn-diff-resource";
 import { DiffReadingPositionContext, UnifiedDiffPreview, type DiffReadingPosition } from "./conversation-renderers/unified-diff-preview";
 import {

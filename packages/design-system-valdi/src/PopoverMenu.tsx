@@ -85,76 +85,78 @@ export class PopoverMenu extends StatefulComponent<PopoverMenuProps, PopoverMenu
     const { c, m } = resolveEnvironment(this);
     const rowMinHeight = m.touch ? 46 : 34;
 
-    {vm.items.forEach((item, index) => {
-      const pressing = this.state.pressingId === item.id && !item.disabled;
-      const fg = item.destructive ? c.danger : c.ink;
-      const showDivider = index > 0 && !item.sectionHeading;
+    {
+      vm.items.forEach((item, index) => {
+        const pressing = this.state.pressingId === item.id && !item.disabled;
+        const fg = item.destructive ? c.danger : c.ink;
+        const showDivider = index > 0 && !item.sectionHeading;
 
-      {item.sectionHeading && (
-        <view paddingLeft={14} paddingRight={14} paddingTop={index === 0 ? 6 : 10} paddingBottom={4}>
-          <label value={item.sectionHeading} font={systemSemiboldFont(11.5)} color={c.muted} numberOfLines={1} />
-        </view>
-      )}
-
-      {showDivider && m.touch && (
-        <view height={0.5} marginLeft={14} marginRight={14} backgroundColor={c.border} />
-      )}
-
-      <view
-        key={item.id}
-        accessibilityId={`oc-popover-item-${item.id}`}
-        accessibilityLabel={item.label}
-        accessibilityCategory="button"
-        accessibilityStateSelected={item.selected}
-        accessibilityStateDisabled={item.disabled}
-        onTouch={
-          item.disabled
-            ? undefined
-            : (e) => {
-                const down = e.state === TouchEventState.Started || e.state === TouchEventState.Changed;
-                this.setPressing(down ? item.id : null);
-              }
+        {
+          item.sectionHeading && (
+            <view paddingLeft={14} paddingRight={14} paddingTop={index === 0 ? 6 : 10} paddingBottom={4}>
+              <label value={item.sectionHeading} font={systemSemiboldFont(11.5)} color={c.muted} numberOfLines={1} />
+            </view>
+          );
         }
-        onTap={
-          item.disabled
-            ? undefined
-            : () => {
-                triggerHaptic(item.destructive ? "warning" : "selection");
-                vm.onSelect(item.id);
-              }
+
+        {
+          showDivider && m.touch && <view height={0.5} marginLeft={14} marginRight={14} backgroundColor={c.border} />;
         }
-        minHeight={rowMinHeight}
-        paddingLeft={14}
-        paddingRight={14}
-        paddingTop={m.touch ? 10 : 7}
-        paddingBottom={m.touch ? 10 : 7}
-        marginLeft={m.touch ? 0 : 4}
-        marginRight={m.touch ? 0 : 4}
-        borderRadius={m.touch ? 0 : 8}
-        flexDirection="row"
-        alignItems="center"
-        justifyContent="space-between"
-        gap={12}
-        backgroundColor={pressing ? c.navCurrent : !m.touch && item.selected ? c.trackSoft : undefined}
-        opacity={item.disabled ? 0.45 : 1}
-      >
-        <view flexDirection="row" alignItems="center" gap={11} flexGrow={1} flexShrink={1} minWidth={0}>
-          {item.icon && <Icon name={item.icon} size={m.touch ? 18 : 15} color={fg} />}
-          <view flexGrow={1} flexShrink={1} minWidth={0} gap={2}>
-            <label
-              value={item.label}
-              font={m.touch ? systemMediumFont(16) : systemMediumFont(13.5)}
-              color={fg}
-              numberOfLines={1}
-            />
-            {item.subtitle && (
-              <label value={item.subtitle} font={systemFont(12)} color={c.muted} numberOfLines={2} />
-            )}
+
+        <view
+          key={item.id}
+          accessibilityId={`oc-popover-item-${item.id}`}
+          accessibilityLabel={item.label}
+          accessibilityCategory="button"
+          accessibilityStateSelected={item.selected}
+          accessibilityStateDisabled={item.disabled}
+          onTouch={
+            item.disabled
+              ? undefined
+              : (e) => {
+                  const down = e.state === TouchEventState.Started || e.state === TouchEventState.Changed;
+                  this.setPressing(down ? item.id : null);
+                }
+          }
+          onTap={
+            item.disabled
+              ? undefined
+              : () => {
+                  triggerHaptic(item.destructive ? "warning" : "selection");
+                  vm.onSelect(item.id);
+                }
+          }
+          minHeight={rowMinHeight}
+          paddingLeft={14}
+          paddingRight={14}
+          paddingTop={m.touch ? 10 : 7}
+          paddingBottom={m.touch ? 10 : 7}
+          marginLeft={m.touch ? 0 : 4}
+          marginRight={m.touch ? 0 : 4}
+          borderRadius={m.touch ? 0 : 8}
+          flexDirection="row"
+          alignItems="center"
+          justifyContent="space-between"
+          gap={12}
+          backgroundColor={pressing ? c.navCurrent : !m.touch && item.selected ? c.trackSoft : undefined}
+          opacity={item.disabled ? 0.45 : 1}
+        >
+          <view flexDirection="row" alignItems="center" gap={11} flexGrow={1} flexShrink={1} minWidth={0}>
+            {item.icon && <Icon name={item.icon} size={m.touch ? 18 : 15} color={fg} />}
+            <view flexGrow={1} flexShrink={1} minWidth={0} gap={2}>
+              <label
+                value={item.label}
+                font={m.touch ? systemMediumFont(16) : systemMediumFont(13.5)}
+                color={fg}
+                numberOfLines={1}
+              />
+              {item.subtitle && <label value={item.subtitle} font={systemFont(12)} color={c.muted} numberOfLines={2} />}
+            </view>
           </view>
-        </view>
-        {item.selected && <Icon name="check" size={m.touch ? 17 : 15} color={c.accent} />}
-      </view>;
-    })}
+          {item.selected && <Icon name="check" size={m.touch ? 17 : 15} color={c.accent} />}
+        </view>;
+      });
+    }
   }
 
   onRender(): void {

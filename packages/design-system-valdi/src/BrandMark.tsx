@@ -30,11 +30,7 @@ export class BrandMark extends Component<BrandMarkProps> {
       backgroundColor={tileBg}
       borderWidth={dark ? 0.5 : 0}
       borderColor={dark ? c.glassBorder : undefined}
-      boxShadow={
-        dark
-          ? "complex 0 8 22 rgba(0, 0, 0, 0.36)"
-          : "complex 0 6 18 rgba(24, 24, 28, 0.14)"
-      }
+      boxShadow={dark ? "complex 0 8 22 rgba(0, 0, 0, 0.36)" : "complex 0 6 18 rgba(24, 24, 28, 0.14)"}
       alignItems="center"
       justifyContent="center"
       accessibilityNavigation="ignored"

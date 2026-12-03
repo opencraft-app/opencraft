@@ -14,6 +14,8 @@ import {
   deriveAsyncQuestionPresentation,
   isTimelineTurnSettled,
   presentApprovalRequest,
+} from "@opencraft/chat-core";
+import {
   projectAgentActivityUnitToValdi,
   projectApprovalBlockToValdi,
   projectAssistantTextBlockToValdi,
@@ -24,7 +26,7 @@ import {
   projectSubagentGroupToValdi,
   projectTimelineResourceBlockToValdi,
   projectUserMessageBlockToValdi,
-} from "@opencraft/chat-core";
+} from "@opencraft/chat-core/valdi-timeline-projection";
 import { ChatDocumentStreamingSession } from "@opencraft/chat-document";
 import { resolveStandardChatResource, writeTextToClipboard } from "@opencraft/chat-render-web";
 import {
@@ -33,11 +35,9 @@ import {
   type MobileContainerRequest,
 } from "@opencraft/client-product/mobile-container";
 import {
-  ComposerTextProjectionSession,
   composerDocumentToPlainText,
   composerTrailingControls,
   encodeComposerTarget,
-  queryComposerTrigger,
   reasoningCapability,
   resolveComposerFollowUpAction,
   resolveModelSelection,
@@ -47,9 +47,13 @@ import {
   type ComposerCatalog,
   type ComposerController,
   type ComposerFollowUpAction,
-  type ComposerTriggerMatch,
   type SubmitIntent,
 } from "@opencraft/composer-core";
+import {
+  ComposerTextProjectionSession,
+  queryComposerTrigger,
+  type ComposerTriggerMatch,
+} from "@opencraft/composer-core/text-projection";
 import {
   catalogSuggestion,
   compactModelLabel,
@@ -59,10 +63,7 @@ import {
   localCommandSuggestions,
   modelEffortLabel,
   readableModelIdentifier,
-  suggestionIconName,
-  suggestionToAtomicInline,
   useConversationReferences,
-  useValdiModelPickerModel,
   type AttachmentResolver,
   type ComposerAgentModelGroup,
   type ComposerEffectiveSelections,
@@ -72,6 +73,11 @@ import {
   type ComposerShortcutCommand,
   type Suggestion,
 } from "@opencraft/composer-editor";
+import {
+  suggestionIconName,
+  suggestionToAtomicInline,
+  useValdiModelPickerModel,
+} from "@opencraft/composer-editor/valdi-composer";
 import { isTouchPresentation, subscribeTouchPresentation } from "@opencraft/design-system-web/input-presentation";
 import type {
   ChatValdiApprovalDecision,

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { defaultServerIcon, selectorCopy, selectorStyles } from './selection-view.js';
 export const SERVERS_PATH = '/servers';
 export const LEGACY_SERVERS_PATH = '/__opencraft_servers';
 export const isServerPath = (path: string): boolean => [SERVERS_PATH, LEGACY_SERVERS_PATH].some(base => path === base || path.startsWith(base + '/') || path.startsWith(base + '?'));
@@ -77,8 +78,86 @@ export function parseSelectionDefaults(input: unknown): ReadonlyMap<string, stri
     || typeof id!=='string' || !/^[A-Za-z0-9._-]{1,128}$/u.test(id))) throw new Error('Invalid selection defaults');
   return new Map(entries as [string,string][]);
 }
-/** Retry only unresolved target admission. Each response is freshly authenticated;
- * no previous membership result, name or route is used to authorize discovery. */
+const selectionLogos = String.raw`function(root) {
+  async function readHead(response) {
+    const reader = response.body?.getReader();
+    if (!reader) return '';
+    const decoder = new TextDecoder();
+    let html = '', remaining = 64 * 1024;
+    try {
+      while (remaining > 0) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        html += decoder.decode(value.subarray(0, remaining), { stream: true });
+        remaining -= value.byteLength;
+        const end = html.search(/<\/head\s*>/iu);
+        if (end >= 0) return html.slice(0, end);
+      }
+      return '';
+    } finally {
+      void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  for (const image of root.querySelectorAll('img[data-logo-source]:not([data-logo-started])')) {
+    image.dataset.logoStarted = 'true';
+    const fallback = image.previousElementSibling;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const timedOut = new Promise(resolve => controller.signal.addEventListener('abort', () => {
+      image.removeAttribute('src');
+      resolve(false);
+    }, { once: true }));
+    const show = async url => {
+      if (controller.signal.aborted || !image.isConnected) return false;
+      image.src = url;
+      const decoded = await Promise.race([image.decode().then(() => true, () => false), timedOut]);
+      if (!decoded || controller.signal.aborted) return false;
+      image.hidden = false;
+      fallback.hidden = true;
+      return true;
+    };
+    const source = image.dataset.logoSource;
+    if (source) { void show(source).catch(() => {}).finally(() => clearTimeout(timer)); continue; }
+    const base = image.closest('a[data-server]').getAttribute('href');
+    fetch(base, {
+      credentials: 'same-origin', headers: { accept: 'text/html' }, redirect: 'error', signal: controller.signal
+    }).then(response => response.ok && response.headers.get('content-type')?.includes('text/html') ? readHead(response) : '').then(async html => {
+      if (!html || !image.isConnected) return;
+      // Template content is inert. Inspect the Workbench head without starting
+      // its scripts, requesting embedded resources, or committing a choice.
+      const head = document.createElement('template');
+      head.innerHTML = html;
+      const candidates = [];
+      const installed = head.content.querySelector('script#opencraft-user-plugins[type="application/json"]');
+      const deployment = head.content.querySelector('script#opencraft-deployment-config[type="application/json"]');
+      try {
+        const plugins = installed ? JSON.parse(installed.textContent) : JSON.parse(deployment?.textContent ?? '{}').userPlugins;
+        const brands = Array.isArray(plugins) ? plugins.filter(plugin => plugin?.branding) : [];
+        if (brands.length === 1) {
+          const { branding } = brands[0];
+          candidates.push(branding.markUrl, branding.faviconUrl, branding.appleTouchIconUrl);
+        }
+      } catch { /* A Workbench with no readable plug-in metadata can still publish an icon. */ }
+      candidates.push(...Array.from(head.content.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]'),
+        link => link.getAttribute('href')).slice(0, 4));
+      const tried = new Set();
+      for (const asset of candidates) {
+        if (controller.signal.aborted || !image.isConnected) break;
+        if (typeof asset !== 'string' || !asset || asset.startsWith('//')) continue;
+        const ownPath = asset.startsWith('/') && !asset.startsWith(base) ? base + asset.slice(1) : asset;
+        let url;
+        try { url = new URL(ownPath, location.origin + base); } catch { continue; }
+        if (url.origin !== location.origin || url.username || url.password || !url.pathname.startsWith(base)
+          || url.pathname === base + 'opencraft-icon.svg' || tried.has(url.href)) continue;
+        tried.add(url.href);
+        if (await show(url.href)) break;
+      }
+    }).catch(() => {}).finally(() => clearTimeout(timer));
+  }
+}`;
+
+/** Each recovery response is authenticated and only freshly admitted rows link through. */
 const selectionRecovery = String.raw`function(automaticTarget) {
   const state = JSON.parse(document.getElementById('server-selection-state').textContent);
   if (!state.pending) return;
@@ -98,40 +177,76 @@ const selectionRecovery = String.raw`function(automaticTarget) {
       // A login change must never insert another principal's directory here.
       if (state.key !== nextState.key) { disposed = true; return; }
       const list = document.querySelector('#server-choices ul');
-      const existing = new Map(Array.from(list.querySelectorAll('a[data-server]')).map(link => [link.dataset.server, link.parentElement]));
-      const links = Array.from(next.querySelectorAll('#server-choices a[data-server]'));
-      const retained = new Set(links.map(link => link.dataset.server));
+      const active = document.activeElement;
+      const existing = new Map(Array.from(list.children).map(item => [item.dataset.serverRow, item]));
+      const rows = Array.from(next.querySelectorAll('#server-choices li[data-server-row]'));
+      const retained = new Set(rows.map(item => item.dataset.serverRow));
       for (const [id, item] of existing) if (!retained.has(id)) item.remove();
       let previous = null;
-      for (const link of links) {
-        const item = existing.get(link.dataset.server) ?? document.importNode(link.parentElement, true);
-        const anchor = item.querySelector('a');
-        anchor.textContent = link.textContent;
-        anchor.setAttribute('href', link.getAttribute('href'));
+      for (const row of rows) {
+        const old = existing.get(row.dataset.serverRow);
+        const item = old?.dataset.presentation === row.dataset.presentation ? old : document.importNode(row, true);
+        const focused = old !== item && old?.contains(document.activeElement);
         const following = previous ? previous.nextElementSibling : list.firstElementChild;
         if (following !== item) list.insertBefore(item, following);
+        if (old && old !== item) old.remove();
+        if (focused) item.querySelector('a')?.focus({ preventScroll: true });
         previous = item;
       }
-      const empty = document.querySelector('#server-choices > p:last-child');
-      if (links.length) empty?.remove();
-      else if (!empty) {
-        const nextEmpty = next.querySelector('#server-choices > p:last-child');
-        if (nextEmpty) list.after(document.importNode(nextEmpty, true));
-      }
+      if (active !== document.activeElement && list.contains(active)) active.focus({ preventScroll: true });
+      document.getElementById('server-selection-empty').hidden = rows.length > 0;
+      const links = Array.from(list.querySelectorAll('a[data-server]'));
       const destination = links.find(link => link.dataset.server === automaticTarget);
-      if (destination) { disposed = true; location.replace(destination.getAttribute('href')); }
+      if (destination) { disposed = true; location.replace(destination.getAttribute('href')); return; }
+      hydrateLogos(list);
       if (!nextState.pending) disposed = true;
     } catch { /* A transient ingress error does not replace or reset the chooser. */ }
     finally { window.clearTimeout(timer); if (!disposed && Date.now() < deadline) window.setTimeout(refresh, 1500); }
   }
   window.setTimeout(refresh, 1500);
 }`;
-export function selectorPage(principal: { provider: string; subject: string }, servers: readonly { id: string; name: string; route?: string }[], automatic: boolean, defaultServer?: string, pending = false): string {
+
+export interface SelectorRow {
+  id: string;
+  name: string;
+  status: 'online' | 'offline' | 'maintenance';
+  route?: string;
+  logoUrl?: string;
+}
+
+export async function selectorPage(principal: { provider: string; subject: string }, servers: readonly SelectorRow[], automatic: boolean, defaultServer?: string, pending = false, acceptLanguage?: string): Promise<string> {
   const key = preferenceKey(principal);
-  const destinations = servers.map(s => ({ id: s.id, path: serverBase(s.route ?? s.id) + '/' }));
+  const copy = selectorCopy(acceptLanguage);
+  const fallback = await defaultServerIcon();
+  const destinations = servers.filter(server => server.status === 'online').map(server => ({ id: server.id, path: serverBase(server.route ?? server.id) + '/' }));
+  const rows = servers.map(server => {
+    const id = escape(server.id);
+    const nameId = 'server-name-' + id;
+    const statusId = 'server-status-' + id;
+    const content = `<span class="server-logo" aria-hidden="true"><span class="server-default-logo"></span>${server.logoUrl || server.status === 'online' ? `<img data-logo-source="${escape(server.logoUrl ?? '')}" alt="" width="40" height="40" hidden>` : ''}</span>
+      <span id="${nameId}" class="server-name${/^hub-[a-f0-9]+$/u.test(server.name) ? ' server-name-id' : ''}" dir="auto">${escape(server.name)}</span>
+      <span id="${statusId}" class="server-status">${escape(copy[server.status])}</span>`;
+    const row = server.status === 'online'
+      ? `<a class="server-row" data-server="${id}" href="${serverBase(server.route ?? server.id)}/" aria-labelledby="${nameId}" aria-describedby="${statusId}">${content}</a>`
+      : `<div class="server-row">${content}</div>`;
+    return `<li data-server-row="${id}" data-status="${server.status}" data-presentation="${escape(JSON.stringify(server))}">${row}</li>`;
+  }).join('');
   // Resolve before the chooser can paint. Keep the choices available without JS.
   const entry = `<script id="server-selection-state" type="application/json">${json({key,pending})}</script><script>const key=${json(key)},automatic=${automatic},initial=${json(defaultServer ?? null)};let previous=null;try{previous=localStorage.getItem(key)}catch{}let unavailable=false,destinationPath=null;if(automatic){const target=previous===null?initial:previous;if(target){const destination=${json(destinations)}.find(server=>server.id===target);if(destination){document.documentElement.dataset.serverNavigation='true';document.title='OpenCraft';destinationPath=destination.path}else unavailable=true}}</script>`;
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>选择服务器 · OpenCraft</title>${entry}<style>:root{color-scheme:light dark;font:15px system-ui;background:#f9f9f9;color:#262626}body{max-width:480px;margin:10vh auto;padding:24px}h1{font-size:24px}p{color:#737373;line-height:1.7}ul{padding:0;list-style:none}a{display:block;padding:18px;margin:12px 0;border:1px solid #8885;border-radius:12px;color:inherit;text-decoration:none;background:#fff}@media(any-hover:hover) and (any-pointer:fine){:root:not([data-touch-interaction]) a:hover{background:#eee}}a:focus-visible{outline:2px solid currentColor;outline-offset:3px}@media(prefers-color-scheme:dark){:root{background:#161616;color:#eee}a{background:#222}@media(any-hover:hover) and (any-pointer:fine){:root:not([data-touch-interaction]) a:hover{background:#333}}}:root[data-server-navigation] #server-choices{display:none}</style><body><main id="server-choices"><h1>选择服务器</h1><p>各服务器独立管理访问权限。选择后会记住，下次直接进入。</p><ul>${servers.map(s => `<li><a data-server="${escape(s.id)}" href="${serverBase(s.route ?? s.id)}/">${escape(s.name)}</a></li>`).join('')}</ul>${servers.length ? '' : '<p>暂时没有可访问的服务器，请联系服务器管理员。</p>'}</main><script>document.addEventListener('pointerdown',event=>{if(event.pointerType==='touch'||event.pointerType==='pen')document.documentElement.dataset.touchInteraction='true'},true);document.addEventListener('pointermove',event=>{if(event.pointerType==='mouse')delete document.documentElement.dataset.touchInteraction},true);if(destinationPath){try{location.replace(destinationPath)}catch{delete document.documentElement.dataset.serverNavigation}}if(unavailable)document.querySelector('#server-choices p').textContent='上次使用的服务器当前不可用，请重新选择。';(${selectionRecovery})(automatic?(previous===null?initial:previous):null)</script></body></html>`;
+  return `<!doctype html><html lang="${escape(copy.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(copy.heading)} · OpenCraft</title>
+  ${entry}<style>:root { --default-server-logo: url("${fallback}"); }</style>${selectorStyles}</head><body><main id="server-choices">
+    <header><h1>${escape(copy.heading)}</h1><p id="server-selection-description">${escape(copy.description)}</p></header>
+    <ul role="list">${rows}</ul>
+    <p id="server-selection-empty"${rows ? ' hidden' : ''}>${escape(copy.empty)}</p>
+  </main><script>
+    document.addEventListener('pointerdown',event=>{if(event.pointerType==='touch'||event.pointerType==='pen')document.documentElement.dataset.touchInteraction='true'},true);
+    document.addEventListener('pointermove',event=>{if(event.pointerType==='mouse')delete document.documentElement.dataset.touchInteraction},true);
+    const hydrateLogos = ${selectionLogos};
+    if(destinationPath){try{location.replace(destinationPath)}catch{destinationPath=null;delete document.documentElement.dataset.serverNavigation}}
+    if(unavailable)document.getElementById('server-selection-description').textContent=${json(copy.unavailable)};
+    if(!destinationPath)hydrateLogos(document.getElementById('server-choices'));
+    (${selectionRecovery})(automatic?(previous===null?initial:previous):null);
+  </script></body></html>`;
 }
 export function scopedHtml(html: string, server: { id: string; name: string; base: string; targetOrigin?: string; canonicalPath?: string }, principal?: { provider: string; subject: string }): string {
   // Only an admitted top-level document commits the preference. The URL remains

@@ -1,4 +1,3 @@
-import { INPUT_DELIVERY_SCHEMA } from "./input-delivery-store.js";
 import { OPENCRAFT_HOST_EXECUTION_LEASES, OPENCRAFT_HOST_EXECUTION_BOOT_CLOCK } from "./execution-lease-schema.js";
 import { OPENCRAFT_HOST_TOKEN_USAGE_FROZEN } from "./token-usage-frozen-schema.js";
 import { OPENCRAFT_HOST_TOKEN_USAGE_ACTORS } from "./token-usage-actor-schema.js";
@@ -9,7 +8,7 @@ import { ownedDatabasePath } from "./owned-database-path.js";
 import { acquireOwnedStorageLease } from "./owned-storage-lease.js";
 import type { DatabaseSync } from "node:sqlite";
 import type { SqlDatabase } from "@opencraft/sql";
-import { nodeSqlDatabase, openManagedDatabase, resolveStoreMigrations, createSchemaValidator, createMissingLegacyObjects, type DatabaseOutcome } from "@opencraft/sqlite-node";
+import { nodeSqlDatabase, openManagedDatabase, resolveStoreMigrations, createMissingLegacyObjects, type DatabaseOutcome } from "@opencraft/sqlite-node";
 import { OPENCRAFT_HOST_TOKEN_USAGE } from "./token-usage-schema.js";
 import { OPENCRAFT_HOST_TOKEN_USAGE_RUNTIME } from "./token-usage-runtime-schema.js";
 
@@ -106,7 +105,6 @@ ALTER TABLE codex_bot_message_slots RENAME TO opencraft_bot_message_slots;
 `;
 const PREVIOUS_OWNED_SCHEMA = LEGACY_FULL_SCHEMA + OPENCRAFT_HOST_STATE_OWNED_NAMES;
 const V14_SCHEMA = PREVIOUS_OWNED_SCHEMA + OPENCRAFT_HOST_BOT_OWNED_NAMES;
-const FULL_SCHEMA = V14_SCHEMA + OPENCRAFT_HOST_EXECUTION_LEASES + OPENCRAFT_HOST_EXECUTION_BOOT_CLOCK + INPUT_DELIVERY_SCHEMA;
 // Historical schema source and the deployed CREATE/ALTER sequence establish these
 // room layouts. Only known objects/constraints are accepted; records are retained.
 const LEGACY_ROOM_COLUMNS = [
@@ -202,7 +200,7 @@ export class OpenCraftHostStateDatabase {
     this.releaseLease = acquireOwnedStorageLease(directory);
     try {
       const path = this.path = ownedDatabasePath(directory, "opencraft-host-state.sqlite", "codex-host-queue.sqlite");
-      const managed = openManagedDatabase({ schemaId: "opencraft-host-state-database", path, legacyPolicy: "reject-unknown", validateSchema: createSchemaValidator(FULL_SCHEMA),
+      const managed = openManagedDatabase({ schemaId: "opencraft-host-state-database", path, legacyPolicy: "reject-unknown",
         migrations: OPENCRAFT_HOST_STATE_MIGRATIONS, legacyMigration });
       this.database = managed.database;
       this.sql = nodeSqlDatabase(managed.database);

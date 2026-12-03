@@ -14,15 +14,10 @@ export {
   readableModelIdentifier,
   type Suggestion,
 } from "./composer-editor";
-export { useValdiModelPickerModel } from "./composer-model-menu";
-export {
-  ValdiOpenCraftComposer,
-  suggestionIconName,
-  suggestionToAtomicInline,
-} from "./valdi-composer-editor";
 export {
   ComposerEngineProvider,
   SwitchableOpenCraftComposer,
+  preloadValdiComposer,
   useComposerEngineContext,
   type ComposerEngineKind,
 } from "./composer-engine-context";

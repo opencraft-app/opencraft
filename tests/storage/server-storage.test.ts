@@ -702,13 +702,38 @@ test("spawn notification lookup uses its index after upgrading the populated v27
   const owner = await openServerDatabase(root);
   try {
     assert.equal(owner.outcome.status, "migrated");
-    assert.equal(owner.outcome.appliedVersion, priorVersion + 1);
+    assert.equal(owner.outcome.appliedVersion, SERVER_MIGRATIONS.length);
     assert.deepEqual(owner.database.prepare("SELECT * FROM schema_migrations WHERE version<=? ORDER BY version").all(priorVersion), ledger);
     assert.deepEqual(owner.database.prepare(query).get("child"), lookup);
     assert.equal(owner.database.prepare(query).get("unknown-child"), undefined);
     assert.equal(owner.database.prepare("SELECT count(*) AS n FROM opencraft_orchestration_operations").get()?.n, 3);
     const plan = owner.database.prepare("EXPLAIN QUERY PLAN " + query).all("child");
     assert.ok(plan.some(row => String(row.detail).includes(index)));
+  } finally { await owner.close(); }
+
+  const changed = new DatabaseSync(path);
+  changed.prepare("UPDATE schema_migrations SET checksum=? WHERE version=?").run("0".repeat(64), priorVersion + 1);
+  changed.close();
+  await assert.rejects(openServerDatabase(root), { kind: "history-mismatch" });
+});
+
+test("default space enrollment upgrades a populated Server without treating existing members as automatic", async t => {
+  const root = fixture(t), path = join(root, "opencraft-server.sqlite");
+  const priorVersion = 28;
+  const prior = openManagedDatabase({ path, migrations: SERVER_MIGRATIONS.slice(0, priorVersion) });
+  importServerData(prior.database, root, { productVersion: "0.2.0", hash: "previous-space-contract" });
+  prior.database.prepare("INSERT INTO collaboration_spaces VALUES ('shared','Shared','existing-owner',1,0)").run();
+  prior.database.prepare("INSERT INTO collaboration_space_members VALUES ('shared','existing-member','member',1)").run();
+  const ledger = prior.database.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
+  prior.database.close();
+
+  const owner = await openServerDatabase(root);
+  try {
+    assert.equal(owner.outcome.appliedVersion, priorVersion + 1);
+    assert.deepEqual(owner.database.prepare("SELECT * FROM schema_migrations WHERE version<=? ORDER BY version").all(priorVersion), ledger);
+    assert.deepEqual(owner.database.prepare("SELECT actor_id, role FROM collaboration_space_members").all()
+      .map(row => [row.actor_id, row.role]), [["existing-member", "member"]]);
+    assert.deepEqual(owner.database.prepare("SELECT * FROM default_space_enrollments").all(), []);
   } finally { await owner.close(); }
 
   const changed = new DatabaseSync(path);

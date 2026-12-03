@@ -199,6 +199,7 @@ interface SidebarProps {
   pendingTitle?(hostId: string, threadId: string): string | null;
   threadCatalogs?: readonly HostThreadCatalogState[];
   onRetryThreadCatalog?(hostId: string): void;
+  onLoadMoreThreadCatalog?(): void;
   threadCatalogDiscovery?: "loading" | "error" | null;
   onRetryThreadCatalogDiscovery?(): void;
 }
@@ -420,6 +421,7 @@ function SidebarInner(props: SidebarProps) {
     threadCatalogs = [],
     threadCatalogDiscovery = null,
     onRetryThreadCatalog,
+    onLoadMoreThreadCatalog,
     onRetryThreadCatalogDiscovery,
   } = props;
 
@@ -1155,15 +1157,22 @@ function SidebarInner(props: SidebarProps) {
   // Map projected sections into Valdi view-model items
   const recentSection = projection.sections.find((section) => section.kind === "recent" && !section.collapsed);
   const recentPagination = recentSection?.items.find((item) => item.kind === "pagination");
+  const hasMoreCatalog = Boolean(onLoadMoreThreadCatalog) && threadCatalogs.some(catalog => catalog.partial && catalog.phase === "ready");
   const revealRecent = useCallback(() => {
-    if (!recentPagination?.canShowMore) return;
+    if (!recentPagination?.canShowMore) {
+      if (hasMoreCatalog) {
+        onLoadMoreThreadCatalog?.();
+        setRecentPage(page => ({ ...page, extra: page.extra + SIDEBAR_RECENT_PAGE_SIZE }));
+      }
+      return;
+    }
     // Wheel intent and the menu can request the same committed page.
     startTransition(() =>
       setRecentPage((page) =>
         page.extra === recentPage.extra ? { ...page, extra: page.extra + SIDEBAR_RECENT_PAGE_SIZE } : page,
       ),
     );
-  }, [recentPage.extra, recentPagination]);
+  }, [recentPage.extra, recentPagination, hasMoreCatalog, onLoadMoreThreadCatalog]);
   const fitRecent = recentPagination?.canShowMore && !recentPage.extra
     ? (additional: number) => {
         const initial = Math.min(recentPagination.total, recentPage.initial + additional);
@@ -1175,7 +1184,7 @@ function SidebarInner(props: SidebarProps) {
     const showMoreText = text("sidebar.catalog.showMore", "Show more");
     const showLessText = text("sidebar.catalog.less", "Show less");
 
-    return projection.sections.map((sec): WorkbenchSidebarSectionItem => {
+    const sections = projection.sections.map((sec): WorkbenchSidebarSectionItem => {
       const sectionTitle =
         sec.kind === "attention"
           ? text("sidebar.flow.attention", "Needs your attention")
@@ -1318,7 +1327,10 @@ function SidebarInner(props: SidebarProps) {
         items,
       };
     });
-  }, [projection.sections, text, intl, appearanceScope, conversationAppearances, actionOwner, appearanceActions]);
+    if (hasMoreCatalog || recentPagination?.canShowMore) sections.push({ key: "catalog-more", id: "catalog-more", title: "", icon: "list", flat: true, collapsed: false,
+      items: [{ kind: "pagination", key: "catalog-more", sectionId: "catalog", showMoreLabel: showMoreText }] });
+    return sections;
+  }, [projection.sections, text, intl, appearanceScope, conversationAppearances, actionOwner, appearanceActions, hasMoreCatalog, recentPagination]);
 
   // Catalog feedback items
   const valdiFeedbacks = useMemo<readonly WorkbenchSidebarCatalogFeedback[]>(() => {
@@ -1588,7 +1600,12 @@ function SidebarInner(props: SidebarProps) {
         });
       },
       onShowMore: (sectionId: string, projectKey?: string) => {
-        if (sectionId === "pinned") setPinnedLimit((v) => v + SIDEBAR_PINNED_PAGE_SIZE);
+        if (sectionId === "catalog") {
+          if (recentSection) revealRecent();
+          else onLoadMoreThreadCatalog?.();
+        }
+        else if (sectionId === "custom" && projectKey) setProjectLimits(cur => ({ ...cur, [projectKey]: (cur[projectKey] ?? SIDEBAR_RECENT_PAGE_SIZE) + SIDEBAR_RECENT_PAGE_SIZE }));
+        else if (sectionId === "pinned") setPinnedLimit((v) => v + SIDEBAR_PINNED_PAGE_SIZE);
         else if (sectionId === "scheduled") setScheduledLimit((v) => v + SIDEBAR_PINNED_PAGE_SIZE);
         else if (sectionId === "mine") setMineLimit((v) => v + SIDEBAR_RECENT_PAGE_SIZE);
         else if (sectionId === "project" && projectKey) {
@@ -1599,7 +1616,8 @@ function SidebarInner(props: SidebarProps) {
         } else if (sectionId === "recent") revealRecent();
       },
       onShowLess: (sectionId: string, projectKey?: string) => {
-        if (sectionId === "pinned") setPinnedLimit(SIDEBAR_PINNED_PAGE_SIZE);
+        if (sectionId === "custom" && projectKey) setProjectLimits(cur => ({ ...cur, [projectKey]: SIDEBAR_RECENT_PAGE_SIZE }));
+        else if (sectionId === "pinned") setPinnedLimit(SIDEBAR_PINNED_PAGE_SIZE);
         else if (sectionId === "scheduled") setScheduledLimit(SIDEBAR_PINNED_PAGE_SIZE);
         else if (sectionId === "mine") setMineLimit(SIDEBAR_RECENT_PAGE_SIZE);
         else if (sectionId === "project" && projectKey) {
@@ -1664,6 +1682,7 @@ function SidebarInner(props: SidebarProps) {
       pendingDraftRows,
       onRetryThreadCatalogDiscovery,
       onRetryThreadCatalog,
+      onLoadMoreThreadCatalog,
       enrichedUsage,
       valdiDock,
       dismissOverlaysToken,
@@ -1705,8 +1724,8 @@ function SidebarInner(props: SidebarProps) {
         <Suspense fallback={null}>
           <LazyValdiWorkbenchSidebarMount viewModel={viewModel}>
             {viewModel.destinationMode === "context" && recentSection &&
-              (recentPagination || recentPage.initial > SIDEBAR_RECENT_PAGE_SIZE) && (
-                <RecentHistoryReveal page={recentPage} enabled={Boolean(recentPagination?.canShowMore)} reveal={revealRecent} fill={fitRecent} />
+              (recentPagination || hasMoreCatalog || recentPage.initial > SIDEBAR_RECENT_PAGE_SIZE) && (
+                <RecentHistoryReveal page={recentPage} enabled={Boolean(recentPagination?.canShowMore || hasMoreCatalog)} reveal={revealRecent} fill={fitRecent} />
               )}
             {viewModel.destinationMode === "context" && projection.sections.flatMap((section) => [
               section.groupAvatar ? (

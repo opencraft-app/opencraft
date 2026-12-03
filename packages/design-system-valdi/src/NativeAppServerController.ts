@@ -4,16 +4,8 @@ import type {
   ChatValdiActivityRow,
   ChatValdiResourceCard,
 } from "./ChatActivitySurface";
-import type {
-  ChatValdiCodeToken,
-  ChatValdiDocBlock,
-  ChatValdiListItem,
-  ChatValdiRichSpan,
-} from "./ChatDocumentView";
-import type {
-  ChatValdiApprovalDecision,
-  ChatValdiInteractionModel,
-} from "./ChatInteractionSurface";
+import type { ChatValdiCodeToken, ChatValdiDocBlock, ChatValdiListItem, ChatValdiRichSpan } from "./ChatDocumentView";
+import type { ChatValdiApprovalDecision, ChatValdiInteractionModel } from "./ChatInteractionSurface";
 import type { ComposerSuggestionsViewModel } from "./ComposerSurface";
 import type { MobileNativeChatTimelineItem } from "./MobileNativeChatSurface";
 import type { NativeAppCopy, NativeLocaleCode } from "./NativeAppI18n";
@@ -215,9 +207,7 @@ export function normalizeWebSocketServerUrl(raw: string): {
   let candidate = trimmed;
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
     const isLocal =
-      candidate.startsWith("127.0.0.1") ||
-      candidate.startsWith("localhost") ||
-      candidate.startsWith("[::1]");
+      candidate.startsWith("127.0.0.1") || candidate.startsWith("localhost") || candidate.startsWith("[::1]");
     candidate = `${isLocal ? "ws" : "wss"}://${candidate}`;
   } else if (candidate.startsWith("https://")) {
     candidate = `wss://${candidate.slice("https://".length)}`;
@@ -405,9 +395,7 @@ export function projectServerTurnsToTimeline(
         }
       } else if (itemType === "reasoning") {
         const summaryArr = Array.isArray(item.summary) ? item.summary : [];
-        const rawText =
-          summaryArr.filter((s): s is string => typeof s === "string").join("\n") ||
-          asString(item.text);
+        const rawText = summaryArr.filter((s): s is string => typeof s === "string").join("\n") || asString(item.text);
         if (rawText) {
           flushActivity(`r${iIdx}`);
           turnOut.push({

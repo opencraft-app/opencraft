@@ -17,4 +17,9 @@ export const startupLeafGroups = [
     includeDependenciesRecursively: false,
     test: /\/node_modules\/(?:aria-hidden\/dist\/es2015\/index|react-use-event-hook\/dist\/esm\/useEvent|tslib\/tslib\.es6|w3c-keyname\/index)\.m?js$/,
   },
+  {
+    name: "startup-server-connection",
+    includeDependenciesRecursively: false,
+    test: /\/(?:apps\/workbench-web\/src\/runtime\/(?:server-context|web-host-definition|websocket-host-connection-provider)|plugins\/builtin-agents\/src\/server-connection-identity)\.ts$/,
+  },
 ];

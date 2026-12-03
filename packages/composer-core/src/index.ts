@@ -20,6 +20,5 @@ export * from "./input-capability";
 export * from "./input-interaction";
 
 export { isComposerSavedContent } from "./saved-content";
-export * from "./text-projection";
 
 export * from "./execution-placement";

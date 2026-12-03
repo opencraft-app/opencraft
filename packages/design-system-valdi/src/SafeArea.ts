@@ -57,9 +57,7 @@ export const ZERO_WINDOW_SAFE_AREA: WindowSafeArea = {
 
 function clampNonNegative(value: number | undefined, fallback: number): number {
   const resolved = value !== undefined ? value : fallback;
-  return typeof resolved === "number" && Number.isFinite(resolved) && resolved > 0
-    ? resolved
-    : 0;
+  return typeof resolved === "number" && Number.isFinite(resolved) && resolved > 0 ? resolved : 0;
 }
 
 export function resolveWindowSafeArea(
@@ -151,13 +149,8 @@ export function allocateSplitShellSafeArea(
 
   const sidebarBand = computeHeaderBandMetrics(hasLeadingControls);
   const sidebarConsumedLeft = options.splitSidebarVisible ? sidebarWidth : 0;
-  const remainingStageHeaderLeft = Math.max(
-    0,
-    safeArea.edge.left + safeArea.header.left - sidebarConsumedLeft,
-  );
-  const remainingStageEdgeLeft = options.splitSidebarVisible
-    ? 0
-    : safeArea.edge.left;
+  const remainingStageHeaderLeft = Math.max(0, safeArea.edge.left + safeArea.header.left - sidebarConsumedLeft);
+  const remainingStageEdgeLeft = options.splitSidebarVisible ? 0 : safeArea.edge.left;
 
   return {
     sidebarTopPad: sidebarBand.topPad,

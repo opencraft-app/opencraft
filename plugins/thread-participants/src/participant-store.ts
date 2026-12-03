@@ -2,6 +2,7 @@
 // it through `thread-participants.worker.ts` and never imports this file. The
 // rows themselves are kept by the runtime-neutral `SqlParticipantStore`.
 import { DatabaseSync } from "node:sqlite";
+import type { HumanThreadCreator } from "@opencraft/appserver-protocol";
 import { nodeSqlDatabase } from "@opencraft/sqlite-node";
 import { WorkerOwnerFatal, type ServedOwner } from "@opencraft/worker-owner/serve";
 import { PARTICIPANT_TABLES, SqlParticipantStore } from "./sql-participant-store";
@@ -54,8 +55,8 @@ export class ParticipantStore {
     return this.#store.apply(threadId, messageIds, replace);
   }
 
-  recordCreator(threadId: string, loginName: string | null): ParticipantWrite {
-    return this.#store.recordCreator(threadId, loginName);
+  recordCreator(threadId: string, loginName: string | null, creator?: HumanThreadCreator): ParticipantWrite {
+    return this.#store.recordCreator(threadId, loginName, creator);
   }
 
   forget(threadId: string): ParticipantWrite {
@@ -74,7 +75,8 @@ export function openParticipantStore({ path }: ParticipantStoreData): ServedOwne
     methods: {
       load: (threadIds: string[]) => store.load(threadIds),
       apply: (threadId: string, messageIds: string[], replace: boolean) => store.apply(threadId, messageIds, replace),
-      recordCreator: (threadId: string, loginName: string | null) => store.recordCreator(threadId, loginName),
+      recordCreator: (threadId: string, loginName: string | null, creator?: HumanThreadCreator) =>
+        store.recordCreator(threadId, loginName, creator),
       forget: (threadId: string) => store.forget(threadId),
     },
     close: () => store.close(),

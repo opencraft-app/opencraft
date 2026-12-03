@@ -46,6 +46,21 @@ import {
   type ReactNode,
 } from "react";
 
+type ValdiInteractionCardsModule = typeof import("./valdi-interaction-cards");
+let cachedValdiInteractionCards: ValdiInteractionCardsModule | null = null;
+let pendingValdiInteractionImport: Promise<ValdiInteractionCardsModule> | null = null;
+
+export function preloadValdiInteractionCards(): Promise<ValdiInteractionCardsModule> {
+  if (cachedValdiInteractionCards) return Promise.resolve(cachedValdiInteractionCards);
+  if (!pendingValdiInteractionImport) {
+    pendingValdiInteractionImport = import("./valdi-interaction-cards").then((mod) => {
+      cachedValdiInteractionCards = mod;
+      return mod;
+    });
+  }
+  return pendingValdiInteractionImport;
+}
+
 import {
   GlobeActivityIcon,
   PatchActivityIcon,
@@ -792,6 +807,18 @@ export function ConversationPendingInteractionPanel({
   const intl = useIntl();
   const timelineEngine = useTimelineEngineContext();
   const isValdi = timelineEngine === "valdi";
+  const [valdiCards, setValdiCards] = useState<ValdiInteractionCardsModule | null>(() => cachedValdiInteractionCards);
+  useEffect(() => {
+    if (!isValdi || valdiCards) return undefined;
+    let cancelled = false;
+    void preloadValdiInteractionCards().then((loaded) => {
+      if (!cancelled) setValdiCards(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isValdi, valdiCards]);
+  const activeValdiCards = isValdi ? valdiCards : null;
   const allowEntryMotion = useContext(ConversationEntryMotionContext);
   const reduceMotion = useReducedMotion();
   const identity = block === null ? null : JSON.stringify([requestTurnId, interactionDraftIdentity(block)]);
@@ -831,11 +858,11 @@ export function ConversationPendingInteractionPanel({
             : block.responseState === "responding" ? { id: "chat.interaction.responding", defaultMessage: "A response was submitted. Waiting for the server to confirm…" }
             : { id: "chat.interaction.readOnly", defaultMessage: "This request cannot be answered from this view right now." })}</p> : null}
         {block.type === "approval"
-          ? (isValdi ? <ValdiApprovalCard block={block} /> : <ApprovalBlock block={block} />)
+          ? (activeValdiCards ? <activeValdiCards.ValdiApprovalCard block={block} /> : <ApprovalBlock block={block} />)
           : block.type === "question"
-            ? (isValdi ? <ValdiQuestionCard block={block} /> : <QuestionBlock block={block} />)
+            ? (activeValdiCards ? <activeValdiCards.ValdiQuestionCard block={block} /> : <QuestionBlock block={block} />)
             : block.type === "option-picker"
-              ? (isValdi ? <ValdiOptionPickerCard block={block} /> : <OptionPickerBlock block={block} />)
+              ? (activeValdiCards ? <activeValdiCards.ValdiOptionPickerCard block={block} /> : <OptionPickerBlock block={block} />)
               : block.type === "setup-step"
                 ? <SetupStepBlock block={block} />
                 : block.type === "setup-context-picker"

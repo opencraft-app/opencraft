@@ -78,7 +78,7 @@ try {
   const anonymous = await browser.newContext();
   try { assert.equal((await (await anonymous.newPage()).goto(origin))?.status(), 401, 'the gateway must reject unverified browser identity'); }
   finally { await anonymous.close(); }
-  const context = await browser.newContext({ extraHTTPHeaders: { 'x-fixture-credential': fixtureCredential } }), page = await context.newPage(), errors: string[] = [], navigations: string[] = [];
+  const context = await browser.newContext({ locale: 'zh-CN', extraHTTPHeaders: { 'x-fixture-credential': fixtureCredential } }), page = await context.newPage(), errors: string[] = [], navigations: string[] = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('request', r => { if (r.isNavigationRequest()) navigations.push(new URL(r.url()).hostname); });
   const response = await page.goto(origin); assert.equal(response?.status(), 200); assert.equal(await page.title(), 'Team C'); assert.ok(navigations.includes('login.hub.test'));
   const session = await page.evaluate(() => fetch('/__opencraft_access/session').then(r => r.json())); assert.equal(session.role, 'member'); assert.equal(session.principal.subject, '123');
@@ -102,8 +102,18 @@ try {
   const forged = new AssertionSigner({ issuer: 'smoke-auth', instanceId: c.store.id, origin }, b.store.state.privateKey).issue(principal, 'GET', '/__opencraft_access/session');
   assert.equal(c.authenticate({ method: 'GET', url: '/__opencraft_access/session', headers: { host: new URL(origin).host, 'x-opencraft-relay-assertion': forged } }), null);
   const route = (await operator()).routes.find((r: any) => r.hubId === c.store.id); assert.equal(route.path.length, 3); assert.deepEqual(errors, []);
+  store.set(principal, 'member', true, 'fixture');
+  const hubId = c.store.id;
+  await chooser.goto(new URL('/servers', login).href);
+  await chooser.locator(`[data-server="${hubId}"]`).waitFor();
+  c.close();
+  await waitFor(async () => !(await operator()).routes.some((r: any) => r.hubId === hubId));
+  await chooser.reload();
+  const offlineServer = chooser.locator(`[data-server-row="${hubId}"]`);
+  await offlineServer.getByText('离线中', { exact: true }).waitFor();
+  assert.equal(await offlineServer.getByRole('link').count(), 0);
   await writeFile(join(output, 'receipt.json'), JSON.stringify({ artifact, route, tokenFreeDepartmentRelay: true, nodeTlsBothHops: true, normalCertificateVerification: true, untrustedCaRejected: true,
-    browserLoginHandoff: true, sameOriginSelectionOverTwoHubs: true, targetRole: session.role, memberRevocation: true, intermediateCannotResignIdentity: true, errors,
+    browserLoginHandoff: true, sameOriginSelectionOverTwoHubs: true, disconnectedHubRetainsOfflineRow: true, targetRole: session.role, memberRevocation: true, intermediateCannotResignIdentity: true, errors,
     unverifiedIdentityRejected: true,
     boundary: 'Actual bundled generic identity gateway and token-free public department Relay child processes, HTTPS peer transport, real Chromium and core target membership. Gateway identity adapter and target page are isolated fixtures; no private product, employee or model calls.' }, null, 2));
   console.log(JSON.stringify({ output, nodeTlsBothHops: true, browserLoginHandoff: true, memberRevocation: true }));

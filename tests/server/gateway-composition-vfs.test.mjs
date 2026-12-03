@@ -90,6 +90,24 @@ test("verified Gateway composition accepts the opt-in service ingress factory", 
   await assert.rejects(loadGatewayComposition(invalid.env), /Invalid Gateway composition property: createServiceIngress/u);
 });
 
+test("packaged Gateway accepts a configured admission space and rejects malformed IDs", async (t) => {
+  const pack = await fixture(t, 1, {
+    "composition.mjs": `export const gatewayCompositionApi = 1;
+      export function createGatewayComposition() {
+        return { admissionDefaultSpaceId: "shared", shouldEnrollDefaultSpace: principal => principal.provider === "test" };
+      }`,
+  });
+  const result = await run(process.execPath, ["--import", "tsx", gateway, "--check-gateway-composition"], {
+    env: { ...process.env, ...pack.env },
+  });
+  assert.deepEqual(JSON.parse(result.stdout), { gatewayCompositionSha256: pack.sha256 });
+  const invalid = await fixture(t, 1, {
+    "composition.mjs": `export const gatewayCompositionApi = 1;
+      export function createGatewayComposition() { return { admissionDefaultSpaceId: "missing/invalid" }; }`,
+  });
+  await assert.rejects(loadGatewayComposition(invalid.env), /Invalid admission default space id/u);
+});
+
 test("a locked VFS can add a Workbench Assets plugin without replacing Web or bypassing admission", async (t) => {
   const entry = "workbench/assets-plugin.mjs";
   const code = "export default { apiVersion: 1, create: () => ({}) };";

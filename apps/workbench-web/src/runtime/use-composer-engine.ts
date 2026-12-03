@@ -26,11 +26,7 @@ export function clearComposerEngineUrlOverride(): void {
  */
 export function useComposerEngine(): ComposerEngineChoice {
   const preferences = useUiPreferencesRuntime();
-  const snapshot = useSyncExternalStore(
-    preferences.subscribe,
-    preferences.getSnapshot,
-    preferences.getSnapshot,
-  );
+  const snapshot = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot, preferences.getSnapshot);
   if (typeof window !== "undefined") {
     const override = resolveComposerEngineOverride(window.location.search);
     if (override !== null) return override;

@@ -90,13 +90,14 @@
 // foreground recovery hints, and persistent stream-fade compositor isolation
 // live on the required connection/transcript startup graph, measuring
 // 1,241,695 B gzip in `build:web` (1,222,577 B in `build:web:release`).
-// Pure-ES2022 four-platform session/protocol runtime primitives (`portable-runtime`,
-// enabling JSCore/QuickJS parity without DOM/Node coupling) and the lazy Valdi
-// draft hero stub measure 1,244,729 B gzip (+3,034 B over 1,241,695 B; raw JS
-// 3,680,505 B, CSS 677,757 B, 125 JS chunks) while `new-thread-draft-valdi-hero`
-// and all Valdi Web packs remain demand-only. Reserve ~771 B for chunk-hash
-// variance; JS/CSS/chunk limits remain unchanged.
-export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_245_500 });
+// Unified cross-platform window safe-area resolution, Shadow DOM composer
+// focus/geometry probes, engine-switch context stubs (`ComposerEngineProvider` /
+// `TimelineEngineProvider`), deferred `ComposerModelMenu` loader, 4-locale
+// native workbench/chat strings merged with paginated sidebar catalogs, and
+// pure-ES2022 four-platform session/protocol runtime primitives (`portable-runtime`,
+// +3,034 B gzip enabling JSCore/QuickJS parity without DOM/Node coupling) keep
+// all Valdi Web packs and lazy Valdi bridges strictly demand-only.
+export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_250_500 });
 export const startupJavaScriptChunkBudget = 126;
 export const requiredStartupModule = /\/(?:apps\/workbench-web\/src\/(?:workbench-entry|main)\.tsx?|plugins\/(?:builtin-agents|headless-model-services)\/src\/runtime-entry\.tsx?|plugins\/builtin-agents\/src\/index\.tsx?)$/;
 /** Trusted build owners may add roots and exclusions without relaxing core limits. */
@@ -147,7 +148,11 @@ const demandOnlyPatterns = [
   /\/panels\/workspace-resource-panel\./,
   // Headless-only read receipt authority; discovered through a dynamic import at startup.
   /\/apps\/workbench-web\/src\/runtime\/server-thread-read-receipts\.ts$/,
+  // Valdi Web split packs and opt-in Valdi chat/composer/draft surfaces stay demand-loaded.
   /\/apps\/workbench-web\/src\/components\/new-thread-draft-valdi-hero\.tsx$/,
+  /\/packages\/design-system-web\/(?:src\/(?:valdi|valdi-core|valdi-chat|valdi-pages)\.tsx|vendor\/valdi-web\/valdi-web-(?:bundle|core|chat|pages)\.mjs)$/,
+  /\/packages\/composer-editor\/src\/(?:valdi-composer-editor|composer-model-menu)\.tsx$/,
+  /\/apps\/workbench-web\/src\/(?:runtime\/native-chat-bridge|components\/conversation\/valdi-timeline-slots|components\/conversation-renderers\/interaction\/valdi-interaction-cards)\.tsx$/,
 ];
 export const demandOnlyModule = new RegExp(demandOnlyPatterns.map(pattern => pattern.source).join("|"));
 export interface StartupResourceReport {

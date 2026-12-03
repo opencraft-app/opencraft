@@ -17,6 +17,7 @@ import { AssertionProvider, AssertionSigner } from '../../packages/identity-core
 import { connectRelay } from '../../plugins/relay-connect/src/server.js';
 import { MemoryRelaySessionStore } from '../../apps/relay-server/src/session-store.js';
 import { MemoryHubStore } from '../../packages/hub-network/src/store.js';
+import { SelectionDirectory } from '../../apps/relay-server/src/selection-directory.js';
 
 const secret = () => randomBytes(32).toString('base64url');
 const address = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -72,9 +73,10 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   const credential = secret(), principal = { provider: 'test', subject: 'user', displayName: 'Test User', expiresAt: Date.now() + 120_000 };
   const verified = new AssertionProvider(scope, publicKey);
   const asset = randomBytes(514_023);
+  let admissionStatus = 200;
   const target = createServer((req, res) => {
     if (!verified.authenticate(req)) { res.writeHead(401); res.end(); return; }
-    if (req.url === '/__opencraft_access/session') { res.end(JSON.stringify({ role: 'member' })); return; }
+    if (req.url === '/__opencraft_access/session') { res.writeHead(admissionStatus); res.end(JSON.stringify({ role: 'member' })); return; }
     if (req.url === '/stream') { res.write('first'); setTimeout(() => res.end('second'), 100); return; }
     if (req.url === '/asset.css') { res.writeHead(200, { 'content-type': 'text/css', 'content-length': asset.length }); res.end(asset); return; }
     if (req.method === 'POST') { req.pipe(res); return; }
@@ -110,7 +112,7 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
     await Promise.all([new Promise<void>(resolve => loadBalancer.close(() => resolve())), new Promise<void>(resolve => { target.close(() => resolve()); target.closeAllConnections(); })]); targetWs.close();
     if (peerServer) await new Promise<void>(resolve => { peerServer!.close(() => resolve()); peerServer!.closeAllConnections(); });
     try {
-      const keys = ['configuration', 'hub-state', 'hub-routes', 'hub-owner', 'connection:target'];
+      const keys = ['configuration', 'hub-state', 'hub-routes', 'hub-owner', 'connection:target', 'selection-directory'];
       for (const kind of ['starts', 'tickets', 'sessions']) {
         const ids = await monitor.client.zrange(monitor.key('auth-index:' + kind), 0, -1);
         keys.push('auth-index:' + kind, ...ids.map(id => 'auth:' + kind + ':' + id));
@@ -122,7 +124,7 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
     const redis = await RelayRedis.connect(configuration);
     const cluster = new RedisRelayCluster(redis, { nodeId: 'replica-' + i, advertiseHost: '127.0.0.' + (i + 2), publicPort: 18090, stateFile, authority, configurationHash: 'test-v1' });
     const app = createRelayServer([{ ...scope, credential, signer: new AssertionSigner(scope, privateKey), identityProvider: { authenticate: () => null } }],
-      { cluster, hub: cluster.hub, serverSelection: true,
+      { cluster, hub: cluster.hub, serverSelection: true, selectionDirectory: new SelectionDirectory(redis),
         networkRoute: service => ({ instanceId: service.hubId, hubId: service.hubId, origin: service.origin, credential: '', identityProvider: { authenticate: () => null },
           signer: new AssertionSigner({ issuer: authority.issuer, instanceId: service.hubId, origin: service.origin }, privateKey) }),
         authentication: { origin: scope.origin, provider: { authenticate: req => req.headers['x-test-auth'] === 'yes' ? principal : null } } });
@@ -143,6 +145,15 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   const exchanges = await Promise.all([2, 3].map(i => get(replicas[i]!.base, callback.pathname + callback.search, { cookie: challenge })));
   assert.deepEqual(exchanges.map(x => x.status).sort(), [303, 403], 'ticket consumed once across replicas');
   const session = exchanges.find(x => x.status === 303)!.headers['set-cookie']!.find(x => x.startsWith('__Host-opencraft-relay-session='))!.split(';')[0]!;
+  const chooserAt = async (replica: number) => (await get(replicas[replica]!.base, '/servers', { cookie: session })).body.toString();
+  assert.match(await chooserAt(0), /data-server-row="target" data-status="online"/u);
+  admissionStatus = 503;
+  assert.match(await chooserAt(1), /data-server-row="target" data-status="offline"/u);
+  admissionStatus = 403;
+  assert.doesNotMatch(await chooserAt(2), /data-server-row="target"/u);
+  admissionStatus = 503;
+  assert.match(await chooserAt(3), /data-server-row="target" data-status="offline"/u);
+  admissionStatus = 200;
   for (const replica of replicas) {
     const response = await get(replica.base, '/echo', { cookie: session }); assert.equal(response.status, 200); assert.equal(response.body.toString(), 'target-response');
   }
@@ -177,12 +188,15 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   let hubSnapshot = replicas[0]!.cluster.hub.snapshot();
   await replicas[1]!.cluster.hub.command({ revision: hubSnapshot.revision, action: 'configure', name: 'Cluster test', endpoint: address(loadBalancer), origin: '', accepting: true, forwarding: true }, 'test');
   await replicas[0]!.cluster.prepare(); hubSnapshot = replicas[0]!.cluster.hub.snapshot();
-  const invitation = await replicas[2]!.cluster.hub.command({ revision: hubSnapshot.revision, action: 'invite', origins: ['https://team.test'], allowTransit: false }, 'test');
+  const invitation = await replicas[2]!.cluster.hub.command({ revision: hubSnapshot.revision, action: 'invite', origins: ['https://team.test'], allowTransit: true }, 'test');
   assert.ok('invitation' in invitation && invitation.invitation);
   const invitationId = JSON.parse(Buffer.from(invitation.invitation!, 'base64url').toString()).payload.id;
   peer = await openLocalHubNetwork(join(directory, 'peer.json'));
   await peer.apply({ revision: peer.store.state.revision, action: 'connect', invitation: invitation.invitation, trustIdentity: true, publishOrigin: 'https://team.test' }, 'test');
-  peerServer = createServer((req, res) => { if (!peer!.authenticate(req)) { res.writeHead(401); res.end(); } else res.end('shared-hub-target'); });
+  peerServer = createServer((req, res) => {
+    if (!peer!.authenticate(req)) { res.writeHead(401); res.end(); return; }
+    res.end(req.url === '/__opencraft_access/session' ? JSON.stringify({ role: 'member' }) : 'shared-hub-target');
+  });
   await listen(peerServer); peer.start((peerServer.address() as AddressInfo).port);
   const peerPath = '/servers/' + peer.snapshot().hubId + '/hub-echo';
   await until(async () => (await get(replicas[4]!.base, peerPath, { cookie: session })).status === 200);
@@ -208,10 +222,17 @@ test('five real Redis replicas share login, consume tickets once, route HTTP/WS 
   const change = await live[1]!.cluster.hub.command({ revision: snapshot.revision, action: 'configure', name: 'Persisted name', endpoint: snapshot.endpoint, origin: '', accepting: true, forwarding: true }, 'test');
   assert.equal(change.snapshot.name, 'Persisted name');
   assert.equal(JSON.parse((await monitor.read('hub-state'))!).name, 'Persisted name');
+  const peerId = peer.store.id;
+  const getChooser = async (replica: typeof live[number]) => (await get(replica.base, '/servers', { cookie: session })).body.toString();
+  assert.ok((await getChooser(live[0]!)).includes(`data-server-row="${peerId}" data-status="online"`));
+  peer.close();
+  await until(async () => (await getChooser(live[1]!)).includes(`data-server-row="${peerId}" data-status="offline"`));
   await live[0]!.cluster.prepare();
   const revoked = await live[0]!.cluster.hub.command({ revision: live[0]!.cluster.hub.snapshot().revision, action: 'revoke', id: invitationId }, 'test');
   assert.equal(revoked.snapshot.invitations.length, 0);
   for (const r of live) assert.equal((await get(r.base, peerPath, { cookie: session })).status, 404, 'revoked Hub route disappears on every replica');
+  const afterRevocation = await getChooser(live[1]!);
+  assert.equal(afterRevocation.includes(peerId) || afterRevocation.includes('team.test'), false, 'revoking the enrollment removes the offline row');
   const retained = new WebSocket(live[0]!.base.replace('http:', 'ws:') + '/socket', { headers: { host:'entry.test', origin:scope.origin, cookie:session } });
   retained.on('error', () => {}); await once(retained,'open');
   t.after(() => retained.terminate());

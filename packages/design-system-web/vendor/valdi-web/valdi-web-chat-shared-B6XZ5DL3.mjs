@@ -1048,7 +1048,7 @@ var require_ChatMessageSurface = __commonJS({
       }
       onRender() {
         var _a, _b;
-        let vm = this.viewModel, { touch, dark, c } = (0, Environment_1.resolveEnvironment)(this), tokens = (0, ChatDocumentView_1.chatDocTypography)(touch), isCollapsed = !!(!((_a = vm.collapsible) === null || _a === void 0) && _a.collapsed), visibleBlocks = isCollapsed ? vm.blocks.slice(0, 4) : vm.blocks;
+        let vm = this.viewModel, { touch, c } = (0, Environment_1.resolveEnvironment)(this), tokens = (0, ChatDocumentView_1.chatDocTypography)(touch), isCollapsed = !!(!((_a = vm.collapsible) === null || _a === void 0) && _a.collapsed), visibleBlocks = isCollapsed ? vm.blocks.slice(0, 4) : vm.blocks;
         if (vm.appearance === "assistant-stream") {
           let hasFooterActions = !!(vm.copyText && vm.onCopy) || !!(vm.forkLabel && vm.onFork) || !!(vm.retryLabel && vm.onRetry) || !!vm.timestampText || !!(isWeb && vm.hasActionsSlot);
           __Renderer.beginRender(__nodeView5, void 0), __Renderer.setAttributeString("accessibilityId", `oc-valdi-msg-${vm.id}`), __Renderer.beginComponent(ChatDocumentView_1.ChatDocumentView, __componentChatDocumentView1, void 0, void 0), __Renderer.setViewModelProperty("blocks", visibleBlocks), __Renderer.setViewModelProperty("dark", vm.dark), __Renderer.setViewModelProperty("touch", vm.touch), __Renderer.setViewModelProperty("streaming", vm.streaming), __Renderer.setViewModelProperty("copiedKey", this.state.copiedKey), __Renderer.setViewModelProperty("copyLabel", vm.copyLabel), __Renderer.setViewModelProperty("copiedLabel", vm.copiedLabel), __Renderer.setViewModelProperty("hasWebEmbedSlots", vm.hasWebEmbedSlots), __Renderer.setViewModelProperty("openEmbedPreviewLabel", vm.openEmbedPreviewLabel), __Renderer.setViewModelProperty("onOpenLink", vm.onOpenLink), __Renderer.setViewModelProperty("onOpenReference", vm.onOpenReference), __Renderer.setViewModelProperty("onPressMention", vm.onPressMention), __Renderer.setViewModelProperty("onCopyText", vm.onCopy ? this.handleCopy : void 0), __Renderer.setViewModelProperty("onOpenImage", vm.onOpenImage), __Renderer.setViewModelProperty("onOpenEmbeddedCapability", vm.onOpenEmbeddedCapability), __Renderer.endComponent(), hasFooterActions && (__Renderer.beginRender(__nodeView6, void 0), __Renderer.setAttributeString("accessibilityId", `oc-valdi-assistant-actions-${vm.id}`), isWeb && vm.hasActionsSlot && (__Renderer.beginRender(__nodeCustomview1, void 0), __Renderer.endRender()), vm.copyText && vm.onCopy && (__Renderer.beginRender(__nodeView7, void 0), __Renderer.setAttributeString("accessibilityId", `oc-msg-copy-${vm.id}`), __Renderer.setAttributeString("accessibilityLabel", this.state.copiedKey === "message" ? vm.copiedLabel : vm.copyLabel), __Renderer.setAttributeFunction("onTap", () => {
@@ -1086,7 +1086,7 @@ var require_ChatMessageSurface = __commonJS({
         let vm = this.viewModel;
         if (!vm.menuActions || vm.menuActions.length === 0 || !vm.onToggleMenu)
           return;
-        let { touch, dark, c } = (0, Environment_1.resolveEnvironment)(this), tokens = (0, ChatDocumentView_1.chatDocTypography)(touch), btnSize = touch ? 28 : 22;
+        let { touch, c } = (0, Environment_1.resolveEnvironment)(this), tokens = (0, ChatDocumentView_1.chatDocTypography)(touch), btnSize = touch ? 28 : 22;
         __Renderer.beginRender(__nodeView26, void 0), __Renderer.beginRender(__nodeView27, void 0), __Renderer.setAttributeString("accessibilityId", `oc-msg-menu-trigger-${vm.id}`), __Renderer.setAttributeString("accessibilityLabel", vm.menuTriggerLabel), __Renderer.setAttribute("accessibilityStateSelected", !!vm.menuOpen), __Renderer.setAttributeFunction("onTap", () => {
           var _a;
           (0, haptics_1.triggerHaptic)("selection"), (_a = vm.onToggleMenu) === null || _a === void 0 || _a.call(vm, !vm.menuOpen);
@@ -1162,7 +1162,7 @@ var require_ChatChromeSurface = __commonJS({
       onRender() {
         let vm = this.viewModel;
         (0, haptics_1.registerHapticHandler)(vm.onHaptic);
-        let { dark, c, m } = (0, Environment_1.resolveEnvironment)(this), size = m.touch ? 38 : 34;
+        let { c, m } = (0, Environment_1.resolveEnvironment)(this), size = m.touch ? 38 : 34;
         if (!vm.show) {
           __Renderer.beginRender(__nodeView17, void 0), __Renderer.setAttribute("touchEnabled", !1), __Renderer.endRender();
           return;

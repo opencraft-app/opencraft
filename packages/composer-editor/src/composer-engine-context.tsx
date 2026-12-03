@@ -1,9 +1,21 @@
 import { createContext, forwardRef, useContext, useEffect, useState } from "react";
-import {
-  OpenCraftComposer,
-  type OpenCraftComposerHandle,
-  type OpenCraftComposerProps,
-} from "./composer-editor";
+import { OpenCraftComposer, type OpenCraftComposerHandle, type OpenCraftComposerProps } from "./composer-editor";
+
+type ValdiComposerModule = typeof import("./valdi-composer-editor");
+
+let cachedValdiComposerModule: ValdiComposerModule | null = null;
+let pendingValdiComposerImport: Promise<ValdiComposerModule> | null = null;
+
+export function preloadValdiComposer(): Promise<ValdiComposerModule> {
+  if (cachedValdiComposerModule) return Promise.resolve(cachedValdiComposerModule);
+  if (!pendingValdiComposerImport) {
+    pendingValdiComposerImport = import("./valdi-composer-editor").then((mod) => {
+      cachedValdiComposerModule = mod;
+      return mod;
+    });
+  }
+  return pendingValdiComposerImport;
+}
 
 export type ComposerEngineKind = "web" | "valdi";
 
@@ -15,42 +27,26 @@ export function useComposerEngineContext(): ComposerEngineKind {
   return useContext(ComposerEngineContext);
 }
 
-type ComposerComponent = typeof OpenCraftComposer;
-
-let cachedValdiComposer: ComposerComponent | null = null;
-let pendingValdiComposer: Promise<ComposerComponent> | null = null;
-
-function loadValdiComposer(): Promise<ComposerComponent> {
-  if (cachedValdiComposer) return Promise.resolve(cachedValdiComposer);
-  if (!pendingValdiComposer) {
-    pendingValdiComposer = import("./valdi-composer-editor").then((mod) => {
-      cachedValdiComposer = mod.ValdiOpenCraftComposer;
-      return mod.ValdiOpenCraftComposer;
-    });
-  }
-  return pendingValdiComposer;
-}
-
 export const SwitchableOpenCraftComposer = forwardRef<
   OpenCraftComposerHandle,
   OpenCraftComposerProps
 >(function SwitchableOpenCraftComposer(props, ref) {
   const engine = useComposerEngineContext();
-  const [valdiComp, setValdiComp] = useState<ComposerComponent | null>(() => cachedValdiComposer);
+  const [valdiMod, setValdiMod] = useState<ValdiComposerModule | null>(() => cachedValdiComposerModule);
 
   useEffect(() => {
-    if (engine !== "valdi" || cachedValdiComposer || valdiComp) return;
+    if (engine !== "valdi" || cachedValdiComposerModule || valdiMod) return;
     let cancelled = false;
-    void loadValdiComposer().then((loaded) => {
-      if (!cancelled) setValdiComp(() => loaded);
+    void preloadValdiComposer().then((loaded) => {
+      if (!cancelled) setValdiMod(loaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [engine, valdiComp]);
+  }, [engine, valdiMod]);
 
   if (engine === "valdi") {
-    const ActiveValdi = cachedValdiComposer ?? valdiComp;
+    const ActiveValdi = (cachedValdiComposerModule ?? valdiMod)?.ValdiOpenCraftComposer;
     if (!ActiveValdi) {
       return (
         <div

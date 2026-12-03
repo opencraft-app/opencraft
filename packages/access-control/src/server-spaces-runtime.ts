@@ -22,12 +22,14 @@ export interface ServerSpacesOwner {
  * order with the other owner domains; otherwise a standalone Worker owns
  * (`directory`) or borrows (`path`) the database. */
 export class ServerSpacesRuntime {
-  private projection: SpaceProjection = {spaces:[],members:[],assignments:[]};
+  private projection: SpaceProjection = {spaces:[],members:[],assignments:[],defaultEnrollments:[]};
   private assignments=new Map<string,string>();
   private members=new Set<string>();
+  private defaultEnrollments=new Set<string>();
   private publish(projection:SpaceProjection){
     this.assignments=new Map(projection.assignments.map(a=>[JSON.stringify([a.engineServerId,a.threadId]),a.spaceId]));
     this.members=new Set(projection.members.map(m=>JSON.stringify([m.spaceId,m.actorId])));
+    this.defaultEnrollments=new Set(projection.defaultEnrollments);
     this.projection=projection;
   }
   private readonly listeners = new Set<() => void>();
@@ -79,12 +81,14 @@ export class ServerSpacesRuntime {
   /** Publishes a committed projection before the caller sees the result. */
   private settle(request:{resolve:(value:any)=>void;reject:(error:Error)=>void},message:{result?:unknown;projection?:SpaceProjection;error?:Record<string,unknown>}) {
     if(message.error){request.reject(Object.assign(new Error('Server action unavailable'),message.error));return;}
-    if(message.projection) {
-      this.publish(message.projection);
-      for(const listener of this.listeners) {try{listener();}catch{/* Observers cannot undo a committed mutation. */}}
-    }
+    if(message.projection) this.ownerCommitted(message.projection);
     request.resolve(message.result);
   }
+  ownerCommitted(projection: SpaceProjection): void {
+    this.publish(projection);
+    for(const listener of this.listeners) {try{listener();}catch{/* Observers cannot undo a committed mutation. */}}
+  }
+  hasDefaultEnrollment(actorId: string): boolean { return this.defaultEnrollments.has(actorId); }
   private async call(payload: ServerSpacesRequest | {method:'close'}): Promise<any> {
     await this.ready;
     if(this.failed || this.closing && payload.method !== 'close')throw new Error('Server storage unavailable');

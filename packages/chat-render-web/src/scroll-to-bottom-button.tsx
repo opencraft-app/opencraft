@@ -5,11 +5,17 @@ import {
   subscribeTouchPresentation,
 } from "@opencraft/design-system-web/input-presentation";
 import {
+  preloadValdiRuntimeModule,
   useTimelineEngineContext,
   useValdiRuntimeModule,
+  type ValdiTimelineSurfaces,
 } from "@opencraft/design-system-web/timeline-engine";
 import type { ChatScrollToBottomSurfaceProps } from "@opencraft/design-system-web/valdi";
 import * as React from "react";
+
+export function preloadValdiScrollToBottom(): Promise<ValdiTimelineSurfaces> {
+  return preloadValdiRuntimeModule();
+}
 
 export interface ScrollToBottomButtonProps {
   readonly label: string;

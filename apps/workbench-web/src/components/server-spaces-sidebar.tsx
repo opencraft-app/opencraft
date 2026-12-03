@@ -70,6 +70,11 @@ export function ServerSpacesContent({controller,open,onSelected,onClose}:{contro
     <div className="server-spaces__track" style={{'--server-depth':depth} as CSSProperties}>
       <section className="server-spaces__panel" data-server-depth="0" inert={depth!==0} aria-hidden={depth!==0}>
         <div className="server-spaces__header"><h2 tabIndex={-1}>{title}</h2><IconButton variant="ghost" size="accessory" aria-label={backLabel} onClick={onClose}><ChevronLeftIcon/></IconButton></div>
+        {controller.directory?.spaces.length === 0 && !controller.error ? (
+          <p className="server-spaces__notice" role="status">
+            {intl.formatMessage({ id: 'serverSpaces.noMembership', defaultMessage: 'You haven’t joined a space yet.' })}
+          </p>
+        ) : null}
         <NavigationList label={title} inset="sidebar" className="server-spaces__list">
           {controller.directory?.spaces.map(item=><NavigationItem key={item.id} aria-current={item.id===controller.selected?'page':undefined} disabled={busy} onClick={()=>choose(item.id)}>
             <ServerIcon size={18}/><span className="server-spaces__name">{item.name}<small>{intl.formatMessage({id:'serverSpaces.memberCount',defaultMessage:'{count, plural, one {# member} other {# members}}'},{count:item.memberCount})}</small></span>{item.id===controller.selected?<CheckIcon size={16}/>:null}

@@ -6,6 +6,8 @@ import type { DatabaseOutcome } from "@opencraft/sqlite-node";
 import { openServerRepository, type ServerDatabaseSource } from "@opencraft/storage-node/server-repository";
 import { parsePrincipal, principalKey, type Principal } from '@opencraft/identity-core';
 import type { Actor, ActorContext, ActorKind } from '@opencraft/identity-core/actors';
+import { parseHumanThreadCreator, type HumanThreadCreator } from '@opencraft/appserver-protocol';
+import { isDeploymentOperator } from './deployment-operator.js';
 import { humanActorPolicy, assistantMemberPolicy, actorPolicyFromEnvironment, type ActorCapability, type ActorPolicy } from './actor-policy.js';
 export { humanActorPolicy, assistantMemberPolicy, actorPolicyFromEnvironment, ACTOR_POLICY_ENVIRONMENT, type AssistantMemberPolicyOptions, type ActorCapability, type ActorPolicy, type ActorPolicyRequest } from './actor-policy.js';
 
@@ -402,6 +404,13 @@ export class ActorStore {
     const row = this.#readCache.get(JSON.stringify(['credential', context.credentialId]), () => this.#db.prepare('SELECT * FROM actor_credentials WHERE id=?').get(context.credentialId));
     return a.kind === 'session' && !!row && row.actor_id === a.id && row.enabled === 1
       && row.generation === a.generation && (row.expires_at as number) >= context.expiresAt;
+  }
+  /** Project the verified Human for display without choosing a provider binding. */
+  threadCreator(context: ActorContext): HumanThreadCreator | undefined {
+    if (context.credentialId !== null || !this.isCurrent(context) || isDeploymentOperator(this, context.actorId))
+      return undefined;
+    const actor = this.get(context.actorId);
+    return parseHumanThreadCreator({ actorId: actor?.id, displayName: actor?.displayName }) ?? undefined;
   }
   setGrant(id: string, resource: string, action: string, enabled: boolean, operator: string, { authorityChecked = false }: { authorityChecked?: boolean } = {}) {
     if (!authorityChecked) this.checkGrant(id, resource, action, enabled);

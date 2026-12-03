@@ -15,11 +15,7 @@ import { registerHapticHandler, triggerHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import type { ValdiEmbeddedCapabilityRequest } from "./presenters/ValdiHostPorts";
 
-export type ChatValdiMessageAppearance =
-  | "user-bubble"
-  | "assistant-stream"
-  | "im-incoming"
-  | "im-outgoing";
+export type ChatValdiMessageAppearance = "user-bubble" | "assistant-stream" | "im-incoming" | "im-outgoing";
 
 export interface ChatValdiMessageMenuAction {
   readonly id: string;
@@ -184,49 +180,49 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
   }
 
   private renderStatusBadges(): void {
-    const badges =
-      this.viewModel.statusBadges ??
-      (this.viewModel.statusBadge ? [this.viewModel.statusBadge] : []);
+    const badges = this.viewModel.statusBadges ?? (this.viewModel.statusBadge ? [this.viewModel.statusBadge] : []);
     if (badges.length === 0) return;
     const { touch, c } = resolveEnvironment(this);
     const tokens = chatDocTypography(touch);
 
-    {badges.forEach((badge, idx) => {
-      const fg =
-        badge.tone === "danger"
-          ? c.danger
-          : badge.tone === "warning"
-            ? c.warning
-            : badge.tone === "accent"
-              ? c.accent
-              : c.muted;
-      const bg =
-        badge.tone === "danger"
-          ? c.dangerSurface
-          : badge.tone === "warning"
-            ? c.warningSurface
-            : badge.tone === "accent"
-              ? c.accentSoft
-              : c.trackSoft;
+    {
+      badges.forEach((badge, idx) => {
+        const fg =
+          badge.tone === "danger"
+            ? c.danger
+            : badge.tone === "warning"
+              ? c.warning
+              : badge.tone === "accent"
+                ? c.accent
+                : c.muted;
+        const bg =
+          badge.tone === "danger"
+            ? c.dangerSurface
+            : badge.tone === "warning"
+              ? c.warningSurface
+              : badge.tone === "accent"
+                ? c.accentSoft
+                : c.trackSoft;
 
-      <view
-        key={`status-${idx}`}
-        paddingLeft={7}
-        paddingRight={7}
-        paddingTop={2}
-        paddingBottom={2}
-        borderRadius={999}
-        backgroundColor={bg}
-        accessibilityId={idx === 0 ? `oc-msg-status-${this.viewModel.id}` : undefined}
-      >
-        <label value={badge.label} font={tokens.fonts.meta} color={fg} numberOfLines={1} />
-      </view>;
-    })}
+        <view
+          key={`status-${idx}`}
+          paddingLeft={7}
+          paddingRight={7}
+          paddingTop={2}
+          paddingBottom={2}
+          borderRadius={999}
+          backgroundColor={bg}
+          accessibilityId={idx === 0 ? `oc-msg-status-${this.viewModel.id}` : undefined}
+        >
+          <label value={badge.label} font={tokens.fonts.meta} color={fg} numberOfLines={1} />
+        </view>;
+      });
+    }
   }
 
   onRender(): void {
     const vm = this.viewModel;
-    const { touch, dark, c } = resolveEnvironment(this);
+    const { touch, c } = resolveEnvironment(this);
     const tokens = chatDocTypography(touch);
     const isCollapsed = Boolean(vm.collapsible?.collapsed);
     const visibleBlocks = isCollapsed ? vm.blocks.slice(0, 4) : vm.blocks;
@@ -267,9 +263,7 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
             paddingTop={2}
             accessibilityId={`oc-valdi-assistant-actions-${vm.id}`}
           >
-            {isWeb && vm.hasActionsSlot && (
-              <custom-view webClass="OpenCraftNamedSlot" name="assistant-actions" />
-            )}
+            {isWeb && vm.hasActionsSlot && <custom-view webClass="OpenCraftNamedSlot" name="assistant-actions" />}
             {vm.copyText && vm.onCopy && (
               <view
                 class="oc-ghost-button"
@@ -392,11 +386,7 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
           </view>
         )}
 
-        <view
-          maxWidth={isOutgoing ? "84%" : "88%"}
-          alignItems={isOutgoing ? "flex-end" : "flex-start"}
-          gap={4}
-        >
+        <view maxWidth={isOutgoing ? "84%" : "88%"} alignItems={isOutgoing ? "flex-end" : "flex-start"} gap={4}>
           {(vm.senderName || vm.senderBadge || (!isOutgoing && vm.timestampText) || (!isOutgoing && hasMenu)) && (
             <view flexDirection="row" alignItems="center" gap={6} paddingLeft={4} paddingRight={4}>
               {vm.senderName && (
@@ -421,218 +411,205 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
             </view>
           )}
 
-        {vm.mediaItems && vm.mediaItems.length > 0 && (
-          <ChatMediaGridView
-            items={vm.mediaItems}
-            dark={vm.dark}
-            touch={vm.touch}
-            onOpenMedia={vm.onOpenMedia}
-          />
-        )}
+          {vm.mediaItems && vm.mediaItems.length > 0 && (
+            <ChatMediaGridView items={vm.mediaItems} dark={vm.dark} touch={vm.touch} onOpenMedia={vm.onOpenMedia} />
+          )}
 
-        {vm.attachments && vm.attachments.length > 0 && (
-          <ChatAttachmentChipsView
-            items={vm.attachments}
-            dark={vm.dark}
-            touch={vm.touch}
-            onOpenAttachment={vm.onOpenAttachment}
-          />
-        )}
+          {vm.attachments && vm.attachments.length > 0 && (
+            <ChatAttachmentChipsView
+              items={vm.attachments}
+              dark={vm.dark}
+              touch={vm.touch}
+              onOpenAttachment={vm.onOpenAttachment}
+            />
+          )}
 
-        {(vm.replyQuote ||
-          vm.blocks.length > 0 ||
-          vm.forwardedRecord ||
-          vm.scheduledBadge ||
-          vm.slashCommandName) && (
-          <view
-            onLongPress={
-              vm.onLongPress
-                ? () => {
-                    triggerHaptic("medium");
-                    vm.onLongPress?.();
-                  }
-                : hasMenu
+          {(vm.replyQuote ||
+            vm.blocks.length > 0 ||
+            vm.forwardedRecord ||
+            vm.scheduledBadge ||
+            vm.slashCommandName) && (
+            <view
+              onLongPress={
+                vm.onLongPress
                   ? () => {
                       triggerHaptic("medium");
-                      vm.onToggleMenu?.(true);
+                      vm.onLongPress?.();
                     }
-                  : undefined
-            }
-            borderRadius={18}
-            backgroundColor={bubbleBg}
-            borderWidth={0.5}
-            borderColor={c.border}
-            paddingTop={10}
-            paddingBottom={10}
-            paddingLeft={14}
-            paddingRight={14}
-            gap={8}
-            maxWidth="100%"
-            maxHeight={isCollapsed ? 360 : undefined}
-            slowClipping={isCollapsed ? true : undefined}
-          >
-            {vm.scheduledBadge && (
-              <view flexDirection="row" alignItems="center" gap={5}>
-                <Icon name="clock" size={13} color={c.accent} />
-                <label value={vm.scheduledBadge} font={tokens.fonts.meta} color={c.accent} numberOfLines={1} />
-              </view>
-            )}
+                  : hasMenu
+                    ? () => {
+                        triggerHaptic("medium");
+                        vm.onToggleMenu?.(true);
+                      }
+                    : undefined
+              }
+              borderRadius={18}
+              backgroundColor={bubbleBg}
+              borderWidth={0.5}
+              borderColor={c.border}
+              paddingTop={10}
+              paddingBottom={10}
+              paddingLeft={14}
+              paddingRight={14}
+              gap={8}
+              maxWidth="100%"
+              maxHeight={isCollapsed ? 360 : undefined}
+              slowClipping={isCollapsed ? true : undefined}
+            >
+              {vm.scheduledBadge && (
+                <view flexDirection="row" alignItems="center" gap={5}>
+                  <Icon name="clock" size={13} color={c.accent} />
+                  <label value={vm.scheduledBadge} font={tokens.fonts.meta} color={c.accent} numberOfLines={1} />
+                </view>
+              )}
 
-            {vm.replyQuote && (
-              <ChatQuoteCardView
-                author={vm.replyQuote.author}
-                preview={vm.replyQuote.preview}
-                dark={vm.dark}
-                touch={vm.touch}
-                onPress={vm.onPressReplyQuote}
-              />
-            )}
-
-            {vm.slashCommandName && (
-              <view
-                flexDirection="row"
-                alignItems="center"
-                alignSelf="flex-start"
-                gap={5}
-                paddingLeft={8}
-                paddingRight={9}
-                paddingTop={3}
-                paddingBottom={3}
-                borderRadius={999}
-                backgroundColor={c.accentSoft}
-                accessibilityId={`oc-msg-slash-${vm.id}`}
-              >
-                <Icon name="lightning" size={12} color={c.accent} />
-                <label
-                  class="oc-mono"
-                  value={vm.slashCommandName}
-                  font={tokens.fonts.codeBold}
-                  color={c.accent}
-                  numberOfLines={1}
+              {vm.replyQuote && (
+                <ChatQuoteCardView
+                  author={vm.replyQuote.author}
+                  preview={vm.replyQuote.preview}
+                  dark={vm.dark}
+                  touch={vm.touch}
+                  onPress={vm.onPressReplyQuote}
                 />
-              </view>
-            )}
+              )}
 
-            {visibleBlocks.length > 0 && (
-              <ChatDocumentView
-                blocks={visibleBlocks}
-                dark={vm.dark}
-                touch={vm.touch}
-                copiedKey={this.state.copiedKey}
-                copyLabel={vm.copyLabel}
-                copiedLabel={vm.copiedLabel}
-                hasWebEmbedSlots={vm.hasWebEmbedSlots}
-                onOpenLink={vm.onOpenLink}
-                onOpenReference={vm.onOpenReference}
-                onPressMention={vm.onPressMention}
-                onCopyText={vm.onCopy ? this.handleCopy : undefined}
-                onOpenImage={vm.onOpenImage}
-              />
-            )}
+              {vm.slashCommandName && (
+                <view
+                  flexDirection="row"
+                  alignItems="center"
+                  alignSelf="flex-start"
+                  gap={5}
+                  paddingLeft={8}
+                  paddingRight={9}
+                  paddingTop={3}
+                  paddingBottom={3}
+                  borderRadius={999}
+                  backgroundColor={c.accentSoft}
+                  accessibilityId={`oc-msg-slash-${vm.id}`}
+                >
+                  <Icon name="lightning" size={12} color={c.accent} />
+                  <label
+                    class="oc-mono"
+                    value={vm.slashCommandName}
+                    font={tokens.fonts.codeBold}
+                    color={c.accent}
+                    numberOfLines={1}
+                  />
+                </view>
+              )}
 
-            {this.renderForwardedRecord()}
-
-            {vm.collapsible && vm.onToggleCollapse && (
-              <view
-                class="oc-ghost-button"
-                accessibilityId={`oc-msg-collapse-${vm.id}`}
-                accessibilityLabel={vm.collapsible.toggleLabel}
-                accessibilityCategory="button"
-                onTap={() => {
-                  triggerHaptic("selection");
-                  vm.onToggleCollapse?.();
-                }}
-                flexDirection="row"
-                alignItems="center"
-                alignSelf="flex-start"
-                gap={4}
-                paddingTop={2}
-                paddingBottom={2}
-                paddingLeft={4}
-                paddingRight={6}
-                borderRadius={6}
-              >
-                <label value={vm.collapsible.toggleLabel} font={tokens.fonts.meta} color={c.accent} />
-                <Icon
-                  name={vm.collapsible.collapsed ? "chevronDown" : "chevronUp"}
-                  size={12}
-                  color={c.accent}
+              {visibleBlocks.length > 0 && (
+                <ChatDocumentView
+                  blocks={visibleBlocks}
+                  dark={vm.dark}
+                  touch={vm.touch}
+                  copiedKey={this.state.copiedKey}
+                  copyLabel={vm.copyLabel}
+                  copiedLabel={vm.copiedLabel}
+                  hasWebEmbedSlots={vm.hasWebEmbedSlots}
+                  onOpenLink={vm.onOpenLink}
+                  onOpenReference={vm.onOpenReference}
+                  onPressMention={vm.onPressMention}
+                  onCopyText={vm.onCopy ? this.handleCopy : undefined}
+                  onOpenImage={vm.onOpenImage}
                 />
-              </view>
-            )}
-          </view>
-        )}
+              )}
 
-        {(Boolean(vm.statusBadges?.length) ||
-          Boolean(vm.statusBadge) ||
-          (isOutgoing && Boolean(vm.timestampText)) ||
-          (isOutgoing && hasMenu) ||
-          Boolean(vm.copyText && vm.onCopy)) && (
-          <view flexDirection="row" alignItems="center" flexWrap="wrap" gap={6} paddingLeft={4} paddingRight={4}>
-            {this.renderStatusBadges()}
-            {isOutgoing && vm.timestampText && (
-              <label value={vm.timestampText} font={tokens.fonts.meta} color={c.disabled} numberOfLines={1} />
-            )}
-            {isOutgoing && hasMenu && this.renderMessageMenu(true)}
-            {vm.copyText && vm.onCopy && (
-              <view
-                class="oc-ghost-button"
-                accessibilityId={`oc-msg-copy-${vm.id}`}
-                accessibilityLabel={this.state.copiedKey === "message" ? vm.copiedLabel : vm.copyLabel}
-                accessibilityCategory="button"
-                onTap={() => {
-                  triggerHaptic("selection");
-                  this.handleCopy(vm.copyText!, "message");
-                }}
-                width={touch ? 28 : 24}
-                height={touch ? 28 : 24}
-                borderRadius={6}
-                alignItems="center"
-                justifyContent="center"
-              >
-                <Icon
-                  name={this.state.copiedKey === "message" ? "check" : "copy"}
-                  size={touch ? 15 : 13}
-                  color={this.state.copiedKey === "message" ? c.success : c.muted}
-                />
-              </view>
-            )}
-          </view>
-        )}
+              {this.renderForwardedRecord()}
 
-        {!isOutgoing &&
-          hasMenu &&
-          !vm.senderName &&
-          !vm.senderBadge &&
-          !vm.timestampText && (
+              {vm.collapsible && vm.onToggleCollapse && (
+                <view
+                  class="oc-ghost-button"
+                  accessibilityId={`oc-msg-collapse-${vm.id}`}
+                  accessibilityLabel={vm.collapsible.toggleLabel}
+                  accessibilityCategory="button"
+                  onTap={() => {
+                    triggerHaptic("selection");
+                    vm.onToggleCollapse?.();
+                  }}
+                  flexDirection="row"
+                  alignItems="center"
+                  alignSelf="flex-start"
+                  gap={4}
+                  paddingTop={2}
+                  paddingBottom={2}
+                  paddingLeft={4}
+                  paddingRight={6}
+                  borderRadius={6}
+                >
+                  <label value={vm.collapsible.toggleLabel} font={tokens.fonts.meta} color={c.accent} />
+                  <Icon name={vm.collapsible.collapsed ? "chevronDown" : "chevronUp"} size={12} color={c.accent} />
+                </view>
+              )}
+            </view>
+          )}
+
+          {(Boolean(vm.statusBadges?.length) ||
+            Boolean(vm.statusBadge) ||
+            (isOutgoing && Boolean(vm.timestampText)) ||
+            (isOutgoing && hasMenu) ||
+            Boolean(vm.copyText && vm.onCopy)) && (
+            <view flexDirection="row" alignItems="center" flexWrap="wrap" gap={6} paddingLeft={4} paddingRight={4}>
+              {this.renderStatusBadges()}
+              {isOutgoing && vm.timestampText && (
+                <label value={vm.timestampText} font={tokens.fonts.meta} color={c.disabled} numberOfLines={1} />
+              )}
+              {isOutgoing && hasMenu && this.renderMessageMenu(true)}
+              {vm.copyText && vm.onCopy && (
+                <view
+                  class="oc-ghost-button"
+                  accessibilityId={`oc-msg-copy-${vm.id}`}
+                  accessibilityLabel={this.state.copiedKey === "message" ? vm.copiedLabel : vm.copyLabel}
+                  accessibilityCategory="button"
+                  onTap={() => {
+                    triggerHaptic("selection");
+                    this.handleCopy(vm.copyText!, "message");
+                  }}
+                  width={touch ? 28 : 24}
+                  height={touch ? 28 : 24}
+                  borderRadius={6}
+                  alignItems="center"
+                  justifyContent="center"
+                >
+                  <Icon
+                    name={this.state.copiedKey === "message" ? "check" : "copy"}
+                    size={touch ? 15 : 13}
+                    color={this.state.copiedKey === "message" ? c.success : c.muted}
+                  />
+                </view>
+              )}
+            </view>
+          )}
+
+          {!isOutgoing && hasMenu && !vm.senderName && !vm.senderBadge && !vm.timestampText && (
             <view flexDirection="row" alignItems="center" paddingLeft={4}>
               {this.renderMessageMenu(false)}
             </view>
           )}
-      </view>
-
-      {showTrailingAvatar && (
-        <view
-          width={32}
-          height={32}
-          borderRadius={16}
-          backgroundColor={vm.senderIsBot ? c.accentSoft : c.recessed}
-          borderWidth={0.5}
-          borderColor={c.border}
-          alignItems="center"
-          justifyContent="center"
-          slowClipping={true}
-          flexShrink={0}
-        >
-          {vm.senderAvatarUrl ? (
-            <image src={vm.senderAvatarUrl} width="100%" height="100%" objectFit="cover" borderRadius={16} />
-          ) : vm.senderIsBot ? (
-            <Icon name="bot" size={16} color={c.accent} />
-          ) : (
-            <label value={vm.senderInitial ?? "?"} font={tokens.fonts.control} color={c.ink} />
-          )}
         </view>
-      )}
+
+        {showTrailingAvatar && (
+          <view
+            width={32}
+            height={32}
+            borderRadius={16}
+            backgroundColor={vm.senderIsBot ? c.accentSoft : c.recessed}
+            borderWidth={0.5}
+            borderColor={c.border}
+            alignItems="center"
+            justifyContent="center"
+            slowClipping={true}
+            flexShrink={0}
+          >
+            {vm.senderAvatarUrl ? (
+              <image src={vm.senderAvatarUrl} width="100%" height="100%" objectFit="cover" borderRadius={16} />
+            ) : vm.senderIsBot ? (
+              <Icon name="bot" size={16} color={c.accent} />
+            ) : (
+              <label value={vm.senderInitial ?? "?"} font={tokens.fonts.control} color={c.ink} />
+            )}
+          </view>
+        )}
       </view>
     </view>;
   }
@@ -640,7 +617,7 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
   private renderMessageMenu(alignRight: boolean): void {
     const vm = this.viewModel;
     if (!vm.menuActions || vm.menuActions.length === 0 || !vm.onToggleMenu) return;
-    const { touch, dark, c } = resolveEnvironment(this);
+    const { touch, c } = resolveEnvironment(this);
     const tokens = chatDocTypography(touch);
     const btnSize = touch ? 28 : 22;
 
@@ -681,11 +658,7 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
           glassTintColor={c.alert}
           borderWidth={0.5}
           borderColor={c.glassBorder}
-          boxShadow={
-            vm.dark
-              ? "complex 0 10 28 rgba(0, 0, 0, 0.44)"
-              : "complex 0 8 24 rgba(24, 24, 28, 0.13)"
-          }
+          boxShadow={vm.dark ? "complex 0 10 28 rgba(0, 0, 0, 0.44)" : "complex 0 8 24 rgba(24, 24, 28, 0.13)"}
           zIndex={80}
           accessibilityId={`oc-msg-menu-${vm.id}`}
         >
@@ -709,13 +682,7 @@ export class ChatMessageSurface extends StatefulComponent<ChatMessageSurfaceProp
               paddingRight={10}
               borderRadius={7}
             >
-              {act.icon && (
-                <Icon
-                  name={act.icon}
-                  size={14}
-                  color={act.destructive ? c.danger : c.muted}
-                />
-              )}
+              {act.icon && <Icon name={act.icon} size={14} color={act.destructive ? c.danger : c.muted} />}
               <label
                 value={act.label}
                 font={tokens.fonts.control}

@@ -8,6 +8,7 @@ type CachedThread = {
   id: string; title: string; project: string; lineage: "root" | "fork" | "subagent";
   updatedAt: number; createdAt: number | null; pinned: boolean;
   accessMode?: "shared" | "private";
+  engineServerId?: string;
   nativeProject?: NativeConversationProject;
   parentThreadId: string | null; visibility: "visible" | "hidden";
 };
@@ -41,6 +42,8 @@ export const threadCatalogResource: ClientResourceDefinition<CachedThreadCatalog
       return { id, title: text(row.title, 512), project: text(row.project, 256), lineage: row.lineage as CachedThread["lineage"],
         ...(parseNativeConversationProject(row.nativeProject) ? { nativeProject: parseNativeConversationProject(row.nativeProject)! } : {}),
         ...(row.accessMode === "private" || row.accessMode === "shared" ? {accessMode:row.accessMode} : {}),
+        ...(typeof row.engineServerId === "string" && row.engineServerId.length > 0 && row.engineServerId.length <= 4096
+          ? { engineServerId: row.engineServerId } : {}),
         updatedAt: timestamp(row.updatedAt), createdAt: row.createdAt === null ? null : timestamp(row.createdAt), pinned: row.pinned,
         parentThreadId: row.parentThreadId === null ? null : text(row.parentThreadId, 512), visibility: row.visibility };
     }) };
@@ -53,6 +56,7 @@ export function cacheThreadCatalog(rows: readonly WorkbenchThread[], complete: b
     ...(row.nativeProject ? { nativeProject: { ...row.nativeProject } } : {}),
     id: row.id, title: row.title.slice(0, 512), project: row.project.slice(0, 256), lineage: row.lineage,
     ...(row.accessMode === undefined ? {} : { accessMode: row.accessMode }),
+    ...(row.engineServerId === undefined ? {} : { engineServerId: row.engineServerId }),
     updatedAt: row.updatedAt, createdAt: row.createdAt ?? null, pinned: row.pinned === true,
     parentThreadId: row.parentThreadId ?? null, visibility: row.visibility ?? "visible",
   })) };
@@ -62,9 +66,15 @@ export function mergeCachedCatalogRows(fresh: readonly WorkbenchThread[], saved:
   const ids = new Set(fresh.map(row => row.id));
   return [...fresh, ...restoreThreadCatalog(saved).filter(row => !ids.has(row.id))];
 }
-export function threadCatalogDisplayRows(fresh: readonly WorkbenchThread[] | undefined, saved: CachedThreadCatalog | null, complete: boolean) {
+export function threadCatalogDisplayRows(fresh: readonly WorkbenchThread[] | undefined, saved: CachedThreadCatalog | null,
+  options: { readable?: boolean; activeThreadId?: string } = {}) {
   const confirmed = new Set(fresh?.map(row => row.id));
-  const rows = fresh === undefined ? restoreThreadCatalog(saved) : mergeCachedCatalogRows(fresh, saved, complete);
+  // Saved rows serve offline startup. Once a live page exists, only its rows
+  // belong to the pageable navigation; cache-only rows cannot be selected yet.
+  const cached = restoreThreadCatalog(saved);
+  const rows = fresh === undefined || options.readable === false
+    ? mergeCachedCatalogRows(fresh ?? [], saved, false)
+    : [...fresh, ...cached.filter(row => row.id === options.activeThreadId && !confirmed.has(row.id))];
   return rows.map(thread => ({ thread, confirmed: confirmed.has(thread.id) }));
 }
 export function restoreThreadCatalog(value: CachedThreadCatalog | null, now = Date.now()): WorkbenchThread[] {
