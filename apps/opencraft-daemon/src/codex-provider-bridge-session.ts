@@ -986,6 +986,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             fork: true,
             ephemeral: false,
             injectItems: false,
+            sideChatSettings: true,
             rename: true,
             archive: true,
             openArchivedHistory: true,
