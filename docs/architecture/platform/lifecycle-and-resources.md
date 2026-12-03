@@ -157,9 +157,10 @@ be declared failed after the generic 30 seconds. A transport loss still leaves
 the outcome unknown, so the UI warns against blind retry rather than claiming
 that the child was not created. Identical concurrent durable Fork intents
 share one pending AppServer request within the Host runtime.
-Recoverable Side Chat requires explicit persistent fork, inject-items and
-unsubscribe support, resolved for the source Thread. Codex
-Fork is only recoverable after the source's first Turn has been accepted;
+Recoverable Side Chat requires explicit persistent fork and unsubscribe support
+plus either inject-items or side-chat settings, resolved for the source Thread.
+Codex Bridge applies the side-chat boundary through `thread/settings/update`.
+A Codex fork is only recoverable after the source's first Turn has been accepted;
 paginated ephemeral Fork uses `excludeTurns: true` and its returned child is
 adopted as the baseline rather than resumed from durable storage. The shared
 Codex Engine adapter subscribes only the requesting logical client to the
@@ -535,8 +536,8 @@ SideChatService owns durable child Threads; a panel owns only its presentation.
 Creation explicitly requests `ephemeral:false`, commits the inherited-history
 boundary once, and persists only the parent/child Host+Thread reference before
 publishing the session. Independent side-chat intents do not share an in-flight
-fork. Host capability admission requires persistent fork, injectItems and
-unsubscribe; ephemeral-only peers cannot claim recoverability.
+fork. Host capability admission requires persistent fork and unsubscribe
+along with either `injectItems` or `sideChatSettings`.
 
 The headless Web adapter stores references in the authenticated Server
 resource-metadata directory (`sideChats`). The existing account partition,
