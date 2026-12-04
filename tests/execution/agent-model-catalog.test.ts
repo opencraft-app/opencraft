@@ -9,20 +9,21 @@ import { startEngineHost } from "../../apps/local-agent-host/src/engine-host.js"
 import { projectComposerModelChoices } from "../../packages/workbench-runtime/src/composer-model-catalog.js";
 
 test("mixed Host thread pages follow each engine's cursor and carry incomplete coverage", async t => {
-  let fail = false;
+  let failure: "partial" | "nested" | "rejected" = "partial";
   const provider = (id: string, updated: number, incomplete = false) => ({
     id, label: id, threadPrefix: `${id}_`, modelPrefix: `${id}:`,
     ownsThread: () => false, ownsModel: () => false,
     subscribe: () => () => {}, disconnect() {}, async close() {},
     async request(method: string, params: { cursor?: string | null }) {
       if (method !== "thread/list") return {};
-      if (id === "acp" && fail) throw new Error("Engine unavailable");
+      if (id === "acp" && failure === "rejected") throw new Error("Engine unavailable");
       if (params.cursor != null && params.cursor !== "native-next") throw new Error("Foreign cursor");
       const second = params.cursor === "native-next";
       return {
         data: [{ id: `${id}_${second ? 2 : 1}`, updatedAt: updated - (second ? 2 : 0) }],
         nextCursor: second ? null : "native-next",
-        ...(second && incomplete ? { catalog: { coverage: "partial" } } : {}),
+        ...(second && incomplete && failure === "partial" ? { catalog: { coverage: "partial" } } : {}),
+        ...(second && incomplete && failure === "nested" ? { unavailableEngines: ["nested-engine"] } : {}),
       };
     },
   });
@@ -30,8 +31,10 @@ test("mixed Host thread pages follow each engine's cursor and carry incomplete c
     defaultEngine: "pi",
     providers: [provider("pi", 4), provider("acp", 3, true)] as never,
   });
-  const client = new JsonRpcAppServerClient({ hostId: "fixture", transport: new WebSocketTransport({ url: host.websocketUrl, createSocket: url => new WebSocket(url) as never }) });
-  t.after(async () => { await client.close(); await host.close(); });
+  const connect = () => new WebSocketTransport({ url: host.websocketUrl, createSocket: url => new WebSocket(url) as never });
+  const client = new JsonRpcAppServerClient({ hostId: "fixture", transport: connect() });
+  const appHost = new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: connect });
+  t.after(async () => { await client.close(); await appHost.close(); await host.close(); });
   await client.connect({ clientInfo: { name: "test", version: "1" } });
   const list = (cursor: string | null) => client.requestRaw<{
     data: { id: string }[]; nextCursor: string | null; catalog: { coverage: string };
@@ -44,20 +47,24 @@ test("mixed Host thread pages follow each engine's cursor and carry incomplete c
   assert.deepEqual(second.data.map(row => row.id), ["pi_2", "acp_2"]);
   assert.equal(second.catalog.coverage, "partial");
   assert.equal(second.nextCursor, null);
-  fail = true;
+  failure = "nested";
+  assert.equal((await list(null)).catalog.coverage, "partial");
+  const execution = createRoutedConversationExecution(() => appHost, { machineId: "fixture", engines: ["pi", "acp"] });
+  await assert.rejects(execution.activeThreadPage!("server:fixture:pi", null, 2, false), { status: 503 });
+  failure = "rejected";
   const partial = await list(null);
   assert.deepEqual(partial.data.map(row => row.id), ["pi_1", "pi_2"]);
   assert.equal(partial.catalog.coverage, "partial");
 });
 
-test("active catalog pages include committed creations before advancing the native cursor", async t => {
+test("active catalog pages include unindexed creations and list a later indexed creation only once", async t => {
   const thread = (id: string, updatedAt: number) => ({ id, updatedAt, createdAt: updatedAt, cwd: "/work" });
   const provider = {
     id: "pi", label: "Pi", threadPrefix: "pi_", modelPrefix: "pi:",
-    ownsThread: () => false, ownsModel: () => false,
+    ownsThread: () => false, ownsModel: (model: string) => model.startsWith("pi:"),
     subscribe: () => () => {}, disconnect() {}, async close() {},
-    async request(method: string) {
-      if (method === "thread/start") return { thread: thread("pi_new", 3) };
+    async request(method: string, params: { model?: string }) {
+      if (method === "thread/start") return { thread: params.model === "pi:old" ? thread("pi_last", 1) : thread("pi_new", 3) };
       if (method === "thread/list") return { data: [thread("pi_first", 2), thread("pi_last", 1)], nextCursor: null };
       return {};
     },
@@ -69,6 +76,7 @@ test("active catalog pages include committed creations before advancing the nati
   t.after(async () => { await client.close(); await appHost.close(); await host.close(); });
   await client.connect({ clientInfo: { name: "test", version: "1" } });
   await client.requestRaw("thread/start", {});
+  await client.requestRaw("thread/start", { model: "pi:old" });
 
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "fixture", engines: ["pi"] });
   const listed = [];

@@ -201,8 +201,8 @@ export async function startEngineHost(options: {
         const clientId = typeof frame[LOGICAL_CLIENT_FIELD] === "string" ? frame[LOGICAL_CLIENT_FIELD] : "";
         if (clientId.length > 4096) { socket.close(1008); return; }
         const state = client(clientId);
-        const reply = (result: unknown) => {
-          catalogChanges.observeResult(frame.method, frame.params, result);
+        const reply = (result: unknown, catalogAlreadyObserved = false) => {
+          if (!catalogAlreadyObserved) catalogChanges.observeResult(frame.method, frame.params, result);
           if (frame.method === "thread/list") result = catalogChanges.projectList(frame.params, result);
           if (!stopped && socket.readyState === WebSocket.OPEN) socket.send(serializeHistoryReply(
             { jsonrpc: "2.0", id: frame.id, result, [LOGICAL_CLIENT_FIELD]: clientId }, frame.method));
@@ -382,10 +382,13 @@ export async function startEngineHost(options: {
             const offset = params.cursor == null ? 0 : /^engines:\d+$/u.test(params.cursor) ? Number(params.cursor.slice(8)) : NaN;
             if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid engine catalog cursor");
             const limit = Math.max(1, Math.min(200, Number(params.limit) || 100));
+            // Retire indexed creations before slicing. Otherwise a creation
+            // already on a later native page is also projected onto the first.
+            if (method === "thread/list") catalogChanges.observeResult(method, params, { data: entries });
             return { data: entries.slice(offset, offset + limit), nextCursor: offset + limit < entries.length ? `engines:${offset + limit}` : null,
               unavailableEngines, ...(method === "thread/list" && incomplete ? { catalog: { state: "error", coverage: "partial" } } : {}) };
             });
-            reply(catalog); return;
+            reply(catalog, method === "thread/list"); return;
           }
           if (provider) {
             if (params.threadId && !["thread/read", "thread/history/cancel", "thread/turns/list", "thread/items/list", "thread/goal/get", "thread/queue/list", "thread/unsubscribe", "thread/resume", "opencraft/thread-pins/set", "thread/name/set", "thread/archive", "thread/unarchive", "thread/delete"].includes(method) && !method.startsWith("opencraft/schedules/") && !state.opened.has(params.threadId)) throw new Error("Open the thread before mutating it");
