@@ -497,16 +497,18 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
     if (!port || binding.hostId !== port.hostId || serverForHost(port.hostId, binding.threadId) !== serverId) return reject();
     return {port, engine: descriptors.find(server=>server.serverId===serverId).engine};
   };
-  const native = async (binding,id,operation,input,canAdmit) => {
+  const native = async (binding,id,operation,input,canAdmit,permissionSnapshot) => {
     const {port,engine} = select(binding);
     if (!engine) return port[operation](binding,id,input,canAdmit);
     if (operation === 'add' && binding.mode === 'steer') return reject();
     const inputs = await getInputs(engine);
     if (!inputs) throw new Error('Native Host input unavailable');
     const inputId = `actor-input:${id}`;
-    const receipt = operation === 'receipt' ? await inputs.receipt(binding.threadId,inputId)
-      : await inputs.submit(binding.threadId,inputId,input,canAdmit ?? (()=>false));
-    return receipt ? { id: inputId, state:receipt.state, targetTurnId:receipt.turnId } : null;
+    const receipt = operation === 'receipt' ? await inputs.receipt(binding.threadId, inputId, input?.includeCompletion)
+      : await inputs.submit(binding.threadId, inputId, input, canAdmit ?? (()=>false), permissionSnapshot);
+    if (!receipt) return null;
+    return { id: inputId, state: receipt.state, targetTurnId: receipt.turnId,
+      ...(receipt.completion ? { completion: { version: 1, turnId: receipt.turnId, status: receipt.completion, text: '' } } : {}) };
   };
   return { ...primary, servers:descriptors, owns:serverId=>ports.has(serverId), serverForHost,
     directory: () => ({instanceId:machineId, servers:descriptors.map(server => ({serverId:server.serverId,label:server.label,
@@ -530,6 +532,12 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       const port = ports.get(serverId);
       if (!port) throw fault(404, 'conversation_unavailable');
       return port.activeThreadPage(serverId, cursor, limit, includeTitle);
+    },
+    async nativeAutomationPolicy(ref) {
+      const { engine } = select({ ...ref, hostId: ports.get(ref.serverId)?.hostId ?? reject() });
+      if (engine !== 'pi' && engine !== 'dsh') return undefined;
+      const policy = await (await getInputs(engine))?.policy?.(ref.threadId);
+      return typeof policy?.profile === 'string' && policy.profile && /^[a-f0-9]{64}$/u.test(policy.snapshot) ? policy : undefined;
     },
     currentTurn(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.currentTurn(ref); },
     metadata(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.metadata(ref); },
@@ -580,7 +588,7 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
     },
     validate(binding) { return select(binding).port.validate(binding); },
     receipt:(binding,id,options)=>native(binding,id,'receipt',options),
-    add:(binding,id,input,canAdmit)=>native(binding,id,'add',input,canAdmit),
+    add:(binding,id,input,canAdmit,permissionSnapshot)=>native(binding,id,'add',input,canAdmit,permissionSnapshot),
     steer(binding,...args) { const {port,engine}=select(binding); if(engine) return reject(); return port.steer(binding,...args); },
     cancel(binding,...args) { const {port,engine}=select(binding); return engine?Promise.resolve(false):port.cancel(binding,...args); },
   };

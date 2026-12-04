@@ -163,8 +163,14 @@ export async function startIndependentEngineHost(options) {
     const remoteInputCustody = new PiRemoteInputs(join(dataDirectory,'pi'), remoteInputs, handoff);
     await remoteInputCustody.load();
     const inputs = {
-      receipt: (threadId,inputId) => threadId.startsWith('pi_') ? pi.inputs.receipt(threadId,inputId) : remoteInputCustody.receipt(threadId,inputId),
-      submit: (threadId,inputId,text,admit) => threadId.startsWith('pi_') ? pi.inputs.submit(threadId,inputId,text,admit) : remoteInputCustody.submit(threadId,inputId,text,admit),
+      policy: threadId => {
+        if (!pi.ownsThread(threadId)) throw new Error("Native Pi conversation required");
+        return pi.inputs.policy(threadId);
+      },
+      receipt: (threadId,inputId,includeCompletion) => threadId.startsWith('pi_') ? pi.inputs.receipt(threadId,inputId,includeCompletion) : remoteInputCustody.receipt(threadId,inputId),
+      submit: (threadId,inputId,text,admit,permissionSnapshot) => threadId.startsWith('pi_')
+        ? pi.inputs.submit(threadId,inputId,text,admit,permissionSnapshot)
+        : permissionSnapshot === undefined ? remoteInputCustody.submit(threadId,inputId,text,admit) : { state: 'discarded', turnId: null },
     };
     const control = (request, response) => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');

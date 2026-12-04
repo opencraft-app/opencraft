@@ -3,8 +3,14 @@
 export interface HostInputReceipt {
   state: "delivered" | "unknown" | "discarded";
   turnId: string | null;
+  completion?: "completed" | "failed" | "interrupted" | "unknown";
+}
+export interface HostInputPolicy {
+  profile: string;
+  snapshot: string;
 }
 export interface HostInputPort {
-  receipt(threadId: string, inputId: string): Promise<HostInputReceipt | null>;
-  submit(threadId: string, inputId: string, text: string, canAdmit: () => boolean | Promise<boolean>): Promise<HostInputReceipt | null>;
+  policy?(threadId: string): Promise<HostInputPolicy>;
+  receipt(threadId: string, inputId: string, includeCompletion?: boolean): Promise<HostInputReceipt | null>;
+  submit(threadId: string, inputId: string, text: string, canAdmit: () => boolean | Promise<boolean>, permissionSnapshot?: string): Promise<HostInputReceipt | null>;
 }

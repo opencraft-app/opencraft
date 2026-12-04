@@ -1,7 +1,7 @@
 import { nodeObserver } from "@opencraft/observability-contract/node";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AppServerThread, AppServerTurn } from "@opencraft/appserver-protocol";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { projectedHistoryHeadCursors, projectedItemsPage, projectedTurnsPage } from "./hypernode/thread-history.js";
 import { homedir } from "node:os";
 import { historyCursor, historyBoundary, readTurnWindow } from "./dsh-history-window.js";
@@ -1238,6 +1238,15 @@ export class DshAppServerAdapter {
   }
 
   private settingsWrites: Promise<unknown> = Promise.resolve();
+  async scheduledInputPolicy(threadId: string) {
+    const summary = await this.summary(threadId);
+    if (summary.ephemeral || !this.permissions) throw new Error("DSH permission policy is unavailable");
+    const { dshPermissions } = await this.effectivePermissions(threadId);
+    if (typeof dshPermissions.preset !== "string" || !dshPermissions.preset)
+      throw new Error("DSH permission profile is unavailable");
+    return { profile: dshPermissions.preset,
+      snapshot: createHash("sha256").update(JSON.stringify({ cwd: summary.cwd, ...dshPermissions })).digest("hex") };
+  }
   private async effectivePermissions(sessionId: string) {
     if (this.permissions) return projectDshPermissions(await this.permissions.read(sessionId));
     let before: number | undefined;

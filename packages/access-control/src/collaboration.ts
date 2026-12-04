@@ -53,6 +53,7 @@ export interface ConversationExecutionPort {
   models?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationModelPage>;
   options?(ref: ConversationRef, context: TransportSubmissionContext): Promise<ConversationExecutionOptions>;
   setArchived?(ref: ConversationRef, action: ConversationArchiveAction, context: TransportSubmissionContext): Promise<ConversationArchiveResult>;
+  nativeAutomationPolicy?(ref: ConversationRef): Promise<import('@opencraft/appserver-protocol/host-inputs').HostInputPolicy | undefined>;
   metadata?(ref: ConversationRef): Promise<ConversationMetadata>;
   currentTurn?(ref: ConversationRef): Promise<{ id: string; status: string } | null>;
   discoverMetadata?(options: ConversationDiscovery): Promise<{ conversations: ConversationMetadata[]; nextCursor: string | null }>;
@@ -66,7 +67,7 @@ export interface ConversationExecutionPort {
   validate(binding: RunBinding): Promise<void>;
   receipt(binding: RunBinding, requestId: string, options?: { includeCompletion: true }): Promise<ExecutionReceipt | null>;
   /** Null is an explicit, safe deferral before any native input attempt. */
-  add(binding: RunBinding, requestId: string, input: string, canAdmit?: () => boolean): Promise<ExecutionReceipt | null>;
+  add(binding: RunBinding, requestId: string, input: string, canAdmit?: () => boolean, permissionSnapshot?: string): Promise<ExecutionReceipt | null>;
   steer(binding: RunBinding, requestId: string, queueId: string, expectedTurnId: string): Promise<void>;
   cancel(binding: RunBinding, requestId: string, queueId: string): Promise<boolean>;
 }
@@ -1906,8 +1907,16 @@ export class Collaboration {
           // Never reset an ambiguous state after add() has actually been invoked.
           if (this.#closed) { await update(id, 'accepted'); return; }
           phase = 'add';
-          receipt = await this.execution.add(binding, id, this.#modelInput(row, inputs), () => this.#allowed(this.#request(id)!));
+          const origin = this.inputOrigin(binding.threadId, ACTOR_INPUT_PREFIX + id);
+          const policy = origin?.delegationId ? this.automationPermissionOverrides?.(origin.delegationId)?.nativeInputPolicy : undefined;
+          receipt = await this.execution.add(binding, id, this.#modelInput(row, inputs), () => this.#allowed(this.#request(id)!),
+            typeof policy === 'string' ? policy : undefined);
           if (!receipt) { if (!this.#closed) await update(id, 'accepted'); continue; }
+          if (this.#closed) return;
+          if (typeof policy === 'string' && receipt.state === 'discarded') {
+            await update(id, 'rejected', 'queue_discarded', receipt);
+            continue;
+          }
         }
         if (this.#closed) return;
         await update(id, 'queued', null, receipt);

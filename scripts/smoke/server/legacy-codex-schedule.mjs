@@ -79,7 +79,7 @@ function startReleaseProgram(program, args, cwd, env) {
   };
 }
 
-export async function connect(origin, cookie) {
+export async function connect(origin, cookie, selectedHost = hostId) {
   const socket = new WebSocket(origin.replace(/^http/u, "ws") + "/apphost", {
     origin,
     headers: { cookie },
@@ -104,8 +104,8 @@ export async function connect(origin, cookie) {
     await once(socket, "open");
     send({ type: "hello", protocolVersion: 2, rendererId: leaseId });
     await wait((frame) => frame.type === "ready", "AppHost hello");
-    send({ type: "host/connect", requestId: "connect", hostId, leaseId });
-    const attached = await wait((frame) => frame.requestId === "connect", "Codex Host connection");
+    send({ type: "host/connect", requestId: "connect", hostId: selectedHost, leaseId });
+    const attached = await wait((frame) => frame.requestId === "connect", "AppHost connection");
     assert.equal(attached.ok, true, JSON.stringify(attached.error));
     const { generation } = attached.result;
     async function request(method, params = {}) {
@@ -113,7 +113,7 @@ export async function connect(origin, cookie) {
       send({
         type: "host/send",
         requestId: `send-${sequence}`,
-        hostId,
+        hostId: selectedHost,
         leaseId,
         generation,
         frame: JSON.stringify({ jsonrpc: "2.0", id: sequence, method, params }),
@@ -321,6 +321,9 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     const launchConfig = join(root, "launch.json");
     const issuerFile = join(dataDirectory, "issuer.json");
     const tokenFile = join(root, "core.token");
+    const dshDescriptor = join(root, "dsh-descriptor.json");
+    const dshConfig = join(root, "dsh.json");
+    let dshExecutable;
     const piConfig = join(root, "pi.json");
     const piDescriptor = join(root, "pi-descriptor.json");
     const coreEndpoint = join(root, "core.sock");
@@ -352,7 +355,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         "--data-dir",
         dataDirectory,
         "--engines",
-        "pi",
+        dshExecutable ? "pi,dsh" : "pi",
         "--default-engine",
         "pi",
         "--human-auth-config",
@@ -427,7 +430,8 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         descriptorPath: piDescriptor,
         dataDirectory,
         runtimeDirectory: workspace,
-        engines: ["pi"],
+        engines: dshExecutable ? ["pi", "dsh"] : ["pi"],
+        ...(dshExecutable ? { dshDescriptorPath: dshDescriptor } : {}),
         defaultEngine: "pi",
         executionContext: "assets",
         ...options,
@@ -455,7 +459,8 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         OPENCRAFT_ENGINE_HOST_DESCRIPTOR: piDescriptor,
         OPENCRAFT_CODEX_CORE_ENDPOINT: coreEndpoint,
         OPENCRAFT_CODEX_EXECUTABLE: codexExecutable(),
-        OPENCRAFT_DSH_EXECUTABLE: join(root, "unused-dsh"),
+        OPENCRAFT_DSH_EXECUTABLE: dshExecutable ?? join(root, "unused-dsh"),
+        ...(dshExecutable ? { OPENCRAFT_DSH_HOST_DESCRIPTOR: dshDescriptor } : {}),
         OPENCRAFT_RUNTIME_DIRECTORY: workspace,
         OPENCRAFT_ENVIRONMENT_DELIVERY: "opaque",
         OPENCRAFT_ENVIRONMENT_ISSUER_FILE: issuerFile,
@@ -484,6 +489,16 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     });
     const startPinnedOwners = async () => {
       await configureApp();
+      if (dshExecutable) {
+        await json(dshConfig, {
+          descriptorPath: dshDescriptor, dataDirectory: join(dataDirectory, "agent"), runtimeDirectory: workspace,
+          projectlessWorkspaceDirectory: join(dataDirectory, "workspaces"), modelStorageDirectory: modelDirectory,
+          skillsDirectory: join(dataDirectory, "skills"), executionContext: "assets", environmentIssuerFile: issuerFile,
+          dshExecutable, dshCapabilityPlugin: join(release, "execution/dsh-capability-plugin.mjs"),
+        });
+        const dsh = launch("execution/dsh-host.mjs", [], { OPENCRAFT_DSH_HOST_CONFIG: dshConfig });
+        await dsh.ready(output => output.includes("Independent OpenCraft DSH Host ready"), "independent DSH host", 60_000);
+      }
       await startPi({ environmentIssuerFile: issuerFile });
       await startApp(["--environment-launch-config", launchConfig]);
       await startGateway();
@@ -558,11 +573,22 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
       run,
       observation,
       serverId: `server:${machineId}:codex`,
+      machineId,
       modelRequests: requests,
       holdReply,
       deliveryDiagnostics: () => gateway?.deliveryDiagnostics() ?? [],
       login: () => login(origin, issuer, 3600),
-      async startCandidate(candidateDirectory, { sshConfig } = {}) {
+      async startCandidate(candidateDirectory, { sshConfig, dsh } = {}) {
+        dshExecutable = dsh;
+        if (dshExecutable) {
+          const path = join(modelDirectory, "models.json");
+          const catalog = JSON.parse(await readFile(path, "utf8"));
+          catalog.providers.push({
+            ...catalog.providers[0], id: "native-schedule-fixture", protocol: "openai-completions",
+          });
+          catalog.defaultModel = { providerId: "native-schedule-fixture", modelId };
+          await json(path, catalog);
+        }
         release = await realpath(candidateDirectory);
         await configureGateway(sshConfig ? ["--ssh-config", sshConfig] : []);
         await startCore();

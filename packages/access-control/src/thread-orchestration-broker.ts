@@ -54,7 +54,7 @@ export class ThreadOrchestrationBroker {
   automations?: ProjectAutomations;
   /** Record the already-created child in its source collaboration scope before delivery. */
   childScope?: (parent:import('@opencraft/appserver-protocol/collaboration').ConversationRef,child:import('@opencraft/appserver-protocol/collaboration').ConversationRef)=>Promise<void>;
-  legacySchedule?: (threadId:string)=>Promise<{status:string}|null>;
+  legacySchedule?: (threadId:string, serverId?:string)=>Promise<{status:string}|null>;
   existingAutomationSupported?: (ref: ConversationRef) => boolean;
   private readonly calls=new Map<string,{fingerprint:string;promise:Promise<unknown>}>();
   private readonly operationCalls=new Map<string,Promise<unknown>>();
@@ -215,15 +215,33 @@ export class ThreadOrchestrationBroker {
       || actions.some(action => !this.collaboration.conversationAllowed(context, ref, action)))
       throw new CollaborationError(403, 'automation_resource_denied');
   }
-  private async assertNoLegacySchedule(threadId: string): Promise<void> {
+  private async assertNoLegacySchedule(threadId: string, serverId?: string): Promise<void> {
     if (!this.legacySchedule) throw new CollaborationError(503, 'legacy_schedule_inspection_unavailable');
-    const legacy = await this.legacySchedule(threadId);
+    const legacy = await this.legacySchedule(threadId, serverId);
     if (legacy && !['deleted', 'completed'].includes(legacy.status)) throw new CollaborationError(409, 'legacy_schedule_conflict');
   }
-  private assertExistingAutomationSupport(ref: ConversationRef): void {
+  private assertExistingAutomationSupport(ref: ConversationRef): 'codex' | 'pi' | 'dsh' {
     const server = this.collaboration.execution.directory?.().servers.find(candidate => candidate.serverId === ref.serverId);
-    if (server?.engine !== 'codex' || this.existingAutomationSupported?.(ref) === false)
+    const engine = server?.engine;
+    if (!server?.capabilities.queue || (engine !== 'codex' && engine !== 'pi' && engine !== 'dsh')
+      || this.existingAutomationSupported?.(ref) === false)
       throw new CollaborationError(409, 'unsupported_capability');
+    return engine;
+  }
+  private async existingAutomationPolicy(ref: ConversationRef, engine: 'codex' | 'pi' | 'dsh', id: string, context: ActorContext) {
+    if (engine !== 'codex') {
+      const policy = await this.collaboration.execution.nativeAutomationPolicy?.(ref);
+      if (!policy) throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
+      return { permissionProfile: policy.profile, permissionSnapshot: policy.snapshot,
+        permissionOverrides: { nativeInputPolicy: policy.snapshot } };
+    }
+    if (!this.execution.prepare) throw new CollaborationError(409, 'unsupported_capability');
+    const settings = await this.execution.prepare(id, ref.threadId, {}, () =>
+      this.collaboration.conversationAllowed(context, ref, 'execution.delegate'));
+    const profile = settings.permissions ?? settings.sandbox;
+    if (typeof profile !== 'string' || !profile) throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
+    return { permissionProfile: profile, permissionSnapshot: permissionSnapshot(settings),
+      permissionOverrides: scheduledCodexPermissions(settings) };
   }
   async authorizeExistingAutomation(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope> {
@@ -232,19 +250,15 @@ export class ThreadOrchestrationBroker {
     catch { throw new AutomationError('invalid_reference'); }
     this.assertAutomationAccess(context, ref, true);
     const execution = this.collaboration.execution;
-    this.assertExistingAutomationSupport(ref);
-    if (!this.execution.prepare) throw new CollaborationError(409, 'unsupported_capability');
+    const engine = this.assertExistingAutomationSupport(ref);
     const metadata = await execution.metadata?.(ref);
     if (!metadata || metadata.archived) throw new CollaborationError(403, 'automation_resource_denied');
-    await this.assertNoLegacySchedule(target.threadId);
-    const settings = await this.execution.prepare('automation-validate:' + randomUUID(), target.threadId, {}, () =>
-      this.collaboration.conversationAllowed(context, ref, 'execution.delegate'));
+    await this.assertNoLegacySchedule(target.threadId, serverId);
+    const policy = await this.existingAutomationPolicy(ref, engine, 'automation-validate:' + randomUUID(), context);
     assertCurrent();
     this.assertAutomationAccess(context, ref, true);
-    const profile = settings.permissions ?? settings.sandbox;
-    if (typeof profile !== 'string' || !profile) throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
     return { serverId, projectId: metadata.projectId, target: { ...target, environment: execution.hostForServer?.(serverId) ?? execution.hostId },
-      permissionProfile: profile, permissionSnapshot: permissionSnapshot(settings), permissionOverrides: scheduledCodexPermissions(settings) };
+      ...policy };
   }
   async prepareAutomation(grant:AutomationGrant,context:BoundedThreadDelegation['context']):Promise<string> {
     const target=grant.target;
@@ -252,15 +266,22 @@ export class ThreadOrchestrationBroker {
     const threadId=target.kind==='once'?target.sourceThreadId:target.threadId;
     const ref={serverId:grant.serverId,threadId};
     this.assertAutomationAccess(context, ref, target.kind === 'existing-conversation');
-    if (target.kind === 'existing-conversation') this.assertExistingAutomationSupport(ref);
+    const engine = target.kind === 'existing-conversation' ? this.assertExistingAutomationSupport(ref) : undefined;
     const metadata=await this.collaboration.execution.metadata?.(ref);
     if(!metadata || (target.kind === 'existing-conversation' && metadata.archived) || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
       throw new CollaborationError(403,'automation_project_environment_mismatch');
-    if (target.kind === 'cron' || target.kind === 'existing-conversation') await this.assertNoLegacySchedule(threadId);
+    if (engine) {
+      await this.assertNoLegacySchedule(threadId, grant.serverId);
+      const policy = await this.existingAutomationPolicy(ref, engine, 'automation-validate:' + grant.id, context);
+      if (grant.permissionProfile !== policy.permissionProfile || grant.permissionSnapshot !== policy.permissionSnapshot)
+        throw new CollaborationError(403, 'automation_permissions_changed');
+      return policy.permissionSnapshot;
+    }
+    if (target.kind === 'cron') await this.assertNoLegacySchedule(threadId);
     if(!this.execution.prepare)throw new CollaborationError(503,'automation_permission_inspection_unavailable');
     const settings=await this.execution.prepare('automation-validate:'+grant.id,threadId,target.kind==='once'?{driver:target.driver,model:target.model,reasoningEffort:target.reasoning}: {},()=>this.collaboration.conversationAllowed(context,ref,'execution.delegate'));
     const profile=settings.permissions??settings.sandbox;
-    if(profile!==grant.permissionProfile)throw new CollaborationError(403, target.kind === 'existing-conversation' ? 'automation_permissions_changed' : 'automation_permission_profile_mismatch');
+    if(profile!==grant.permissionProfile)throw new CollaborationError(403, 'automation_permission_profile_mismatch');
     const snapshot=permissionSnapshot(settings);
     if(grant.permissionSnapshot && snapshot!==grant.permissionSnapshot)throw new CollaborationError(403,'automation_permissions_changed');
     return snapshot;
@@ -277,6 +298,7 @@ export class ThreadOrchestrationBroker {
     } else {
       threadId = target.threadId;
       const ref = { serverId: grant.serverId, threadId };
+      const engine = target.kind === 'existing-conversation' ? this.assertExistingAutomationSupport(ref) : undefined;
       let intent: AutomationDeliveryIntent = { mode: 'queue' };
       if (target.kind === 'existing-conversation') {
         const port = this.collaboration.execution;
@@ -284,19 +306,19 @@ export class ThreadOrchestrationBroker {
         const metadata = await port.metadata?.(ref);
         if (current?.status === 'inProgress' && current.id) {
           if (!port.directory?.().servers.find(server => server.serverId === ref.serverId)?.capabilities.steer)
-            return { state: 'failed', result: { ...ref, mode: 'steer', expectedTurnId: current.id, reason: 'steer_unavailable' } };
+            return { state: 'failed', result: { ...ref, engine, mode: 'steer', expectedTurnId: current.id, reason: 'steer_unavailable' } };
           intent = { mode: 'steer', expectedTurnId: current.id };
         } else if (metadata?.runtime === 'running' || metadata?.runtime === 'awaiting_interaction') {
-          return { state: 'failed', result: { ...ref, mode: 'steer', reason: 'steer_unavailable' } };
+          return { state: 'failed', result: { ...ref, engine, mode: 'steer', reason: 'steer_unavailable' } };
         } else if (current === undefined || metadata?.runtime !== 'idle') {
-          return { state: 'failed', result: { ...ref, reason: 'target_turn_unavailable' } };
+          return { state: 'failed', result: { ...ref, engine, reason: 'target_turn_unavailable' } };
         }
         this.assertAutomationAccess(delegation.context, ref, true);
       }
       const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
       const delivery = await storage.automation('enqueue', { key: run.key, id: delegation.id, threadId, intent }, this.now());
       void this.collaboration.pump().catch(() => {});
-      return { state: 'running', result: delivery };
+      return { state: 'running', result: { ...delivery, ...(engine ? { engine } : {}) } };
     }
     return {state:'running',result:{serverId:grant.serverId,threadId,inputId}};
   }
@@ -324,7 +346,9 @@ export class ThreadOrchestrationBroker {
     }
     const ref = { serverId: binding.serverId, threadId: binding.threadId };
     const delivery = this.collaboration.conversationDelivery(context, ref, binding.inputId.replace(/^actor-input:/u, ''));
-    const result = { ...binding, requestId: delivery.requestId, mode: delivery.mode, deliveryState: delivery.deliveryState,
+    const engine = grant.target.kind === 'existing-conversation'
+      ? this.collaboration.execution.directory?.().servers.find(server => server.serverId === ref.serverId)?.engine : undefined;
+    const result = { ...binding, ...(engine ? { engine } : {}), requestId: delivery.requestId, mode: delivery.mode, deliveryState: delivery.deliveryState,
       targetTurnId: delivery.targetTurnId };
     if (delivery.deliveryState === 'unknown') return { state: 'unknown', result };
     if (delivery.deliveryState === 'rejected' || delivery.deliveryState === 'cancelled')
@@ -334,12 +358,18 @@ export class ThreadOrchestrationBroker {
       if (delivery.mode === 'steer')
         return delivery.deliveryState === 'injected' && delivery.targetTurnId === binding.expectedTurnId
           ? { state: 'completed', result } : { state: 'unknown', result };
+      const usesHostInput = engine === 'pi' || engine === 'dsh';
+      // add() can return a turn ID before the collaboration pump commits native acceptance.
+      if (usesHostInput && delivery.deliveryState !== 'injected' && delivery.deliveryState !== 'submitted')
+        return { state: 'running', result };
       const execution = this.collaboration.execution;
       const native = await execution.receipt(this.collaboration.conversationDeliveryBinding(context, delivery), delivery.requestId, { includeCompletion: true });
       const completion = parseInputCompletion(native?.completion, delivery.targetTurnId);
       if (native?.targetTurnId === delivery.targetTurnId && completion?.status === 'completed') return { state: 'completed', result };
       if (native?.targetTurnId === delivery.targetTurnId && (completion?.status === 'failed' || completion?.status === 'interrupted'))
         return { state: 'failed', result: { ...result, reason: completion.status } };
+      if (usesHostInput)
+        return { state: native?.targetTurnId !== delivery.targetTurnId || completion?.status === 'unknown' ? 'unknown' : 'running', result };
     }
     const snapshot=await this.execution.snapshot(binding.threadId);
     if(snapshot.turnId!==delivery.targetTurnId && snapshot.rootTurnId!==delivery.targetTurnId)return {state:'unknown',result};

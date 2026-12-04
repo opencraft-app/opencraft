@@ -742,10 +742,11 @@ export async function startLocalAgentHost(
     const rawInputs = dshHostInputs(adapter, authority, lifecycle, prepareThreadExecution, hostInputOwner);
     const inputs: typeof rawInputs = options.ownerHandoff
       ? {
-          receipt: (threadId, inputId) => options.ownerHandoff!.run(() => rawInputs.receipt(threadId, inputId), true),
-          submit: (threadId, inputId, text, canAdmit) =>
+          policy: rawInputs.policy,
+          receipt: (threadId, inputId, includeCompletion) => options.ownerHandoff!.run(() => rawInputs.receipt(threadId, inputId, includeCompletion), true),
+          submit: (threadId, inputId, text, canAdmit, permissionSnapshot) =>
             options.ownerHandoff!.run(() =>
-              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit())),
+              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot),
             ),
         }
       : rawInputs;
