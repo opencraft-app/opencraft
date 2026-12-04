@@ -195,13 +195,13 @@ export class OpenCraftHostStateDatabase {
   readonly outcome: DatabaseOutcome;
   readonly path: string;
   private readonly releaseLease: () => void;
-  constructor(directory: string, preserveExistingVersion?: true) {
+  constructor(directory: string, options: { preserveExistingVersion?: true } = {}) {
     ownedDatabasePath(directory, "opencraft-host-state.sqlite", "codex-host-queue.sqlite");
     this.releaseLease = acquireOwnedStorageLease(directory);
     try {
       const path = this.path = ownedDatabasePath(directory, "opencraft-host-state.sqlite", "codex-host-queue.sqlite");
       const managed = openManagedDatabase({ schemaId: "opencraft-host-state-database", path, legacyPolicy: "reject-unknown",
-        migrations: OPENCRAFT_HOST_STATE_MIGRATIONS, legacyMigration, preserveExistingVersion });
+        migrations: OPENCRAFT_HOST_STATE_MIGRATIONS, legacyMigration, preserveExistingVersion: options.preserveExistingVersion });
       this.database = managed.database;
       this.sql = nodeSqlDatabase(managed.database);
       this.outcome = managed.outcome;

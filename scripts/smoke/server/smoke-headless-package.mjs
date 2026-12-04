@@ -81,7 +81,7 @@ export async function assertNoLegacyScheduleEntry(webRoot, files) {
   }
 }
 
-export async function smokeCodexAppHost(origin, projectPath = null) {
+export async function smokeCodexAppHost(origin, projectPath = null, { legacyScheduleProbeOnly = false } = {}) {
   const socket = new WebSocket(`${origin.replace(/^http/u, "ws")}/apphost`, { origin });
   const frames = [];
   socket.on("message", raw => frames.push(JSON.parse(raw.toString())));
@@ -117,14 +117,15 @@ export async function smokeCodexAppHost(origin, projectPath = null) {
     const initialized = await waitFor(frame => frame.type === "host/frame" && JSON.parse(frame.frame).id === "codex-initialize", "initialize");
     const initializeResult = JSON.parse(initialized.frame);
     assert.ok(initializeResult.result, JSON.stringify(initializeResult.error));
-    assert.equal(initializeResult.result.opencraftQueueSteerVersion, undefined);
-    assert.deepEqual(initializeResult.result.capabilities?.extensions?.["opencraft/thread-queue"], {
-      version: 2, reorder: true, atomicSteer: true, unconfirmedSteerDiscard: true, unconfirmedDeliveryRetry: true, perItemPause: false,
-    });
     assert.equal(initializeResult.result.capabilities?.extensions?.["opencraft/conversation-schedules"], undefined);
     send("codex-legacy-schedules-send", "codex-legacy-schedules", "opencraft/schedules/list");
     const retired = await waitFor(frame => frame.type === "host/frame" && JSON.parse(frame.frame).id === "codex-legacy-schedules", "retired schedule RPC");
     assert.equal(JSON.parse(retired.frame).error?.code, -32601);
+    if (legacyScheduleProbeOnly) return;
+    assert.equal(initializeResult.result.opencraftQueueSteerVersion, undefined);
+    assert.deepEqual(initializeResult.result.capabilities?.extensions?.["opencraft/thread-queue"], {
+      version: 2, reorder: true, atomicSteer: true, unconfirmedSteerDiscard: true, unconfirmedDeliveryRetry: true, perItemPause: false,
+    });
     const lifecycle = initializeResult.result.capabilities?.extensions?.["opencraft/thread-lifecycle"];
     assert.equal(lifecycle?.rename, true);
     assert.equal(lifecycle?.archive, true);

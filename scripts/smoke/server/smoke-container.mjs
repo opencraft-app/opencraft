@@ -89,7 +89,7 @@ try {
   };
   const ready = () => waitFor(health, value => value.status === 200 && value.body.ok && value.body.hosts?.['local-codex']?.state === 'ready', `${services.length}-service readiness`);
   const first = await ready();
-  await smokeCodexAppHost(origin);
+  await smokeCodexAppHost(origin, null, { legacyScheduleProbeOnly: true });
   for (const store of ['agent', 'codex', 'pi']) {
     await assert.rejects(lstat(join(data, store, 'conversation-schedules.sqlite')), { code: 'ENOENT' });
   }

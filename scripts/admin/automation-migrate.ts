@@ -153,7 +153,7 @@ function fenceCodexQueue(directory: string, runs: ReturnType<typeof snapshot>["r
     throw new Error("Cannot identify the legacy Codex Host queue");
   }
   // Keep the restored queue schema readable by the old owner.
-  const host = new OpenCraftHostStateDatabase(join(directory, "codex"), true);
+  const host = new OpenCraftHostStateDatabase(join(directory, "codex"), { preserveExistingVersion: true });
   try {
     const queue = new ThreadQueueStore(host.sql, { recoverPending: false });
     host.transaction(() => {

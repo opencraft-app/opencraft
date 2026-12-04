@@ -407,6 +407,7 @@ export function planChanges(paths, { event = 'pull_request', unknownDiff = false
       || /^(apps\/opencraft-cli\/src\/automation\.ts|packages\/access-control\/src\/automation(?:-ledger|-runtime)?\.ts)$/.test(path)
       || /^scripts\/smoke\/server\/scheduled-(?:native-conversations|conversation-fixture)\.mjs$/.test(path)
       || /^apps\/workbench-web\/src\/(?:components\/(?:automation-management(?:-messages)?|conversation-task-menu|scheduled-tasks-page|toolbar-dock-model)\.tsx?|runtime\/(?:automation-management|conversation-schedules-extension|scheduled-task-catalog-context)\.ts|styles\/(?:automation-management|scheduled-tasks-page)\.scss)$/.test(path)
+      || path === "scripts/admin/automation-migrate.ts"
       || /^(packages\/(sqlite-node|storage-node)\/|\.github\/actions\/headless-upgrade\/)/.test(path)
       || /^tests\/server\/(headless-installer|server-deployment)\.test\.mjs$/.test(path)) {
       headlessTests = true;

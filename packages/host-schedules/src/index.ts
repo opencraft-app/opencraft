@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import type { ScopedSqlDatabase } from "@opencraft/sql";
 import { openManagedDatabase, createSchemaValidator, nodeSqlDatabase, type DatabaseOutcome } from "@opencraft/sqlite-node";
 import type { ConversationSchedule, ConversationScheduleRun, ConversationScheduleView, ConversationScheduleSummary, OpenCraftPermissionProfile } from "@opencraft/appserver-protocol";
@@ -363,10 +362,10 @@ export class SqlConversationSchedules {
 
 /** The runtime writer and the offline reader share the same managed history. */
 export function openConversationScheduleStore(path: string, mode: "read"): {
-  database: DatabaseSync; outcome: Pick<DatabaseOutcome, "appliedVersion">;
+  database: ReturnType<typeof openManagedDatabase>["database"]; outcome: Pick<DatabaseOutcome, "appliedVersion">;
 };
 export function openConversationScheduleStore(path: string, mode: "write"): {
-  database: DatabaseSync; outcome: DatabaseOutcome;
+  database: ReturnType<typeof openManagedDatabase>["database"]; outcome: DatabaseOutcome;
 };
 export function openConversationScheduleStore(path: string, mode: "read" | "write") {
   return openManagedDatabase({
