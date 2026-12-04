@@ -21,11 +21,13 @@ import {
   type AutomationRun,
 } from "../../packages/access-control/src/automation.js";
 import { writeImportedAutomations } from "../../packages/access-control/src/automation-import.js";
-import { openServerDatabase } from "../../packages/storage-node/src/server/index.js";
+import { installServerMigrationComposition, openServerDatabase } from "../../packages/storage-node/src/server/index.js";
+import { prepareProductServerMigrations } from "@opencraft/storage-node/server-composition";
 import { openConversationScheduleStore } from "@opencraft/host-schedules";
 import { acquireProcessWriter } from "@opencraft/sqlite-node";
 import { OpenCraftHostStateDatabase } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
 import { ThreadQueueStore } from "@opencraft/thread-queue";
+import { loadGatewayComposition } from "../container-deployment/gateway-composition.mjs";
 
 const sources = ["agent", "codex", "pi"] as const;
 const archiveName = "legacy-automation-archive.json";
@@ -351,8 +353,14 @@ const releases = [];
 const lock = info(join(directory, "server.lock"));
 if (lock && (!lock.isFile() || lock.nlink !== 1))
   throw new Error("Writer lock must be an unlinked regular file: server.lock");
-const server = action === "import" ? await openServerDatabase(directory) : undefined;
+const gateway = action === "import" ? await loadGatewayComposition() : undefined;
+let server: Awaited<ReturnType<typeof openServerDatabase>> | undefined;
 try {
+  if (action === "import") {
+    const composition = prepareProductServerMigrations(gateway?.composition.serverMigrations);
+    if (composition) installServerMigrationComposition(composition);
+    server = await openServerDatabase(directory);
+  }
   // Gateway owns server.lock. The other locks cover the independent Linux
   // and Compose Host owners when present in this installation.
   for (const name of [
@@ -396,6 +404,7 @@ try {
   try {
     for (const release of releases.reverse()) release();
   } finally {
-    await server?.close();
+    try { await server?.close(); }
+    finally { await gateway?.composition.close(); }
   }
 }
