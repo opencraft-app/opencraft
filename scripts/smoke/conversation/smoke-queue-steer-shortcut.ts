@@ -126,7 +126,11 @@ try {
     await reset();
     await page.locator(".opencraft-composer-queue-item").first().getByRole("button", { name: "Edit queued message", exact: true }).click();
     await page.getByRole("button", { name: "Cancel editing queued message", exact: true }).waitFor();
-    await editor.fill("");
+    // fill("") sets a DOM selection and can send Delete before ProseMirror
+    // observes it. Use the editor's select-all keymap to set the selection first.
+    await editor.press(mac ? "Meta+a" : "Control+a");
+    await page.keyboard.press("Delete");
+    assert.equal(await editor.textContent(), "", "the queue edit must be empty before the shortcut");
     await press();
     assert.deepEqual(await actions(page), []);
     await page.keyboard.insertText("Save this queue edit");
