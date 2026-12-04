@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { AuthBrowser, mockIssuer } from "../../../tests/support/human-auth-fixture.ts";
 import { startFakeResponsesModel } from "../../../tests/fixtures/fake-responses-model.mjs";
-import { startHeadlessSmokeProcess } from "./headless-smoke-process.mjs";
+import { reserveHeadlessSmokePort, startHeadlessSmokeProcess } from "./headless-smoke-process.mjs";
 
 export const LEGACY_CODEX_REVISION = "e2bec5d4c1ecee7c4d35725655e8716511a907b1";
 const originalPrompt = "Seed the legacy Codex schedule fixture";
@@ -29,12 +28,6 @@ async function until(read, label, timeout = 30_000) {
     await delay(200);
   } while (Date.now() < deadline);
   throw new Error(`Timed out waiting for ${label}`);
-}
-
-async function reservePort() {
-  const listener = createServer().listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  return { port: listener.address().port, release: () => new Promise((resolve) => listener.close(resolve)) };
 }
 
 function startReleaseProgram(program, args, cwd, env) {
@@ -337,9 +330,9 @@ export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPause
     for (const directory of [workspace, home, codexDirectory, modelDirectory])
       await mkdir(directory, { recursive: true, mode: 0o700 });
     const json = (path, value) => writeFile(path, JSON.stringify(value), { mode: 0o600 });
-    const gatewayPort = await reservePort();
+    const gatewayPort = await reserveHeadlessSmokePort();
     listeners.push(gatewayPort);
-    const proxyPort = await reservePort();
+    const proxyPort = await reserveHeadlessSmokePort();
     listeners.push(proxyPort);
     const origin = `http://127.0.0.1:${gatewayPort.port}`;
     const authConfig = join(root, "auth.json");

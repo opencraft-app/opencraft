@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chown, lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareLayout, SERVICES } from '../../container-deployment/layout.mjs';
+import { reserveHeadlessSmokePort } from './headless-smoke-process.mjs';
 import { smokeCodexAppHost } from './smoke-headless-package.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
@@ -38,19 +38,6 @@ function docker(args, options = {}) {
     stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], ...options }) ?? '').trim();
 }
 const compose = args => docker(['compose', '--env-file', '/dev/null', ...composeFiles, '-p', name, ...args]);
-async function freePortBelowEphemeralRange() {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const port = 20_000 + Math.floor(Math.random() * 12_000);
-    const listener = createServer();
-    const bound = await new Promise(resolve => {
-      listener.once('error', () => resolve(false));
-      listener.listen(port, '127.0.0.1', () => resolve(true));
-    });
-    if (bound) { await new Promise(resolve => listener.close(resolve)); return port; }
-  }
-  throw new Error('no free port below the ephemeral range');
-}
-
 async function waitFor(read, predicate, description) {
   let last;
   for (let attempt = 0; attempt < 240; attempt++) {
@@ -80,8 +67,10 @@ try {
   // The Gateway binds this port only after Brain and Hands are healthy, and they share
   // the host network. A kernel-assigned port is from the ephemeral range, so one of
   // them can be handed it in between; probe a free port below that range instead.
-  env.OPENCRAFT_PORT = String(await freePortBelowEphemeralRange());
+  const gatewayPort = await reserveHeadlessSmokePort();
+  env.OPENCRAFT_PORT = String(gatewayPort.port);
   origin = `http://127.0.0.1:${env.OPENCRAFT_PORT}`;
+  await gatewayPort.release();
   compose(['up', '-d', '--no-build', '--wait']);
   const health = async () => {
     const response = await fetch(origin + '/health', { signal: AbortSignal.timeout(12_000) });
