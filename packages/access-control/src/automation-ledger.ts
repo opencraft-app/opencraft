@@ -25,6 +25,9 @@ export type AutomationDelivery = AutomationDeliveryIntent & {
   serverId: string; threadId: string; requestId: string; inputId: string;
   deliveryState: ConversationReceipt['deliveryState']; targetTurnId: string | null;
 };
+function hasDelivery(value: unknown): boolean {
+  return !!value && typeof value === 'object' && 'inputId' in value && typeof value.inputId === 'string';
+}
 export interface AutomationCaller { context: ActorContext; authorityId?: string }
 /** Borrows the installation owner's migrated connection inside that owner
  * (`orchestrationRuntimeDomain`: a Node owner Worker or a single-writer
@@ -238,7 +241,12 @@ export class AutomationLedger {
       if(['completed','failed','skipped'].includes(run.state))return run;
       if(run.state==='unknown' && !proof)throw new AutomationError('automation_reconciliation_required',409);
       if(!['running','completed','failed','unknown'].includes(state))throw new AutomationError('invalid_automation_settlement');
-      run.state=state;if(result!==undefined)run.result=result;this.storeRun(run);
+      // An allocation observation cannot overwrite the first input committed
+      // by a concurrent recovery or by an enqueue whose response was lost.
+      if (state === 'unknown' && proof && run.state !== 'unknown') return run;
+      run.state = state;
+      if (result !== undefined && !(state === 'unknown' && hasDelivery(run.result) && !hasDelivery(result))) run.result = result;
+      this.storeRun(run);
       if(state==='completed'||state==='failed') {
         const owner=this.row('SELECT value,failures FROM project_automations WHERE id=?',run.automationId)!;
         const value=JSON.parse(String(owner.value)) as Automation;
@@ -257,6 +265,24 @@ export class AutomationLedger {
   private newConversationThread(grant: AutomationGrant, key: string): unknown {
     return this.row("SELECT thread_id FROM conversation_creation_receipts WHERE actor_id=? AND operation_key=? AND server_id=? AND state='created'",
       grant.actorId, automationCreationKey(key), grant.serverId)?.thread_id;
+  }
+  resumeNewConversationDelivery(key: string, threadId: string): boolean {
+    return this.db.transaction(() => {
+      const row = this.row("SELECT value FROM automation_runs WHERE key=? AND state='unknown'", key);
+      if (!row) return false;
+      const run = JSON.parse(String(row.value)) as AutomationRun;
+      if (hasDelivery(run.result)) return false;
+      const value = this.definition(run.automationId);
+      if (!value.enabled || value.revision !== run.revision || value.grantId !== run.grantId)
+        throw new AutomationError('automation_grant_revoked', 403);
+      const grant = this.currentGrant(value.grantId);
+      if (grant.target.kind !== 'new-conversation' || grant.taskId !== value.id || this.newConversationThread(grant, key) !== threadId)
+        throw new AutomationError('automation_target_changed', 403);
+      // A known allocation and no durably enqueued input allow a continuation.
+      // Recover will fence this same claim again if the Gateway exits early.
+      this.storeRun({ ...run, state: 'admitted', result: { serverId: grant.serverId, threadId } });
+      return true;
+    });
   }
   delegation(key: string, sourceThreadId: string): {id:string;context:ActorContext;sourceThreadId:string;expiresAtMs:number} {
     return this.db.transaction(()=>{

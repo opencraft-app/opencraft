@@ -1,3 +1,4 @@
+import type { ConversationRef } from '@opencraft/appserver-protocol/collaboration';
 import type { ExistingConversationAutomationTarget, NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
@@ -11,7 +12,7 @@ export interface AutomationStorage {
 export type AutomationInspection = {
   state: 'running' | 'completed' | 'failed' | 'unknown';
   result?: unknown;
-  observedAllocation?: true;
+  observedAllocation?: ConversationRef;
 };
 export interface AutomationExecution {
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
@@ -24,6 +25,7 @@ export interface AutomationExecution {
   projection?(values: AutomationAuthorityProjection[]): void;
   revoke?(grantId:string):void;
   inspect(run: AutomationRun): Promise<AutomationInspection>;
+  resumeNewConversation?(run: AutomationRun, ref: ConversationRef): Promise<AutomationInspection | null>;
 }
 /** The Server owns the timer. The serialized Worker owns all claims and receipts. */
 export class ProjectAutomations {
@@ -158,7 +160,7 @@ export class ProjectAutomations {
         }
       }
       for(const run of await this.call('unknownRuns',{})){
-        try { await this.reconcileRun(run); } catch { /* Keep the durable fence until native evidence is available. */ }
+        try { await this.reconcileRun(run, true); } catch { /* Keep the durable fence until native evidence is available. */ }
       }
       const now=this.now(),values=await this.call('eligible',{});
       for(const value of values) {
@@ -182,8 +184,17 @@ export class ProjectAutomations {
       results.push(await this.reconcileRun(run));
     return {items:results};
   }
-  private async reconcileRun(run: AutomationRun): Promise<AutomationRun> {
+  private async reconcileRun(run: AutomationRun, resumeDelivery = false): Promise<AutomationRun> {
     const outcome = await this.execution.inspect(run).catch(() => null);
+    if (outcome?.observedAllocation && resumeDelivery && !this.closing && this.execution.resumeNewConversation) {
+      const resumed = await this.execution.resumeNewConversation(run, outcome.observedAllocation);
+      if (resumed) {
+        const settled = await this.call('settle', { key: run.key, state: resumed.state, result: resumed.result,
+          proof: resumed.state === 'failed' ? 'allocation-inspection' : undefined });
+        if (settled.state === 'running') this.active.set(run.key, settled);
+        return settled;
+      }
+    }
     if (outcome && (outcome.state === 'completed' || outcome.state === 'failed'
       || outcome.observedAllocation && JSON.stringify(outcome.result) !== JSON.stringify(run.result)))
       return this.call('settle', { key: run.key, state: outcome.state, result: outcome.result, proof: 'native-inspection' });

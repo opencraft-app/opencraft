@@ -41,6 +41,7 @@ export function createProjectAutomations(storage, broker, collaboration, bridge)
       const receipt=await rpc('/script/run',{key:run.key,hostId:target.hostId,environment:target.environment,permissionProfile:value.permissionProfile,cwd:target.cwd,argv:target.argv});
       return {state:['completed','failed','unknown'].includes(receipt.state)?receipt.state:'running',result:{kind:'script',key:run.key,receipt}};
     },
+    resumeNewConversation: (run, ref) => broker.resumeNewConversation(run, ref),
     async inspect(run) {
       const grant=await storage.automation('runGrant',{key:run.key},Date.now());
       if(grant.target.kind!=='script')return broker.inspectAutomation(run);

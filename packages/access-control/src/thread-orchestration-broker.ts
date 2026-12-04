@@ -297,22 +297,41 @@ export class ThreadOrchestrationBroker {
       ...(effort ? { config: { model_reasoning_effort: effort } } : {}),
     }, authorize);
     if (!ref) return { state: 'unknown', result: { serverId: grant.serverId, reason: 'creation_outcome_unknown' } };
+    return this.deliverNewConversation(run, context, ref);
+  }
+  private async deliverNewConversation(run: AutomationRun, context: ActorContext, ref: ConversationRef) {
+    const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
     try {
       this.assertExistingAutomationSupport(ref);
       if (!this.collaboration.conversationAllowed(context, ref, 'message.send')
         || !this.collaboration.conversationAllowed(context, ref, 'execution.queue'))
         throw new AutomationError('automation_resource_denied', 403);
-      const delegation = await this.automations.delegateNewConversation(run.key, ref.threadId);
+      const delegation = await this.automations!.delegateNewConversation(run.key, ref.threadId);
       const delivery = await storage.automation('enqueue', {
         key: run.key, id: delegation.id, threadId: ref.threadId, intent: { mode: 'queue' },
       }, this.now());
       void this.collaboration.pump().catch(() => {});
-      return { state: 'running', result: delivery };
+      return { state: 'running' as const, result: delivery };
     } catch (error) {
       if (error instanceof AutomationError || error instanceof CollaborationError)
-        return { state: 'failed', result: { ...ref, reason: error.code } };
-      return { state: 'unknown', result: ref };
+        return { state: 'failed' as const, result: { ...ref, reason: error.code } };
+      return { state: 'unknown' as const, result: ref };
     }
+  }
+  async resumeNewConversation(run: AutomationRun, ref: ConversationRef): Promise<AutomationInspection | null> {
+    const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
+    const grant = await storage.automation('runGrant', { key: run.key }, this.now());
+    if (grant.target.kind !== 'new-conversation') return null;
+    const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: this.now() + 3_600_000 };
+    try {
+      await this.validateNewAutomation(grant, grant.target, context);
+      if (!await storage.automation('resumeNewConversationDelivery', { key: run.key, threadId: ref.threadId }, this.now()))
+        return null;
+    } catch (error) {
+      if (!(error instanceof AutomationError || error instanceof CollaborationError) || error.status >= 500) return null;
+      return { state: 'failed', result: { ...ref, reason: error.code } };
+    }
+    return this.deliverNewConversation(run, context, ref);
   }
   async prepareAutomation(grant:AutomationGrant,context:BoundedThreadDelegation['context']):Promise<string> {
     const target=grant.target;
@@ -394,8 +413,10 @@ export class ThreadOrchestrationBroker {
       }else if (grant.target.kind === 'new-conversation') {
         const receipt = await this.collaboration.scheduledCreationReceipt(grant.actorId, grant.serverId, run.key);
         if (receipt?.state === 'rejected') return { state: 'failed', result: { reason: receipt.code } };
-        if (receipt && 'threadId' in receipt)
-          return { state: 'unknown', result: { serverId: grant.serverId, threadId: receipt.threadId }, observedAllocation: true };
+        if (receipt && 'threadId' in receipt) {
+          const ref = { serverId: grant.serverId, threadId: receipt.threadId };
+          return { state: 'unknown', result: ref, observedAllocation: ref };
+        }
         return { state: 'unknown' };
       }else return {state:'unknown'};
     }

@@ -188,6 +188,9 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
             case "settle":
               result = automation.settle(input.key, input.state, input.result, input.proof, input.blockedReason);
               break;
+            case "resumeNewConversationDelivery":
+              result = automation.resumeNewConversationDelivery(input.key, input.threadId);
+              break;
             case "delegation":
               result = automation.delegation(input.key, input.sourceThreadId);
               break;
