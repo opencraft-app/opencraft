@@ -1755,6 +1755,71 @@ test("scheduled permission snapshots reach native Codex and survive adapter reco
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("local Codex applies the automation grant and keeps a rejected steer out of future turns", async t => {
+  const root = await mkdtemp(join(tmpdir(), "oc-automation-permissions-"));
+  const inputId = "actor-input:scheduled";
+  const rejectedInputId = "actor-input:stale";
+  const granted = { permissions: ":read-only", approvalPolicy: "never" };
+  const frames: Array<Record<string, unknown>> = [];
+  const adapter = new CodexEngineAdapter({
+    executable: process.execPath,
+    runtimeDirectory: root,
+    dataDirectory: join(root, "data"),
+    nativeCodexHomeDirectory: join(root, "native-codex"),
+    spawnAppServer: ({ cwd, env }) => spawn(process.execPath,
+      [new URL("../fixtures/fake-codex-stdio-appserver.mjs", import.meta.url).pathname],
+      { cwd, env, stdio: ["pipe", "pipe", "pipe"] }),
+    createMaintenanceClient: async () => { throw new Error("not used"); },
+    collaboration: {
+      scheduledInputPermissions: (_threadId, id) => id === inputId ? granted : undefined,
+      async command() {},
+      authorize() {},
+      started() {},
+      async tool() {},
+    },
+    collaborationInput: { available: () => true, mode: id => id === rejectedInputId ? "steer" : "queue", authorize: () => true },
+  });
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  adapter.subscribeMessage(frame => frames.push(JSON.parse(frame)));
+  await adapter.connect();
+  await initializeClient(adapter, frames, "writer");
+  const request = async (id: string, method: string, params: Record<string, unknown>, trusted?: string) => {
+    await adapter.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: "writer" }),
+      { sender: null, ...(trusted ? { collaborationRequestId: trusted } : {}) });
+    return await waitFor(frames, frame => frame.id === id);
+  };
+  const result = async (...args: Parameters<typeof request>) => {
+    const response = await request(...args);
+    assert.equal(response.error, undefined, JSON.stringify(response.error));
+    return response.result as any;
+  };
+  const threadId = (await result("create", "thread/start", { cwd: root, testNoServerRequest: true })).thread.id;
+  await result("queue", "thread/queue/add", { threadId, clientUserMessageId: inputId,
+    input: [{ type: "text", text: "scheduled check" }] }, "scheduled");
+  await waitFor(frames, frame => frame.method === "turn/started");
+  const inputs = (await result("inputs", "test/readAcceptedInputs", {})).data;
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].params.clientUserMessageId, inputId);
+  assert.equal(inputs[0].params.permissions, granted.permissions);
+  assert.equal(inputs[0].params.approvalPolicy, granted.approvalPolicy);
+
+  const stale = await result("queue-stale", "thread/queue/add", { threadId, clientUserMessageId: rejectedInputId,
+    input: [{ type: "text", text: "stale steer" }] }, "stale");
+  const rejected = await request("steer", "thread/queue/steer", { threadId, queuedSubmissionId: stale.queuedSubmission.id,
+    expectedTurnId: "stale-turn" }, "stale");
+  assert.ok(rejected.error);
+  const receipt = await result("rejected", "thread/queue/collaborationReceipt", { threadId }, "stale");
+  assert.equal(receipt.receipt.state, "discarded");
+  await result("finish", "test/completeTurn", { threadId });
+  await result("queue-next", "thread/queue/add", { threadId, clientUserMessageId: "next",
+    input: [{ type: "text", text: "next human input" }] });
+  await waitFor(frames, () => frames.filter(frame => frame.method === "turn/started").length === 2);
+  const native = (await result("after-rejection", "test/readAcceptedInputs", {})).data;
+  assert.deepEqual(native.map((entry: any) => [entry.method, entry.params.clientUserMessageId]), [
+    ["turn/start", inputId], ["turn/steer", rejectedInputId], ["turn/start", "next"],
+  ]);
+});
+
 
 
 test("native auth rejection fails initialization before a logical client becomes ready", async () => {

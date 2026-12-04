@@ -408,6 +408,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       }
     }
     if (!target || (onlyHeld && target.pausedReason !== "server-dispatch")) return {};
+    if (target.pausedReason === "steer-only")
+      throw Object.assign(Error("This input is bound to an active turn"), { kind: "explicit-reject" });
     const inputId = text(target.clientUserMessageId);
     const id = text(target.id);
     if (!inputId || !id) throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });

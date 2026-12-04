@@ -55,6 +55,7 @@ export class ThreadOrchestrationBroker {
   /** Record the already-created child in its source collaboration scope before delivery. */
   childScope?: (parent:import('@opencraft/appserver-protocol/collaboration').ConversationRef,child:import('@opencraft/appserver-protocol/collaboration').ConversationRef)=>Promise<void>;
   legacySchedule?: (threadId:string)=>Promise<{status:string}|null>;
+  existingAutomationSupported?: (ref: ConversationRef) => boolean;
   private readonly calls=new Map<string,{fingerprint:string;promise:Promise<unknown>}>();
   private readonly operationCalls=new Map<string,Promise<unknown>>();
   private ackSweep:Promise<void>|null=null;
@@ -210,7 +211,7 @@ export class ThreadOrchestrationBroker {
   private assertAutomationAccess(context: ActorContext, ref: ConversationRef, existing: boolean): void {
     const actions = ['conversation.read', 'execution.delegate', 'message.send', 'execution.queue'];
     if (existing) actions.push('execution.steer');
-    if (!this.collaboration.actors.allows(context, 'execution.delegate')
+    if (existing && !this.collaboration.actors.allows(context, 'execution.delegate')
       || actions.some(action => !this.collaboration.conversationAllowed(context, ref, action)))
       throw new CollaborationError(403, 'automation_resource_denied');
   }
@@ -219,6 +220,11 @@ export class ThreadOrchestrationBroker {
     const legacy = await this.legacySchedule(threadId);
     if (legacy && !['deleted', 'completed'].includes(legacy.status)) throw new CollaborationError(409, 'legacy_schedule_conflict');
   }
+  private assertExistingAutomationSupport(ref: ConversationRef): void {
+    const server = this.collaboration.execution.directory?.().servers.find(candidate => candidate.serverId === ref.serverId);
+    if (server?.engine !== 'codex' || this.existingAutomationSupported?.(ref) === false)
+      throw new CollaborationError(409, 'unsupported_capability');
+  }
   async authorizeExistingAutomation(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope> {
     let ref: ConversationRef;
@@ -226,8 +232,8 @@ export class ThreadOrchestrationBroker {
     catch { throw new AutomationError('invalid_reference'); }
     this.assertAutomationAccess(context, ref, true);
     const execution = this.collaboration.execution;
-    const server = execution.directory?.().servers.find(candidate => candidate.serverId === serverId);
-    if (server?.engine !== 'codex' || !this.execution.prepare) throw new CollaborationError(409, 'unsupported_capability');
+    this.assertExistingAutomationSupport(ref);
+    if (!this.execution.prepare) throw new CollaborationError(409, 'unsupported_capability');
     const metadata = await execution.metadata?.(ref);
     if (!metadata || metadata.archived) throw new CollaborationError(403, 'automation_resource_denied');
     await this.assertNoLegacySchedule(target.threadId);
@@ -246,8 +252,9 @@ export class ThreadOrchestrationBroker {
     const threadId=target.kind==='once'?target.sourceThreadId:target.threadId;
     const ref={serverId:grant.serverId,threadId};
     this.assertAutomationAccess(context, ref, target.kind === 'existing-conversation');
+    if (target.kind === 'existing-conversation') this.assertExistingAutomationSupport(ref);
     const metadata=await this.collaboration.execution.metadata?.(ref);
-    if(!metadata || metadata.archived || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
+    if(!metadata || (target.kind === 'existing-conversation' && metadata.archived) || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
       throw new CollaborationError(403,'automation_project_environment_mismatch');
     if (target.kind === 'cron' || target.kind === 'existing-conversation') await this.assertNoLegacySchedule(threadId);
     if(!this.execution.prepare)throw new CollaborationError(503,'automation_permission_inspection_unavailable');

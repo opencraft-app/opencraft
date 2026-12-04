@@ -56,6 +56,8 @@ and remaining real-execution gaps.
 ## Schedule an existing Codex conversation over SSH
 
 Use the same Human SSH connection and conversation reference accepted by `thread show`.
+Scheduling is available for local Codex on Headless. A split Codex Bridge
+requires account-environment delivery to enforce the grant at turn start.
 A successful create authorizes the task with the conversation's current execution permissions.
 
 ```sh

@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { nodeSqlDatabase } from "@opencraft/sqlite-node";
 import type { SqlDatabase } from "@opencraft/sql";
 import test from "node:test";
-import { dispatchQueuedStart, THREAD_QUEUE_SCHEMA, ThreadQueueStore } from "../../packages/thread-queue/src/index.ts";
+import { dispatchQueuedStart, dispatchQueuedSteer, THREAD_QUEUE_SCHEMA, ThreadQueueStore } from "../../packages/thread-queue/src/index.ts";
 
 const text = (value: string) => [{ type: "text", text: value }];
 function database() {
@@ -46,6 +46,28 @@ test("a steer held before restart cannot start a turn or block ordinary queued i
     /bound to an active turn/u,
   );
   assert.equal(queue.find("thread", steer.id)?.state, "queued");
+});
+
+test("a rejected steer cannot fall back to a new turn", async () => {
+  const db = database();
+  const queue = new ThreadQueueStore(db);
+  const steer = queue.add("thread", "steer", text("steer only"), undefined, "steer-only");
+  const ordinary = queue.add("thread", "ordinary", text("ordinary"));
+  const error = new Error("native steer rejected");
+  await assert.rejects(
+    dispatchQueuedSteer(queue, "thread", steer.id, "active-turn", {
+      refuse: message => { throw Error(message); },
+      async prepare() {},
+      async send() { throw error; },
+      failed: () => ({ state: "queued", reason: null }),
+      changed() {},
+    }, async () => {}),
+    error,
+  );
+  const reopened = new ThreadQueueStore(db);
+  assert.equal(reopened.firstDispatchable("thread")?.id, ordinary.id);
+  assert.equal(reopened.find("thread", steer.id)?.delivery?.nativeAdmission, "rejected");
+  assert.deepEqual(reopened.listPage("thread", 0, 10).queued.map(row => row.id), [ordinary.id]);
 });
 
 test("the shared queue works without any engine hooks: order, dedup, claim, settle and turn receipts", () => {

@@ -314,6 +314,7 @@ interface SharedCodexRoutingOptions {
     modelExecutionAuthority?(threadId:string,inputId:string):{authorizer:string;executor:string|null;expiresAt:number;authorityId?:string;parentAuthorityId?:string};
     topology?(threadId: string): {parentThreadId:string|null;visibility:"visible"|"hidden"} | null;
     queuedContext?(threadId: string, inputId: string, input: readonly unknown[]): Promise<unknown>;
+    scheduledInputPermissions?(threadId: string, inputId: string): RpcRecord | undefined;
     workspaceTurnContext?(threadId: string, turnId: string): Promise<TransportSubmissionContext>;
     restoreWorkspaceSubmission?(threadId: string, inputId: string, submission: ExecutionSubmission | undefined): Promise<TransportSubmissionContext>;
     continued?(threadId: string, fromTurnId: string, turnId: string): void;
@@ -4484,11 +4485,13 @@ export class CodexEngineAdapter implements DuplexTransport {
     return dispatchQueuedStart(this.queueStore(), threadId, id, {
       refuse: message => { throw new OpenCraftQueueRpcError(-32600, message); },
       prepare: async queued => {
+        const scheduled = this.options.collaboration?.scheduledInputPermissions?.(threadId, queued.clientUserMessageId);
         if (!queued.executionSubmission) this.executionLeases?.capture(threadId, queued.clientUserMessageId, { principal: null, ownership: "unknown" });
         if (!context && this.options.requiresWorkspaceResume?.(threadId)) {
           const restore = this.options.collaboration?.restoreWorkspaceSubmission;
           if (!restore) throw new OpenCraftQueueRpcError(-32600, 'Workspace queued execution authority unavailable');
-          context = await restore(threadId, queued.clientUserMessageId, queued.executionSubmission ?? undefined);
+          // The server's automation authority owns this input even though its queue RPC has no Human session.
+          context = await restore(threadId, queued.clientUserMessageId, scheduled ? undefined : queued.executionSubmission ?? undefined);
           context.resourceOwner?.assertCurrent();
         }
         const prepared = await this.modelVisibleAttachmentInput(queued.input, threadId, undefined, context);
@@ -4497,16 +4500,18 @@ export class CodexEngineAdapter implements DuplexTransport {
         const referenceContext = await this.options.collaboration?.queuedContext?.(threadId, queued.clientUserMessageId, prepared.input);
         this.actorInput(queued, 'queue');
         const selection = this.schedules?.executionPermissions(threadId, queued.clientUserMessageId);
-        const thread = selection ? record(record(await this.requestPhysical("thread/read", { threadId, includeTurns: false })).thread) : null;
-        const permissions = selection ? await this.resolvePermissionSelection(selection, thread?.cwd) : {};
-        return { input: prepared.input, referenceContext, permissions };
+        const thread = !scheduled && selection ? record(record(await this.requestPhysical("thread/read", { threadId, includeTurns: false })).thread) : null;
+        const permissions = scheduled ?? (selection ? await this.resolvePermissionSelection(selection, thread?.cwd) : {});
+        return { input: prepared.input, referenceContext, permissions, scheduled: !!scheduled };
       },
       send: async (row, prepared) => {
         const response = record(await this.requestPhysical("turn/start", {
           threadId, input: prepared.input, clientUserMessageId: row.clientUserMessageId,
           ...prepared.permissions,
           ...(prepared.referenceContext ? {additionalContext:{"opencraft.conversations":{kind:"untrusted",value:JSON.stringify(prepared.referenceContext)}}} : {}),
-        },30_000,undefined,this.queuedUsageIdentity(context,threadId,row.clientUserMessageId,"start"),undefined,context));
+        },30_000,undefined,this.queuedUsageIdentity(context,threadId,row.clientUserMessageId,"start"),
+        prepared.scheduled ? () => !!this.options.collaborationInput?.authorize(threadId, row.clientUserMessageId, "queue") : undefined,
+        context));
         if (!string(record(response.turn).id)) throw new Error("Codex returned an invalid turn/start acknowledgement");
         return { turnId: string(record(response.turn).id), response };
       },

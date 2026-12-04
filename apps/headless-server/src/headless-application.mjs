@@ -559,8 +559,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     // Access sessions for App Host RPC and Web's App Server socket; opening them opens nothing.
     const { accessServerForHost } = clientSession.openAccessSessions({ machineIdentity, conversationExecution, threadAccess, threadNotes,
       serverSpaces, membership, actorStore, instanceAccess, identity, anonymousHandoff });
+    const usesCodexBridgeHost = () => !!(lateCodexBridge.get() && options.codexCoreEndpoint
+      && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport);
     const { actorCollaboration, threadOrchestration, actorCollaborationApi } = await installation.openCollaboration({
       conversationExecution, operator, anonymousHandoff, appHost: clientSession.appHost, engines,
+      existingAutomationSupported: ref => !options.createCodexTransport
+        && conversationExecution.serverForThread(ref.threadId) === ref.serverId
+        && (!usesCodexBridgeHost() || !!(codexEnvironmentLaunch && gitExecutionOwner)),
       activeThreadCursor: recordSealer("active-threads." + randomBytes(32).toString("base64url")),
       // The server's own Engine Host starts later (after the capability listener); automations reach it when they run.
       codexBridge: () => options.codexBridgePrograms!==undefined?{get url(){return lateCodexBridge.current()?.url??'http://127.0.0.1:1/';},get token(){return lateCodexBridge.current()?.token??'';}}:lateCodexBridge.get() });
@@ -758,7 +763,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           ...bridgeSessionMcp,
           started:(threadId,inputId,turnId)=>actorCollaboration.executionStarted(threadId,inputId,turnId),
         };
-        if (lateCodexBridge.get() && options.codexCoreEndpoint && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport) {
+        if (usesCodexBridgeHost()) {
           return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => createServerCodexBridgeHost({
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,
@@ -906,6 +911,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             modelExecutionAuthority: (thread,inputId) => actorCollaboration.modelExecutionAuthority(thread,inputId),
     topology: threadId => actorCollaboration.threadTopology(threadId),
             queuedContext: (thread,inputId,input) => actorCollaboration.queuedReferenceContext(thread,inputId,input),
+            scheduledInputPermissions: (threadId, inputId) => actorCollaboration.scheduledInputPermissions(threadId, inputId),
             continued: (thread,previous,turn) => actorCollaboration.executionContinued(thread,previous,turn),
             continuing: (thread,previous,inputId) => actorCollaboration.executionContinuing(thread,previous,inputId),
             inputDelegation: (thread,inputId,expected) => actorCollaboration.inputDelegation(thread,inputId,expected),

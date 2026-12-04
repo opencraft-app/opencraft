@@ -354,7 +354,7 @@ test('a scheduled run titles its conversation from the first line of its prompt'
   assert.equal(automationThreadTitle('  \n\t\n'), 'Scheduled task');
 });
 
-test('Human automation commands keep grants on one task and record a stale steer and lost access', async t => {
+test('Human automation commands record rejected and unavailable steers and lost access', async t => {
   const { Collaboration } = await import('../../packages/access-control/src/collaboration');
   const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
   const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
@@ -366,12 +366,13 @@ test('Human automation commands keep grants on one task and record a stale steer
   const alice = human('Alice'), bob = human('Bob');
   const ref = { serverId: 'server', threadId: 'thread' };
   let accessible = true;
+  let supportsSteer = true;
   const requests = new Map<string, { id: string; state: string; targetTurnId: string | null }>();
   const steers: string[] = [];
   const collaboration = new Collaboration(owner, actors, {
     serverId: ref.serverId, hostId: 'host',
     directory: () => ({ instanceId: 'test', servers: [{ serverId: 'server', label: 'Codex', engine: 'codex', connectionState: 'ready',
-      capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true } }] }),
+      capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: supportsSteer } }] }),
     async validate() {},
     async currentTurn() { return { id: 'active-turn', status: 'inProgress' }; },
     async metadata() { return { ref, projectId: null, cwd: root, runtime: 'running', currentTurnId: null, recovery: null, attention: null, observedAt: Date.now() }; },
@@ -411,6 +412,9 @@ test('Human automation commands keep grants on one task and record a stale steer
     schedule: { kind: 'once', at: Date.now() },
   };
   await assert.rejects(command(bob, 'create', definition, 'other-human'), { code: 'automation_resource_denied' });
+  broker.existingAutomationSupported = () => false;
+  await assert.rejects(command(alice, 'create', definition, 'unsupported-host'), { code: 'unsupported_capability' });
+  broker.existingAutomationSupported = () => true;
   const [task, replay] = await Promise.all([command(alice, 'create', definition, 'schedule'), command(alice, 'create', definition, 'schedule')]) as any[];
   assert.equal(replay.id, task.id);
   await assert.rejects(command(bob, 'show', { id: task.id }), { code: 'automation_unavailable' });
@@ -430,6 +434,13 @@ test('Human automation commands keep grants on one task and record a stale steer
   const rejected = await result(task.id);
   assert.equal(rejected.result.reason, 'steer_rejected');
   assert.equal(rejected.result.expectedTurnId, 'active-turn');
+  assert.deepEqual(steers, ['active-turn']);
+
+  supportsSteer = false;
+  const unavailable = await command(alice, 'create', definition, 'unsupported-steer') as any;
+  const unavailableRun = await result(unavailable.id);
+  assert.equal(unavailableRun.result.reason, 'steer_unavailable');
+  assert.equal(unavailableRun.result.expectedTurnId, 'active-turn');
   assert.deepEqual(steers, ['active-turn']);
 
   const scheduled = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'target-access') as any;
