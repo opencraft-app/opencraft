@@ -19,15 +19,19 @@ interface BrowserServicePort {
   conversationTabs(ownerId: string, hostId: string, threadId: string, authorize: () => void): Promise<Tab[]>;
   invokeAutomation(binding: BrowserExecutionGrant & { lease: string; scopeId: string; callId?: string }, method: string, input: Record<string, unknown>, options: { signal: AbortSignal; requirePresentation?: boolean }): Promise<unknown>;
   createTab(binding: BrowserExecutionGrant & { callId: string }, input: { url: string }, options: { signal: AbortSignal; requirePresentation?: boolean }): Promise<unknown>;
+  releaseTab(binding: BrowserExecutionGrant & { callId: string }, input: { tabId: string }, options: { signal: AbortSignal }): Promise<unknown>;
   closeTab(binding: BrowserExecutionGrant & { callId: string }, input: { tabId: string }, options: { signal: AbortSignal }): Promise<unknown>;
 }
 export type BrowserGrantResolver = (session: CapabilitySession, invocation: boolean) => Promise<BrowserExecutionGrant>;
 const navigation = ['navigate', 'back', 'forward', 'reload', 'stop'];
-const actions = ['list_tabs', ...navigation, 'inspect', 'click', 'fill', 'press', 'scroll', 'wait', 'screenshot', 'close'];
+const actions = ['list_tabs', ...navigation, 'inspect', 'click', 'fill', 'press', 'scroll', 'wait', 'screenshot', 'close', ...(process.platform === 'linux' ? ['release'] : [])];
 const catalog = ['opencraft_browser', 'opencraft_app'].flatMap(name => BROWSER_TOOL_CATALOG.find(namespace => namespace.name === name)!.tools.map(tool => ({ ...tool, namespace: name, flatName: name + '_' + tool.name })));
 const tools: readonly CapabilityTool[] = catalog.map(tool => {
   const schema = structuredClone(tool.inputSchema) as Record<string, any>;
-  if (tool.name === 'browser_use') schema.properties.action.enum = actions;
+  if (tool.name === 'browser_use') {
+    schema.properties.action.enum = actions;
+    if (actions.includes('release')) schema.properties.action.description = 'Use release with tab_id when finished using a tab. This frees the live page after admitted work settles, keeps the tab, and reloads it on the next Agent operation.';
+  }
   if (tool.name === 'open_in_opencraft') schema.properties.visible = { type: 'boolean', default: false, description: 'True requests presentation in an active workbench for this conversation and waits for its acknowledgement. False opens in the background.' };
   return { name: tool.flatName, description: tool.name === 'open_in_opencraft' ? 'Create or recover a browser tab in this conversation. Defaults to background; visible=true requests foreground presentation in an active workbench and requires its acknowledgement. Does not inspect the page.' : tool.description + ' Runs on server browser tabs without a connected viewer.', inputSchema: schema };
 });
@@ -159,8 +163,9 @@ export class RemoteBrowserCapabilities {
           const tabs = await this.service.conversationTabs(grant.ownerId, grant.hostId, grant.threadId, validate);
           return { tabs: tabs.map(tab => ({ tabId: tab.tabId, url: tab.url, runtime: tab.runtime })) };
         }
-        if (navigation.includes(action) || ['click', 'fill', 'press', 'scroll', 'close'].includes(action)) await bind(args);
+        if (navigation.includes(action) || ['click', 'fill', 'press', 'scroll', 'close', 'release'].includes(action)) await bind(args);
         if (action === 'close') return this.native(() => this.service.closeTab({ ...grant, callId: context.callId, authorize: validate }, { tabId: text(args, 'tab_id') }, { signal: controller.signal }));
+        if (action === 'release') return this.native(() => this.service.releaseTab({ ...grant, callId: context.callId, authorize: validate }, { tabId: text(args, 'tab_id') }, { signal: controller.signal }));
         const tab = await this.tab(grant, text(args, 'tab_id'), validate);
         const input: Record<string, unknown> = action === 'navigate' ? { url: text(args, 'url') }
           : action === 'click' || action === 'fill' ? { ref: text(args, 'ref'), expectedRevision: args.expected_revision, ...(action === 'fill' ? { value: args.value } : {}) }

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 import { _electron } from 'playwright';
+import { createWorkbenchWebConfig } from '../../../apps/workbench-web/vite.config';
 
 // Real Shell, overview, renderer and theme; only browser backing is controlled.
 const output = resolve(process.env.OPENCRAFT_SMOKE_OUTPUT ?? '.local/browser-panel-readiness');
@@ -16,11 +17,11 @@ import {PanelOverviewButton,usePanelOverviewPresentation} from '/apps/workbench-
 import {useShellPresentation} from '/apps/workbench-web/src/components/shell-presentation.ts';
 ` + source;
 source = source.replace("for(let i=0;i<12;i++)panels.open('scope','terminal',{id:String(i)});", `
-const snapshots = new Map(['a','b'].map(id=>[id,{id,ownerId:'scope',title:'about:blank '+id,error:null,navigation:{currentUrl:null,isLoading:false,canGoBack:false,canGoForward:false}}]));
-const tabs = new Map(['a','b'].map(id=>[id,{id,pageId:id,ownerId:'scope',viewportMode:{type:'responsive'}}]));
+const snapshots = new Map(['a','b','suspended'].map(id=>[id,{id,ownerId:'scope',title:'about:blank '+id,error:null,suspended:id==='suspended',navigation:{currentUrl:null,isLoading:false,canGoBack:false,canGoForward:false}}]));
+const tabs = new Map(['a','b','suspended'].map(id=>[id,{id,pageId:id,ownerId:'scope',viewportMode:{type:'responsive'}}]));
 const attempts=[];
 let reloads=0;
-const pages={has:id=>snapshots.has(id),getSnapshot:id=>snapshots.get(id),subscribe:()=>()=>{},getZoom:()=>100,reload:()=>{reloads++}};
+const pages={has:id=>snapshots.has(id),getSnapshot:id=>snapshots.get(id),subscribe:()=>()=>{},annotator:()=>null,getZoom:()=>100,reload:()=>{reloads++}};
 const workbench={getTabSnapshot:id=>tabs.get(id),subscribeTab:()=>()=>{}};
 const presentations={present:({pageId})=>{
   if(window.throwPresentation)throw Error('unavailable');
@@ -29,7 +30,7 @@ const presentations={present:({pageId})=>{
   return {ready,measure(){},updateViewportMode(){},dispose(){item.disposed=true}};
 }};
 panels.register({kind:'browser',createTab:({id})=>({id,resource:id,kind:'browser',region:'right',title:'about:blank '+id,icon:'browser',closable:true})});
-panels.open('scope','browser',{id:'a'});panels.open('scope','browser',{id:'b'});
+panels.open('scope','browser',{id:'a'});panels.open('scope','browser',{id:'b'});panels.open('scope','browser',{id:'suspended'});
 panels.dispatch('scope',{type:'select-foreground',foreground:'primary'});
 const registrations=[{kind:'browser',Component:BrowserPanel,presentationReadiness:'renderer'}];
 function Chat(){window.overview=usePanelOverviewPresentation();window.scene=useShellPresentation();return <div><input aria-label='Draft' defaultValue='Keep draft'/><PanelOverviewButton/></div>}
@@ -38,8 +39,9 @@ window.backing={attempts,reloads:()=>reloads};
 source = source.replace('renderers={[]}', 'renderers={registrations}');
 source = source.replace("<input aria-label='Draft' defaultValue='Keep draft'/></AppShell>", '<Chat/></AppShell>');
 source = source.replace('<App/></WorkbenchPanelRuntimeProvider>', '<BrowserEnvironmentProvider pages={pages} workbench={workbench} presentations={presentations} surfaces={{}}><App/></BrowserEnvironmentProvider></WorkbenchPanelRuntimeProvider>');
-const vite = await createServer({ configFile:false, root:process.cwd(), logLevel:'error', resolve:{dedupe:['react','react-dom','react-intl']},
-  optimizeDeps:{entries:[],include:['react','react-dom/client','react-intl']}, esbuild:{jsx:'automatic'}, server:{host:'127.0.0.1',port:0,hmr:false},
+const { optimizeDeps } = createWorkbenchWebConfig({ command: 'serve', mode: 'development' }, { pluginBranding: false });
+const vite = await createServer({ configFile:false, root:process.cwd(), logLevel:'error', cacheDir:join(output,'vite-cache'), resolve:{dedupe:['react','react-dom','react-intl']},
+  optimizeDeps: { ...optimizeDeps, entries: [] }, esbuild:{jsx:'automatic'}, server:{host:'127.0.0.1',port:0,hmr:false},
   plugins:[{name:'negative-control',enforce:'pre',transform(code,id){
     if(process.env.OPENCRAFT_READINESS_NEGATIVE_CONTROL && id.endsWith('/browser/browser-panel.tsx'))
       return code.replace('onPresentationReady?.();','void presentationRef.current?.ready.then(() => onPresentationReady?.());');
@@ -50,8 +52,8 @@ try {
   await vite.listen();
   await writeFile(output+'/app.cjs', "const{app,BrowserWindow}=require('electron');app.setPath('userData',__dirname+'/profile');app.whenReady().then(()=>new BrowserWindow({width:390,height:844}).loadURL('about:blank'));");
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;delete env.DISPLAY;delete env.WAYLAND_DISPLAY;
-  browser=await _electron.launch({executablePath:'/opt/opencraft/runtime/browser/electron/electron',args:['--ozone-platform=headless','--ozone-override-screen-size=1600,1200','--disable-gpu','--disable-dev-shm-usage',output+'/app.cjs'],env});
-  const page=await browser.firstWindow();const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  browser=await _electron.launch({executablePath:process.env.OPENCRAFT_BROWSER_PANEL_ELECTRON ?? '/opt/opencraft/runtime/browser/electron/electron',args:['--ozone-platform=headless','--ozone-override-screen-size=1600,1200','--disable-gpu','--disable-dev-shm-usage',...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),output+'/app.cjs'],env});
+  const page=await browser.firstWindow();const errors:string[]=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   page.on('console',m=>{if(m.type()==='error')console.log(m.text());});
   await page.addInitScript('window.__name=value=>value');
   await page.setViewportSize({width:390,height:844});
@@ -59,9 +61,10 @@ try {
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
   await page.goto(vite.resolvedUrls!.local[0]!);
   // Initial Vite dependency discovery may invalidate the first fixture import.
-  try { await page.waitForFunction(()=>!!(window as any).overview,{},{timeout:15000}); }
-  catch { await page.reload(); }
-  await page.waitForFunction(()=>!!(window as any).overview,{},{timeout:120000});
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { await page.waitForFunction(() => !!(window as any).overview, {}, { timeout: 15000 }); break; }
+    catch (error) { if (attempt === 2) throw error; await page.reload(); }
+  }
   await page.evaluate(()=>document.documentElement.dataset.uiDensity='touch');
   const tap = async (locator:any) => {
     const r=await locator.boundingBox();assert.ok(r);
@@ -110,7 +113,13 @@ try {
   await open('a',false);
   await page.getByText('Unable to display this page',{exact:true}).waitFor();
   await page.screenshot({path:output+'/desktop-failed.png'});
+  await page.evaluate(() => { (window as any).throwPresentation = false; });
+  await open('suspended',false);
+  await page.getByRole('status').filter({hasText:'Tab suspended'}).waitFor();
+  assert.equal(await page.getByRole('textbox',{name:'Web address'}).getAttribute('readonly'),'');
+  assert.equal(await page.getByRole('button',{name:'Reload',exact:true}).isDisabled(),true);
+  assert.equal(await page.locator('.browser-panel__presentation-status button').count(),0);
   assert.deepEqual(errors,[]);
-  await writeFile(output+'/result.json',JSON.stringify({passed:true,checks:['touch selection with pending media','retry','timeout','late result fencing','switch away','desktop synchronous failure','light/dark']},null,2));
+  await writeFile(output+'/result.json',JSON.stringify({passed:true,checks:['touch selection with pending media','retry','timeout','late result fencing','switch away','desktop synchronous failure','suspended without retry','light/dark']},null,2));
   console.log('Browser panel readiness smoke passed');
 } finally { await browser?.close();await vite.close(); }

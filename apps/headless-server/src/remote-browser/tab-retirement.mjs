@@ -78,49 +78,58 @@ export function commitRemoteRetirement(draft, page, { threadId, advanceRevision 
 /** Every close source shares durable intent and a native retirement barrier.
  * Caller admission runs inside the commit. Once committed, cleanup belongs to
  * the tab owner and survives caller cancellation, revocation and disconnect. */
-export function retireRemotePage(service, page, replying, { admit = () => {}, threadId } = {}) {
+export function retireRemotePage(service, page, replying, { admit = () => {}, prepare, threadId } = {}) {
   if (page.retirement) return page.retirement;
-  let accepted = service.store.account(page.ownerId).pages.find(p => p.key === page.key)?.lifecycle === 'closing';
+  const record = service.store.accounts.page(page.key);
+  let accepted = record?.lifecycle === 'closing';
   let admitted, rejected;
   page.retirementIntent = new Promise((resolve, reject) => { admitted = resolve; rejected = reject; });
   void page.retirementIntent.catch(() => {});
   page.retirement = (async () => {
-    const intent = await service.commit(draft => {
-      admit();
-      return commitRemoteRetirement(draft, page, { threadId });
-    }, { ownerId: page.ownerId, keys: [page.key] });
-    accepted = true; page.closing = true;
-    for (const [owner, state] of service.store.account(page.ownerId).states) service.states.set(owner, state);
-    service.resetVisibility(page);
-    clearTimeout(page.keyTimer); clearTimeout(page.slowKeyTimer); clearTimeout(page.retirementTimer);
-    page.keyTimer = page.slowKeyTimer = page.retirementTimer = null;
-    page.controller = null; page.controlToken = null; page.controlKind = null; page.controlEpoch = (page.controlEpoch ?? 0) + 1;
-    admitted();
-    for (const request of service.requests.values()) if (request.page === page.id && request.method === 'automation') request.cancel?.();
-    for (const [ws, viewer] of service.viewers(page)) { viewer.abort?.abort(); if (ws !== replying) ws.close(1000, 'Browser tab closed'); }
-    if (intent.changed) service.metadataChanged(page.ownerId);
-    if (page.creating) await page.creating.catch(() => {});
-    if (!intent.nativeAbsent) {
-      await service.start();
-      // Unknown creation/close retains its reservation until this positive ACK.
-      await service.request(page.id, 'close');
-    }
-    // Publish completion and free capacity together, before dropping memory.
-    await service.commit(draft => {
-      draft.pages = draft.pages.filter(p => p.key !== page.key);
-      const receipt = draft.closedTabs?.find(r => r.key === page.key);
-      if (receipt) { receipt.status = 'closed'; receipt.closedAt = Date.now(); }
-      const completed = draft.closedTabs?.filter(r => r.ownerId === page.ownerId && r.status === 'closed') ?? [];
-      const retained = new Set(); let bytes = 0;
-      for (const entry of completed.slice(-256).reverse()) {
-        bytes += Buffer.byteLength(JSON.stringify(entry)); if (bytes > 512 * 1024) break;
-        retained.add(entry.key);
+    // An initial bootstrap may still be creating a tab whose logical identity
+    // is already published. Accept its close intent now to fence the late
+    // create result, then take the slot before sending any native close.
+    const bootstrapping = !page.live && !page.suspending && !record?.runtime?.suspended && record?.runtime?.kind === 'starting';
+    let unlock = bootstrapping ? undefined : await service.acquirePageActivation(page.key);
+    try {
+      const commit = authorize => service.commit(draft => {
+        authorize();
+        return commitRemoteRetirement(draft, page, { threadId });
+      }, { ownerId: page.ownerId, keys: [page.key] });
+      const intent = await (prepare && !page.closing ? prepare(commit) : commit(admit));
+      accepted = true; page.closing = true;
+      for (const [owner, state] of service.store.account(page.ownerId).states) service.states.set(owner, state);
+      service.resetVisibility(page);
+      clearTimeout(page.keyTimer); clearTimeout(page.slowKeyTimer); clearTimeout(page.retirementTimer);
+      page.keyTimer = page.slowKeyTimer = page.retirementTimer = null;
+      page.controller = null; page.controlToken = null; page.controlKind = null; page.controlEpoch = (page.controlEpoch ?? 0) + 1;
+      admitted();
+      for (const request of service.requests.values()) if (request.page === page.id && request.method === 'automation') request.cancel?.();
+      for (const [ws, viewer] of service.viewers(page)) { viewer.abort?.abort(); if (ws !== replying) ws.close(1000, 'Browser tab closed'); }
+      if (intent.changed) service.metadataChanged(page.ownerId);
+      unlock ??= await service.acquirePageActivation(page.key);
+      if (!intent.nativeAbsent) {
+        await service.start();
+        // Unknown creation/close retains its reservation until this positive ACK.
+        await service.request(page.id, 'close');
       }
-      if (draft.closedTabs) draft.closedTabs = draft.closedTabs.filter(r => r.ownerId !== page.ownerId || r.status !== 'closed' || retained.has(r.key));
-    }, { ownerId: page.ownerId });
-    page.live = false;
-    if (service.pages.get(page.key) === page) service.pages.delete(page.key);
-    service.viewers(page).clear();
+      // Publish completion and free capacity together, before dropping memory.
+      await service.commit(draft => {
+        draft.pages = draft.pages.filter(p => p.key !== page.key);
+        const receipt = draft.closedTabs?.find(r => r.key === page.key);
+        if (receipt) { receipt.status = 'closed'; receipt.closedAt = Date.now(); }
+        const completed = draft.closedTabs?.filter(r => r.ownerId === page.ownerId && r.status === 'closed') ?? [];
+        const retained = new Set(); let bytes = 0;
+        for (const entry of completed.slice(-256).reverse()) {
+          bytes += Buffer.byteLength(JSON.stringify(entry)); if (bytes > 512 * 1024) break;
+          retained.add(entry.key);
+        }
+        if (draft.closedTabs) draft.closedTabs = draft.closedTabs.filter(r => r.ownerId !== page.ownerId || r.status !== 'closed' || retained.has(r.key));
+      }, { ownerId: page.ownerId });
+      page.live = false;
+      if (service.pages.get(page.key) === page) service.pages.delete(page.key);
+      service.viewers(page).clear();
+    } finally { unlock?.(); }
     if (service.ownerConnector && service.child?.runtimeCurrent === false && !service.pages.size && !service.requests.size && !service.attachments.size) {
       const child = service.child; service.child = null; service.starting = null; child.kill();
     }

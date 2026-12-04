@@ -114,6 +114,7 @@ export interface BrowserNavigationSnapshot {
  * the only owner of navigation, loading and automation state.
  */
 export interface BrowserPageSnapshot {
+  readonly suspended?: boolean;
   readonly revision: number;
   readonly id: BrowserPageId;
   readonly ownerId: string;
