@@ -10,6 +10,7 @@ import * as popover from '@radix-ui/react-popover';
 import * as reactIntl from 'react-intl';
 import { useIntl } from '@opencraft/i18n/react';
 import * as actionIcons from '@opencraft/design-system-web/action-icons';
+import { TasksRecycleBinSurface, ValdiSurface } from '@opencraft/design-system-web/valdi-pages';
 import { combineAbortSignals } from '@opencraft/appserver-client/transport';
 import type { AppServerClient } from '@opencraft/appserver-client';
 import { legacyDirectServerProjectionFromHost } from '@opencraft/workbench-runtime';
@@ -30,6 +31,7 @@ export function trustedRendererModules() {
     '@radix-ui/react-dialog': dialog, '@radix-ui/react-popover': popover,
     'react-intl': reactIntl, '@opencraft/i18n/react': Object.freeze({ useIntl }),
     '@opencraft/design-system-web/action-icons': actionIcons,
+    '@opencraft/design-system-web/valdi-pages': Object.freeze({ TasksRecycleBinSurface, ValdiSurface }),
     '@opencraft/appserver-client/transport': Object.freeze({ combineAbortSignals }),
     '@opencraft/workbench-runtime': Object.freeze({ legacyDirectServerProjectionFromHost }),
   });
