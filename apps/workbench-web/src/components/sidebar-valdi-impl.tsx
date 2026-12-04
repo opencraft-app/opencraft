@@ -649,7 +649,7 @@ function SidebarInner(props: SidebarProps) {
   const projection = useMemo(
     () =>
       projectWorkbenchSidebarModel({
-        threads: grouping.mode || query.trim() ? directoryThreads ?? threads : threads,
+        threads: !grouping.mode && query.trim() ? directoryThreads ?? threads : threads,
         pendingDraftRows,
         activeHostId,
         activeThreadId,
