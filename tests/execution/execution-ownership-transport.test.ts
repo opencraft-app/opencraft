@@ -64,6 +64,7 @@ test("identity v1 upgrade preserves previous data and published ledger; no inven
   const next=new ThreadIdentityDatabase(path);try{assert.equal(next.outcome.status,"migrated");
     assert.deepEqual(next.database.prepare("SELECT * FROM schema_migrations WHERE version=1").get(),row);
     assert.equal(next.database.prepare("SELECT login_name FROM ioa_thread_creators").get()!.login_name,"original-label");
+    assert.equal(next.database.prepare("SELECT creator_actor_id FROM ioa_thread_creators").get()!.creator_actor_id,null);
     assert.equal(new ExecutionLeaseStore(next.database).getSubmission("t","any"),null);
   }finally{next.close();}
 });

@@ -292,7 +292,13 @@ export const STORE_MIGRATIONS = {
         "checksum": "54d6f348751c19776c29569fa98f69bcf094196e5b92d5fc67e3dae66387ffad"
       }
     ],
-    "migrations": []
+    "migrations": [
+      {
+        "version": 4,
+        "name": "0001_human_thread_creators",
+        "sql": "ALTER TABLE `ioa_thread_creators` ADD `creator_actor_id` text;--> statement-breakpoint\nALTER TABLE `ioa_thread_creators` ADD `creator_display_name` text;"
+      }
+    ]
   },
   "opencraft-host-state-database": {
     "baseline": [
@@ -382,6 +388,11 @@ export const STORE_MIGRATIONS = {
         "version": 17,
         "name": "input-delivery-lifecycle",
         "sql": "\nALTER TABLE opencraft_host_queue RENAME TO opencraft_host_queue_v16;\nDROP INDEX opencraft_host_queue_order;\nDROP INDEX opencraft_host_queue_state;\nCREATE TABLE opencraft_host_queue (\n  id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, client_id TEXT NOT NULL, input_json TEXT NOT NULL,\n  position INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL,\n  state TEXT NOT NULL CHECK(state IN ('queued','dispatching','steering','unknown','delivered','discarded','closed')),\n  target_turn_id TEXT, paused_reason TEXT, UNIQUE(thread_id,client_id)\n) STRICT;\nINSERT INTO opencraft_host_queue SELECT * FROM opencraft_host_queue_v16;\nDROP TABLE opencraft_host_queue_v16;\nCREATE INDEX opencraft_host_queue_order ON opencraft_host_queue(thread_id,position,created_at_ms);\nCREATE INDEX opencraft_host_queue_state ON opencraft_host_queue(state,thread_id);\nCREATE INDEX opencraft_host_queue_turn ON opencraft_host_queue(thread_id,target_turn_id,state);\nCREATE TABLE opencraft_input_delivery (\n  thread_id TEXT NOT NULL, client_id TEXT NOT NULL,\n  native_admission TEXT NOT NULL CHECK(native_admission IN ('pending','accepted','unknown','rejected')),\n  context_state TEXT NOT NULL CHECK(context_state IN ('unobserved','recorded')),\n  revision INTEGER NOT NULL, PRIMARY KEY(thread_id,client_id),\n  FOREIGN KEY(thread_id,client_id) REFERENCES opencraft_host_queue(thread_id,client_id)\n) STRICT;\nCREATE TABLE opencraft_turn_delivery (\n  thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,\n  outcome TEXT NOT NULL CHECK(outcome IN ('completed','interrupted','failed')),\n  observed_at_ms INTEGER NOT NULL, PRIMARY KEY(thread_id,turn_id)\n) STRICT;\nINSERT INTO opencraft_input_delivery(thread_id,client_id,native_admission,context_state,revision)\nSELECT thread_id,client_id,CASE WHEN state IN ('steering','delivered') THEN 'accepted'\n  WHEN state IN ('dispatching','unknown') THEN 'unknown' ELSE 'pending' END,'unobserved',1\nFROM opencraft_host_queue;\n"
+      },
+      {
+        "version": 18,
+        "name": "0002_human_thread_creators",
+        "sql": "ALTER TABLE `ioa_thread_creators` ADD `creator_actor_id` text;--> statement-breakpoint\nALTER TABLE `ioa_thread_creators` ADD `creator_display_name` text;"
       }
     ]
   },

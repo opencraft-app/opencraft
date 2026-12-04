@@ -11,7 +11,7 @@ export class OrchestrationControlError extends Error {constructor(readonly code:
 export interface CodexOrchestrationControlPort {
   supported():boolean;
   incarnation?():string|null;
-  request(method:string,params:Record<string,unknown>,admit?:()=>boolean):Promise<unknown>;
+  request(method:string,params:Record<string,unknown>,admit?:()=>boolean,creationContext?:TransportSubmissionContext):Promise<unknown>;
   materialize?(threadId:string):Promise<void>;
   read(threadId:string,limit:number,options?:{includeItems?:boolean}):Promise<{thread:AppServerThread}>;
   recovery(threadId:string):Readonly<RecoveryTurn>|null;
@@ -58,7 +58,8 @@ export class CodexOrchestrationControl {
     if(orchestrationRoot && object(await this.port.request('opencraft/orchestration/private-capability',{})).version!==1)throw new OrchestrationControlError(503,'Engine Host cannot defer private Thread publication');
     const fingerprint=createHash('sha256').update(JSON.stringify(settings)).digest('hex');
     let result:Record<string,unknown>;
-    try{result=object(await this.port.request('thread/start',{...start,...(orchestrationRoot?{__opencraftDeferPublication:true}:{}),__opencraftOrchestrationOperation:operationId,...(orchestrationRoot||orchestrationCrossDriver?{}:{__opencraftOrchestrationSourceThreadId:orchestrationSourceThreadId??threadId}),__opencraftOrchestrationFingerprint:fingerprint,...(orchestrationHostIncarnation?{__opencraftOrchestrationIncarnation:orchestrationHostIncarnation}:{})},admit));}
+    const creationContext = {sender:null,threadCreator:context.threadCreator};
+    try{result=object(await this.port.request('thread/start',{...start,...(orchestrationRoot?{__opencraftDeferPublication:true}:{}),__opencraftOrchestrationOperation:operationId,...(orchestrationRoot||orchestrationCrossDriver?{}:{__opencraftOrchestrationSourceThreadId:orchestrationSourceThreadId??threadId}),__opencraftOrchestrationFingerprint:fingerprint,...(orchestrationHostIncarnation?{__opencraftOrchestrationIncarnation:orchestrationHostIncarnation}:{})},admit,creationContext));}
     catch(error){if(object(object(error).data).orchestrationRejected===true)return {rejected:{status:Number(object(error).code)||503}};throw error;}
     const thread=object(result.thread),childId=text(thread.id);
     if(!childId)throw new OrchestrationControlError(502,'Native child creation has no stable identity');

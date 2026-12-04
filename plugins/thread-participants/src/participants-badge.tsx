@@ -85,10 +85,12 @@ export function createThreadParticipantsBadge(id: string, source: ThreadParticip
       if (hoverOpened.current) closeTimer.current = setTimeout(() => onOpenChange(false), HOVER_CLOSE_MS);
     };
     const { creator, people, others } = participantPeople(snapshot.data);
+    const humanCreator = snapshot.data?.humanCreator;
     const known = snapshot.data !== null;
     const recent = people.slice(-VISIBLE_PEOPLE);
-    const countLabel = intl.formatNumber(people.length);
-    const showTotal = people.length > 1;
+    const total = people.length + (humanCreator && !creator ? 1 : 0);
+    const countLabel = intl.formatNumber(total);
+    const showTotal = total > 1;
     const label = intl.formatMessage({
       id: "threadParticipants.view",
       defaultMessage: "View conversation participants",
@@ -181,14 +183,16 @@ export function createThreadParticipantsBadge(id: string, source: ThreadParticip
               onCloseAutoFocus?.(event);
             }}
           >
-            {creator ? (
+            {creator || humanCreator ? (
               <section className="thread-participants__creator-section">
                 <div className="thread-participants__heading">
                   {intl.formatMessage({ id: "threadParticipants.creator", defaultMessage: "Creator" })}
                 </div>
                 <div className="thread-participants__person">
-                  <ParticipantAvatar name={creator} />
-                  <span>{creator}</span>
+                  {creator ? <ParticipantAvatar name={creator} /> : (
+                    <span className="thread-participants__avatar" aria-hidden="true"><PersonIcon size={12} /></span>
+                  )}
+                  <span>{humanCreator?.displayName ?? creator}</span>
                 </div>
               </section>
             ) : null}

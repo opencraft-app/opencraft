@@ -361,7 +361,9 @@ input.on("line", line => {
     if (message.params.testRejectCreation) { send({ id: message.id, error: { code: -32602, message: "synthetic creation rejected" } }); return; }
     const respond = () => {
       const title = process.env.OPENCRAFT_TEST_AUTO_TITLES && message.params.threadSource === "thread_title";
-      const thread = { id: title ? `title-thread-${++nextTitleThread}` : "fixture-thread-1", preview: "", ephemeral: message.params.ephemeral === true, modelProvider: "opencraft-account-pool", createdAt: 1, updatedAt: 1, status: { type: "idle" }, turns: [] };
+      const distinct = process.env.OPENCRAFT_TEST_DISTINCT_THREADS === "1";
+      const id = title ? `title-thread-${++nextTitleThread}` : distinct ? `fixture-thread-${++nextTitleThread}` : "fixture-thread-1";
+      const thread = { id, preview: "", ephemeral: message.params.ephemeral === true, modelProvider: "opencraft-account-pool", createdAt: 1, updatedAt: 1, status: { type: "idle" }, turns: [] };
       if (title) titleThreads.add(thread.id);
       if (process.env.OPENCRAFT_TEST_CLI_MODEL_OPTIONS === "1") {
         threadMetadata.set(thread.id, { cwd: message.params.cwd, model: "fixture-model", reasoningEffort: "medium" });

@@ -22,6 +22,8 @@ import { createCodexEnvironmentLaunch } from "../../apps/codex-core/src/environm
 import { startOrchestrationCallbackRelay } from "../../apps/codex-core/src/orchestration-callback-lane.js";
 import { GitExecutionAuthority } from "../../apps/headless-server/src/git-execution-authority.js";
 import { codexTurnAdmission } from "../../apps/headless-server/src/environment-launch-admission.js";
+import { createThreadParticipantsMetadata } from "@opencraft/plugin-thread-participants/server";
+import { THREAD_PARTICIPANTS_LIST } from "@opencraft/plugin-thread-participants/contract";
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -518,6 +520,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       started: () => {},
     },
     codexDataDirectory: join(root, "codex"),
+    createThreadMetadata: createThreadParticipantsMetadata(),
     artifactDirectory: join(root, "artifacts"),
     environmentLaunch: environmentPort,
     environmentMetadata: {
@@ -838,6 +841,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   // Orchestration prepare + idempotent create spawns a deterministic Bridge child thread directly.
   const orchContext = {
     sender: null,
+    threadCreator: { actorId: "human://fixture/alice", displayName: "Alice" },
     orchestrationOperationId: "spawn-op-1",
     orchestrationCanAdmit: () => true,
   };
@@ -863,6 +867,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   );
   assert.equal(child1.threadId, child2.threadId);
   assert.match(child1.threadId, /^bridge:codex:orch-[0-9a-f]{32}$/);
+  const childParticipants = await rpc("child-participants", THREAD_PARTICIPANTS_LIST, { threadIds: [child1.threadId] });
+  assert.deepEqual(childParticipants.data[0]?.humanCreator, orchContext.threadCreator);
+  assert.equal(childParticipants.data[0]?.creator, null);
 
   const childRead = await rpc("9", "thread/read", { threadId: child1.threadId, includeTurns: false }, aliceContext);
   assert.equal(childRead.thread.parentThreadId, "bridge:codex:parent");

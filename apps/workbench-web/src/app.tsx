@@ -2703,6 +2703,7 @@ export function App({
               threads={serverSpaces.filter(ordinaryThreads)}
               pendingDraftRows={pendingDraftRows}
               threadCatalogs={multiHostCatalog.catalogs}
+              onLoadMoreThreadCatalog={() => { void multiHostCatalog.loadMore(); }}
               threadCatalogDiscovery={multiHostCatalog.discovery}
               {...sidebarCommands}
               managementNavigation={sidebarManagementNavigation}
