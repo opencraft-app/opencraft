@@ -228,13 +228,45 @@ export function patchDesktopEvents(source, version) {
 const cursorHash = "757f13a67d409d87ec4ff8129343b3bc230a8b9215cde1a51603c422b18af631";
 const cursorAnchor = "      this._updatePosition();\n      var target = document.elementFromPoint(clientX, clientY);";
 const cursorProjection = "      this._position.x -= this._hotSpot.x;\n      this._position.y -= this._hotSpot.y;\n" + cursorAnchor;
+// The fallback (touch) cursor decides its visibility by hit testing the
+// document. A host may mount the decoder inside an open shadow root, where the
+// document only reports the shadow host; follow open roots to the real target.
+const cursorFallbackLine = "var useFallback = !_browser.supportsCursorURIs || _browser.isTouchDevice;";
+const cursorHitTest = `${cursorFallbackLine}
+// OpenCraft: follow open shadow roots so an embedded decoder can show its cursor.
+function opencraftElementFromPoint(x, y) {
+  var target = document.elementFromPoint(x, y);
+  while (target && target.shadowRoot) {
+    var inner = target.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === target) break;
+    target = inner;
+  }
+  return target;
+}`;
+const cursorEdits = [
+  [cursorAnchor, cursorProjection],
+  [cursorFallbackLine, cursorHitTest],
+  ["      var target = document.elementFromPoint(clientX, clientY);", "      var target = opencraftElementFromPoint(clientX, clientY);"],
+  ["      var target = document.elementFromPoint(event.clientX, event.clientY);", "      var target = opencraftElementFromPoint(event.clientX, event.clientY);"],
+  ["          target = document.elementFromPoint(event.clientX, event.clientY);", "          target = opencraftElementFromPoint(event.clientX, event.clientY);"],
+];
 export function patchCursorHotspot(source, version) {
   if (version !== "1.5.0") throw new Error("Review the noVNC cursor patch before upgrading");
   source = source.replace(/\n$/, "");
-  const original = source.replace(cursorProjection, cursorAnchor);
+  let original = source;
+  for (const [before, after] of [...cursorEdits].reverse()) original = original.replace(after, before);
   if (hash(original) !== cursorHash) throw new Error("noVNC source differs from the reviewed cursor");
-  if (original.split(cursorAnchor).length !== 2) throw new Error("noVNC cursor patch anchor changed");
-  return original.replace(cursorAnchor, cursorProjection);
+  let patched = original;
+  const generations = [original];
+  for (const [before, after] of cursorEdits) {
+    if (patched.split(before).length !== 2) throw new Error("noVNC cursor patch anchor changed");
+    patched = patched.replace(before, after);
+    generations.push(patched);
+  }
+  // Only the pristine file, the hotspot-only generation or the complete patch
+  // may be upgraded in place; never accept an arbitrary subset of hit tests.
+  if (![original, generations[1], patched].includes(source)) throw new Error("Incomplete noVNC cursor patch");
+  return patched;
 }
 
 if (process.argv[1] && existsSyncEntry(process.argv[1]) && realpathSyncEntry(process.argv[1]) === realpathSyncEntry(new URL(import.meta.url))) {

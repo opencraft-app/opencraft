@@ -111,25 +111,47 @@ test("installed media lifecycle pauses producer requests and fences rapid contin
 });
 
 
-test("pinned cursor hotspot patch is installed, idempotent and refuses unknown or partial changes", () => {
-  const source = readFileSync(join(novncRoot, "lib/util/cursor.js"), "utf8");
+const hotspotLines = "      this._position.x -= this._hotSpot.x;\n      this._position.y -= this._hotSpot.y;\n";
+const shadowHitTests = [
+  ["      var target = opencraftElementFromPoint(clientX, clientY);", "      var target = document.elementFromPoint(clientX, clientY);"],
+  ["      var target = opencraftElementFromPoint(event.clientX, event.clientY);", "      var target = document.elementFromPoint(event.clientX, event.clientY);"],
+  ["          target = opencraftElementFromPoint(event.clientX, event.clientY);", "          target = document.elementFromPoint(event.clientX, event.clientY);"],
+];
+const installedCursor = () => readFileSync(join(novncRoot, "lib/util/cursor.js"), "utf8");
+const cursorHelper = source => {
+  const start = source.indexOf("function opencraftElementFromPoint(");
+  const end = source.indexOf("\n}\n", start) + 2;
+  assert.ok(start >= 0 && end > start, "installed cursor must contain the shadow-aware hit test");
+  return source.slice(start, end);
+};
+
+test("pinned cursor patch is installed, idempotent and refuses unknown or partial changes", () => {
+  const source = installedCursor();
   assert.equal(patchCursorHotspot(source, "1.5.0"), source);
-  const original = source.replace("      this._position.x -= this._hotSpot.x;\n      this._position.y -= this._hotSpot.y;\n", "");
-  assert.notEqual(original, source);
+  let hotspotOnly = source.replace(/\n\/\/ OpenCraft: follow open shadow roots[\s\S]*?\n\}\n/u, "\n");
+  for (const [after, before] of shadowHitTests) hotspotOnly = hotspotOnly.replace(after, before);
+  assert.doesNotMatch(hotspotOnly, /opencraftElementFromPoint/u);
+  const original = hotspotOnly.replace(hotspotLines, "");
+  assert.notEqual(original, hotspotOnly);
+  // Pristine npm files and the previous hotspot-only generation both upgrade.
   assert.equal(patchCursorHotspot(original, "1.5.0"), source);
+  assert.equal(patchCursorHotspot(hotspotOnly, "1.5.0"), source);
   assert.throws(() => patchCursorHotspot(source, "1.6.0"));
   assert.throws(() => patchCursorHotspot(source + "// unknown edit", "1.5.0"));
   assert.throws(() => patchCursorHotspot(source.replace("      this._position.y -= this._hotSpot.y;\n", ""), "1.5.0"));
+  // A subset of hit tests would leave a cursor that hides on some paths.
+  assert.throws(() => patchCursorHotspot(source.replace(...shadowHitTests[2]), "1.5.0"), /Incomplete/u);
+  assert.throws(() => patchCursorHotspot(original.replace(...shadowHitTests[0].slice().reverse()), "1.5.0"));
 });
 
 test("managed touch cursor renders its decoded hotspot at the sent client point", () => {
-  const source = readFileSync(join(novncRoot, "lib/util/cursor.js"), "utf8");
+  const source = installedCursor();
   const start = source.indexOf('    key: "move",');
   const end = source.indexOf('  }, {', start);
   assert.ok(start >= 0 && end > start);
   for (const viewport of [undefined, { offsetLeft: 15, offsetTop: 37 }]) {
     const hitTests = [];
-    const move = runInNewContext(`({${source.slice(start, end)}}).value`, {
+    const move = runInNewContext(`${cursorHelper(source)}; ({${source.slice(start, end)}}).value`, {
       useFallback: true, window: { visualViewport: viewport },
       document: { elementFromPoint: (x, y) => { hitTests.push([x, y]); return null; } },
     });
@@ -141,4 +163,26 @@ test("managed touch cursor renders its decoded hotspot at the sent client point"
       assert.deepEqual(hitTests.at(-1), [100, 200], "hit testing remains in the original client coordinate space");
     }
   }
+});
+
+test("touch cursor hit testing reaches a decoder canvas inside open shadow roots", () => {
+  const source = installedCursor();
+  // An embedded Workbench host only reports itself to document hit tests.
+  const canvas = { shadowRoot: null };
+  const inner = { shadowRoot: { elementFromPoint: () => canvas } };
+  const host = { shadowRoot: { elementFromPoint: () => inner } };
+  const calls = [];
+  const hit = runInNewContext(`${cursorHelper(source)}; opencraftElementFromPoint`, {
+    document: { elementFromPoint: (x, y) => { calls.push([x, y]); return host; } },
+  });
+  assert.equal(hit(40, 60), canvas, "nested open roots resolve to the actual target");
+  assert.deepEqual(calls, [[40, 60]]);
+  const plain = { shadowRoot: null };
+  const light = runInNewContext(`${cursorHelper(source)}; opencraftElementFromPoint`, { document: { elementFromPoint: () => plain } });
+  assert.equal(light(1, 2), plain, "ordinary documents keep the native hit test");
+  const empty = { shadowRoot: { elementFromPoint: () => null } };
+  const outside = runInNewContext(`${cursorHelper(source)}; opencraftElementFromPoint`, { document: { elementFromPoint: () => empty } });
+  assert.equal(outside(1, 2), empty, "a point outside the shadow content keeps the host");
+  assert.equal((source.match(/document\.elementFromPoint\(/gu) ?? []).length, 1,
+    "every cursor visibility decision must go through the shadow-aware hit test");
 });
