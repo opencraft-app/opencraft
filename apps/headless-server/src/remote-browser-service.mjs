@@ -671,7 +671,10 @@ export class RemoteBrowserService {
       const token = page.controlToken;
       page.controller = null; page.controlToken = null; page.controlKind = null; page.controlEpoch = (page.controlEpoch ?? 0) + 1;
       for (const request of this.requests.values()) if (request.page === page.id && request.method === 'automation' && request.control === token) request.cancel?.();
-      if (!page.closing && page.live) void this.controlQueue(page, () => this.request(page.id, 'control', { token: null })).catch(() => {});
+      if (!page.closing && page.live) void this.controlQueue(page, () => {
+        if (page.closing || !page.live || this.store.accounts.page(page.key)?.runtime?.kind === 'stopping') return;
+        return this.request(page.id, 'control', { token: null });
+      }).catch(() => {});
     }
     this.controlChanged(page);
     if (!page.closing) void this.visibility(page).catch(() => {});

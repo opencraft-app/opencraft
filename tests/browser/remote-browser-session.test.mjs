@@ -613,6 +613,29 @@ test('an uncertain release holds the reservation until a retry ACK, then a queue
   } finally { closing.resolve(); await f.close(); }
 });
 
+test('a viewer disconnect during archival teardown does not issue native control after close', async () => {
+  const f = await fixture();
+  const close = Promise.withResolvers(), closeStarted = Promise.withResolvers();
+  try {
+    const binding = await dormantServiceTab(f.service);
+    const viewer = await f.connect('owner');
+    await viewer.call('open', { lease: binding.lease, multiView: true, visible: true });
+    await viewer.call('control', { action: 'human' });
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, ...args) => {
+      if (method === 'close') { closeStarted.resolve(); await close.promise; }
+      return request(id, method, ...args);
+    };
+    const archiving = f.service.releaseThread(binding.hostId, binding.threadId);
+    await closeStarted.promise;
+    const commands = f.service.commands.length;
+    await viewer.detach();
+    assert.equal(f.service.commands.length, commands);
+    close.resolve(); await archiving;
+    assert.equal((await f.service.catalog('owner', binding.authorize)).capacity.accountUsed, 0);
+  } finally { close.resolve(); await f.close(); }
+});
+
 test('service recovers a dormant tab without a viewer and preserves metadata revisions and saved native configuration', async () => {
   const f = await fixture();
   try {
