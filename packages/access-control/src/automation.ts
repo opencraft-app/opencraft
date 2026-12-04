@@ -77,8 +77,12 @@ export function parseAutomationSchedule(value: unknown): AutomationSchedule {
   try { localMinute(0,timezone); } catch { throw new AutomationError('invalid_timezone'); }
   return {kind:'cron',expression,timezone};
 }
+export function importedWindowEnded(schedule: Automation['schedule'], now: number): boolean {
+  return schedule.kind === 'imported' && schedule.window?.endAt != null && now >= schedule.window.endAt;
+}
+
 export function importedOccurrence(value: Automation, now: number): string | null {
-  if (value.schedule.kind !== 'imported' || !value.legacy) return null;
+  if (value.schedule.kind !== 'imported' || !value.legacy || importedWindowEnded(value.schedule, now)) return null;
   const at = value.schedule.nextRunAt;
   return at !== null && at <= now ? `schedule:${value.legacy.scheduleId}:${at}` : null;
 }

@@ -606,9 +606,11 @@ export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPause
         if (dshExecutable) {
           const path = join(modelDirectory, "models.json");
           const catalog = JSON.parse(await readFile(path, "utf8"));
-          catalog.providers.push({
-            ...catalog.providers[0], id: "native-schedule-fixture", protocol: "openai-completions",
-          });
+          if (!catalog.providers.some(({ id }) => id === "native-schedule-fixture")) {
+            catalog.providers.push({
+              ...catalog.providers[0], id: "native-schedule-fixture", protocol: "openai-completions",
+            });
+          }
           catalog.defaultModel = { providerId: "native-schedule-fixture", modelId };
           await json(path, catalog);
         }

@@ -8,7 +8,8 @@ import { openManagedDatabase } from '../../packages/sqlite-node/src/index';
 import { ActorStore } from '../../packages/access-control/src/actors';
 import { OrchestrationRuntimeWorker } from '../../packages/access-control/src/orchestration-runtime-store';
 import { ProjectAutomations, type AutomationExecution, type AutomationStorage } from '../../packages/access-control/src/automation-runtime';
-import { automationOccurrence, automationRunKey, parseAutomationSchedule } from '../../packages/access-control/src/automation';
+import { automationOccurrence, automationRunKey, importedRunKey, parseAutomationSchedule, type Automation } from '../../packages/access-control/src/automation';
+import { writeImportedAutomations } from '../../packages/access-control/src/automation-import';
 import { AppHostServer } from '@opencraft/app-host-server';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
 import { createThreadOrchestrationExecution } from '@opencraft/access-control/thread-orchestration-execution';
@@ -149,6 +150,67 @@ test('confirmed review preserves the uncertain receipt and resumes at a future o
   assert.equal(dispatches, 2);
   assert.deepEqual((await runs()).map(run => [run.occurrenceId, run.state]),
     [[unknown.occurrenceId, 'unknown'], ['utc-' + (instant + 120_000), 'completed']]);
+});
+
+test('an imported plan ends at the original window without admitting an expired occurrence', async t => {
+  const f = await fixture(t, {
+    canManageImported: () => true,
+    async authorizeExisting(serverId, target) {
+      return { serverId, target: { ...target, environment: 'host' }, projectId: null,
+        permissionProfile: 'read-only', permissionSnapshot: 'scope' };
+    },
+  });
+  function imported(id: string, nextRunAt: number, endAt: number): Automation {
+    return {
+      id, serverId: 'server', projectId: null, creatorActorId: '', grantId: '', revision: 1, enabled: false,
+      blockedReason: 'authorization_required', permissionProfile: '', concurrencyPolicy: 'skip',
+      failurePolicy: { consecutiveFailures: 3 }, createdAt: f.now(),
+      target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Imported prompt', environment: 'host' },
+      legacy: { scheduleId: id, status: 'active', createdBy: null, permissions: null, skills: [] },
+      schedule: { kind: 'imported', anchorAt: nextRunAt, nextRunAt, intervalMinutes: 1, calendar: null, timeZone: 'UTC',
+        window: { startAt: null, endAt, weekdays: [0, 1, 2, 3, 4, 5, 6] } },
+    };
+  }
+  const expired = imported('legacy-expired', f.now() - 1000, f.now());
+  const expiresOnTick = imported('legacy-expires-at-tick', f.now() + 1000, f.now() + 2000);
+  const occurrenceId = 'schedule:' + expired.id + ':' + (f.now() - 1000);
+  const key = importedRunKey(expired.id, occurrenceId);
+  expired.reviewRunKey = key;
+  const old = { id: occurrenceId, state: 'waiting' };
+  writeImportedAutomations(f.owner.database, [expired, expiresOnTick], [{
+    key, automationId: expired.id, occurrenceId, revision: expired.revision,
+    state: 'unknown', at: f.now() - 1000, result: { legacy: old },
+  }]);
+  const reauthorize = (task: Automation) => f.service.command(
+    f.caller, 'reauthorize', { id: task.id, revision: task.revision }, 'authorize-' + task.id,
+  ) as Promise<Automation>;
+  const ended = await reauthorize(expired);
+  assert.equal(ended.enabled, false);
+  assert.equal(ended.legacy?.status, 'completed');
+  assert.equal(ended.reviewRunKey, undefined);
+  const pending = await reauthorize(expiresOnTick);
+  assert.equal(pending.enabled, true);
+
+  f.advance(2000);
+  await assert.rejects(f.worker.automation('claim', {
+    id: pending.id, revision: pending.revision, occurrenceId: 'schedule:' + pending.id + ':' + (instant + 1000),
+  }, f.now()), { code: 'automation_revision_conflict' });
+  await f.service.tick();
+  await f.flush();
+
+  const closed = await f.service.command(f.caller, 'show', { id: pending.id }) as Automation;
+  assert.equal(closed.enabled, false);
+  assert.equal(closed.legacy?.status, 'completed');
+  assert.equal(f.calls(), 0);
+  assert.deepEqual(await f.service.command(f.caller, 'runs', { id: pending.id }), { items: [], nextCursor: null });
+  const { items } = await f.service.command(f.caller, 'runs', { id: expired.id }) as {
+    items: { key: string; occurrenceId: string; state: string; result: unknown }[];
+  };
+  assert.equal(items.length, 1);
+  assert.equal(items[0].key, key);
+  assert.equal(items[0].occurrenceId, occurrenceId);
+  assert.equal(items[0].state, 'failed');
+  assert.deepEqual(items[0].result, { legacy: old, reason: 'schedule_window_ended' });
 });
 
 test('running overlap is skipped; restart creates unknown without replay',async t=>{

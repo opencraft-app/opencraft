@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
 import { cp, readFile, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import {
@@ -12,10 +10,9 @@ import {
   readHistory,
   withLegacyCodexSchedule,
 } from "./legacy-codex-schedule.mjs";
-import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
+import { migrateLegacySchedules, startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
 import { verifyScheduledScript, withScriptHost } from "./scheduled-script.mjs";
 import { exerciseAutomationLifecycle, exerciseStaleReviewConfirmation } from "./automation-lifecycle.mjs";
-const exec = promisify(execFile);
 
 const [baseline, candidateArg, mode] = process.argv.slice(2);
 assert.ok(
@@ -34,9 +31,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   const { dataDirectory, origin, seed, serverId } = fixture;
   const backup = join(dirname(dataDirectory), "before-automation-import");
   await cp(dataDirectory, backup, { recursive: true });
-  const migrate = async (directory, action) => JSON.parse((await exec(process.execPath, [
-    join(candidate, "runtime/automation-migrate.mjs"), directory, action,
-  ])).stdout);
+  const migrate = (directory, action) => migrateLegacySchedules(candidate, directory, action);
   const imported = await migrate(dataDirectory, "import");
   assert.deepEqual(await migrate(dataDirectory, "import"), imported);
   assert.deepEqual(imported.plans, { imported: 2, archived: 0 });

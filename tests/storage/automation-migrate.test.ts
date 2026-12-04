@@ -53,6 +53,8 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     updatedAt: at - 1000,
   };
   const paused = { ...active, threadId: "pi_fixture", status: "paused", createdBy: null };
+  const dsh = { ...paused, threadId: "dsh_fixture" };
+  const dshAcp = { ...paused, threadId: "dsh_acp_fixture" };
   const occurrence = {
     id: "schedule:same-id:" + at,
     scheduleId: active.id,
@@ -70,6 +72,8 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     state: "completed",
   };
   for (const [engine, plan] of [
+    ["agent", dshAcp],
+    ["agent", dsh],
     ["codex", active],
     ["pi", paused],
   ] as const) {
@@ -99,14 +103,14 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
   }
   const result = await run(source, "import");
   assert.deepEqual(await run(source, "import"), result);
-  assert.deepEqual(result.plans, { imported: 2, archived: 0 });
+  assert.deepEqual(result.plans, { imported: 3, archived: 1 });
   assert.deepEqual(result.runs, { imported: 1, archived: 1 });
   const archive = JSON.parse(await readFile(join(source, result.archive), "utf8"));
   assert.deepEqual(
     archive.plans.map((row: any) => row.value),
-    [active, paused],
+    [dshAcp, dsh, active, paused],
   );
-  assert.equal(new Set(archive.plans.map((row: any) => row.id)).size, 2);
+  assert.equal(new Set(archive.plans.map((row: any) => row.id)).size, 4);
   assert.deepEqual(
     archive.runs.map((row: any) => row.value),
     [orphan, occurrence],
@@ -115,6 +119,18 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
 
   const server = await openServerDatabase(source);
   try {
+    const [acpArchive, dshImport] = archive.plans.filter((plan: any) => plan.source === "agent");
+    assert.equal(acpArchive.disposition, "archived");
+    assert.equal(dshImport.disposition, "imported");
+    const definition = server.database.prepare("SELECT value FROM project_automations WHERE id=?");
+    assert.equal(definition.get(acpArchive.id), undefined);
+    const dshTask = JSON.parse(String(definition.get(dshImport.id)?.value));
+    assert.equal(dshTask.serverId, "server:1ec536df-8c2d-4353-8ff2-306201de0311:dsh");
+    assert.equal(dshTask.target.threadId, dsh.threadId);
+    assert.equal(dshTask.target.environment, "opencraft-server");
+    assert.equal(dshTask.legacy.status, "paused");
+    assert.equal(dshTask.enabled, false);
+    assert.equal(dshTask.blockedReason, "authorization_required");
     const codexId = archive.plans.find((plan: any) => plan.source === "codex").id;
     const task = JSON.parse(
       String(server.database.prepare("SELECT value FROM project_automations WHERE id=?").get(codexId)?.value),

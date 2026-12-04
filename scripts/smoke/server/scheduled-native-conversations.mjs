@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { permissionModeProfileId } from "@opencraft/appserver-protocol";
 import { encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
+import { openConversationScheduleStore } from "@opencraft/host-schedules";
 import { connect, readHistory, withLegacyCodexSchedule } from "./legacy-codex-schedule.mjs";
-import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
+import { migrateLegacySchedules, startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
 
 const [baseline, candidate, dsh] = process.argv.slice(2);
 assert.equal(
@@ -15,7 +16,7 @@ assert.equal(
 
 await withLegacyCodexSchedule(baseline, async (fixture) => {
   const { origin, workspace, machineId } = fixture;
-  const { browser: initialBrowser, cli } = await startScheduledFixture(fixture, resolve(candidate), {
+  const { browser: initialBrowser, cli, startRelease } = await startScheduledFixture(fixture, resolve(candidate), {
     dsh: resolve(dsh),
   });
   let browser = initialBrowser;
@@ -235,6 +236,34 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         received.map((turn) => [turn.id, turn.status]),
         [[settled.result.targetTurnId, "completed"]],
       );
+      if (engine === "dsh" && !legacySchedules) {
+        web.close();
+        await fixture.stopCandidate();
+        const plan = { ...legacySchedule, id: "native-dsh-cutover", revision: 2, status: "paused",
+          createdBy: "Legacy DSH owner", updatedAt: Date.now() };
+        const { database } = openConversationScheduleStore(join(fixture.dataDirectory, "agent/conversation-schedules.sqlite"), "write");
+        try {
+          database.prepare("INSERT INTO schedules VALUES(?,?)").run(threadId, JSON.stringify(plan));
+        } finally {
+          database.close();
+        }
+        const receipt = await migrateLegacySchedules(resolve(candidate), fixture.dataDirectory, "import");
+        assert.deepEqual(receipt.plans, { imported: 2, archived: 0 });
+        await startRelease();
+        const { items } = await cli("automation", "list", "--conversation", encodeConversationRef(ref));
+        const imported = items.find((item) => item.legacy?.scheduleId === plan.id);
+        assert.equal(imported?.serverId, serverId);
+        assert.equal(imported.target.environment, "opencraft-server");
+        assert.equal(imported.enabled, false);
+        assert.equal(imported.blockedReason, "authorization_required");
+        const authorized = await cli("automation", "reauthorize", imported.id,
+          "--revision", String(imported.revision), "--key", "authorize-imported-dsh");
+        assert.ok(authorized.grantId);
+        assert.equal(authorized.id, imported.id);
+        assert.equal(authorized.enabled, false);
+        assert.equal(authorized.legacy.status, "paused");
+        assert.deepEqual(authorized.schedule, imported.schedule);
+      }
       console.log(
         JSON.stringify({
           engine,

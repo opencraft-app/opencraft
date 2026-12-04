@@ -6,7 +6,7 @@ import type { SqlDatabase } from '@opencraft/sql';
 import { conversationRef, type ConversationReceipt, type ConversationRef } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import { canonical } from './orchestration-ledger.js';
-import { automationCreationKey, AutomationError, automationFields, automationRecord, automationRunKey, automationText, importedOccurrence, importedRunKey, nextImportedOccurrence, parseAutomationSchedule,
+import { automationCreationKey, AutomationError, automationFields, automationRecord, automationRunKey, automationText, importedOccurrence, importedRunKey, importedWindowEnded, nextImportedOccurrence, parseAutomationSchedule,
   parseAutomationTarget, type Automation, type AutomationRun, type AutomationTarget } from './automation.js';
 
 export interface AutomationGrant {
@@ -278,8 +278,10 @@ export class AutomationLedger {
           value.projectId = grant.projectId;
           value.permissionProfile = grant.permissionProfile;
           delete value.blockedReason;
-          if (firstGrant && value.legacy && value.schedule.kind === 'imported')
+          if (firstGrant && value.legacy && value.schedule.kind === 'imported') {
+            this.expireImportedWindow(value);
             value.enabled = value.legacy.status === 'active' && !value.reviewRunKey && value.schedule.nextRunAt !== null;
+          }
         }
         if (existing) {
           value.scheduledAfter = this.now;
@@ -304,11 +306,10 @@ export class AutomationLedger {
           if (command === 'resume') {
             if (value.reviewRunKey) throw new AutomationError('automation_reconciliation_required', 409);
             const at = value.schedule.nextRunAt;
-            if (value.legacy.status === 'completed' || at === null) throw new AutomationError('automation_no_future_occurrence', 409);
+            if (value.legacy.status === 'completed' || at === null || importedWindowEnded(value.schedule, this.now))
+              throw new AutomationError('automation_no_future_occurrence', 409);
             const oneShot = !value.schedule.calendar && value.schedule.intervalMinutes === null;
-            const remainingWindow = value.schedule.window?.endAt;
-            const next = at >= this.now || oneShot && (remainingWindow == null || this.now < remainingWindow)
-              ? at : nextImportedOccurrence(value.schedule, this.now);
+            const next = at >= this.now || oneShot ? at : nextImportedOccurrence(value.schedule, this.now);
             if (next === null) throw new AutomationError('automation_no_future_occurrence', 409);
             value.schedule.nextRunAt = next;
             value.legacy.status = 'active';
@@ -345,7 +346,35 @@ export class AutomationLedger {
     value.revision++;
     this.write(value);
   }
-  eligible(): Automation[] {return this.all('SELECT value FROM project_automations WHERE enabled=1 AND deleted=0').map(row=>JSON.parse(String(row.value)));}
+  private expireImportedWindow(value: Automation): boolean {
+    if (value.legacy?.status !== 'active' || !importedWindowEnded(value.schedule, this.now)) return false;
+    // Claims made within the window may still complete; no new claim is eligible.
+    if (this.row("SELECT 1 FROM automation_runs WHERE automation_id=? AND state IN ('admitted','running') LIMIT 1", value.id))
+      return false;
+    value.enabled = false;
+    value.legacy.status = 'completed';
+    // An old waiting occurrence had not been admitted. End it with the plan
+    // while preserving its source receipt. Other uncertain runs still need review.
+    for (const row of this.all(`SELECT value FROM automation_runs WHERE automation_id=? AND state='unknown'
+      AND json_extract(value, '$.reviewedAt') IS NULL AND json_extract(value, '$.result.legacy.state')='waiting'`, value.id)) {
+      const run = JSON.parse(String(row.value)) as AutomationRun;
+      this.storeRun({ ...run, state: 'failed', result: { ...automationRecord(run.result), reason: 'schedule_window_ended' } });
+    }
+    if (value.reviewRunKey && !this.row("SELECT 1 FROM automation_runs WHERE key=? AND state='unknown'", value.reviewRunKey))
+      this.nextReview(value);
+    return true;
+  }
+  eligible(): Automation[] {
+    return this.all('SELECT value FROM project_automations WHERE enabled=1 AND deleted=0')
+      .map(row => JSON.parse(String(row.value)) as Automation)
+      .filter(value => {
+        if (!importedWindowEnded(value.schedule, this.now)) return true;
+        this.db.transaction(() => {
+          if (this.expireImportedWindow(value)) this.write(value);
+        });
+        return false;
+      });
+  }
   recover(): void {
     this.db.transaction(()=>{
       for(const row of this.all("SELECT value FROM automation_runs WHERE state IN ('admitted','running','unknown')")) {
@@ -379,7 +408,7 @@ export class AutomationLedger {
         }
         return { run: JSON.parse(String(old.value)), fresh: false };
       }
-      if(value.revision!==revision || !value.enabled
+      if(value.revision!==revision || !value.enabled || importedWindowEnded(value.schedule, this.now)
         || value.scheduledAfter !== undefined && occurrenceId.startsWith('utc-') && Number(occurrenceId.slice(4)) <= value.scheduledAfter)
         throw new AutomationError('automation_revision_conflict',409);
       if (naturalImport && (importedOccurrence(value, this.now) !== occurrenceId || value.reviewRunKey))

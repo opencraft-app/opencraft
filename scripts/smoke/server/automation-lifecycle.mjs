@@ -239,6 +239,10 @@ export async function exerciseAutomationLifecycle({
       assert.equal(editedImport.target.prompt, editedPrompt);
       assert.equal(editedImport.enabled, false);
       assert.deepEqual(editedImport.schedule, importedPausedPlan.schedule);
+      await page.goto(origin + "/overhome");
+      const launcher = page.getByRole("list", { name: "Applications", exact: true });
+      await launcher.waitFor();
+      assert.equal(await launcher.locator('[data-miniapp-id="opencraft.schedules.app"]').count(), 0);
     }
     await context.close();
   } finally {

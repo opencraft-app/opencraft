@@ -7,6 +7,13 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
+export async function migrateLegacySchedules(candidate, directory, action) {
+  const { stdout } = await exec(process.execPath, [
+    join(candidate, "runtime/automation-migrate.mjs"), directory, action,
+  ]);
+  return JSON.parse(stdout);
+}
+
 export async function waitFor(read, label, timeout = 40_000) {
   const deadline = Date.now() + timeout;
   let last;
@@ -54,7 +61,8 @@ export async function startScheduledFixture(fixture, candidate, options = {}) {
     ].join("\n"),
     { mode: 0o600 },
   );
-  await fixture.startCandidate(candidate, { ...options, sshConfig });
+  const startRelease = () => fixture.startCandidate(candidate, { ...options, sshConfig });
+  await startRelease();
   const login = await fixture.login();
   assert.equal(login.actorId, actorId);
   const browser = login.browser;
@@ -90,5 +98,5 @@ export async function startScheduledFixture(fixture, candidate, options = {}) {
     "--default",
   );
   assert.equal(connection.actor.id, actorId);
-  return { browser, cli };
+  return { browser, cli, startRelease };
 }
