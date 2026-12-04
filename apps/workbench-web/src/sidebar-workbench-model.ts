@@ -266,6 +266,10 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
     .sort((a, b) => a[1].localeCompare(b[1]))
     .map(([id, label]) => ({ id, label }));
 
+  const isCachedNavigationAnchor = (thread: SidebarThread) =>
+    thread.interactionAvailable === false &&
+    ((thread.connectionHostId === activeHostId && thread.id === activeThreadId) ||
+      (thread.connectionHostId === pendingHostId && thread.id === pendingThreadId));
   const references = threads
     .filter((thread) => thread.visibility !== "hidden")
     .map((thread) => ({
@@ -274,6 +278,7 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
       updatedAt: thread.updatedAt,
       pinned: thread.pinned,
       createdByViewer: thread.createdByViewer,
+      ...(thread.interactionAvailable === false ? { creatorMetadataAvailable: false } : {}),
     }));
 
   const allowedReferences = threadListGrouping?.filterThreads?.(references) ?? references;
@@ -291,7 +296,8 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
   const matching = threads.filter(
     (thread) =>
       thread.visibility !== "hidden" &&
-      (thread.accessMode === "private" || allowedSet.has(sidebarThreadIdentity(thread))) &&
+      (!groupingSnapshot.mode || thread.interactionAvailable !== false || isCachedNavigationAnchor(thread)) &&
+      (thread.accessMode === "private" || isCachedNavigationAnchor(thread) || allowedSet.has(sidebarThreadIdentity(thread))) &&
       (!serverFilter.serverId || thread.serverOrigin.serverId === serverFilter.serverId) &&
       (!needle || thread.title.toLocaleLowerCase().includes(needle)),
   );

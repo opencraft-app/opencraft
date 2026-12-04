@@ -8,6 +8,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {useHostThreadCatalogQueries} from '/apps/workbench-web/src/runtime/use-host-thread-catalog-queries';
 import {loadMoreHostThreadCatalogs} from '/apps/workbench-web/src/runtime/host-thread-catalog';
 import {Sidebar} from '/apps/workbench-web/src/components/sidebar';
+import {CreatorGrouping} from '/plugins/thread-participants/src/creator-grouping';
 import {projectAppServerThread,legacyDirectServerProjectionFromHost} from '@opencraft/workbench-runtime';
 import {createIntlTestRoot} from '/tests/fixtures/intl-root';
 import {UiPreferencesProvider,openWorkbenchUiPreferences} from '/apps/workbench-web/src/runtime/ui-preferences-runtime';
@@ -27,15 +28,20 @@ let releaseContinuation;
 const continuation=new Promise(resolve=>{releaseContinuation=resolve});
 const runtime={getSnapshot:()=>({phase:'ready'}),resources:{threads:{async list({cursor,limit}){const start=Number(cursor??0);const result={data:rows.slice(start,start+limit),nextCursor:start+limit<rows.length?String(start+limit):null};reads.push({cursor,limit,count:result.data.length,bytes:new TextEncoder().encode(JSON.stringify(result)).length});if(cursor!==null)await continuation;else performance.mark('pagination-first-page');return result;}}}};
 const registry={peekRuntime:()=>runtime,ensureConnected:async()=>runtime};
-const listeners=new Set();
-let modeSnapshot={revision:0,mode:null,modes:[],hideRowBadge:false,notice:null};
 const watchedIds=new Set();
-const grouping={id:'creators',getSnapshot:()=>modeSnapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},watch:threads=>{for(const thread of threads) watchedIds.add(thread.threadId);return()=>{}},setMode:()=>{},toggleGroup:()=>{},project:threads=>[{id:'creator',label:'Fixture creator',collapsed:false,threads:threads.filter(t=>t.threadId!=='cached')},...(threads.some(t=>t.threadId==='cached')?[{id:'older',label:'Cached creator',collapsed:false,threads:threads.filter(t=>t.threadId==='cached')}]:[])]};
-function App(){const[q]=useHostThreadCatalogQueries([{profile,currentProfile:()=>profile,management:null,registry,enabled:true,queryKey:['appserver','fixture','threads','sidebar-pages','updated_at','desc',false,1,null,0]}]);
-window.pagination={reads,watchedIds,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){modeSnapshot={...modeSnapshot,mode:'creator',revision:1};listeners.forEach(fn=>fn())}};
+const noSubscribe=()=>()=>{};
+const grouping=new CreatorGrouping('creators',{subscribe:noSubscribe,getSnapshot:()=>({accountKey:'fixture',loginName:'Fixture creator'})},{
+  subscribe:noSubscribe,
+  getSnapshot:(_host,id)=>id.startsWith('task-')?{phase:'ready',data:{creator:'Fixture creator',participants:[]}}:{phase:'loading',data:null},
+  watch:(_host,id)=>{watchedIds.add(id);return()=>{}},
+});
+function App(){const[active,setActive]=React.useState(false);const[q]=useHostThreadCatalogQueries([{profile,currentProfile:()=>profile,management:null,registry,enabled:true,queryKey:['appserver','fixture','threads','sidebar-pages','updated_at','desc',false,1,null,0]}]);
+window.pagination={reads,watchedIds,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){grouping.setMode('creator')},anchor(){setActive(true);grouping.setFilterEnabled(true)}};
 const threads=(q.data?.data??[]).map(t=>({...projectAppServerThread(t),connectionHostId:'fixture',connectionHostLabel:'Fixture',...legacyDirectServerProjectionFromHost({hostId:'fixture',hostKind:'local',label:'Fixture'})}));
-const directory=[...threads,{...threads[0],id:'cached',title:'Cached older conversation',updatedAt:1600000000,interactionAvailable:false}].filter(t=>t.connectionHostId);
-return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={threads} directoryThreads={directory} activeHostId='fixture' activeThreadId='' sidebarLayout={layout} threadListGrouping={grouping} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{void loadMoreHostThreadCatalogs([{query:q,currentProfile:()=>profile,currentPhase:()=>runtime.getSnapshot().phase,currentManagement:()=>null}])}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
+const cached={...threads[0],id:'cached',title:'Cached older conversation',updatedAt:1600000000,interactionAvailable:false};
+const anchor={...cached,id:'anchor',title:'Current cached conversation'};
+const directory=threads.length?[...threads,cached,anchor]:threads;
+return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={active?[...threads,anchor]:threads} directoryThreads={directory} activeHostId='fixture' activeThreadId={active?'anchor':''} sidebarLayout={layout} threadListGrouping={grouping} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{void loadMoreHostThreadCatalogs([{query:q,currentProfile:()=>profile,currentPhase:()=>runtime.getSnapshot().phase,currentManagement:()=>null}])}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
 createIntlTestRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><UiPreferencesProvider runtime={preferences}><App/></UiPreferencesProvider></QueryClientProvider>);
 `;
 const server = await createServer({
@@ -100,7 +106,7 @@ try {
   await page.waitForFunction(() => (window as any).pagination.loaded === 100);
   await page.evaluate(() => (window as any).pagination.creator());
   await page.getByRole("button", { name: "Fixture creator", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Cached creator", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Loading creators…" }).count(), 0);
   assert.deepEqual(
     await page.evaluate(() => {
       const watched = (window as any).pagination.watchedIds;
@@ -114,6 +120,12 @@ try {
   await more.first().click();
   await page.waitForTimeout(100);
   assert.ok((await rowCount()) > 10, "creator show more reveals another page");
+  await page.evaluate(() => (window as any).pagination.anchor());
+  await page.getByText("Current cached conversation", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(await page.getByText("Cached older conversation", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Loading creators…" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Creator unknown" }).count(), 1);
+  assert.equal(await page.evaluate(() => (window as any).pagination.watchedIds.has("anchor")), false);
   assert.deepEqual(errors, []);
   if (process.env.OPENCRAFT_SSH_UI_ARTIFACT_DIR)
     await page.screenshot({ path: process.env.OPENCRAFT_SSH_UI_ARTIFACT_DIR + "/sidebar-pagination.png" });
