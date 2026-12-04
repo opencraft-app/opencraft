@@ -453,4 +453,4 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   } finally {
     restored.close();
   }
-}, { seedPausedPi: true });
+}, { seedPausedPi: mode !== "--script" });
