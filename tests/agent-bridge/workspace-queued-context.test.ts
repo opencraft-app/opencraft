@@ -9,7 +9,7 @@ import { COLLABORATION_CAPABILITIES } from "@opencraft/appserver-protocol/collab
 import { sendMessage } from "../../apps/opencraft-cli/src/send.js";
 import { ActorStore } from "@opencraft/access-control/actors";
 import { Collaboration, type ConversationExecutionPort, type ExecutionReceipt } from "../../packages/access-control/src/collaboration.js";
-import { ExecutionLeaseStore, snapshotExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
+import { ExecutionLeaseStore, snapshotExecutionSubmission, type ExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
 import { OpenCraftHostStateDatabase } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { restoreWorkspaceQueuedContext } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
 
@@ -71,7 +71,9 @@ test("Human conversation sends reach the Host queue across multiple providers an
   const leases = new ExecutionLeaseStore(hostState.database);
   const ref = { serverId: "server:fixture:codex", threadId: "bridge:codex:human-queue" };
   const receipts = new Map<string, ExecutionReceipt>();
-  const admitted: string[] = [];
+  const admitted = new Map<string, ExecutionSubmission>();
+  let selected: { provider: string; subject: string } | undefined;
+  let beforeCapture: (() => void) | undefined;
   let collaboration!: Collaboration;
   const port: ConversationExecutionPort = {
     serverId: ref.serverId,
@@ -90,6 +92,8 @@ test("Human conversation sends reach the Host queue across multiple providers an
         authority: (threadId: string, inputId: string) => collaboration.modelExecutionAuthority(threadId, inputId),
       };
       await collaboration.admittedExecution(binding.threadId, inputId);
+      beforeCapture?.();
+      beforeCapture = undefined;
       const restored = await restoreWorkspaceQueuedContext(binding.threadId, inputId, undefined, dependencies, true);
       leases.capture(binding.threadId, inputId, snapshotExecutionSubmission(restored), "accepted", "queue");
       const durable = leases.getSubmission(binding.threadId, inputId)!;
@@ -97,8 +101,11 @@ test("Human conversation sends reach the Host queue across multiple providers an
       prepared.resourceOwner?.assertCurrent();
       assert.equal(durable.ownership, "human");
       assert.equal(durable.personalCredentials, true);
-      assert.equal(prepared.executionPrincipal, undefined);
-      admitted.push(id);
+      const expected = durable.principal
+        ? { provider: durable.principal.provider, subject: durable.principal.subject }
+        : undefined;
+      assert.deepEqual(prepared.executionPrincipal, expected);
+      admitted.set(id, durable);
       const receipt: ExecutionReceipt = { id: `queue-${id}`, state: "queued", targetTurnId: null };
       receipts.set(id, receipt);
       return receipt;
@@ -125,7 +132,9 @@ test("Human conversation sends reach the Host queue across multiple providers an
       try {
         const result = rpc.method === "initialize"
           ? { capabilities: { extensions: { "opencraft/collaboration": COLLABORATION_CAPABILITIES } } }
-          : await collaboration.command(human, rpc.params, { sender: null, actorContext: human });
+          : await collaboration.command(human, rpc.params, {
+            sender: null, actorContext: human, executionPrincipal: selected, validUntil: expiresAt,
+          });
         peer.send(JSON.stringify({ id: rpc.id, result }));
       } catch {
         peer.send(JSON.stringify({ id: rpc.id, error: { code: -32003, message: "Conversation access revoked" } }));
@@ -139,17 +148,27 @@ test("Human conversation sends reach the Host queue across multiple providers an
       content: key, operationKey: key, generated: false, timeoutMs: null, execution: { mode: "queue" },
     }, { instanceId: "fixture", actorId: human.actorId, recordsDirectory: root });
     await collaboration.pump();
-    assert.ok(admitted.includes(result.requestId), "the admitted CLI send is observable at the Host queue");
+    const submission = admitted.get(result.requestId);
+    assert.ok(submission, "the admitted CLI send is observable at the Host queue");
+    return submission;
   }
-  await send("zero-external");
+  assert.equal((await send("zero-external")).principal, null);
   actors.bindHuman(human, marker);
   actors.bindHuman(human, external);
-  await send("different-providers");
+  selected = { provider: external.provider, subject: external.subject };
+  assert.deepEqual((await send("different-providers")).principal, {
+    ...selected, actorId: human.actorId, actorGeneration: human.generation,
+  });
   const ambiguous = { ...external, subject: "1002" };
   actors.bindHuman(human, ambiguous);
   await send("same-provider");
+  beforeCapture = () => {
+    actors.unbindHuman(human, external);
+    actors.bindHuman(human, external);
+  };
+  assert.equal((await send("relinked-before-capture")).principal, null);
   actors.unbindHuman(human, external);
-  await send("after-unbind");
+  assert.equal((await send("after-unbind")).principal, null);
   actors.setEnabled(human.actorId, false, "fixture");
   await assert.rejects(send("disabled-human"));
 });

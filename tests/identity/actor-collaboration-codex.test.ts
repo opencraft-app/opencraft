@@ -4,6 +4,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { executionSubmissionFromRow } from '../../apps/opencraft-daemon/src/execution-lease-store';
 import { ActorStore } from "../../packages/access-control/src/actors";
 import { Collaboration } from "../../packages/access-control/src/collaboration";
 import { AppHostServer } from "../../packages/app-host-server/src/index";
@@ -123,8 +125,18 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
 test('personal SSH and mapped IM creation publish verified Humans through thread-participants/list', async t => {
   const f = await fixture(t, { managedHuman: true, threadMetadata: true });
   assert.ok(f.storage && 'call' in f.storage);
-  const keys = await ActorSshKeys.open(f.storage.call, installationSshKeyAuthority({ actors: f.actors }));
-  const human = f.actors.resolveHuman({ provider: 'local', subject: 'ssh-human', displayName: 'Creator', expiresAt: Date.now() + 60_000 })!;
+  const expiresAt = Date.now() + 60_000;
+  const principal = { provider: 'enterprise', subject: 'ssh-human' };
+  const human = f.actors.resolveHuman({ ...principal, displayName: 'Creator', expiresAt })!;
+  f.actors.bindHuman(human, { provider: 'local', subject: 'also-ssh-human', displayName: 'Creator', expiresAt });
+  const keys = await ActorSshKeys.open(f.storage.call, installationSshKeyAuthority({
+    actors: f.actors,
+    selectIdentity(context, actors) {
+      assert.equal(context.actorId, human.actorId);
+      assert.equal(actors.bindings(context.actorId).length, 2);
+      return { principal, assertCurrent() {} };
+    },
+  }));
   const key = generateEd25519KeyPair();
   await keys.add(human.actorId, { name: 'Fixture', publicKey: key.public }, sshKeyOperator.self(human.actorId));
   const authorization = keys.authorize('different-ssh-login', Buffer.from(key.public.split(' ')[1]!, 'base64'))!;
@@ -141,6 +153,18 @@ test('personal SSH and mapped IM creation publish verified Humans through thread
     action: 'create', serverId: f.service.execution.serverId, cwd: f.root, content: 'Start from the CLI', operationKey: 'ssh-cli-create',
   });
   assert.ok(cli.ref);
+  const db = new DatabaseSync(join(f.root, 'codex', 'opencraft-host-state.sqlite'), { readOnly: true });
+  t.after(() => db.close());
+  const first = db.prepare(
+    "SELECT principal_json, ownership FROM execution_submissions WHERE thread_id=? AND input_kind='start'",
+  ).get(cli.ref.threadId);
+  assert.ok(first);
+  const submission = executionSubmissionFromRow(first);
+  assert.equal(submission?.ownership, 'human');
+  assert.equal(submission?.human?.actorId, human.actorId);
+  assert.deepEqual(submission?.principal, {
+    ...principal, actorId: human.actorId, actorGeneration: human.generation,
+  });
   const im = createImExecution({ actors: f.actors, collaboration: f.service, getAppHost: () => f.host });
   const imThread = await im.create(im.human(f.creator!.actorId), AbortSignal.timeout(5_000));
   const anonymous = await f.rpc('thread/start', { cwd: f.root, testNoServerRequest: true,
@@ -156,6 +180,11 @@ test('personal SSH and mapped IM creation publish verified Humans through thread
   assert.equal(listed.get(bot.result.thread.id), undefined);
   assert.equal(listed.get(f.threadId), undefined);
   assert.ok(data.every(row => row.creator === null), 'display names never become employee login names');
+  f.actors.unbindHuman(human, principal);
+  assert.equal(authorization.isCurrent(), true);
+  assert.equal(authorization.submissionContext.executionPrincipal, undefined);
+  f.actors.bindHuman(human, { ...principal, displayName: 'Creator', expiresAt });
+  assert.equal(authorization.submissionContext.executionPrincipal, undefined, 're-linking does not revive old evidence');
 });
 
 test('real AppHost lane dispatches once, waits behind a busy Turn, and fences revocation before queue claim', async t => {

@@ -444,7 +444,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       return { serverInformation, serverInformationService };
     },
     /** Personal defaults and receipts, plus SSH key management when the composition supplies its SSH setting. */
-    async openPersonalServices({ sshLogin }) {
+    async openPersonalServices({ sshLogin, workspaceOutputIdentity }) {
       const signedInHuman = humanActorAccess({
         authenticate: (request) => actorAccess.authenticate(request),
         refused: (request) => actorAccess.legacyAdmissionStatus(request) === 403,
@@ -460,6 +460,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       const sshKeyAuthority = installationSshKeyAuthority({
         actors: actorStore,
         access: instanceAccess,
+        selectIdentity: workspaceOutputIdentity,
       });
       personalSshKeys = await ActorSshKeys.open(serverStorage.call, sshKeyAuthority);
       serverStorage.onUnavailable((error) => personalSshKeys?.fail(error));

@@ -22,7 +22,7 @@ import type { HttpExchangeHandler } from "@opencraft/http-exchange";
 import type { TurnPushOptions, TurnPushService } from "@opencraft/web-push-node";
 import type { LoginAttemptLimiter } from "@opencraft/identity-core/login-attempts";
 import type { OwnerWake } from "@opencraft/owner-wake";
-import type { ActorSshKeys } from "../actor-ssh-keys.ts";
+import type { ActorSshKeys, ExecutionIdentitySelector } from "../actor-ssh-keys.ts";
 import type { LateBinding } from "./lifecycle.mjs";
 
 /**
@@ -224,7 +224,7 @@ export interface InstallationAssembly {
   };
   /** Personal defaults and receipts of the signed-in Human, optionally with SSH key management. */
   openPersonalServices(options: { sshLogin?: undefined }): Promise<InstallationPersonalAccountServices>;
-  openPersonalServices(options: { sshLogin: boolean }): Promise<InstallationPersonalAccountServices & {
+  openPersonalServices(options: { sshLogin: boolean; workspaceOutputIdentity?: ExecutionIdentitySelector }): Promise<InstallationPersonalAccountServices & {
     personalSshKeys: ActorSshKeys;
     actorSshKeysService: ActorHttpService;
   }>;

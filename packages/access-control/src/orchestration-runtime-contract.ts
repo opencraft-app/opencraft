@@ -5,7 +5,7 @@ import type { AutomationRunState } from "./automation.js";
 import type { ChannelSyncCommand, ChannelSyncResult } from "./native-channel-sync.js";
 import type { CommunicationCommand, CommunicationResult } from "./communication-command.js";
 import type { ExecutionRequestState } from "./execution-request-state.js";
-import type { OrchestrationMessageOrigin } from "./orchestration-authority.js";
+import type { ExecutionBindingEvidence, OrchestrationMessageOrigin } from "./orchestration-authority.js";
 import type { ParentNotification, WaitTicket } from "./orchestration-ledger.js";
 import type { PersonalAssistants } from "./personal-assistants.js";
 import type { ThreadAccessPolicy } from "./thread-access.js";
@@ -85,7 +85,7 @@ export interface OrchestrationRuntimeMethods {
   admission: { payload: { threadId: string; inputId: string }; result: Record<string, unknown> | null };
   executionAuthority: {
     payload: { threadId: string; execution: { inputId?: string; turnId?: string } };
-    result: Record<string, unknown> | null;
+    result: (Record<string, unknown> & { execution_binding?: ExecutionBindingEvidence }) | null;
   };
   updateExecution: { payload: ExecutionRequestState; result: void };
   targets: { payload: { includeTerminal: boolean; now: number }; result: string[] };

@@ -134,7 +134,7 @@ export class OrchestrationRuntimeClient implements OrchestrationRuntimeStorage {
   executionAuthority(
     threadId: string,
     execution: { inputId?: string; turnId?: string },
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<OrchestrationRuntimeResult<"executionAuthority">> {
     return this.request("executionAuthority", { threadId, execution });
   }
   updateExecution(value: ExecutionRequestState): Promise<void> {
