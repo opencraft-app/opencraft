@@ -311,7 +311,9 @@ test('server runtime changes test without packaging; archive inputs also build a
   for (const path of ['scripts/packaging/package-headless-linux.mjs', 'scripts/packaging/headless-web-build.mjs', 'scripts/packaging/install-headless-linux.sh',
     'scripts/packaging/headless-codex-launcher.sh', 'scripts/packaging/headless-server-launcher.sh', 'apps/headless-server/src/headless-web-release.mjs',
     'scripts/smoke/server/smoke-headless-package.mjs', 'scripts/server-deployment/service.mjs',
-    'scripts/smoke/server/smoke-headless-release-upgrade.mjs', 'packages/storage-node/src/server/index.ts',
+    'scripts/smoke/server/smoke-headless-release-upgrade.mjs', 'scripts/smoke/server/legacy-codex-schedule.mjs',
+    'scripts/smoke/server/build-legacy-codex-schedule.mjs',
+    'packages/storage-node/src/server/index.ts',
     'packages/sqlite-node/src/lifecycle.ts',
     'tests/server/headless-installer.test.mjs', 'tests/server/server-deployment.test.mjs', 'deploy/web-server/package.json']) {
     const plan = planChanges([path]);
