@@ -5,6 +5,7 @@ import { cp, mkdir, rm, rename } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import owner from './remote-browser/owner.cjs';
+import cgroup from './remote-browser/cgroup-memory.cjs';
 import { prepareBrowserRuntimeAccess } from './remote-browser-access.mjs';
 import { browserRuntimeIdentity } from './browser-runtime-identity.mjs';
 
@@ -92,6 +93,7 @@ export async function startBrowserOwner({ directory, dataDirectory }) {
         '-p', 'BindReadOnlyPaths=' + runtime + ':/opt/opencraft-browser',
         '-p', 'Environment=OPENCRAFT_BROWSER_DATA_DIR=/var/lib/' + state,
         '-p', 'Environment=HOME=/var/lib/' + state,
+        '--setenv=OPENCRAFT_BROWSER_PRESSURE_SAMPLE_MS=' + cgroup.pressureSampleInterval(),
         '/usr/bin/env', 'ELECTRON_RUN_AS_NODE=1', '/opt/opencraft-browser/electron/electron', '/opt/opencraft-browser/owner.cjs']);
       if (code !== 0) throw new Error('Browser owner could not start');
     } finally { await rm(staged, { recursive: true, force: true }); }
