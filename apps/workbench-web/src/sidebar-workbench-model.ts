@@ -516,7 +516,7 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
       threadId: thread.id,
       title,
       subtitle,
-      badgePlacement,
+      badgePlacement: interactionUnavailable ? undefined : badgePlacement,
       tooltip: [title, metadata, thread.connectionHostLabel].filter(Boolean).join(" · "),
       depth,
       status: thread.status,
@@ -619,7 +619,13 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
     if (collapsed) return [];
     const out: SidebarProjectedItem[] = [];
     const draftRows = flowId === "recent" ? matchingDraftRows : [];
-    const visibleRows = limit === undefined ? rows : rows.slice(0, limit);
+    let visibleRows = limit === undefined ? rows : rows.slice(0, limit);
+    // An older cached selection is still a navigation anchor. Keep it in
+    // the current display window without growing that window or starting a read.
+    if (limit !== undefined && limit > 0) {
+      const anchor = rows.find((thread) => isCachedNavigationAnchor(thread) && sidebarThreadIdentity(thread) === selectionIdentity);
+      if (anchor && !visibleRows.includes(anchor)) visibleRows = [...visibleRows.slice(0, limit - 1), anchor];
+    }
     const headings = flowId === "recent" ? sidebarRecentHeadings(visibleRows) : null;
 
     if (draftRows.length > 0) {
