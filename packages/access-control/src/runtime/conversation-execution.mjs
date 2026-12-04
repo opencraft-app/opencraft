@@ -396,7 +396,8 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
     },
     async allocateScheduledConversation(settings, context, authorize) {
       if (engine) throw fault(409, 'unsupported_capability');
-      const result = await callConversationHost(getAppHost(), binding(''), 'automation-create', 'thread/start', settings, context,
+      const submission = typeof settings.projectId === 'string' ? { ...context, serverProjectId: settings.projectId } : context;
+      const result = await callConversationHost(getAppHost(), binding(''), 'automation-create', 'thread/start', settings, submission,
         35_000, async () => {
           await authorize();
           return { method: 'thread/start', params: settings };

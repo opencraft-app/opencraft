@@ -53,8 +53,11 @@ export class ExecutionEnvironmentTransport implements DuplexTransport {
             return;
           }
         }
-        if (['thread/start', 'thread/fork', 'thread/resume', 'thread/read'].includes(pending.method) && typeof thread.id === 'string')
-          this.runtime.bind(this.hostId, thread.id, typeof thread.projectId === 'string' ? thread.projectId : pending.projectId);
+        if (['thread/start', 'thread/fork', 'thread/resume', 'thread/read'].includes(pending.method) && typeof thread.id === 'string') {
+          const projectId = typeof thread.projectId === 'string' ? thread.projectId : pending.projectId;
+          this.runtime.bind(this.hostId, thread.id, projectId);
+          if (thread.projectId == null && projectId !== null) thread.projectId = projectId;
+        }
         if (pending.method === 'project/list' && Array.isArray(result.data)) this.runtime.rememberProjects(this.hostId, result.data);
         if (pending.method === 'project/create' && result.project) this.runtime.rememberProjects(this.hostId, [result.project]);
       }
@@ -128,6 +131,8 @@ export class ExecutionEnvironmentTransport implements DuplexTransport {
           ...(['thread/start', 'thread/fork'].includes(value.method) && scope ? { creation: scope } : {}) });
       }
     } catch (error) { this.pending.delete(key(value)); this.rejectBeforeDelivery(value, error); return; }
+    if (this.hostId === 'local-codex' && value.method === 'thread/start' && typeof context.serverProjectId === 'string'
+      && params.projectId === context.serverProjectId) delete object(value.params).projectId;
     const encoded = JSON.stringify(value);
     try {
       if (this.inner.sendWithContext) await this.inner.sendWithContext(encoded, context, signal); else await this.inner.send(encoded, signal);

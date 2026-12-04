@@ -39,6 +39,8 @@ export interface TransportSubmissionContext {
     readonly authorizeWrite?: () => Promise<() => void>;
   };
   readonly validUntil?: number;
+  /** Project selected in the Server catalog for a trusted conversation allocation. */
+  readonly serverProjectId?: string;
   /** Headless-owned collaboration admission. Never decoded from a wire frame. */
   readonly collaborationRequestId?: string;
   /** Trusted Hub orchestration only; never parsed from a client frame. */

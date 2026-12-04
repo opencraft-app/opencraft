@@ -8,6 +8,11 @@ import { parseNewConversationTarget, AutomationError, automationOccurrence, auto
 export interface AutomationStorage {
   automation<O extends AutomationOperation>(operation: O, input: AutomationInput<O>, now: number): Promise<AutomationResult<O>>;
 }
+export type AutomationInspection = {
+  state: 'running' | 'completed' | 'failed' | 'unknown';
+  result?: unknown;
+  observedAllocation?: true;
+};
 export interface AutomationExecution {
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope>;
@@ -18,7 +23,7 @@ export interface AutomationExecution {
   dispatch(automation: Automation, run: AutomationRun, grant: AutomationGrant, delegation?: BoundedThreadDelegation): Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}>;
   projection?(values: AutomationAuthorityProjection[]): void;
   revoke?(grantId:string):void;
-  inspect(run: AutomationRun): Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}>;
+  inspect(run: AutomationRun): Promise<AutomationInspection>;
 }
 /** The Server owns the timer. The serialized Worker owns all claims and receipts. */
 export class ProjectAutomations {
@@ -180,8 +185,8 @@ export class ProjectAutomations {
   private async reconcileRun(run: AutomationRun): Promise<AutomationRun> {
     const outcome = await this.execution.inspect(run).catch(() => null);
     if (outcome && (outcome.state === 'completed' || outcome.state === 'failed'
-      || outcome.state === 'unknown' && outcome.result !== undefined && JSON.stringify(outcome.result) !== JSON.stringify(run.result)))
-      return this.call('settle', { key: run.key, ...outcome, proof: 'native-inspection' });
+      || outcome.observedAllocation && JSON.stringify(outcome.result) !== JSON.stringify(run.result)))
+      return this.call('settle', { key: run.key, state: outcome.state, result: outcome.result, proof: 'native-inspection' });
     return run;
   }
   async close(): Promise<void> {

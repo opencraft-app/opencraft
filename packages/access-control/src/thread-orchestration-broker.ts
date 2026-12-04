@@ -4,7 +4,7 @@ import type { ThreadAccessStore } from "./thread-access.js";
 import { AssistantThreadAuthority } from "./assistant-thread-authority.js";
 import { codexPermissionMode } from "@opencraft/appserver-protocol";
 import { parseThreadCommand, threadDeliveryIntent } from "@opencraft/appserver-protocol/thread-command";
-import type { AutomationStorage, ProjectAutomations } from './automation-runtime.js';
+import type { AutomationInspection, AutomationStorage, ProjectAutomations } from './automation-runtime.js';
 import { AutomationError, type Automation, type AutomationRun } from './automation.js';
 import type { AutomationDelivery, AutomationDeliveryIntent, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { OrchestrationRuntimeStorage } from './orchestration-runtime-store.js';
@@ -371,7 +371,7 @@ export class ThreadOrchestrationBroker {
     }
     return {state:'running',result:{serverId:grant.serverId,threadId,inputId}};
   }
-  async inspectAutomation(run:AutomationRun):Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}> {
+  async inspectAutomation(run:AutomationRun):Promise<AutomationInspection> {
     const storage=this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
     const grant=await storage.automation('runGrant',{key:run.key},this.now());
     const context={actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt:this.now()+60_000};
@@ -395,7 +395,7 @@ export class ThreadOrchestrationBroker {
         const receipt = await this.collaboration.scheduledCreationReceipt(grant.actorId, grant.serverId, run.key);
         if (receipt?.state === 'rejected') return { state: 'failed', result: { reason: receipt.code } };
         if (receipt && 'threadId' in receipt)
-          return { state: 'unknown', result: { serverId: grant.serverId, threadId: receipt.threadId } };
+          return { state: 'unknown', result: { serverId: grant.serverId, threadId: receipt.threadId }, observedAllocation: true };
         return { state: 'unknown' };
       }else return {state:'unknown'};
     }

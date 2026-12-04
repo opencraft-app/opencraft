@@ -79,7 +79,7 @@ function startReleaseProgram(program, args, cwd, env) {
   };
 }
 
-export async function connect(origin, cookie) {
+export async function connect(origin, cookie, requestedHost = hostId) {
   const socket = new WebSocket(origin.replace(/^http/u, "ws") + "/apphost", {
     origin,
     headers: { cookie },
@@ -104,8 +104,8 @@ export async function connect(origin, cookie) {
     await once(socket, "open");
     send({ type: "hello", protocolVersion: 2, rendererId: leaseId });
     await wait((frame) => frame.type === "ready", "AppHost hello");
-    send({ type: "host/connect", requestId: "connect", hostId, leaseId });
-    const attached = await wait((frame) => frame.requestId === "connect", "Codex Host connection");
+    send({ type: "host/connect", requestId: "connect", hostId: requestedHost, leaseId });
+    const attached = await wait((frame) => frame.requestId === "connect", "Host connection");
     assert.equal(attached.ok, true, JSON.stringify(attached.error));
     const { generation } = attached.result;
     async function request(method, params = {}) {
@@ -113,7 +113,7 @@ export async function connect(origin, cookie) {
       send({
         type: "host/send",
         requestId: `send-${sequence}`,
-        hostId,
+        hostId: requestedHost,
         leaseId,
         generation,
         frame: JSON.stringify({ jsonrpc: "2.0", id: sequence, method, params }),

@@ -277,11 +277,12 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         fixture.modelRequests.filter((entry) => !entry.title && entry.text.includes(recoveringPrompt)).length,
         1,
       );
-      const { project } = await client.request("project/create", {
+      const projectClient = await connect(origin, reader.browser.cookie, "opencraft-server");
+      const { project } = await projectClient.request("project/create", {
         idempotencyKey: "scheduled-new-conversation-project",
         name: "Scheduled conversation project",
         roots: [{ path: fixture.workspace }],
-      });
+      }).finally(() => projectClient.close());
       const model = "configured/schedule-fixture/gpt-test";
       const selected = ["--server", serverId, "--model", model, "--reasoning-effort", "low", "--permission-mode", "read-only"];
       const newThreads = new Set([threadId]);
