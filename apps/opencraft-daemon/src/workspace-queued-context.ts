@@ -1,4 +1,4 @@
-import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { TransportExecutionBinding, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { ExecutionSubmission } from "./execution-lease-store";
 
@@ -16,7 +16,7 @@ export async function restoreWorkspaceQueuedContext(
       context: ActorContext;
       authorityId: string;
       directHuman?: boolean;
-      executionBinding?: { provider: string; subject: string; incarnation: string };
+      executionBinding?: Omit<TransportExecutionBinding, "isCurrent">;
     }>;
     authority(threadId: string, inputId: string): { authorizer: string; expiresAt: number; authorityId?: string };
   },
@@ -47,13 +47,14 @@ export async function restoreWorkspaceQueuedContext(
   const recorded = binding && (submission === undefined || (
     submission.principal?.provider === binding.provider && submission.principal.subject === binding.subject
   ));
-  const executionPrincipal = personal && recorded
-    && dependencies.actors.bindingIncarnation?.(binding, actorContext.actorId) === binding.incarnation
-    ? { provider: binding.provider, subject: binding.subject }
-    : undefined;
+  const executionBinding = personal && recorded ? Object.freeze({
+    ...binding,
+    isCurrent: () => dependencies.actors.isCurrent(actorContext)
+      && dependencies.actors.bindingIncarnation?.(binding, actorContext.actorId) === binding.incarnation,
+  }) : undefined;
   return Object.freeze({
     sender: null,
-    ...(executionPrincipal ? { executionPrincipal } : {}),
+    ...(executionBinding ? { executionBinding } : {}),
     actorContext,
     validUntil: actorContext.expiresAt,
     ...(!personal ? { automatedExecution: true as const } : {}),

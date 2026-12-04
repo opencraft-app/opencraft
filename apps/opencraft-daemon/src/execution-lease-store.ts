@@ -9,6 +9,7 @@ export type ExecutionPrincipal = NonNullable<TransportSubmissionContext["executi
   readonly actorId?:string;readonly actorGeneration?:number;
   /** Permission mode captured with a queued input. Empty means the initiator chose none. */
   readonly permissionSelection?: string;
+  readonly provenanceOnly?: true;
 };
 export interface ExecutionHuman {
   readonly actorId: string;
@@ -61,14 +62,18 @@ export function snapshotExecutionSubmission(context: TransportSubmissionContext)
     || !Number.isSafeInteger(actor!.expiresAt) || actor!.expiresAt <= Date.now()
     || (context.validUntil !== undefined && (!Number.isFinite(context.validUntil) || context.validUntil <= Date.now()))))
     throw Error("Execution Actor expired");
-  const candidate = context.automatedExecution ? undefined : context.executionPrincipal;
+  const binding = !context.automatedExecution && human && context.executionBinding?.isCurrent()
+    ? context.executionBinding
+    : undefined;
+  const candidate = context.automatedExecution ? undefined : context.executionPrincipal ?? binding;
   let principal: ExecutionPrincipal | null = null;
   if (candidate && Number.isFinite(context.validUntil) && context.validUntil! > Date.now()) {
     try {
       principal = Object.freeze({
         provider: text(candidate.provider),
         subject: text(candidate.subject),
-        ...(candidate.loginName ? { loginName: text(candidate.loginName) } : {}),
+        ...("loginName" in candidate && candidate.loginName ? { loginName: text(candidate.loginName) } : {}),
+        ...(candidate === binding ? { provenanceOnly: true as const } : {}),
         ...(human ? { actorId: human.actorId, actorGeneration: human.generation } : {}),
       });
     } catch (error) {
@@ -95,6 +100,7 @@ export function executionSubmissionFromRow(row: Record<string, unknown>): Execut
         provider: record.provider, subject: record.subject,
         ...(typeof record.loginName === "string" ? { loginName: record.loginName } : {}),
         ...(typeof record.permissionSelection === "string" ? { permissionSelection: record.permissionSelection } : {}),
+        ...(record.provenanceOnly === true ? { provenanceOnly: true as const } : {}),
         ...(human ? { actorId: human.actorId, actorGeneration: human.generation } : {}),
       })
     : null;

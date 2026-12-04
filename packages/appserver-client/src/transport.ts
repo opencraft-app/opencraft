@@ -7,6 +7,13 @@ import { ClientObserverList } from "./observer-list";
 export { ClientObserverList };
 
 /** Trusted in-process context. Never decoded from a Renderer frame. */
+export interface TransportExecutionBinding {
+  readonly provider: string;
+  readonly subject: string;
+  readonly incarnation: string;
+  isCurrent(): boolean;
+}
+
 export interface TransportSubmissionContext {
   readonly sender: MessageSender | null;
   /** Display provenance for a new Thread. Carries no permissions or credentials. */
@@ -14,6 +21,8 @@ export interface TransportSubmissionContext {
   /** Verified provider subject for execution ownership. Never decoded from client frames.
    * loginName is an audit label, never the credential lookup key. */
   readonly executionPrincipal?: { readonly provider: string; readonly subject: string; readonly loginName?: string };
+  /** Verified binding evidence for a Human receipt. It carries no login credential authority. */
+  readonly executionBinding?: TransportExecutionBinding;
   /** Trusted owner marks a background run that must never receive personal credentials. */
   readonly automatedExecution?: true;
   /** Permission selection captured with the original authorized input. */

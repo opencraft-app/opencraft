@@ -127,7 +127,7 @@ export class GitExecutionAuthority {
         account = `actor:${owner.actorId}`;
       } else {
         const principal = submission.principal;
-        if (!principal) return null;
+        if (!principal || principal.provenanceOnly) return null;
         const binding = JSON.stringify([principal.provider, principal.subject]);
         const generation = submission.human ? "a.generation" : "NULL";
         const actor = actorDb.prepare(

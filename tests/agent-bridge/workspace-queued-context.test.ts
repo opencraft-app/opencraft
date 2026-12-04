@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
 import { MemoryTransport } from "@opencraft/appserver-transport-memory";
+import type { TransportExecutionBinding } from "@opencraft/appserver-client/transport";
 import { COLLABORATION_CAPABILITIES } from "@opencraft/appserver-protocol/collaboration";
 import { sendMessage } from "../../apps/opencraft-cli/src/send.js";
 import { ActorStore } from "@opencraft/access-control/actors";
@@ -72,7 +73,7 @@ test("Human conversation sends reach the Host queue across multiple providers an
   const ref = { serverId: "server:fixture:codex", threadId: "bridge:codex:human-queue" };
   const receipts = new Map<string, ExecutionReceipt>();
   const admitted = new Map<string, ExecutionSubmission>();
-  let selected: { provider: string; subject: string } | undefined;
+  let selected: TransportExecutionBinding | undefined;
   let beforeCapture: (() => void) | undefined;
   let collaboration!: Collaboration;
   const port: ConversationExecutionPort = {
@@ -101,10 +102,8 @@ test("Human conversation sends reach the Host queue across multiple providers an
       prepared.resourceOwner?.assertCurrent();
       assert.equal(durable.ownership, "human");
       assert.equal(durable.personalCredentials, true);
-      const expected = durable.principal
-        ? { provider: durable.principal.provider, subject: durable.principal.subject }
-        : undefined;
-      assert.deepEqual(prepared.executionPrincipal, expected);
+      assert.deepEqual(snapshotExecutionSubmission(prepared).principal, durable.principal);
+      assert.equal(prepared.executionPrincipal, undefined);
       admitted.set(id, durable);
       const receipt: ExecutionReceipt = { id: `queue-${id}`, state: "queued", targetTurnId: null };
       receipts.set(id, receipt);
@@ -133,7 +132,7 @@ test("Human conversation sends reach the Host queue across multiple providers an
         const result = rpc.method === "initialize"
           ? { capabilities: { extensions: { "opencraft/collaboration": COLLABORATION_CAPABILITIES } } }
           : await collaboration.command(human, rpc.params, {
-            sender: null, actorContext: human, executionPrincipal: selected, validUntil: expiresAt,
+            sender: null, actorContext: human, executionBinding: selected, validUntil: expiresAt,
           });
         peer.send(JSON.stringify({ id: rpc.id, result }));
       } catch {
@@ -155,9 +154,11 @@ test("Human conversation sends reach the Host queue across multiple providers an
   assert.equal((await send("zero-external")).principal, null);
   actors.bindHuman(human, marker);
   actors.bindHuman(human, external);
-  selected = { provider: external.provider, subject: external.subject };
+  const binding = { provider: external.provider, subject: external.subject };
+  const incarnation = actors.bindingIncarnation(binding, human.actorId)!;
+  selected = { ...binding, incarnation, isCurrent: () => actors.bindingIncarnation(binding, human.actorId) === incarnation };
   assert.deepEqual((await send("different-providers")).principal, {
-    ...selected, actorId: human.actorId, actorGeneration: human.generation,
+    ...binding, actorId: human.actorId, actorGeneration: human.generation, provenanceOnly: true,
   });
   const ambiguous = { ...external, subject: "1002" };
   actors.bindHuman(human, ambiguous);

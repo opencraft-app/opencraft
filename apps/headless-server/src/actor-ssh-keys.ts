@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { ActorStore } from "@opencraft/access-control/actors";
-import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { TransportExecutionBinding, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import type { ActorSshKeyInput, StoredActorSshKey } from "@opencraft/storage-node/server-actor-ssh-keys";
 import { parsePersonalPublicKey, sshPublicKeyFingerprint } from "@opencraft/ssh-http-ingress/keys";
 
@@ -22,8 +22,7 @@ export interface ActorSshKeyStorage {
 }
 
 type HumanContext = NonNullable<TransportSubmissionContext["actorContext"]>;
-type ExecutionPrincipal = NonNullable<TransportSubmissionContext["executionPrincipal"]>;
-type Binding = Pick<ExecutionPrincipal, "provider" | "subject">;
+type Binding = Pick<TransportExecutionBinding, "provider" | "subject">;
 type ExecutionIdentityActors = Pick<ActorStore, "bindings"> & {
   bindingAllowed(binding: Binding): boolean;
   bindingRevision(actorId: string, binding: Binding): string | null;
@@ -34,7 +33,7 @@ export type ExecutionIdentitySelector = (context: HumanContext, actors: Executio
 /** Synchronous reads of existing Actor and membership projections. */
 export interface ActorSshKeyAuthority {
   actor(actorId: string): { readonly kind: string; readonly enabled: boolean; readonly generation: number } | null;
-  executionIdentity?(context: HumanContext): (() => Binding | undefined) | undefined;
+  executionBinding?(context: HumanContext): TransportExecutionBinding | undefined;
   threadCreator?(context: NonNullable<TransportSubmissionContext["actorContext"]>): TransportSubmissionContext["threadCreator"];
   /** Current instance admission; true for every enabled Human when the installation has no membership. */
   admits(actorId: string): boolean;
@@ -322,12 +321,14 @@ export class ActorSshKeys {
     const expiresAt = this.#now() + SSH_AUTHORIZATION_TTL_MS;
     const actorContext = { actorId, generation: row.actorGeneration, credentialId: null as null, expiresAt };
     const isCurrent = () => this.#now() < expiresAt && this.#usable(row);
-    const executionIdentity = this.#authority.executionIdentity?.(actorContext);
+    const executionBinding = this.#authority.executionBinding?.(actorContext);
     return {
       isCurrent,
       submissionContext: {
         sender: null,
-        get executionPrincipal() { return isCurrent() ? executionIdentity?.() : undefined; },
+        ...(executionBinding ? { executionBinding: Object.freeze({
+          ...executionBinding, isCurrent: () => isCurrent() && executionBinding.isCurrent(),
+        }) } : {}),
         threadCreator: this.#authority.threadCreator?.(actorContext),
         actorContext,
         validUntil: expiresAt,
@@ -391,7 +392,7 @@ export function installationSshKeyAuthority({
   };
   return {
     actor: (actorId) => actors.get(actorId),
-    executionIdentity(context) {
+    executionBinding(context) {
       if (!selectIdentity) return;
       try {
         const selected = selectIdentity(context, identityActors);
@@ -400,16 +401,18 @@ export function installationSshKeyAuthority({
         const binding = Object.freeze({ provider, subject });
         const incarnation = identityActors.bindingRevision(context.actorId, binding);
         if (incarnation === null) return;
-        return () => {
-          try {
-            selected.assertCurrent();
-            if (identityActors.bindingRevision(context.actorId, binding) !== incarnation
-              || !identityActors.bindingAllowed(binding)) return;
-            return binding;
-          } catch {
-            // External binding retirement does not retire the Human's SSH key.
-            return undefined;
-          }
+        return {
+          ...binding, incarnation,
+          isCurrent() {
+            try {
+              selected.assertCurrent();
+              return identityActors.bindingRevision(context.actorId, binding) === incarnation
+                && identityActors.bindingAllowed(binding);
+            } catch {
+              // External binding retirement does not retire the Human's SSH key.
+              return false;
+            }
+          },
         };
       } catch {
         return undefined;

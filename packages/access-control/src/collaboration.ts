@@ -717,16 +717,17 @@ export class Collaboration {
       const inputId=ACTOR_INPUT_PREFIX+requestId, automated=source!==null || this.actors.get(context.actorId)?.kind==='session';
       const directHuman = captureDirectHumanExecution && !automated && !automationRunKey
         && delegationId === null && context.credentialId === null;
-      const principal = directHuman && !options.externalInput && options.submission?.automatedExecution !== true
-        ? options.submission?.executionPrincipal
+      const binding = directHuman && !options.externalInput && options.submission?.automatedExecution !== true
+        ? options.submission?.executionBinding
         : undefined;
-      const incarnation = principal ? this.actors.bindingIncarnation(principal, context.actorId) : null;
+      const bindingIsCurrent = binding?.isCurrent()
+        && this.actors.bindingIncarnation(binding, context.actorId) === binding.incarnation;
       this.recordInputOrigin(ref.threadId,inputId,{kind:automationRunKey?'system':automated?'agent':'user',clientMessageId:inputId,authorActorId:automated?null:context.actorId,
         delegatorActorId:delegationId?context.actorId:null,delegationId,senderConversation:source,senderTurnId:null,operationId:automationRunKey??null,replyExpectation:'none',
         delegationRevision:context.generation,usageSourceKind:automated||automationRunKey?'system':'human',createdAtMs:now,
         ...(directHuman && !options.externalInput ? {directConversationInput:true} : {}),
-        ...(principal && incarnation !== null ? {
-          executionBinding: { provider: principal.provider, subject: principal.subject, incarnation },
+        ...(binding && bindingIsCurrent ? {
+          executionBinding: { provider: binding.provider, subject: binding.subject, incarnation: binding.incarnation },
         } : {})});
       // A direct human input records its bounded Human delegation
       // with the durable request, before a background Host receives it.
