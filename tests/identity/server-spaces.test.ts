@@ -43,7 +43,18 @@ test('active thread RPC scopes native pages to the current engine, Space and thr
   cleanup.last(() => rmSync(root, { recursive: true, force: true }));
   const storage = await openServerCoreOwner(root, { entry: new URL('../../apps/headless-server/src/server-core-worker.mjs', import.meta.url) });
   cleanup.own(() => storage.close());
-  const install = assembleInstallation({ serverStorage: storage });
+  let duringOwnerRead: ((threadId: string) => void) | undefined;
+  const serverStorage = Object.create(storage, { call: { value: new Proxy(storage.call, {
+    get(target, key) {
+      if (key !== 'readConversationOwner') return Reflect.get(target, key);
+      return async (threadId: string) => {
+        const pending = target.readConversationOwner(threadId);
+        duringOwnerRead?.(threadId);
+        return pending;
+      };
+    },
+  }) } });
+  const install = assembleInstallation({ serverStorage });
   install.openOrchestrationStorage();
   cleanup.own(() => install.closeOrchestrationStorage());
   const { actorStore } = await install.openIdentity({});
@@ -161,6 +172,11 @@ test('active thread RPC scopes native pages to the current engine, Space and thr
   incomplete = true;
   await assert.rejects(member.activeThreads({ spaceId, engine: 'dsh' }), status(503));
   incomplete = false;
+  duringOwnerRead = id => {
+    if (id === 'visible') threadAccess.set(execution.serverId!, id, 'private', 1, alice);
+  };
+  assert.deepEqual(await member.activeThreads({ ...query, cursor: second.nextCursor }), { conversations: [], nextCursor: null });
+  duringOwnerRead = undefined;
   beforePage = () => serverSpaces.command(alice, { action: 'remove', spaceId, actorId: bob.actorId });
   await assert.rejects(member.activeThreads({ ...query, cursor: second.nextCursor }), status(403));
 });

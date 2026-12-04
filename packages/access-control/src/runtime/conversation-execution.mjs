@@ -308,17 +308,22 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       }
       return projectConversationMetadata(serverId, thread, false, recovery);
     },
-    async activeThreadPage(_serverId, cursor, limit, includeTitle) {
+    async activeThreadPage(_serverId, position, limit, includeTitle) {
+      const cursor = position?.startsWith('n:') ? position.slice(2) : null;
+      const offset = position?.startsWith('f:') ? Number(position.slice(2)) : 0;
       const result = await invoke(binding(''), 'active-thread-list', 'thread/list', {
         cursor, limit, archived: false, useStateDbOnly: true, sortKey: 'updated_at', sortDirection: 'desc',
       }, 10_000).catch(() => { throw fault(503, 'thread_catalog_unavailable'); });
       const next = result?.nextCursor;
       // A partial mixed-Host page cannot establish the end of enumeration.
-      if (!Array.isArray(result?.data) || result.data.length > limit || threadDirectoryIncomplete(result)
+      if (!Array.isArray(result?.data) || (cursor !== null && result.data.length > limit) || threadDirectoryIncomplete(result)
         || (result.unavailableEngines !== undefined && (!Array.isArray(result.unavailableEngines) || result.unavailableEngines.length > 0))
         || (next !== null && (typeof next !== 'string' || !next || Buffer.byteLength(next) > 2048 || next === cursor)))
         throw fault(503, 'thread_catalog_unavailable');
-      const conversations = result.data.flatMap(thread => {
+      // The Host may add committed but not yet indexed creations to its first
+      // page. Page those rows before advancing to the native continuation.
+      const following = offset + limit < result.data.length ? 'f:' + (offset + limit) : next === null ? null : 'n:' + next;
+      const conversations = result.data.slice(offset, offset + limit).flatMap(thread => {
         if (typeof thread?.id !== 'string' || !thread.id.trim() || thread.id.length > 256 || /[\x00-\x20\x7f]/u.test(thread.id))
           throw fault(503, 'thread_catalog_unavailable');
         if (thread.archived === true || thread.ephemeral === true || !ownsThread(thread.id)) return [];
@@ -326,7 +331,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
           cwd: typeof thread.cwd === 'string' ? thread.cwd : null,
           ...(includeTitle && typeof thread.name === 'string' ? { title: thread.name } : {}) }];
       });
-      return { conversations, nextCursor: next };
+      return { conversations, nextCursor: following };
     },
     async discoverMetadata(options) {
       const result = await invoke(binding(''), 'catalog-metadata', 'thread/list', {

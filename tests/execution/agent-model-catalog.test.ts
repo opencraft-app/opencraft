@@ -3,16 +3,20 @@ import test from "node:test";
 import { WebSocket } from "ws";
 import { JsonRpcAppServerClient } from "@opencraft/appserver-client";
 import { WebSocketTransport } from "@opencraft/appserver-transport-websocket";
+import { AppHostServer } from "@opencraft/app-host-server";
+import { createRoutedConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { startEngineHost } from "../../apps/local-agent-host/src/engine-host.js";
 import { projectComposerModelChoices } from "../../packages/workbench-runtime/src/composer-model-catalog.js";
 
 test("mixed Host thread pages follow each engine's cursor and carry incomplete coverage", async t => {
+  let fail = false;
   const provider = (id: string, updated: number, incomplete = false) => ({
     id, label: id, threadPrefix: `${id}_`, modelPrefix: `${id}:`,
     ownsThread: () => false, ownsModel: () => false,
     subscribe: () => () => {}, disconnect() {}, async close() {},
     async request(method: string, params: { cursor?: string | null }) {
       if (method !== "thread/list") return {};
+      if (id === "acp" && fail) throw new Error("Engine unavailable");
       if (params.cursor != null && params.cursor !== "native-next") throw new Error("Foreign cursor");
       const second = params.cursor === "native-next";
       return {
@@ -40,6 +44,43 @@ test("mixed Host thread pages follow each engine's cursor and carry incomplete c
   assert.deepEqual(second.data.map(row => row.id), ["pi_2", "acp_2"]);
   assert.equal(second.catalog.coverage, "partial");
   assert.equal(second.nextCursor, null);
+  fail = true;
+  const partial = await list(null);
+  assert.deepEqual(partial.data.map(row => row.id), ["pi_1", "pi_2"]);
+  assert.equal(partial.catalog.coverage, "partial");
+});
+
+test("active catalog pages include committed creations before advancing the native cursor", async t => {
+  const thread = (id: string, updatedAt: number) => ({ id, updatedAt, createdAt: updatedAt, cwd: "/work" });
+  const provider = {
+    id: "pi", label: "Pi", threadPrefix: "pi_", modelPrefix: "pi:",
+    ownsThread: () => false, ownsModel: () => false,
+    subscribe: () => () => {}, disconnect() {}, async close() {},
+    async request(method: string) {
+      if (method === "thread/start") return { thread: thread("pi_new", 3) };
+      if (method === "thread/list") return { data: [thread("pi_first", 2), thread("pi_last", 1)], nextCursor: null };
+      return {};
+    },
+  };
+  const host = await startEngineHost({ defaultEngine: "pi", providers: [provider] as never });
+  const transport = () => new WebSocketTransport({ url: host.websocketUrl, createSocket: url => new WebSocket(url) as never });
+  const client = new JsonRpcAppServerClient({ hostId: "fixture", transport: transport() });
+  const appHost = new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: transport });
+  t.after(async () => { await client.close(); await appHost.close(); await host.close(); });
+  await client.connect({ clientInfo: { name: "test", version: "1" } });
+  await client.requestRaw("thread/start", {});
+
+  const execution = createRoutedConversationExecution(() => appHost, { machineId: "fixture", engines: ["pi"] });
+  const listed = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 3; page++) {
+    const result = await execution.activeThreadPage!("server:fixture:pi", cursor, 1, false);
+    assert.equal(result.conversations.length, 1);
+    listed.push(result.conversations[0]!.ref.threadId);
+    cursor = result.nextCursor;
+  }
+  assert.equal(cursor, null);
+  assert.deepEqual(listed, ["pi_new", "pi_first", "pi_last"]);
 });
 
 test("server assigns Agent identity independently of provider grouping and preserves connected identity", async t => {

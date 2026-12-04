@@ -185,7 +185,8 @@ export async function startEngineHost(options: {
       const data: Value[] = []; let cursor = null; const seen = new Set<string>();
       do {
         const page = await request({ ...params, cursor, limit: 200 }); data.push(...page.data);
-        incomplete ||= threadDirectoryIncomplete(page);
+        incomplete ||= threadDirectoryIncomplete(page)
+          || (Array.isArray(page.unavailableEngines) && page.unavailableEngines.length > 0);
         cursor = page.nextCursor;
         if (cursor != null && seen.has(cursor)) throw new Error("Engine returned a repeated catalog cursor");
         if (cursor != null) seen.add(cursor);
@@ -371,7 +372,7 @@ export async function startEngineHost(options: {
             if (!pages.length) throw new Error("No execution engine catalog is available");
             const engineIds = [...(options.legacy ? [options.legacy.id] : []), ...options.providers.map(provider => provider.id)];
             const unavailableEngines = outcomes.flatMap((outcome, index) => outcome.status === "rejected" ? [engineIds[index]] : []);
-            const incomplete = outcomes.some(outcome => outcome.status === "fulfilled" && outcome.value.incomplete);
+            const incomplete = unavailableEngines.length > 0 || outcomes.some(outcome => outcome.status === "fulfilled" && outcome.value.incomplete);
             let entries = pages.flatMap(page => page.data);
             if (method === "thread/list") {
               const key = params.sortKey === "updated_at" ? "updatedAt" : "createdAt";
