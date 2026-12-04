@@ -67,6 +67,26 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           return { done: ["completed", "failed", "unknown"].includes(items[0]?.state), value: items[0] };
         }, label);
 
+      await web.request("thread/resume", { threadId, excludeTurns: true });
+      const legacy = await web.request("opencraft/schedules/save", {
+        threadId,
+        expectedRevision: 0,
+        prompt: "Legacy plan must not overlap",
+        nextRunAt: Date.now() + 3_600_000,
+        intervalMinutes: 60,
+        timeZone: "UTC",
+      });
+      assert.equal(legacy.schedule.status, "active");
+      await assert.rejects(
+        create("Conflicting automation", Date.now() + 6_000, "legacy-conflict"),
+        /LEGACY_SCHEDULE_CONFLICT/u,
+      );
+      await web.request("opencraft/schedules/action", {
+        threadId,
+        expectedRevision: legacy.schedule.revision,
+        action: "delete",
+      });
+
       const prompt = `Scheduled ${engine} idle input`;
       const at = Date.now() + 6_000;
       const task = await create(prompt, at, "idle");
@@ -159,13 +179,65 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           userInputs(turn).every((text) => !text.includes(revokedPrompt) && !text.includes("Do not queue")),
         ),
       );
+      const restartPrompt = `Keep the scheduled ${engine} input running across Gateway restart`;
+      const restartGate = fixture.holdReply(restartPrompt, { includes: true });
+      let pending, beforeRestart;
+      try {
+        pending = await create(restartPrompt, Date.now() + 3_000, "restart");
+        await Promise.race([
+          restartGate.requested,
+          delay(20_000, undefined, { ref: false }).then(async () => {
+            assert.fail(
+              `${engine} scheduled turn must reach the model: ${JSON.stringify({
+                runs: await runs(pending),
+                matchingModelRequests: fixture.modelRequests.filter((entry) => entry.text.includes(restartPrompt)),
+              })}`,
+            );
+          }),
+        ]);
+        beforeRestart = await waitFor(async () => {
+          const [item] = await runs(pending);
+          return { done: !!item?.result?.requestId, value: item };
+        }, `${engine} durable occurrence custody`);
+        web.close();
+        await fixture.restartGateway();
+        const [unknown] = await runs(pending);
+        assert.equal(unknown.state, "unknown", JSON.stringify(unknown));
+        assert.equal(unknown.key, beforeRestart.key);
+        assert.equal(unknown.result.requestId, beforeRestart.result.requestId);
+        assert.equal((await cli("automation", "reconcile", pending.id)).items[0].key, beforeRestart.key);
+      } finally {
+        restartGate.release();
+      }
+      web = await connect(origin, browser.cookie, "opencraft-server");
+      const settled = await waitFor(async () => {
+        const [item] = await runs(pending);
+        return { done: item?.state === "completed", value: item };
+      }, `${engine} reconciles the original occurrence`);
+      assert.equal(settled.key, beforeRestart.key);
+      assert.equal(settled.result.requestId, beforeRestart.result.requestId);
+      const received = await waitFor(async () => {
+        const turns = (await history())?.filter((turn) =>
+          userInputs(turn).some((text) => text.includes(restartPrompt)),
+        );
+        return {
+          done: !!turns?.some((turn) => turn.id === settled.result.targetTurnId && turn.status === "completed"),
+          value: turns,
+        };
+      }, `${engine} sees the reconciled turn in history`);
+      assert.deepEqual(
+        received.map((turn) => [turn.id, turn.status]),
+        [[settled.result.targetTurnId, "completed"]],
+      );
       console.log(
         JSON.stringify({
           engine,
           idle: run.state,
           delivery: run.result.deliveryState,
           busy: "steer_unavailable",
+          legacyConflict: true,
           revoked: true,
+          reconciled: settled.state,
         }),
       );
     }

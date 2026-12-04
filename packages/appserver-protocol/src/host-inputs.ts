@@ -3,6 +3,7 @@
 export interface HostInputReceipt {
   state: "delivered" | "unknown" | "discarded";
   turnId: string | null;
+  reason?: "steer_unavailable";
   completion?: "completed" | "failed" | "interrupted" | "unknown";
 }
 export interface HostInputPolicy {

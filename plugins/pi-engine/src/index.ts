@@ -580,9 +580,12 @@ export class PiEngine {
       const prior = await this.inputs.receipt(threadId, inputId); if (prior) return prior;
       const session = await this.session(threadId);
       if (session.archived || session.ephemeral) return { state: "discarded", turnId: null };
-      if (permissionSnapshot !== undefined && (session.active || (await this.scheduledInputPolicy(threadId)).snapshot !== permissionSnapshot))
+      if (permissionSnapshot !== undefined && (await this.scheduledInputPolicy(threadId)).snapshot !== permissionSnapshot)
         return { state: "discarded", turnId: null };
-      if (!this.admissionOpen() || session.active || !await canAdmit()) return null;
+      if (!this.admissionOpen()) return null;
+      if (session.active) return permissionSnapshot === undefined ? null
+        : { state: "discarded", reason: "steer_unavailable", turnId: session.active.id };
+      if (!await canAdmit()) return null;
       const owner: EngineClient = { notify() {}, request: async () => { throw new Error("No browser tool owner"); } };
       try {
         await this.handle("turn/start", { threadId, clientUserMessageId: inputId, input: [{ type: "text", text }] }, owner, () => this.admissionOpen() && canAdmit());

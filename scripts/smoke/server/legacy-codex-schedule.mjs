@@ -287,17 +287,17 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     issuer = await mockIssuer();
     const requests = [];
     const gates = new Map();
-    const holdReply = (prompt) => {
+    const holdReply = (prompt, { includes = false } = {}) => {
       const requested = Promise.withResolvers(), released = Promise.withResolvers();
       const release = () => { gates.delete(prompt); released.resolve(); };
-      gates.set(prompt, { requested, released, release });
+      gates.set(prompt, { requested, released, release, includes });
       return { requested: requested.promise, release };
     };
     model = await startFakeResponsesModel({
       onRequest: (entry) => requests.push(entry),
       async beforeReply({ title, text }) {
         if (title) return;
-        const gate = gates.get(text);
+        const gate = gates.get(text) ?? [...gates].find(([prompt, gate]) => gate.includes && text.includes(prompt))?.[1];
         if (gate) { gate.requested.resolve(); await gate.released.promise; }
       },
     });

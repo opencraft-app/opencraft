@@ -40,7 +40,7 @@ import type { ActiveThread, ActiveThreadPage } from '@opencraft/appserver-protoc
 export const ACTOR_INPUT_PREFIX = 'actor-input:';
 export type InputMode = 'queue' | 'steer';
 export interface RunBinding { actorId: string; hostId: string; threadId: string; epoch: number; serverId?: string; mode?: InputMode }
-export interface ExecutionReceipt { id: string; state: string; targetTurnId: string | null; completion?: InputCompletion }
+export interface ExecutionReceipt { id: string; state: string; targetTurnId: string | null; completion?: InputCompletion; reason?: 'steer_unavailable' }
 export interface ConversationExecutionPort {
   readonly serverId?: string;
   readonly hostId: string;
@@ -1914,7 +1914,7 @@ export class Collaboration {
           if (!receipt) { if (!this.#closed) await update(id, 'accepted'); continue; }
           if (this.#closed) return;
           if (typeof policy === 'string' && receipt.state === 'discarded') {
-            await update(id, 'rejected', 'queue_discarded', receipt);
+            await update(id, 'rejected', receipt.reason ?? 'queue_discarded', receipt);
             continue;
           }
         }

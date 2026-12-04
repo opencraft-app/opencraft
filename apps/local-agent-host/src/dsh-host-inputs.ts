@@ -22,15 +22,19 @@ export function dshHostInputs(adapter: DshAppServerAdapter, authority: DshExecut
       lifecycle.assertOpen(threadId);
       const { thread } = await adapter.dispatch("thread/read", { threadId, includeTurns: false }) as any;
       if (!thread || thread.ephemeral || lifecycle.catalog.get(threadId)?.ephemeral || lifecycle.catalog.isArchived(threadId)) return { state: "discarded", turnId: null };
-      const busy = () => authority.table.get(threadId) || authority.leases.get(threadId) || authority.queueStore.pending(threadId).length;
-      const deferred = permissionSnapshot === undefined ? null : { state: "discarded" as const, turnId: null };
-      if (thread.status?.type === "active" || busy()) return deferred;
+      const activeTurn = authority.table.get(threadId);
+      const rejectSteer = (turnId: string | null) => permissionSnapshot === undefined ? null
+        : { state: "discarded" as const, reason: "steer_unavailable" as const, turnId };
+      if (thread.status?.type === "active" || activeTurn) return rejectSteer(activeTurn?.turnId ?? null);
+      if (authority.leases.get(threadId) || authority.queueStore.pending(threadId).length) return null;
       const { goal } = await adapter.dispatch("thread/goal/get", { threadId }) as any;
-      if (goal?.status === "active" && goal?.execution?.activation === "armed") return deferred;
+      if (goal?.status === "active" && goal?.execution?.activation === "armed") return null;
       if (!await canAdmit()) return null;
       await prepare(threadId, inputId);
       if (!await canAdmit()) return null;
-      if (authority.table.get(threadId) || authority.leases.get(threadId)) return deferred;
+      const started = authority.table.get(threadId);
+      if (started) return rejectSteer(started.turnId ?? null);
+      if (authority.leases.get(threadId)) return null;
       const policyMatches = async () => permissionSnapshot === undefined ||
         await adapter.scheduledInputPolicy(threadId).then(policy => policy.snapshot === permissionSnapshot, () => false);
       if (!await policyMatches()) return { state: "discarded", turnId: null };

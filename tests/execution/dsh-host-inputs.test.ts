@@ -55,7 +55,9 @@ test('private DSH Host input uses real native admission and journal; revocation 
  }};
  adapter=new DshAppServerAdapter(client,undefined,authority);t.after(()=>adapter.close());
  const native=adapter.dispatchOwned.bind(adapter);
- const facade:any={dispatch:async(method:string)=>method==='thread/goal/get'?{goal:null}:{thread:{id:'same',status:{type:'idle'}}},dispatchOwned:native};
+ const policy = {profile:'fixture',snapshot:'0'.repeat(64)};
+ const facade:any={dispatch:async(method:string)=>method==='thread/goal/get'?{goal:null}:{thread:{id:'same',status:{type:'idle'}}},
+   scheduledInputPolicy:async()=>policy,dispatchOwned:native};
  const lifecycle:any={enqueue:(_id:string,run:()=>any)=>run(),assertOpen(){},acceptedTurn(){},catalog:{get(){return {};},isArchived(){return false;}}};
  const inputs=dshHostInputs(facade,authority,lifecycle,async()=>{},hostOwner);
  const server=createServer((request,response)=>{
@@ -69,6 +71,10 @@ test('private DSH Host input uses real native admission and journal; revocation 
  assert.equal((await fetch(url+'/host-inputs',{method:'POST',headers:{Authorization:'Bearer fixture-private-token',Origin:'https://untrusted.example'},body:'{}'})).status,403);
  const receipt=await attached.inputs.submit('same','actor-input:one','hello',()=>true);assert.equal(receipt.state,'delivered');assert.equal(sent,1);
  assert.deepEqual(await attached.inputs.submit('same','actor-input:one','duplicate',()=>true),receipt);assert.equal(sent,1);
+ assert.deepEqual(await attached.inputs.policy('same'),policy);
+ assert.deepEqual(await attached.inputs.submit('same','actor-input:busy','do not queue',()=>true,policy.snapshot),
+   {state:'discarded',reason:'steer_unavailable',turnId:receipt.turnId});
+ assert.equal(sent,1);
  feed('turn/end',{turn:1,reason:{kind:'completed'}});
  let release!:()=>void;slow=new Promise<void>(resolve=>{release=resolve;});
  const pending=attached.inputs.submit('same','actor-input:revoked','must not run',()=>true);

@@ -367,17 +367,23 @@ test('Human automation commands record rejected and unavailable steers and lost 
   const ref = { serverId: 'server', threadId: 'thread' };
   let accessible = true;
   let supportsSteer = true;
+  let engine: 'codex' | 'pi' | 'dsh' = 'codex';
   const requests = new Map<string, { id: string; state: string; targetTurnId: string | null }>();
   const steers: string[] = [];
   const collaboration = new Collaboration(owner, actors, {
     serverId: ref.serverId, hostId: 'host',
-    directory: () => ({ instanceId: 'test', servers: [{ serverId: 'server', label: 'Codex', engine: 'codex', connectionState: 'ready',
+    directory: () => ({ instanceId: 'test', servers: [{ serverId: 'server', label: engine, engine, connectionState: 'ready',
       capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: supportsSteer } }] }),
     async validate() {},
-    async currentTurn() { return { id: 'active-turn', status: 'inProgress' }; },
-    async metadata() { return { ref, projectId: null, cwd: root, runtime: 'running', currentTurnId: null, recovery: null, attention: null, observedAt: Date.now() }; },
+    async nativeAutomationPolicy() { return { profile: 'fixture', snapshot: 'fixture-snapshot' }; },
+    async currentTurn() { return engine === 'codex' ? { id: 'active-turn', status: 'inProgress' } : null; },
+    async metadata() { return { ref, projectId: null, cwd: root, runtime: engine === 'codex' ? 'running' : 'idle', currentTurnId: null, recovery: null, attention: null, observedAt: Date.now() }; },
     async receipt(_, id) { return requests.get(id) ?? null; },
     async add(binding, id) {
+      if (engine !== 'codex') {
+        assert.equal(binding.mode, 'queue');
+        return { id, state: 'discarded', targetTurnId: 'late-turn', reason: 'steer_unavailable' };
+      }
       assert.equal(binding.mode, 'steer');
       const receipt = { id, state: 'queued', targetTurnId: null };
       requests.set(id, receipt);
@@ -443,6 +449,17 @@ test('Human automation commands record rejected and unavailable steers and lost 
   assert.equal(unavailableRun.result.expectedTurnId, 'active-turn');
   assert.deepEqual(steers, ['active-turn']);
 
+  for (const nativeEngine of ['pi', 'dsh'] as const) {
+    engine = nativeEngine;
+    const becameBusy = await command(alice, 'create', definition, nativeEngine + '-became-busy') as any;
+    const run = await result(becameBusy.id);
+    assert.equal(run.result.engine, nativeEngine);
+    assert.equal(run.result.reason, 'steer_unavailable');
+    assert.equal(run.result.mode, 'steer');
+    assert.equal(run.result.expectedTurnId, 'late-turn');
+    assert.equal(run.result.targetTurnId, null);
+  }
+  engine = 'codex';
   const scheduled = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'target-access') as any;
   accessible = false;
   const blocked = await result(scheduled.id);

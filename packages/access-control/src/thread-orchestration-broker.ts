@@ -351,8 +351,12 @@ export class ThreadOrchestrationBroker {
     const result = { ...binding, ...(engine ? { engine } : {}), requestId: delivery.requestId, mode: delivery.mode, deliveryState: delivery.deliveryState,
       targetTurnId: delivery.targetTurnId };
     if (delivery.deliveryState === 'unknown') return { state: 'unknown', result };
-    if (delivery.deliveryState === 'rejected' || delivery.deliveryState === 'cancelled')
+    if (delivery.deliveryState === 'rejected' || delivery.deliveryState === 'cancelled') {
+      if ((engine === 'pi' || engine === 'dsh') && this.collaboration.getRequest(context, delivery.requestId).reason === 'steer_unavailable')
+        return { state: 'failed', result: { ...result, mode: 'steer', targetTurnId: null,
+          ...(delivery.targetTurnId ? { expectedTurnId: delivery.targetTurnId } : {}), reason: 'steer_unavailable' } };
       return { state: 'failed', result: { ...result, reason: delivery.mode === 'steer' ? 'steer_rejected' : 'delivery_rejected' } };
+    }
     if (!delivery.targetTurnId || delivery.targetTurnId === 'unknown') return { state: 'running', result };
     if (grant.target.kind === 'existing-conversation') {
       if (delivery.mode === 'steer')

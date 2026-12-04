@@ -508,6 +508,7 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       : await inputs.submit(binding.threadId, inputId, input, canAdmit ?? (()=>false), permissionSnapshot);
     if (!receipt) return null;
     return { id: inputId, state: receipt.state, targetTurnId: receipt.turnId,
+      ...(receipt.state === 'discarded' && receipt.reason === 'steer_unavailable' ? { reason: receipt.reason } : {}),
       ...(receipt.completion ? { completion: { version: 1, turnId: receipt.turnId, status: receipt.completion, text: '' } } : {}) };
   };
   return { ...primary, servers:descriptors, owns:serverId=>ports.has(serverId), serverForHost,
