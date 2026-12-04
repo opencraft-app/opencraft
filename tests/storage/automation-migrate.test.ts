@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { promisify } from "node:util";
 import { CONVERSATION_SCHEDULE_MIGRATIONS } from "@opencraft/host-schedules";
 import { OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
-import { openServerDatabase } from "@opencraft/storage-node/server";
+import { openServerDatabase, SERVER_MIGRATIONS } from "@opencraft/storage-node/server";
 import { ThreadQueueStore } from "@opencraft/thread-queue";
 import { acquireProcessWriter, nodeSqlDatabase, openManagedDatabase } from "@opencraft/sqlite-node";
 
 const exec = promisify(execFile);
 const entry = new URL("../../scripts/admin/automation-migrate.ts", import.meta.url);
+const manifestScript = new URL("../../scripts/container-deployment/gateway-composition-manifest.mjs", import.meta.url);
 const run = async (directory: string, action: string) =>
   JSON.parse((await exec(process.execPath, ["--import", "tsx", entry.pathname, directory, action])).stdout);
 
@@ -179,5 +182,48 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     );
   } finally {
     db.close();
+  }
+});
+
+test("the offline CLI uses the verified product storage composition", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "oc-automation-product-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, "data"), pack = join(root, "composition");
+  await mkdir(directory, { mode: 0o700 });
+  await mkdir(pack);
+  const extension = {
+    version: 1, name: "fixture_settings",
+    sql: "CREATE TABLE fixture_settings (id INTEGER PRIMARY KEY, value TEXT)",
+  };
+  const legacy = [...SERVER_MIGRATIONS, { ...extension, version: SERVER_MIGRATIONS.length + 1 }];
+  const migrations = {
+    extensions: [{ id: "fixture", objectPrefix: "fixture_", migrations: [extension] }],
+    lineages: [{ id: "fixture-legacy", migrations: legacy, adopts: [
+      ...SERVER_MIGRATIONS.map(({ version }) => [{ family: "core", version }]),
+      [{ family: "fixture", version: 1 }],
+    ] }],
+  };
+  const path = join(directory, "opencraft-server.sqlite");
+  const seeded = openManagedDatabase({ path, migrations: legacy, legacyPolicy: "reject" });
+  seeded.database.exec("INSERT INTO fixture_settings VALUES (1, 'keep')");
+  seeded.database.close();
+  await writeFile(join(pack, "composition.mjs"),
+    `export const gatewayCompositionApi=1; export const createGatewayComposition=()=>({serverMigrations:${JSON.stringify(migrations)}});`);
+  const manifest = (await exec(process.execPath, [manifestScript.pathname, pack])).stdout;
+  await writeFile(join(pack, "manifest.json"), manifest);
+  const env = { ...process.env, OPENCRAFT_GATEWAY_COMPOSITION_DIRECTORY: pack,
+    OPENCRAFT_GATEWAY_COMPOSITION_SHA256: createHash("sha256").update(manifest).digest("hex") };
+  const importSchedules = async () => JSON.parse(
+    (await exec(process.execPath, ["--import", "tsx", entry.pathname, directory, "import"], { env })).stdout,
+  );
+  const result = await importSchedules();
+  assert.deepEqual(result.plans, { imported: 0, archived: 0 });
+  assert.deepEqual(await importSchedules(), result);
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    assert.equal(database.prepare("SELECT value FROM fixture_settings WHERE id=1").get()?.value, "keep");
+    assert.equal(database.prepare("SELECT version FROM schema_extension_migrations WHERE family='fixture'").get()?.version, 1);
+  } finally {
+    database.close();
   }
 });

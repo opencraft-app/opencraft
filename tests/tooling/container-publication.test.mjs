@@ -30,6 +30,12 @@ test('publication is main-only, dependent on every built architecture, with isol
   assert.match(promote, /if: >-\s+!cancelled\(\) && needs\.distribute\.result == 'success'/);
   assert.match(promote, /group: container-ghcr-promotion/);
 });
+test('distribution installs locked smoke dependencies before the step that receives the registry token', () => {
+  const [, distribute] = workflow.split(/\n  (?:distribute|promote):/);
+  const install = distribute.indexOf('npm ci --ignore-scripts --no-audit --no-fund');
+  const credential = distribute.indexOf('GH_TOKEN:');
+  assert.ok(install >= 0 && credential > install);
+});
 async function simulate(t, env = {}, script = 'promote') {
   const dir = await mkdtemp(join(tmpdir(), 'container-publication-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

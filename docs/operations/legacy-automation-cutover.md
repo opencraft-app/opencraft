@@ -36,6 +36,12 @@ docker compose run --rm --no-deps \
   /opt/opencraft/runtime/automation-migrate.mjs /absolute/container-data import
 ```
 
+If Gateway uses a product storage composition, keep its read-only composition
+mount and the same `OPENCRAFT_GATEWAY_COMPOSITION_DIRECTORY` and
+`OPENCRAFT_GATEWAY_COMPOSITION_SHA256` values on the offline importer. The
+importer verifies the package and opens the Server database with its declared
+storage extensions and migration lineages before importing plans.
+
 Keep the JSON receipt with the backup. It reports imported and archived totals
 for plans and runs and the SHA-256 of `legacy-automation-archive.json`. The
 importer copies convertible plans and their run history into the Server
