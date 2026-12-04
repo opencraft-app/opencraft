@@ -25,6 +25,7 @@ import { createRemoteTab } from './remote-browser/tab-creation.mjs';
 import { retireRemotePage, commitRemoteRetirement } from './remote-browser/tab-retirement.mjs';
 import { closeRemoteTab } from './remote-browser/tab-close.mjs';
 import { releaseRemoteTab } from './remote-browser/tab-release.mjs';
+import { BrowserTabRetention } from './remote-browser/tab-retention.mjs';
 import { referenceLookup, referenceFacts, validateReferences } from './remote-browser/retirement-selection.mjs';
 import { retirementFacts, retirementSnapshot } from './remote-browser/retirement-facts.mjs';
 
@@ -54,9 +55,10 @@ function removedStorageLeases(previous, next) {
  * A client gets only its own page port,
  * never a CDP endpoint, filesystem path or arbitrary JavaScript evaluator. */
 export class RemoteBrowserService {
-  constructor({ root, dataDirectory, executable, allowNoSandbox = false, spawnImpl = spawn, mediaBuckets, conversationLifecycle, ownerAvailable,
+  constructor({ root, dataDirectory, executable, allowNoSandbox = false, spawnImpl = spawn, mediaBuckets, conversationLifecycle, ownerAvailable, postTurnGraceMs, retentionClock,
     ownerConnector = process.platform === 'linux' && process.getuid?.() === 0 && !allowNoSandbox && spawnImpl === spawn ? startBrowserOwner : null }) {
     this.conversationLifecycle = conversationLifecycle;
+    this.retention = new BrowserTabRetention(this, { postTurnGraceMs, retentionClock });
     this.directory = join(root, 'runtime/browser');
     this.executable = executable ?? join(this.directory, 'electron/electron');
     this.dataDirectory = join(dataDirectory, 'remote-browser');
@@ -233,6 +235,8 @@ export class RemoteBrowserService {
     await Promise.all(matches.map(page => this.suspendPage(page, { archive: true })));
   }
   suspendPage(page, options) { return suspendRemotePage(this, page, options); }
+  reclaimCandidates(ownerId) { return this.retention.candidates(ownerId); }
+  suspendReclaimCandidate(candidate) { return this.retention.suspend(candidate); }
   async reserve(ownerId, key, input, authorize) {
     return this.commit(draft => {
       authorize(); this.assertConversation(ownerId, key);
@@ -1153,6 +1157,7 @@ export class RemoteBrowserService {
     if (this.closed) return this.persistence;
     if (this.loaded) void this.persist().catch(() => {});
     this.closed = true;
+    this.retention.close();
     this.display.close();
     this.cancelStartup?.();
     this.diagnose('gateway_shutdown');

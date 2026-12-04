@@ -580,7 +580,10 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       machineId: machineIdentity.machineId, defaultEngine: options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi"), conversationExecution });
     const { remoteBrowser, browserCapabilities } = workspaceHost.openBrowser({
       createRemoteBrowser: browserOptions => new RemoteBrowserService({ root, dataDirectory,
-        allowNoSandbox: process.env.OPENCRAFT_BROWSER_ALLOW_NO_SANDBOX === '1', ...browserOptions }),
+        allowNoSandbox: process.env.OPENCRAFT_BROWSER_ALLOW_NO_SANDBOX === '1',
+        postTurnGraceMs: process.env.OPENCRAFT_BROWSER_POST_TURN_GRACE_MS?.trim()
+          ? Number(process.env.OPENCRAFT_BROWSER_POST_TURN_GRACE_MS) : undefined,
+        ...browserOptions }),
       ownerConnector: browserOwnerSocket ? () => connectBrowserOwner(browserOwnerSocket) : undefined,
       conversationExecution, actorStore, instanceAccess, threadAccess, actorCollaboration, anonymousDeployment, operator });
     const capabilityBindings = await installation.openCapabilityBindings();

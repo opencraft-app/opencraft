@@ -76,6 +76,37 @@ test('native browser callbacks share domain receipts with MCP and require exact 
   f.revoke(); await assert.rejects(invoke(), /revoked/);
 });
 
+test('the browser capability resolves a structured answer before a separate document-bound submission', { skip: process.platform !== 'linux' }, async t => {
+  const f = await fixture(t), signal = new AbortController().signal;
+  const invoke = (args: unknown, name = 'opencraft_browser_browser_use') => f.provider.invokeNative({
+    ...f.session,
+    execution: { ...f.session.execution, callId: randomUUID() },
+  }, { name }, args, signal)!;
+  const result = async (pending: ReturnType<typeof invoke>) => {
+    const result = await pending;
+    assert.equal(result.success, true, JSON.stringify(result));
+    return JSON.parse((result.contentItems[0] as { text: string }).text);
+  };
+  const { tabId } = await result(invoke({ url: 'https://example.test/review' }, 'opencraft_app_open_in_opencraft'));
+  const { documentToken } = await result(invoke({ action: 'inspect', tab_id: tabId }));
+  const { confirmationId } = await result(invoke({ action: 'request_confirmation', tab_id: tabId, document_token: documentToken }));
+  const response = await result(invoke({ action: 'resolve_confirmation', tab_id: tabId, confirmation_id: confirmationId, approved: true }));
+  assert.equal(response.status, 'approved');
+  const presses = () => f.service.calls.filter(call => call.input?.method === 'press');
+  assert.equal(presses().length, 0);
+  await result(invoke({ action: 'press', tab_id: tabId, confirmation_id: confirmationId, key: 'Enter' }));
+  assert.equal(presses().length, 1);
+  assert.equal(presses()[0].document, documentToken);
+
+  const { page } = presses()[0];
+  const replacement = randomUUID();
+  f.service.native.get(page).document = replacement;
+  f.service.receive({ type: 'input-reset', page, document: replacement });
+  const inspected = await result(invoke({ action: 'inspect', tab_id: tabId }));
+  await result(invoke({ action: 'press', tab_id: tabId, document_token: inspected.documentToken, key: 'Tab' }));
+  assert.deepEqual(presses().map(call => call.document), [documentToken, replacement]);
+});
+
 test('native mutation identity cannot change operation or target after SQLite restart', async t => {
   const f = await fixture(t), signal = new AbortController().signal;
   const invoke = (args: unknown, tool = 'opencraft_browser_browser_use') =>
