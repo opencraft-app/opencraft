@@ -194,6 +194,29 @@ Capabilities are negotiated individually. Older Hosts return
 Run `opencraft --help` for the installed command set. HTTPS credential exchange,
 desktop CLI admission and Session bearer admission are separate future work.
 
+## Schedule a script on the installation's execution Host
+
+An operator with the explicit `actors.manage` grant can create a script
+automation over the Human SSH connection. The installation must configure a
+[script Host](../../apps/agent-bridge-host/README.md#project-automations-p7b) first.
+Use the configured Host and environment IDs, and a working directory in that
+environment. The first entry in `--argv` is the executable; the remaining JSON
+strings are passed as separate arguments without shell expansion.
+
+```sh
+opencraft automation create-script --host-id work-scripts --environment maintenance \
+  --cwd /srv/work --argv '["./report.sh","daily summary"]' \
+  --at 2030-01-01T09:00:00+08:00 --key daily-report
+opencraft automation show "$task_id"
+opencraft automation runs "$task_id"
+```
+
+Use `--cron` with `--timezone` for recurring work. Reuse the same key and
+arguments after a disconnected create. The task grant fixes the Host,
+environment, sandbox policy, working directory and arguments. The scheduler
+rechecks authorization before dispatch. Run history shows the exit status and
+bounded stdout and stderr, with a truncation flag when output was shortened.
+
 ## Current execution and child conversations
 
 Human SSH profiles retain the commands above. A configured execution Host supplies

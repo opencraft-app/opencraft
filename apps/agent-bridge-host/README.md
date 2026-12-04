@@ -365,6 +365,14 @@ Worker and Broker. The optional Host `automation` configuration declares exact
 pool. The CLI, human grants, private script routes and failure policies are described
 under [Design decisions and known limits](#design-decisions-and-known-limits).
 
+For Human SSH script scheduling, run the Bridge Host with an explicit sandbox
+backend and `automation: { "hostId": "work-scripts", "environment": "maintenance" }`
+in its private JSON configuration. Attach it to Headless via
+`--agent-bridge-config <private-json>` with an `automation` entry containing
+`url` (the Host's loopback HTTP address) and `token` (its private gateway
+token). The Host selects the sandbox policy. The CLI never supplies the policy
+or credentials; it selects the configured Host and environment by ID.
+
 ## Design decisions and known limits
 
 Carried over from the retired validation ledgers; evidence runs and review logs live in Git history.

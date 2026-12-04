@@ -30,3 +30,13 @@ test("automation edits and operator confirmations require a revision or an exact
     { code: "AUTOMATION_KEY_REQUIRED" });
   assert.match(String((await run(["automation", "--help"])).help), /automation run-now <id>/u);
 });
+
+test("automation create-script validates the target and schedule before connecting", async () => {
+  const args = ["automation", "create-script", "--host-id", "host", "--environment", "environment",
+    "--cwd", "/tmp", "--argv", '["/bin/true"]', "--key", "script"];
+  const at = ["--at", "2030-01-01T00:00:00Z"];
+  await assert.rejects(run([...args, ...at, "--cron", "* * * * *", "--timezone", "UTC"]), { code: "INVALID_AUTOMATION_SCHEDULE" });
+  await assert.rejects(run([...args.map(value => value === "/tmp" ? "relative" : value), ...at]), { code: "INVALID_ARGUMENTS" });
+  await assert.rejects(run([...args.map(value => value === '["/bin/true"]' ? "not-json" : value), ...at]), { code: "INVALID_ARGUMENTS" });
+  assert.match(String((await run(["automation", "--help"])).help), /automation create-script/u);
+});

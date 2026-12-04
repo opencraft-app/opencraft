@@ -194,6 +194,7 @@ export interface InstallationAssembly {
     appHost: LateBinding<unknown>;
     engines: readonly string[];
     codexBridge(): { readonly url: string; readonly token: string } | undefined;
+    scriptBridge?: { readonly url: string; readonly token: string };
   }): Promise<{
     actorCollaboration: Collaboration;
     threadOrchestration: ThreadOrchestrationBroker;

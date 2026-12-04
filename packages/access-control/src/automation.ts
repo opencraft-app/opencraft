@@ -1,11 +1,11 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
-import { isConversationInitialPermissionMode, type AutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { isConversationInitialPermissionMode, type AutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
   | ((ExistingConversationAutomationTarget | NewConversationAutomationTarget) & { environment: string })
   | { kind: 'once'; sourceThreadId: string; driver: string; model: string; reasoning?: string; environment: string; prompt: string }
   | { kind: 'cron'; threadId: string; environment: string; prompt: string }
-  | { kind: 'script'; hostId: string; environment: string; cwd: string; argv: string[] };
+  | ScriptAutomationTarget;
 export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
   schedule: AutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
@@ -117,14 +117,20 @@ export function parseNewConversationTarget(value: unknown): NewConversationAutom
 
 // The creation API rejects control characters in caller-supplied keys.
 export const automationCreationKey = (runKey: string): string => '\nautomation-run:' + runKey;
+
+export function parseScriptAutomationTarget(value: unknown): ScriptAutomationTarget {
+  const body = automationRecord(value);
+  automationFields(body, ['kind', 'hostId', 'environment', 'cwd', 'argv']);
+  if (body.kind !== 'script') throw new AutomationError('invalid_target_kind');
+  if (!Array.isArray(body.argv) || body.argv.length < 1 || body.argv.length > 64 || JSON.stringify(body).length > 16_384)
+    throw new AutomationError('invalid_script_argv');
+  if (typeof body.cwd !== 'string' || !body.cwd.startsWith('/')) throw new AutomationError('absolute_script_cwd_required');
+  return { kind: 'script', hostId: automationText(body.hostId), environment: automationText(body.environment),
+    cwd: automationText(body.cwd, 4096), argv: body.argv.map(arg => automationText(arg, 4096)) };
+}
 export function parseAutomationTarget(value: unknown): AutomationTarget {
   const body=automationRecord(value),kind=body.kind;
-  if (kind==='script') {
-    automationFields(body,['kind','hostId','environment','cwd','argv']);
-    if (!Array.isArray(body.argv) || body.argv.length<1 || body.argv.length>64 || JSON.stringify(body).length>16_384) throw new AutomationError('invalid_script_argv');
-    if(typeof body.cwd!=='string'||!body.cwd.startsWith('/'))throw new AutomationError('absolute_script_cwd_required');
-    return {kind,hostId:automationText(body.hostId),environment:automationText(body.environment),cwd:automationText(body.cwd,4096),argv:body.argv.map(arg=>automationText(arg,4096))};
-  }
+  if (kind==='script') return parseScriptAutomationTarget(body);
   if(kind==='cron') {
     automationFields(body,['kind','threadId','environment','prompt']);
     return {kind,threadId:automationText(body.threadId),environment:automationText(body.environment),prompt:automationText(body.prompt,16384)};

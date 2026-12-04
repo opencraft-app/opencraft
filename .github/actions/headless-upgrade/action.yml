@@ -78,3 +78,8 @@ runs:
         node --import tsx scripts/smoke/server/scheduled-native-conversations.mjs \
           "$RUNNER_TEMP/legacy-codex-release/package" "$RUNNER_TEMP/candidate-codex-release/package" \
           "$PWD/runtime/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+    - name: Verify scheduled scripts through the authorized Host
+      shell: bash
+      run: |
+        node --import tsx scripts/smoke/server/scheduled-codex-conversation.mjs \
+          "$RUNNER_TEMP/legacy-codex-release/package" "$RUNNER_TEMP/candidate-codex-release/package" --script
