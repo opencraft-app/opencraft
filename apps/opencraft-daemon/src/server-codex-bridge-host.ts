@@ -129,6 +129,7 @@ export interface ServerCodexBridgeHostOptions {
     ): Promise<unknown>;
     topology?(threadId: string): { parentThreadId: string | null; visibility: "visible" | "hidden" } | null;
     restoreScheduledSubmission?(threadId: string, actor: import("@opencraft/identity-core/actors").ActorContext): TransportSubmissionContext;
+    scheduledInputPermissions?(threadId: string, inputId: string): Record<string, unknown> | undefined;
     restoreWorkspaceSubmission?(
       threadId: string,
       inputId: string,
@@ -671,9 +672,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                 const read = selection
                   ? object(await reader.request("thread/read", { threadId: nativeThreadId, includeTurns: false }))
                   : undefined;
-                const permissions = selection
+                const scheduled = options.collaboration?.scheduledInputPermissions?.(publicThreadId, inputId);
+                const permissions = scheduled ?? (selection
                   ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
-                  : codexClearedPermissionStart();
+                  : codexClearedPermissionStart());
                 return { ...prepared, sessionMcp, permissions };
               } catch (error) {
                 prepared.settle("rejected");

@@ -3,6 +3,7 @@ import type { SqlDatabase } from "@opencraft/sql";
 import { inputExecutionEnded, type InputDeliveryReceipt } from "@opencraft/appserver-protocol";
 import { InputDeliveryStore } from "./delivery-store.js";
 
+export type QueueInitialHold = "server-dispatch" | "steer-only";
 export type QueueState = "queued" | "dispatching" | "steering" | "unknown" | "delivered" | "discarded" | "closed";
 
 export interface QueuedSubmission<S> {
@@ -161,7 +162,7 @@ export class ThreadQueueStore<S = never> {
     return row ? this.project(row) : null;
   }
 
-  add(threadId: string, clientId: string, input: readonly unknown[], submission?: S): QueuedSubmission<S> {
+  add(threadId: string, clientId: string, input: readonly unknown[], submission?: S, hold?: QueueInitialHold): QueuedSubmission<S> {
     return this.atomic(() => {
       requiredText(threadId, "thread id");
       requiredText(clientId, "client message id");
@@ -186,9 +187,9 @@ export class ThreadQueueStore<S = never> {
       const id = randomUUID();
       this.db
         .prepare(
-          "INSERT INTO opencraft_host_queue(id,thread_id,client_id,input_json,position,created_at_ms,updated_at_ms,state) VALUES(?,?,?,?,?,?,?,'queued')",
+          "INSERT INTO opencraft_host_queue(id,thread_id,client_id,input_json,position,created_at_ms,updated_at_ms,state,paused_reason) VALUES(?,?,?,?,?,?,?,'queued',?)",
         )
-        .run(id, threadId, clientId, JSON.stringify(input), position, now, now);
+        .run(id, threadId, clientId, JSON.stringify(input), position, now, now, hold ?? null);
       this.deliveries.register(threadId, clientId);
       return this.row(threadId, id)!;
     });
@@ -294,7 +295,7 @@ export class ThreadQueueStore<S = never> {
       .prepare(
         `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND (state IN ('queued','dispatching') OR (state='unknown' AND COALESCE(paused_reason,'')!='execution-interrupted' AND (${this.owned} OR paused_reason='execution-fault-unconfirmed')))
       AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)
-      ${dispatchable ? "AND COALESCE(paused_reason,'') NOT IN ('delivery-failed','delivery-rejected')" : ""}
+      ${dispatchable ? "AND COALESCE(paused_reason,'') NOT IN ('delivery-failed','delivery-rejected','steer-only')" : ""}
       ORDER BY position,created_at_ms,id LIMIT 1`,
       )
       .get(threadId);

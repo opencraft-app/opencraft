@@ -4,13 +4,13 @@ import type { ThreadAccessStore } from "./thread-access.js";
 import { AssistantThreadAuthority } from "./assistant-thread-authority.js";
 import { codexPermissionMode } from "@opencraft/appserver-protocol";
 import { parseThreadCommand, threadDeliveryIntent } from "@opencraft/appserver-protocol/thread-command";
-import type { ProjectAutomations } from './automation-runtime.js';
-import type { Automation, AutomationRun } from './automation.js';
-import type { AutomationGrant } from './automation-ledger.js';
+import type { AutomationStorage, ProjectAutomations } from './automation-runtime.js';
+import { AutomationError, type Automation, type AutomationRun } from './automation.js';
+import type { AutomationDelivery, AutomationDeliveryIntent, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { OrchestrationRuntimeStorage } from './orchestration-runtime-store.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { encodeConversationRef, parseConversationRef, parseThreadTitle } from '@opencraft/appserver-protocol/collaboration';
+import { conversationRef, encodeConversationRef, parseConversationRef, parseThreadTitle, type ConversationRef, type ExistingConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import { ACTOR_INPUT_PREFIX, Collaboration, CollaborationError } from './collaboration.js';
 import type { BoundedThreadDelegation, OrchestrationMessageOrigin } from './orchestration-authority.js';
 import { canonical,type ChildOutcome,type ToolOperation } from './orchestration-ledger.js';
@@ -28,6 +28,20 @@ const assistantRef=(value:unknown)=>{
   return result;
 };
 const permissionSnapshot=(settings:Record<string,unknown>)=>JSON.stringify(canonical({permissions:settings.permissions,sandbox:settings.sandbox,approvalPolicy:settings.approvalPolicy,approvalsReviewer:settings.approvalsReviewer,runtimeWorkspaceRoots:settings.runtimeWorkspaceRoots,config:settings.config,cwd:settings.cwd}));
+/** Preserve exactly the Codex policy observed by the broker's existing prepare port. */
+function scheduledCodexPermissions(settings: Record<string, unknown>): Record<string, unknown> {
+  const { permissions, sandbox, approvalPolicy, approvalsReviewer, runtimeWorkspaceRoots, cwd } = settings;
+  const common = { approvalPolicy, approvalsReviewer, runtimeWorkspaceRoots, cwd };
+  if (typeof permissions === 'string') return { ...common, permissions };
+  if (sandbox === 'read-only' || sandbox === 'danger-full-access')
+    return { ...common, sandboxPolicy: { type: sandbox === 'read-only' ? 'readOnly' : 'dangerFullAccess' } };
+  const workspace = (settings.config as { sandbox_workspace_write?: Record<string, unknown> } | undefined)?.sandbox_workspace_write;
+  if (sandbox === 'workspace-write' && workspace) {
+    return { ...common, sandboxPolicy: { type: 'workspaceWrite', writableRoots: workspace.writable_roots,
+      networkAccess: workspace.network_access, excludeTmpdirEnvVar: workspace.exclude_tmpdir_env_var, excludeSlashTmp: workspace.exclude_slash_tmp } };
+  }
+  throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
+}
 const terminal=new Set(['completed','failed','exhausted','unconfirmed','interrupted_by_user']);
 // Timer sweeps re-read a child only when due: observed changes reset to 500 ms, unchanged ones back
 // off to 5 s, and a child stuck in "starting" (no first turn) for 10 min to 15 s. Each status
@@ -193,30 +207,58 @@ export class ThreadOrchestrationBroker {
     if(key)mapped.idempotencyKey=key;
     return this.invoke(session.threadId,turnId,JSON.stringify(['cli',delegation.id,command,key??randomUUID()]),name,mapped,delegation.id);
   }
+  private assertAutomationAccess(context: ActorContext, ref: ConversationRef, existing: boolean): void {
+    const actions = ['conversation.read', 'execution.delegate', 'message.send', 'execution.queue'];
+    if (existing) actions.push('execution.steer');
+    if (!this.collaboration.actors.allows(context, 'execution.delegate')
+      || actions.some(action => !this.collaboration.conversationAllowed(context, ref, action)))
+      throw new CollaborationError(403, 'automation_resource_denied');
+  }
+  private async assertNoLegacySchedule(threadId: string): Promise<void> {
+    if (!this.legacySchedule) throw new CollaborationError(503, 'legacy_schedule_inspection_unavailable');
+    const legacy = await this.legacySchedule(threadId);
+    if (legacy && !['deleted', 'completed'].includes(legacy.status)) throw new CollaborationError(409, 'legacy_schedule_conflict');
+  }
+  async authorizeExistingAutomation(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
+    assertCurrent: () => void): Promise<AutomationGrantScope> {
+    let ref: ConversationRef;
+    try { ref = conversationRef({ serverId, threadId: target.threadId }); }
+    catch { throw new AutomationError('invalid_reference'); }
+    this.assertAutomationAccess(context, ref, true);
+    const execution = this.collaboration.execution;
+    const server = execution.directory?.().servers.find(candidate => candidate.serverId === serverId);
+    if (server?.engine !== 'codex' || !this.execution.prepare) throw new CollaborationError(409, 'unsupported_capability');
+    const metadata = await execution.metadata?.(ref);
+    if (!metadata || metadata.archived) throw new CollaborationError(403, 'automation_resource_denied');
+    await this.assertNoLegacySchedule(target.threadId);
+    const settings = await this.execution.prepare('automation-validate:' + randomUUID(), target.threadId, {}, () =>
+      this.collaboration.conversationAllowed(context, ref, 'execution.delegate'));
+    assertCurrent();
+    this.assertAutomationAccess(context, ref, true);
+    const profile = settings.permissions ?? settings.sandbox;
+    if (typeof profile !== 'string' || !profile) throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
+    return { serverId, projectId: metadata.projectId, target: { ...target, environment: execution.hostForServer?.(serverId) ?? execution.hostId },
+      permissionProfile: profile, permissionSnapshot: permissionSnapshot(settings), permissionOverrides: scheduledCodexPermissions(settings) };
+  }
   async prepareAutomation(grant:AutomationGrant,context:BoundedThreadDelegation['context']):Promise<string> {
     const target=grant.target;
     if(target.kind==='script')throw new CollaborationError(503,'script_requires_host_authority');
     const threadId=target.kind==='once'?target.sourceThreadId:target.threadId;
     const ref={serverId:grant.serverId,threadId};
-    for(const action of ['conversation.read','execution.delegate','message.send','execution.queue'])
-      if(!this.collaboration.conversationAllowed(context,ref,action))throw new CollaborationError(403,'automation_resource_denied');
+    this.assertAutomationAccess(context, ref, target.kind === 'existing-conversation');
     const metadata=await this.collaboration.execution.metadata?.(ref);
-    if(!metadata || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
+    if(!metadata || metadata.archived || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
       throw new CollaborationError(403,'automation_project_environment_mismatch');
-    if(target.kind==='cron'){
-      if(!this.legacySchedule)throw new CollaborationError(503,'legacy_schedule_inspection_unavailable');
-      const legacy=await this.legacySchedule(threadId);
-      if(legacy && !['deleted','completed'].includes(legacy.status))throw new CollaborationError(409,'legacy_schedule_conflict');
-    }
+    if (target.kind === 'cron' || target.kind === 'existing-conversation') await this.assertNoLegacySchedule(threadId);
     if(!this.execution.prepare)throw new CollaborationError(503,'automation_permission_inspection_unavailable');
     const settings=await this.execution.prepare('automation-validate:'+grant.id,threadId,target.kind==='once'?{driver:target.driver,model:target.model,reasoningEffort:target.reasoning}: {},()=>this.collaboration.conversationAllowed(context,ref,'execution.delegate'));
     const profile=settings.permissions??settings.sandbox;
-    if(profile!==grant.permissionProfile)throw new CollaborationError(403,'automation_permission_profile_mismatch');
+    if(profile!==grant.permissionProfile)throw new CollaborationError(403, target.kind === 'existing-conversation' ? 'automation_permissions_changed' : 'automation_permission_profile_mismatch');
     const snapshot=permissionSnapshot(settings);
     if(grant.permissionSnapshot && snapshot!==grant.permissionSnapshot)throw new CollaborationError(403,'automation_permissions_changed');
     return snapshot;
   }
-  async dispatchAutomation(value:Automation,run:AutomationRun,grant:AutomationGrant,delegation:BoundedThreadDelegation):Promise<{state:'running';result:unknown}> {
+  async dispatchAutomation(value:Automation,run:AutomationRun,grant:AutomationGrant,delegation:BoundedThreadDelegation):Promise<{state:'running'|'failed';result:unknown}> {
     const target=value.target;
     if(target.kind==='script')throw new CollaborationError(400,'invalid_agent_target');
     let threadId:string,inputId:string;
@@ -226,19 +268,36 @@ export class ThreadOrchestrationBroker {
       const operation=this.collaboration.orchestration.operationById(result.operationId)!;
       threadId=result.threadId;inputId=operation.clientMessageId!;
     } else {
-      threadId=target.threadId;
-      const storage=this.runtimeStorage as OrchestrationRuntimeStorage & {automation(operation:string,input:unknown,now:number):Promise<any>};
-      const sent=await storage.automation('enqueue',{key:run.key,id:delegation.id,threadId},this.now());
-      inputId=sent.inputId;
-      void this.collaboration.pump().catch(()=>{});
+      threadId = target.threadId;
+      const ref = { serverId: grant.serverId, threadId };
+      let intent: AutomationDeliveryIntent = { mode: 'queue' };
+      if (target.kind === 'existing-conversation') {
+        const port = this.collaboration.execution;
+        const current = await port.currentTurn?.(ref).catch(() => undefined);
+        const metadata = await port.metadata?.(ref);
+        if (current?.status === 'inProgress' && current.id) {
+          if (!port.directory?.().servers.find(server => server.serverId === ref.serverId)?.capabilities.steer)
+            return { state: 'failed', result: { ...ref, mode: 'steer', expectedTurnId: current.id, reason: 'steer_unavailable' } };
+          intent = { mode: 'steer', expectedTurnId: current.id };
+        } else if (metadata?.runtime === 'running' || metadata?.runtime === 'awaiting_interaction') {
+          return { state: 'failed', result: { ...ref, mode: 'steer', reason: 'steer_unavailable' } };
+        } else if (current === undefined || metadata?.runtime !== 'idle') {
+          return { state: 'failed', result: { ...ref, reason: 'target_turn_unavailable' } };
+        }
+        this.assertAutomationAccess(delegation.context, ref, true);
+      }
+      const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
+      const delivery = await storage.automation('enqueue', { key: run.key, id: delegation.id, threadId, intent }, this.now());
+      void this.collaboration.pump().catch(() => {});
+      return { state: 'running', result: delivery };
     }
-    return {state:'running',result:{serverId:grant.serverId,threadId,inputId,context:delegation.context}};
+    return {state:'running',result:{serverId:grant.serverId,threadId,inputId}};
   }
   async inspectAutomation(run:AutomationRun):Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}> {
-    const storage=this.runtimeStorage as OrchestrationRuntimeStorage & {automation(operation:string,input:unknown,now:number):Promise<any>};
+    const storage=this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
     const grant=await storage.automation('runGrant',{key:run.key},this.now());
     const context={actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt:this.now()+60_000};
-    let binding=run.result as {serverId:string;threadId:string;inputId:string};
+    let binding = run.result as Pick<AutomationDelivery, 'serverId' | 'threadId' | 'inputId'> & { expectedTurnId?: string };
     if(!binding?.inputId){
       if(grant.target.kind==='once'){
         const operation=this.collaboration.orchestration.operation(run.key);
@@ -246,7 +305,7 @@ export class ThreadOrchestrationBroker {
         const authority=await storage.automation('checkDelegation',{id:operation.delegationId},this.now());
         if(!authority.derived||authority.runKey!==run.key)return {state:'unknown'};
         binding={serverId:grant.serverId,threadId:operation.targetThreadId,inputId:operation.clientMessageId};
-      }else if(grant.target.kind==='cron'){
+      }else if(grant.target.kind==='cron'||grant.target.kind==='existing-conversation'){
         const lookup=this.collaboration.lookupConversation(context,{serverId:grant.serverId,threadId:grant.target.threadId},run.key);
         if(!lookup.found)return {state:'unknown'};
         const origin=this.collaboration.inputOrigin(grant.target.threadId,ACTOR_INPUT_PREFIX+lookup.receipt.requestId);
@@ -256,15 +315,30 @@ export class ThreadOrchestrationBroker {
         binding={serverId:grant.serverId,threadId:grant.target.threadId,inputId:ACTOR_INPUT_PREFIX+lookup.receipt.requestId};
       }else return {state:'unknown'};
     }
-    const delivery=this.collaboration.conversationDelivery(context,{serverId:binding.serverId,threadId:binding.threadId},binding.inputId.replace(/^actor-input:/u,''));
-    if(delivery.deliveryState==='unknown')return {state:'unknown',result:binding};
-    if(['rejected','cancelled'].includes(delivery.deliveryState))return {state:'failed',result:binding};
-    if(!delivery.targetTurnId)return {state:'running',result:binding};
+    const ref = { serverId: binding.serverId, threadId: binding.threadId };
+    const delivery = this.collaboration.conversationDelivery(context, ref, binding.inputId.replace(/^actor-input:/u, ''));
+    const result = { ...binding, requestId: delivery.requestId, mode: delivery.mode, deliveryState: delivery.deliveryState,
+      targetTurnId: delivery.targetTurnId };
+    if (delivery.deliveryState === 'unknown') return { state: 'unknown', result };
+    if (delivery.deliveryState === 'rejected' || delivery.deliveryState === 'cancelled')
+      return { state: 'failed', result: { ...result, reason: delivery.mode === 'steer' ? 'steer_rejected' : 'delivery_rejected' } };
+    if (!delivery.targetTurnId || delivery.targetTurnId === 'unknown') return { state: 'running', result };
+    if (grant.target.kind === 'existing-conversation') {
+      if (delivery.mode === 'steer')
+        return delivery.deliveryState === 'injected' && delivery.targetTurnId === binding.expectedTurnId
+          ? { state: 'completed', result } : { state: 'unknown', result };
+      const execution = this.collaboration.execution;
+      const native = await execution.receipt(this.collaboration.conversationDeliveryBinding(context, delivery), delivery.requestId, { includeCompletion: true });
+      const completion = parseInputCompletion(native?.completion, delivery.targetTurnId);
+      if (native?.targetTurnId === delivery.targetTurnId && completion?.status === 'completed') return { state: 'completed', result };
+      if (native?.targetTurnId === delivery.targetTurnId && (completion?.status === 'failed' || completion?.status === 'interrupted'))
+        return { state: 'failed', result: { ...result, reason: completion.status } };
+    }
     const snapshot=await this.execution.snapshot(binding.threadId);
-    if(snapshot.turnId!==delivery.targetTurnId && snapshot.rootTurnId!==delivery.targetTurnId)return {state:'unknown',result:binding};
-    if(snapshot.state==='completed')return {state:'completed',result:binding};
-    if(['failed','error','interrupted_by_user','exhausted'].includes(snapshot.state))return {state:'failed',result:binding};
-    return {state:'running',result:binding};
+    if(snapshot.turnId!==delivery.targetTurnId && snapshot.rootTurnId!==delivery.targetTurnId)return {state:'unknown',result};
+    if(snapshot.state==='completed' && ['submitted', 'injected'].includes(delivery.deliveryState))return {state:'completed',result};
+    if(['failed','error','interrupted_by_user','exhausted'].includes(snapshot.state))return {state:'failed',result};
+    return {state:'running',result};
   }
   private async perform(threadId:string,turnId:string,key:string,name:string,args:Record<string,unknown>,delegationId?:string,callbackIncarnation?:string):Promise<unknown>{
     // A direct operation on a child is new evidence; read it again on the next sweep.

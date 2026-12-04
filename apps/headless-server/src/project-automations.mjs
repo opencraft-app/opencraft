@@ -11,11 +11,17 @@ export function createProjectAutomations(storage, broker, collaboration, bridge)
   };
   const projection=new Map();
   collaboration.automationAuthorityAllowed=id=>projection.get(id)?.valid===true;
+  collaboration.automationPermissionOverrides = id => {
+    const authority = projection.get(id);
+    return authority?.valid ? authority.permissionOverrides : undefined;
+  };
   const runtime=new ProjectAutomations(storage,{
     projection:values=>{projection.clear();for(const value of values)projection.set(value.authorityId,value);},
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
+    authorizeExisting: (serverId, target, context, assertCurrent) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent),
     async validate(grant,context) {
-      if(!collaboration.actors.isCurrent(context)||!collaboration.admittedActor(context.actorId))throw Error('Automation human authorization was revoked');
+      if (!collaboration.actors.allows(context, 'automation.manage') || !collaboration.admittedActor(context.actorId))
+        throw Object.assign(new Error('Automation Human authority was revoked'), { code: 'automation_resource_denied' });
       if(grant.target.kind!=='script')return broker.prepareAutomation(grant,context);
       // Shared Host script execution requires the installation's existing explicit
       // management grant in addition to the human's exact argv/cwd project grant.
@@ -42,5 +48,6 @@ export function createProjectAutomations(storage, broker, collaboration, bridge)
     },
   });
   broker.automations=runtime;
+  collaboration.automations=runtime;
   return runtime;
 }

@@ -14,4 +14,7 @@ test('effects separate input admission, shared control and use of configured cre
   assert.ok(requiresEnvironmentAuthority('thread/queue/delete'));
   assert.ok(!requiresEnvironmentAuthority('thread/queue/delete', 'trusted-request'));
   assert.ok(requiresEnvironmentAuthority('thread/queue/update', 'trusted-request'));
+  assert.ok(requiresEnvironmentAuthority('thread/queue/steer'));
+  assert.ok(!requiresEnvironmentAuthority('thread/queue/steer', 'trusted-request'));
+  assert.ok(requiresEnvironmentAuthority('turn/steer', 'trusted-request'));
 });

@@ -807,6 +807,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
                 return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true,
                   resourceOwner: { id: actorContext.actorId, assertCurrent } };
               },
+              scheduledInputPermissions: (threadId, inputId) => actorCollaboration.scheduledInputPermissions(threadId, inputId),
               restoreWorkspaceSubmission: async (thread, inputId, submission) => {
                 const admitted = submission === undefined && inputId.startsWith('actor-input:')
                   && actorCollaboration.authorizeInput(thread, inputId, 'queue');

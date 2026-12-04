@@ -4632,7 +4632,8 @@ export class CodexEngineAdapter implements DuplexTransport {
       const actorRequest = context.collaborationRequestId;
       const selected = string(params.queuedSubmissionId) ? queue.find(threadId, string(params.queuedSubmissionId)) : null;
       const actorClientId = selected?.clientUserMessageId ?? string(params.clientUserMessageId);
-      if (method === 'thread/queue/delete' && actorRequest && selected?.clientUserMessageId !== `actor-input:${actorRequest}`)
+      if (actorRequest && (method === 'thread/queue/delete' || method === 'thread/queue/steer')
+          && selected?.clientUserMessageId !== `actor-input:${actorRequest}`)
         throw new OpenCraftQueueRpcError(-32600, 'Actor input requires its trusted admission');
       if (selected && actorClientId.startsWith('actor-input:') && method === 'thread/queue/delete'
           && !actorRequest && context.actorContext && this.options.collaboration) {
@@ -4682,8 +4683,9 @@ export class CodexEngineAdapter implements DuplexTransport {
           throw new OpenCraftQueueRpcError(-32000, "The session connection is recovering; input was not queued yet.",
             { code: "QUEUE_NOT_READY", submissionOutcome: "rejected", retryable: true });
         }
-        if (actorClientId.startsWith('actor-input:')) {
-          const mode = this.options.collaborationInput?.mode(actorClientId);
+        const actorInput = actorClientId.startsWith('actor-input:');
+        const mode = actorInput ? this.options.collaborationInput?.mode(actorClientId) : null;
+        if (actorInput) {
           if (!mode) throw new OpenCraftQueueRpcError(-32600, 'Actor request unavailable');
           // Steer is checked again against its exact Turn at dispatch; add itself never executes it.
           if (mode === 'queue' && !this.options.collaborationInput?.authorize(threadId, actorClientId, mode)) throw new OpenCraftQueueRpcError(-32600, 'Actor execution authorization changed');
@@ -4691,7 +4693,7 @@ export class CodexEngineAdapter implements DuplexTransport {
         const row = this.hostState!.transaction(() => {
           this.recordSender(params, context);
           if (context.actorContext && this.options.collaboration && !actorClientId.startsWith('actor-input:')) {context.resourceOwner?.assertCurrent();this.options.collaboration.authorize(context.actorContext, threadId, string(params.clientUserMessageId), Array.isArray(params.input) ? params.input : []);}
-          return queue.add(threadId, string(params.clientUserMessageId), params.input as readonly unknown[], snapshotExecutionSubmission(context));
+          return queue.add(threadId, string(params.clientUserMessageId), params.input as readonly unknown[], snapshotExecutionSubmission(context), mode === "steer" ? "steer-only" : undefined);
         });
         result = record(projectThreadMessageResult(this.projectSender, method, params,
           { queuedSubmission: this.queueProjection(row, context) }, { trustedSubmissionSender: !!this.messageSenders }));

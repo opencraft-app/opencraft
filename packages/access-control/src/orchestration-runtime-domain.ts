@@ -167,10 +167,10 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
           const { operation, input } = payload;
           switch (operation) {
             case "command":
-              result = automation.command(input.caller, input.command, input.body, input.key);
+              result = automation.command(input.caller, input.command, input.body, input.key, input.scope);
               break;
-            case "grantReplay":
-              result = automation.grantReplay(input.caller, input.command, input.body, input.key);
+            case "automationReplay":
+              result = automation.replay(input.caller, input.scope, input.command, input.body, input.key);
               break;
             case "grant":
               result = automation.grantCommand(input.caller, input.command, input.body, input.key);
@@ -185,13 +185,13 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
               result = automation.claim(input.id, input.revision, input.occurrenceId);
               break;
             case "settle":
-              result = automation.settle(input.key, input.state, input.result, input.proof);
+              result = automation.settle(input.key, input.state, input.result, input.proof, input.blockedReason);
               break;
             case "delegation":
               result = automation.delegation(input.key, input.sourceThreadId);
               break;
             case "enqueue":
-              result = automation.enqueue(input.key, input.id, input.threadId);
+              result = automation.enqueue(input.key, input.id, input.threadId, input.intent);
               break;
             case "projection":
               result = automation.projection();

@@ -58,7 +58,7 @@ const model = (slug, name, priority) => ({
  * Start the stand-in on 127.0.0.1. `requests` receives every model request's last
  * user text. Resolves with its base URL and a close function.
  */
-export async function startFakeResponsesModel({ onRequest = () => {} } = {}) {
+export async function startFakeResponsesModel({ onRequest = () => {}, beforeReply = () => {} } = {}) {
   const held = new Set();
   let slowSeen = 0;
   const event = (response, value) => response.write(`event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`);
@@ -166,6 +166,7 @@ export async function startFakeResponsesModel({ onRequest = () => {} } = {}) {
       output_index: 0,
       item: { ...item, status: "in_progress", content: [] },
     });
+    await beforeReply({ text, title });
     await new Promise((done) => setTimeout(done, /UI-WAIT/u.test(texts.at(-1) ?? "") ? 8000 : 400));
     event(response, {
       type: "response.output_text.delta",

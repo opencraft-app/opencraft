@@ -402,7 +402,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     else {
       for (const row of rows) {
         const reason = typeof row.pausedReason === "string" ? row.pausedReason : "";
-        if (reason === "delivery-failed" || reason === "delivery-rejected") continue;
+        if (["delivery-failed", "delivery-rejected", "steer-only"].includes(reason)) continue;
         target = row;
         break;
       }
@@ -1508,7 +1508,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       // Bridge history reads have no cancellable in-flight work in this Host.
       else if (method === "thread/history/cancel") result = { cancelled: false };
       else if (method.startsWith("thread/queue/")) {
-        const { threadId: _, ...params } = p;
+        const { threadId: _, ownerHoldReason: _hold, ...params } = p;
         const guarded = this.policy.queueGuard
           ? await this.policy
               .queueGuard(
@@ -1551,14 +1551,15 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         else if ((method === "thread/queue/start" || failedRetry) && this.policy.executionGit?.holdQueuedDispatch) {
           result = this.publicTurns(threadId, await this.withEnvironmentQueue(threadId, () => this.dispatchHeldQueue(threadId, params, false, context)));
         } else {
-          if (method === "thread/queue/add" && this.policy.executionGit?.holdQueuedDispatch) await this.admitHeldQueue(threadId, params, context);
-          else delete params.ownerHoldReason;
+          const startInAccountEnvironment = method === "thread/queue/add"
+            && params.ownerHoldReason !== "steer-only" && this.policy.executionGit?.holdQueuedDispatch;
+          if (startInAccountEnvironment) await this.admitHeldQueue(threadId, params, context);
           delete params.gitEnvironment;
           delete params.environmentLaunch;
           delete params.environmentLaunchRequired;
           const queued = await this.gateway.queue(threadId, method, params);
           result = method === "thread/queue/list" ? queued : this.publicTurns(threadId, queued);
-          if (method === "thread/queue/add" && this.policy.executionGit?.holdQueuedDispatch) this.scheduleEnvironmentQueue(threadId);
+          if (startInAccountEnvironment) this.scheduleEnvironmentQueue(threadId);
         }
       } else if (method === "thread/unsubscribe") {
         this.revokeClient(client, threadId);

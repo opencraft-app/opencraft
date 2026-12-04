@@ -196,6 +196,7 @@ export async function dispatchQueuedStart<S, P, R>(
     port.refuse,
     "Managed input delivery or execution recovery is still unconfirmed",
   );
+  if (queued.pausedReason === "steer-only") port.refuse("This input is bound to an active turn");
   const prepared = await port.prepare(queued);
   return send(
     queue,

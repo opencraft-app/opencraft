@@ -1,17 +1,20 @@
+import type { ExistingConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
-import type { AutomationCaller, AutomationGrant } from './automation-ledger.js';
+import type { AutomationAuthorityProjection, AutomationCaller, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { AutomationInput, AutomationOperation, AutomationResult } from './orchestration-runtime-contract.js';
-import { AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationTarget, type Automation, type AutomationRun } from './automation.js';
+import { AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, type Automation, type AutomationRun } from './automation.js';
 
 export interface AutomationStorage {
   automation<O extends AutomationOperation>(operation: O, input: AutomationInput<O>, now: number): Promise<AutomationResult<O>>;
 }
 export interface AutomationExecution {
+  authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
+    assertCurrent: () => void): Promise<AutomationGrantScope>;
   /** Validate project membership, effective permissions and current resource access. */
   validate(grant: AutomationGrant, context: ActorContext): Promise<string>;
   dispatch(automation: Automation, run: AutomationRun, grant: AutomationGrant, delegation?: BoundedThreadDelegation): Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}>;
-  projection?(values:{authorityId:string;grantId:string;valid:boolean}[]):void;
+  projection?(values: AutomationAuthorityProjection[]): void;
   revoke?(grantId:string):void;
   inspect(run: AutomationRun): Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}>;
 }
@@ -32,7 +35,7 @@ export class ProjectAutomations {
   private async refreshProjection():Promise<void>{this.execution.projection?.(await this.call('projection',{}));}
   async grant(caller: AutomationCaller, command: string, input: unknown, key: unknown): Promise<unknown> {
     const body=automationRecord(input);
-    const previous=await this.call('grantReplay',{caller,command,body,key});if(previous)return previous;
+    const previous=await this.call('automationReplay',{caller,scope:'grant',command,body,key});if(previous)return previous;
     if(command==='create') {
       // Validation consumes a synthetic grant shape only after the human HTTP
       // caller was authenticated. SQL validates that human again at commit.
@@ -49,9 +52,30 @@ export class ProjectAutomations {
   async checkDelegation(id:string):Promise<{derived:boolean;valid:boolean;grant?:AutomationGrant}> {
     return this.call('checkDelegation',{id});
   }
-  async command(caller: AutomationCaller, command: string, input: unknown, key?: unknown): Promise<unknown> {
+  async command(caller: AutomationCaller, command: string, input: unknown, key?: unknown, assertCurrent = () => {}): Promise<unknown> {
     if(this.closing)throw new AutomationError('automation_closed',503);
-    const result=await this.call('command',{caller,command,body:automationRecord(input),key});
+    const body = automationRecord(input);
+    let scope: AutomationGrantScope | undefined;
+    if (command === 'create' && body.target !== undefined) {
+      if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
+      automationFields(body, ['serverId', 'target', 'schedule']);
+      parseAutomationSchedule(body.schedule);
+      const serverId = automationText(body.serverId);
+      const target = parseExistingConversationTarget(body.target);
+      const previous = await this.call('automationReplay', { caller, scope: 'automation', command, body, key });
+      if (previous) {
+        assertCurrent();
+        return previous;
+      }
+      if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
+      scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
+    }
+    assertCurrent();
+    const result = await this.call('command', { caller, command, body, key, scope });
+    if (command === 'revoke') {
+      this.execution.revoke?.((result as Automation).grantId);
+      await this.refreshProjection();
+    }
     if(command==='run') {
       // `run` returns the definition and the occurrence it fixed.
       const run=result as {automation:Automation;occurrenceId:string};
@@ -72,24 +96,32 @@ export class ProjectAutomations {
     try {
       await this.execution.validate(grant,context);
       if(this.closing)throw new AutomationError('automation_closed',503);
-    } catch {
-      await this.call('settle',{key:run.key,state:'failed',result:{reason:'authorization_refused'}});return;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      const blockedReason = code === 'automation_resource_denied' || code === 'automation_project_environment_mismatch'
+        ? 'target_access_revoked' : code === 'automation_permissions_changed' ? 'permissions_changed' : undefined;
+      await this.call('settle', { key: run.key, state: 'failed', result: { reason: blockedReason ?? 'authorization_refused' }, blockedReason });
+      return;
     }
     const target=automation.target;
-    const sourceThreadId=target.kind==='once'?target.sourceThreadId:target.kind==='cron'?target.threadId:null;
+    const sourceThreadId=target.kind==='once'?target.sourceThreadId:target.kind==='cron'||target.kind==='existing-conversation'?target.threadId:null;
     let delegation:BoundedThreadDelegation|undefined;
     try {
       delegation=sourceThreadId?await this.call('delegation',{key:run.key,sourceThreadId}):undefined;
       await this.refreshProjection();
       if(!await this.call('checkRunGrant',{key:run.key}))throw new AutomationError('automation_grant_revoked',403);
-    }catch{await this.call('settle',{key:run.key,state:'failed',result:{reason:'preparation_refused'}});return;}
+    } catch (error) {
+      await this.call('settle', { key: run.key, state: 'failed',
+        result: { reason: error instanceof AutomationError && error.code === 'automation_grant_revoked' ? 'grant_revoked' : 'preparation_refused' } });
+      return;
+    }
     try {
       const outcome=await this.execution.dispatch(automation,run,grant,delegation);
       const settled=await this.call('settle',{key:run.key,...outcome});
       if(settled.state==='running')this.active.set(run.key,settled);
     } catch(error) {
       // Any error after execution may have been attempted is ambiguous.
-      await this.call('settle',{key:run.key,state:error instanceof AutomationError?'failed':'unknown',result:target.kind==='script'?{kind:'script',key:run.key,reason:'execution_outcome_unknown'}:{reason:error instanceof AutomationError?'admission_refused':'execution_outcome_unknown'}});
+      await this.call('settle',{key:run.key,state:error instanceof AutomationError?'failed':'unknown',result:target.kind==='script'?{kind:'script',key:run.key,reason:'execution_outcome_unknown'}:error instanceof AutomationError?{reason:error.code}:undefined});
     }
   }
   /** Resolves after a sweep that started at or after this call. A running sweep
@@ -103,8 +135,10 @@ export class ProjectAutomations {
       for(const run of this.active.values()) {
         let outcome:Awaited<ReturnType<AutomationExecution['inspect']>>;
         try {outcome=await this.execution.inspect(run);}catch{outcome={state:'unknown'};}
-        if(outcome.state!=='running') {
-          await this.call('settle',{key:run.key,...outcome});this.active.delete(run.key);
+        if (outcome.state !== 'running' || outcome.result !== undefined && JSON.stringify(outcome.result) !== JSON.stringify(run.result)) {
+          const settled = await this.call('settle', { key: run.key, ...outcome });
+          if (settled.state === 'running') this.active.set(run.key, settled);
+          else this.active.delete(run.key);
         }
       }
       for(const run of await this.call('unknownRuns',{})){
@@ -114,7 +148,12 @@ export class ProjectAutomations {
       for(const value of values) {
         if(this.closing)break;
         const occurrence=automationOccurrence(value.schedule,now);
-        if(occurrence)await this.launch(value,occurrence);
+        if (occurrence) {
+          try { await this.launch(value, occurrence); }
+          catch (error) {
+            if (!(error instanceof AutomationError && ['automation_unavailable', 'automation_revision_conflict'].includes(error.code))) throw error;
+          }
+        }
       }
     })().finally(()=>{this.sweep=undefined;});
   }
@@ -124,7 +163,7 @@ export class ProjectAutomations {
     const runs=await this.call('unknownRuns',{});
     const results=[];
     for(const run of runs.filter(run=>run.automationId===(value as Automation).id)) {
-      const outcome=await this.execution.inspect(run);
+      const outcome=await this.execution.inspect(run).catch(() => ({ state: 'unknown' as const }));
       if(outcome.state==='completed'||outcome.state==='failed')results.push(await this.call('settle',{key:run.key,...outcome,proof:'native-inspection'}));
       else results.push(run);
     }
