@@ -55,7 +55,8 @@ export async function suspendRemotePage(service, page, { authorize = () => {}, e
     if (!archive && page.controller)
       throw Object.assign(sessionError('CONTROL_BUSY', 'Browser is controlled by another operation', true), { outcome: 'not-dispatched' });
     const absent = record().runtime?.kind === 'absent' && !page.live;
-    if (absent && (archive || record().runtime.suspended)) return true;
+    if (absent && archive) { reconnectPageViewers(service, page, true); return true; }
+    if (absent && record().runtime.suspended) return true;
     if (!absent) await service.start();
     validate();
     const native = service.child;
@@ -96,8 +97,14 @@ export async function suspendRemotePage(service, page, { authorize = () => {}, e
     accepted ||= publishing && record()?.runtime?.kind === 'stopping' && (archive || record().runtime.suspended === true);
     if (accepted) {
       page.live = false;
-      // Preserve stopping/unknown reservations until the owner confirms absence.
-      if (record()?.runtime?.kind !== 'absent') await service.runtimeState(page, 'unknown', page.runtimeEpoch).catch(() => {});
+      // Renderer exit can reject the close request while its absence commit
+      // is queued. Preserve that confirmation over the interrupted reply.
+      await service.store.tail;
+      if (record()?.runtime?.kind === 'absent') return true;
+      await service.runtimeState(page, 'unknown', page.runtimeEpoch, {
+        guard: () => { if (record()?.runtime?.kind === 'absent') throw unavailable(); },
+      }).catch(() => {});
+      if (record()?.runtime?.kind === 'absent') return true;
       Object.assign(error, { outcome: 'unknown', retryable: false });
     } else if (error.outcome === undefined) error.outcome = 'not-dispatched';
     throw error;

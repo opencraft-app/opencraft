@@ -5,7 +5,7 @@ import { trackPageOperation } from './page-lifecycle.mjs';
 
 const readOnly = new Set(['inspect', 'readContext', 'wait', 'capture', 'activate']);
 const navigation = new Set(['navigate', 'back', 'forward', 'reload', 'stop']);
-const methods = new Set([...readOnly, ...navigation, 'click', 'fill', 'press', 'scroll', 'release']);
+const methods = new Set([...readOnly, ...navigation, 'click', 'fill', 'press', 'scroll']);
 const denied = () => Object.assign(sessionError('TAB_ACCESS_DENIED', 'Browser tab is outside the admitted conversation'), { outcome: 'not-dispatched' });
 
 /** Host-only invocation on an existing native tab. The composition supplies
@@ -40,14 +40,6 @@ export async function invokeRemoteAutomation(service, binding, method, input, { 
     signal?.throwIfAborted(); checkScope(); service.assertConversation(ownerId, key);
   };
   signal?.throwIfAborted(); checkScope();
-  if (method === 'release') {
-    const page = service.pages.get(key);
-    if (!page) throw denied();
-    return invokeWithReceipt(service, binding, method, input, { signal }, async () => {
-      await service.suspendPage(page, { authorize: authorizeOperation });
-      return { suspended: true };
-    });
-  }
   let unlock = await service.acquirePageActivation(key), settleOperation;
   try {
     signal?.throwIfAborted(); checkScope();

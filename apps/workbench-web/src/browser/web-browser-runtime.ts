@@ -113,12 +113,14 @@ function createSnapshot(input: {
   readonly createdAt: number;
   readonly history: BrowserHistoryState;
   readonly revision?: number;
+  readonly suspended?: boolean;
   readonly isLoading?: boolean;
   readonly error?: string | null;
 }): BrowserPageSnapshot {
   const current = currentBrowserHistoryEntry(input.history);
   return {
     revision: input.revision ?? 0,
+    ...(input.suspended === undefined ? {} : { suspended: input.suspended }),
     id: input.id,
     ownerId: input.ownerId,
     createdAt: input.createdAt,
@@ -594,6 +596,7 @@ export class WebBrowserPageRuntime {
         createdAt: record.createdAt,
         history: record.history,
         revision: record.snapshot.revision + 1,
+        suspended: record.snapshot.suspended,
         isLoading: patch.isLoading ?? record.snapshot.navigation.isLoading,
         error: patch.error === undefined ? record.snapshot.error : patch.error,
       }),
@@ -678,7 +681,7 @@ export class WebBrowserPageRuntime {
       if (record.history.index === history.index && record.history.entries.length === history.entries.length
         && record.history.entries.every((entry, at) => entry.url === history.entries[at]!.url && entry.title === history.entries[at]!.title)) continue;
       record.history = history;
-      record.snapshot = createSnapshot({ id, ownerId: record.ownerId, createdAt: record.createdAt, history });
+      record.snapshot = createSnapshot({ id, ownerId: record.ownerId, createdAt: record.createdAt, history, suspended: record.snapshot.suspended });
       this.notify(record);
     }
   }

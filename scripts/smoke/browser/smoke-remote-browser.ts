@@ -317,6 +317,18 @@ try {
           && document.querySelector('.web-browser-surface')?.getAttribute('data-browser-painted') === 'false';
       }, { tabId, url: suspensionUrl });
       await waitForSuspendedPanel();
+      const [oldViewer] = service.viewers(page).keys();
+      assert(oldViewer);
+      oldViewer.close(1012, 'Browser connection restarting');
+      const reconnectDeadline = Date.now() + 10000;
+      while (Date.now() < reconnectDeadline && ![...service.viewers(page).keys()].some(viewer => viewer !== oldViewer))
+        await new Promise(resolve => setTimeout(resolve, 50));
+      assert([...service.viewers(page).keys()].some(viewer => viewer !== oldViewer), 'the same Workbench reconnects its viewer');
+      await view.evaluate(() => { const p = (window as any).poc; return p.surfaces.waitUntilReady(p.page); });
+      await waitForSuspendedPanel();
+      await view.getByRole('status').filter({ hasText: 'Tab suspended' }).waitFor();
+      assert.deepEqual(await nativeInventory(), [], 'a transport restart must not re-create the page');
+
       await view.reload(); await view.waitForFunction(() => (window as any).poc);
       await view.evaluate(() => (window as any).poc.show());
       await waitForSuspendedPanel();

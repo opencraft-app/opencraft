@@ -19,6 +19,7 @@ interface BrowserServicePort {
   conversationTabs(ownerId: string, hostId: string, threadId: string, authorize: () => void): Promise<Tab[]>;
   invokeAutomation(binding: BrowserExecutionGrant & { lease: string; scopeId: string; callId?: string }, method: string, input: Record<string, unknown>, options: { signal: AbortSignal; requirePresentation?: boolean }): Promise<unknown>;
   createTab(binding: BrowserExecutionGrant & { callId: string }, input: { url: string }, options: { signal: AbortSignal; requirePresentation?: boolean }): Promise<unknown>;
+  releaseTab(binding: BrowserExecutionGrant & { callId: string }, input: { tabId: string }, options: { signal: AbortSignal }): Promise<unknown>;
   closeTab(binding: BrowserExecutionGrant & { callId: string }, input: { tabId: string }, options: { signal: AbortSignal }): Promise<unknown>;
 }
 export type BrowserGrantResolver = (session: CapabilitySession, invocation: boolean) => Promise<BrowserExecutionGrant>;
@@ -164,6 +165,7 @@ export class RemoteBrowserCapabilities {
         }
         if (navigation.includes(action) || ['click', 'fill', 'press', 'scroll', 'close', 'release'].includes(action)) await bind(args);
         if (action === 'close') return this.native(() => this.service.closeTab({ ...grant, callId: context.callId, authorize: validate }, { tabId: text(args, 'tab_id') }, { signal: controller.signal }));
+        if (action === 'release') return this.native(() => this.service.releaseTab({ ...grant, callId: context.callId, authorize: validate }, { tabId: text(args, 'tab_id') }, { signal: controller.signal }));
         const tab = await this.tab(grant, text(args, 'tab_id'), validate);
         const input: Record<string, unknown> = action === 'navigate' ? { url: text(args, 'url') }
           : action === 'click' || action === 'fill' ? { ref: text(args, 'ref'), expectedRevision: args.expected_revision, ...(action === 'fill' ? { value: args.value } : {}) }
@@ -171,7 +173,6 @@ export class RemoteBrowserCapabilities {
           : action === 'wait' ? { text: text(args, 'text'), timeoutMs: args.timeout_ms ?? 5000 } : {};
         const result = await this.invoke({ ...grant, ...tab, callId: context.callId, authorize: validate }, action === 'screenshot' ? 'capture' : action, input, { signal: controller.signal });
         return navigation.includes(action) ? { action, tabId: tab.tabId, accepted: true }
-          : action === 'release' ? { tabId: tab.tabId, suspended: true }
           : action === 'screenshot' ? { screenshot: true, imageUrl: result }
           : action === 'inspect' ? { ...(result as object), tabId: tab.tabId } : { action, tabId: tab.tabId, completed: true };
       },

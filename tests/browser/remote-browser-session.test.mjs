@@ -494,8 +494,9 @@ test('Agent release drains admitted work, keeps capacity until close ACK, and or
   const f = await fixture();
   const work = Promise.withResolvers(), close = Promise.withResolvers();
   const workStarted = Promise.withResolvers(), closeStarted = Promise.withResolvers();
+  let closeDispatched = false;
   try {
-    const binding = await dormantServiceTab(f.service);
+    const binding = { ...await dormantServiceTab(f.service), turnId: 'running-turn', callId: 'release-call' };
     f.service.echoAutomation = true;
     const viewer = await f.connect('owner');
     const first = await viewer.call('open', { lease: binding.lease, multiView: true, visible: true,
@@ -509,15 +510,15 @@ test('Agent release drains admitted work, keeps capacity until close ACK, and or
     const request = f.service.request.bind(f.service);
     f.service.request = async (id, method, input, ...rest) => {
       if (method === 'automation' && input.method === 'wait') { workStarted.resolve(); await work.promise; }
-      if (method === 'close') { closeStarted.resolve(); await close.promise; }
+      if (method === 'close') { closeDispatched = true; closeStarted.resolve(); await close.promise; }
       return request(id, method, input, ...rest);
     };
     const waiting = f.service.invokeAutomation(binding, 'wait', { text: 'finishes before close' });
     await workStarted.promise;
-    const releasing = f.service.invokeAutomation(binding, 'release', {});
+    const releasing = f.service.releaseTab(binding, { tabId: 'service-tab' });
     await settle();
     assert.equal(f.service.physical.size, 1);
-    assert(!f.service.commands.some(row => row.method === 'close'));
+    assert.equal(closeDispatched, false, 'release must not reach the native owner before admitted work settles');
     work.resolve();
     assert.equal((await waiting).memory, first.memory);
     await closeStarted.promise;
@@ -530,7 +531,7 @@ test('Agent release drains admitted work, keeps capacity until close ACK, and or
     assert.equal(f.service.commands.filter(row => row.method === 'create').length, 1);
     const viewerReconnect = once(viewer.ws, 'close');
     close.resolve();
-    assert.deepEqual(await releasing, { suspended: true });
+    assert.deepEqual(await releasing, { tabId: 'service-tab', suspended: true });
     assert.equal((await viewerReconnect)[0], 4010);
 
     const awakened = await waking;
@@ -554,7 +555,7 @@ test('released tab survives restart without native work on reconnect or metadata
     f.service.echoAutomation = true;
     await f.service.invokeAutomation(binding, 'inspect', {});
     const active = await f.service.catalog('owner', binding.authorize);
-    await f.service.invokeAutomation(binding, 'release', {});
+    await f.service.releaseTab(binding, { tabId: 'service-tab' });
     assert.equal(f.service.physical.size, 0);
     const catalog = await f.service.catalog('owner', binding.authorize);
     assert.deepEqual(catalog.sessions, [{ ...active.sessions[0], runtime: 'suspended' }]);
@@ -568,21 +569,25 @@ test('released tab survives restart without native work on reconnect or metadata
     assert.deepEqual(f.service.commands, []);
     f.service.echoAutomation = true;
     await f.service.invokeAutomation(binding, 'inspect', {});
-    assert.deepEqual(await f.service.invokeAutomation(binding, 'release', {}), { suspended: true });
+    assert.deepEqual(await f.service.releaseTab(binding, { tabId: 'service-tab' }), { tabId: 'service-tab', suspended: true });
     assert.equal(f.service.physical.size, 1, 'retrying an old release cannot close the replacement document');
-    await f.service.invokeAutomation({ ...binding, callId: 'new-release' }, 'release', {});
+    await f.service.releaseTab({ ...binding, callId: 'new-release' }, { tabId: 'service-tab' });
     const beforeClose = f.service.commands.length;
     await f.service.closeTab(binding, { tabId: 'service-tab' });
     assert.equal(f.service.commands.length, beforeClose);
     assert.deepEqual((await f.service.catalog('owner', binding.authorize)).sessions, []);
+    assert.deepEqual(await f.service.releaseTab(binding, { tabId: 'service-tab' }), { tabId: 'service-tab', suspended: true });
+    assert.equal(f.service.commands.length, beforeClose, 'the completed receipt survives logical retirement');
+    await assert.rejects(f.service.releaseTab({ ...binding, threadId: 'another-thread' }, { tabId: 'service-tab' }), { code: 'TAB_ACCESS_DENIED' });
+    await assert.rejects(f.service.releaseTab(binding, { tabId: 'another-tab' }), { code: 'OPERATION_CONFLICT' });
   } finally { await f.close(); }
 });
 
-test('an uncertain release holds the reservation until a retry ACK, then a queued logical close removes the tab', async () => {
+test('an uncertain release holds capacity until native absence and a queued logical close reuses that confirmation', async () => {
   const f = await fixture();
   const closing = Promise.withResolvers(), closeStarted = Promise.withResolvers();
   try {
-    const binding = await dormantServiceTab(f.service);
+    const binding = { ...await dormantServiceTab(f.service), turnId: 'turn', callId: 'initial-release' };
     f.service.echoAutomation = true;
     await f.service.invokeAutomation(binding, 'inspect', {});
     const request = f.service.request.bind(f.service);
@@ -591,17 +596,21 @@ test('an uncertain release holds the reservation until a retry ACK, then a queue
       if (method === 'close') {
         if (++attempts === 1) throw Object.assign(Error('Native close ACK lost'), { code: 'BROWSER_UNAVAILABLE' });
         closeStarted.resolve(); await closing.promise;
+        await request(id, method, input, ...rest);
+        f.service.receive({ type: 'renderer-gone', page: id });
+        throw Object.assign(Error('Browser renderer exited; reconnecting'), { code: 'BROWSER_UNAVAILABLE' });
       }
       return request(id, method, input, ...rest);
     };
-    await assert.rejects(f.service.invokeAutomation(binding, 'release', {}), { outcome: 'unknown' });
+    await assert.rejects(f.service.releaseTab(binding, { tabId: 'service-tab' }), { outcome: 'unknown' });
     const catalog = () => f.service.catalog('owner', binding.authorize);
     assert.equal((await catalog()).capacity.accountUsed, 1);
     assert.equal(f.service.physical.size, 1);
     const viewer = await f.connect('owner');
     assert.equal((await viewer.call('open', { lease: binding.lease, multiView: true, visible: true })).suspended, true);
 
-    const retry = f.service.invokeAutomation(binding, 'release', {});
+    await assert.rejects(f.service.releaseTab(binding, { tabId: 'service-tab' }), { outcome: 'unknown' });
+    const retry = f.service.releaseTab({ ...binding, callId: 'retry-release' }, { tabId: 'service-tab' });
     await closeStarted.promise;
     const retiring = f.service.closeTab(binding, { tabId: 'service-tab' });
     assert.equal((await catalog()).sessions.length, 1);
@@ -634,6 +643,67 @@ test('a viewer disconnect during archival teardown does not issue native control
     close.resolve(); await archiving;
     assert.equal((await f.service.catalog('owner', binding.authorize)).capacity.accountUsed, 0);
   } finally { close.resolve(); await f.close(); }
+});
+
+test('archiving an already suspended tab disconnects its viewer without native work', async () => {
+  const f = await fixture();
+  try {
+    const binding = { ...await dormantServiceTab(f.service), turnId: 'turn', callId: 'release' };
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    await f.service.releaseTab(binding, { tabId: 'service-tab' });
+    const viewer = await f.connect('owner');
+    assert.equal((await viewer.call('open', { lease: binding.lease, multiView: true })).suspended, true);
+    const detached = once(viewer.ws, 'close'), nativeCount = f.service.commands.length;
+    await f.service.releaseThread(binding.hostId, binding.threadId);
+    const [code, reason] = await detached;
+    assert.equal(code, 1000); assert.equal(reason.toString(), 'Conversation archived');
+    assert.equal(f.service.commands.length, nativeCount);
+    assert.equal((await f.service.catalog('owner', binding.authorize)).sessions[0].runtime, 'suspended');
+  } finally { await f.close(); }
+});
+
+test('suspension eligibility uses admitted Agent recency through passive viewer and metadata activity', async t => {
+  const f = await fixture();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const admitted = Promise.withResolvers(), settleWork = Promise.withResolvers(), selected = Promise.withResolvers();
+  try {
+    const binding = await dormantServiceTab(f.service);
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'activate', {});
+    const page = [...f.service.physical.keys()][0];
+    const record = [...f.service.pages.values()].find(candidate => candidate.id === page);
+    const cutoff = now + 100;
+    const eligible = candidate => candidate.lastAgentUseAt < cutoff;
+    now += 200;
+    const viewer = await f.connect('owner');
+    await viewer.call('open', { lease: binding.lease, multiView: true, visible: true });
+    await viewer.call('state'); await viewer.call('catalog');
+    await viewer.call('presentation', { lease: binding.lease });
+    await f.service.conversationTabs('owner', 'host', 'thread', binding.authorize);
+    assert.equal(await f.service.suspendPage(record, { eligible }), true);
+    assert.equal(f.service.physical.size, 0, 'passive viewers and metadata leave the old usage time eligible');
+
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    assert.equal(await f.service.suspendPage(record, { eligible }), false);
+    assert.equal(f.service.physical.size, 1, 'admitted Agent inspection makes the reactivated page recent');
+
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'wait') { admitted.resolve(); await settleWork.promise; }
+      return request(id, method, input, ...rest);
+    };
+    const observing = f.service.invokeAutomation(binding, 'wait', { text: 'admitted work' });
+    await admitted.promise;
+    let stillEligible = true;
+    const selection = f.service.suspendPage(record, { eligible() { selected.resolve(); return stillEligible; } });
+    await selected.promise;
+    stillEligible = false;
+    settleWork.resolve(); await observing;
+    assert.equal(await selection, false);
+    assert.equal((await f.service.catalog('owner', binding.authorize)).sessions[0].runtime, 'live');
+  } finally { settleWork.resolve(); await f.close(); }
 });
 
 test('service recovers a dormant tab without a viewer and preserves metadata revisions and saved native configuration', async () => {

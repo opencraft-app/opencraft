@@ -667,7 +667,7 @@ export class RemoteBrowserSurfaceHost implements BrowserSurfaceHost {
               : 'Browser authorization expired; reload OpenCraft'
             : 'Browser tab closed')); return;
         }
-        p.events.onError('Browser disconnected; reconnecting');
+        if (!p.suspended) p.events.onError('Browser disconnected; reconnecting');
         p.reconnect = setTimeout(() => {
           if (!current()) return;
           p.reconnect = null; p.ready = this.connect(p); this.watchConnection(p);

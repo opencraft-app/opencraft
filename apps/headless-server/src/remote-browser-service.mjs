@@ -24,6 +24,7 @@ import { presentRemoteTab, acknowledgePresentation } from './remote-browser/tab-
 import { createRemoteTab } from './remote-browser/tab-creation.mjs';
 import { retireRemotePage, commitRemoteRetirement } from './remote-browser/tab-retirement.mjs';
 import { closeRemoteTab } from './remote-browser/tab-close.mjs';
+import { releaseRemoteTab } from './remote-browser/tab-release.mjs';
 import { referenceLookup, referenceFacts, validateReferences } from './remote-browser/retirement-selection.mjs';
 import { retirementFacts, retirementSnapshot } from './remote-browser/retirement-facts.mjs';
 
@@ -168,6 +169,7 @@ export class RemoteBrowserService {
   }
   presentTab(binding, input, options) { return presentRemoteTab(this, binding, input, options); }
   closeTab(binding, input, options) { return closeRemoteTab(this, binding, input, options); }
+  releaseTab(binding, input, options) { return releaseRemoteTab(this, binding, input, options); }
   metadataChanged(ownerId, change) {
     if (change) { this.publishMetadata(ownerId, change.origin, change.key, change.value, change.keyRevision, change.revision, change.sideChatDirectory); return; }
     const state = this.store.account(ownerId).states[0]?.[1];
@@ -224,7 +226,7 @@ export class RemoteBrowserService {
       const state = this.states.get(page.ownerId), record = this.store.accounts.page(page.key);
       // A committed positive absence needs no command against a retired owner.
       // Unknown/starting/stopping pages are still reconciled, never inferred gone.
-      if (!page.live && !page.creating && record?.runtime?.kind === 'absent') return false;
+      if (!page.live && !page.creating && record?.runtime?.kind === 'absent' && !this.viewers(page).size) return false;
       const owner = browserConversation(state, sessionLink(state, JSON.parse(page.key)[1]) ?? record?.link);
       return owner?.hostId === hostId && owner.threadId === threadId;
     });
