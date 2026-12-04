@@ -152,7 +152,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     web.close();
     const idle = await waitRun(
       task.id,
-      (run) => run && ["completed", "failed", "unknown"].includes(run.state),
+      (run) => run && ["completed", "failed"].includes(run.state),
       "idle occurrence must settle",
     );
     assert.equal(idle.occurrenceId, "utc-" + at);
