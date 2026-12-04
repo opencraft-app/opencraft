@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { serveFetchHttpExchange } from '@opencraft/http-exchange/fetch';
 import { openServerDatabase, SERVER_MIGRATIONS } from '../../packages/storage-node/src/server/index';
 import { openManagedDatabase } from '../../packages/sqlite-node/src/index';
 import { ActorStore } from '../../packages/access-control/src/actors';
 import { OrchestrationRuntimeWorker } from '../../packages/access-control/src/orchestration-runtime-store';
 import { ProjectAutomations, type AutomationExecution, type AutomationStorage } from '../../packages/access-control/src/automation-runtime';
-import { automationOccurrence, automationRunKey, importedRunKey, parseAutomationSchedule, type Automation } from '../../packages/access-control/src/automation';
+import { automationOccurrence, automationRunKey, importedRunKey, parseAutomationSchedule, type Automation, type AutomationRun } from '../../packages/access-control/src/automation';
+import type { AutomationDelivery } from '../../packages/access-control/src/automation-ledger';
 import { writeImportedAutomations } from '../../packages/access-control/src/automation-import';
 import { AppHostServer } from '@opencraft/app-host-server';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
@@ -682,6 +684,171 @@ test('Human automation commands record rejected and unavailable steers and lost 
   assert.equal(blocked.result.reason, 'target_access_revoked');
   assert.equal((await command(alice, 'show', { id: scheduled.id }) as any).blockedReason, 'target_access_revoked');
   assert.deepEqual(steers, ['active-turn']);
+});
+
+test('the Human automation API follows the same Codex queue receipt through delivery and recovery', async t => {
+  const { ActorAccess } = await import('../../packages/access-control/src/actor-access');
+  const { Collaboration, CollaborationHttpApi } = await import('../../packages/access-control/src/collaboration');
+  const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
+  const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
+
+  for (const firstState of ['dispatching', 'unknown', 'restart'] as const) {
+    await t.test(firstState, async t => {
+      const root = await mkdtemp(join(tmpdir(), 'oc-automation-receipt-'));
+      const owner = await openServerDatabase(root);
+      const actors = new ActorStore(owner);
+      const principal = { provider: 'local', subject: 'owner', displayName: 'Owner', expiresAt: Date.now() + 60_000 };
+      const access = new ActorAccess(actors, {
+        authenticateHuman: request => request.headers.cookie === 'human=fixture' ? principal : null,
+        admitted: () => true, administrator: () => false,
+      });
+      const ref = { serverId: 'server', threadId: 'original-thread' };
+      const submissions: string[] = [];
+      let hostState = 'queued';
+      let lastQueueObservation: string | undefined;
+      let completion: 'unknown' | 'completed' | 'interrupted' = 'unknown';
+
+      async function start() {
+        const worker = new OrchestrationRuntimeWorker(join(root, 'opencraft-server.sqlite'));
+        await worker.start();
+        const collaboration = new Collaboration(owner, actors, {
+          serverId: ref.serverId, hostId: 'host',
+          directory: () => ({ instanceId: 'test', servers: [{ serverId: ref.serverId, label: 'Codex',
+            engine: 'codex', connectionState: 'ready',
+            capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true } }] }),
+          async validate() {},
+          async currentTurn() { return null; },
+          async metadata() { return { ref, projectId: null, cwd: root, runtime: 'idle', currentTurnId: null,
+            recovery: null, attention: null, observedAt: Date.now() }; },
+          async add(binding, id) {
+            assert.equal(binding.threadId, ref.threadId);
+            assert.equal(binding.mode, 'queue');
+            submissions.push(id);
+            return { id: 'queue:' + id, state: 'queued', targetTurnId: null };
+          },
+          async receipt(_binding, id, options) {
+            if (!submissions.includes(id)) return null;
+            if (!options?.includeCompletion) lastQueueObservation = hostState;
+            else if (firstState === 'restart' && completion === 'unknown') throw Error('Completion history is unavailable');
+            const targetTurnId = hostState === 'delivered' ? 'original-turn' : hostState === 'queued' ? null : 'unknown';
+            return { id: 'queue:' + id, state: hostState, targetTurnId,
+              ...(options?.includeCompletion && hostState === 'delivered'
+                ? { completion: { version: 1, turnId: targetTurnId, status: completion, text: '', truncated: false } } : {}) };
+          },
+          async steer() { assert.fail('An idle conversation queues the input'); },
+          async cancel() { return false; },
+        }, Date.now, () => true, worker, () => true);
+        const execution = {
+          async prepare() { return { permissions: ':read-only', approvalPolicy: 'on-request', cwd: root }; },
+          async snapshot() { return { state: 'completed', turnId: 'other-turn' }; },
+        } as ConstructorParameters<typeof ThreadOrchestrationBroker>[1];
+        const broker = new ThreadOrchestrationBroker(collaboration, execution, Date.now, worker);
+        broker.legacySchedulesRetired = true;
+        const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
+        await scheduler.start();
+        return {
+          api: new CollaborationHttpApi(collaboration, access, scheduler),
+          pump: () => collaboration.pump(),
+          async tick() { await collaboration.pump(); await scheduler.tick(); },
+          async close() { await scheduler.close(); await collaboration.close(); await worker.close(); },
+        };
+      }
+
+      let server = await start();
+      t.after(async () => { await server.close(); actors.close(); await owner.close(); await rm(root, { recursive: true, force: true }); });
+      async function observeQueue() {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          await server.pump();
+          if (lastQueueObservation === hostState) return;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert.fail('The platform did not read the Host queue state: ' + hostState);
+      }
+      async function command<T>(name: string, args: object, idempotencyKey?: string): Promise<T> {
+        const origin = 'http://automation.test';
+        const request = new Request(origin + '/__opencraft_actors/collaboration/automations', {
+          method: 'POST', headers: { cookie: 'human=fixture', origin, 'content-type': 'application/json' },
+          body: JSON.stringify({ command: name, arguments: args, idempotencyKey }),
+        });
+        const response = await serveFetchHttpExchange(request, exchange => server.api.handle(exchange));
+        assert.ok(response);
+        assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+        return response.json() as Promise<T>;
+      }
+      const task = await command<Automation>('create', {
+        serverId: ref.serverId,
+        target: { kind: 'existing-conversation', threadId: ref.threadId, prompt: 'Scheduled input' },
+        schedule: { kind: 'once', at: Date.now() + 3_600_000 },
+      }, 'create');
+      const scope = { id: task.id };
+      type Run = AutomationRun & { result: AutomationDelivery & { reason?: string } };
+      const runs = async () => (await command<{ items: Run[] }>('runs', scope)).items;
+      await command('run', scope, 'start');
+      let admitted: Run | undefined;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        await server.tick();
+        [admitted] = await runs();
+        if (admitted?.state === 'running' && submissions.length > 0) break;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.equal(admitted?.state, 'running');
+      assert.deepEqual(submissions, [admitted.result.requestId]);
+
+      hostState = firstState === 'restart' ? 'dispatching' : firstState;
+      if (firstState === 'restart') {
+        await server.close();
+        server = await start();
+      }
+      await observeQueue();
+      await server.tick();
+      const [initial] = await runs();
+      const shown = await command<Automation>('show', scope);
+      assert.equal(initial.key, admitted.key);
+      if (firstState === 'dispatching') {
+        assert.equal(initial.state, 'running', 'a Host queue claim is still in progress');
+        assert.equal(shown.enabled, true);
+        assert.equal(shown.reviewRunKey, undefined);
+      } else {
+        assert.equal(initial.state, 'unknown');
+        assert.equal(shown.enabled, false);
+        assert.equal(shown.reviewRunKey, initial.key);
+      }
+
+      hostState = 'delivered';
+      await observeQueue();
+      if (firstState === 'unknown') {
+        // This is the operator's read-only path, while the restart case uses the scheduler.
+        const { items } = await command<{ items: Run[] }>('reconcile', scope);
+        assert.equal(items[0].key, admitted.key);
+        assert.equal(items[0].result.deliveryState, 'injected', 'manual reconciliation returns the current receipt');
+      }
+      await server.tick();
+      const [injected] = await runs();
+      assert.equal(injected.key, admitted.key);
+      assert.equal(injected.occurrenceId, admitted.occurrenceId);
+      assert.equal(injected.result.requestId, admitted.result.requestId);
+      assert.equal(injected.result.inputId, admitted.result.inputId);
+      assert.equal(injected.result.deliveryState, 'injected', 'persist the delivery before exact terminal proof arrives');
+      assert.equal(injected.result.targetTurnId, 'original-turn');
+      // The unrelated completed snapshot cannot settle this input.
+      assert.equal(injected.state, firstState === 'dispatching' ? 'running' : 'unknown');
+      assert.equal((await command<Automation>('show', scope)).enabled, firstState === 'dispatching');
+
+      completion = firstState === 'restart' ? 'interrupted' : 'completed';
+      await server.tick();
+      await server.tick();
+      const [terminal, duplicate] = await runs();
+      assert.equal(terminal.state, completion === 'completed' ? 'completed' : 'failed');
+      assert.equal(terminal.result.reason, completion === 'interrupted' ? 'interrupted' : undefined);
+      assert.equal(terminal.key, admitted.key);
+      assert.equal(terminal.occurrenceId, admitted.occurrenceId);
+      assert.equal(terminal.result.targetTurnId, 'original-turn');
+      assert.equal(terminal.result.requestId, admitted.result.requestId);
+      assert.deepEqual(submissions, [admitted.result.requestId]);
+      assert.equal(duplicate, undefined);
+      assert.equal((await command<Automation>('show', scope)).reviewRunKey, undefined);
+    });
+  }
 });
 
 test('a recovered new conversation receives the first input once, even if enqueue loses its reply', async t => {

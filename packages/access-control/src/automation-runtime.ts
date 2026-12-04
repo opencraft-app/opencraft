@@ -13,6 +13,7 @@ export type AutomationInspection = {
   state: 'running' | 'completed' | 'failed' | 'unknown';
   result?: unknown;
   observedAllocation?: ConversationRef;
+  observedDelivery?: true;
 };
 export interface AutomationExecution {
   canManageImported?(ref: ConversationRef, context: ActorContext): boolean;
@@ -240,9 +241,13 @@ export class ProjectAutomations {
         return settled;
       }
     }
-    if (outcome && (outcome.state === 'completed' || outcome.state === 'failed'
-      || outcome.observedAllocation && JSON.stringify(outcome.result) !== JSON.stringify(run.result)))
+    if (outcome?.state === 'completed' || outcome?.state === 'failed')
       return this.call('settle', { key: run.key, state: outcome.state, result: outcome.result, proof: 'native-inspection' });
+    // Delivery confirms the input's exact Turn, while execution may still
+    // lack a terminal receipt. Keep the recovery fence until that is known.
+    if ((outcome?.observedDelivery || outcome?.observedAllocation)
+      && JSON.stringify(outcome.result) !== JSON.stringify(run.result))
+      return this.call('settle', { key: run.key, state: 'unknown', result: outcome.result, proof: 'native-inspection' });
     return run;
   }
   async close(): Promise<void> {

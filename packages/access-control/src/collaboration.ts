@@ -1956,6 +1956,9 @@ export class Collaboration {
         }
         if (receipt?.state === 'rejected') { await update(id, 'rejected', 'execution_rejected', receipt); continue; }
         if (receipt?.state === 'discarded') { await update(id, 'rejected', 'queue_discarded', receipt); continue; }
+        // The Host owns the claim while native admission is in progress. A
+        // receipt can confirm delivery or uncertainty on a later poll.
+        if (receipt?.state === 'dispatching') continue;
         if (receipt && receipt.state !== 'queued') { await update(id, 'unknown', 'engine_outcome_unknown', receipt); continue; }
         if (!receipt) {
           if (row.state !== 'accepted') { await update(id, 'unknown', 'handoff_unconfirmed'); continue; }
