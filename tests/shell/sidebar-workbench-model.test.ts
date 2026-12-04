@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { legacyDirectServerProjectionFromHost } from "@opencraft/workbench-runtime";
+import { CreatorGrouping } from "../../plugins/thread-participants/src/creator-grouping";
 import type { SidebarThread } from "../../apps/workbench-web/src/components/sidebar";
 import {
   projectWorkbenchSidebarModel,
@@ -197,12 +198,22 @@ test("the sidebar projects badge placement and group avatars from plugin contrib
     model.sections[0]?.items.find((row) => row.kind === "thread")?.badgePlacement;
 
   for (const placement of ["leading", "trailing", "metadata", "title"] as const) {
-    assert.equal(rowPlacement(projectWorkbenchSidebarModel({
-      ...input, badgePlacement: placement, groupingSnapshot: snapshot,
-    })), placement, "hideRowBadge applies only while a grouping mode is active");
+    assert.equal(
+      rowPlacement(
+        projectWorkbenchSidebarModel({
+          ...input,
+          badgePlacement: placement,
+          groupingSnapshot: snapshot,
+        }),
+      ),
+      placement,
+      "hideRowBadge applies only while a grouping mode is active",
+    );
   }
   const grouped = projectWorkbenchSidebarModel({
-    ...input, badgePlacement: "leading", groupingSnapshot: { ...snapshot, mode: "author" },
+    ...input,
+    badgePlacement: "leading",
+    groupingSnapshot: { ...snapshot, mode: "author" },
   });
   assert.equal(rowPlacement(grouped), undefined);
   assert.deepEqual(grouped.sections[0]?.groupAvatar, avatar);
@@ -213,15 +224,131 @@ test("the sidebar projects badge placement and group avatars from plugin contrib
     groupingSnapshot: { ...snapshot, mode: "author" },
   };
   const first = projectWorkbenchSidebarModel(large).sections[0]!;
-  assert.equal(first.items.filter(row => row.kind === "thread").length, 10);
-  assert.equal(first.items.find(row => row.kind === "pagination")?.canShowMore, true);
-  const next = projectWorkbenchSidebarModel({ ...large, limits: { ...defaultLimits, projects: { "group:ada": 20 } } }).sections[0]!;
-  assert.equal(next.items.filter(row => row.kind === "thread").length, 20);
-  assert.equal(next.items.find(row => row.kind === "pagination")?.canShowLess, true);
-  assert.equal(rowPlacement(projectWorkbenchSidebarModel({
-    ...input, badgePlacement: "trailing", groupingSnapshot: { ...snapshot, mode: "author", hideRowBadge: false },
-  })), "trailing");
-  assert.equal(rowPlacement(projectWorkbenchSidebarModel({
-    ...input, groupingSnapshot: { ...snapshot, hideRowBadge: false },
-  })), undefined);
+  assert.equal(first.items.filter((row) => row.kind === "thread").length, 10);
+  assert.equal(first.items.find((row) => row.kind === "pagination")?.canShowMore, true);
+  const next = projectWorkbenchSidebarModel({ ...large, limits: { ...defaultLimits, projects: { "group:ada": 20 } } })
+    .sections[0]!;
+  assert.equal(next.items.filter((row) => row.kind === "thread").length, 20);
+  assert.equal(next.items.find((row) => row.kind === "pagination")?.canShowLess, true);
+  assert.equal(
+    rowPlacement(
+      projectWorkbenchSidebarModel({
+        ...input,
+        badgePlacement: "trailing",
+        groupingSnapshot: { ...snapshot, mode: "author", hideRowBadge: false },
+      }),
+    ),
+    "trailing",
+  );
+  assert.equal(
+    rowPlacement(
+      projectWorkbenchSidebarModel({
+        ...input,
+        groupingSnapshot: { ...snapshot, hideRowBadge: false },
+      }),
+    ),
+    undefined,
+  );
+});
+
+function projectCreatorCatalog(
+  threads: readonly SidebarThread[],
+  activeThreadId: string,
+  accessScope: "recent" | "private" = "recent",
+) {
+  const noSubscribe = () => () => {};
+  const grouping = new CreatorGrouping(
+    "fixture",
+    {
+      subscribe: noSubscribe,
+      getSnapshot: () => ({ accountKey: "fixture", loginName: "reader" }),
+    },
+    {
+      subscribe: noSubscribe,
+      watch: () => {
+        throw new Error("Metadata projection must not start a read");
+      },
+      getSnapshot: (_host, id) =>
+        id === "online"
+          ? {
+              phase: "ready",
+              data: {
+                threadId: id,
+                revision: 1,
+                creator: "reader",
+                participants: [],
+              },
+            }
+          : { phase: "unsupported", data: null },
+    },
+  );
+  grouping.setMode("creator");
+  try {
+    return projectWorkbenchSidebarModel({
+      threads,
+      activeHostId: "local",
+      activeThreadId,
+      query: "",
+      serverFilter: { serverId: "", label: "" },
+      accessScope,
+      openSectionKey: activeThreadId ? undefined : "group:unknown",
+      showScheduled: false,
+      scheduledCollapsedPreference: true,
+      expandedSubtreeParents: new Set(),
+      limits: defaultLimits,
+      nowMs: 1_763_400_000_000,
+      locale: "en-US",
+      untitledLabel: "Untitled",
+      hasThreadActions: false,
+      hasPinAction: false,
+      badgePlacement: "trailing",
+      threadListGrouping: grouping,
+      groupingSnapshot: grouping.getSnapshot(),
+    });
+  } finally {
+    grouping.dispose();
+  }
+}
+
+test("creator grouping keeps offline cached conversations visible as unknown without changing private scope", () => {
+  const threads = [
+    makeThread({ id: "offline", title: "Offline public", interactionAvailable: false }),
+    makeThread({ id: "private", title: "Offline private", interactionAvailable: false, accessMode: "private" }),
+    makeThread({ id: "online", title: "Online", connectionHostId: "another-host", interactionAvailable: true }),
+  ];
+  const grouped = projectCreatorCatalog(threads, "");
+  const unknown = grouped.sections.find((section) => section.label === "Creator unknown");
+  assert.deepEqual(
+    unknown?.items.filter((item) => item.kind === "thread").map((item) => item.threadId),
+    ["offline"],
+  );
+  assert.equal(grouped.privateCount, 1);
+  const mine = projectCreatorCatalog(threads, "private", "private");
+  const privateRow = mine.sections
+    .flatMap((section) => section.items)
+    .find((item) => item.kind === "thread" && item.threadId === "private");
+  assert.ok(privateRow?.kind === "thread");
+  assert.equal(privateRow.badgePlacement, undefined);
+});
+
+test("creator page fits the selected cached child's root even behind newer unknown creators", () => {
+  const limit = SIDEBAR_RECENT_PAGE_SIZE;
+  const threads = [
+    ...Array.from({ length: limit + 2 }, (_, i) =>
+      makeThread({
+        id: `new-${i}`,
+        title: `New ${i}`,
+        updatedAt: 1_763_400_100 - i,
+      }),
+    ),
+    makeThread({ id: "root", title: "Older root", updatedAt: 1_763_399_900 }),
+    makeThread({ id: "anchor", title: "Current cached child", parentThreadId: "root", interactionAvailable: false }),
+  ];
+  const model = projectCreatorCatalog(threads, "anchor");
+  const group = model.sections.find((section) => section.label === "Creator unknown");
+  assert.equal(group?.collapsed, false);
+  const rows = group?.items.filter((item) => item.kind === "thread") ?? [];
+  assert.equal(rows.filter((item) => item.depth === 0).length, limit);
+  assert.ok(rows.some((item) => item.threadId === "root"));
+  assert.ok(rows.some((item) => item.threadId === "anchor" && item.depth === 1 && item.badgePlacement === undefined));
 });
