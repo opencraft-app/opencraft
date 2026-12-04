@@ -6,6 +6,7 @@ const source = `
 import React from 'react';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {useHostThreadCatalogQueries} from '/apps/workbench-web/src/runtime/use-host-thread-catalog-queries';
+import {loadMoreHostThreadCatalogs} from '/apps/workbench-web/src/runtime/host-thread-catalog';
 import {Sidebar} from '/apps/workbench-web/src/components/sidebar';
 import {projectAppServerThread,legacyDirectServerProjectionFromHost} from '@opencraft/workbench-runtime';
 import {createIntlTestRoot} from '/tests/fixtures/intl-root';
@@ -28,11 +29,12 @@ const runtime={getSnapshot:()=>({phase:'ready'}),resources:{threads:{async list(
 const registry={peekRuntime:()=>runtime,ensureConnected:async()=>runtime};
 const listeners=new Set();
 let modeSnapshot={revision:0,mode:null,modes:[],hideRowBadge:false,notice:null};
-const grouping={id:'creators',getSnapshot:()=>modeSnapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},watch:()=>()=>{},setMode:()=>{},toggleGroup:()=>{},project:threads=>[{id:'creator',label:'Fixture creator',collapsed:false,threads}]};
+const grouping={id:'creators',getSnapshot:()=>modeSnapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},watch:()=>()=>{},setMode:()=>{},toggleGroup:()=>{},project:threads=>[{id:'creator',label:'Fixture creator',collapsed:false,threads:threads.filter(t=>t.threadId!=='cached')},...(threads.some(t=>t.threadId==='cached')?[{id:'older',label:'Cached creator',collapsed:false,threads:threads.filter(t=>t.threadId==='cached')}]:[])]};
 function App(){const[q]=useHostThreadCatalogQueries([{profile,currentProfile:()=>profile,management:null,registry,enabled:true,queryKey:['appserver','fixture','threads','sidebar-pages','updated_at','desc',false,1,null,0]}]);
 window.pagination={reads,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){modeSnapshot={...modeSnapshot,mode:'creator',revision:1};listeners.forEach(fn=>fn())}};
 const threads=(q.data?.data??[]).map(t=>({...projectAppServerThread(t),connectionHostId:'fixture',connectionHostLabel:'Fixture',...legacyDirectServerProjectionFromHost({hostId:'fixture',hostKind:'local',label:'Fixture'})}));
-return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={threads} activeHostId='fixture' activeThreadId='' sidebarLayout={layout} threadListGrouping={grouping} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{if(!q.isFetching)void q.fetchNextPage()}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
+const directory=[...threads,{...threads[0],id:'cached',title:'Cached older conversation',updatedAt:1600000000,interactionAvailable:false}].filter(t=>t.connectionHostId);
+return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={threads} directoryThreads={directory} activeHostId='fixture' activeThreadId='' sidebarLayout={layout} threadListGrouping={grouping} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{void loadMoreHostThreadCatalogs([{query:q,currentProfile:()=>profile,currentPhase:()=>runtime.getSnapshot().phase,currentManagement:()=>null}])}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
 createIntlTestRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><UiPreferencesProvider runtime={preferences}><App/></UiPreferencesProvider></QueryClientProvider>);
 `;
 const server = await createServer({
@@ -85,6 +87,7 @@ try {
   const rowCount = () => page.locator(".oc-sidebar-row").count();
   const initial = await rowCount();
   assert.ok(initial >= 10 && initial <= 30, "bounded initial rows");
+  assert.equal(await page.getByText("Cached older conversation", { exact: true }).count(), 0);
   await page.waitForTimeout(500);
   assert.equal((await page.evaluate(() => (window as any).pagination.reads)).length, 1, "idle must not auto-page");
   for (let i = 0; i < 5; i++) await page.getByRole("button", { name: "Show more", exact: true }).last().click();
@@ -96,6 +99,7 @@ try {
   await page.waitForFunction(() => (window as any).pagination.loaded === 100);
   await page.evaluate(() => (window as any).pagination.creator());
   await page.getByRole("button", { name: "Fixture creator", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Cached creator", exact: true }).waitFor();
   assert.ok((await rowCount()) <= 30, "creator view is also bounded");
   const more = page.getByRole("button", { name: "Show more", exact: true });
   await more.first().click();

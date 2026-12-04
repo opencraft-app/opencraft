@@ -110,6 +110,9 @@ test("a live first page replaces cached display rows while preserving the offlin
   assert.equal(mergeCachedCatalogRows(fresh, saved, false).length, 300, "partial persistence retains the offline directory");
   assert.equal(threadCatalogDisplayRows(undefined, saved).length, 300, "offline startup still restores saved rows");
   assert.deepEqual(threadCatalogDisplayRows([], saved), [], "an authoritative empty page clears the displayed rows");
+  const directory = threadCatalogDisplayRows(fresh, saved, { includeSaved: true });
+  assert.equal(directory.length, 300, "title search and grouping can still discover the bounded saved directory");
+  assert.equal(directory.find(row => row.thread.id === "saved-299")?.confirmed, false, "a cached title does not authorize opening it");
   const disconnected = threadCatalogDisplayRows(fresh, saved, { readable: false });
   assert.equal(disconnected.length, 300, "a warm partial page must not hide the offline directory after connection loss or refresh failure");
   assert.equal(disconnected.filter(row => row.confirmed).length, 50);
