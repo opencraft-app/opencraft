@@ -50,16 +50,17 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
       throw new Error('Independent execution Host is unavailable');
     return { descriptor: d, health, base };
   };
-  const input = async (action, threadId, inputId, text) => {
+  const input = async (action, threadId, fields = {}) => {
     const { descriptor: d, base } = await read();
     const response = await hostRequest(base, '/host-inputs', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${d.token}` },
-      body: JSON.stringify({ action, threadId, inputId, ...(text === undefined ? {} : { text }) }),
+      body: JSON.stringify({ action, threadId, ...fields }),
       timeoutMs: 35000,
     });
     if (!response.ok) throw new Error('Execution Host input outcome unknown');
-    const { receipt } = await response.json();
+    const { receipt, policy } = await response.json();
+    if (action === "policy") return policy;
     if (
       receipt !== null &&
       (!receipt ||
@@ -74,9 +75,10 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
     websocketUrl: initial.descriptor.websocketUrl,
     storageOutcomes: initial.health.storage,
     inputs: {
-      receipt: (threadId, inputId) => input('receipt', threadId, inputId),
-      submit: async (threadId, inputId, text, canAdmit) =>
-        (await canAdmit()) ? input('submit', threadId, inputId, text) : null,
+      policy: threadId => input('policy', threadId).catch(() => undefined),
+      receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
+      submit: async (threadId, inputId, text, canAdmit, permissionSnapshot) =>
+        (await canAdmit()) ? input('submit', threadId, { inputId, text, permissionSnapshot }) : null,
     },
     resolveWebsocketUrl: async () => (await read()).descriptor.websocketUrl,
     /** The process holding the Thread's execution as the owner reports it: its PID (the

@@ -563,9 +563,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport);
     const { actorCollaboration, threadOrchestration, actorCollaborationApi } = await installation.openCollaboration({
       conversationExecution, operator, anonymousHandoff, appHost: clientSession.appHost, engines,
-      existingAutomationSupported: ref => !options.createCodexTransport
-        && conversationExecution.serverForThread(ref.threadId) === ref.serverId
-        && (!usesCodexBridgeHost() || !!(codexEnvironmentLaunch && gitExecutionOwner)),
+      existingAutomationSupported: ref => {
+        const hostId = conversationExecution.hostForServer(ref.serverId);
+        if (hostId === 'opencraft-server')
+          return conversationExecution.serverForHost(hostId, ref.threadId) === ref.serverId;
+        return !options.createCodexTransport && conversationExecution.serverForThread(ref.threadId) === ref.serverId
+          && (!usesCodexBridgeHost() || !!(codexEnvironmentLaunch && gitExecutionOwner));
+      },
       activeThreadCursor: recordSealer("active-threads." + randomBytes(32).toString("base64url")),
       // The server's own Engine Host starts later (after the capability listener); automations reach it when they run.
       codexBridge: () => options.codexBridgePrograms!==undefined?{get url(){return lateCodexBridge.current()?.url??'http://127.0.0.1:1/';},get token(){return lateCodexBridge.current()?.token??'';}}:lateCodexBridge.get() });

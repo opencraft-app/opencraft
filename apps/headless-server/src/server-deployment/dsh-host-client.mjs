@@ -90,15 +90,16 @@ export function fencedRead(source, operation) {
 export async function attachDshHost(source, expectedDataDirectory, expectedMachineId) {
   const descriptor = descriptorReader(source);
   const read = () => readDshHost(descriptor, expectedDataDirectory, expectedMachineId);
-  const input = async (action, threadId, inputId, text) => {
+  const input = async (action, threadId, fields = {}) => {
     const host = await read(); if (!host.hostInputs) return null; // No native attempt on an older Host; safe until drained upgrade.
     const token = new URL(host.websocketUrl).searchParams.get('token');
     const response = await hostRequest(host.websocketUrl, '/host-inputs', {
       method: 'POST', headers: {'content-type':'application/json', Authorization:'Bearer '+token},
-      body: JSON.stringify({action,threadId,inputId,...(text === undefined ? {} : {text})}), timeoutMs: 35_000,
+      body: JSON.stringify({action,threadId,...fields}), timeoutMs: 35_000,
     });
     if (!response.ok) throw new Error('DSH input outcome unknown');
     const result = await response.json(), receipt = result?.receipt;
+    if (action === "policy") return result?.policy;
     if (result?.ownerReceipt) {
       const confirmed = await hostRequest(host.websocketUrl, '/host-inputs', {
         method:'POST',headers:{'content-type':'application/json',Authorization:'Bearer '+token},
@@ -112,8 +113,12 @@ export async function attachDshHost(source, expectedDataDirectory, expectedMachi
   };
   const { engineExecution: _initialEngine, ...initial } = await read();
   return { ...initial,
-    inputs: { receipt: (threadId,inputId) => input('receipt',threadId,inputId),
-      submit: async (threadId,inputId,text,canAdmit) => await canAdmit() ? input('submit',threadId,inputId,text) : null },
+    inputs: {
+      policy: threadId => input('policy', threadId).catch(() => undefined),
+      receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
+      submit: async (threadId, inputId, text, canAdmit, permissionSnapshot) =>
+        await canAdmit() ? input('submit', threadId, { inputId, text, permissionSnapshot }) : null,
+    },
     resolveWebsocketUrl: async () => (await read()).websocketUrl,
     getIdentity: async () => (await read()).identity,
     /** The engine process holding DSH executions, as the Host reports it; null when none. */

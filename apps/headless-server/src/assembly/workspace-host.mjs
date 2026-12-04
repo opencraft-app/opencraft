@@ -306,8 +306,9 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
               : (await dshStart.get()()).inputs;
           if (!inputs) return undefined;
           return {
+            policy: inputs.policy?.bind(inputs),
             receipt: (...args) => inputs.receipt(...args),
-            submit: async (threadId, inputId, text, canAdmit) => {
+            submit: async (threadId, inputId, text, canAdmit, permissionSnapshot) => {
               const observation = executionObservation.current();
               if (!observation) throw new Error("Execution ownership unavailable");
               const { store: executionStore } = observation;
@@ -326,7 +327,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
                   );
                   executionStore.begin(threadId, inputId, native?.incarnation);
                   return true;
-                })
+                }, permissionSnapshot)
                 .then((receipt) => {
                   if (receipt?.state === "delivered" && receipt.turnId)
                     executionStore.started(threadId, receipt.turnId, inputId, native?.incarnation);

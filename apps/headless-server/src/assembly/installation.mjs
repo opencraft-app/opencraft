@@ -359,9 +359,8 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
         if (serverSpaces.initialized) await serverSpaces.inherit(parent, child);
         threadAccess.acceptCreated(await orchestrationStorage.inheritChildCreator(parent, child));
       };
-      threadOrchestration.legacySchedule = async (threadId) => {
-        const serverId = conversationExecution.serverForThread(threadId),
-          hostId = conversationExecution.hostForServer(serverId);
+      threadOrchestration.legacySchedule = async (threadId, serverId = conversationExecution.serverForThread(threadId)) => {
+        const hostId = conversationExecution.hostForServer(serverId);
         return (
           await callConversationHost(
             appHost.current(),

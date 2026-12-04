@@ -91,13 +91,15 @@ export interface WorkspaceHostEngine extends WorkspaceHostClosable {
 
 /** An engine's explicit Host input port. */
 export interface WorkspaceHostEngineInputs {
+  policy?(threadId: string): Promise<import("@opencraft/appserver-protocol/host-inputs").HostInputPolicy | undefined>;
   receipt(...args: unknown[]): unknown;
   submit(
     threadId: string,
     inputId: string,
     text: string,
     admit: () => Promise<boolean>,
-  ): Promise<{ state?: string; turnId?: string } | null | undefined>;
+    permissionSnapshot?: string,
+  ): Promise<{ state?: string; turnId?: string | null } | null | undefined>;
 }
 
 /** The DSH agent, which also reports its execution process identity. */

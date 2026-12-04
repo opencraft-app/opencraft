@@ -557,18 +557,35 @@ export class PiEngine {
     void operation.finally(() => { if (this.operations.get(key) === operation) this.operations.delete(key); }).catch(() => {});
     return operation;
   }
+  private async scheduledInputPolicy(threadId: string) {
+    const session = await this.session(threadId);
+    if (session.archived || session.ephemeral) throw new Error("A durable Pi conversation is required");
+    const { cwd, sandbox, approvalPolicy, activePermissionProfile } = this.response(session);
+    return { profile: activePermissionProfile.id,
+      snapshot: createHash("sha256").update(JSON.stringify({ cwd, sandbox, approvalPolicy, activePermissionProfile })).digest("hex") };
+  }
   /** In-process Host admission; native submission identity is the receipt. */
   readonly inputs: HostInputPort = {
-    receipt: (threadId, inputId) => this.admit(async () => {
+    policy: threadId => this.scheduledInputPolicy(threadId),
+    receipt: (threadId, inputId, includeCompletion) => this.admit(async () => {
       const session = await this.session(threadId), turnId = `${threadId}:turn:client:${inputId}`;
       const snapshot = session.native ? await session.native.snapshot() : await readPiSnapshot(join(this.options.directory, `${session.id}.sqlite`), join(this.options.directory, "handoff-cache"));
-      return snapshot.submissions.some(row => row.requestId === turnId) ? { state: "delivered" as const, turnId } : null;
+      const submission = snapshot.submissions.find(row => row.requestId === turnId);
+      if (!submission) return null;
+      const completion = !includeCompletion ? undefined
+        : submission.status === "done" ? "completed" : submission.status === "unanswered" ? "failed" : undefined;
+      return { state: "delivered" as const, turnId, ...(completion ? { completion } : {}) };
     }, true),
-    submit: (threadId, inputId, text, canAdmit) => this.admit(() => this.serialize(threadId, async () => {
+    submit: (threadId, inputId, text, canAdmit, permissionSnapshot) => this.admit(() => this.serialize(threadId, async () => {
       const prior = await this.inputs.receipt(threadId, inputId); if (prior) return prior;
       const session = await this.session(threadId);
       if (session.archived || session.ephemeral) return { state: "discarded", turnId: null };
-      if (!this.admissionOpen() || session.active || !await canAdmit()) return null;
+      if (permissionSnapshot !== undefined && (await this.scheduledInputPolicy(threadId)).snapshot !== permissionSnapshot)
+        return { state: "discarded", turnId: null };
+      if (!this.admissionOpen()) return null;
+      if (session.active) return permissionSnapshot === undefined ? null
+        : { state: "discarded", reason: "steer_unavailable", turnId: session.active.id };
+      if (!await canAdmit()) return null;
       const owner: EngineClient = { notify() {}, request: async () => { throw new Error("No browser tool owner"); } };
       try {
         await this.handle("turn/start", { threadId, clientUserMessageId: inputId, input: [{ type: "text", text }] }, owner, () => this.admissionOpen() && canAdmit());

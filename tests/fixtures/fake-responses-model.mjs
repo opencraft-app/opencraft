@@ -81,6 +81,26 @@ export async function startFakeResponsesModel({ onRequest = () => {}, beforeRepl
       held.clear();
       return response.end("ok");
     }
+    if (path.endsWith("/chat/completions")) {
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      const content = body.messages?.filter(message => message.role === "user").at(-1)?.content ?? "";
+      const text = typeof content === "string" ? content : content.map(part => part.text ?? "").join("\n");
+      const title = !body.tools?.length;
+      onRequest({ at: Date.now(), text, title, tools: [] });
+      await beforeReply({ text, title });
+      const base = { id: "fixture-chat", created: 1, model: body.model };
+      const message = { role: "assistant", content: `echo: ${text}` };
+      if (!body.stream) {
+        response.writeHead(200, { "content-type": "application/json" });
+        return response.end(JSON.stringify({ ...base, choices: [{ message, finish_reason: "stop" }] }));
+      }
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      for (const [delta, finish_reason] of [[message, null], [{}, "stop"]]) {
+        const chunk = { ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] };
+        response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+      }
+      return response.end("data: [DONE]\n\n");
+    }
     if (!path.endsWith("/responses")) {
       response.writeHead(404);
       return response.end();

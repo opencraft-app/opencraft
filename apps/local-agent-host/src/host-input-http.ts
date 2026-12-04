@@ -12,14 +12,31 @@ export async function handleHostInput(request: IncomingMessage, response: Server
     for await (const chunk of request) { size += Buffer.byteLength(chunk); if (size > 32_768) { send(413, { error: "body_too_large" }); return; } chunks.push(Buffer.from(chunk)); }
     const body = JSON.parse(Buffer.concat(chunks).toString());
     if (body?.action === "ack" && ownerReceipts) { await ownerReceipts.acknowledgeReceipt(body.ownerReceipt);send(200,{accepted:true});return; }
-    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["action", "threadId", "inputId", "text"].includes(key))
-      || ![body.threadId, body.inputId].every(value => typeof value === "string" && value.length > 0 && value.length <= 512)
-      || !body.inputId.startsWith("actor-input:") || !["receipt", "submit"].includes(body.action)
-      || body.action === "submit" && (typeof body.text !== "string" || !body.text.length)) { send(400, { error: "invalid_input" }); return; }
+    if (!body || typeof body !== "object" || Array.isArray(body)
+      || typeof body.threadId !== "string" || !body.threadId || body.threadId.length > 512) {
+      send(400, { error: "invalid_input" }); return;
+    }
+    if (body.action === "policy") {
+      if (Object.keys(body).some(key => !["action", "threadId"].includes(key)) || !inputs.policy) {
+        send(400, { error: "invalid_input" }); return;
+      }
+      const read = () => inputs.policy!(body.threadId);
+      send(200, { policy: await (ownerReceipts ? ownerReceipts.run(read, true) : read()) });
+      return;
+    }
+    const fields = body.action === "receipt" ? ["includeCompletion"] : ["text", "permissionSnapshot"];
+    if (Object.keys(body).some(key => !["action", "threadId", "inputId", ...fields].includes(key))
+      || typeof body.inputId !== "string" || body.inputId.length > 512 || !body.inputId.startsWith("actor-input:")
+      || !["receipt", "submit"].includes(body.action)
+      || body.includeCompletion !== undefined && body.includeCompletion !== true
+      || body.action === "submit" && (typeof body.text !== "string" || !body.text.length
+        || body.permissionSnapshot !== undefined && (typeof body.permissionSnapshot !== "string" || !/^[a-f0-9]{64}$/u.test(body.permissionSnapshot)))) {
+      send(400, { error: "invalid_input" }); return;
+    }
     const execute = async () => {
     const finish = body.action === "submit" ? await ownerReceipts?.beginReceipt(body) : undefined;
-    const receipt = body.action === "receipt" ? await inputs.receipt(body.threadId, body.inputId)
-      : await inputs.submit(body.threadId, body.inputId, body.text, () => authorize?.(body.threadId, body.inputId) ?? false);
+    const receipt = body.action === "receipt" ? await inputs.receipt(body.threadId, body.inputId, body.includeCompletion)
+      : await inputs.submit(body.threadId, body.inputId, body.text, () => authorize?.(body.threadId, body.inputId) ?? false, body.permissionSnapshot);
     const result = {receipt};
     send(200, {...result,...(finish ? {ownerReceipt:await finish(result)} : {})});
     };

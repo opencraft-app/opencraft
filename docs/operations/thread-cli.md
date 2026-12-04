@@ -53,11 +53,12 @@ See [Agent bridge Host decisions](../../apps/agent-bridge-host/README.md#design-
 for grant fields, schedules, reconciliation, script Host configuration, decisions
 and remaining real-execution gaps.
 
-## Schedule an existing Codex conversation over SSH
+## Schedule an existing conversation over SSH
 
 Use the same Human SSH connection and conversation reference accepted by `thread show`.
-Scheduling is available for local Codex on Headless. A split Codex Bridge
-requires account-environment delivery to enforce the grant at turn start.
+Existing local Codex, Pi and DSH conversations can be scheduled on Linux Headless and split Compose.
+A split Codex Bridge requires account-environment delivery to enforce the grant at turn start.
+Pi and DSH require an execution Host that exposes the conversation's policy and native input receipts.
 A successful create authorizes the task with the conversation's current execution permissions.
 
 ```sh
@@ -70,11 +71,16 @@ opencraft automation reconcile "$task_id"
 opencraft automation revoke "$task_id" --key stop-status
 ```
 
+When an existing conversation is idle, the occurrence starts one turn. A busy Codex
+conversation can receive a steer for its current turn. Pi and DSH currently expose
+queue delivery to this CLI. When either is busy, its run records `steer_unavailable`.
+`automation runs` reports the engine, delivery mode and known turn ID for these
+occurrences. A native receipt determines the outcome for a started Pi or DSH turn.
+
 Reuse the same key and arguments if a create or revoke response is lost. Run history
-identifies each occurrence by task ID, task revision, and occurrence ID. An idle
-target receives one queued input. A busy target receives a steer pinned to the
-observed native turn. The run records the delivery mode, input and turn identities
-when available. A completed steer records native acceptance. If delivery is
+identifies each occurrence by task ID, task revision, and occurrence ID. The run
+records the input identity when available. A completed steer records native
+acceptance for the observed turn. If delivery is
 uncertain, the scheduler holds subsequent occurrences for that task and
 reconciliation checks the existing receipt.
 
