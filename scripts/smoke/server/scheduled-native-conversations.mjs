@@ -239,8 +239,9 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       if (engine === "dsh" && !legacySchedules) {
         web.close();
         await fixture.stopCandidate();
+        assert.ok(pending.permissionProfile);
         const plan = { ...legacySchedule, id: "native-dsh-cutover", revision: 2, status: "paused",
-          createdBy: "Legacy DSH owner", updatedAt: Date.now() };
+          createdBy: "Legacy DSH owner", permissions: pending.permissionProfile, updatedAt: Date.now() };
         const { database } = openConversationScheduleStore(join(fixture.dataDirectory, "agent/conversation-schedules.sqlite"), "write");
         try {
           database.prepare("INSERT INTO schedules VALUES(?,?)").run(threadId, JSON.stringify(plan));
@@ -260,6 +261,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           "--revision", String(imported.revision), "--key", "authorize-imported-dsh");
         assert.ok(authorized.grantId);
         assert.equal(authorized.id, imported.id);
+        assert.equal(authorized.permissionProfile, plan.permissions);
         assert.equal(authorized.enabled, false);
         assert.equal(authorized.legacy.status, "paused");
         assert.deepEqual(authorized.schedule, imported.schedule);

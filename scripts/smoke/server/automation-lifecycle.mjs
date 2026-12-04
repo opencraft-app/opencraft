@@ -240,8 +240,10 @@ export async function exerciseAutomationLifecycle({
       assert.equal(editedImport.enabled, false);
       assert.deepEqual(editedImport.schedule, importedPausedPlan.schedule);
       await page.goto(origin + "/overhome");
-      const launcher = page.getByRole("list", { name: "Applications", exact: true });
-      await launcher.waitFor();
+      const applications = page.getByRole("main", { name: "Applications", exact: true });
+      await applications.waitFor();
+      const launcher = applications.getByRole("list", { name: "Applications", exact: true });
+      await launcher.waitFor({ state: "attached" });
       assert.equal(await launcher.locator('[data-miniapp-id="opencraft.schedules.app"]').count(), 0);
     }
     await context.close();

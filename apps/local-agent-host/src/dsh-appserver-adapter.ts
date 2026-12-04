@@ -1241,7 +1241,9 @@ export class DshAppServerAdapter {
   async scheduledInputPolicy(threadId: string) {
     const summary = await this.summary(threadId);
     if (summary.ephemeral || !this.permissions) throw new Error("DSH permission policy is unavailable");
-    const { dshPermissions } = await this.effectivePermissions(threadId);
+    // A restored automation can target a persisted session before an Agent is loaded.
+    const description = await this.threadEngine?.describe?.({ sessionId: threadId });
+    const { dshPermissions } = description ? projectDshPermissions(description.permissions) : await this.effectivePermissions(threadId);
     if (typeof dshPermissions.preset !== "string" || !dshPermissions.preset)
       throw new Error("DSH permission profile is unavailable");
     return { profile: dshPermissions.preset,
