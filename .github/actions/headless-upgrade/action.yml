@@ -27,3 +27,20 @@ runs:
         candidate="release/OpenCraft-server-$version-linux-amd64.tar.gz"
         sha256sum -- "$baseline" "$candidate"
         npm run smoke:headless:upgrade -- "$baseline" "$candidate"
+    - name: Check out the affected Codex schedule release
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: e2bec5d4c1ecee7c4d35725655e8716511a907b1
+        path: .legacy-codex-baseline
+        persist-credentials: false
+    - name: Build the affected managed Headless release
+      shell: bash
+      working-directory: .legacy-codex-baseline
+      run: |
+        test "$(git rev-parse HEAD)" = e2bec5d4c1ecee7c4d35725655e8716511a907b1
+        test "$(node -v)" = "v$(cat .nvmrc)"
+        npm ci --no-audit --no-fund
+        node ../scripts/smoke/server/build-legacy-codex-schedule.mjs . "$RUNNER_TEMP/legacy-codex-release"
+    - name: Observe the expired-authorization Codex schedule failure
+      shell: bash
+      run: node --import tsx scripts/smoke/server/legacy-codex-schedule.mjs "$RUNNER_TEMP/legacy-codex-release/package"
