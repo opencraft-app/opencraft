@@ -9,6 +9,7 @@ export interface BrowserExecutionGrant {
   readonly turnId: string | null;
   /** Synchronous projection check; native liveness is resolved asynchronously. */
   authorize(): void;
+  observeTurn?(): Promise<{ id: string; status: string } | null>;
 }
 interface Tab { tabId: string; lease: string; scopeId: string; url: string | null; runtime: string }
 interface BrowserServicePort {
@@ -24,17 +25,26 @@ interface BrowserServicePort {
 }
 export type BrowserGrantResolver = (session: CapabilitySession, invocation: boolean) => Promise<BrowserExecutionGrant>;
 const navigation = ['navigate', 'back', 'forward', 'reload', 'stop'];
-const actions = ['list_tabs', ...navigation, 'inspect', 'click', 'fill', 'press', 'scroll', 'wait', 'screenshot', 'close', ...(process.platform === 'linux' ? ['release'] : [])];
-const catalog = ['opencraft_browser', 'opencraft_app'].flatMap(name => BROWSER_TOOL_CATALOG.find(namespace => namespace.name === name)!.tools.map(tool => ({ ...tool, namespace: name, flatName: name + '_' + tool.name })));
-const tools: readonly CapabilityTool[] = catalog.map(tool => {
+const actions = ['list_tabs', ...navigation, 'inspect', 'click', 'fill', 'press', 'scroll', 'wait', 'screenshot', 'close', ...(process.platform === 'linux' ? ['release', 'request_confirmation', 'resolve_confirmation'] : [])];
+const catalog = ['opencraft_browser', 'opencraft_app'].flatMap(name => BROWSER_TOOL_CATALOG.find(namespace => namespace.name === name)!.tools.map(tool => ({ ...tool, namespace: name, flatName: name + '_' + tool.name }))).map(tool => {
   const schema = structuredClone(tool.inputSchema) as Record<string, any>;
   if (tool.name === 'browser_use') {
     schema.properties.action.enum = actions;
-    if (actions.includes('release')) schema.properties.action.description = 'Use release with tab_id when finished using a tab. This frees the live page after admitted work settles, keeps the tab, and reloads it on the next Agent operation.';
+    if (actions.includes('release')) {
+      schema.properties.action.description = 'Use release after finishing browser work. Before asking a user to confirm a browser submission, call request_confirmation with the tab_id and document_token from inspect. After the user answers, call resolve_confirmation with confirmation_id and approved. This never sends input. To submit after approval, send a separate click or press with confirmation_id. If the document changed, inspect and ask again before submitting.';
+      schema.properties.document_token = { type: 'string', description: 'documentToken from inspect. Use it for request_confirmation or for a separate, unrelated click or press after a settled confirmation and document replacement.' };
+      schema.properties.confirmation_id = { type: 'string', description: 'ID returned by request_confirmation. Required for resolve_confirmation and its confirmed click or press.' };
+      schema.properties.approved = { type: 'boolean', description: 'The user answer for resolve_confirmation.' };
+    }
   }
   if (tool.name === 'open_in_opencraft') schema.properties.visible = { type: 'boolean', default: false, description: 'True requests presentation in an active workbench for this conversation and waits for its acknowledgement. False opens in the background.' };
-  return { name: tool.flatName, description: tool.name === 'open_in_opencraft' ? 'Create or recover a browser tab in this conversation. Defaults to background; visible=true requests foreground presentation in an active workbench and requires its acknowledgement. Does not inspect the page.' : tool.description + ' Runs on server browser tabs without a connected viewer.', inputSchema: schema };
+  return { ...tool, inputSchema: schema };
 });
+const tools: readonly CapabilityTool[] = catalog.map(tool => ({
+  name: tool.flatName,
+  description: tool.name === 'open_in_opencraft' ? 'Create or recover a browser tab in this conversation. Defaults to background; visible=true requests foreground presentation in an active workbench and requires its acknowledgement. Does not inspect the page.' : tool.description + ' Runs on server browser tabs without a connected viewer.',
+  inputSchema: tool.inputSchema,
+}));
 const denied = (outcome: 'not-dispatched' | 'unknown' = 'not-dispatched') => new BrowserToolError('TAB_ACCESS_DENIED', 'Browser execution authority expired', false, outcome);
 const key = (session: CapabilitySession) => JSON.stringify([session.serverId, session.threadId]);
 function text(args: Readonly<Record<string, unknown>>, name: string) {
@@ -163,14 +173,23 @@ export class RemoteBrowserCapabilities {
           const tabs = await this.service.conversationTabs(grant.ownerId, grant.hostId, grant.threadId, validate);
           return { tabs: tabs.map(tab => ({ tabId: tab.tabId, url: tab.url, runtime: tab.runtime })) };
         }
-        if (navigation.includes(action) || ['click', 'fill', 'press', 'scroll', 'close', 'release'].includes(action)) await bind(args);
+        if (navigation.includes(action) || ['click', 'fill', 'press', 'scroll', 'close', 'release', 'request_confirmation', 'resolve_confirmation'].includes(action)) await bind(args);
         if (action === 'close') return this.native(() => this.service.closeTab({ ...grant, callId: context.callId, authorize: validate }, { tabId: text(args, 'tab_id') }, { signal: controller.signal }));
         if (action === 'release') return this.native(() => this.service.releaseTab({ ...grant, callId: context.callId, authorize: validate }, { tabId: text(args, 'tab_id') }, { signal: controller.signal }));
         const tab = await this.tab(grant, text(args, 'tab_id'), validate);
+        if (action === 'request_confirmation' || action === 'resolve_confirmation') {
+          return this.invoke({ ...grant, ...tab, callId: context.callId, authorize: validate },
+            action === 'request_confirmation' ? 'requestConfirmation' : 'resolveConfirmation',
+            action === 'request_confirmation' ? { documentToken: text(args, 'document_token') }
+              : { confirmationId: text(args, 'confirmation_id'), approved: args.approved },
+            { signal: controller.signal });
+        }
         const input: Record<string, unknown> = action === 'navigate' ? { url: text(args, 'url') }
           : action === 'click' || action === 'fill' ? { ref: text(args, 'ref'), expectedRevision: args.expected_revision, ...(action === 'fill' ? { value: args.value } : {}) }
           : action === 'press' ? { key: text(args, 'key') } : action === 'scroll' ? { x: args.x ?? 0, y: args.y ?? 0 }
           : action === 'wait' ? { text: text(args, 'text'), timeoutMs: args.timeout_ms ?? 5000 } : {};
+        if (args.confirmation_id !== undefined) input.confirmationId = text(args, 'confirmation_id');
+        if (args.document_token !== undefined) input.documentToken = text(args, 'document_token');
         const result = await this.invoke({ ...grant, ...tab, callId: context.callId, authorize: validate }, action === 'screenshot' ? 'capture' : action, input, { signal: controller.signal });
         return navigation.includes(action) ? { action, tabId: tab.tabId, accepted: true }
           : action === 'screenshot' ? { screenshot: true, imageUrl: result }

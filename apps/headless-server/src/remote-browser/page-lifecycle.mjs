@@ -35,6 +35,7 @@ function reconnectPageViewers(service, page, archived = false) {
 export async function suspendRemotePage(service, page, { authorize = () => {}, eligible = () => true, archive = false } = {}) {
   const unlock = await service.acquirePageActivation(page.key);
   let accepted = false, publishing = false;
+  const changed = new Error("Browser suspension eligibility changed");
   const record = () => service.store.accounts.page(page.key);
   const validate = () => {
     authorize();
@@ -42,9 +43,9 @@ export async function suspendRemotePage(service, page, { authorize = () => {}, e
       throw sessionError('SESSION_CLOSED', 'Browser tab is closed');
   };
   try {
+    if (!eligible(page)) return false;
     if (archive && (page.closing || record()?.lifecycle !== 'open')) return false;
     validate();
-    if (!eligible(page)) return false;
     if (!archive && page.controlKind === 'human')
       throw sessionError('CONTROL_BUSY', 'Browser is controlled by another operation', true);
     page.suspending = true;
@@ -73,9 +74,13 @@ export async function suspendRemotePage(service, page, { authorize = () => {}, e
     }
     // Persist intentional suspension before close so reconnects after an
     // uncertain close or gateway restart cannot re-create the native page.
+    if (!eligible(page)) return false;
     publishing = true;
     await service.runtimeState(page, absent ? 'absent' : 'stopping', epoch, {
-      suspended: archive ? undefined : true, checkpoint: true, guard: () => { validate(); requireCurrent(); },
+      suspended: archive ? undefined : true, checkpoint: true, guard: () => {
+        validate(); requireCurrent();
+        if (!eligible(page)) throw changed;
+      },
     });
     accepted = true; requireCurrent();
     service.resetVisibility(page);
@@ -94,6 +99,7 @@ export async function suspendRemotePage(service, page, { authorize = () => {}, e
     }
     return true;
   } catch (error) {
+    if (error === changed) return false;
     accepted ||= publishing && record()?.runtime?.kind === 'stopping' && (archive || record().runtime.suspended === true);
     if (accepted) {
       page.live = false;
