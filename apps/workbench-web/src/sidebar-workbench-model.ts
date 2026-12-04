@@ -296,7 +296,6 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
   const matching = threads.filter(
     (thread) =>
       thread.visibility !== "hidden" &&
-      (!groupingSnapshot.mode || thread.interactionAvailable !== false || isCachedNavigationAnchor(thread)) &&
       (thread.accessMode === "private" || isCachedNavigationAnchor(thread) || allowedSet.has(sidebarThreadIdentity(thread))) &&
       (!serverFilter.serverId || thread.serverOrigin.serverId === serverFilter.serverId) &&
       (!needle || thread.title.toLocaleLowerCase().includes(needle)),
@@ -345,6 +344,15 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
   const selectedThread = threads.find(
     (thread) => thread.visibility !== "hidden" && sidebarThreadIdentity(thread) === selectionIdentity,
   );
+  const pageWithCachedSelection = (rows: readonly SidebarThread[], limit?: number): readonly SidebarThread[] => {
+    if (limit === undefined) return rows;
+    const page = rows.slice(0, limit);
+    // Keep the selected cached conversation's root in the display window,
+    // including when the selected conversation is a nested child.
+    if (limit < 1 || !selectedThread || !isCachedNavigationAnchor(selectedThread)) return page;
+    const root = rows.find((thread) => sidebarThreadIdentity(thread) === selectedRoot);
+    return root && !page.includes(root) ? [...page.slice(0, limit - 1), root] : page;
+  };
   const selectedScope: "private" | "recent" | null = selectedThread
     ? selectedThread.accessMode === "private"
       ? "private"
@@ -619,13 +627,7 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
     if (collapsed) return [];
     const out: SidebarProjectedItem[] = [];
     const draftRows = flowId === "recent" ? matchingDraftRows : [];
-    let visibleRows = limit === undefined ? rows : rows.slice(0, limit);
-    // An older cached selection is still a navigation anchor. Keep it in
-    // the current display window without growing that window or starting a read.
-    if (limit !== undefined && limit > 0) {
-      const anchor = rows.find((thread) => isCachedNavigationAnchor(thread) && sidebarThreadIdentity(thread) === selectionIdentity);
-      if (anchor && !visibleRows.includes(anchor)) visibleRows = [...visibleRows.slice(0, limit - 1), anchor];
-    }
+    const visibleRows = pageWithCachedSelection(rows, limit);
     const headings = flowId === "recent" ? sidebarRecentHeadings(visibleRows) : null;
 
     if (draftRows.length > 0) {
@@ -753,13 +755,13 @@ export function projectWorkbenchSidebarModel(input: WorkbenchSidebarProjectionIn
           return thread ? [thread] : [];
         });
         const items: SidebarProjectedItem[] = [];
+        const limit = limits.projects[gKey] ?? SIDEBAR_RECENT_PAGE_SIZE;
         if (!collapsed) {
-          for (const thread of groupThreads.slice(0, limits.projects[gKey] ?? SIDEBAR_RECENT_PAGE_SIZE)) {
+          for (const thread of pageWithCachedSelection(groupThreads, limit)) {
             const node = nodes.get(sidebarThreadIdentity(thread));
             if (node) appendTreeNodes(items, node, `custom_${group.id}`, 0, false, false, true);
           }
         }
-        const limit = limits.projects[gKey] ?? SIDEBAR_RECENT_PAGE_SIZE;
         if (!collapsed && groupThreads.length > SIDEBAR_RECENT_PAGE_SIZE) {
           items.push({ kind: "pagination", key: `${gKey}:pagination`, sectionId: "custom", projectKey: gKey,
             total: groupThreads.length, visibleCount: Math.min(limit, groupThreads.length), pageSize: SIDEBAR_RECENT_PAGE_SIZE,
