@@ -597,11 +597,10 @@ function SidebarInner(props: SidebarProps) {
     }
   }, [threads, actionOwner]);
 
-  const groupedThreads = grouping.mode ? directoryThreads ?? threads : threads;
   const references = useMemo(
     () =>
-      groupedThreads
-        .filter((thread) => thread.visibility !== "hidden")
+      threads
+        .filter((thread) => thread.visibility !== "hidden" && thread.interactionAvailable !== false)
         .map((thread) => ({
           hostId: thread.connectionHostId,
           threadId: thread.id,
@@ -609,7 +608,7 @@ function SidebarInner(props: SidebarProps) {
           pinned: thread.pinned,
           createdByViewer: thread.createdByViewer,
         })),
-    [groupedThreads],
+    [threads],
   );
 
   const groupingWatch = useRef<(() => void) | undefined>(undefined);

@@ -29,9 +29,10 @@ const runtime={getSnapshot:()=>({phase:'ready'}),resources:{threads:{async list(
 const registry={peekRuntime:()=>runtime,ensureConnected:async()=>runtime};
 const listeners=new Set();
 let modeSnapshot={revision:0,mode:null,modes:[],hideRowBadge:false,notice:null};
-const grouping={id:'creators',getSnapshot:()=>modeSnapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},watch:()=>()=>{},setMode:()=>{},toggleGroup:()=>{},project:threads=>[{id:'creator',label:'Fixture creator',collapsed:false,threads:threads.filter(t=>t.threadId!=='cached')},...(threads.some(t=>t.threadId==='cached')?[{id:'older',label:'Cached creator',collapsed:false,threads:threads.filter(t=>t.threadId==='cached')}]:[])]};
+const watchedIds=new Set();
+const grouping={id:'creators',getSnapshot:()=>modeSnapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},watch:threads=>{for(const thread of threads) watchedIds.add(thread.threadId);return()=>{}},setMode:()=>{},toggleGroup:()=>{},project:threads=>[{id:'creator',label:'Fixture creator',collapsed:false,threads:threads.filter(t=>t.threadId!=='cached')},...(threads.some(t=>t.threadId==='cached')?[{id:'older',label:'Cached creator',collapsed:false,threads:threads.filter(t=>t.threadId==='cached')}]:[])]};
 function App(){const[q]=useHostThreadCatalogQueries([{profile,currentProfile:()=>profile,management:null,registry,enabled:true,queryKey:['appserver','fixture','threads','sidebar-pages','updated_at','desc',false,1,null,0]}]);
-window.pagination={reads,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){modeSnapshot={...modeSnapshot,mode:'creator',revision:1};listeners.forEach(fn=>fn())}};
+window.pagination={reads,watchedIds,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){modeSnapshot={...modeSnapshot,mode:'creator',revision:1};listeners.forEach(fn=>fn())}};
 const threads=(q.data?.data??[]).map(t=>({...projectAppServerThread(t),connectionHostId:'fixture',connectionHostLabel:'Fixture',...legacyDirectServerProjectionFromHost({hostId:'fixture',hostKind:'local',label:'Fixture'})}));
 const directory=[...threads,{...threads[0],id:'cached',title:'Cached older conversation',updatedAt:1600000000,interactionAvailable:false}].filter(t=>t.connectionHostId);
 return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={threads} directoryThreads={directory} activeHostId='fixture' activeThreadId='' sidebarLayout={layout} threadListGrouping={grouping} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{void loadMoreHostThreadCatalogs([{query:q,currentProfile:()=>profile,currentPhase:()=>runtime.getSnapshot().phase,currentManagement:()=>null}])}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
@@ -100,6 +101,14 @@ try {
   await page.evaluate(() => (window as any).pagination.creator());
   await page.getByRole("button", { name: "Fixture creator", exact: true }).waitFor();
   await page.getByRole("button", { name: "Cached creator", exact: true }).waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const watched = (window as any).pagination.watchedIds;
+      return [watched.has("task-0"), watched.has("cached")];
+    }),
+    [true, false],
+    "only confirmed rows are watched for creator metadata",
+  );
   assert.ok((await rowCount()) <= 30, "creator view is also bounded");
   const more = page.getByRole("button", { name: "Show more", exact: true });
   await more.first().click();
