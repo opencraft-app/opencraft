@@ -66,10 +66,13 @@ export async function closeRemoteTab(service, binding, { tabId }, { signal } = {
           .catch(error => { throw Object.assign(error, { retryable: false, outcome: 'unknown' }); });
     }
   };
-  const retirement = service.retire(page, undefined, { prepare, threadId: binding.threadId });
-  // A caller cancelled before the intent must still receive its admission
-  // error. Only committed retirement continues independently of that caller.
-  void retirement.catch(() => {});
-  await page.retirementIntent;
-  await waitForRetirement(retirement, signal); return { tabId, closed: true };
+  const unqueue = service.retention.queue(record.key);
+  try {
+    const retirement = service.retire(page, undefined, { prepare, threadId: binding.threadId });
+    // A caller cancelled before the intent must still receive its admission
+    // error. Only committed retirement continues independently of that caller.
+    void retirement.catch(() => {});
+    await page.retirementIntent;
+    await waitForRetirement(retirement, signal); return { tabId, closed: true };
+  } finally { unqueue(); }
 }
