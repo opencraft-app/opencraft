@@ -65,13 +65,14 @@ export async function verifyScheduledScript({ workspace, actorId }, browser, cli
     script,
     `const { appendFileSync } = require("node:fs");
 appendFileSync("script-effect", "ran\\n");
-console.log(JSON.stringify({ cwd: process.cwd(), arg: process.argv[2] }));
+console.log(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));
 console.log("x".repeat(25_000));
 console.error("script diagnostic");
 process.exitCode = 7;
 `,
   );
-  const argv = [process.execPath, script, "two words; literal"];
+  const argsToScript = ["two words; literal", "", " \t"];
+  const argv = [process.execPath, script, ...argsToScript];
   const create = (key, at) =>
     cli(...args, "--argv", JSON.stringify(argv), "--key", key, "--at", new Date(at).toISOString());
   const setPermission = async (enabled) => {
@@ -113,7 +114,7 @@ process.exitCode = 7;
   assert.equal(run.result.kind, "script");
   const { exit, stdout, stderr, truncated } = run.result.receipt.result;
   assert.equal(exit.code, 7);
-  assert.deepEqual(JSON.parse(stdout.split("\n")[0]), { cwd: workspace, arg: "two words; literal" });
+  assert.deepEqual(JSON.parse(stdout.split("\n")[0]), { cwd: workspace, args: argsToScript });
   assert.equal(stderr, "script diagnostic\n");
   assert.equal(truncated, true);
   assert.equal(await readFile(join(workspace, "script-effect"), "utf8"), "ran\n");

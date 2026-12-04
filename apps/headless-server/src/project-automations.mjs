@@ -3,8 +3,10 @@ import { AutomationError, ProjectAutomations } from '@opencraft/access-control/a
 
 /** Assembly only. Server Worker stores runs, Broker owns agent operations, Host owns scripts. */
 export function createProjectAutomations(storage, broker, collaboration, legacyBridge, scriptBridge) {
-  const bridge = scriptBridge ?? legacyBridge;
-  const rpc=async(path,body)=>{
+  // Task-scoped script grants use the explicit attachment. A legacy grant
+  // keeps the Host attachment it used before SSH script creation was added.
+  const bridgeFor = (grant) => grant.taskId ? scriptBridge : legacyBridge;
+  const rpc=async(bridge,path,body)=>{
     if(!bridge)throw Error('Automation Host attachment is not configured');
     const response=await fetch(new URL(path,bridge.url),{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+bridge.token,'content-type':'application/json'},
       ...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(10_000)});
@@ -21,9 +23,9 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     if (!collaboration.admittedActor(actorId) || !actors.canAdmitted(actorId, generation, actors.managementResource, 'actors.manage'))
       throw new AutomationError('automation_resource_denied', 403);
   };
-  async function scriptScope(target, context) {
+  async function scriptScope(bridge, target, context) {
     assertScriptAccess(context.actorId, context.generation);
-    const capabilities = await rpc('/script/capabilities');
+    const capabilities = await rpc(bridge, '/script/capabilities');
     assertScriptAccess(context.actorId, context.generation);
     if (!capabilities || capabilities.hostId !== target.hostId || capabilities.environment !== target.environment ||
         typeof capabilities.permissionProfile !== 'string' || !capabilities.permissionProfile)
@@ -50,7 +52,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     authorizeNew: (serverId, target, context, assertCurrent) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent),
     ...(scriptBridge ? {
       async authorizeScript(target, context) {
-        return { serverId: collaboration.execution.serverId, projectId: null, target, ...await scriptScope(target, context) };
+        return { serverId: collaboration.execution.serverId, projectId: null, target, ...await scriptScope(scriptBridge, target, context) };
       },
     } : {}),
     async validate(grant,context) {
@@ -58,7 +60,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
         || (grant.target.kind === 'existing-conversation' || grant.target.kind === 'new-conversation') && !collaboration.actors.allows(context, 'automation.manage'))
         throw Object.assign(new Error('Automation Human authority was revoked'), { code: 'automation_resource_denied' });
       if(grant.target.kind!=='script')return broker.prepareAutomation(grant,context);
-      const { permissionProfile, permissionSnapshot } = await scriptScope(grant.target, context);
+      const { permissionProfile, permissionSnapshot } = await scriptScope(bridgeFor(grant), grant.target, context);
       if (permissionProfile !== grant.permissionProfile || grant.permissionSnapshot && grant.permissionSnapshot !== permissionSnapshot)
         throw new AutomationError('automation_permissions_changed', 403);
       return permissionSnapshot;
@@ -67,14 +69,14 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
       if(value.target.kind!=='script')return broker.dispatchAutomation(value,run,grant,delegation);
       const target = grant.target;
       assertScriptAccess(grant.actorId, grant.generation);
-      const receipt=await rpc('/script/run',{key:run.key,hostId:target.hostId,environment:target.environment,permissionProfile:grant.permissionProfile,cwd:target.cwd,argv:target.argv});
+      const receipt=await rpc(bridgeFor(grant),'/script/run',{key:run.key,hostId:target.hostId,environment:target.environment,permissionProfile:grant.permissionProfile,cwd:target.cwd,argv:target.argv});
       return scriptOutcome(run.key, receipt);
     },
     resumeNewConversation: (run, ref) => broker.resumeNewConversation(run, ref),
     async inspect(run) {
       const grant=await storage.automation('runGrant',{key:run.key},Date.now());
       if(grant.target.kind!=='script')return broker.inspectAutomation(run);
-      const receipt=await rpc('/script/show?key='+encodeURIComponent(run.key));
+      const receipt=await rpc(bridgeFor(grant),'/script/show?key='+encodeURIComponent(run.key));
       if(!receipt)return {state:'unknown',result:run.result};
       return scriptOutcome(run.key, receipt);
     },

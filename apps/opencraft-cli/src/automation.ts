@@ -115,8 +115,9 @@ export function automationRequest(
         throw new CliError(2, "INVALID_ARGUMENTS", "Give --host-id, --environment and an absolute --cwd on the Host.");
       let argv: unknown;
       try { argv = JSON.parse(options.argv ?? "null"); } catch { /* Invalid JSON. */ }
-      if (!Array.isArray(argv) || !argv.length || !argv.every(value => typeof value === "string"))
-        throw new CliError(2, "INVALID_ARGUMENTS", "Give --argv as a nonempty JSON array of strings.");
+      if (!Array.isArray(argv) || typeof argv[0] !== "string" || !argv[0].trim() ||
+          !argv.every(value => typeof value === "string" && !value.includes("\0")))
+        throw new CliError(2, "INVALID_ARGUMENTS", "Give --argv as a JSON array with an executable followed by string arguments.");
       return (client: CollaborationClient) => {
         client.require("automationScript");
         return client.automation({

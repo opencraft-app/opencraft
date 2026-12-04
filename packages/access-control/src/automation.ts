@@ -122,11 +122,15 @@ export function parseScriptAutomationTarget(value: unknown): ScriptAutomationTar
   const body = automationRecord(value);
   automationFields(body, ['kind', 'hostId', 'environment', 'cwd', 'argv']);
   if (body.kind !== 'script') throw new AutomationError('invalid_target_kind');
-  if (!Array.isArray(body.argv) || body.argv.length < 1 || body.argv.length > 64 || JSON.stringify(body).length > 16_384)
+  const argv = body.argv;
+  if (!Array.isArray(argv) || argv.length < 1 || argv.length > 64 ||
+      typeof argv[0] !== 'string' || !argv[0].trim() ||
+      argv.some(arg => typeof arg !== 'string' || arg.length > 4096 || arg.includes('\0')) ||
+      JSON.stringify(body).length > 16_384)
     throw new AutomationError('invalid_script_argv');
   if (typeof body.cwd !== 'string' || !body.cwd.startsWith('/')) throw new AutomationError('absolute_script_cwd_required');
   return { kind: 'script', hostId: automationText(body.hostId), environment: automationText(body.environment),
-    cwd: automationText(body.cwd, 4096), argv: body.argv.map(arg => automationText(arg, 4096)) };
+    cwd: automationText(body.cwd, 4096), argv };
 }
 export function parseAutomationTarget(value: unknown): AutomationTarget {
   const body=automationRecord(value),kind=body.kind;

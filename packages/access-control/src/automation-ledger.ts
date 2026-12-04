@@ -72,6 +72,8 @@ export class AutomationLedger {
     const row=this.row('SELECT value FROM project_automations WHERE id=? AND deleted=0',id);
     if(!row)throw new AutomationError('automation_unavailable',404);
     const value=JSON.parse(String(row.value)) as Automation;
+    // Task-scoped scripts use the same Human-only visibility as scheduled
+    // conversations. Legacy project grants keep their execution CLI reads.
     if (caller && (value.creatorActorId !== caller.context.actorId || caller.authorityId &&
       (value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation' || value.target.kind === 'script' && value.serverId !== undefined)))
       throw new AutomationError('automation_unavailable', 404);
