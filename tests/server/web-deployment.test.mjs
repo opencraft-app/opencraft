@@ -162,9 +162,15 @@ test('npm package installs, switches without disconnecting existing execution so
     await until(async () => (await fetch(`${base}/version.json`)).status, code => code === 200);
     assert.equal((await status()).current.version, '1.0.0');
     await assertPlugin();
-    const response = await fetch(`${base}/crash-during-response`, { signal: AbortSignal.timeout(3000) });
     const responsePid = Number(await readFile(pidPath, 'utf8'));
-    await assert.rejects(response.text());
+    const response = await fetch(`${base}/partial-response`, { signal: AbortSignal.timeout(3000) });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-length'), '100000');
+    const body = response.body.getReader();
+    const firstChunk = await body.read();
+    assert.ok(firstChunk.value?.length, 'Response starts streaming before the worker exits');
+    process.kill(responsePid, 'SIGKILL');
+    await assert.rejects(body.read(), { name: 'TypeError' });
     await until(async () => Number(await readFile(pidPath, 'utf8')), pid => pid !== responsePid);
     await until(async () => (await fetch(`${base}/version.json`)).status, code => code === 200);
     const saved = JSON.parse(await readFile(join(stateDirectory, 'deployment.json'), 'utf8'));
