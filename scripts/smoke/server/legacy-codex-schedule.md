@@ -10,7 +10,7 @@ node scripts/smoke/server/build-legacy-codex-schedule.mjs ../legacy-codex-baseli
 node --import tsx scripts/smoke/server/legacy-codex-schedule.mjs "$release_dir/package"
 ```
 
-The smoke checks that the first naturally due occurrence completes while the historical authorization is current. The next occurrence of the same plan fails after expiry, and the original conversation gains zero additional native turns. Append `--expect-delivery` to run the desired assertion directly and see it fail with expected `completed` and one new turn. The isolated release uses the built-in Human OIDC flow, a loopback model, and opaque account-environment delivery through the native Codex AppServer. The test deployment supplies the legacy sender name from the verified OIDC subject.
+The smoke checks that the first naturally due occurrence completes while the historical authorization is current. The next occurrence of the same plan fails after expiry, and the original conversation gains zero additional native turns. A second session for the same Human observes both occurrences after the seeding connection closes. Append `--expect-delivery` to run the desired assertion directly and see it fail with expected `completed` and one new turn. The isolated release uses the built-in Human OIDC flow, a loopback model, and opaque account-environment delivery through the native Codex AppServer. The test deployment supplies the legacy sender name from the verified OIDC subject.
 
 ## Reuse in scheduler and upgrade tests
 

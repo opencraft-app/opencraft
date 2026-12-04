@@ -120,7 +120,12 @@ async function connect(origin, cookie) {
         method,
       );
       const reply = JSON.parse(frame.frame);
-      assert.equal(reply.error, undefined, `${method}: ${JSON.stringify(reply.error)}`);
+      if (reply.error) {
+        throw Object.assign(new Error(`${method}: ${reply.error.message}`), {
+          code: reply.error.code,
+          data: reply.error.data,
+        });
+      }
       return reply.result;
     }
     await request("initialize", {
@@ -148,8 +153,21 @@ async function login(origin, issuer, lifetimeSeconds, owner) {
   return { actorId: actor.id, browser, expiresAt };
 }
 
-const history = async (request, threadId) =>
-  (await request("thread/turns/list", { threadId, limit: 10, sortDirection: "desc", itemsView: "full" })).data;
+async function readHistory(request, threadId) {
+  try {
+    return (
+      await request("thread/turns/list", {
+        threadId,
+        limit: 10,
+        sortDirection: "desc",
+        itemsView: "full",
+      })
+    ).data;
+  } catch (error) {
+    if (error?.data?.code === "HISTORY_READ_UNAVAILABLE" && error.data.retryable === true) return undefined;
+    throw error;
+  }
+}
 
 export async function seedLegacyCodexSchedule(request, { expiresAt, workspace }) {
   const models = await request("model/list");
@@ -166,7 +184,8 @@ export async function seedLegacyCodexSchedule(request, { expiresAt, workspace })
     input: [{ type: "text", text: originalPrompt, text_elements: [] }],
   });
   const turns = await until(async () => {
-    const rows = await history(request, thread.id);
+    const rows = await readHistory(request, thread.id);
+    if (!rows) return undefined;
     const original = rows.find((row) => row.id === turn.id);
     if (original?.status === "failed" || original?.status === "interrupted")
       throw new Error(`Original turn ${original.status}: ${JSON.stringify(original.error)}`);
@@ -244,11 +263,9 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     client = undefined;
     // Flush Gateway-owned state before retiring native execution and the account Core.
     const owners = processes.splice(0).reverse();
-    if (gateway) {
-      owners.splice(owners.indexOf(gateway), 1);
-      owners.unshift(gateway);
-      gateway = undefined;
-    }
+    const gatewayIndex = owners.indexOf(gateway);
+    if (gatewayIndex >= 0) owners.unshift(...owners.splice(gatewayIndex, 1));
+    gateway = undefined;
     let stopFailure;
     for (const owner of owners) {
       try {
@@ -430,7 +447,8 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     await access(issuerFile);
     for (const owner of [gateway, initialApp, initialPi]) {
       await owner.close();
-      processes.splice(processes.indexOf(owner), 1);
+      const index = processes.indexOf(owner);
+      if (index >= 0) processes.splice(index, 1);
     }
     gateway = undefined;
     const machineId = (await readFile(join(dataDirectory, "machine-id"), "utf8")).trim();
@@ -458,29 +476,34 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     });
     assert.equal(setup.status, 200, await setup.clone().text());
     const first = await login(origin, issuer, 55, owner);
-    client = await connect(origin, first.browser.cookie);
-    const seed = await seedLegacyCodexSchedule(client.request, { expiresAt: first.expiresAt, workspace });
+    const observer = await login(origin, issuer, 3600);
+    assert.equal(observer.actorId, first.actorId);
+    client = await connect(origin, observer.browser.cookie);
+    const seeder = await connect(origin, first.browser.cookie);
+    let seed;
+    try {
+      seed = await seedLegacyCodexSchedule(seeder.request, { expiresAt: first.expiresAt, workspace });
+    } finally {
+      // Observe both occurrences through the same session after the original
+      // AppHost connection disconnects. Only the historical authorization expires.
+      seeder.close();
+    }
     const firstRun = await observeOccurrence(client.request, seed, seed.firstDueAt);
     assert.ok(
       firstRun.updatedAt < first.expiresAt,
       "The control occurrence must complete before authorization expires",
     );
-    const priorTurns = await history(client.request, seed.threadId);
+    const priorTurns = await until(() => readHistory(client.request, seed.threadId), "history before expiry");
     assertScheduledTurnDelivered({ state: firstRun.state, newTurns: priorTurns.length - 1 });
     assert.ok(priorTurns.some((turn) => turn.id === firstRun.turnId && turn.status === "completed"));
     const scheduledRequests = () =>
       requests.filter((entry) => !entry.title && entry.text.includes(scheduledPrompt)).length;
     assert.equal(scheduledRequests(), 1);
-    client.close();
-    client = undefined;
     await delay(Math.max(0, first.expiresAt - Date.now() + 100));
     const expired = await first.browser.call("/__opencraft_actors/me");
     assert.equal(expired.status, 401, "The original message authorization must have expired");
-    const observer = await login(origin, issuer, 3600);
-    assert.equal(observer.actorId, first.actorId);
-    client = await connect(origin, observer.browser.cookie);
     const run = await observeOccurrence(client.request, seed, seed.dueAt);
-    const turns = await history(client.request, seed.threadId);
+    const turns = await until(() => readHistory(client.request, seed.threadId), "history after expiry");
     const observation = { state: run.state, newTurns: turns.length - priorTurns.length };
     assert.deepEqual(observation, { state: "failed", newTurns: 0 });
     assert.deepEqual(
