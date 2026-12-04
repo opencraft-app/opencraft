@@ -19,7 +19,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true };
 export type CollaborationTarget = { kind: "actor"; actorId: string } | { kind: "conversation"; ref: ConversationRef };
 export const COLLABORATION_METHOD = "opencraft/collaboration";
 /** Each addition is negotiated independently; version alone grants no capability. */
@@ -62,6 +62,19 @@ export interface ConversationMetadata {
   attention: { kind: 'approval' | 'question' | 'login' | 'setup' | 'unknown'; interactionId: string | null } | null;
   observedAt: number; title?: string; archived?: boolean;
 }
+export interface ActiveThreadList {
+  spaceId: string; engine: string; limit?: number; cursor?: string; includeTitle?: boolean;
+}
+export interface ActiveThread {
+  ref: ConversationRef; spaceId: string; engine: string; archived: false;
+  creatorActorId: string | null; accessMode: 'shared' | 'private';
+  /** Unix seconds as reported by the execution catalog. */
+  updatedAt: number | null;
+  cwd: string | null; title?: string;
+}
+export interface ActiveThreadPage {
+  conversations: ActiveThread[]; nextCursor: string | null;
+}
 export interface ConversationDiscovery {
   serverId: string; cursor?: string | null; includeTitle?: boolean; projectId?: string; cwd?: string;
 }
@@ -86,6 +99,7 @@ export interface CollaborationReadCommandMap {
   models: { request: { action: 'models'; serverId: string; cursor?: string }; result: ConversationModelPage };
   options: { request: { action: 'options'; reference: ConversationRef }; result: ConversationExecutionOptions };
   metadata: { request: { action: 'metadata'; reference: ConversationRef }; result: ConversationMetadata };
+  activeThreads: { request: { action: 'activeThreads' } & ActiveThreadList; result: ActiveThreadPage };
   discover: { request: { action: 'discover'; metadataOnly: true } & ConversationDiscovery;
     result: { conversations: ConversationMetadata[]; nextCursor: string | null } };
   read: { request: { action: 'read'; reference: ConversationRef; bounded: true } & ({ cursor?: string; tail?: never } | { tail: number; cursor?: never });

@@ -2,6 +2,7 @@ import type { ConversationArchiveAction, ConversationArchiveResult, Conversation
 import { COLLABORATION_METHOD } from '@opencraft/appserver-protocol/collaboration';
 import { JsonRpcAppServerClient } from './client';
 import type { DuplexTransport } from './transport';
+import type { ActiveThreadList } from '@opencraft/appserver-protocol/collaboration';
 
 export class UnsupportedCollaborationCapability extends Error {
   readonly code = 'UNSUPPORTED_CAPABILITY';
@@ -41,6 +42,9 @@ export class CollaborationClient {
   }
   options(ref: ConversationRef) {
     return this.readCommand<'options'>('executionOptions', { action: 'options', reference: ref });
+  }
+  activeThreads(filters: ActiveThreadList) {
+    return this.readCommand<'activeThreads'>('activeThreadList', { action: 'activeThreads', ...filters });
   }
   metadata(ref: ConversationRef, timeoutMs?: number) { return this.readCommand<'metadata'>('metadata', { action: 'metadata', reference: ref }, timeoutMs); }
   discover(serverId: string, cursor?: string, includeTitle = false, filters: { projectId?: string; cwd?: string } = {}) {

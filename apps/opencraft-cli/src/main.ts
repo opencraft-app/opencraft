@@ -26,6 +26,7 @@ Its private launcher uses this CLI's execution mode (OPENCRAFT_THREAD_CLI_CONNEC
   project list [--cursor <cursor>]
   thread create <message> (--project <id> | --cwd <absolute-path>) [--permission-mode read-only|accept-edits|full] [--key <key>]
   thread list [--project <id>] [--cwd <absolute-path>] [--cursor <cursor>] [--include-title]
+  thread list --space <id> --engine <id> [--limit <count>] [--cursor <cursor>] [--include-title]
   thread show <ref-or-link>
   thread archive <ref-or-link>
   thread unarchive <ref-or-link>
@@ -111,6 +112,7 @@ export async function run(argv: string[]) {
       mode: { type: 'string' }, key: { type: 'string' }, 'message-file': { type: 'string' },
       wait: { type: 'string' }, timeout: { type: 'string' }, delivery: { type: 'string' }, 'delivery-key': { type: 'string' },
       project: { type: 'string' }, cwd: { type: 'string' }, 'expected-turn': { type: 'string' }, 'web-url': { type: 'string' },
+      space: { type: 'string' }, engine: { type: 'string' }, limit: { type: 'string' },
     } });
   } catch { throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.'); }
   const optionNames = parsed.tokens.filter(token => token.kind === 'option').map(token => token.name);
@@ -122,10 +124,16 @@ export async function run(argv: string[]) {
     'thread archive': 3, 'thread unarchive': 3, 'thread send': args.length === 4 ? 4 : 3, 'thread lookup': args.length === 2 ? 2 : 3 };
   if (counts[command] !== args.length) throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.');
   const allowed = ['json', 'connection', 'server', ...(command === 'thread create' ? ['key','project','cwd','permission-mode'] : []), ...(command === 'connection add' ? ['ssh','ssh-config','instance','default','default-server','web-url'] : []),
-    ...(['thread list','thread log','project list','server models'].includes(command) ? ['cursor'] : []), ...(command === 'thread log' ? ['tail'] : []), ...(command === 'thread list' ? ['include-title','metadata-only','project','cwd'] : []),
+    ...(['thread list','thread log','project list','server models'].includes(command) ? ['cursor'] : []), ...(command === 'thread log' ? ['tail'] : []), ...(command === 'thread list' ? ['include-title','metadata-only','project','cwd','space','engine','limit'] : []),
     ...(command === 'thread send' ? ['mode','key','message-file','wait','timeout','expected-turn'] : []),
     ...(command === 'thread lookup' ? ['key'] : []), ...(command === 'thread show' ? ['delivery','delivery-key'] : [])];
   if (Object.keys(options).some(key => !allowed.includes(key))) throw new CliError(2, 'INVALID_ARGUMENTS', 'Option is not valid for this command.');
+  const scopedList = options.space !== undefined || options.engine !== undefined || options.limit !== undefined;
+  const listLimit = options.limit === undefined ? undefined : Number(options.limit);
+  if (scopedList && (!options.space?.trim() || !options.engine?.trim() || options.server !== undefined
+    || options.project !== undefined || options.cwd !== undefined || options['metadata-only'] !== undefined
+    || (listLimit !== undefined && (!/^\d+$/u.test(options.limit!) || listLimit < 1 || listLimit > 100))))
+    throw new CliError(2, 'INVALID_ARGUMENTS', 'Give both --space and --engine. Use --limit 1 through 100.');
   if (options.delivery !== undefined && options['delivery-key'] !== undefined) throw new CliError(2, 'INVALID_ARGUMENTS', 'Choose --delivery or --delivery-key.');
   if (command === 'thread lookup' && (!options.key?.trim() || options.key.length > 128 || /[\x00-\x1f\x7f]/u.test(options.key)))
     throw new CliError(2, 'INVALID_ARGUMENTS', 'Lookup needs a valid --key.');
@@ -179,6 +187,10 @@ export async function run(argv: string[]) {
       return { connection: selected, instanceId: directory.instanceId, actor: directory.actor };
     }
     if (args[0] === 'server' && args[1] === 'list' && args.length === 2) return directory;
+    if (scopedList) return await client.activeThreads({
+      spaceId: options.space!, engine: options.engine!, limit: listLimit, cursor: options.cursor,
+      includeTitle: options['include-title'],
+    });
     const uriRef = args[0] === 'thread' && !['list','create'].includes(args[1]!) && args[2] !== undefined ? reference(args[2], options.server ?? (parseConversationRef(args[2] ?? '') ? undefined : profile.defaultServer)) : null;
     const serverId = options.server ?? uriRef?.serverId ?? profile.defaultServer;
     const candidates = directory.servers.filter(server => !serverId || server.serverId === serverId);

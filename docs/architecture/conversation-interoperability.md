@@ -104,6 +104,37 @@ with the same idempotency key do not consume another slot. Self-delivery is deni
 No output, acknowledgment, read receipt or status query automatically sends a reply
 or wakes another model. Incoming messages show their real author and source link.
 
+## Active conversations in a Space
+
+Headless advertises `activeThreadList: true` in the version 1 Collaboration
+extension. On that same authenticated RPC lane, send:
+
+```json
+{"action":"activeThreads","spaceId":"myself","engine":"codex","limit":30}
+```
+
+`spaceId` and `engine` are exact IDs. Engine IDs come from `servers`, for
+example `codex`, `pi` or `dsh` when configured. `limit` defaults to 30 and
+accepts integers from 1 through 100. The result contains `conversations` and
+`nextCursor`. Each row contains `ref: {serverId, threadId}`, `spaceId`,
+`engine`, `archived: false`, `creatorActorId` (null if unknown), `accessMode`
+(`shared` or `private`), `updatedAt` (Unix seconds or null) and `cwd` (or
+null). `includeTitle: true` includes an explicit title when available.
+
+Only assigned conversations discoverable by the current member appear. Private
+conversations remain visible only to their creators, subject to the same
+membership and discovery checks. The query does not assign historical
+conversations to a Space or read messages. A missing or inaccessible Space
+returns the same forbidden error. An unavailable or explicitly incomplete
+Host catalog fails the request rather than returning an apparently complete
+empty result.
+
+Pass each opaque `nextCursor` back with the same filters and options. A page may
+be empty after filtering; continue until the cursor is null. Cursors belong to
+the current Actor and server process. If a cursor is rejected, start from the
+first page. Pages reflect the Host's active catalog as observed; concurrent
+updates or catalog reconciliation can change what a subsequent page sees.
+
 ## Persistence and execution
 
 The existing `actor-collaboration.sqlite` receives an additive version 2 migration.
