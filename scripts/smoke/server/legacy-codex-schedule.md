@@ -1,6 +1,6 @@
 # Expired Codex conversation schedule fixture
 
-Run on Linux x64 with the repository's Node version and installed workspace dependencies. The fixture builds the affected managed Headless release from a clean checkout of `e2bec5d4c1ecee7c4d35725655e8716511a907b1`.
+Run on Linux x64 with the repository's Node version, Python 3.11 or later on `PATH`, and installed workspace dependencies. The fixture builds the affected managed Headless release from a clean checkout of `e2bec5d4c1ecee7c4d35725655e8716511a907b1`.
 
 ```sh
 git worktree add --detach ../legacy-codex-baseline e2bec5d4c1ec

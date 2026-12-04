@@ -1,6 +1,7 @@
 // The controller uses public Headless routes. All persistence and execution
 // belong to the release processes, including the scheduler and native Codex.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -221,6 +222,16 @@ export function assertScheduledTurnDelivered(observation) {
 // same data directory for an offline import and run another release against
 // the same model and identity endpoints. The fixture owns temporary cleanup.
 export async function withLegacyCodexSchedule(releaseDirectory, use) {
+  // The release's native-history subprocess resolves python3 through PATH.
+  // Select it from the caller's toolchain without carrying the rest of its environment.
+  const python = execFileSync(
+    "python3",
+    [
+      "-c",
+      'import sqlite3, sys; assert hasattr(sqlite3.Connection, "blobopen"), "Python 3.11+ is required"; print(sys.executable)',
+    ],
+    { encoding: "utf8", timeout: 5_000 },
+  ).trim();
   const release = await realpath(releaseDirectory);
   const provenance = JSON.parse(await readFile(join(release, "release/provenance.json"), "utf8"));
   assert.equal(provenance.sourceRevision, LEGACY_CODEX_REVISION);
@@ -331,7 +342,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
       ],
     });
     const env = {
-      PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
+      PATH: `${dirname(process.execPath)}:${dirname(python)}:/usr/local/bin:/usr/bin:/bin`,
       HOME: home,
       XDG_CONFIG_HOME: join(home, ".config"),
       XDG_DATA_HOME: join(home, ".local/share"),

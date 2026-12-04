@@ -41,6 +41,10 @@ runs:
         test "$(node -v)" = "v$(cat .nvmrc)"
         npm ci --no-audit --no-fund
         node ../scripts/smoke/server/build-legacy-codex-schedule.mjs . "$RUNNER_TEMP/legacy-codex-release"
+    - name: Set up Python for the affected Codex history reader
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.12'
     - name: Observe the expired-authorization Codex schedule failure
       shell: bash
       run: node --import tsx scripts/smoke/server/legacy-codex-schedule.mjs "$RUNNER_TEMP/legacy-codex-release/package"
