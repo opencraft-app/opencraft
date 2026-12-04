@@ -4,6 +4,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { executionSubmissionFromRow } from '../../apps/opencraft-daemon/src/execution-lease-store';
 import { ActorStore } from "../../packages/access-control/src/actors";
 import { Collaboration } from "../../packages/access-control/src/collaboration";
 import { AppHostServer } from "../../packages/app-host-server/src/index";
@@ -17,7 +19,7 @@ import { createSshNativeRpcGateway } from '../../apps/headless-server/src/ssh-na
 import { ConversationResourceTransport } from '../../apps/headless-server/src/conversation-resource-transport';
 import { createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
 import { ExecutionEnvironmentTransport } from "../../apps/headless-server/src/execution-environment-transport";
-import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
+import { ExecutionEnvironmentRuntime, environmentScopeRequest } from "@opencraft/execution-environment";
 import { openServerDatabase } from '@opencraft/storage-node/server';
 import { ThreadAccessStore } from '../../packages/access-control/src/thread-access';
 import { AutomationLedger, type AutomationGrant } from '../../packages/access-control/src/automation-ledger';
@@ -123,12 +125,23 @@ async function fixture(t: any, { useExecutionEnvironment = false, archive = fals
 test('personal SSH and mapped IM creation publish verified Humans through thread-participants/list', async t => {
   const f = await fixture(t, { managedHuman: true, threadMetadata: true });
   assert.ok(f.storage && 'call' in f.storage);
-  const keys = await ActorSshKeys.open(f.storage.call, installationSshKeyAuthority({ actors: f.actors }));
-  const human = f.actors.resolveHuman({ provider: 'local', subject: 'ssh-human', displayName: 'Creator', expiresAt: Date.now() + 60_000 })!;
+  const expiresAt = Date.now() + 60_000;
+  const principal = { provider: 'enterprise', subject: 'ssh-human' };
+  const human = f.actors.resolveHuman({ ...principal, displayName: 'Creator', expiresAt })!;
+  f.actors.bindHuman(human, { provider: 'local', subject: 'also-ssh-human', displayName: 'Creator', expiresAt });
+  const keys = await ActorSshKeys.open(f.storage.call, installationSshKeyAuthority({
+    actors: f.actors,
+    selectIdentity(context, actors) {
+      assert.equal(context.actorId, human.actorId);
+      assert.equal(actors.bindings(context.actorId).length, 2);
+      return { principal, assertCurrent() {} };
+    },
+  }));
   const key = generateEd25519KeyPair();
   await keys.add(human.actorId, { name: 'Fixture', publicKey: key.public }, sshKeyOperator.self(human.actorId));
   const authorization = keys.authorize('different-ssh-login', Buffer.from(key.public.split(' ')[1]!, 'base64'))!;
   assert.ok(authorization);
+  assert.equal(environmentScopeRequest(authorization.submissionContext, 'local-codex', {}).account, 'actor:' + human.actorId);
   const gateway = await createSshNativeRpcGateway(f.host, authorization);
   const ssh = new JsonRpcAppServerClient({ hostId: 'local-codex', transport: new WebSocketTransport({
     url: 'ws://127.0.0.1/rpc',
@@ -141,6 +154,19 @@ test('personal SSH and mapped IM creation publish verified Humans through thread
     action: 'create', serverId: f.service.execution.serverId, cwd: f.root, content: 'Start from the CLI', operationKey: 'ssh-cli-create',
   });
   assert.ok(cli.ref);
+  const db = new DatabaseSync(join(f.root, 'codex', 'opencraft-host-state.sqlite'), { readOnly: true });
+  t.after(() => db.close());
+  const readFirstSubmission = db.prepare(
+    "SELECT principal_json, ownership FROM execution_submissions WHERE thread_id=? AND input_kind='start'",
+  );
+  const first = readFirstSubmission.get(cli.ref.threadId);
+  assert.ok(first);
+  const submission = executionSubmissionFromRow(first);
+  assert.equal(submission?.ownership, 'human');
+  assert.equal(submission?.human?.actorId, human.actorId);
+  assert.deepEqual(submission?.principal, {
+    ...principal, actorId: human.actorId, actorGeneration: human.generation, provenanceOnly: true,
+  });
   const im = createImExecution({ actors: f.actors, collaboration: f.service, getAppHost: () => f.host });
   const imThread = await im.create(im.human(f.creator!.actorId), AbortSignal.timeout(5_000));
   const anonymous = await f.rpc('thread/start', { cwd: f.root, testNoServerRequest: true,
@@ -156,6 +182,21 @@ test('personal SSH and mapped IM creation publish verified Humans through thread
   assert.equal(listed.get(bot.result.thread.id), undefined);
   assert.equal(listed.get(f.threadId), undefined);
   assert.ok(data.every(row => row.creator === null), 'display names never become employee login names');
+  f.actors.unbindHuman(human, principal);
+  assert.equal(authorization.isCurrent(), true);
+  assert.equal(authorization.submissionContext.executionBinding?.isCurrent(), false);
+  f.actors.bindHuman(human, { ...principal, displayName: 'Creator', expiresAt });
+  assert.equal(authorization.submissionContext.executionBinding?.isCurrent(), false, 're-linking does not revive old evidence');
+  const afterRelink = await ssh.requestRaw<{ ref: { threadId: string } | null }>('opencraft/collaboration', {
+    action: 'create', serverId: f.service.execution.serverId, cwd: f.root, content: 'Create after relinking', operationKey: 'ssh-cli-after-relink',
+  });
+  assert.ok(afterRelink.ref);
+  const afterRelinkRow = readFirstSubmission.get(afterRelink.ref.threadId);
+  assert.ok(afterRelinkRow);
+  const afterRelinkSubmission = executionSubmissionFromRow(afterRelinkRow);
+  assert.equal(afterRelinkSubmission.ownership, 'human');
+  assert.equal(afterRelinkSubmission.human?.actorId, human.actorId);
+  assert.equal(afterRelinkSubmission.principal, null, 'the already connected SSH client carries no stale binding');
 });
 
 test('real AppHost lane dispatches once, waits behind a busy Turn, and fences revocation before queue claim', async t => {

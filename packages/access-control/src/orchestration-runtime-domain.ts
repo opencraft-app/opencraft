@@ -1,3 +1,4 @@
+import type { ExecutionBindingEvidence } from "./orchestration-authority";
 import { AssistantThreadStore } from "./assistant-thread-store.js";
 import { ThreadAccessStore } from "./thread-access.js";
 import { PersonalAssistants } from "./personal-assistants.js";
@@ -245,6 +246,7 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   .get(payload.threadId, turnId, payload.threadId, turnId)
               : null;
           let directHuman = false;
+          let executionBinding: ExecutionBindingEvidence | undefined;
           if (row && (inputId || row.input_id)) {
             const originRow = db
               .prepare("SELECT origin_json FROM opencraft_input_origins WHERE thread_id=? AND input_id=?")
@@ -255,6 +257,10 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                 directHuman = origin?.kind === "user" && origin.authorActorId === row.actor_id
                   && origin.delegationId === row.id && origin.senderConversation === null && origin.operationId === null
                   && origin.usageSourceKind === "human";
+                const binding = directHuman && origin.directConversationInput === true ? origin.executionBinding : undefined;
+                if (typeof binding?.provider === "string" && typeof binding.subject === "string"
+                  && typeof binding.incarnation === "string")
+                  executionBinding = { provider: binding.provider, subject: binding.subject, incarnation: binding.incarnation };
               } catch { /* Unverified provenance carries no personal credential authority. */ }
             }
           }
@@ -272,6 +278,7 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   turn_id: turnId ?? row.turn_id,
                   execution_relation: ledger.relation(payload.threadId),
                   direct_human: directHuman,
+                  execution_binding: executionBinding,
                 }
               : null;
           break;

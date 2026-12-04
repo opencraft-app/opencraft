@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { ActorStore } from "@opencraft/access-control/actors";
+import type { TransportExecutionBinding, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import type { ActorSshKeyInput, StoredActorSshKey } from "@opencraft/storage-node/server-actor-ssh-keys";
 import { parsePersonalPublicKey, sshPublicKeyFingerprint } from "@opencraft/ssh-http-ingress/keys";
 
@@ -20,9 +21,19 @@ export interface ActorSshKeyStorage {
   revokeActorSshKeys(actorId: string, operator: string, reason: string): Promise<string[]>;
 }
 
+type HumanContext = NonNullable<TransportSubmissionContext["actorContext"]>;
+type Binding = Pick<TransportExecutionBinding, "provider" | "subject">;
+type ExecutionIdentityActors = Pick<ActorStore, "bindings"> & {
+  bindingAllowed(binding: Binding): boolean;
+  bindingRevision(actorId: string, binding: Binding): string | null;
+};
+export type ExecutionIdentitySelector = (context: HumanContext, actors: ExecutionIdentityActors) =>
+  { principal: Binding; assertCurrent(): void };
+
 /** Synchronous reads of existing Actor and membership projections. */
 export interface ActorSshKeyAuthority {
   actor(actorId: string): { readonly kind: string; readonly enabled: boolean; readonly generation: number } | null;
+  executionBinding?(context: HumanContext): TransportExecutionBinding | undefined;
   threadCreator?(context: NonNullable<TransportSubmissionContext["actorContext"]>): TransportSubmissionContext["threadCreator"];
   /** Current instance admission; true for every enabled Human when the installation has no membership. */
   admits(actorId: string): boolean;
@@ -310,10 +321,14 @@ export class ActorSshKeys {
     const expiresAt = this.#now() + SSH_AUTHORIZATION_TTL_MS;
     const actorContext = { actorId, generation: row.actorGeneration, credentialId: null as null, expiresAt };
     const isCurrent = () => this.#now() < expiresAt && this.#usable(row);
+    const executionBinding = this.#authority.executionBinding?.(actorContext);
     return {
       isCurrent,
       submissionContext: {
         sender: null,
+        ...(executionBinding ? { executionBinding: Object.freeze({
+          ...executionBinding, isCurrent: () => isCurrent() && executionBinding.isCurrent(),
+        }) } : {}),
         threadCreator: this.#authority.threadCreator?.(actorContext),
         actorContext,
         validUntil: expiresAt,
@@ -345,26 +360,64 @@ export class ActorSshKeys {
 export function installationSshKeyAuthority({
   actors,
   access,
+  selectIdentity,
 }: {
   actors: {
     get(actorId: string): { kind: string; enabled: boolean; generation: number } | null;
     threadCreator?: ActorSshKeyAuthority["threadCreator"];
+    bindings?: ActorStore["bindings"];
+    bindingIncarnation?: ActorStore["bindingIncarnation"];
     onAuthorityChanged(listener: () => void): () => void;
   };
   access?: {
     admitsActor(actorId: string): boolean;
+    admissionPolicy?: { allowsBinding(binding: Binding): boolean } | null;
     store: {
       actorMembership(actorId: string): { role: string; enabled: boolean } | null;
+      membership?(binding: Binding): { enabled: boolean } | null;
       onAuthorityChanged(listener: () => void): () => void;
     };
   } | null;
+  selectIdentity?: ExecutionIdentitySelector;
 }): ActorSshKeyAuthority {
   const administrator = (actorId: string) => {
     const member = access?.store.actorMembership(actorId);
     return !!access && member?.role === "admin" && member.enabled && access.admitsActor(actorId);
   };
+  const identityActors: ExecutionIdentityActors = {
+    bindings: (actorId) => actors.bindings?.(actorId) ?? [],
+    bindingAllowed: (binding) => access?.store.membership?.(binding)?.enabled !== false
+      && access?.admissionPolicy?.allowsBinding(binding) !== false,
+    bindingRevision: (actorId, binding) => actors.bindingIncarnation?.(binding, actorId) ?? null,
+  };
   return {
     actor: (actorId) => actors.get(actorId),
+    executionBinding(context) {
+      if (!selectIdentity) return;
+      try {
+        const selected = selectIdentity(context, identityActors);
+        const { provider, subject } = selected.principal;
+        if (!provider || !subject) return;
+        const binding = Object.freeze({ provider, subject });
+        const incarnation = identityActors.bindingRevision(context.actorId, binding);
+        if (incarnation === null) return;
+        return {
+          ...binding, incarnation,
+          isCurrent() {
+            try {
+              selected.assertCurrent();
+              return identityActors.bindingRevision(context.actorId, binding) === incarnation
+                && identityActors.bindingAllowed(binding);
+            } catch {
+              // External binding retirement does not retire the Human's SSH key.
+              return false;
+            }
+          },
+        };
+      } catch {
+        return undefined;
+      }
+    },
     threadCreator: (context) => actors.threadCreator?.(context),
     admits: (actorId) => !access || access.admitsActor(actorId),
     revoked: (actorId) => access?.store.actorMembership(actorId)?.enabled === false,

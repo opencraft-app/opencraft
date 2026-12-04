@@ -173,6 +173,16 @@ test('legacy Host storage authorizes Git without creating or moving a database',
  assert.ok((await stat(join(f.data,'codex/codex-host-queue.sqlite'))).isFile());
  f.leases.exec("UPDATE execution_leases SET state='ended'");assert.equal((await f.open()).status,'expired');
 });
+test('provider recorded as Human provenance cannot authorize a legacy login grant', async t => {
+  const f = await fixture(t);
+  f.actors.exec('ALTER TABLE actors ADD COLUMN generation INTEGER DEFAULT 1');
+  const setPrincipal = f.leases.prepare("UPDATE execution_submissions SET principal_json=? WHERE thread_id='thread-one'");
+  const principal = { provider: 'synthetic', subject: '1', actorId: '1', actorGeneration: 1, personalCredentials: true };
+  setPrincipal.run(JSON.stringify(principal));
+  assert.equal((await f.open()).status, 'configured');
+  setPrincipal.run(JSON.stringify({ ...principal, provenanceOnly: true }));
+  assert.equal((await f.open()).status, 'expired');
+});
 test('ambiguous storage and pending offline maintenance cannot select an authority store',async t=>{
  const f=await fixture(t,{legacy:true});assert.equal((await f.open()).status,'configured');
  const current=join(f.data,'codex/opencraft-host-state.sqlite');

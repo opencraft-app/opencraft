@@ -698,7 +698,7 @@ export class Collaboration {
       nextCursor: result.nextCursor };
   }
   sendConversation(context: ActorContext, body: Record<string, unknown>, source: ConversationRef | null = null, delegationId: string | null = null, countBudget = true, automationRunKey?: string,
-    captureDirectHumanExecution = true, options: { externalInput?: boolean } = {}) {
+    captureDirectHumanExecution = true, options: { externalInput?: boolean; submission?: TransportSubmissionContext } = {}) {
     fields(body, ['reference', 'content', 'idempotencyKey', 'execution']);
     const ref = this.#conversation(context, body.reference, 'message.send'), content = text(body.content, 16384);
     const intent = body.execution === undefined ? {mode: 'queue' as const} : executionIntent(body.execution);
@@ -717,10 +717,18 @@ export class Collaboration {
       const inputId=ACTOR_INPUT_PREFIX+requestId, automated=source!==null || this.actors.get(context.actorId)?.kind==='session';
       const directHuman = captureDirectHumanExecution && !automated && !automationRunKey
         && delegationId === null && context.credentialId === null;
+      const binding = directHuman && !options.externalInput && options.submission?.automatedExecution !== true
+        ? options.submission?.executionBinding
+        : undefined;
+      const bindingIsCurrent = binding?.isCurrent()
+        && this.actors.bindingIncarnation(binding, context.actorId) === binding.incarnation;
       this.recordInputOrigin(ref.threadId,inputId,{kind:automationRunKey?'system':automated?'agent':'user',clientMessageId:inputId,authorActorId:automated?null:context.actorId,
         delegatorActorId:delegationId?context.actorId:null,delegationId,senderConversation:source,senderTurnId:null,operationId:automationRunKey??null,replyExpectation:'none',
         delegationRevision:context.generation,usageSourceKind:automated||automationRunKey?'system':'human',createdAtMs:now,
-        ...(directHuman && !options.externalInput ? {directConversationInput:true} : {})});
+        ...(directHuman && !options.externalInput ? {directConversationInput:true} : {}),
+        ...(binding && bindingIsCurrent ? {
+          executionBinding: { provider: binding.provider, subject: binding.subject, incarnation: binding.incarnation },
+        } : {})});
       // A direct human input records its bounded Human delegation
       // with the durable request, before a background Host receives it.
       // Incoming Bot/automation work never inherits its sender's identity.
@@ -765,7 +773,10 @@ export class Collaboration {
     const assistantInput=priorOrigin?.assistantGrant;
     if(!assistantInput)this.recordInputOrigin(threadId,inputId,{kind:automatedExecution?'system':human?'user':'agent',clientMessageId:inputId,authorActorId:automatedExecution?null:context.actorId,delegatorActorId:context.actorId,
       delegationId:id,senderConversation:null,senderTurnId:null,operationId:null,replyExpectation:'none',delegationRevision:context.generation,usageSourceKind:human&&!automatedExecution?'human':'system',createdAtMs:this.now(),
-      ...(priorOrigin?.directConversationInput && human && !automatedExecution ? {directConversationInput:true} : {}),
+      ...(priorOrigin?.directConversationInput && priorOrigin.authorActorId === context.actorId && human && !automatedExecution ? {
+        directConversationInput:true,
+        ...(priorOrigin.executionBinding ? { executionBinding: priorOrigin.executionBinding } : {}),
+      } : {}),
       ...(human?{userInputExcerpt:input.filter((part):part is Record<string,unknown>=>!!part&&typeof part==='object'&&!Array.isArray(part)).filter(part=>part.type==='text' && typeof part.text==='string').map(part=>part.text).join('\n').slice(0,512)}:{})});
     if(human&&!assistantInput&&!automatedExecution){this.assistantThreads?.invalidate(threadId);this.orchestration.directUserInput(threadId,null);}
     this.#audit('execution.delegate',context.actorId,ref.threadId,JSON.stringify({delegationId:id,inputId,scope:ref.serverId,actions:['conversation.read','message.send','execution.queue'],expiresAt:Math.min(context.expiresAt,this.now()+86_400_000)}));
@@ -891,7 +902,8 @@ export class Collaboration {
     if(!serverId||!this.#conversationBaseAllowed(context,{serverId,threadId})
       || !this.#conversationOwnerAllowed(context,{serverId,threadId},'execution.delegate',relation))throw new CollaborationError(403,'conversation_action_denied');
     return { context, authorityId: String(row.id), turnId: typeof row.turn_id === "string" ? row.turn_id : null,
-      directHuman: row.direct_human === true };
+      directHuman: row.direct_human === true,
+      executionBinding: row.execution_binding };
   }
   #consumeToolBudget(authorityId: string): void {
     const root=this.database.prepare('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?').get(authorityId)?.root_authority_id??authorityId;
@@ -1089,7 +1101,12 @@ export class Collaboration {
       return this.discover(context,args.search === undefined ? '' : args.search as string,args.cursor == null ? null : text(args.cursor,2048),
         args.suggestions === true ? { limit: Number(args.limit), ...(args.sourceThreadId === undefined ? {} : {sourceThreadId: text(args.sourceThreadId,256)}) } : undefined);
     }
-    if (action === 'send') { const result = this.sendConversation(context, args); void this.pump().catch(()=>{}); return result; }
+    if (action === 'send') {
+      submission?.resourceOwner?.assertCurrent();
+      const result = this.sendConversation(context, args, null, null, true, undefined, true, { submission });
+      void this.pump().catch(() => {});
+      return result;
+    }
     if (action === 'lookup') { fields(args, ['reference', 'idempotencyKey']); return this.lookupConversation(context, args.reference, text(args.idempotencyKey, 128)); }
     if (action === 'delivery' && args.metadataOnly === true) {
       fields(args, ['reference', 'requestId', 'metadataOnly']);

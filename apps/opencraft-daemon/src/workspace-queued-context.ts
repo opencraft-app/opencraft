@@ -1,4 +1,4 @@
-import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
+import type { TransportExecutionBinding, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { ExecutionSubmission } from "./execution-lease-store";
 
@@ -8,11 +8,15 @@ export async function restoreWorkspaceQueuedContext(
   inputId: string,
   submission: ExecutionSubmission | undefined,
   dependencies: {
-    actors: { isCurrent(context: ActorContext): boolean };
+    actors: {
+      isCurrent(context: ActorContext): boolean;
+      bindingIncarnation?(binding: { provider: string; subject: string }, actorId: string): string | null;
+    };
     executionContext(threadId: string, execution: { inputId: string }): Promise<{
       context: ActorContext;
       authorityId: string;
       directHuman?: boolean;
+      executionBinding?: Omit<TransportExecutionBinding, "isCurrent">;
     }>;
     authority(threadId: string, inputId: string): { authorizer: string; expiresAt: number; authorityId?: string };
   },
@@ -37,8 +41,20 @@ export async function restoreWorkspaceQueuedContext(
   };
   assertCurrent();
   const personal = submission ? submission.personalCredentials === true : stored.directHuman === true;
+  const binding = stored.executionBinding;
+  // A delivery always uses its admitted Human. Project an external binding only
+  // when the original input recorded it and the exact binding still exists.
+  const recorded = binding && (submission === undefined || (
+    submission.principal?.provider === binding.provider && submission.principal.subject === binding.subject
+  ));
+  const executionBinding = personal && recorded ? Object.freeze({
+    ...binding,
+    isCurrent: () => dependencies.actors.isCurrent(actorContext)
+      && dependencies.actors.bindingIncarnation?.(binding, actorContext.actorId) === binding.incarnation,
+  }) : undefined;
   return Object.freeze({
     sender: null,
+    ...(executionBinding ? { executionBinding } : {}),
     actorContext,
     validUntil: actorContext.expiresAt,
     ...(!personal ? { automatedExecution: true as const } : {}),
