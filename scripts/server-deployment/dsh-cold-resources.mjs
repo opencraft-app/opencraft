@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdir, lstat, readFile, realpath, readlink } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 /** Decode all SQLite rows and JSON declarations, hash opaque attachments and
@@ -10,6 +10,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
  * account Core owns and the Brain must not read). */
 export async function readDshColdResources({dependencyRoots = [], excluded = [], ...roots}) {
   const skip = new Set(excluded);
+  const probeCacheDirectory = roots.agent && join(roots.agent, 'connected-agents');
   const files = [];
   // Declarations authorize link targets; they are not resources to cold-read.
   // A retired, unused declaration must not block restoring the previous owner.
@@ -23,6 +24,17 @@ export async function readDshColdResources({dependencyRoots = [], excluded = [],
   const visiting = new Set(), directories = new Map(), contents = new Map();
   const visit = async (path,name) => {
     if (skip.has(path)) return;
+    // Connected-agent discovery refreshes its rebuildable cache while fenced.
+    if (probeCacheDirectory && /^probe-cache\.json(?:\.tmp-\d+-\d+)?$/u.test(basename(path))) {
+      const parent = dirname(path);
+      if (parent === probeCacheDirectory) return;
+      // A linked data directory is traversed under its resolved path.
+      const resolvedCacheDirectory = await realpath(probeCacheDirectory).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (parent === resolvedCacheDirectory) return;
+    }
     const info = await lstat(path);
     // An empty `*.lock` is a kernel lock (state documents, owners): no state, and opening it would drop this process's lock.
     if (info.isFile() && info.size === 0 && path.endsWith('.lock')) return;
