@@ -315,3 +315,27 @@ telemetry suite passes 9, the web deployment closure/full-release suites pass
 also passes. The lockfile also drops the stale `apps/mobile` workspace entry,
 the tar 7-only dependencies, and the old nested Miniflare sharp platform
 binaries; no audit rule or finding is suppressed.
+
+### Dependency security updates (2026-12-04)
+
+The root workspace overrides DOMPurify 3.5.0 under Mermaid's existing
+`^3.3.3` range, clearing
+[GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j).
+
+The isolated DSH runtime overrides `cross-spawn` 7.1.0
+([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)) and
+`ws` 8.23.0
+([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr));
+both are patch releases within the engine's existing major lines.
+
+`@deepseek-ai/dsh-client-connection` 0.1.1-rc.2 remains affected by
+[GHSA-8m2g-8cgm-3vcp](https://github.com/advisories/GHSA-8m2g-8cgm-3vcp). The
+advisory is fixed in 0.1.2-alpha.1, and no fixed 0.1.1 release exists. The first
+fixed engine line replaces the local HTTP control-plane with browser
+launch-token/signed-cookie authentication and renames the Remote RPC paths;
+`apps/local-agent-host` still depends on the `/api/events.mux` and
+`/api/events.host` downlinks and the dotted RPC names. Overriding only the
+client package would not install the fixed server and would break the existing
+transport, so this finding remains and needs the coordinated engine migration.
+The 2026-12-04 registry check finds 0.2.2-rc.5 and 0.2.3-alpha.3 as the newest
+engine lines.
