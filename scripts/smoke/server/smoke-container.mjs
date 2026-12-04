@@ -93,12 +93,12 @@ try {
   for (const store of ['agent', 'codex', 'pi']) {
     await assert.rejects(lstat(join(data, store, 'conversation-schedules.sqlite')), { code: 'ENOENT' });
   }
-  const releaseFiles = JSON.parse(compose(['exec', '-T', 'gateway', 'cat', '/opt/opencraft/manifest.json'])).files;
-  assert.ok(releaseFiles.some((item) => item.path === 'runtime/automation-migrate.mjs'));
-  const legacySettingsEntry = compose(['exec', '-T', 'gateway', '/opt/opencraft/bin/node', '-e',
+  const scheduleArtifact = JSON.parse(compose(['exec', '-T', 'gateway', '/opt/opencraft/bin/node', '-e',
     "const fs=require('node:fs'),root='/opt/opencraft/';const files=JSON.parse(fs.readFileSync(root+'manifest.json')).files;" +
-    "console.log(files.some(({path})=>path.startsWith('web/')&&path.endsWith('.js')&&fs.readFileSync(root+path,'utf8').includes('opencraft.schedules.app')))"]);
-  assert.equal(legacySettingsEntry, 'false');
+    "const migrator=files.some(({path})=>path==='runtime/automation-migrate.mjs');" +
+    "const legacySettings=files.some(({path})=>path.startsWith('web/')&&path.endsWith('.js')&&fs.readFileSync(root+path,'utf8').includes('opencraft.schedules.app'));" +
+    "console.log(JSON.stringify({migrator,legacySettings}))"]));
+  assert.deepEqual(scheduleArtifact, { migrator: true, legacySettings: false });
   // No service shares another's PID namespace: the AppServer attests its native child in Brain
   // and the Gateway (which cannot see Brain's processes) only carries that report.
   for (const service of services)
