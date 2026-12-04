@@ -9,6 +9,7 @@ import {useHostThreadCatalogQueries} from '/apps/workbench-web/src/runtime/use-h
 import {loadMoreHostThreadCatalogs} from '/apps/workbench-web/src/runtime/host-thread-catalog';
 import {Sidebar} from '/apps/workbench-web/src/components/sidebar';
 import {CreatorGrouping} from '/plugins/thread-participants/src/creator-grouping';
+import {createThreadParticipantsBadge} from '/plugins/thread-participants/src/participants-badge';
 import {projectAppServerThread,legacyDirectServerProjectionFromHost} from '@opencraft/workbench-runtime';
 import {createIntlTestRoot} from '/tests/fixtures/intl-root';
 import {UiPreferencesProvider,openWorkbenchUiPreferences} from '/apps/workbench-web/src/runtime/ui-preferences-runtime';
@@ -30,18 +31,22 @@ const runtime={getSnapshot:()=>({phase:'ready'}),resources:{threads:{async list(
 const registry={peekRuntime:()=>runtime,ensureConnected:async()=>runtime};
 const watchedIds=new Set();
 const noSubscribe=()=>()=>{};
-const grouping=new CreatorGrouping('creators',{subscribe:noSubscribe,getSnapshot:()=>({accountKey:'fixture',loginName:'Fixture creator'})},{
+const knownCreator={phase:'ready',data:{creator:'Fixture creator',participants:[]}};
+const unobservedCreator={phase:'loading',data:null};
+const participants={
   subscribe:noSubscribe,
-  getSnapshot:(_host,id)=>id.startsWith('task-')?{phase:'ready',data:{creator:'Fixture creator',participants:[]}}:{phase:'loading',data:null},
+  getSnapshot:(_host,id)=>id.startsWith('task-')?knownCreator:unobservedCreator,
   watch:(_host,id)=>{watchedIds.add(id);return()=>{}},
-});
+};
+const grouping=new CreatorGrouping('creators',{subscribe:noSubscribe,getSnapshot:()=>({accountKey:'fixture',loginName:'Fixture creator'})},participants);
+const badge=createThreadParticipantsBadge('fixture-badge',participants);
 function App(){const[active,setActive]=React.useState(false);const[q]=useHostThreadCatalogQueries([{profile,currentProfile:()=>profile,management:null,registry,enabled:true,queryKey:['appserver','fixture','threads','sidebar-pages','updated_at','desc',false,1,null,0]}]);
-window.pagination={reads,watchedIds,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){grouping.setMode('creator')},anchor(){setActive(true);grouping.setFilterEnabled(true)}};
+window.pagination={reads,watchedIds,releaseContinuation,get fetching(){return q.isFetching},get loaded(){return q.data?.data.length??0},creator(){grouping.setMode('creator')},anchor(){setActive(true);grouping.setFilterEnabled(true)},standard(){grouping.setMode(null)}};
 const threads=(q.data?.data??[]).map(t=>({...projectAppServerThread(t),connectionHostId:'fixture',connectionHostLabel:'Fixture',...legacyDirectServerProjectionFromHost({hostId:'fixture',hostKind:'local',label:'Fixture'})}));
 const cached={...threads[0],id:'cached',title:'Cached older conversation',updatedAt:1600000000,interactionAvailable:false};
 const anchor={...cached,id:'anchor',title:'Current cached conversation'};
 const directory=threads.length?[...threads,cached,anchor]:threads;
-return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={active?[...threads,anchor]:threads} directoryThreads={directory} activeHostId='fixture' activeThreadId={active?'anchor':''} sidebarLayout={layout} threadListGrouping={grouping} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{void loadMoreHostThreadCatalogs([{query:q,currentProfile:()=>profile,currentPhase:()=>runtime.getSnapshot().phase,currentManagement:()=>null}])}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
+return <div style={{height:'100vh',width:320,display:'flex',flexDirection:'column'}}><Sidebar threads={active?[...threads,anchor]:threads} directoryThreads={directory} activeHostId='fixture' activeThreadId={active?'anchor':''} sidebarLayout={layout} threadListGrouping={grouping} threadBadge={active?badge:undefined} threadCatalogs={[{hostId:'fixture',label:'Fixture',phase:q.isFetching?'loading':'ready',partial:q.hasNextPage}]} onLoadMoreThreadCatalog={()=>{void loadMoreHostThreadCatalogs([{query:q,currentProfile:()=>profile,currentPhase:()=>runtime.getSnapshot().phase,currentManagement:()=>null}])}} onSelectThread={()=>{}} onNewTask={()=>{}} onOpenSettings={()=>{}} /></div>}
 createIntlTestRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><UiPreferencesProvider runtime={preferences}><App/></UiPreferencesProvider></QueryClientProvider>);
 `;
 const server = await createServer({
@@ -126,6 +131,14 @@ try {
   assert.equal(await page.getByRole("button", { name: "Loading creators…" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Creator unknown" }).count(), 1);
   assert.equal(await page.evaluate(() => (window as any).pagination.watchedIds.has("anchor")), false);
+  await page.evaluate(() => (window as any).pagination.standard());
+  await page.getByRole("button", { name: "Creator unknown" }).waitFor({ state: "hidden" });
+  await page.getByText("Current cached conversation", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(
+    await page.evaluate(() => (window as any).pagination.watchedIds.has("anchor")),
+    false,
+    "the row badge cannot subscribe for an unconfirmed anchor in the standard list either",
+  );
   assert.deepEqual(errors, []);
   if (process.env.OPENCRAFT_SSH_UI_ARTIFACT_DIR)
     await page.screenshot({ path: process.env.OPENCRAFT_SSH_UI_ARTIFACT_DIR + "/sidebar-pagination.png" });
