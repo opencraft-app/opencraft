@@ -1,9 +1,13 @@
 import type {
-  AutomationCommand, AutomationSchedule, ConversationRef, ExistingConversationAutomationTarget,
+  AutomationCommand,
+  AutomationSchedule,
+  ConversationRef,
+  ExistingConversationAutomationTarget,
 } from "@opencraft/appserver-protocol/collaboration";
 
 export const legacySchedulePresentationEnabled = import.meta.env?.VITE_INCLUDE_SCHEDULES_PRESENTATION !== "false";
-export const scheduledTasksPresentationEnabled = legacySchedulePresentationEnabled || import.meta.env?.VITE_INCLUDE_HEADLESS_APPHOST === "true";
+export const scheduledTasksPresentationEnabled =
+  legacySchedulePresentationEnabled || import.meta.env?.VITE_INCLUDE_HEADLESS_APPHOST === "true";
 
 export interface AutomationManagementPort {
   readonly scope: string;
@@ -42,8 +46,11 @@ export function automationQueryKey(port: AutomationManagementPort) {
 
 export async function listExistingAutomations(port: AutomationManagementPort, threadId?: string, cursor?: string) {
   const reference = threadId === undefined ? undefined : await port.reference(threadId);
-  const page = await port.command({ command: "list", arguments: { reference, cursor } }) as unknown as AutomationPage<ExistingAutomation>;
-  return { ...page, items: page.items.filter(item => item.target.kind === "existing-conversation") };
+  const page = (await port.command({
+    command: "list",
+    arguments: { reference, cursor },
+  })) as unknown as AutomationPage<ExistingAutomation>;
+  return { ...page, items: page.items.filter((item) => item.target.kind === "existing-conversation") };
 }
 
 /** The managed Codex Bridge and the original native Codex lane use distinct IDs. */

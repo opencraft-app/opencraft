@@ -29,10 +29,24 @@ export const automationMessages = {
   noRuns: { id: "automation.noRuns", defaultMessage: "No runs yet." },
   reconcile: { id: "automation.reconcile", defaultMessage: "Check execution result" },
   review: { id: "automation.review", defaultMessage: "Confirm review" },
-  reviewHelp: { id: "automation.reviewHelp", defaultMessage: "Check the conversation first. Confirming review keeps the uncertain result in history and leaves the automation paused. Resuming starts with a future occurrence." },
-  grantHelp: { id: "automation.grantHelp", defaultMessage: "Creating an automation or changing its prompt or target authorizes it to use the conversation’s current execution permissions." },
-  authorizeHelp: { id: "automation.authorizeHelp", defaultMessage: "Authorize this automation with the target conversation’s current execution permissions." },
-  revokeHelp: { id: "automation.revokeHelp", defaultMessage: "Stop future runs until you authorize this automation again." },
+  reviewHelp: {
+    id: "automation.reviewHelp",
+    defaultMessage:
+      "Check the conversation first. Confirming review keeps the uncertain result in history and leaves the automation paused. Resuming starts with a future occurrence.",
+  },
+  grantHelp: {
+    id: "automation.grantHelp",
+    defaultMessage:
+      "Creating an automation or changing its prompt or target authorizes it to use the conversation’s current execution permissions.",
+  },
+  authorizeHelp: {
+    id: "automation.authorizeHelp",
+    defaultMessage: "Authorize this automation with the target conversation’s current execution permissions.",
+  },
+  revokeHelp: {
+    id: "automation.revokeHelp",
+    defaultMessage: "Stop future runs until you authorize this automation again.",
+  },
   deleteHelp: { id: "automation.deleteHelp", defaultMessage: "Delete this automation and stop its future runs." },
   confirm: { id: "automation.confirm", defaultMessage: "Confirm" },
   cancel: { id: "automation.cancel", defaultMessage: "Cancel" },

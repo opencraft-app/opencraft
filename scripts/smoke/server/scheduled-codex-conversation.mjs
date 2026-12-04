@@ -296,6 +296,35 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         ["--cron", cron, "--timezone", "UTC"], { kind: "cron", expression: cron, timezone: "UTC" }, null);
       assert.ok(Date.now() < recurringAt.getTime(), "The recurring task is created before its first occurrence");
       await assertNewRun(environmentTask, recurringAt.getTime());
+
+      const operatorPrompt = "Review the uncertain manual occurrence";
+      const operatorGate = fixture.holdReply(operatorPrompt);
+      try {
+        const reviewable = await create(operatorPrompt, Date.now() + 3_600_000, "operator-review-task");
+        const manual = await cli("automation", "run-now", reviewable.id, "--key", "operator-review-run");
+        await Promise.race([
+          operatorGate.requested,
+          delay(15_000, undefined, { ref: false }).then(() => assert.fail("The manual Turn must reach the model")),
+        ]);
+        client.close();
+        await fixture.restartGateway();
+        const uncertain = (await runs(reviewable.id))[0];
+        assert.equal(uncertain.key, manual.key);
+        assert.equal(uncertain.state, "unknown");
+        await assert.rejects(cli("automation", "resume", reviewable.id, "--key", "operator-resume-too-early"),
+          /AUTOMATION_RECONCILIATION_REQUIRED/u);
+        const reviewed = await cli("automation", "review", reviewable.id, uncertain.key, "--key", "operator-review-confirm");
+        assert.equal(reviewed.enabled, false);
+        const resumed = await cli("automation", "resume", reviewable.id, "--key", "operator-resume-future");
+        assert.equal(resumed.enabled, true);
+        assert.ok(resumed.schedule.at > Date.now());
+        const receipts = await runs(reviewable.id);
+        assert.deepEqual(receipts.map(run => [run.key, run.state]), [[uncertain.key, "unknown"]]);
+        assert.ok(receipts[0].reviewedAt >= uncertain.at);
+        assert.equal(fixture.modelRequests.filter(entry => !entry.title && entry.text.includes(operatorPrompt)).length, 1);
+      } finally {
+        operatorGate.release();
+      }
       console.log(
         JSON.stringify({
           legacyState: fixture.run.state,
