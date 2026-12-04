@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chown, lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareLayout, SERVICES } from '../../container-deployment/layout.mjs';
 import { smokeCodexAppHost } from './smoke-headless-package.mjs';
@@ -276,7 +276,10 @@ try {
     }));
     database.close();
   `, legacy], { cwd: root });
-  if (process.getuid() === 0) await chown(legacy, deploymentUid, deploymentGid);
+  if (process.getuid() === 0) {
+    await chown(dirname(legacy), deploymentUid, deploymentGid);
+    await chown(legacy, deploymentUid, deploymentGid);
+  }
   const fingerprint = async () => createHash('sha256').update(await readFile(legacy)).digest('hex');
   const beforeImport = await fingerprint();
   const importSchedules = () => JSON.parse(compose(['run', '--rm', '--no-deps', '-T', '--entrypoint',

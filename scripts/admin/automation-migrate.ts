@@ -126,7 +126,7 @@ Use these installed skills for this task: ${skills.join(", ")}` : "";
   }
 }
 
-function projectionRun(task: Automation, run: ReturnType<typeof decode>): AutomationRun | null {
+function projectRun(task: Automation, run: ReturnType<typeof decode>): AutomationRun | null {
   const value = run.value as Record<string, unknown>;
   if (typeof value.scheduledAt !== "number" || !Number.isSafeInteger(value.scheduledAt) || value.scheduledAt < 0) return null;
   const state = run.state === "completed" || run.state === "failed" ? run.state
@@ -159,7 +159,7 @@ function snapshot(stores: ReturnType<typeof scheduleStores>, machineId: string |
           throw new Error(`Legacy occurrence identity mismatch: ${source}`);
         const requiresReconciliation = run.state === "unknown" || changesOnRestore.has(run.state);
         const task = tasks.get(JSON.stringify([source, run.threadId, (run.value as Record<string, unknown>).scheduleId]));
-        const projection = task ? projectionRun(task, run) : null;
+        const projection = task ? projectRun(task, run) : null;
         if (projection) {
           history.push(projection);
           if (projection.state === "unknown") task!.reviewRunKey ??= projection.key;
@@ -316,7 +316,7 @@ try {
   }
   const stores = scheduleStores(directory);
   const identityPath = join(directory, "machine-id");
-  const machineId = info(identityPath) ? readFileSync(identityPath, "utf8").trim() : null;
+  const machineId = server && info(identityPath) ? readFileSync(identityPath, "utf8").trim() : null;
   const { archive, tasks, history } = snapshot(stores, isRuntimeMachineId(machineId) ? machineId : null);
   if (server) {
     const bytes = JSON.stringify(archive) + "\n";

@@ -304,7 +304,10 @@ export class AutomationLedger {
             if (value.reviewRunKey) throw new AutomationError('automation_reconciliation_required', 409);
             const at = value.schedule.nextRunAt;
             if (value.legacy.status === 'completed' || at === null) throw new AutomationError('automation_no_future_occurrence', 409);
-            const next = at >= this.now ? at : nextImportedOccurrence(value.schedule, this.now);
+            const oneShot = !value.schedule.calendar && value.schedule.intervalMinutes === null;
+            const remainingWindow = value.schedule.window?.endAt;
+            const next = at >= this.now || oneShot && (remainingWindow == null || this.now < remainingWindow)
+              ? at : nextImportedOccurrence(value.schedule, this.now);
             if (next === null) throw new AutomationError('automation_no_future_occurrence', 409);
             value.schedule.nextRunAt = next;
             value.legacy.status = 'active';
@@ -358,12 +361,13 @@ export class AutomationLedger {
   }
   claim(id: string, revision: number, occurrenceId: string): { run: AutomationRun; fresh: boolean; grant?: AutomationGrant; automation?: Automation } {
     return this.db.transaction(()=>{
-      const value=this.definition(id);
-      const naturalImport = value.schedule.kind === 'imported' && occurrenceId.startsWith('schedule:');
+      const naturalImport = occurrenceId.startsWith('schedule:');
       const key = naturalImport ? importedRunKey(id, occurrenceId) : automationRunKey(id, revision, occurrenceId);
       const old = this.row('SELECT value FROM automation_runs WHERE key=?',key);
+      if (old && !naturalImport) return { run: JSON.parse(String(old.value)), fresh: false };
+      const value=this.definition(id);
       if (old) {
-        if (naturalImport && value.schedule.kind === 'imported' && importedOccurrence(value, this.now) === occurrenceId
+        if (value.schedule.kind === 'imported' && importedOccurrence(value, this.now) === occurrenceId
           && value.enabled && value.revision === revision) {
           value.schedule.nextRunAt = nextImportedOccurrence(value.schedule, this.now + 1);
           if (value.schedule.nextRunAt === null && value.legacy) {
@@ -377,18 +381,16 @@ export class AutomationLedger {
       if(value.revision!==revision || !value.enabled
         || value.scheduledAfter !== undefined && occurrenceId.startsWith('utc-') && Number(occurrenceId.slice(4)) <= value.scheduledAfter)
         throw new AutomationError('automation_revision_conflict',409);
+      if (naturalImport && (importedOccurrence(value, this.now) !== occurrenceId || value.reviewRunKey))
+        throw new AutomationError('automation_revision_conflict', 409);
       const active=this.row("SELECT state FROM automation_runs WHERE automation_id=? AND state IN ('planned','admitted','running','unknown') AND json_extract(value, '$.reviewedAt') IS NULL LIMIT 1",id);
       const run:AutomationRun={key,automationId:id,revision,occurrenceId,state:active?'skipped':'admitted',at:this.now,grantId:value.grantId,...(active?{result:{reason:active.state==='unknown'?'reconciliation_required':'overlap'}}:{})};
       let grant:AutomationGrant;
       try {grant=this.currentGrant(value.grantId);if(grant.taskId && grant.taskId!==id)throw new AutomationError('automation_grant_unavailable');} catch {
         run.state='skipped';run.result={reason:'grant_revoked'};value.enabled=false;value.blockedReason='grant_revoked';this.write(value);this.storeRun(run);return {run,fresh:false};
       }
-      if (naturalImport) {
-        if (importedOccurrence(value, this.now) !== occurrenceId || value.reviewRunKey)
-          throw new AutomationError('automation_revision_conflict', 409);
-        const schedule = value.schedule;
-        if (schedule.kind !== 'imported') throw new AutomationError('automation_revision_conflict', 409);
-        schedule.nextRunAt = nextImportedOccurrence(schedule, this.now + 1);
+      if (naturalImport && value.schedule.kind === 'imported') {
+        value.schedule.nextRunAt = nextImportedOccurrence(value.schedule, this.now + 1);
         this.write(value);
       }
       this.storeRun(run);
