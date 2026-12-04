@@ -278,10 +278,10 @@ export class RemoteBrowserService {
     await Promise.all(matches.map(page => this.suspendPage(page, { archive: true })));
   }
   suspendPage(page, options) { return suspendRemotePage(this, page, options); }
-  reclaimCandidates(ownerId) { return this.retention.candidates(ownerId); }
-  suspendReclaimCandidate(candidate) { return this.retention.suspend(candidate); }
+  reclaimCandidates(ownerId, options) { return this.retention.candidates(ownerId, options); }
+  suspendReclaimCandidate(candidate, options) { return this.retention.suspend(candidate, options); }
   async reclaimOne(ownerId, matches = () => true, current = () => true) {
-    const { idle, waitingConfirmation } = this.retention.candidates(ownerId, { respectGrace: false });
+    const { idle, waitingConfirmation } = this.reclaimCandidates(ownerId, { respectGrace: false });
     for (const candidate of [...idle, ...waitingConfirmation]) {
       if (!current()) return 'changed';
       const page = this.pages.get(candidate.key);
@@ -289,7 +289,7 @@ export class RemoteBrowserService {
       // already hold another page slot, and admitted work gets precedence.
       if (!page || this.attachments.has(page.key) || !matches(page)) continue;
       try {
-        const released = await this.retention.suspend(candidate, {
+        const released = await this.suspendReclaimCandidate(candidate, {
           respectGrace: false,
           current: () => matches(page) && current(),
         });
