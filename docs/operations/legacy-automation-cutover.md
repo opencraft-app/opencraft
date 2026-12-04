@@ -58,7 +58,8 @@ opencraft automation reauthorize <id> --revision <revision> --key <stable-key>
 
 An active plan becomes eligible at its saved next time once the grant has been
 issued. Paused and completed plans remain disabled. The current conversation
-must allow any explicit permission profile saved by the old plan. The scheduler
+must use the permission profile saved by the old plan. An older OpenCraft mode
+ID matches when the Host binds it to that same allowed native profile. The scheduler
 uses the original timing rules and retains the occurrence ID on each imported
 run. Use `automation runs` and `automation reconcile` to inspect unresolved
 records. Explicit review keeps the original receipt and requires a subsequent

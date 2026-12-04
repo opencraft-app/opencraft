@@ -1238,7 +1238,7 @@ export class DshAppServerAdapter {
   }
 
   private settingsWrites: Promise<unknown> = Promise.resolve();
-  async scheduledInputPolicy(threadId: string) {
+  async scheduledInputPolicy(threadId: string, legacyPermission?: string) {
     const summary = await this.summary(threadId);
     if (summary.ephemeral || !this.permissions) throw new Error("DSH permission policy is unavailable");
     // A restored automation can target a persisted session before an Agent is loaded.
@@ -1246,7 +1246,11 @@ export class DshAppServerAdapter {
     const { dshPermissions } = description ? projectDshPermissions(description.permissions) : await this.effectivePermissions(threadId);
     if (typeof dshPermissions.preset !== "string" || !dshPermissions.preset)
       throw new Error("DSH permission profile is unavailable");
+    const mode = legacyPermission ? parsePermissionModeProfileId(legacyPermission) : null;
+    const native = legacyPermission && mode && mode === dshPermissionMode(dshPermissions)
+      ? await this.requirePermissionPreset(legacyPermission).catch(() => undefined) : undefined;
     return { profile: dshPermissions.preset,
+      ...(native === dshPermissions.preset ? { legacyPermissionAlias: legacyPermission } : {}),
       snapshot: createHash("sha256").update(JSON.stringify({ cwd: summary.cwd, ...dshPermissions })).digest("hex") };
   }
   private async effectivePermissions(sessionId: string) {

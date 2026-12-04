@@ -9,9 +9,11 @@ export interface HostInputReceipt {
 export interface HostInputPolicy {
   profile: string;
   snapshot: string;
+  /** Legacy product mode bound by the Host to this exact native profile. */
+  legacyPermissionAlias?: string;
 }
 export interface HostInputPort {
-  policy?(threadId: string): Promise<HostInputPolicy>;
+  policy?(threadId: string, legacyPermission?: string): Promise<HostInputPolicy>;
   receipt(threadId: string, inputId: string, includeCompletion?: boolean): Promise<HostInputReceipt | null>;
   submit(threadId: string, inputId: string, text: string, canAdmit: () => boolean | Promise<boolean>, permissionSnapshot?: string): Promise<HostInputReceipt | null>;
 }

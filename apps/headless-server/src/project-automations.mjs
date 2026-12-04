@@ -51,7 +51,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     projection:values=>{projection.clear();for(const value of values)projection.set(value.authorityId,value);},
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
     canManageImported: (ref, context) => broker.canManageImportedAutomation(ref, context),
-    authorizeExisting: (serverId, target, context, assertCurrent) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent),
+    authorizeExisting: (serverId, target, context, assertCurrent, legacyPermission) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent, legacyPermission),
     authorizeNew: (serverId, target, context, assertCurrent) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent),
     ...(scriptBridge ? {
       async authorizeScript(target, context) {

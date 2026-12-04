@@ -42,6 +42,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   const legacyPlan = codexImport.value;
   assert.deepEqual(piImport.value, fixture.pausedPi);
   assert.equal(legacyPlan.intervalMinutes, 1);
+  assert.equal(legacyPlan.permissions, "opencraft:permission-mode:read-only");
   assert.equal(legacyPlan.nextRunAt, seed.dueAt + 60_000);
   assert.ok(legacyPlan.window.endAt > legacyPlan.nextRunAt);
   assert.ok(archive.runs.some((run) => run.occurrenceId === fixture.run.id && run.value.state === "failed"));
@@ -111,6 +112,8 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     const task = await reauthorize();
     assert.equal(task.id, imported.id);
     assert.equal(task.enabled, true);
+    assert.equal(task.legacy.permissions, legacyPlan.permissions);
+    assert.equal(task.permissionProfile, ":read-only");
     assert.equal(task.creatorActorId, fixture.actorId);
     assert.notEqual(task.grantId, "");
     assert.deepEqual(await reauthorize(), task);
@@ -448,4 +451,4 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   } finally {
     restored.close();
   }
-}, { seedPausedPi: mode !== "--script" });
+}, { seedPausedPi: mode !== "--script", seedCodexPermission: mode !== "--script" });

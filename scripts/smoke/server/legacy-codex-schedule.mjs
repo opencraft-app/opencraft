@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
+import { permissionModeProfileId } from "@opencraft/appserver-protocol";
 import { AuthBrowser, mockIssuer } from "../../../tests/support/human-auth-fixture.ts";
 import { startFakeResponsesModel } from "../../../tests/fixtures/fake-responses-model.mjs";
 import { reserveHeadlessSmokePort, startHeadlessSmokeProcess } from "./headless-smoke-process.mjs";
@@ -169,14 +170,15 @@ export async function readHistory(request, threadId) {
   }
 }
 
-export async function seedLegacyCodexSchedule(request, { expiresAt, workspace }) {
+export async function seedLegacyCodexSchedule(request, { expiresAt, workspace, explicitPermission = false }) {
   const models = await request("model/list");
   const model = models.data.find((entry) => entry.model === `configured/schedule-fixture/${modelId}`);
   assert.ok(
     model,
     `The deterministic model must be available through Codex: ${JSON.stringify(models.data.map((entry) => entry.model))}`,
   );
-  const { thread } = await request("thread/start", { cwd: workspace, model: model.model });
+  const permission = explicitPermission ? { permissions: permissionModeProfileId("read-only") } : {};
+  const { thread } = await request("thread/start", { cwd: workspace, model: model.model, ...permission });
   assert.match(thread.id, /^bridge:codex:/u);
   const { turn } = await request("turn/start", {
     threadId: thread.id,
@@ -203,6 +205,7 @@ export async function seedLegacyCodexSchedule(request, { expiresAt, workspace })
     nextRunAt: firstDueAt,
     intervalMinutes: 1,
     timeZone: "UTC",
+    ...permission,
     window: { startAt: null, endAt: dueAt + 5 * 60_000, weekdays: [0, 1, 2, 3, 4, 5, 6] },
   });
   assert.equal(saved.schedule.status, "active");
@@ -268,7 +271,7 @@ export function assertScheduledTurnDelivered(observation) {
 // The callback runs after all release owners have stopped. It can open the
 // same data directory for an offline import and run another release against
 // the same model and identity endpoints. The fixture owns temporary cleanup.
-export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPausedPi = false } = {}) {
+export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPausedPi = false, seedCodexPermission = false } = {}) {
   // The release's native-history subprocess resolves python3 through PATH.
   // Select it from the caller's toolchain without carrying the rest of its environment.
   const python = execFileSync(
@@ -549,7 +552,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPause
     const seeder = await connect(origin, first.browser.cookie);
     let seed;
     try {
-      seed = await seedLegacyCodexSchedule(seeder.request, { expiresAt: first.expiresAt, workspace });
+      seed = await seedLegacyCodexSchedule(seeder.request, { expiresAt: first.expiresAt, workspace, explicitPermission: seedCodexPermission });
     } finally {
       // Observe both occurrences through the same session after the original
       // AppHost connection disconnects. Only the historical authorization expires.

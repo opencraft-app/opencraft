@@ -17,7 +17,7 @@ export type AutomationInspection = {
 export interface AutomationExecution {
   canManageImported?(ref: ConversationRef, context: ActorContext): boolean;
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
-    assertCurrent: () => void): Promise<AutomationGrantScope>;
+    assertCurrent: () => void, legacyPermission?: string): Promise<AutomationGrantScope>;
   authorizeNew?(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope>;
   authorizeScript?(target: ScriptAutomationTarget, context: ActorContext): Promise<AutomationGrantScope>;
@@ -102,7 +102,7 @@ export class ProjectAutomations {
         prompt: body.prompt === undefined ? value.target.prompt : body.prompt,
       });
       if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
-      scope = await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent);
+      scope = await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent, value.legacy?.permissions ?? undefined);
       priorGrantId = value.grantId;
     }
     if (command === 'create' && body.target !== undefined) {

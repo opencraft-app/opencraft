@@ -13,7 +13,9 @@ export interface AutomationGrant {
   id: string; taskId?: string; serverId: string; projectId: string | null; actorId: string; generation: number;
   target: AutomationTarget; permissionOverrides?: Record<string, unknown>; permissionSnapshot: string; permissionProfile: string; revokedAt: number | null; createdAt: number;
 }
-export type AutomationGrantScope = Pick<AutomationGrant, 'serverId' | 'projectId' | 'target' | 'permissionProfile' | 'permissionSnapshot' | 'permissionOverrides'>;
+export type AutomationGrantScope = Pick<AutomationGrant, 'serverId' | 'projectId' | 'target' | 'permissionProfile' | 'permissionSnapshot' | 'permissionOverrides'> & {
+  verifiedLegacyPermission?: string;
+};
 export interface AutomationAuthorityProjection {
   authorityId: string;
   grantId: string;
@@ -261,13 +263,15 @@ export class AutomationLedger {
           throw new AutomationError('automation_schedule_target_mismatch');
         if (scope) {
           const firstGrant = !value.grantId;
-          if (value.legacy?.permissions && value.legacy.permissions !== scope.permissionProfile)
+          const { verifiedLegacyPermission, ...grantScope } = scope;
+          if (value.legacy?.permissions && value.legacy.permissions !== scope.permissionProfile
+            && value.legacy.permissions !== verifiedLegacyPermission)
             throw new AutomationError('automation_permissions_changed', 409);
           if (value.legacy && command === 'reauthorize' && (value.target.kind !== 'existing-conversation'
             || scope.target.kind !== 'existing-conversation' || scope.serverId !== value.serverId
             || scope.target.threadId !== value.target.threadId || scope.target.prompt !== value.target.prompt))
             throw new AutomationError('automation_resource_denied', 403);
-          const grant: AutomationGrant = { ...scope, id: randomUUID(), taskId: value.id,
+          const grant: AutomationGrant = { ...grantScope, id: randomUUID(), taskId: value.id,
             actorId: caller.context.actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
           this.insertGrant(grant);
           this.revokeTaskGrant(value);
@@ -347,30 +351,41 @@ export class AutomationLedger {
     this.write(value);
   }
   private expireImportedWindow(value: Automation): boolean {
-    if (value.legacy?.status !== 'active' || !importedWindowEnded(value.schedule, this.now)) return false;
+    if (!value.legacy || !importedWindowEnded(value.schedule, this.now)) return false;
     // Claims made within the window may still complete; no new claim is eligible.
     if (this.row("SELECT 1 FROM automation_runs WHERE automation_id=? AND state IN ('admitted','running') LIMIT 1", value.id))
       return false;
-    value.enabled = false;
-    value.legacy.status = 'completed';
+    const active = value.legacy.status === 'active';
+    if (active) {
+      value.enabled = false;
+      value.legacy.status = 'completed';
+    }
     // An old waiting occurrence had not been admitted. End it with the plan
     // while preserving its source receipt. Other uncertain runs still need review.
-    for (const row of this.all(`SELECT value FROM automation_runs WHERE automation_id=? AND state='unknown'
-      AND json_extract(value, '$.reviewedAt') IS NULL AND json_extract(value, '$.result.legacy.state')='waiting'`, value.id)) {
+    const waiting = this.all(`SELECT value FROM automation_runs WHERE automation_id=? AND state='unknown'
+      AND json_extract(value, '$.reviewedAt') IS NULL AND json_extract(value, '$.result.legacy.state')='waiting'`, value.id);
+    for (const row of waiting) {
       const run = JSON.parse(String(row.value)) as AutomationRun;
       this.storeRun({ ...run, state: 'failed', result: { ...automationRecord(run.result), reason: 'schedule_window_ended' } });
     }
     if (value.reviewRunKey && !this.row("SELECT 1 FROM automation_runs WHERE key=? AND state='unknown'", value.reviewRunKey))
       this.nextReview(value);
-    return true;
+    return active || waiting.length > 0;
   }
   eligible(): Automation[] {
-    return this.all('SELECT value FROM project_automations WHERE enabled=1 AND deleted=0')
+    return this.all(`SELECT a.value FROM project_automations a WHERE a.deleted=0 AND (a.enabled=1 OR (
+      json_extract(a.value, '$.schedule.kind')='imported' AND json_extract(a.value, '$.schedule.window.endAt')<=?
+      AND (json_extract(a.value, '$.legacy.status')='active' OR EXISTS (
+        SELECT 1 FROM automation_runs r WHERE r.automation_id=a.id AND r.state='unknown'
+        AND json_extract(r.value, '$.reviewedAt') IS NULL AND json_extract(r.value, '$.result.legacy.state')='waiting'))))`, this.now)
       .map(row => JSON.parse(String(row.value)) as Automation)
       .filter(value => {
         if (!importedWindowEnded(value.schedule, this.now)) return true;
         this.db.transaction(() => {
-          if (this.expireImportedWindow(value)) this.write(value);
+          if (this.expireImportedWindow(value)) {
+            value.revision++;
+            this.write(value);
+          }
         });
         return false;
       });

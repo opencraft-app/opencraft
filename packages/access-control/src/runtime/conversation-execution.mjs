@@ -571,10 +571,10 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       if (!port) throw fault(404, 'conversation_unavailable');
       return port.activeThreadPage(serverId, cursor, limit, includeTitle);
     },
-    async nativeAutomationPolicy(ref) {
+    async nativeAutomationPolicy(ref, legacyPermission) {
       const { engine } = select({ ...ref, hostId: ports.get(ref.serverId)?.hostId ?? reject() });
       if (engine !== 'pi' && engine !== 'dsh') return undefined;
-      const policy = await (await getInputs(engine))?.policy?.(ref.threadId);
+      const policy = await (await getInputs(engine))?.policy?.(ref.threadId, engine === 'dsh' ? legacyPermission : undefined);
       return typeof policy?.profile === 'string' && policy.profile && /^[a-f0-9]{64}$/u.test(policy.snapshot) ? policy : undefined;
     },
     currentTurn(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.currentTurn(ref); },

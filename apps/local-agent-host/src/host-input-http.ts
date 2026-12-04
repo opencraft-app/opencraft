@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { parsePermissionModeProfileId } from "@opencraft/appserver-protocol";
 import type { HostInputPort } from "@opencraft/appserver-protocol/host-inputs";
 
 /** Private loopback Host lane. It is never forwarded by the browser RPC proxy. */
@@ -17,10 +18,11 @@ export async function handleHostInput(request: IncomingMessage, response: Server
       send(400, { error: "invalid_input" }); return;
     }
     if (body.action === "policy") {
-      if (Object.keys(body).some(key => !["action", "threadId"].includes(key)) || !inputs.policy) {
+      if (Object.keys(body).some(key => !["action", "threadId", "legacyPermission"].includes(key)) || !inputs.policy
+        || (body.legacyPermission !== undefined && (typeof body.legacyPermission !== "string" || !parsePermissionModeProfileId(body.legacyPermission)))) {
         send(400, { error: "invalid_input" }); return;
       }
-      const read = () => inputs.policy!(body.threadId);
+      const read = () => inputs.policy!(body.threadId, body.legacyPermission);
       send(200, { policy: await (ownerReceipts ? ownerReceipts.run(read, true) : read()) });
       return;
     }
