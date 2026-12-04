@@ -35,6 +35,7 @@ export interface SidebarCatalogItem {
 
 export interface SidebarProps {
   threads: readonly SidebarThread[];
+  directoryThreads?: readonly SidebarThread[];
   pendingDraftRows?: readonly {
     key: string;
     title: string;

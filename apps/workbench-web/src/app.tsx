@@ -811,6 +811,7 @@ export function App({
   const panelPresentationId = conversationViewIdentity.viewId;
   const panelRuntime = useWorkbenchPanelRuntime();
   const ordinaryThreads = useOrdinaryConversationCatalog(multiHostCatalog.threads, panelRuntime.context.sideChats);
+  const directoryThreads = useOrdinaryConversationCatalog(multiHostCatalog.directoryThreads, panelRuntime.context.sideChats);
   const lastPublishedRelayIndexRef = useRef("");
   useEffect(() => {
     const relayBridge = (
@@ -2701,6 +2702,7 @@ export function App({
             {miniAppSettingsOpen ? null : routeSettingsOpen ? settingsNavigation : (conversationSurfaceVisible || standaloneManagementOpen || extensionProjection.activeView?.keepConversationSidebar) ? <Sidebar
               searchInDialog={presentation.shellNavigation}
               threads={serverSpaces.filter(ordinaryThreads)}
+              directoryThreads={serverSpaces.filter(directoryThreads)}
               pendingDraftRows={pendingDraftRows}
               threadCatalogs={multiHostCatalog.catalogs}
               onLoadMoreThreadCatalog={() => { void multiHostCatalog.loadMore(); }}
@@ -3231,7 +3233,7 @@ export function App({
         <ConversationSearch enabled={presentation.shellNavigation} open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}
           sources={searchSources} onSelectView={workbenchNavigation.openExtensionView}
           incomplete={multiHostCatalog.discovery === "error" || multiHostCatalog.catalogs.some(catalog => catalog.phase === "error" || catalog.phase === "unavailable" || catalog.partial)}
-          threads={ordinaryThreads} loading={multiHostCatalog.discovery === "loading" || multiHostCatalog.catalogs.some(catalog => catalog.phase === "loading")}
+          threads={directoryThreads} loading={multiHostCatalog.discovery === "loading" || multiHostCatalog.catalogs.some(catalog => catalog.phase === "loading")}
           onSelectThread={selectSearchedThread} />
         </AppShell>
       </AppShellRouteRegionsProvider>
