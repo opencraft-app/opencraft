@@ -884,6 +884,9 @@ export class RemoteBrowserService {
     catch (error) { if (this.starting === attempt) this.starting = null; throw error; }
   }
   receive(message) {
+    if (message.type === 'encoder-lost' || message.type === 'encoder-recovered') {
+      this.diagnose(message.type === 'encoder-lost' ? 'encoder_lost' : 'encoder_recovered'); return;
+    }
     if (message.type === 'result') {
       const request = this.requests.get(message.id); if (!request) return;
       this.requests.delete(message.id); clearTimeout(request.timer);

@@ -79,6 +79,12 @@ change DPR, device identity, H.264 encoding, or idle frame suppression.
 站点权限默认拒绝、下载默认阻止、popup 转为当前 scope 的受管标签。远程站点权限设置、下载管理、音频、跨后端运行中状态迁移、原生设备模拟尚未提供。登录态保留在服务端隔离分区，不发送到客户端。
 
 
+If the shared H.264 encoder renderer exits, the browser worker keeps the live
+pages and their control state. It retires the old media epochs and retries a
+single replacement with backoff once the host and its applicable memory limits
+have headroom. Visible tabs resume with a fresh keyframe; the replacement does
+not navigate pages or replay input.
+
 ### Remote tab state and viewer lifecycle
 
 Responsive remote tabs follow the viewing client's normalized device identity:
