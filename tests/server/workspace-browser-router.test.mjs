@@ -52,7 +52,7 @@ test("lazy router isolates two leases, correlates replies and fences foreign eve
   assert.equal(r.inventoryComplete, false);
   assert.equal(a.connects, 0);
   const got = [];
-  r.on("message", (m) => got.push(m));
+  r.on("message", (m, source) => got.push({ m, source }));
   r.send(message("1", "a"));
   r.send(message("2", "b"));
   await tick();
@@ -64,6 +64,12 @@ test("lazy router isolates two leases, correlates replies and fences foreign eve
   b.peer.emit("message", { type: "result", id: "2", value: "owned" });
   a.peer.emit("message", { type: "frame", page: "a", bytes: "owned" });
   assert.equal(got.length, 2);
+  const pressure = { type: "owner-pressure", pressure: { headroom: 100, memoryMax: 1000 } };
+  a.peer.emit("message", pressure);
+  b.peer.emit("message", pressure);
+  assert.strictEqual(got[2].source, r.pressureSource("a"));
+  assert.strictEqual(got[3].source, r.pressureSource("b"));
+  assert.notEqual(got[2].source, got[3].source);
   r.send(message("3", "a"));
   await tick();
   assert.equal(a.connects, 1);

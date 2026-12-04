@@ -87,7 +87,7 @@ export class BrowserTabRetention {
     await Promise.allSettled(this.candidates().idle.map((candidate) => this.suspend(candidate)));
   }
 
-  #priority(page, now) {
+  #priority(page, now, respectGrace) {
     const record = this.service.store?.accounts.page(page.key);
     const runtime = record?.runtime;
     if (
@@ -109,15 +109,15 @@ export class BrowserTabRetention {
       confirmation.tabId === record.link?.tabId;
     if (waiting && now < confirmation.expiresAt) return "waitingConfirmation";
     const endedAt = page.agentTurn?.endedAt;
-    return endedAt !== undefined && now >= endedAt + this.graceMs ? "idle" : null;
+    return endedAt !== undefined && now >= endedAt + (respectGrace ? this.graceMs : 0) ? "idle" : null;
   }
 
-  candidates(ownerId) {
+  candidates(ownerId, { respectGrace = true } = {}) {
     const groups = { idle: [], waitingConfirmation: [] };
     const now = this.now();
     for (const page of this.#tracked) {
       if (ownerId !== undefined && page.ownerId !== ownerId) continue;
-      const priority = this.#priority(page, now);
+      const priority = this.#priority(page, now, respectGrace);
       if (priority)
         groups[priority].push({
           key: page.key,
@@ -132,7 +132,7 @@ export class BrowserTabRetention {
   }
 
   /** Revalidate the LRU selection while it waits for the lifecycle slot. */
-  async suspend(candidate) {
+  async suspend(candidate, { respectGrace = true, current = () => true } = {}) {
     if (candidate.priority !== "idle" && candidate.priority !== "waitingConfirmation") return false;
     const page = this.service.pages.get(candidate.key);
     if (!page || page.ownerId !== candidate.ownerId) return false;
@@ -140,7 +140,8 @@ export class BrowserTabRetention {
       eligible: () =>
         this.#tracked.has(page) &&
         page.lastAgentUseAt === candidate.lastAgentUseAt &&
-        this.#priority(page, this.now()) === candidate.priority,
+        this.#priority(page, this.now(), respectGrace) === candidate.priority &&
+        current(),
     });
   }
 

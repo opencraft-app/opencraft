@@ -7,6 +7,7 @@ tests/browser/remote-browser-automation-requests.test.mjs
 tests/browser/remote-browser-encoder-host.test.mjs
 tests/browser/remote-browser-encoder-recovery.test.mjs
 tests/browser/remote-browser-encoder.test.mjs
+tests/browser/remote-browser-memory-pressure.test.mjs
 tests/browser/remote-browser-metadata-limits.test.ts
 tests/browser/remote-browser-metadata-sync.test.ts
 tests/browser/remote-browser-owner.test.mjs
