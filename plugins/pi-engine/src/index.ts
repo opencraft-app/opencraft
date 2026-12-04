@@ -11,7 +11,7 @@ import { TURN_RECOVERY_EXTENSION, SHARED_INTERACTIONS_READ } from "@opencraft/ap
 import type { SessionCapabilityPort } from "@opencraft/session-capabilities";
 import type { HostInputPort } from "@opencraft/appserver-protocol/host-inputs";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionPort } from "@opencraft/host-schedules";
-import { OPENCRAFT_PERMISSION_MODES_EXTENSION, OPENCRAFT_PERMISSION_MODES_CAPABILITY, CONVERSATION_SCHEDULES_EXTENSION } from "@opencraft/appserver-protocol";
+import { OPENCRAFT_PERMISSION_MODES_EXTENSION, OPENCRAFT_PERMISSION_MODES_CAPABILITY, CONVERSATION_SCHEDULES_EXTENSION, CONVERSATION_SCHEDULES_UNSUPPORTED } from "@opencraft/appserver-protocol";
 import { AppServerRpcError, projectedTurnsPage, projectedItemsPage, projectedHistoryHeadCursors } from "@opencraft/appserver-client";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -78,12 +78,13 @@ export class PiEngine {
     "opencraft/scoped-model-catalog": { version: 1 },
     "opencraft/resume-history": { version: 1, mode: "paginated", initialTurnsPage: true },
     [OPENCRAFT_PERMISSION_MODES_EXTENSION]: OPENCRAFT_PERMISSION_MODES_CAPABILITY,
-    [CONVERSATION_SCHEDULES_EXTENSION]: { version: 1, target: "existing-thread", repeat: "fixed-interval", summary: true, calendar: true },
     "opencraft/thread-follow-up": { version: 1, queue: true, steer: true },
     "opencraft/thread-queue": { version: 2, reorder: true, atomicSteer: true, perItemPause: false },
     [TURN_RECOVERY_EXTENSION]: { version: 1 },
   });
-  get extensions() { return { ...this.capabilities, ...(this.orchestration ? {
+  get extensions() { return { ...this.capabilities, ...(this.options.legacyConversationSchedules === false ? {} : {
+    [CONVERSATION_SCHEDULES_EXTENSION]: { version: 1, target: "existing-thread", repeat: "fixed-interval", summary: true, calendar: true },
+  }), ...(this.orchestration ? {
     "opencraft/thread-orchestration": { version: 1, driver: "pi", callbackReplay: true },
   } : {}) }; }
   private orchestration?: AgentOrchestrationPort;
@@ -120,7 +121,7 @@ export class PiEngine {
   private resolvedModels?: Awaited<ReturnType<typeof createPiModels>>;
   private readonly transcriptCache: ReturnType<typeof createPiTranscriptCache>;
   private readonly cliLeases = new Map<string, ExecutionCliLease>();
-  constructor(private readonly options: { executionCli?: ScopedExecutionCliPort; modelPolicyPath?: string; dataDirectory?: string; directory: string; cwd: string; executionEnvironment?: ExecutionEnvironmentRuntime; executionGit?:ExecutionGitPort; executionLaunch?: PiExecutionLaunchPort; modelDirectory?: string; models?: Awaited<ReturnType<typeof createPiModels>>; configuration?: PiModelConfiguration; sessionCapabilities?: SessionCapabilityPort; attachmentDirectory?: string; prepareAttachmentInput?: (threadId: string, input: Value[]) => Promise<Value[]>; admission?: { open(): boolean; run<T>(operation: () => Promise<T>, reconciliation?: boolean): Promise<T> } }) {
+  constructor(private readonly options: { legacyConversationSchedules?: false; executionCli?: ScopedExecutionCliPort; modelPolicyPath?: string; dataDirectory?: string; directory: string; cwd: string; executionEnvironment?: ExecutionEnvironmentRuntime; executionGit?:ExecutionGitPort; executionLaunch?: PiExecutionLaunchPort; modelDirectory?: string; models?: Awaited<ReturnType<typeof createPiModels>>; configuration?: PiModelConfiguration; sessionCapabilities?: SessionCapabilityPort; attachmentDirectory?: string; prepareAttachmentInput?: (threadId: string, input: Value[]) => Promise<Value[]>; admission?: { open(): boolean; run<T>(operation: () => Promise<T>, reconciliation?: boolean): Promise<T> } }) {
     // Delivered ENV has one owner and travels beside the Git grant of the same admission.
     if (options.executionLaunch && options.executionEnvironment) throw new Error("Execution ENV cannot have two owners");
     if (options.executionLaunch && !options.executionGit) throw new Error("Environment delivery requires the Git execution port");
@@ -198,7 +199,7 @@ export class PiEngine {
   }
   async start() {
     await this.load(); await this.modelsRuntime; await this.options.configuration?.synchronize();
-    this.schedules();
+    if (this.options.legacyConversationSchedules !== false) this.schedules();
     if (!this.admissionOpen()) return;
     for (const session of this.sessions.values()) {
       if (!session.pendingRecovery || session.archived) continue;
@@ -801,6 +802,10 @@ export class PiEngine {
     if (method.startsWith("opencraft/orchestration/")) return this.orchestrationRequest(method, params, client);
     if (method === "opencraft/turn-recovery/read") return { recovery: this.recovery?.notice(params.threadId) ?? null };
     if (method.startsWith("opencraft/schedules/")) {
+      if (this.options.legacyConversationSchedules === false) {
+        const { code, message } = CONVERSATION_SCHEDULES_UNSUPPORTED;
+        throw new ScheduleFault(code, message);
+      }
       const schedules = this.schedules();
       return method === "opencraft/schedules/list" ? schedules.list() : schedules.handle(method, params, null);
     }
@@ -1136,8 +1141,8 @@ export class PiEngine {
           history: createHash("sha256").update(JSON.stringify(projectPiSnapshot(session, snapshot))).digest("hex") });
       }
       const schedules = this.scheduleService?.handoffObservation();
-      if (!schedules) unknown = true;
-      else activeCount += schedules.flights + schedules.plans + schedules.unfinished;
+      if (schedules) activeCount += schedules.flights + schedules.plans + schedules.unfinished;
+      else if (this.options.legacyConversationSchedules !== false) unknown = true;
       const recovery = this.recovery?.handoffObservation();
       if (!recovery) unknown = true;
       else activeCount += recovery.flights + recovery.unfinished;
@@ -1147,7 +1152,7 @@ export class PiEngine {
   }
   async resumeBackground() {
     if (!this.admissionOpen()) throw new Error("Pi admission is fenced");
-    this.schedules().start(); this.recovery?.wake();
+    this.scheduleService?.start(); this.recovery?.wake();
     for (const session of this.sessions.values()) { this.scheduleQueue(session); await session.native?.resumeBackground(); }
   }
   private detach(session: Session) { session.lease?.abort(); session.lease = undefined; session.owner = undefined; }

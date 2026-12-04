@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { cp, readFile, rename } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import {
@@ -11,6 +15,7 @@ import {
 import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
 import { verifyScheduledScript, withScriptHost } from "./scheduled-script.mjs";
 import { exerciseAutomationLifecycle, exerciseStaleReviewConfirmation } from "./automation-lifecycle.mjs";
+const exec = promisify(execFile);
 
 const [baseline, candidateArg, mode] = process.argv.slice(2);
 assert.ok(
@@ -26,7 +31,24 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       await verifyScheduledScript(fixture, browser, cli, waitFor);
     });
   }
-  const { origin, seed, serverId } = fixture;
+  const { dataDirectory, origin, seed, serverId } = fixture;
+  const backup = join(dirname(dataDirectory), "before-automation-import");
+  await cp(dataDirectory, backup, { recursive: true });
+  const migrate = async (directory, action) => JSON.parse((await exec(process.execPath, [
+    join(candidate, "runtime/automation-migrate.mjs"), directory, action,
+  ])).stdout);
+  const imported = await migrate(dataDirectory, "import");
+  assert.deepEqual(await migrate(dataDirectory, "import"), imported);
+  assert.equal(imported.plans.imported + imported.plans.archived, 1);
+  assert.equal(imported.runs.imported + imported.runs.archived, 2);
+  const archive = JSON.parse(await readFile(join(dataDirectory, imported.archive), "utf8"));
+  const legacyPlan = archive.plans.find((plan) => plan.value.id === seed.scheduleId)?.value;
+  assert.equal(legacyPlan.intervalMinutes, 1);
+  assert.ok(legacyPlan.window.endAt > legacyPlan.nextRunAt);
+  assert.ok(archive.runs.some((run) => run.occurrenceId === fixture.run.id && run.value.state === "failed"));
+  const legacyPath = join(dataDirectory, "codex/conversation-schedules.sqlite");
+  const legacyDigest = async () => createHash("sha256").update(await readFile(legacyPath)).digest("hex");
+  const beforeUpgrade = await legacyDigest();
   const { browser, cli } = await startScheduledFixture(fixture, candidate);
   const web = await connect(origin, browser.cookie);
   const threadId = seed.threadId;
@@ -45,16 +67,13 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       return { done: !!turns, value: turns };
     }, "original conversation history");
   try {
-    const legacy = await web.request("opencraft/schedules/read", { threadId });
-    assert.equal(legacy.schedule.id, seed.scheduleId);
-    assert.ok(legacy.runs.some((run) => run.id === fixture.run.id && run.state === "failed"));
-    // #770 will import plans offline. Here the owner stops this exact legacy
-    // plan through the product before authorizing a task with the same prompt.
-    await web.request("opencraft/schedules/action", {
-      threadId,
-      expectedRevision: legacy.schedule.revision,
-      action: "delete",
-    });
+    assert.equal(web.initialized.capabilities?.extensions?.["opencraft/conversation-schedules"], undefined);
+    for (const method of ["list", "read", "save", "action"]) {
+      await assert.rejects(
+        web.request("opencraft/schedules/" + method, method === "list" ? {} : { threadId }),
+        { code: -32601, message: /unsupported/u },
+      );
+    }
 
     const before = await history(web);
     const at = Date.now() + 8_000;
@@ -368,5 +387,26 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     }
   } finally {
     web.close();
+  }
+  await fixture.stopCandidate();
+  assert.equal(await legacyDigest(), beforeUpgrade, "retired processes must preserve the original schedule store");
+
+  await rename(dataDirectory, join(dirname(dataDirectory), "after-automation-import"));
+  await rename(backup, dataDirectory);
+  const rollback = await migrate(dataDirectory, "prepare-rollback");
+  assert.equal(rollback.plansPaused, 1);
+  await fixture.startCandidate(baseline);
+  const rollbackLogin = await fixture.login();
+  const restored = await connect(origin, rollbackLogin.browser.cookie);
+  try {
+    const view = await restored.request("opencraft/schedules/read", { threadId });
+    assert.equal(view.schedule.status, "paused");
+    assert.ok(view.runs.some((run) => run.id === fixture.firstRun.id && run.state === "completed"));
+    assert.ok(view.runs.some((run) => run.id === fixture.run.id && run.state === "failed"));
+    const before = fixture.modelRequests.filter((entry) => !entry.title && entry.text.includes(seed.scheduledPrompt)).length;
+    await delay(Math.max(0, view.schedule.nextRunAt - Date.now()) + 2_000);
+    assert.equal(fixture.modelRequests.filter((entry) => !entry.title && entry.text.includes(seed.scheduledPrompt)).length, before);
+  } finally {
+    restored.close();
   }
 });

@@ -131,11 +131,11 @@ export async function connect(origin, cookie, selectedHost = hostId) {
       }
       return reply.result;
     }
-    await request("initialize", {
+    const initialized = await request("initialize", {
       clientInfo: { name: "legacy-codex-schedule-fixture", version: "1" },
       capabilities: { experimentalApi: true },
     });
-    return { request, close: () => socket.terminate() };
+    return { request, initialized, close: () => socket.terminate() };
   } catch (error) {
     socket.terminate();
     throw error;
@@ -210,6 +210,7 @@ export async function seedLegacyCodexSchedule(request, { expiresAt, workspace })
     nextRunAt: firstDueAt,
     intervalMinutes: 1,
     timeZone: "UTC",
+    window: { startAt: null, endAt: dueAt + 5 * 60_000, weekdays: [0, 1, 2, 3, 4, 5, 6] },
   });
   assert.equal(saved.schedule.status, "active");
   assert.ok(saved.schedule.createdBy, "The schedule must have a Human creator");
@@ -598,6 +599,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         await startPinnedOwners();
         await waitForCodex();
       },
+      stopCandidate: () => stopRelease(true),
       async restartGateway() {
         await gateway.close();
         processes.splice(processes.indexOf(gateway), 1);

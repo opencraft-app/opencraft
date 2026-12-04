@@ -54,6 +54,7 @@ export class ThreadOrchestrationBroker {
   automations?: ProjectAutomations;
   /** Record the already-created child in its source collaboration scope before delivery. */
   childScope?: (parent:import('@opencraft/appserver-protocol/collaboration').ConversationRef,child:import('@opencraft/appserver-protocol/collaboration').ConversationRef)=>Promise<void>;
+  legacySchedulesRetired = false;
   legacySchedule?: (threadId:string, serverId?:string)=>Promise<{status:string}|null>;
   existingAutomationSupported?: (ref: ConversationRef) => boolean;
   private readonly calls=new Map<string,{fingerprint:string;promise:Promise<unknown>}>();
@@ -216,6 +217,7 @@ export class ThreadOrchestrationBroker {
       throw new CollaborationError(403, 'automation_resource_denied');
   }
   private async assertNoLegacySchedule(threadId: string, serverId?: string): Promise<void> {
+    if (this.legacySchedulesRetired) return;
     if (!this.legacySchedule) throw new CollaborationError(503, 'legacy_schedule_inspection_unavailable');
     const legacy = await this.legacySchedule(threadId, serverId);
     if (legacy && !['deleted', 'completed'].includes(legacy.status)) throw new CollaborationError(409, 'legacy_schedule_conflict');

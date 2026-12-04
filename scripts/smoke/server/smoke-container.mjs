@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chown, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chown, lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareLayout, SERVICES } from '../../container-deployment/layout.mjs';
+import { smokeCodexAppHost } from './smoke-headless-package.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 // The model proxy is one of the four Compose services; Brain reaches every model through it.
@@ -88,6 +89,16 @@ try {
   };
   const ready = () => waitFor(health, value => value.status === 200 && value.body.ok && value.body.hosts?.['local-codex']?.state === 'ready', `${services.length}-service readiness`);
   const first = await ready();
+  await smokeCodexAppHost(origin);
+  for (const store of ['agent', 'codex', 'pi']) {
+    await assert.rejects(lstat(join(data, store, 'conversation-schedules.sqlite')), { code: 'ENOENT' });
+  }
+  const releaseFiles = JSON.parse(compose(['exec', '-T', 'gateway', 'cat', '/opt/opencraft/manifest.json'])).files;
+  assert.ok(releaseFiles.some((item) => item.path === 'runtime/automation-migrate.mjs'));
+  const legacySettingsEntry = compose(['exec', '-T', 'gateway', '/opt/opencraft/bin/node', '-e',
+    "const fs=require('node:fs'),root='/opt/opencraft/';const files=JSON.parse(fs.readFileSync(root+'manifest.json')).files;" +
+    "console.log(files.some(({path})=>path.startsWith('web/')&&path.endsWith('.js')&&fs.readFileSync(root+path,'utf8').includes('opencraft.schedules.app')))"]);
+  assert.equal(legacySettingsEntry, 'false');
   // No service shares another's PID namespace: the AppServer attests its native child in Brain
   // and the Gateway (which cannot see Brain's processes) only carries that report.
   for (const service of services)

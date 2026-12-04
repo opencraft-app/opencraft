@@ -620,6 +620,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const agent = await workspaceHost.openEngines({ engines, machineIdentity, actorCollaboration, threadOrchestration,
       readTaskConversations: readTaskCodexConversations,
       startDsh: ({ executionCli, sessionCapabilities, prepareArtifact, taskConversationCatalog }) => startAgent({
+        legacyConversationSchedules: false,
         executionCli,
         modelPolicyPath,
         nativePi: !engines.includes("pi"),
@@ -666,12 +667,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         const piModels = await createPiModelConfiguration(new ModelConfigurationRepository(fileStateDocumentStore(join(dataDirectory, "models"))), new ModelCredentialRepository(fileSecretStore(join(dataDirectory, "models"))), fileStateDocumentStore(join(dataDirectory, "pi")));
         const piAttachments=new LocalAttachmentStagingService(join(dataDirectory,"agent","attachments"),join(dataDirectory,"artifacts"));
         const piPrepareInput=(threadId,input)=>piAttachments.prepareInput(input,threadId,fileSystem?(artifact,owner,signal)=>fileSystem.prepareArtifact(artifact,owner,signal):undefined);
-        const piEngine = new PiEngine({ executionCli, prepareAttachmentInput:piPrepareInput, modelPolicyPath, ...piModels, executionEnvironment: identity?.executionEnvironment,executionGit, sessionCapabilities: sessionCapabilities(), dataDirectory, directory: join(dataDirectory, "pi"), attachmentDirectory: join(dataDirectory, "agent", "attachments"), cwd: options.runtimeDirectory ?? join(root, "runtime") });
+        const piEngine = new PiEngine({ legacyConversationSchedules: false, executionCli, prepareAttachmentInput:piPrepareInput, modelPolicyPath, ...piModels, executionEnvironment: identity?.executionEnvironment,executionGit, sessionCapabilities: sessionCapabilities(), dataDirectory, directory: join(dataDirectory, "pi"), attachmentDirectory: join(dataDirectory, "agent", "attachments"), cwd: options.runtimeDirectory ?? join(root, "runtime") });
         const closePi=piEngine.close.bind(piEngine);
         piEngine.close=async()=>{try {await closePi();} finally {await piAttachments.close();}};
         return piEngine;
       },
       startPiEngineHost: ({ piEngine, startDsh }) => startEngineHost({
+        legacyConversationSchedules: false,
         providers: [piEngine],
         defaultEngine, machine: machineIdentity,
         resources: { artifactDirectory:join(dataDirectory,"artifacts"), projectDirectory: join(dataDirectory, "projects"), attachmentDirectory: join(dataDirectory, "agent", "attachments") },
@@ -781,6 +783,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         };
         if (usesCodexBridgeHost()) {
           return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => createServerCodexBridgeHost({
+            legacyConversationSchedules: false,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,
             ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
@@ -860,6 +863,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           : undefined;
         const reportLocalCodexStorage = () => storageOpened(hostId)([...codexAdapterStorage, ...(codexFront?.storage() ?? [])]);
         return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => codexFront = new CodexHostServices(codexRouting = createServerCodexBridge(createCodexTransport({
+          legacyConversationSchedules: false,
           historyImageResources: process.env.OPENCRAFT_HISTORY_IMAGE_RESOURCES === "1",
           externalTasks: true,
           createSessionMcp: async () => {

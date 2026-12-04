@@ -6,6 +6,9 @@ export const CONVERSATION_SCHEDULES = {
   list: "opencraft/schedules/list", read: "opencraft/schedules/read", save: "opencraft/schedules/save", action: "opencraft/schedules/action",
 } as const;
 export const CONVERSATION_SCHEDULES_EXTENSION = "opencraft/conversation-schedules";
+export const CONVERSATION_SCHEDULES_UNSUPPORTED = {
+  code: -32601, message: "Legacy conversation schedules are unsupported. Use automations.",
+} as const;
 export interface ConversationSchedule {
   id: string; threadId: string; prompt: string; nextRunAt: number; intervalMinutes: number | null;
   timeZone: string; status: "active" | "paused" | "completed" | "deleted"; revision: number;

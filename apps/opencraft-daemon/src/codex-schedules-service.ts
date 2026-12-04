@@ -1,6 +1,6 @@
 import {
   CONVERSATION_SCHEDULES,
-  CONVERSATION_SCHEDULES_EXTENSION,
+  CONVERSATION_SCHEDULES_EXTENSION, CONVERSATION_SCHEDULES_UNSUPPORTED,
   codexPermissionMode,
   projectPermissionProfileCatalog,
   type OpenCraftPermissionProfile,
@@ -136,6 +136,12 @@ export function routedCodexScheduleExecution(
     },
   };
 }
+
+export const unsupportedCodexSchedules: CodexHostService = {
+  handles: (method) => method.startsWith("opencraft/schedules/"),
+  request: () => { throw Object.assign(new Error(CONVERSATION_SCHEDULES_UNSUPPORTED.message), CONVERSATION_SCHEDULES_UNSUPPORTED); },
+  close: () => {},
+};
 
 /** A single schedule store for the Host, with due work sent through its Thread router. */
 export function codexSchedulesService(options: CodexSchedulesOptions): CodexHostService {

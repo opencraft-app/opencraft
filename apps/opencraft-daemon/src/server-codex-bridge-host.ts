@@ -54,7 +54,7 @@ import { CodexNativeStorage } from "./codex-native-storage.js";
 import { readInputCompletion } from "./input-completion.js";
 import { CodexOrchestrationControl, OrchestrationControlError } from "./codex-orchestration-control.js";
 import { CodexProviderBridge } from "./codex-provider-bridge.js";
-import { codexSchedulesService, scheduleCreatorAuthority } from "./codex-schedules-service.js";
+import { codexSchedulesService, scheduleCreatorAuthority, unsupportedCodexSchedules } from "./codex-schedules-service.js";
 import {
   ExecutionLeaseStore,
   originalExecutionInputIds,
@@ -84,6 +84,7 @@ const object = (value: unknown): Value =>
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 export interface ServerCodexBridgeHostOptions {
+  readonly legacyConversationSchedules?: false;
   readonly coreEndpoint: string;
   readonly coreAuthToken: string;
   readonly coreRuntime?: CodexRuntimeEndpoints;
@@ -795,7 +796,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         titles,
         attachments,
         continuation,
-        codexSchedulesService({
+        options.legacyConversationSchedules === false ? unsupportedCodexSchedules : codexSchedulesService({
           directory, clients, native: reader, admissionOpen: () => !paused(),
           ...(executionContext ? { executionContext } : {}),
         }),

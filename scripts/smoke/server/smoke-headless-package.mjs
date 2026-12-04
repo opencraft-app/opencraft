@@ -71,6 +71,16 @@ function rpc(socket, id, method, params = {}) {
   });
 }
 
+// Release bundles use opaque asset names, so inspect the actual registered
+// applications navigation ID instead of expecting a particular chunk name.
+export async function assertNoLegacyScheduleEntry(webRoot, files) {
+  for (const { path } of files) {
+    if (path.startsWith("web/") && path.endsWith(".js")) {
+      assert.ok(!(await readFile(join(webRoot, path.slice(4)), "utf8")).includes("opencraft.schedules.app"));
+    }
+  }
+}
+
 export async function smokeCodexAppHost(origin, projectPath = null) {
   const socket = new WebSocket(`${origin.replace(/^http/u, "ws")}/apphost`, { origin });
   const frames = [];
@@ -111,6 +121,10 @@ export async function smokeCodexAppHost(origin, projectPath = null) {
     assert.deepEqual(initializeResult.result.capabilities?.extensions?.["opencraft/thread-queue"], {
       version: 2, reorder: true, atomicSteer: true, unconfirmedSteerDiscard: true, unconfirmedDeliveryRetry: true, perItemPause: false,
     });
+    assert.equal(initializeResult.result.capabilities?.extensions?.["opencraft/conversation-schedules"], undefined);
+    send("codex-legacy-schedules-send", "codex-legacy-schedules", "opencraft/schedules/list");
+    const retired = await waitFor(frame => frame.type === "host/frame" && JSON.parse(frame.frame).id === "codex-legacy-schedules", "retired schedule RPC");
+    assert.equal(JSON.parse(retired.frame).error?.code, -32601);
     const lifecycle = initializeResult.result.capabilities?.extensions?.["opencraft/thread-lifecycle"];
     assert.equal(lifecycle?.rename, true);
     assert.equal(lifecycle?.archive, true);
@@ -167,6 +181,8 @@ export async function smokeHeadlessPackage(archive) {
   let socket;
   try {
     const { root, manifest } = await unpackHeadlessPackage(archive, directory);
+    assert.ok(manifest.files.some((item) => item.path === "runtime/automation-migrate.mjs"));
+    await assertNoLegacyScheduleEntry(join(root, "web"), manifest.files);
     smokeProcess = startHeadlessSmokeProcess(join(root, "bin/opencraft-server"), ["--port", "0", "--data-dir", join(directory, "data")], {
       cwd: root,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "" },
@@ -207,6 +223,8 @@ export async function smokeHeadlessPackage(archive) {
     });
     const initialized = await rpc(socket, 1, "initialize");
     assert.equal(typeof initialized.codexHome, "string");
+    assert.equal(initialized.capabilities?.extensions?.["opencraft/conversation-schedules"], undefined);
+    await assert.rejects(rpc(socket, 5, "opencraft/schedules/list"), /unsupported/u);
     const threads = await rpc(socket, 2, "thread/list");
     assert.ok(Array.isArray(threads.data));
     assert.equal(threads.data.length, 0);
@@ -221,6 +239,9 @@ export async function smokeHeadlessPackage(archive) {
     });
     assert.ok(project.project.roots.some(root => root.path === projectPath));
     await smokeCodexAppHost(url, projectPath);
+    for (const store of ["agent", "codex", "pi"]) {
+      await assert.rejects(lstat(join(directory, "data", store, "conversation-schedules.sqlite")), { code: "ENOENT" });
+    }
     process.stdout.write(`Headless Linux package smoke passed: ${manifest.buildId}\n`);
   } finally {
     socket?.terminate();

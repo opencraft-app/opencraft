@@ -27,7 +27,7 @@ import { serializeHistoryReply } from "@opencraft/appserver-client";
 import { observeNativeTranscriptFiles } from "@opencraft/native-history-node";
 import { fileRequest } from "./host-resources.js";
 import { ConversationSchedules, ScheduleFault } from "@opencraft/host-schedules";
-import { CONVERSATION_SCHEDULES_EXTENSION } from "@opencraft/appserver-protocol";
+import { CONVERSATION_SCHEDULES_EXTENSION, CONVERSATION_SCHEDULES_UNSUPPORTED } from "@opencraft/appserver-protocol";
 import { dshScheduleExecutionPort } from "./dsh-schedules.js";
 import { dshInterruptedTurns } from "./dsh-interrupted-turns.js";
 import { TURN_RECOVERY_EXTENSION } from "@opencraft/appserver-protocol";
@@ -167,6 +167,7 @@ function sendClient(socket: WebSocket, clientId: string, packet: Record<string, 
 
 export async function startLocalAgentHost(
   options: {
+    readonly legacyConversationSchedules?: false;
     readonly ownerHandoff?: {
       open(): boolean;
       nativeLost(): Promise<void>;
@@ -752,7 +753,7 @@ export async function startLocalAgentHost(
       : rawInputs;
     const scheduleDirectory = options.dataDirectory ?? (await mkdtemp(join(tmpdir(), "opencraft-schedules-")));
     if (!options.dataDirectory) cleanup.push(() => rm(scheduleDirectory, { recursive: true, force: true }));
-    const schedules = new ConversationSchedules(
+    const schedules = options.legacyConversationSchedules === false ? undefined : new ConversationSchedules(
       scheduleDirectory,
       dshScheduleExecutionPort(adapter, authority, lifecycle, prepareThreadExecution),
       Date.now,
@@ -779,7 +780,7 @@ export async function startLocalAgentHost(
       () => options.ownerHandoff?.open() ?? true,
     );
     cleanup.push(() => interrupted.close());
-    cleanup.push(() => schedules.close());
+    if (schedules) cleanup.push(() => schedules.close());
     const storageSummaries = [
       ...storage.summaries,
       ...(spaces.outcome
@@ -798,18 +799,18 @@ export async function startLocalAgentHost(
         appliedVersion: interrupted.recovery.outcome.appliedVersion,
         movedAside: interrupted.recovery.outcome.movedAsidePaths.length > 0,
       },
-      {
+      ...(schedules ? [{
         name: "conversation-schedules",
         status: schedules.outcome.status,
         appliedVersion: schedules.outcome.appliedVersion,
         movedAside: schedules.outcome.movedAsidePaths.length > 0,
-      },
+      }] : []),
     ];
     // Stop scheduling before draining native runtimes during Host shutdown.
     const drainLifecycle = drainThreads;
     drainThreads = async () => {
       await interrupted.close();
-      await schedules.close();
+      await schedules?.close();
       await drainLifecycle?.();
     };
     const restartBudget = new DshRestartBudget();
@@ -1345,6 +1346,10 @@ export async function startLocalAgentHost(
             )
               interrupted.recovery.handled(String((request.params as any)?.threadId ?? ""));
             if (request.method.startsWith("opencraft/schedules/")) {
+              if (!schedules) {
+                send(socket, { jsonrpc: "2.0", id: request.id, error: CONVERSATION_SCHEDULES_UNSUPPORTED });
+                return;
+              }
               const result =
                 request.method === "opencraft/schedules/list"
                   ? schedules.list()
@@ -1764,13 +1769,13 @@ export async function startLocalAgentHost(
                     [SHARED_INTERACTIONS_EXTENSION]: { version: 1 },
                     [OPENCRAFT_TERMINAL_RESTORE_EXTENSION]: { version: 1 },
                     [OPENCRAFT_ATTACHMENT_STAGING_EXTENSION]: attachmentStaging.capability,
-                    [CONVERSATION_SCHEDULES_EXTENSION]: {
+                    ...(schedules ? { [CONVERSATION_SCHEDULES_EXTENSION]: {
                       version: 1,
                       target: "existing-thread",
                       repeat: "fixed-interval",
                       summary: true,
                       calendar: true,
-                    },
+                    } } : {}),
                     [TURN_RECOVERY_EXTENSION]: { version: 1 },
                     "opencraft/execution-engines": {
                       version: 1,
@@ -1815,7 +1820,7 @@ export async function startLocalAgentHost(
               };
             }
             if (request.method === "thread/archive" && typeof targetThread === "string") {
-              schedules.suspend(targetThread);
+              schedules?.suspend(targetThread);
               await adapter.invalidateTranscriptCache(targetThread);
             }
             if (request.method === "thread/delete" && typeof targetThread === "string")
@@ -1952,7 +1957,7 @@ export async function startLocalAgentHost(
     client.sealBootstrap();
     if (options.ownerHandoff && dshInstalled) await capabilityLink!.nativeOwner("seal-bootstrap");
     if (options.ownerHandoff?.open() && dshInstalled) await capabilityLink!.nativeOwner("resume");
-    schedules.start();
+    schedules?.start();
     interrupted.recovery.wake();
     const websocketUrl =
       typeof address === "string"
@@ -1974,7 +1979,7 @@ export async function startLocalAgentHost(
       async handoffObservation(
         native: { id: string; turns: [string, string][]; rpcInputs: [string, string][] }[] = [],
       ) {
-        const schedulesState = schedules.handoffObservation(),
+        const schedulesState = schedules?.handoffObservation() ?? { flights: 0, plans: 0, unfinished: 0 },
           recovery = interrupted.recovery.handoffObservation();
         const executions = authority.handoffObservation(
           native.flatMap((record) => {
@@ -2002,7 +2007,7 @@ export async function startLocalAgentHost(
         };
       },
       resumeBackground() {
-        schedules.start();
+        schedules?.start();
         interrupted.recovery.wake();
       },
       get storageOutcomes() {

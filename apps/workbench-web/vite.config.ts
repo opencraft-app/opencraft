@@ -97,7 +97,7 @@ export function createWorkbenchWebConfig(
   process.env.VITE_INCLUDE_LOCAL_ASSETS = process.env.VITE_INCLUDE_LOCAL_ASSETS === "true" ? "true" : "false";
   process.env.VITE_INCLUDE_TASKS_PLUGIN = !isEmbeddedWorkbenchBuild && (features.tasks ?? true) ? "true" : "false";
   process.env.VITE_INCLUDE_TASKS_PRESENTATION = (features.tasksPresentation ?? process.env.OPENCRAFT_TASKS_PRESENTATION === "true") ? "true" : "false";
-  process.env.VITE_INCLUDE_SCHEDULES_PRESENTATION = (features.schedulesPresentation ?? process.env.OPENCRAFT_SCHEDULES_PRESENTATION === "true") ? "true" : "false";
+  process.env.VITE_INCLUDE_SCHEDULES_PRESENTATION = !includeHeadlessModelServices && (features.schedulesPresentation ?? process.env.OPENCRAFT_SCHEDULES_PRESENTATION === "true") ? "true" : "false";
 
   interface WebReleaseMetadata {
     readonly schemaVersion: 1;
