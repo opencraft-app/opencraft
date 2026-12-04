@@ -192,7 +192,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
       {mobile ? <Suspense fallback={null}><BrowserMobileToolbar page={page} tab={tab} panelTabId={panelTab.id}
         address={address} setAddress={setAddress} submit={submit}
         editing={editingAddress} setEditing={setEditingAddress}
-        annotation={<BrowserAnnotationToggle touchChrome controller={annotation} blocked={agentControlled || page.suspended} />}
+        annotation={<BrowserAnnotationToggle touchChrome controller={annotation} blocked={agentControlled || page.suspended === true} />}
         toggleDevice={() => workbench.setViewportMode(tab.id, tab.viewportMode.type === 'responsive' ? FIT_VIEWPORT : { type: 'responsive' })} /></Suspense> : <form className="browser-panel__toolbar" onSubmit={submit}>
         <button type="button" className="browser-toolbar-button" disabled={page.suspended || !page.navigation.canGoBack}
           aria-label={intl.formatMessage({ id: "navigation.back", defaultMessage: "Back" })} title={intl.formatMessage({ id: "navigation.back", defaultMessage: "Back" })} onClick={() => pages.goBack(page.id)}>
@@ -228,7 +228,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
           onClick={()=>workbench.setViewportMode(tab.id,tab.viewportMode.type==="responsive"?FIT_VIEWPORT:{type:"responsive"})}>
           <MonitorSmartphone size={15}/>
         </button>
-        <BrowserAnnotationToggle controller={annotation} blocked={agentControlled || page.suspended} />
+        <BrowserAnnotationToggle controller={annotation} blocked={agentControlled || page.suspended === true} />
         <BrowserResourcesButton surfaces={browserRuntime?.surfaces} workbench={workbench} ownerId={tab.ownerId} />
         <BrowserControlButton surfaces={browserRuntime?.surfaces} pageId={pageId} />
         <BrowserKeyboardButton surfaces={browserRuntime?.surfaces} pageId={pageId} />
