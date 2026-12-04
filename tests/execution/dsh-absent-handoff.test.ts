@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { startIndependentDshHost } from "../../scripts/server-deployment/dsh-host.mjs";
 
@@ -14,8 +14,8 @@ const expected = (host: any) => ({
   fence: "test",
 });
 
-test(
-  "the independent Host hands off without DSH while the connected-agent probe cache changes",
+for (const layout of ["directory", "symlink"]) test(
+  `the independent Host hands off without DSH while the connected-agent probe cache changes (${layout})`,
   { skip: process.platform !== "linux" ? "Independent Host writer requires Linux flock" : false },
   async (t) => {
     const root = await mkdtemp("/tmp/dsh-absent-");
@@ -23,9 +23,15 @@ test(
     await mkdir(skills);
     // The packaged layout keeps runtime/dsh for the bridge files, without node_modules.
     await mkdir(join(root, "runtime/dsh"), { recursive: true });
+    const dataDirectory = join(root, "agent");
+    if (layout === "symlink") {
+      const physicalDataDirectory = join(root, "agent-storage");
+      await mkdir(physicalDataDirectory);
+      await symlink(physicalDataDirectory, dataDirectory);
+    }
     const options = {
       coldDependencyRoots: [resolve("node_modules")],
-      dataDirectory: join(root, "agent"),
+      dataDirectory,
       descriptorPath: join(root, "connection.json"),
       runtimeDirectory: root,
       skillsDirectory: skills,

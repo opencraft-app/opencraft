@@ -23,10 +23,18 @@ export async function readDshColdResources({dependencyRoots = [], excluded = [],
   }));
   const visiting = new Set(), directories = new Map(), contents = new Map();
   const visit = async (path,name) => {
+    if (skip.has(path)) return;
     // Connected-agent discovery refreshes its rebuildable cache while fenced.
-    const isProbeCache = dirname(path) === probeCacheDirectory &&
-      /^probe-cache\.json(?:\.tmp-\d+-\d+)?$/u.test(basename(path));
-    if (skip.has(path) || isProbeCache) return;
+    if (probeCacheDirectory && /^probe-cache\.json(?:\.tmp-\d+-\d+)?$/u.test(basename(path))) {
+      const parent = dirname(path);
+      if (parent === probeCacheDirectory) return;
+      // A linked data directory is traversed under its resolved path.
+      const resolvedCacheDirectory = await realpath(probeCacheDirectory).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (parent === resolvedCacheDirectory) return;
+    }
     const info = await lstat(path);
     // An empty `*.lock` is a kernel lock (state documents, owners): no state, and opening it would drop this process's lock.
     if (info.isFile() && info.size === 0 && path.endsWith('.lock')) return;
