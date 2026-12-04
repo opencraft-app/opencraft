@@ -12,15 +12,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { CONVERSATION_SCHEDULE_MIGRATIONS } from "@opencraft/host-schedules";
-import { acquireProcessWriter, nodeSqlDatabase, openManagedDatabase } from "@opencraft/sqlite-node";
-import { OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
+import { openConversationScheduleStore } from "@opencraft/host-schedules";
+import { acquireProcessWriter } from "@opencraft/sqlite-node";
+import { OpenCraftHostStateDatabase } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
 import { ThreadQueueStore } from "@opencraft/thread-queue";
 
 const sources = ["agent", "codex", "pi"] as const;
 const archiveName = "legacy-automation-archive.json";
 const databaseName = "conversation-schedules.sqlite";
-const migrations = { schemaId: "host-schedules", migrations: CONVERSATION_SCHEDULE_MIGRATIONS } as const;
 const planStates = new Set(["active", "paused", "completed", "deleted"]);
 const runStates = new Set(["waiting", "submitting", "running", "unknown", "completed", "failed", "reviewed"]);
 const changesOnRestore = new Set(["waiting", "submitting", "running"]);
@@ -82,7 +81,7 @@ function snapshot(stores: ReturnType<typeof scheduleStores>) {
   const plans = [],
     runs = [];
   for (const { source, path } of stores) {
-    const { database } = openManagedDatabase({ ...migrations, path, readOnly: { minimumVersion: 1 } });
+    const { database } = openConversationScheduleStore(path, "read");
     try {
       for (const row of database.prepare("SELECT thread_id, value FROM schedules ORDER BY thread_id").all()) {
         const plan = decode(row.value, planStates, source);
@@ -153,22 +152,11 @@ function fenceCodexQueue(directory: string, runs: ReturnType<typeof snapshot>["r
   if (candidates.length !== 1 || !file?.isFile() || file.nlink !== 1 || file.uid !== process.getuid?.()) {
     throw new Error("Cannot identify the legacy Codex Host queue");
   }
-  const reader = openManagedDatabase({
-    path,
-    migrations: OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS,
-    readOnly: { minimumVersion: 1 },
-  });
-  reader.database.close();
-  // Rollback must leave the restored queue schema readable by the old owner.
-  const { database } = openManagedDatabase({
-    path,
-    migrations: OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS.slice(0, reader.outcome.appliedVersion),
-    legacyPolicy: "reject",
-  });
+  // Keep the restored queue schema readable by the old owner.
+  const host = new OpenCraftHostStateDatabase(join(directory, "codex"), true);
   try {
-    const sql = nodeSqlDatabase(database);
-    const queue = new ThreadQueueStore(sql, { recoverPending: false });
-    sql.transaction(() => {
+    const queue = new ThreadQueueStore(host.sql, { recoverPending: false });
+    host.transaction(() => {
       for (const { threadId, occurrenceId } of codexRuns) {
         const row = queue.findByClientId(threadId, occurrenceId);
         if (row?.state === "queued") {
@@ -181,7 +169,7 @@ function fenceCodexQueue(directory: string, runs: ReturnType<typeof snapshot>["r
       }
     });
   } finally {
-    database.close();
+    host.close();
   }
 }
 
@@ -190,7 +178,7 @@ function fenceRestoredStores(stores: ReturnType<typeof scheduleStores>) {
   let plansPaused = 0,
     occurrencesFenced = 0;
   for (const { path } of stores) {
-    const { database } = openManagedDatabase({ ...migrations, path });
+    const { database } = openConversationScheduleStore(path, "write");
     try {
       database.exec("BEGIN IMMEDIATE");
       plansPaused += Number(

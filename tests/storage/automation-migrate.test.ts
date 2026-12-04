@@ -6,9 +6,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { CONVERSATION_SCHEDULE_MIGRATIONS } from "@opencraft/host-schedules";
-import { OpenCraftHostStateDatabase } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
+import { OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
 import { ThreadQueueStore } from "@opencraft/thread-queue";
-import { acquireProcessWriter, openManagedDatabase } from "@opencraft/sqlite-node";
+import { acquireProcessWriter, nodeSqlDatabase, openManagedDatabase } from "@opencraft/sqlite-node";
 
 const exec = promisify(execFile);
 const entry = new URL("../../scripts/admin/automation-migrate.ts", import.meta.url);
@@ -20,6 +20,14 @@ function open(directory: string) {
     path: join(directory, "conversation-schedules.sqlite"),
     schemaId: "host-schedules",
     migrations: CONVERSATION_SCHEDULE_MIGRATIONS,
+  }).database;
+}
+
+// The affected release stops at input-delivery-lifecycle (v17).
+function openLegacyCodexQueue(directory: string) {
+  return openManagedDatabase({
+    path: join(directory, "codex/opencraft-host-state.sqlite"),
+    migrations: OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS.slice(0, 17),
   }).database;
 }
 
@@ -72,8 +80,8 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     }
     db.close();
   }
-  const host = new OpenCraftHostStateDatabase(join(source, "codex"));
-  const queue = new ThreadQueueStore(host.sql);
+  const host = openLegacyCodexQueue(source);
+  const queue = new ThreadQueueStore(nodeSqlDatabase(host));
   const queuedInput = [{ type: "text", text: "Scheduled input already staged by the old owner" }];
   queue.add(occurrence.threadId, occurrence.id, queuedInput);
   queue.add(occurrence.threadId, "ordinary-queued-message", [{ type: "text", text: "Regular queued input" }]);
@@ -106,9 +114,9 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
   assert.deepEqual(await run(restored, "prepare-rollback"), { plansPaused: 1, occurrencesFenced: 1 });
   assert.deepEqual(await run(restored, "prepare-rollback"), { plansPaused: 0, occurrencesFenced: 0 });
   for (const directory of [source, restored]) {
-    const host = new OpenCraftHostStateDatabase(join(directory, "codex"));
+    const host = openLegacyCodexQueue(directory);
     try {
-      const queue = new ThreadQueueStore(host.sql);
+      const queue = new ThreadQueueStore(nodeSqlDatabase(host));
       assert.equal(queue.findByClientId(occurrence.threadId, occurrence.id)?.state, "discarded");
       assert.equal(queue.findByClientId(occurrence.threadId, "ordinary-queued-message")?.state, "queued");
     } finally {

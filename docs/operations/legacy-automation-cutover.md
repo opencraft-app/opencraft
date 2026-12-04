@@ -20,14 +20,14 @@ data, preserving the SQLite sidecars where present. Restore into an independent
 directory with its own lock inodes for any rehearsal.
 
 Run the candidate's maintenance entry as the deployment user. With the unpacked
-Headless archive, run:
+Headless archive, the command is
 
 ```sh
 bin/node runtime/automation-migrate.mjs /absolute/server-data import
 ```
 
 For split Compose, use the candidate image and the deployment's data mount. For
-example, with the deployment environment selecting the candidate image:
+example, this command uses the candidate image selected in the deployment environment.
 
 ```sh
 docker compose run --rm --no-deps \
