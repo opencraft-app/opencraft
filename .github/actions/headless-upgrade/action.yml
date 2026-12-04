@@ -61,7 +61,10 @@ runs:
           dryRun: true,
         });
         JS
-    - name: Verify the legacy failure and scheduled Codex delivery through SSH
+    - name: Install Chromium for the cross-entry automation check
+      shell: bash
+      run: bash scripts/ci/install-playwright-chromium.sh
+    - name: Verify legacy failure, Codex delivery, and automation management
       shell: bash
       run: |
         node --import tsx scripts/smoke/server/scheduled-codex-conversation.mjs \

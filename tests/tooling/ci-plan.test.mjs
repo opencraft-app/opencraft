@@ -323,6 +323,18 @@ test('server runtime changes test without packaging; archive inputs also build a
     assert.deepEqual(plan.targets, webTargets, path);
   }
 });
+test('automation menu and page changes run the packaged Headless cross-entry smoke', () => {
+  for (const path of [
+    'apps/workbench-web/src/components/automation-management.tsx',
+    'apps/workbench-web/src/components/conversation-task-menu.tsx',
+    'apps/workbench-web/src/components/toolbar-dock-model.ts',
+    'apps/workbench-web/src/components/scheduled-tasks-page.tsx',
+    'apps/workbench-web/src/runtime/automation-management.ts',
+    'apps/workbench-web/src/styles/scheduled-tasks-page.scss',
+  ]) {
+    assert.equal(planChanges([path]).headlessPackage, true, path);
+  }
+});
 test('changes to the Headless upgrade action select the archive rehearsal', () => {
   const plan = planChanges(['.github/actions/headless-upgrade/action.yml']);
   assert.equal(plan.headlessPackage, true);

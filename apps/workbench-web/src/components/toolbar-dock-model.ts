@@ -35,6 +35,7 @@ export interface ConversationToolbarAvailability {
   readonly onSetPinned?: unknown;
   readonly onFork?: unknown;
   readonly onArchive?: unknown;
+  readonly automations?: unknown;
   readonly schedules?: unknown;
   readonly im?: unknown;
   readonly project?: unknown;
@@ -42,7 +43,7 @@ export interface ConversationToolbarAvailability {
 }
 export function conversationToolbarActionIds(source: ConversationToolbarAvailability): string[] {
   return [source.access && "access", source.port && "link-tasks", source.shareUrl && "share-link", source.onRename && "rename", source.appearanceHostId && "appearance", source.onSetPinned && "pin",
-    source.onFork && "fork", source.onArchive && "archive", source.schedules && "schedules",
+    source.onFork && "fork", source.onArchive && "archive", source.automations && "automations", source.schedules && "schedules",
     source.im && "im-sources", (source.project || source.workspaceDirectory) && "information"]
     .filter((id): id is string => typeof id === "string");
 }

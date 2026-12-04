@@ -54,6 +54,11 @@ test("move between zones preserves unrelated unavailable intent", () => {
   assert.deepEqual(conversationToolbarActionIds({ port: {}, onRename() {}, im: {}, workspaceDirectory: "x" }), ["link-tasks", "rename", "im-sources", "information"]);
 });
 
+test("conversation toolbar exposes automation management when available", () => {
+  assert.deepEqual(conversationToolbarActionIds({ automations: {}, schedules: {} }), ["automations", "schedules"]);
+  assert.deepEqual(conversationToolbarActionIds({ schedules: {} }), ["schedules"]);
+});
+
 test("preference boundary rejects malformed and duplicated data, keeps deliberate empty docks", () => {
   const parse = uiPreferenceDefinitions["shell.toolbarDocks"].parse;
   assert.equal(parse([]), null);

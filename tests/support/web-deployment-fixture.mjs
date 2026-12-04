@@ -44,12 +44,12 @@ export async function releaseFixture(directory, { realWebRoot, realWebRoots, exe
       if (version === '1.0.0' || version === '1.2.0' || version === '1.3.0') {
         const workerPath = join(packed.packageRoot, 'runtime/worker.mjs');
         await writeFile(workerPath, version === '1.2.0' ? 'process.exit(1);\n' : (await readFile(workerPath, 'utf8')) + (version === '1.3.0' ? '\nsetTimeout(() => process.exit(1), 200);\n' : `
-await (await import("node:fs/promises")).writeFile(process.env.OPENCRAFT_RELEASE_ROOT+"/worker-pid",String(process.pid));
 const handlers = server.server.listeners('request'); server.server.removeAllListeners('request');
 server.server.on('request',(request,response)=>{
-  if(request.url==='/crash-during-response') { response.writeHead(200, {'content-length':'100000'}); response.write('partial'); setTimeout(()=>process.exit(1),50); }
+  if(request.url==='/partial-response') { response.writeHead(200, {'content-length':'100000'}); response.write('partial'); }
   else for(const handler of handlers) handler(request,response);
 });
+await (await import("node:fs/promises")).writeFile(process.env.OPENCRAFT_RELEASE_ROOT+"/worker-pid",String(process.pid));
 `));
         const { stdout } = await promisify(execFile)('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', output], { cwd: packed.packageRoot });
         const value = JSON.parse(stdout);

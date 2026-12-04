@@ -22,3 +22,11 @@ test("automation create-new requires a destination and accepts either trigger", 
   await assert.rejects(run([...args, "--cwd", "relative", ...recurring]), { code: "INVALID_ARGUMENTS" });
   assert.match(String((await run(["automation", "--help"])).help), /automation create-new/u);
 });
+
+test("automation edits and operator confirmations require a revision or an exact run key", async () => {
+  await assert.rejects(run(["automation", "edit", "task", "--prompt", "Follow up", "--key", "edit"]),
+    { code: "AUTOMATION_REVISION_REQUIRED" });
+  await assert.rejects(run(["automation", "review", "task", "task:1:utc-1"]),
+    { code: "AUTOMATION_KEY_REQUIRED" });
+  assert.match(String((await run(["automation", "--help"])).help), /automation run-now <id>/u);
+});

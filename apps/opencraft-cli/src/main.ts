@@ -116,6 +116,7 @@ export async function run(argv: string[]) {
       project: { type: 'string' }, cwd: { type: 'string' }, 'expected-turn': { type: 'string' }, 'web-url': { type: 'string' },
       model: { type: 'string' }, 'reasoning-effort': { type: 'string' },
       at: { type: 'string' }, cron: { type: 'string' }, timezone: { type: 'string' },
+      revision: { type: 'string' }, conversation: { type: 'string' }, prompt: { type: 'string' },
       space: { type: 'string' }, engine: { type: 'string' }, limit: { type: 'string' },
     } });
   } catch { throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.'); }

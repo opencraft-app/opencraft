@@ -19,7 +19,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
@@ -30,11 +30,21 @@ export interface NewConversationAutomationTarget {
   kind: 'new-conversation'; projectId?: string; cwd?: string; prompt: string;
   model?: string; reasoningEffort?: string; initialPermissionMode?: ConversationInitialPermissionMode;
 }
+export interface AutomationEdit {
+  id: string;
+  revision: number;
+  schedule?: AutomationSchedule;
+  reference?: ConversationRef;
+  prompt?: string;
+}
 export type AutomationCommand =
   | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
-  | { command: 'revoke'; arguments: { id: string }; idempotencyKey: string }
+  | { command: 'update'; arguments: AutomationEdit; idempotencyKey: string }
+  | { command: 'reauthorize'; arguments: { id: string; revision: number }; idempotencyKey: string }
+  | { command: 'pause' | 'resume' | 'run' | 'revoke' | 'delete'; arguments: { id: string }; idempotencyKey: string }
+  | { command: 'review'; arguments: { id: string; runKey: string }; idempotencyKey: string }
   | { command: 'show' | 'reconcile'; arguments: { id: string } }
-  | { command: 'list'; arguments: { projectId?: string; cursor?: string; limit?: number } }
+  | { command: 'list'; arguments: { projectId?: string; reference?: ConversationRef; cursor?: string; limit?: number } }
   | { command: 'runs'; arguments: { id: string; cursor?: string; limit?: number } };
 export type CollaborationTarget = { kind: "actor"; actorId: string } | { kind: "conversation"; ref: ConversationRef };
 export const COLLABORATION_METHOD = "opencraft/collaboration";

@@ -10,6 +10,8 @@ import {
 } from "./legacy-codex-schedule.mjs";
 import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
 
+import { exerciseAutomationLifecycle, exerciseStaleReviewConfirmation } from "./automation-lifecycle.mjs";
+
 const [baseline, candidateArg] = process.argv.slice(2);
 assert.ok(
   baseline && candidateArg && process.argv.length === 4,
@@ -69,9 +71,10 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     web.close();
     const idle = await waitRun(
       task.id,
-      (run) => run && ["completed", "failed"].includes(run.state),
-      "idle occurrence must settle",
+      (run) => run?.state === "completed" || run?.state === "failed",
+      "idle occurrence must settle with native evidence",
     );
+    assert.equal(idle.state, "completed", JSON.stringify(idle));
     assert.equal(idle.occurrenceId, "utc-" + at);
     assert.equal(idle.result?.mode, "queue");
     const reader = await fixture.login();
@@ -111,8 +114,8 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         const steer = await create(steerText, Date.now() + 2_000, "busy");
         busy = await waitRun(
           steer.id,
-          (run) => run && ["completed", "failed", "unknown"].includes(run.state),
-          "busy occurrence must settle",
+          (run) => run?.state === "completed" || run?.state === "failed",
+          "busy occurrence must settle with native evidence",
         );
       } finally {
         gate.release();
@@ -145,6 +148,22 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       await delay(Math.max(0, revoked.schedule.at - Date.now()) + 1_200);
       assert.deepEqual(await runs(revoked.id), []);
       assert.ok((await history(client)).every((turn) => !userInputs(turn).includes("Revoked task fixture")));
+
+      const models = await client.request("model/list");
+      const secondaryModel = models.data.find(entry => entry.model.startsWith("configured/schedule-fixture/"));
+      assert.ok(secondaryModel, "The second target uses the deterministic Codex model");
+      const { thread: secondary } = await client.request("thread/start", { cwd: fixture.workspace, model: secondaryModel.model });
+      const { turn: secondaryTurn } = await client.request("turn/start", {
+        threadId: secondary.id,
+        clientUserMessageId: "second-automation-target",
+        input: [{ type: "text", text: "Materialize the second automation target", text_elements: [] }],
+      });
+      await waitFor(async () => {
+        const turns = await readHistory(client.request, secondary.id);
+        return { done: turns?.some(turn => turn.id === secondaryTurn.id && turn.status === "completed"), value: turns };
+      }, "the second target must have a durable native conversation");
+      await exerciseAutomationLifecycle({ cli, create, runs, waitRun, origin, browser: reader.browser, threadId, ref,
+        secondRef: encodeConversationRef({ serverId, threadId: secondary.id }) });
 
       const recoveringPrompt = "Wait while the Gateway restarts";
       const restartGate = fixture.holdReply(recoveringPrompt);
@@ -277,6 +296,52 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         ["--cron", cron, "--timezone", "UTC"], { kind: "cron", expression: cron, timezone: "UTC" }, null);
       assert.ok(Date.now() < recurringAt.getTime(), "The recurring task is created before its first occurrence");
       await assertNewRun(environmentTask, recurringAt.getTime());
+
+      const operatorPrompt = "Review the uncertain manual occurrence";
+      const operatorGate = fixture.holdReply(operatorPrompt);
+      try {
+        const reviewable = await create(operatorPrompt, Date.now() + 3_600_000, "operator-review-task");
+        const manual = await cli("automation", "run-now", reviewable.id, "--key", "operator-review-run");
+        await Promise.race([
+          operatorGate.requested,
+          delay(15_000, undefined, { ref: false }).then(() => assert.fail("The manual Turn must reach the model")),
+        ]);
+        client.close();
+        await fixture.restartGateway();
+        const uncertain = (await runs(reviewable.id))[0];
+        assert.equal(uncertain.key, manual.key);
+        assert.equal(uncertain.state, "unknown");
+        await assert.rejects(
+          cli("automation", "resume", reviewable.id, "--key", "operator-resume-too-early"),
+          /AUTOMATION_RECONCILIATION_REQUIRED/u,
+        );
+        await exerciseStaleReviewConfirmation({
+          origin,
+          browser: reader.browser,
+          id: reviewable.id,
+          runKey: uncertain.key,
+          reviewAndResume: async () => {
+            const reviewed = await cli(
+              "automation",
+              "review",
+              reviewable.id,
+              uncertain.key,
+              "--key",
+              "operator-review-confirm",
+            );
+            assert.equal(reviewed.enabled, false);
+            const resumed = await cli("automation", "resume", reviewable.id, "--key", "operator-resume-future");
+            assert.equal(resumed.enabled, true);
+            assert.ok(resumed.schedule.at > Date.now());
+          },
+        });
+        const receipts = await runs(reviewable.id);
+        assert.deepEqual(receipts.map(run => [run.key, run.state]), [[uncertain.key, "unknown"]]);
+        assert.ok(receipts[0].reviewedAt >= uncertain.at);
+        assert.equal(fixture.modelRequests.filter(entry => !entry.title && entry.text.includes(operatorPrompt)).length, 1);
+      } finally {
+        operatorGate.release();
+      }
       console.log(
         JSON.stringify({
           legacyState: fixture.run.state,

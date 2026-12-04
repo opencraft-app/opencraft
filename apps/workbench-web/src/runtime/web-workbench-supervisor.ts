@@ -1,3 +1,4 @@
+import { scheduledTasksPresentationEnabled } from "./automation-management";
 import { requiresInitialPresentation } from "./initial-presentation";
 import { defaultDraftWorkspaceCwd } from "./workspace-placement-model";
 import { createBrowserAdmissionRecovery } from './browser-admission-recovery';
@@ -431,7 +432,7 @@ export async function createWebWorkbenchApplicationSupervisor(
       const { createOverhomeExtension } = await import("./overhome-extension");
       return createOverhomeExtension(extensions.contributions, platformViewRenderers);
     }, ["opencraft.overhome.view"]);
-    if (import.meta.env.VITE_INCLUDE_SCHEDULES_PRESENTATION !== "false") {
+    if (scheduledTasksPresentationEnabled) {
       await loadPresentationExtension("opencraft.schedules", async () => {
         const { conversationSchedulesExtension } = await import("./conversation-schedules-extension");
         return conversationSchedulesExtension;

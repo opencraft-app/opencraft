@@ -3,7 +3,7 @@ import { Collaboration } from './collaboration.js';
 import { ActorStore } from './actors.js';
 import { decodeBase64, encodeBase64Url, randomUUID, sha256Hex, utf8ByteLength, utf8Decode } from './portable-crypto.js';
 import type { SqlDatabase } from '@opencraft/sql';
-import type { ConversationReceipt } from '@opencraft/appserver-protocol/collaboration';
+import { conversationRef, type ConversationReceipt, type ConversationRef } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import { canonical } from './orchestration-ledger.js';
 import { automationCreationKey, AutomationError, automationFields, automationRecord, automationRunKey, automationText, parseAutomationSchedule,
@@ -76,7 +76,8 @@ export class AutomationLedger {
     return value;
   }
   private write(value: Automation): void {
-    this.run('UPDATE project_automations SET grant_id=?,revision=?,enabled=?,value=? WHERE id=?',value.grantId,value.revision,value.enabled?1:0,JSON.stringify(value),value.id);
+    this.run('UPDATE project_automations SET grant_id=?,project_id=?,revision=?,enabled=?,value=? WHERE id=?',
+      value.grantId,value.projectId??'',value.revision,value.enabled?1:0,JSON.stringify(value),value.id);
   }
   private derived(authorityId?: string): boolean {
     if (!authorityId) return false;
@@ -123,26 +124,36 @@ export class AutomationLedger {
   command(caller: AutomationCaller, command: string, body: Record<string,unknown>, key?: unknown, scope?: AutomationGrantScope): unknown {
     this.actor(caller.context);
     if(command==='list'||command==='runs') {
-      automationFields(body,command==='list'?['projectId','cursor','limit']:['id','cursor','limit']);
+      automationFields(body,command==='list'?['projectId','reference','cursor','limit']:['id','cursor','limit']);
       const filter=command==='list' ? body.projectId===undefined ? null : automationText(body.projectId) : automationText(body.id);
+      let reference: ConversationRef | null = null;
+      if (command === 'list' && body.reference !== undefined) {
+        try { reference = conversationRef(body.reference); }
+        catch { throw new AutomationError('invalid_reference'); }
+      }
       if(command==='runs')this.definition(filter!,caller);
       const limit=body.limit??20;
       if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>100)throw new AutomationError('invalid_automation_limit');
       let after='';
       if(body.cursor!==undefined) {
         try { const value=JSON.parse(utf8Decode(decodeBase64(automationText(body.cursor,2048))));
-          if(value.command!==command || value.scope!==filter || value.actor!==caller.context.actorId)throw Error();
+          if(value.command!==command || value.scope!==filter || value.actor!==caller.context.actorId
+            || JSON.stringify(value.reference ?? null) !== JSON.stringify(reference))throw Error();
           after=automationText(value.after);
         } catch {throw new AutomationError('invalid_automation_cursor');}
       }
       const rows=command==='list'
         ?this.all(`SELECT id AS cursor,value FROM project_automations WHERE (? IS NULL OR project_id=?) AND actor_id=? AND deleted=0 AND id>?
-          AND (?=0 OR json_extract(value, '$.target.kind') NOT IN ('existing-conversation', 'new-conversation')) ORDER BY id LIMIT ?`,
-          filter,filter,caller.context.actorId,after,caller.authorityId?1:0,Number(limit)+1)
+          AND (?=0 OR json_extract(value, '$.target.kind') NOT IN ('existing-conversation', 'new-conversation'))
+          AND (? IS NULL OR (json_extract(value, '$.target.kind')='existing-conversation'
+            AND json_extract(value, '$.serverId')=? AND json_extract(value, '$.target.threadId')=?))
+          ORDER BY id LIMIT ?`,
+          filter,filter,caller.context.actorId,after,caller.authorityId?1:0,
+          reference?.serverId??null,reference?.serverId??null,reference?.threadId??null,Number(limit)+1)
         :this.all('SELECT key AS cursor,value FROM automation_runs WHERE automation_id=? AND key>? ORDER BY key LIMIT ?',filter,after,Number(limit)+1);
       const page:typeof rows=[];let bytes=0;
       for(const row of rows.slice(0,Number(limit))){const size=utf8ByteLength(String(row.value));if(page.length&&bytes+size>24*1024)break;page.push(row);bytes+=size;}
-      return {items:page.map(row=>{const value=JSON.parse(String(row.value));if(command==='runs'&&utf8ByteLength(String(row.value))>20*1024)value.result={truncated:true,reason:'output_exceeds_page_limit'};return value;}),nextCursor:rows.length>page.length?encodeBase64Url(JSON.stringify({command,scope:filter,actor:caller.context.actorId,after:page.at(-1)!.cursor})):null};
+      return {items:page.map(row=>{const value=JSON.parse(String(row.value));if(command==='runs'&&utf8ByteLength(String(row.value))>20*1024)value.result={truncated:true,reason:'output_exceeds_page_limit'};return value;}),nextCursor:rows.length>page.length?encodeBase64Url(JSON.stringify({command,scope:filter,...(reference?{reference}:{}),actor:caller.context.actorId,after:page.at(-1)!.cursor})):null};
     }
     if(command==='show') {automationFields(body,['id']);return this.definition(automationText(body.id),caller);}
     if(this.derived(caller.authorityId))throw new AutomationError(command==='create'?'automation_recursive_creation_denied':'automation_recursive_mutation_denied',403);
@@ -177,11 +188,33 @@ export class AutomationLedger {
         if (grant.taskId !== value.id) throw new AutomationError('automation_grant_unavailable', 404);
         this.run('UPDATE automation_grants SET revoked_at=COALESCE(revoked_at,?) WHERE id=?', this.now, grant.id);
         value.enabled = false;
+        if (value.blockedReason !== 'grant_revoked') value.revision++;
         value.blockedReason = 'grant_revoked';
         this.write(value);
         return value;
       }
+      if (command === 'review') {
+        automationFields(body, ['id', 'runKey']);
+        if (value.target.kind !== 'existing-conversation') throw new AutomationError('unsupported_capability', 409);
+        const key = automationText(body.runKey, 128);
+        const row = this.row("SELECT value FROM automation_runs WHERE key=? AND automation_id=? AND state='unknown'", key, value.id);
+        if (!row || value.reviewRunKey !== key) throw new AutomationError('automation_review_conflict', 409);
+        const run = JSON.parse(String(row.value)) as AutomationRun;
+        this.storeRun({ ...run, reviewedAt: this.now });
+        delete value.reviewRunKey;
+        value.enabled = false;
+        value.revision++;
+        this.write(value);
+        return value;
+      }
       if(command==='run') {
+        if (value.target.kind === 'existing-conversation') {
+          automationFields(body, ['id']);
+          if (value.reviewRunKey) throw new AutomationError('automation_reconciliation_required', 409);
+          if (!value.enabled) throw new AutomationError('automation_paused', 409);
+          const occurrenceId = 'manual-' + sha256Hex(automationText(key, 128)).slice(0, 32);
+          return { automation: value, occurrenceId };
+        }
         automationFields(body,['id','runKey','occurrenceId']);
         const occurrenceId=automationText(body.occurrenceId),expected=automationRunKey(value.id,value.revision,occurrenceId);
         if(body.runKey!==expected)throw new AutomationError('automation_run_key_required');
@@ -189,14 +222,46 @@ export class AutomationLedger {
         // finds this same immutable occurrence, never creates a replacement.
         return {automation:value,occurrenceId,runKey:expected};
       }
-      if(command==='update') {
-        automationFields(body,['id','revision','schedule']);
-        if(body.revision!==value.revision)throw new AutomationError('automation_revision_conflict',409);
-        value.schedule=parseAutomationSchedule(body.schedule);
-        if((value.target.kind==='once' || value.target.kind==='cron') && value.target.kind!==value.schedule.kind)throw new AutomationError('automation_schedule_target_mismatch');
+      if (command === 'update' || command === 'reauthorize') {
+        const existing = value.target.kind === 'existing-conversation';
+        automationFields(body, command === 'reauthorize' ? ['id', 'revision']
+          : existing ? ['id', 'revision', 'schedule', 'reference', 'prompt'] : ['id', 'revision', 'schedule']);
+        if (body.revision !== value.revision) throw new AutomationError('automation_revision_conflict', 409);
+        if ((command === 'reauthorize' || body.reference !== undefined || body.prompt !== undefined) && (!existing || !scope))
+          throw new AutomationError('unsupported_capability', 409);
+        if (body.schedule === undefined && !scope) throw new AutomationError('invalid_automation_schedule');
+        if (body.schedule !== undefined) value.schedule = parseAutomationSchedule(body.schedule);
+        if ((value.target.kind === 'once' || value.target.kind === 'cron') && value.target.kind !== value.schedule.kind)
+          throw new AutomationError('automation_schedule_target_mismatch');
+        if (scope) {
+          const grant: AutomationGrant = { ...scope, id: randomUUID(), taskId: value.id,
+            actorId: caller.context.actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
+          this.insertGrant(grant);
+          this.revokeTaskGrant(value);
+          value.grantId = grant.id;
+          value.target = grant.target;
+          value.serverId = grant.serverId;
+          value.projectId = grant.projectId;
+          value.permissionProfile = grant.permissionProfile;
+          delete value.blockedReason;
+        }
+        if (existing) {
+          value.scheduledAfter = this.now;
+          if (value.schedule.kind === 'once' && value.schedule.at <= this.now) value.enabled = false;
+        }
       } else {
         automationFields(body,['id']);
         if(!['pause','resume','delete'].includes(command))throw new AutomationError('unknown_automation_command');
+        if (value.target.kind === 'existing-conversation') {
+          if (value.reviewRunKey && command !== 'pause') throw new AutomationError('automation_reconciliation_required', 409);
+          if (command === 'resume') {
+            if (value.enabled) return value;
+            if (value.schedule.kind === 'once' && value.schedule.at <= this.now)
+              throw new AutomationError('automation_no_future_occurrence', 409);
+            value.scheduledAfter = this.now;
+          }
+          if (command === 'delete') this.revokeTaskGrant(value);
+        }
         value.enabled=command==='resume';
         if(command==='resume'){if (value.blockedReason) throw new AutomationError(value.blockedReason, 409);this.currentGrant(value.grantId);this.run('UPDATE project_automations SET failures=0 WHERE id=?',value.id);}
         if(command==='delete')this.run('UPDATE project_automations SET deleted=1 WHERE id=?',value.id);
@@ -204,12 +269,28 @@ export class AutomationLedger {
       value.revision++;this.write(value);return value;
     });
   }
+  private revokeTaskGrant(value: Automation): void {
+    const grant = this.grant(value.grantId);
+    if (grant.taskId === value.id) this.run('UPDATE automation_grants SET revoked_at=COALESCE(revoked_at,?) WHERE id=?', this.now, grant.id);
+  }
+  private pauseForReview(run: AutomationRun): void {
+    const row = this.row('SELECT value FROM project_automations WHERE id=? AND deleted=0', run.automationId);
+    if (!row) return;
+    const value = JSON.parse(String(row.value)) as Automation;
+    if (value.target.kind !== 'existing-conversation' || value.reviewRunKey === run.key) return;
+    value.enabled = false;
+    value.reviewRunKey = run.key;
+    value.revision++;
+    this.write(value);
+  }
   eligible(): Automation[] {return this.all('SELECT value FROM project_automations WHERE enabled=1 AND deleted=0').map(row=>JSON.parse(String(row.value)));}
   recover(): void {
     this.db.transaction(()=>{
-      for(const row of this.all("SELECT key,value FROM automation_runs WHERE state IN ('admitted','running')")) {
+      for(const row of this.all("SELECT value FROM automation_runs WHERE state IN ('admitted','running','unknown')")) {
         const value=JSON.parse(String(row.value)) as AutomationRun;
-        this.storeRun({...value,state:'unknown'});
+        if (value.reviewedAt !== undefined) continue;
+        if (value.state !== 'unknown') this.storeRun({...value,state:'unknown'});
+        this.pauseForReview(value);
       }
     });
   }
@@ -222,8 +303,10 @@ export class AutomationLedger {
       const key=automationRunKey(id,revision,occurrenceId),old=this.row('SELECT value FROM automation_runs WHERE key=?',key);
       if(old)return {run:JSON.parse(String(old.value)),fresh:false};
       const value=this.definition(id);
-      if(value.revision!==revision || !value.enabled)throw new AutomationError('automation_revision_conflict',409);
-      const active=this.row("SELECT state FROM automation_runs WHERE automation_id=? AND state IN ('planned','admitted','running','unknown') LIMIT 1",id);
+      if(value.revision!==revision || !value.enabled
+        || value.scheduledAfter !== undefined && occurrenceId.startsWith('utc-') && Number(occurrenceId.slice(4)) <= value.scheduledAfter)
+        throw new AutomationError('automation_revision_conflict',409);
+      const active=this.row("SELECT state FROM automation_runs WHERE automation_id=? AND state IN ('planned','admitted','running','unknown') AND json_extract(value, '$.reviewedAt') IS NULL LIMIT 1",id);
       const run:AutomationRun={key,automationId:id,revision,occurrenceId,state:active?'skipped':'admitted',at:this.now,grantId:value.grantId,...(active?{result:{reason:active.state==='unknown'?'reconciliation_required':'overlap'}}:{})};
       let grant:AutomationGrant;
       try {grant=this.currentGrant(value.grantId);if(grant.taskId && grant.taskId!==id)throw new AutomationError('automation_grant_unavailable');} catch {
@@ -247,16 +330,22 @@ export class AutomationLedger {
       run.state = state;
       if (result !== undefined && !(state === 'unknown' && hasDelivery(run.result) && !hasDelivery(result))) run.result = result;
       this.storeRun(run);
+      if (state === 'unknown' && run.reviewedAt === undefined) this.pauseForReview(run);
       if(state==='completed'||state==='failed') {
         const owner=this.row('SELECT value,failures FROM project_automations WHERE id=?',run.automationId)!;
         const value=JSON.parse(String(owner.value)) as Automation;
+        if (value.reviewRunKey === run.key) {
+          delete value.reviewRunKey;
+          this.write(value);
+        }
         if (value.revision !== run.revision || run.grantId && value.grantId !== run.grantId) return run;
         if (blockedReason) {
           value.enabled = false;
           value.blockedReason = blockedReason;
         }
         const failures=state==='completed'?0:Number(owner.failures)+1;
-        if(failures>=3 || value.schedule.kind==='once' && value.revision===run.revision)value.enabled=false;
+        if (failures >= 3 || value.schedule.kind === 'once'
+          && !(value.target.kind === 'existing-conversation' && run.occurrenceId.startsWith('manual-'))) value.enabled = false;
         this.run('UPDATE project_automations SET failures=? WHERE id=?',failures,value.id);this.write(value);
       }
       return run;
@@ -337,7 +426,7 @@ export class AutomationLedger {
     // Only live run authorities participate. Historical audit rows stay durable
     // without entering the per-second projection or the main-thread Map.
     return this.db.transaction(()=>this.all(`SELECT d.authority_id,d.grant_id FROM automation_runs r
-      JOIN automation_delegations d ON d.run_key=r.key WHERE r.state IN ('admitted','running','unknown')`).map(row=>{
+      JOIN automation_delegations d ON d.run_key=r.key WHERE r.state IN ('admitted','running','unknown') AND json_extract(r.value, '$.reviewedAt') IS NULL`).map(row=>{
       const id = String(row.authority_id), { valid, grant } = this.checkDelegation(id);
       if(valid){
         const authority=this.row('SELECT expires_at FROM conversation_authorities WHERE id=?',id);
@@ -375,8 +464,12 @@ export class AutomationLedger {
   }
   checkDelegation(id: string): {derived:boolean; valid:boolean; grant?:AutomationGrant; runKey?:string} {
     const root=String(this.row('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?',id)?.root_authority_id??id);
-    const derived=this.row('SELECT grant_id,run_key FROM automation_delegations WHERE authority_id=?',root);
-    if(!derived)return {derived:false,valid:true};
-    try {const grant=this.currentGrant(String(derived.grant_id));return {derived:true,valid:true,grant,runKey:String(derived.run_key)};}catch{return {derived:true,valid:false,runKey:String(derived.run_key)};}
+    const derived = this.row(`SELECT d.grant_id,d.run_key,json_extract(r.value,'$.reviewedAt') AS reviewed
+      FROM automation_delegations d LEFT JOIN automation_runs r ON r.key=d.run_key WHERE d.authority_id=?`, root);
+    if (!derived) return { derived: false, valid: true };
+    const runKey = String(derived.run_key);
+    if (derived.reviewed != null) return { derived: true, valid: false, runKey };
+    try { return { derived: true, valid: true, grant: this.currentGrant(String(derived.grant_id)), runKey }; }
+    catch { return { derived: true, valid: false, runKey }; }
   }
 }

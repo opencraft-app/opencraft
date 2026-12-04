@@ -52,6 +52,7 @@ tests/shell/sidebar-workbench-model.test.ts
 tests/shell/terminal-recovery.test.ts
 tests/shell/theme-material-capabilities.test.ts
 tests/shell/thread-history-first-paint.test.ts
+tests/shell/toolbar-dock.test.ts
 tests/shell/typography-system.test.ts
 tests/shell/ui-preferences.test.ts
 tests/shell/web-update-settings-lazy.test.mjs
