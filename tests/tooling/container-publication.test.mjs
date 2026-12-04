@@ -98,6 +98,27 @@ test('distribution verifies a fresh registry pull of the private package and run
   assert.doesNotMatch(r.commands, /logout/, 'the private package is pulled with the CI credential');
   assert.match(r.commands, /smoke/);
 });
+test('the distribution smoke starts without npm dependencies', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'container-smoke-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'docker'), '#!/bin/sh\necho "Reached Docker image inspection" >&2\nexit 1\n', { mode: 0o755 });
+  // A clean release job checks out sources and installs Node only. Reject
+  // package imports even when this test runs in a populated build workspace.
+  const loader = `
+    import { isBuiltin, registerHooks } from 'node:module';
+    registerHooks({ resolve(specifier, context, next) {
+      if (!isBuiltin(specifier) && !/^(?:[./]|file:)/u.test(specifier)) {
+        throw new Error('Unexpected package dependency: ' + specifier);
+      }
+      return next(specifier, context);
+    } });
+  `;
+  const result = spawnSync(process.execPath, [
+    '--import', 'data:text/javascript,' + encodeURIComponent(loader), 'scripts/smoke/server/smoke-container.mjs',
+  ], { encoding: 'utf8', env: { ...process.env, TMPDIR: dir, PATH: `${dir}:${process.env.PATH}` } });
+  assert.match(result.stderr, /Reached Docker image inspection/);
+  assert.doesNotMatch(result.stderr, /Unexpected package dependency/);
+});
 test('a failed registry pull fails closed before smoke', async t => {
   const r = await simulate(t, { FAIL_PULL: '1' }, 'distribute'); assert.notEqual(r.status, 0);
   assert.doesNotMatch(r.commands, /smoke/);

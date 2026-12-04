@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareLayout, SERVICES } from '../../container-deployment/layout.mjs';
 import { reserveHeadlessSmokePort } from './headless-smoke-process.mjs';
-import { smokeCodexAppHost } from './smoke-headless-package.mjs';
+import { smokeCodexAppHost } from './smoke-codex-apphost.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 // The model proxy is one of the four Compose services; Brain reaches every model through it.
