@@ -11,6 +11,7 @@ const { initializeNativeFocus } = require('./focus.cjs');
 const { createCdpAutomation } = require('@opencraft/browser-cdp/automation');
 const { createAutomationRequests } = require('./automation-requests.cjs');
 const { createEncoderHost } = require('./encoder-host.cjs');
+const { startMemoryPressureSampler, pressureSampleInterval } = require('./cgroup-memory.cjs');
 const automationRequests = createAutomationRequests();
 const { createControls } = require('./controls.cjs');
 const { isTouchInput, createTouchInput, createWidgetTouchDispatcher, createWidgetWheelDispatcher, MAX_TOUCH_POINTS } = require('./touch.cjs');
@@ -654,6 +655,16 @@ app.whenReady().then(async () => {
   if (ipc) process.on('message', receive);
   else { const lines = createInterface({ input: process.stdin }); lines.on('line', line => { try { receive(JSON.parse(line)); } catch {} }); lines.on('close', () => app.exit(0)); }
   send({ type: 'ready', automationNavigation: 1 });
+  if (process.platform === 'linux') {
+    const stopSampling = startMemoryPressureSampler({
+      intervalMs: pressureSampleInterval(),
+      send: pressure => {
+        if (!connected() || (!ipc && process.stdout.writableNeedDrain)) return;
+        return new Promise(resolve => send({ type: 'owner-pressure', pressure }, resolve));
+      },
+    });
+    app.on('before-quit', stopSampling);
+  }
 });
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => encoder.stop());
