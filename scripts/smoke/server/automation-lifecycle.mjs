@@ -231,7 +231,14 @@ export async function exerciseAutomationLifecycle({
       assert.ok(authorized.grantId);
       assert.deepEqual(authorized.schedule, importedPausedPlan.schedule);
       await imported.getByRole("button", { name: "Edit automation", exact: true }).click();
-      assert.equal(await imported.getByLabel("Schedule", { exact: true }).inputValue(), "imported");
+      const editedPrompt = importedPausedPlan.target.prompt + " after cutover";
+      await imported.getByRole("textbox", { name: "Prompt", exact: true }).fill(editedPrompt);
+      await imported.getByRole("button", { name: "Save automation", exact: true }).click();
+      await imported.getByRole("heading", { name: editedPrompt, exact: true }).waitFor();
+      const editedImport = await cli("automation", "show", importedPausedPlan.id);
+      assert.equal(editedImport.target.prompt, editedPrompt);
+      assert.equal(editedImport.enabled, false);
+      assert.deepEqual(editedImport.schedule, importedPausedPlan.schedule);
     }
     await context.close();
   } finally {
