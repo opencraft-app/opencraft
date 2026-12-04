@@ -15,7 +15,10 @@ assert.equal(
 
 await withLegacyCodexSchedule(baseline, async (fixture) => {
   const { origin, workspace, machineId } = fixture;
-  let { browser, cli } = await startScheduledFixture(fixture, resolve(candidate), { dsh: resolve(dsh) });
+  const { browser: initialBrowser, cli } = await startScheduledFixture(fixture, resolve(candidate), {
+    dsh: resolve(dsh),
+  });
+  let browser = initialBrowser;
   let web = await connect(origin, browser.cookie, "opencraft-server");
   try {
     const { servers } = await cli("server", "list");
