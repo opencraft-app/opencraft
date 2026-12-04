@@ -226,6 +226,33 @@ export async function seedLegacyCodexSchedule(request, { expiresAt, workspace })
   };
 }
 
+async function seedPausedPiSchedule(origin, browser, workspace) {
+  const host = await connect(origin, browser.cookie, "opencraft-server");
+  try {
+    const { data } = await host.request("model/list");
+    const model = data.find((entry) => entry.model?.startsWith("pi:") && entry.model.endsWith(modelId));
+    assert.ok(model, "The deterministic model must be available through Pi");
+    const { thread } = await host.request("thread/start", { cwd: workspace, model: model.model });
+    assert.match(thread.id, /^pi_/u);
+    const saved = await host.request("opencraft/schedules/save", {
+      threadId: thread.id,
+      expectedRevision: 0,
+      prompt: "Preserve the paused Pi automation",
+      nextRunAt: Date.now() + 5 * 60_000,
+      intervalMinutes: null,
+      timeZone: "Asia/Shanghai",
+    });
+    const paused = await host.request("opencraft/schedules/action", {
+      threadId: thread.id, expectedRevision: saved.schedule.revision, action: "pause",
+    });
+    assert.equal(paused.schedule.status, "paused");
+    assert.deepEqual(paused.runs, []);
+    return paused.schedule;
+  } finally {
+    host.close();
+  }
+}
+
 async function observeOccurrence(request, seed, scheduledAt) {
   const run = await until(async () => {
     const view = await request("opencraft/schedules/read", { threadId: seed.threadId });
@@ -248,7 +275,7 @@ export function assertScheduledTurnDelivered(observation) {
 // The callback runs after all release owners have stopped. It can open the
 // same data directory for an offline import and run another release against
 // the same model and identity endpoints. The fixture owns temporary cleanup.
-export async function withLegacyCodexSchedule(releaseDirectory, use) {
+export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPausedPi = false } = {}) {
   // The release's native-history subprocess resolves python3 through PATH.
   // Select it from the caller's toolchain without carrying the rest of its environment.
   const python = execFileSync(
@@ -560,8 +587,10 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     assert.equal(run.turnId, null);
     assert.ok(requests.some((entry) => entry.text === originalPrompt));
     assert.equal(scheduledRequests(), 1, "The failed occurrence must not reach the model");
+    const pausedPi = seedPausedPi ? await seedPausedPiSchedule(origin, observer.browser, workspace) : undefined;
     await stopRelease(true);
     return await use({
+      pausedPi,
       dataDirectory,
       home,
       workspace,

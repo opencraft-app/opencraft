@@ -39,11 +39,13 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   ])).stdout);
   const imported = await migrate(dataDirectory, "import");
   assert.deepEqual(await migrate(dataDirectory, "import"), imported);
-  assert.equal(imported.plans.imported + imported.plans.archived, 1);
+  assert.equal(imported.plans.imported + imported.plans.archived, 2);
   assert.equal(imported.runs.imported + imported.runs.archived, 2);
   const archive = JSON.parse(await readFile(join(dataDirectory, imported.archive), "utf8"));
   const legacyPlan = archive.plans.find((plan) => plan.value.id === seed.scheduleId)?.value;
+  assert.deepEqual(archive.plans.find((plan) => plan.source === "pi")?.value, fixture.pausedPi);
   assert.equal(legacyPlan.intervalMinutes, 1);
+  assert.equal(legacyPlan.nextRunAt, seed.dueAt + 60_000);
   assert.ok(legacyPlan.window.endAt > legacyPlan.nextRunAt);
   assert.ok(archive.runs.some((run) => run.occurrenceId === fixture.run.id && run.value.state === "failed"));
   const legacyPath = join(dataDirectory, "codex/conversation-schedules.sqlite");
@@ -51,6 +53,15 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   const beforeUpgrade = await legacyDigest();
   const { browser, cli } = await startScheduledFixture(fixture, candidate);
   const web = await connect(origin, browser.cookie);
+  const pi = await connect(origin, browser.cookie, "opencraft-server");
+  try {
+    const engines = pi.initialized.capabilities?.extensions?.["opencraft/execution-engines"];
+    assert.ok(engines.providers.some((provider) => provider.id === "pi"));
+    assert.ok(engines.providers.every((provider) => !provider.extensions?.["opencraft/conversation-schedules"]));
+    await assert.rejects(pi.request("opencraft/schedules/list"), { code: -32601, message: /unsupported/u });
+  } finally {
+    pi.close();
+  }
   const threadId = seed.threadId;
   const ref = encodeConversationRef({ serverId, threadId });
   const create = (prompt, at, key) =>
@@ -409,4 +420,4 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   } finally {
     restored.close();
   }
-});
+}, { seedPausedPi: true });
