@@ -31,8 +31,9 @@ After confirmed native absence the service measures headroom again. It stops
 when the median reaches the exit threshold, the gain is too small, no candidate
 remains, or it cannot confirm native absence. A round stopped for insufficient
 relief does not resume until headroom stays above the exit threshold for the
-rearm window. A personal page count limit searches only within the account;
-the shared limit can search across accounts. An unconfirmed close retains its
+rearm window. A missing sample or unconfirmed close instead requires a fresh
+window of sustained low headroom. A personal page count limit searches only
+within the account; the shared limit can search across accounts. An unconfirmed close retains its
 reservation, and a failed reclaim leaves the original capacity error in place.
 
 | Setting                                          |                                Default |

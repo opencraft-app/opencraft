@@ -97,6 +97,7 @@ async function fixture(t) {
         }
         if (method === "close") {
           if (failClose) {
+            failClose = false;
             peer.emit("message", { type: "result", id, error: { message: "unconfirmed", outcome: "unknown" } });
             return;
           }
@@ -276,6 +277,40 @@ test("missing and late samples reset sustained pressure; PSI and raw use alone c
   for (const time of [5500, 6000, 6500, 7000, 7500, 8000, 8500]) await f.emit(285, time);
   assert.deepEqual(f.closedPages(), [page.id]);
 });
+
+for (const interruption of ["gap before close ACK", "gap after close ACK", "unconfirmed close"]) {
+  test(`pressure starts a fresh low-headroom window after ${interruption}`, linuxOnly, async (t) => {
+    const f = await fixture(t);
+    const first = await f.open("owner"),
+      second = await f.open("owner");
+    await f.idle();
+    const close = interruption === "gap before close ACK" ? f.hold("close", first.id) : undefined;
+    if (interruption === "unconfirmed close") f.failClose();
+    f.emit(200, 0);
+    f.emit(200, 500);
+    const reclaim = f.emit(200, 1000);
+    if (close) {
+      await close.entered;
+      f.emit(200, 2000); // An in-flight close spans a missing sample.
+      close.finish();
+    }
+    await reclaim;
+    if (interruption === "gap after close ACK") {
+      f.emit(200, 1500);
+      f.emit(null, 2000);
+    }
+    assert.deepEqual(f.closedPages(), [first.id]);
+    f.emit(200, 2500);
+    f.emit(200, 3000);
+    assert.deepEqual(f.closedPages(), [first.id], "an incomplete round cannot borrow its prior pressure window");
+    await f.emit(200, 3500);
+    assert.deepEqual(f.closedPages(), [first.id, second.id]);
+    assert.equal(
+      (await f.service.catalog("owner", auth)).capacity.accountUsed,
+      interruption === "unconfirmed close" ? 1 : 0,
+    );
+  });
+}
 
 test("pressure skips an executing read and rechecks a newly queued follow-up before closing", linuxOnly, async (t) => {
   const f = await fixture(t);

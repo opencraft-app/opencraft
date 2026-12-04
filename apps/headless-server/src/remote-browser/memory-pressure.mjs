@@ -97,7 +97,7 @@ export class MemoryPressureReclaimer {
     if (!contiguous) {
       this.since = undefined;
       if (this.phase === "releasing") this.invalidated = true;
-      if (this.phase === "measuring") this.stop("measurement-unavailable", this.before, sample);
+      if (this.phase === "measuring") this.finishRound("measurement-unavailable", this.before, sample);
     }
     this.latest = sample;
     if (!sample) return;
@@ -117,7 +117,7 @@ export class MemoryPressureReclaimer {
         this.phase = "armed";
         this.report("relieved", before, median);
       } else if (median.headroom - before.headroom < minNetImprovementBytes) {
-        this.stop("insufficient-relief", before, median);
+        this.finishRound("insufficient-relief", before, median);
       } else {
         this.phase = "armed";
         this.report("useful-relief", before, median);
@@ -140,8 +140,10 @@ export class MemoryPressureReclaimer {
     } else return this.release();
   }
 
-  stop(reason, before, after) {
-    this.phase = "paused";
+  finishRound(reason, before, after) {
+    // A missing close ACK or sample invalidates this round's measurement.
+    // Only a measured lack of relief requires recovery to the exit threshold.
+    this.phase = reason === "insufficient-relief" ? "paused" : "armed";
     this.since = this.before = this.after = undefined;
     this.report(reason, before, after);
   }
@@ -175,13 +177,13 @@ export class MemoryPressureReclaimer {
         this.before = before;
         this.after = [];
       } else if (result === "unconfirmed" || result === "released") {
-        this.stop(result === "released" ? "measurement-unavailable" : result, before ?? this.latest);
+        this.finishRound(result === "released" ? "measurement-unavailable" : result, before ?? this.latest);
       } else {
         this.phase = "armed";
         this.since = undefined;
       }
     } catch {
-      if (this.phase !== "closed") this.stop("unconfirmed", before ?? this.latest);
+      if (this.phase !== "closed") this.finishRound("unconfirmed", before ?? this.latest);
     }
   }
 }
