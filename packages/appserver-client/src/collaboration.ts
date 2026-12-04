@@ -82,7 +82,9 @@ export class CollaborationClient {
   }
   automation(command: AutomationCommand) {
     if (command.command === 'create' && command.arguments.target.kind === 'new-conversation') this.require('automationNewConversation');
-    return this.command<Record<string, unknown>>('automation', { action: 'automation', ...command });
+    const lifecycle = ['update', 'reauthorize', 'pause', 'resume', 'run', 'delete', 'review'].includes(command.command)
+      || command.command === 'list' && command.arguments.reference !== undefined;
+    return this.command<Record<string, unknown>>(lifecycle ? 'automationLifecycle' : 'automation', { action: 'automation', ...command });
   }
   close() { return this.connection.close(); }
 }

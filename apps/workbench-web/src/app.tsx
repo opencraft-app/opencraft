@@ -51,6 +51,8 @@ import { useObservedReadiness } from './runtime/observability-react';
 import { observeEvent } from './runtime/observability';
 import { executionEngineExtension } from "@opencraft/appserver-client";
 import { ScheduledTaskCatalogContext } from "./runtime/scheduled-task-catalog-context";
+import { isExistingCodexConversation, type AutomationManagementPort } from "./runtime/automation-management";
+import { COLLABORATION_METHOD, conversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { SIDE_CHAT_COMPOSER_COMMAND, runSideChatComposerCommand } from "./panels/side-chat-composer-command";
 import { MonitorIcon as Monitor } from "@opencraft/design-system-web/action-icons";
 import type { ConversationPresentationProvider } from "./runtime/conversation-presentation";
@@ -2351,6 +2353,18 @@ export function App({
     retry: false,
   });
   const schedulesAvailable = scheduleCapability?.version === 1 && runtime.resources.host.canRequest?.("opencraft/schedules/read") === true;
+  const automationCapability = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.[COLLABORATION_METHOD] as { automationLifecycle?: true } | undefined;
+  const automationPort: AutomationManagementPort | undefined = schedulesPresentationEnabled && snapshot.phase === "ready"
+    && automationCapability?.automationLifecycle === true && runtime.resources.host.canRequest?.(COLLABORATION_METHOD) === true
+    ? {
+      hostId: snapshot.hostId,
+      scope: JSON.stringify([snapshot.hostId, snapshot.connectionGeneration, extensionProjection.account?.snapshot.readStateScope]),
+      command: command => hostCatalog.agentRuntimes.request(snapshot.hostId, COLLABORATION_METHOD, { action: "automation", ...command }),
+      async reference(threadId) {
+        const result = await hostCatalog.agentRuntimes.request(snapshot.hostId, COLLABORATION_METHOD, { action: "reference", threadId });
+        return conversationRef(result.ref);
+      },
+    } : undefined;
   const conversationMenuAvailable = conversationSurfaceVisible && draft === null && activeThreadId !== null;
   const refreshConversationCatalog = useCallback(() => queryClient.invalidateQueries({
     queryKey: ["appserver", snapshot.hostId, "threads"],
@@ -2385,6 +2399,7 @@ export function App({
       set:(accessMode,expectedRevision) => hostCatalog.agentRuntimes.request(snapshot.hostId,"opencraft/thread-access/set",{threadId:headerThreadId,accessMode,expectedRevision}),
     } : undefined,
     port: tasksPresentationEnabled ? (hostCatalog.tasks ?? undefined) : undefined,
+    automations: isExistingCodexConversation(headerThreadId) ? automationPort : undefined,
     schedules: schedulesPresentationEnabled && schedulesAvailable ? { request: (method, params) => hostCatalog.agentRuntimes.request(snapshot.hostId, method, params) } : undefined,
     scope: displayScope,
     serverId: legacyDirectServerProjectionFromHost({ hostId: activeHost.hostId, hostKind: activeHost.kind, label: activeHost.label }).serverOrigin.serverId,
@@ -2604,7 +2619,7 @@ export function App({
     <BrowserAnnotationSinkProvider controller={composerController}>
     <ConversationAppearanceProvider scope={displayScope} routeKey={workbenchNavigationSnapshot.routeScopeId}>
     <ImageEditorContext.Provider value={imageEditor}>
-    <ScheduledTaskCatalogContext.Provider value={{ ...multiHostCatalog,
+    <ScheduledTaskCatalogContext.Provider value={{ ...multiHostCatalog, automations: automationPort,
       openConversation: (hostId, threadId) => hostCatalog.selectConversation(createWorkbenchThreadLocation(hostId, threadId)),
     }}>
     <ConversationReferenceSurface catalog={hostCatalog} hostId={snapshot.hostId}>

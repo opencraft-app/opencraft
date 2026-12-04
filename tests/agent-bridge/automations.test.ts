@@ -106,6 +106,51 @@ test('a tick requested while a sweep runs gets its own sweep after the clock adv
   assert.equal(runs.items[1].result.reason,'reconciliation_required');
 });
 
+test('confirmed review preserves the uncertain receipt and resumes at a future occurrence', async t => {
+  let dispatches = 0;
+  const f = await fixture(t, {
+    async authorizeExisting(serverId, target) {
+      return { serverId, target: { ...target, environment: 'host' }, projectId: null,
+        permissionProfile: 'read-only', permissionSnapshot: 'scope' };
+    },
+    async dispatch() { return { state: ++dispatches === 1 ? 'unknown' : 'completed' }; },
+    async inspect() { return { state: 'unknown' }; },
+  });
+  const service = f.service;
+  const task = await service.command(f.caller, 'create', {
+    serverId: 'server', target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Check status' },
+    schedule: { kind: 'cron', expression: '* * * * *', timezone: 'UTC' },
+  }, 'reviewable') as { id: string };
+  const scope = { id: task.id };
+  const show = () => service.command(f.caller, 'show', scope) as Promise<{ enabled: boolean; reviewRunKey?: string }>;
+  const runs = async () => (await service.command(f.caller, 'runs', scope) as {
+    items: { key: string; occurrenceId: string; state: string; reviewedAt?: number }[];
+  }).items;
+  await service.tick();
+  await f.flush();
+  const [unknown] = await runs();
+  assert.equal(unknown?.state, 'unknown');
+  assert.equal((await show()).reviewRunKey, unknown.key);
+  assert.equal((await show()).enabled, false);
+  assert.deepEqual(await service.reconcile(f.caller, task.id), { items: [unknown] });
+  await assert.rejects(service.command(f.caller, 'resume', scope, 'too-early'), { code: 'automation_reconciliation_required' });
+  await assert.rejects(service.command(f.caller, 'review', { ...scope, runKey: 'different-run' }, 'bad-review'),
+    { code: 'automation_review_conflict' });
+  await service.command(f.caller, 'review', { ...scope, runKey: unknown.key }, 'review-unknown');
+  assert.equal((await show()).enabled, false);
+  assert.deepEqual(await runs(), [{ ...unknown, reviewedAt: f.now() }]);
+  f.advance(60_001);
+  await service.command(f.caller, 'resume', scope, 'resume-future');
+  await service.tick();
+  assert.equal(dispatches, 1, 'resuming must skip the already-started minute');
+  f.advance(60_000);
+  await service.tick();
+  await f.flush();
+  assert.equal(dispatches, 2);
+  assert.deepEqual((await runs()).map(run => [run.occurrenceId, run.state]),
+    [[unknown.occurrenceId, 'unknown'], ['utc-' + (instant + 120_000), 'completed']]);
+});
+
 test('running overlap is skipped; restart creates unknown without replay',async t=>{
   const f=await fixture(t,{async dispatch(){return {state:'running'};}}),automation=await f.create();
   await f.service.tick();await f.flush();f.advance(60_000);await f.service.tick();await f.flush();
@@ -368,6 +413,7 @@ test('Human automation commands record rejected and unavailable steers and lost 
   let accessible = true;
   let supportsSteer = true;
   let engine: 'codex' | 'pi' | 'dsh' = 'codex';
+  let permissionProfile = ':read-only';
   const requests = new Map<string, { id: string; state: string; targetTurnId: string | null }>();
   const steers: string[] = [];
   const collaboration = new Collaboration(owner, actors, {
@@ -396,7 +442,7 @@ test('Human automation commands record rejected and unavailable steers and lost 
     async cancel(_binding, id) { requests.delete(id); return true; },
   }, Date.now, () => true, worker, context => context.actorId === alice.actorId && accessible);
   const execution = {
-    async prepare() { return { permissions: ':read-only', approvalPolicy: 'on-request', cwd: root }; },
+    async prepare() { return { permissions: permissionProfile, approvalPolicy: 'on-request', cwd: root }; },
   } as unknown as ConstructorParameters<typeof ThreadOrchestrationBroker>[1];
   const broker = new ThreadOrchestrationBroker(collaboration, execution, Date.now, worker);
   broker.legacySchedule = async () => null;
@@ -460,6 +506,23 @@ test('Human automation commands record rejected and unavailable steers and lost 
     assert.equal(run.result.targetTurnId, null);
   }
   engine = 'codex';
+
+  const permissionTask = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'permission-change') as any;
+  permissionProfile = ':workspace-write';
+  const drifted = await result(permissionTask.id);
+  assert.equal(drifted.result.reason, 'permissions_changed');
+  const paused = await command(alice, 'show', { id: permissionTask.id }) as any;
+  const renewed = await command(alice, 'reauthorize', { id: paused.id, revision: paused.revision }, 'renew-permissions') as any;
+  assert.equal(renewed.id, permissionTask.id);
+  assert.notEqual(renewed.grantId, permissionTask.grantId);
+  assert.equal(renewed.permissionProfile, ':workspace-write');
+  assert.equal(renewed.enabled, false);
+  assert.equal(renewed.blockedReason, undefined);
+  const history = await command(alice, 'runs', { id: renewed.id }) as { items: { key: string }[] };
+  assert.deepEqual(history.items.map(run => run.key), [drifted.key]);
+  await assert.rejects(command(bob, 'reauthorize', { id: renewed.id, revision: renewed.revision }, 'unauthorized-renew'),
+    { code: 'automation_unavailable' });
+
   const scheduled = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'target-access') as any;
   accessible = false;
   const blocked = await result(scheduled.id);

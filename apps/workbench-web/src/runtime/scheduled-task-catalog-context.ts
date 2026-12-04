@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { ConversationScheduleSummary, ConversationSchedulesRequestPort, OpenCraftPermissionProfile } from "@opencraft/appserver-protocol";
 
+import type { AutomationManagementPort } from "./automation-management";
+
 export interface HostScheduleCatalog {
   readonly hostId: string;
   readonly hostLabel: string;
@@ -19,6 +21,7 @@ export interface HostScheduleCatalog {
   retry(): Promise<void>;
 }
 export interface ScheduledTaskCatalog {
+  readonly automations?: AutomationManagementPort;
   readonly scheduleCatalogs: readonly HostScheduleCatalog[];
   readonly threads: readonly { readonly id: string; readonly connectionHostId: string; readonly title: string }[];
   readonly discovery: "loading" | "error" | null;

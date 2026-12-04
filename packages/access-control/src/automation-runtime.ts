@@ -1,5 +1,4 @@
-import type { ConversationRef } from '@opencraft/appserver-protocol/collaboration';
-import type { ExistingConversationAutomationTarget, NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { conversationRef, type ConversationRef, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
 import type { AutomationAuthorityProjection, AutomationCaller, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
@@ -70,6 +69,31 @@ export class ProjectAutomations {
     if(this.closing)throw new AutomationError('automation_closed',503);
     const body = automationRecord(input);
     let scope: AutomationGrantScope | undefined;
+    let priorGrantId: string | undefined;
+    if (command === 'reauthorize' || command === 'update' && (body.reference !== undefined || body.prompt !== undefined)) {
+      automationFields(body, command === 'reauthorize' ? ['id', 'revision'] : ['id', 'revision', 'reference', 'prompt', 'schedule']);
+      if (body.schedule !== undefined) parseAutomationSchedule(body.schedule);
+      const previous = await this.call('automationReplay', { caller, scope: 'automation', command, body, key });
+      assertCurrent();
+      if (previous) return previous;
+      const value = await this.command(caller, 'show', { id: body.id }, undefined, assertCurrent) as Automation;
+      if (value.target.kind !== 'existing-conversation' || !value.serverId)
+        throw new AutomationError('unsupported_capability', 409);
+      if (value.revision !== body.revision) throw new AutomationError('automation_revision_conflict', 409);
+      let ref = { serverId: value.serverId, threadId: value.target.threadId };
+      if (body.reference !== undefined) {
+        try { ref = conversationRef(automationRecord(body.reference)); }
+        catch { throw new AutomationError('invalid_reference'); }
+      }
+      const target = parseExistingConversationTarget({
+        kind: value.target.kind,
+        threadId: ref.threadId,
+        prompt: body.prompt === undefined ? value.target.prompt : body.prompt,
+      });
+      if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
+      scope = await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent);
+      priorGrantId = value.grantId;
+    }
     if (command === 'create' && body.target !== undefined) {
       if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
       automationFields(body, ['serverId', 'target', 'schedule']);
@@ -90,10 +114,8 @@ export class ProjectAutomations {
     }
     assertCurrent();
     const result = await this.call('command', { caller, command, body, key, scope });
-    if (command === 'revoke') {
-      this.execution.revoke?.((result as Automation).grantId);
-      await this.refreshProjection();
-    }
+    if (command === 'revoke' || priorGrantId) this.execution.revoke?.(priorGrantId ?? (result as Automation).grantId);
+    if (command === 'revoke' || command === 'review' || command === 'delete' || priorGrantId) await this.refreshProjection();
     if(command==='run') {
       // `run` returns the definition and the occurrence it fixed.
       const run=result as {automation:Automation;occurrenceId:string};
@@ -160,12 +182,13 @@ export class ProjectAutomations {
         }
       }
       for(const run of await this.call('unknownRuns',{})){
+        if (run.reviewedAt !== undefined) continue;
         try { await this.reconcileRun(run, true); } catch { /* Keep the durable fence until native evidence is available. */ }
       }
       const now=this.now(),values=await this.call('eligible',{});
       for(const value of values) {
         if(this.closing)break;
-        const occurrence=automationOccurrence(value.schedule,now);
+        const occurrence=automationOccurrence(value.schedule,now,value.scheduledAfter);
         if (occurrence) {
           try { await this.launch(value, occurrence); }
           catch (error) {

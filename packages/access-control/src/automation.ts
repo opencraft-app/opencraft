@@ -10,12 +10,14 @@ export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
   schedule: AutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
   blockedReason?: 'grant_revoked' | 'target_access_revoked' | 'permissions_changed';
+  scheduledAfter?: number;
+  reviewRunKey?: string;
   concurrencyPolicy: 'skip'; failurePolicy: { consecutiveFailures: 3 }; createdAt: number;
 }
 export type AutomationRunState = 'planned' | 'admitted' | 'running' | 'completed' | 'failed' | 'unknown' | 'skipped';
 export interface AutomationRun {
   key: string; automationId: string; revision: number; occurrenceId: string; state: AutomationRunState;
-  at: number; grantId?: string; result?: unknown;
+  at: number; grantId?: string; result?: unknown; reviewedAt?: number;
 }
 export class AutomationError extends Error {
   constructor(readonly code: string, readonly status = 400) { super(code); }
@@ -73,9 +75,11 @@ export function parseAutomationSchedule(value: unknown): AutomationSchedule {
   return {kind:'cron',expression,timezone};
 }
 /** Only the current minute is eligible. No historic catch-up. Fold selects the earliest UTC instant. */
-export function automationOccurrence(schedule: AutomationSchedule, now: number): string | null {
-  if (schedule.kind === 'once') return now >= schedule.at && now < schedule.at + 60_000 ? `utc-${schedule.at}` : null;
-  const instant = Math.floor(now/60_000)*60_000, local = localMinute(instant,schedule.timezone), sets = cronFields(schedule.expression);
+export function automationOccurrence(schedule: AutomationSchedule, now: number, after = -Infinity): string | null {
+  if (schedule.kind === 'once') return schedule.at > after && now >= schedule.at && now < schedule.at + 60_000 ? `utc-${schedule.at}` : null;
+  const instant = Math.floor(now/60_000)*60_000;
+  if (instant <= after) return null;
+  const local = localMinute(instant,schedule.timezone), sets = cronFields(schedule.expression);
   const raw=schedule.expression.trim().split(/\s+/u);
   const match = sets.map((set,index)=>set.has(local.fields[index]!));
   const day = raw[2]==='*' ? match[4] : raw[4]==='*' ? match[2] : match[2] || match[4];

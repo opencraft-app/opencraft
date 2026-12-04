@@ -10,6 +10,8 @@ import {
 } from "./legacy-codex-schedule.mjs";
 import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
 
+import { exerciseAutomationLifecycle } from "./automation-lifecycle.mjs";
+
 const [baseline, candidateArg] = process.argv.slice(2);
 assert.ok(
   baseline && candidateArg && process.argv.length === 4,
@@ -145,6 +147,22 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       await delay(Math.max(0, revoked.schedule.at - Date.now()) + 1_200);
       assert.deepEqual(await runs(revoked.id), []);
       assert.ok((await history(client)).every((turn) => !userInputs(turn).includes("Revoked task fixture")));
+
+      const models = await client.request("model/list");
+      const secondaryModel = models.data.find(entry => entry.model.startsWith("configured/schedule-fixture/"));
+      assert.ok(secondaryModel, "The second target uses the deterministic Codex model");
+      const { thread: secondary } = await client.request("thread/start", { cwd: fixture.workspace, model: secondaryModel.model });
+      const { turn: secondaryTurn } = await client.request("turn/start", {
+        threadId: secondary.id,
+        clientUserMessageId: "second-automation-target",
+        input: [{ type: "text", text: "Materialize the second automation target", text_elements: [] }],
+      });
+      await waitFor(async () => {
+        const turns = await readHistory(client.request, secondary.id);
+        return { done: turns?.some(turn => turn.id === secondaryTurn.id && turn.status === "completed"), value: turns };
+      }, "the second target must have a durable native conversation");
+      await exerciseAutomationLifecycle({ cli, create, runs, waitRun, origin, browser: reader.browser, threadId, ref,
+        secondRef: encodeConversationRef({ serverId, threadId: secondary.id }) });
 
       const recoveringPrompt = "Wait while the Gateway restarts";
       const restartGate = fixture.holdReply(recoveringPrompt);

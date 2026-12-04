@@ -11,6 +11,10 @@ import { useTouchLayout } from "../runtime/use-touch-layout";
 import { useWindowChrome } from "../window-chrome";
 import { sharePageLink } from "../runtime/share-page-link";
 import { TaskLinkIcon } from "@opencraft/design-system-web/task-link-icon";
+import { AutomationManagement } from "./automation-management";
+import { automationMessages } from "./automation-management-messages";
+import { isExistingCodexConversation, type AutomationManagementPort } from "../runtime/automation-management";
+import { useScheduledTaskCatalog } from "../runtime/scheduled-task-catalog-context";
 import { ConversationSchedulesPanel } from "./conversation-schedules-panel";
 import type { ConversationSchedulesRequestPort } from "@opencraft/appserver-protocol";
 import { useAsyncNotices } from "./async-notices";
@@ -46,6 +50,7 @@ export interface ConversationTaskMenuProps {
   readonly im?: { fetcher: typeof fetch; openSettings(): void };
   readonly port?: TasksRequestPort;
   readonly schedules?: ConversationSchedulesRequestPort;
+  readonly automations?: AutomationManagementPort;
   readonly scope: string;
   readonly serverId: string;
   readonly threadId: string;
@@ -169,6 +174,8 @@ export function ConversationTaskMenu(props: Props) {
   const [imOpen, setImOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [automationTarget, setAutomationTarget] = useState<string | null>(null);
+  const automationScope = props.automations ? JSON.stringify([props.automations.scope, props.threadId]) : null;
   const [name, setName] = useState("");
   const rename = useMutation({
     onError: () => notices.error({ key: `rename:${props.scope}:${props.serverId}:${props.threadId}`, detail: props.title, message: intl.formatMessage({ id: "chat.rename.failed", defaultMessage: "Could not rename the conversation. Try again." }) }),
@@ -210,7 +217,7 @@ export function ConversationTaskMenu(props: Props) {
   const add = (id: string, label: string, icon: ToolbarDockAction["icon"], invoke: () => void, dialog = false, pending = false) =>
     actions.push({ id, label, icon, invoke, dialog, disabled: busy, pending,
       section: ["link-tasks", "share-link"].includes(id) ? "collaboration"
-        : ["im-sources", "schedules", "information"].includes(id) ? "context" : "conversation" });
+        : ["im-sources", "automations", "schedules", "information"].includes(id) ? "context" : "conversation" });
   if (props.port) add("link-tasks", intl.formatMessage({ id: "tasks.relation.title", defaultMessage: "Link tasks" }), <TaskLinkIcon size={16} aria-hidden="true" />, () => setPickerOpen(true), true);
   if (props.shareUrl) add("share-link", intl.formatMessage({ id: "page.shareLink", defaultMessage: "Share link" }), <ShareIcon size={16} aria-hidden="true" />, () => {
     const key = `share-link:${props.scope}:${props.threadId}`;
@@ -231,7 +238,8 @@ export function ConversationTaskMenu(props: Props) {
   if (props.onArchive) add("archive", intl.formatMessage({ id: "sidebar.thread.archive", defaultMessage: "Archive" }), <Archive size={16} aria-hidden="true" />,
     () => archive.mutate({ key: `archive:${props.scope}:${props.serverId}:${props.threadId}`, title: props.title ?? "", execute: props.onArchive! }));
   if (props.im) add("im-sources", "聊天来源", <MessageSquare size={16} aria-hidden="true" />, () => setImOpen(true), true);
-  if (props.schedules) add("schedules", intl.formatMessage({ id: "schedules.title", defaultMessage: "Scheduled task" }), <Clock size={16} aria-hidden="true" />, () => setSchedulesOpen(true), true);
+  if (automationScope) add("automations", intl.formatMessage(automationMessages.title), <Clock size={16} aria-hidden="true" />, () => setAutomationTarget(automationScope), true);
+  if (props.schedules) add("schedules", intl.formatMessage(automationScope ? automationMessages.legacy : { id: "schedules.title", defaultMessage: "Scheduled task" }), <Clock size={16} aria-hidden="true" />, () => setSchedulesOpen(true), true);
   if (props.project || props.workspaceDirectory) add("information", intl.formatMessage({ id: "chat.details.title", defaultMessage: "Conversation info" }), <Info size={16} aria-hidden="true" />, () => setDetailsOpen(true), true);
   const downloadFailed = () => notices.error({ key: "diagnostics-download", message: intl.formatMessage({
     id: "diagnostics.downloadFailed", defaultMessage: "Could not download diagnostics. Try again.",
@@ -281,7 +289,16 @@ export function ConversationTaskMenu(props: Props) {
         <SettingsButton disabled={release.isPending} onClick={() => release.mutate()}>{intl.formatMessage({ id: "chat.nativeSession.releaseAction", defaultMessage: "Release conversation" })}</SettingsButton>
       </SettingsPanel>
     </ModalSurface> : null}
+    {props.automations && automationTarget === automationScope ? <ConversationAutomations key={automationScope}
+      port={props.automations} current={{ id: props.threadId, title: props.title ?? "" }}
+      onClose={() => setAutomationTarget(null)} returnFocus={returnFocus} /> : null}
     {schedulesOpen && props.schedules ? <ConversationSchedulesPanel port={props.schedules} scope={props.scope} hostId={props.serverId} threadId={props.threadId} onClose={() => setSchedulesOpen(false)} returnFocus={returnFocus} /> : null}
     {pickerOpen && props.port ? <TaskPicker {...props} port={props.port} onClose={() => setPickerOpen(false)} returnFocus={returnFocus} /> : null}
   </>;
+}
+
+function ConversationAutomations({ port, ...props }: Pick<Parameters<typeof AutomationManagement>[0], "port" | "current" | "onClose" | "returnFocus">) {
+  const { threads } = useScheduledTaskCatalog();
+  return <AutomationManagement {...props} port={port}
+    conversations={threads.filter(thread => thread.connectionHostId === port.hostId && isExistingCodexConversation(thread.id))} />;
 }

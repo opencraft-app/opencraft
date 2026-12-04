@@ -10,6 +10,8 @@ import { useAsyncNotices } from "./async-notices";
 import { scheduledTasksMessages as messages } from "./scheduled-tasks-messages";
 import { projectScheduledTaskRows } from "../runtime/scheduled-task-rows";
 import "../styles/scheduled-tasks-page.scss";
+import { isExistingCodexConversation } from "../runtime/automation-management";
+import { AutomationManagement } from "./automation-management";
 import { ScheduleCreateDialog } from "./schedule-create-dialog";
 import { scheduleCreateMessages } from "./schedule-create-messages";
 
@@ -44,6 +46,8 @@ export function ScheduledTasksPage() {
       <SettingsButton variant="primary" disabled={!hosts.some(host => host.creation && host.port)} onClick={event => { returnFocus.current = event.currentTarget; setCreating(true); }}>{intl.formatMessage(scheduleCreateMessages.title)}</SettingsButton>
     </div>
     <div className="scheduled-tasks-page__groups">
+      {catalog.automations ? <AutomationManagement key={catalog.automations.scope} port={catalog.automations}
+        conversations={catalog.threads.filter(thread => thread.connectionHostId === catalog.automations?.hostId && isExistingCodexConversation(thread.id))} /> : null}
       {hosts.map(host => {
         const rows = projectScheduledTaskRows([host], catalog.threads);
         const phase = host.phase === "offline" ? "disconnected" : host.phase === "loading" ? "loading" : host.phase === "error" ? "failed" : "connected";
@@ -88,7 +92,7 @@ export function ScheduledTasksPage() {
           })}</ul> : <p className="scheduled-tasks-page__empty" role="status">{text(host.phase === "ready" ? "empty" : host.phase === "offline" ? "offline" : host.phase === "error" ? "loadError" : "loading")}</p>}
         </section>;
       })}
-      {hosts.length === 0 ? <div className="scheduled-tasks-page__group-heading">
+      {hosts.length === 0 && !catalog.automations ? <div className="scheduled-tasks-page__group-heading">
         <p className="scheduled-tasks-page__empty" role="status">{text(catalog.discovery === "loading" ? "loading" : catalog.discovery === "error" ? "loadError" : "unsupported")}</p>
         <SettingsIconButton className="scheduled-tasks-page__group-actions" label={text("refresh")} disabled={pending} aria-busy={pending} onClick={() => void refresh()}>
           <RefreshCw size={16} aria-hidden="true" className={pending ? "scheduled-tasks-page__refresh-pending" : undefined} />

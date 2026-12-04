@@ -279,7 +279,7 @@ export class Collaboration {
   get capabilities(): CollaborationCapabilities {
     return {
       ...COLLABORATION_CAPABILITIES,
-      ...(this.automations ? { automation: true } : {}),
+      ...(this.automations ? { automation: true, automationLifecycle: true } : {}),
       ...(this.automations && this.supportsScheduledCreation ? { automationNewConversation: true } : {}),
       ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
       ...(this.creationReceipts && this.executionPort?.create ? { createLookup: true } : {}),
@@ -1128,6 +1128,13 @@ export class Collaboration {
     const relation = this.orchestration.relation(threadId);
     return relation ? {parentThreadId:relation.parentThreadId,visibility:relation.visibility} : null;
   }
+  assertAutomationListAccess(context: ActorContext, reference: unknown): void {
+    let ref: ConversationRef;
+    try { ref = conversationRef(reference); }
+    catch { throw new AutomationError('invalid_reference'); }
+    if (!this.conversationAllowed(context, ref, 'conversation.read'))
+      throw new AutomationError('automation_resource_denied', 403);
+  }
   async command(context: ActorContext, body: Record<string, unknown>, submission?: TransportSubmissionContext) {
     const {action,...args} = body;
     if (action === 'automation') {
@@ -1146,8 +1153,10 @@ export class Collaboration {
         fields(input, ['id']);
         return this.automations.reconcile({ context }, text(input.id));
       }
-      if (!['create', 'show', 'list', 'runs', 'revoke'].includes(command) || command === 'create' && input.target === undefined)
+      if (!['create', 'show', 'list', 'runs', 'update', 'pause', 'resume', 'run', 'revoke', 'reauthorize', 'review', 'delete'].includes(command)
+        || command === 'create' && input.target === undefined)
         throw new CollaborationError(400, 'unknown_automation_command');
+      if (command === 'list' && input.reference !== undefined) this.assertAutomationListAccess(context, input.reference);
       return this.automations.command({ context }, command, input, args.idempotencyKey, assertCurrent);
     }
     if (action === 'servers') { fields(args, []); return this.servers(context); }
@@ -2072,7 +2081,9 @@ export class CollaborationHttpApi {
         fields(body,['command','arguments','idempotencyKey']);
         if(!this.service.actors.allows(context,'automation.manage'))throw new CollaborationError(403,'automation_human_authority_required');
         const command=text(body.command),args=record(body.arguments);
-        const result=path==='automation-reconcile'?await this.automations.reconcile({context},text(args.id)):path==='automation-grants'
+        if (path === 'automations' && command === 'list' && args.reference !== undefined)
+          this.service.assertAutomationListAccess(context, args.reference);
+        const result=(path==='automation-reconcile' || path==='automations' && command==='reconcile')?await this.automations.reconcile({context},text(args.id)):path==='automation-grants'
           ?await this.automations.grant({context},command,args,body.idempotencyKey)
           :await this.automations.command({context},command,args,body.idempotencyKey,current);
         current();send(200,result);

@@ -64,11 +64,18 @@ A successful create authorizes the task with the conversation's current executio
 ```sh
 opencraft automation create "$conversation" "Check the status" --at 2030-01-01T09:00:00+08:00 --key status-once
 opencraft automation create "$conversation" "Check the status" --cron '0 9 * * 1-5' --timezone Asia/Shanghai --key status-weekdays
-opencraft automation list
+opencraft automation list --conversation "$conversation"
 opencraft automation show "$task_id"
+opencraft automation edit "$task_id" --revision "$revision" --prompt "Check the new status" --key edit-status
+opencraft automation pause "$task_id" --key pause-status
+opencraft automation resume "$task_id" --key resume-status
+opencraft automation run-now "$task_id" --key manual-status
 opencraft automation runs "$task_id"
 opencraft automation reconcile "$task_id"
+opencraft automation review "$task_id" "$run_key" --key reviewed-status
 opencraft automation revoke "$task_id" --key stop-status
+opencraft automation reauthorize "$task_id" --revision "$revision" --key renew-status
+opencraft automation delete "$task_id" --key delete-status
 ```
 
 When an existing conversation is idle, the occurrence starts one turn. A busy Codex
@@ -77,12 +84,24 @@ queue delivery to this CLI. When either is busy, its run records `steer_unavaila
 `automation runs` reports the engine, delivery mode and known turn ID for these
 occurrences. A native receipt determines the outcome for a started Pi or DSH turn.
 
-Reuse the same key and arguments if a create or revoke response is lost. Run history
-identifies each occurrence by task ID, task revision, and occurrence ID. The run
-records the input identity when available. A completed steer records native
-acceptance for the observed turn. If delivery is
-uncertain, the scheduler holds subsequent occurrences for that task and
-reconciliation checks the existing receipt.
+Use a distinct key for each mutation and reuse the same key and arguments after
+an uncertain response. Use the current revision from `show` for edits and
+re-authorization. The Scheduled tasks page and the conversation’s Automations
+menu use the same task ID. The conversation menu preselects that conversation
+when creating an automation. Editing `--conversation` or `--prompt` refreshes
+the grant in place. `reauthorize` captures the current execution permissions
+without changing the task ID or clearing its run history. A paused task stays
+paused after re-authorization.
+
+Run history identifies each occurrence by task ID, task revision, and occurrence ID.
+The run records the input identity when available. A completed steer records native
+acceptance for the observed turn. If delivery is uncertain, the task pauses. Use
+`reconcile` to look for execution evidence.
+If the outcome remains unknown, check the conversation and then use `review`
+with the exact run key. This acknowledgement keeps the receipt in history and
+the task paused. `resume` enables future occurrences. If a one-time schedule
+has already passed, edit it to a future date before resuming. `run-now` starts
+a separate occurrence for an enabled task and preserves the scheduled time.
 
 The task grant belongs to its Human creator and binds the prompt, target,
 server, project scope, environment, and execution permissions. Signing out
