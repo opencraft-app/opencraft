@@ -14,6 +14,7 @@ import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboratio
 import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION } from "@opencraft/appserver-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
+import { ExecutionLeaseStore } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 import { EnvironmentLaunchIssuer } from "@opencraft/execution-environment/environment-delivery";
 import { createCodexEnvironmentLaunch } from "../../apps/codex-core/src/environment-launch.js";
@@ -318,6 +319,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       }
       if (frame.method === "turn/start") {
         const current = sessions.get(frame.params.threadId)!;
+        if (frame.params.clientUserMessageId === "msg-native-refused") {
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32602, message: "Invalid fixture input" } }));
+          return;
+        }
         if (!current.loaded || current.archived) {
           socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Thread is not loaded" } }));
           return;
@@ -736,6 +741,27 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(nativeParent.permissions, "bob-sandbox");
   assert.equal(nativeParent.env?.BOB_ONLY, "bob-only-value");
   assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
+  const refused = await rpc("native-refused-add", "thread/queue/add", {
+    threadId: parentId, clientUserMessageId: "msg-native-refused", input: [{ type: "text", text: "refused" }],
+  }, aliceContext);
+  const refusedId = refused.queuedSubmission.id;
+  const refusedRow = await until(
+    () => rpc("native-refused-find", "thread/queue/find", { threadId: parentId, queuedSubmissionId: refusedId }, aliceContext),
+    (value) => value.queuedSubmission?.delivery.nativeAdmission === "rejected",
+  );
+  assert.equal(refusedRow.queuedSubmission.state, "queued");
+  assert.equal(refusedRow.queuedSubmission.delivery.nativeAdmission, "rejected");
+  assert.equal(refusedRow.queuedSubmission.targetTurnId, null);
+  // Wait for the Gateway to consume the Bridge Host's definitive refusal.
+  const leaseDb = new DatabaseSync(join(root, "codex", "opencraft-host-state.sqlite"), { readOnly: true });
+  try {
+    const query = leaseDb.prepare("SELECT state, turn_id FROM execution_leases WHERE input_id=?");
+    const leases = await until(() => Promise.resolve(query.all("msg-native-refused")),
+      rows => rows.length > 0 && rows.every(row => row.state !== "pending"));
+    assert.deepEqual(leases.map(row => [row.state, row.turn_id]), [["rejected", null]]);
+  } finally { leaseDb.close(); }
+  assert.ok(!nativeParent.turns.some(turn => turn.items.some(item => item.clientId === "msg-native-refused")));
+  await rpc("native-refused-cancel", "thread/queue/delete", { threadId: parentId, queuedSubmissionId: refusedId }, aliceContext);
   const fullMode = await rpc("full-mode", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-full-mode", permissions: "opencraft:permission-mode:full",
     input: [{ type: "text", text: "full-mode" }],
@@ -1204,7 +1230,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       await attachment.close();
     });
 
-    await rt.test("a held row is redispatched with the initiator's permissions after the server restarts", async () => {
+    await rt.test("a held row is redispatched with the initiator's permissions after the server restarts", async (rt) => {
       attachment = await attachGateway(bridgeHost, bridgeToken);
       host = openGateway();
       host.subscribeMessage(collectReplies);
@@ -1216,25 +1242,54 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         threadId: parentId, clientUserMessageId: "msg-server-restart-gate",
         input: [{ type: "text", text: "server-restart-gate" }],
       }, aliceContext);
+      await assert.rejects(rpc("queue-with-start-id", "thread/queue/add", {
+        threadId: parentId, clientUserMessageId: "msg-server-restart-gate", input: [{ type: "text", text: "different intent" }],
+      }, aliceContext), /environment_launch_unavailable/);
       await new Promise((r) => setTimeout(r, 250));
+      const queuedInput = "msg-server-restart-bob";
       const held = await rpc("server-restart-held", "thread/queue/add", {
-        threadId: parentId, clientUserMessageId: "msg-server-restart-bob", permissions: "bob-sandbox",
+        threadId: parentId, clientUserMessageId: queuedInput, permissions: "bob-sandbox",
         input: [{ type: "text", text: "server-restart-bob" }],
       }, bobContext);
       await new Promise((r) => setTimeout(r, 300));
       const listed = await rpc("server-restart-list", "thread/queue/list", { threadId: parentId }, aliceContext);
       assert.equal(listed.data?.find((row: { id: string }) => row.id === held.queuedSubmission.id)?.pausedReason, "server-dispatch");
+      const dbPath = join(root, "codex", "opencraft-host-state.sqlite");
+      const attemptsDb = new DatabaseSync(dbPath);
+      let earlier: string;
+      try {
+        const leases = new ExecutionLeaseStore(attemptsDb);
+        assert.ok(leases.heldQueueSubmission(nativeId, queuedInput));
+        // Simulate an earlier attempt whose transport died without a start reply.
+        earlier = leases.begin(nativeId, queuedInput, "inc-1");
+        leases.outcome(nativeId, queuedInput, false);
+      } finally { attemptsDb.close(); }
+      const bobCompletes = Promise.withResolvers<void>();
+      rt.after(() => { release.resolve(); bobCompletes.resolve(); });
       await host.close();
       await attachment.close();
       release.resolve();
-      holdCompletion = undefined;
+      holdCompletion = { id: queuedInput, gate: bobCompletes.promise };
       await new Promise((r) => setTimeout(r, 400));
       attachment = await attachGateway(bridgeHost, bridgeToken);
       host = openGateway();
       host.subscribeMessage(collectReplies);
       await host.connect();
       await rpc("server-restart-again", "initialize", {}, aliceContext);
-      await new Promise((r) => setTimeout(r, 900));
+      const auditDb = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const read = auditDb.prepare("SELECT execution_id, state, turn_id FROM execution_leases WHERE thread_id=? AND input_id=?");
+        const rows = await until(() => Promise.resolve(read.all(nativeId, queuedInput)),
+          rows => rows.some(row => row.state === "active"));
+        const turn = nativeParent.turns.find(turn => turn.items.some(item => item.clientId === queuedInput));
+        assert.ok(turn);
+        assert.equal(rows.find(row => row.execution_id === earlier)?.state, "unknown");
+        assert.equal(rows.find(row => row.state === "active")?.turn_id, turn.id);
+      } finally {
+        auditDb.close();
+        holdCompletion = undefined;
+        bobCompletes.resolve();
+      }
       const history = await rpc("server-restart-read", "thread/read", { threadId: parentId, includeTurns: true }, aliceContext);
       assert.ok(history.thread.turns.some((turn: { items: { type: string; content?: { text?: string }[] }[] }) =>
         turn.items.some((item) => item.type === "userMessage" && item.content?.some((part) => part.text === "server-restart-bob"))));

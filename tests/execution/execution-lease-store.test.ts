@@ -108,6 +108,64 @@ test("a later queue admission cannot claim a native turn that was already runnin
   f.store.started("t", "new-turn", "queued-human", "engine");
   assert.equal(f.store.resolve({ threadId: "t", executionId: id }).status, "active", "the queued input can still start its own turn");
 });
+test("a queue start reply confirms only its own attempt after an uncertain earlier dispatch", t => {
+  const f = fixture(t), store = f.store;
+  store.capture("t", "queued", A, "accepted", "queue");
+  const previous = store.begin("t", "queued", "engine");
+  store.outcome("t", "queued", false);
+  const current = store.begin("t", "queued", "engine");
+  store.observedStart("t", "queued-turn", "engine");
+  store.observedInput("t", "queued-turn", "queued");
+  const resolve = (executionId: string) => store.resolve({ threadId: "t", executionId });
+  assert.equal(resolve(current).status, "unknown", "an input notification cannot distinguish two attempts");
+  store.acknowledgeStart("t", "queued-turn", "queued", current, "wrong-engine");
+  assert.equal(resolve(current).status, "unknown");
+  store.acknowledgeStart("t", "queued-turn", "queued", current, "engine");
+  const accepted = resolve(current);
+  assert.equal(accepted.status, "active");
+  if (accepted.status === "active") assert.equal(accepted.lease.turnId, "queued-turn");
+  assert.equal(resolve(previous).status, "unknown");
+  store.finished("t", "queued-turn");
+  assert.equal(resolve(current).status, "expired");
+});
+test("a late queue acknowledgement cannot retire a newer turn", t => {
+  const f = fixture(t), store = f.store;
+  store.capture("t", "queued", A, "accepted", "queue");
+  const earlier = store.begin("t", "queued", "engine");
+  store.observedStart("t", "earlier-turn", "engine");
+  store.finished("t", "earlier-turn");
+  store.capture("t", "next", B);
+  const current = store.begin("t", "next", "engine");
+  store.started("t", "later-turn", "next", "engine");
+  store.acknowledgeStart("t", "earlier-turn", "queued", earlier, "engine");
+  assert.equal(store.resolve({ threadId: "t", executionId: earlier }).status, "expired");
+  assert.equal(store.resolve({ threadId: "t", executionId: current }).status, "active");
+});
+test("a late queue acknowledgement without a terminal event cannot activate the old attempt", t => {
+  const f = fixture(t), store = f.store;
+  store.captureHeldQueue("t", "queued", A);
+  const earlier = store.begin("t", "queued", "engine");
+  store.observedStart("t", "earlier-turn", "engine");
+  store.capture("t", "next", B);
+  const current = store.begin("t", "next", "engine");
+  store.started("t", "later-turn", "next", "engine");
+  store.acknowledgeStart("t", "earlier-turn", "queued", earlier, "engine");
+  assert.equal(store.resolve({ threadId: "t", executionId: earlier }).status, "unknown");
+  assert.equal(store.resolve({ threadId: "t", executionId: current }).status, "active");
+});
+test("held queue provenance survives native binding without changing the intent of an existing input", t => {
+  const f = fixture(t), store = f.store;
+  store.capture("public", "start-input", A);
+  assert.equal(store.heldQueueSubmission("public", "start-input"), null);
+  assert.throws(() => store.captureHeldQueue("public", "start-input", A), /different execution intent/);
+  store.captureHeldQueue("public", "queue-input", A);
+  const original = store.heldQueueSubmission("public", "queue-input");
+  assert.ok(original);
+  store.captureHeldQueue("new-native", "queue-input", original);
+  const id = store.begin("new-native", "queue-input", "engine");
+  store.acknowledgeStart("new-native", "new-turn", "queue-input", id, "engine");
+  assert.equal(store.resolve({ threadId: "new-native", executionId: id }).status, "active");
+});
 test("a later queue admission with tied clocks cannot claim an already observed native turn", t => {
   const f=fixture(t),queue=new OpenCraftHostQueue(f.directory,f.owner.database);
   f.store.observedStart("t","existing-goal","engine");

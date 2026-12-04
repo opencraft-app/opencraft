@@ -436,7 +436,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         sessionMcp: preparation.sessionMcp ?? null,
         ...(preparation.permissions ? { permissions: preparation.permissions } : {}),
       }));
-      const turnId = text(started.turnId) || text(object(object(started.response).turn).id);
+      const turnId = text(object(started.turn).id) || text(started.turnId) || text(object(object(started.response).turn).id);
       preparation.settle(turnId ? "accepted" : "unknown", turnId || undefined);
       return started;
     } catch (error) {

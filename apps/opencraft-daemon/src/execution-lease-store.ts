@@ -227,6 +227,15 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
     const row = this.db.prepare("SELECT input_kind FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
     return row ? row.input_kind as ExecutionInputKind : null;
   }
+  /** Held dispatch must preserve queue semantics across public/native route binding. */
+  captureHeldQueue(threadId: string, inputId: string, value: ExecutionSubmission): void {
+    const kind = this.inputKind(threadId, inputId);
+    if (kind !== null && kind !== "queue") throw Error("Input is already recorded for a different execution intent");
+    this.capture(threadId, inputId, value, "accepted", "queue");
+  }
+  heldQueueSubmission(threadId: string, inputId: string): ExecutionSubmission | null {
+    return this.inputKind(threadId, inputId) === "queue" ? this.getSubmission(threadId, inputId) : null;
+  }
   getSubmission(threadId: string, inputId: string): ExecutionSubmission | null {
     const row = this.db.prepare("SELECT * FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
     return row ? executionSubmissionFromRow(row) : null;
@@ -256,20 +265,37 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
     if (this.inputKind(threadId, inputId) === "steer") return;
     this.db.transaction(() => this.bindExactInput(threadId, turnId, inputId, engineIncarnation));
   }
-  private bindExactInput(threadId: string, turnId: string, inputId: string, incarnation?: string): void {
+  /** A successful Host start reply identifies the exact admitted attempt.
+   * History and notifications name only the input, so they cannot use this path. */
+  acknowledgeStart(threadId: string, turnId: string, inputId: string, executionId: string, incarnation: string): void {
+    if (!threadId || !turnId || !inputId || !executionId || !incarnation || this.inputKind(threadId, inputId) !== "queue") return;
+    this.db.transaction(() => this.bindExactInput(threadId, turnId, inputId, incarnation, executionId));
+  }
+  private bindExactInput(threadId: string, turnId: string, inputId: string, incarnation?: string, executionId?: string): void {
     let existing = this.db.prepare("SELECT * FROM execution_leases WHERE thread_id=? AND turn_id=?").get(threadId, turnId);
     const placeholder = existing?.input_id === `native:${turnId}`;
+    if (executionId && existing?.engine_incarnation && existing.engine_incarnation !== incarnation) return;
     incarnation ??= typeof existing?.engine_incarnation === "string" ? existing.engine_incarnation : undefined;
     if (existing && !placeholder) {
+      if (executionId && existing.execution_id !== executionId) return;
       if (existing.input_id !== inputId) { this.outcome(threadId, inputId, true); return; }
       if (incarnation && existing.engine_incarnation !== null && existing.engine_incarnation !== incarnation) { this.suspend(threadId); return; }
       this.db.prepare("UPDATE execution_leases SET state=CASE WHEN ended_at_ms IS NULL THEN 'active' ELSE state END,engine_incarnation=COALESCE(engine_incarnation,?) WHERE execution_id=?")
         .run(incarnation ?? null, existing.execution_id!);
       return;
     }
-    const pending = this.db.prepare("SELECT * FROM execution_leases WHERE thread_id=? AND input_id=? AND turn_id IS NULL AND ended_at_ms IS NULL AND state IN ('pending','unknown') ORDER BY generation").all(threadId, inputId);
-    if (pending.length > 1) return; // No guess between uncertain attempts.
-    let target: (typeof pending)[number] | undefined = pending[0];
+    const pending = this.db.prepare(`SELECT l.*, (? IS NOT NULL AND EXISTS (
+        SELECT 1 FROM execution_leases later WHERE later.thread_id=l.thread_id
+        AND later.generation>l.generation AND later.turn_id!=?
+      )) AS later_turn
+      FROM execution_leases l WHERE l.thread_id=? AND l.input_id=? AND l.turn_id IS NULL
+      AND l.ended_at_ms IS NULL AND l.state IN ('pending','unknown') ORDER BY l.generation`)
+      .all(executionId ?? null, turnId, threadId, inputId);
+    if (!executionId && pending.length > 1) return; // No guess between uncertain attempts.
+    let target: (typeof pending)[number] | undefined = executionId
+      ? pending.find(row => row.execution_id === executionId && row.state === "pending" && row.engine_incarnation === incarnation)
+      : pending[0];
+    if (executionId && !target) return;
     // Queue provenance identifies the message sender, not the running Turn's
     // launcher. Mid-turn queue delivery has no new execution admission. Only a
     // lease admitted before Native observed this Turn may resolve its origin.
@@ -305,6 +331,8 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
     }
     if (!target || (incarnation && target.engine_incarnation !== null && target.engine_incarnation !== incarnation)) return;
     const endedAt = existing?.ended_at_ms ?? null;
+    // A late ACK cannot reactivate an earlier turn or retire a successor.
+    if (executionId && endedAt === null && target.later_turn) return;
     if (placeholder && existing!.execution_id !== target.execution_id) {
       // Retire an unbound observation, retaining the original pre-send lease,
       // generation, incarnation and process-birth interval across Gateway loss.
@@ -312,7 +340,7 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
         .run(existing!.execution_id!);
     }
     const clock=this.bootClock();
-    this.db.prepare("UPDATE execution_leases SET state='ended',ended_at_ms=?,ended_at_boot_ms=? WHERE thread_id=? AND execution_id!=? AND turn_id IS NOT NULL AND state IN ('active','unknown') AND ended_at_ms IS NULL")
+    if (!executionId || endedAt === null) this.db.prepare("UPDATE execution_leases SET state='ended',ended_at_ms=?,ended_at_boot_ms=? WHERE thread_id=? AND execution_id!=? AND turn_id IS NOT NULL AND state IN ('active','unknown') AND ended_at_ms IS NULL")
       .run(Date.now(), clock?.at ?? null, threadId, target.execution_id!);
     this.db.prepare("UPDATE execution_leases SET input_id=?,turn_id=?,engine_incarnation=COALESCE(engine_incarnation,?),state=?,ended_at_ms=?,ended_at_boot_ms=? WHERE execution_id=?")
       .run(inputId, turnId, incarnation ?? null, endedAt === null ? "active" : "ended", endedAt, existing?.ended_at_boot_ms ?? null, target.execution_id!);
