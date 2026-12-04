@@ -138,6 +138,8 @@ jobs:
         if: always() && steps.browser.outcome == 'success' && matrix.suite == 'browser-smoke'
       - run: npm run smoke:image-metadata-preview
         if: always() && steps.browser.outcome == 'success' && matrix.suite == 'browser-smoke'
+      - run: npm run smoke:sidebar-pagination
+        if: always() && steps.browser.outcome == 'success' && matrix.suite == 'browser-smoke'
       - run: npm run smoke:offline-startup-continuity
         if: always() && steps.browser.outcome == 'success' && matrix.suite == 'browser-smoke'
       - run: npm run test:queue-delivery-retry

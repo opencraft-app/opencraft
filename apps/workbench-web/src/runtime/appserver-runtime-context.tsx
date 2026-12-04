@@ -88,7 +88,7 @@ import { cachedComposerModelMetadata, composerCapabilitiesOptions, invalidateCom
 import { catalogCachedAt, managedCatalogDiscoveryPhase, mergeThreadCatalogPages, refreshThreadCatalogFirstPage, sidebarThreadCatalogQueryKey, threadCatalogPhase, type HostThreadCatalogState } from "./thread-catalog-query";
 
 import { subscribeHostCatalogReadiness } from "./host-catalog-readiness";
-import { canDisplayHostThreadCatalog, canReadHostThreadCatalog, managedHostCatalogSignature, type ManagedHostCatalogSource } from "./host-thread-catalog";
+import { canDisplayHostThreadCatalog, canReadHostThreadCatalog, loadMoreHostThreadCatalogs, managedHostCatalogSignature, type ManagedHostCatalogSource } from "./host-thread-catalog";
 import { PlatformAccountContributionRegistry } from "./platform-account-contributions";
 import { sidebarGoalActive, observeSidebarThreadGoals, sidebarGoalSignature, type SidebarGoalSource } from "./sidebar-thread-goals";
 
@@ -751,6 +751,7 @@ export interface MultiHostWorkbenchThread extends WorkbenchThread {
 export function useMultiHostThreadCatalog(): {
   readonly scheduleCatalogs: readonly HostScheduleCatalog[];
   readonly threads: readonly MultiHostWorkbenchThread[];
+  readonly directoryThreads: readonly MultiHostWorkbenchThread[];
   readonly searchSources: readonly ConversationSearchSource[];
   readonly isFetching: boolean;
   readonly catalogs: readonly HostThreadCatalogState[];
@@ -970,19 +971,32 @@ export function useMultiHostThreadCatalog(): {
       });
     }
   }, [hosts, querySignature, attentionRevision]);
-  const threads = useMemo(() => hosts.flatMap((host, index) =>
-    (displayable[index] ? threadCatalogDisplayRows(queries[index]?.data?.data.map(thread => projectAppServerThread(thread)),
-      savedCatalogs[index]?.value ?? null, {
+  const { threads, directoryThreads } = useMemo(() => {
+    const directoryOnly: MultiHostWorkbenchThread[] = [];
+    const threads = hosts.flatMap((host, index) => {
+      if (!displayable[index]) return [];
+      const fresh = queries[index]?.data?.data.map(thread => projectAppServerThread(thread));
+      const saved = savedCatalogs[index]?.value ?? null;
+      const rows = threadCatalogDisplayRows(fresh, saved, {
         readable: admitted[index] && phases[index] === "ready" && !queries[index]?.isError,
         activeThreadId: application.currentLocation.kind === "thread" && application.currentLocation.key.hostId === host.hostId
           ? application.currentLocation.key.threadId : undefined,
-      }) : []).map(({ thread, confirmed }) => {
+      });
       const server = legacyDirectServerProjectionFromHost({
         hostId: host.hostId,
         hostKind: host.kind,
         label: host.label,
       });
-      return {
+      if (saved && queries[index]?.hasNextPage) {
+        const visible = new Set(rows.map(({ thread }) => thread.id));
+        for (const { thread } of threadCatalogDisplayRows(fresh, saved, { includeSaved: true })) {
+          if (!visible.has(thread.id)) directoryOnly.push({
+            ...thread, ...server, connectionHostId: host.hostId, connectionHostLabel: host.label,
+            interactionAvailable: false,
+          });
+        }
+      }
+      return rows.map(({ thread, confirmed }) => ({
         ...thread,
         schedule: scheduleQueries[index]?.data?.schedules.find(plan => plan.threadId === thread.id),
         goalActive: goalSources.some(source => source.goals === application.registry.peekRuntime(host.hostId)?.resources.goals
@@ -994,8 +1008,12 @@ export function useMultiHostThreadCatalog(): {
         offlinePreviewable: host.hostId.startsWith("personal:") || host.hostId.startsWith("relay:"),
         connectionHostLabel: host.label,
         ...server,
-      };
-    })).sort((left, right) => right.updatedAt - left.updatedAt), [hosts, querySignature, savedCatalogs, attentionRevision, goalSources, goalRevision, scheduleSignature, application.currentLocation]);
+      }));
+    }).sort((left, right) => right.updatedAt - left.updatedAt);
+    const directoryThreads = directoryOnly.length === 0 ? threads
+      : [...threads, ...directoryOnly].sort((left, right) => right.updatedAt - left.updatedAt);
+    return { threads, directoryThreads };
+  }, [hosts, querySignature, savedCatalogs, attentionRevision, goalSources, goalRevision, scheduleSignature, application.currentLocation]);
   const searchScope = JSON.stringify(hosts.map((host, index) => [host.hostId,
     application.profiles.find(profile => profile.hostId === host.hostId)?.revision,
     host.kind === "remote-ssh" ? application.managedHostCatalog?.getAuthorizationEpoch() : null,
@@ -1109,20 +1127,21 @@ export function useMultiHostThreadCatalog(): {
       }];
     }),
     threads,
+    directoryThreads,
     searchSources,
     discovery: managedCatalogDiscoveryPhase(management),
     retryDiscovery: () => application.managedHostCatalog?.refresh() ?? Promise.resolve(),
     isFetching: queries.some((query) => query.isFetching),
     catalogs,
-    loadMore: async () => {
-      // An explicit action reads at most one page from each admitted source.
-      await Promise.all(queries.map(async (query, index) => {
-        const profile = application.hostProfiles.getSnapshot().profiles.find(value => value.hostId === hosts[index]!.hostId);
-        if (!profile || !canReadHostThreadCatalog(profile, application.registry.peekRuntime(profile.hostId)?.getSnapshot().phase,
-          application.managedHostCatalog?.getSnapshot() ?? management) || !query.hasNextPage || query.isFetching) return;
-        await query.fetchNextPage({ cancelRefetch: false });
-      }));
-    },
+    loadMore: () => loadMoreHostThreadCatalogs(queries.map((query, index) => {
+      const hostId = hosts[index]!.hostId;
+      return {
+        query,
+        currentProfile: () => application.hostProfiles.getSnapshot().profiles.find(profile => profile.hostId === hostId),
+        currentPhase: () => application.registry.peekRuntime(hostId)?.getSnapshot().phase,
+        currentManagement: () => application.managedHostCatalog?.getSnapshot() ?? management,
+      };
+    })),
     retry: async hostId => {
       // A view may retry its reader, never establish an idle SSH connection
       // or change the selected execution target. Recheck live admission.

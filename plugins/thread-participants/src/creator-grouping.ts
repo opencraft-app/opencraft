@@ -206,6 +206,7 @@ export class CreatorGrouping implements ThreadListGroupingContribution {
   }
 
   #creator(thread: ThreadListReference): { name: string | null; state: GroupState; actorId?: string } {
+    if (thread.creatorMetadataAvailable === false) return { name: null, state: "unknown" };
     const snapshot = this.participants.getSnapshot(thread.hostId, thread.threadId);
     const human = snapshot.data?.humanCreator;
     if (human) return { name: human.displayName, state: "known", actorId: human.actorId };

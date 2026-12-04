@@ -7,6 +7,8 @@ export interface ThreadListReference {
   readonly pinned?: boolean;
   /** Authenticated current-reader creation evidence; absence is unknown. */
   readonly createdByViewer?: boolean;
+  /** Cached navigation anchors cannot start a creator metadata read. */
+  readonly creatorMetadataAvailable?: boolean;
 }
 export interface ThreadListGroup {
   readonly id: string;

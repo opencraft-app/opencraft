@@ -85,6 +85,25 @@ export function canReadHostThreadCatalog(
   return profile.autoConnect || phase === "ready";
 }
 
+/** A reader gesture requests at most one page from each currently admitted Host. */
+export async function loadMoreHostThreadCatalogs(sources: readonly {
+  readonly currentProfile: () => HostConnectionProfile | undefined;
+  readonly currentPhase: () => string | undefined;
+  readonly currentManagement: () => ManagedHostCatalogSnapshot | null;
+  readonly query: {
+    readonly hasNextPage: boolean;
+    readonly isFetching: boolean;
+    fetchNextPage(options: { cancelRefetch: false }): Promise<unknown>;
+  };
+}[]): Promise<void> {
+  await Promise.all(sources.map(async ({ currentProfile, currentPhase, currentManagement, query }) => {
+    const profile = currentProfile();
+    if (!query.hasNextPage || query.isFetching || !profile
+      || !canReadHostThreadCatalog(profile, currentPhase(), currentManagement())) return;
+    await query.fetchNextPage({ cancelRefetch: false });
+  }));
+}
+
 /** A connection precondition failed before any catalog read could start. */
 export class HostThreadCatalogUnavailableError extends Error {
   readonly code = "HOST_THREAD_CATALOG_UNAVAILABLE" as const;

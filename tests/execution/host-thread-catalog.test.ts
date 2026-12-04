@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import test from "node:test";
 import { HostRuntimeRegistry, type AppServerWorkbenchRuntime, type HostConnectionProfile } from "@opencraft/workbench-runtime";
 import type { SshConnectionView } from "@opencraft/app-host-protocol";
-import { canDisplayHostThreadCatalog, canReadHostThreadCatalog, HostThreadCatalogUnavailableError, managedHostCatalogSignature, readHostThreadCatalog, type ManagedHostCatalogSnapshot } from "../../apps/workbench-web/src/runtime/host-thread-catalog.js";
+import { canDisplayHostThreadCatalog, canReadHostThreadCatalog, HostThreadCatalogUnavailableError, loadMoreHostThreadCatalogs, managedHostCatalogSignature, readHostThreadCatalog, type ManagedHostCatalogSnapshot } from "../../apps/workbench-web/src/runtime/host-thread-catalog.js";
 import { retryHostThreadCatalogQuery } from "../../apps/workbench-web/src/runtime/use-host-thread-catalog-queries.js";
 
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; }
@@ -302,6 +302,25 @@ test("cancelled or revoked first replies never expose private first-page rows", 
       assert.deepEqual(progress, []); assert.deepEqual(h.calls, ["connect", "thread/list"]);
     } finally { await h.registry.dispose(); }
   }
+});
+
+test("sidebar continuation requests one page only from currently admitted Hosts with pages left", async () => {
+  const requests: string[] = [];
+  const source = (name: string, hasNextPage: boolean, isFetching: boolean, admitted: boolean) => ({
+    currentProfile: () => profile,
+    currentPhase: () => "idle",
+    currentManagement: () => ({ available: true, authenticated: admitted, items: [row], legacyServers: [], refreshing: false, error: null }),
+    query: { hasNextPage, isFetching, async fetchNextPage(options: { cancelRefetch: false }) {
+      assert.deepEqual(options, { cancelRefetch: false });
+      requests.push(name);
+    } },
+  });
+  await loadMoreHostThreadCatalogs([
+    source("direct", true, false, true), source("local", true, false, true),
+    source("in-flight", true, true, true), source("exhausted", false, false, true),
+    source("revoked", true, false, false),
+  ]);
+  assert.deepEqual(requests, ["direct", "local"]);
 });
 
 test("connection preconditions do not enter the query retry backoff", () => {
