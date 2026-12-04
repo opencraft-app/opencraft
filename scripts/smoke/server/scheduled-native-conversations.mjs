@@ -68,24 +68,29 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         }, label);
 
       await web.request("thread/resume", { threadId, excludeTurns: true });
-      const legacy = await web.request("opencraft/schedules/save", {
+      const legacySchedule = {
         threadId,
         expectedRevision: 0,
         prompt: "Legacy plan must not overlap",
         nextRunAt: Date.now() + 3_600_000,
         intervalMinutes: 60,
         timeZone: "UTC",
-      });
-      assert.equal(legacy.schedule.status, "active");
-      await assert.rejects(
-        create("Conflicting automation", Date.now() + 6_000, "legacy-conflict"),
-        /LEGACY_SCHEDULE_CONFLICT/u,
-      );
-      await web.request("opencraft/schedules/action", {
-        threadId,
-        expectedRevision: legacy.schedule.revision,
-        action: "delete",
-      });
+      };
+      if (web.initialized.capabilities?.extensions?.["opencraft/conversation-schedules"]) {
+        const legacy = await web.request("opencraft/schedules/save", legacySchedule);
+        assert.equal(legacy.schedule.status, "active");
+        await assert.rejects(
+          create("Conflicting automation", Date.now() + 6_000, "legacy-conflict"),
+          /LEGACY_SCHEDULE_CONFLICT/u,
+        );
+        await web.request("opencraft/schedules/action", {
+          threadId,
+          expectedRevision: legacy.schedule.revision,
+          action: "delete",
+        });
+      } else {
+        await assert.rejects(web.request("opencraft/schedules/save", legacySchedule), { code: -32601, message: /unsupported/u });
+      }
 
       const prompt = `Scheduled ${engine} idle input`;
       const at = Date.now() + 6_000;

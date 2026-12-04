@@ -36,12 +36,32 @@ docker compose run --rm --no-deps \
 ```
 
 Keep the JSON receipt with the backup. It reports imported and archived totals
-for plans and runs and the SHA-256 of `legacy-automation-archive.json`. The archive
+for plans and runs and the SHA-256 of `legacy-automation-archive.json`. The
+importer copies convertible plans and their run history into the Server
+database. Records such as deleted plans, orphaned runs and targets outside
+the supported installation engines are accounted for in the archive. The archive
 contains private plan configuration and run details, including each original
 occurrence ID. Repeating the import with the same source returns the same
 receipt. An indication of changed source data requires reconciliation before
 continuing. The maintenance entry also fences any Codex queue row that matches
-an archived schedule occurrence, so the ordinary queue cannot resubmit it.
+a legacy schedule occurrence, so the ordinary queue cannot resubmit it.
+
+An imported plan starts with execution disabled. A legacy display name gives
+no authority to run the plan. An admitted Human with the existing conversation
+and automation permissions can inspect it with `opencraft automation list` and
+`opencraft automation show <id>`, then authorize it in place:
+
+```sh
+opencraft automation reauthorize <id> --revision <revision> --key <stable-key>
+```
+
+An active plan becomes eligible at its saved next time once the grant has been
+issued. Paused and completed plans remain disabled. The current conversation
+must allow any explicit permission profile saved by the old plan. The scheduler
+uses the original timing rules and retains the occurrence ID on each imported
+run. Use `automation runs` and `automation reconcile` to inspect unresolved
+records. Explicit review keeps the original receipt and requires a subsequent
+resume.
 
 For rollback, stop the new owners and retain their last state and receipt for
 reconciliation. Restore the pre-cutover backup, then run

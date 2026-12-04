@@ -3,7 +3,7 @@ import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
 import type { AutomationAuthorityProjection, AutomationCaller, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { AutomationInput, AutomationOperation, AutomationResult } from './orchestration-runtime-contract.js';
-import { parseNewConversationTarget, AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, parseScriptAutomationTarget, type Automation, type AutomationRun } from './automation.js';
+import { parseNewConversationTarget, AutomationError, automationOccurrence, importedOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, parseScriptAutomationTarget, type Automation, type AutomationRun } from './automation.js';
 export { AutomationError };
 
 export interface AutomationStorage {
@@ -15,6 +15,7 @@ export type AutomationInspection = {
   observedAllocation?: ConversationRef;
 };
 export interface AutomationExecution {
+  canManageImported?(ref: ConversationRef, context: ActorContext): boolean;
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope>;
   authorizeNew?(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
@@ -73,6 +74,13 @@ export class ProjectAutomations {
     const body = automationRecord(input);
     let scope: AutomationGrantScope | undefined;
     let priorGrantId: string | undefined;
+    if (this.execution.canManageImported && !caller.authorityId && command !== 'create') {
+      const id = command === 'list' ? undefined : automationText(body.id);
+      const imports = await this.call('unassignedImports', { id });
+      const visibleImports = imports.filter(({ ref }) => this.execution.canManageImported!(ref, caller.context))
+        .map(({ id }) => id);
+      caller = { ...caller, visibleImports };
+    }
     if (command === 'reauthorize' || command === 'update' && (body.reference !== undefined || body.prompt !== undefined)) {
       automationFields(body, command === 'reauthorize' ? ['id', 'revision'] : ['id', 'revision', 'reference', 'prompt', 'schedule']);
       if (body.schedule !== undefined) parseAutomationSchedule(body.schedule);
@@ -200,7 +208,8 @@ export class ProjectAutomations {
       const now=this.now(),values=await this.call('eligible',{});
       for(const value of values) {
         if(this.closing)break;
-        const occurrence=automationOccurrence(value.schedule,now,value.scheduledAfter);
+        const occurrence = value.schedule.kind === 'imported'
+          ? importedOccurrence(value, now) : automationOccurrence(value.schedule, now, value.scheduledAfter);
         if (occurrence) {
           try { await this.launch(value, occurrence); }
           catch (error) {
@@ -220,6 +229,7 @@ export class ProjectAutomations {
     return {items:results};
   }
   private async reconcileRun(run: AutomationRun, resumeDelivery = false): Promise<AutomationRun> {
+    if (!run.grantId && run.result && typeof run.result === 'object' && 'legacy' in run.result) return run;
     const outcome = await this.execution.inspect(run).catch(() => null);
     if (outcome?.observedAllocation && resumeDelivery && !this.closing && this.execution.resumeNewConversation) {
       const resumed = await this.execution.resumeNewConversation(run, outcome.observedAllocation);

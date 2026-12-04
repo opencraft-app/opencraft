@@ -12,6 +12,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { isRuntimeMachineId, validScheduleCalendar, validScheduleWindow } from "@opencraft/appserver-protocol";
+import { conversationRef } from "@opencraft/appserver-protocol/collaboration";
+import { importedRunKey, parseExistingConversationTarget, type Automation, type AutomationRun } from "../../packages/access-control/src/automation.js";
+import { writeImportedAutomations } from "../../packages/access-control/src/automation-import.js";
+import { openServerDatabase } from "../../packages/storage-node/src/server/index.js";
 import { openConversationScheduleStore } from "@opencraft/host-schedules";
 import { acquireProcessWriter } from "@opencraft/sqlite-node";
 import { OpenCraftHostStateDatabase } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
@@ -77,9 +82,66 @@ function decode(value: unknown, states: ReadonlySet<string>, source: string) {
   return { value: parsed, state, id: parsed.id, threadId: parsed.threadId };
 }
 
-function snapshot(stores: ReturnType<typeof scheduleStores>) {
+function projectPlan(plan: ReturnType<typeof decode>, id: string, source: typeof sources[number], machineId: string | null): Automation | null {
+  if (!machineId || plan.state === "deleted") return null;
+  const value = plan.value as Record<string, unknown>;
+  const nextRunAt = value.nextRunAt;
+  const intervalMinutes = value.intervalMinutes ?? null;
+  const calendar = value.calendar ?? null;
+  const window = value.window ?? null;
+  const skills = value.skills ?? [];
+  const { timeZone, revision, updatedAt, createdBy, permissions } = value;
+  if (typeof nextRunAt !== "number" || !Number.isSafeInteger(nextRunAt) || nextRunAt < 0
+    || typeof timeZone !== "string" || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1
+    || typeof updatedAt !== "number" || !Number.isSafeInteger(updatedAt) || updatedAt < 0
+    || (intervalMinutes !== null && (typeof intervalMinutes !== "number" || !Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 525600))
+    || (calendar !== null && (!validScheduleCalendar(calendar) || intervalMinutes !== null))
+    || (window !== null && !validScheduleWindow(window))
+    || (createdBy != null && typeof createdBy !== "string") || (permissions != null && typeof permissions !== "string")
+    || !Array.isArray(skills) || skills.length > 32 || skills.some(skill => typeof skill !== "string" || !skill.trim() || skill.length > 512))
+    return null;
+  if (plan.state !== "active" && plan.state !== "paused" && plan.state !== "completed") return null;
+  const engine = source === "agent" ? "dsh" : source;
+  if (engine === "dsh" && plan.threadId.startsWith("dsh_acp_")) return null;
+  const serverId = `server:${machineId}:${engine}`;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone }).format(nextRunAt);
+    conversationRef({ serverId, threadId: plan.threadId });
+    const suffix = skills.length ? `
+
+Use these installed skills for this task: ${skills.join(", ")}` : "";
+    const target = parseExistingConversationTarget({ kind: "existing-conversation", threadId: plan.threadId,
+      prompt: typeof value.prompt === "string" ? value.prompt + suffix : value.prompt });
+    return {
+      id, serverId, projectId: null, creatorActorId: "", revision, enabled: false, grantId: "",
+      blockedReason: "authorization_required", permissionProfile: permissions ?? "",
+      target: { ...target, environment: source === "codex" ? "local-codex" : "opencraft-server" },
+      schedule: { kind: "imported", nextRunAt, anchorAt: nextRunAt, intervalMinutes, timeZone, calendar, window },
+      legacy: { scheduleId: plan.id, status: plan.state, createdBy: createdBy ?? null, permissions: permissions ?? null, skills },
+      concurrencyPolicy: "skip", failurePolicy: { consecutiveFailures: 3 }, createdAt: updatedAt,
+    };
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof TypeError || (error instanceof Error && "code" in error)) return null;
+    throw error;
+  }
+}
+
+function projectionRun(task: Automation, run: ReturnType<typeof decode>): AutomationRun | null {
+  const value = run.value as Record<string, unknown>;
+  if (typeof value.scheduledAt !== "number" || !Number.isSafeInteger(value.scheduledAt) || value.scheduledAt < 0) return null;
+  const state = run.state === "completed" || run.state === "failed" ? run.state
+    : run.state === "reviewed" ? "skipped" : "unknown";
+  return {
+    key: importedRunKey(task.id, run.id), occurrenceId: run.id, automationId: task.id,
+    revision: task.revision, state, at: value.scheduledAt, result: { legacy: run.value },
+  };
+}
+
+function snapshot(stores: ReturnType<typeof scheduleStores>, machineId: string | null = null) {
   const plans = [],
     runs = [];
+  const tasks = new Map<string, Automation>();
+  const history: AutomationRun[] = [];
   for (const { source, path } of stores) {
     const { database } = openConversationScheduleStore(path, "read");
     try {
@@ -87,18 +149,26 @@ function snapshot(stores: ReturnType<typeof scheduleStores>) {
         const plan = decode(row.value, planStates, source);
         if (row.thread_id !== plan.threadId) throw new Error(`Legacy plan thread identity mismatch: ${source}`);
         const id = "legacy-" + digest(JSON.stringify([source, plan.threadId, plan.id])).slice(0, 32);
-        plans.push({ source, id, disposition: "archived", value: plan.value });
+        const task = projectPlan(plan, id, source, machineId);
+        if (task) tasks.set(JSON.stringify([source, plan.threadId, plan.id]), task);
+        plans.push({ source, id, disposition: task ? "imported" : "archived", value: plan.value });
       }
       for (const row of database.prepare("SELECT id, thread_id, value FROM schedule_runs ORDER BY id").all()) {
         const run = decode(row.value, runStates, source);
         if (row.id !== run.id || row.thread_id !== run.threadId)
           throw new Error(`Legacy occurrence identity mismatch: ${source}`);
         const requiresReconciliation = run.state === "unknown" || changesOnRestore.has(run.state);
+        const task = tasks.get(JSON.stringify([source, run.threadId, (run.value as Record<string, unknown>).scheduleId]));
+        const projection = task ? projectionRun(task, run) : null;
+        if (projection) {
+          history.push(projection);
+          if (projection.state === "unknown") task!.reviewRunKey ??= projection.key;
+        }
         runs.push({
           source,
           occurrenceId: run.id,
           threadId: run.threadId,
-          disposition: "archived",
+          disposition: projection ? "imported" : "archived",
           requiresReconciliation,
           value: run.value,
         });
@@ -107,7 +177,8 @@ function snapshot(stores: ReturnType<typeof scheduleStores>) {
       database.close();
     }
   }
-  return { version: 1, sources: stores.map(({ source }) => source), plans, runs };
+  const archive = { version: 1, sources: stores.map(({ source }) => source), plans, runs };
+  return { archive, tasks: [...tasks.values()], history };
 }
 
 function publishArchive(directory: string, bytes: string) {
@@ -140,7 +211,7 @@ function publishArchive(directory: string, bytes: string) {
   }
 }
 
-function fenceCodexQueue(directory: string, runs: ReturnType<typeof snapshot>["runs"]) {
+function fenceCodexQueue(directory: string, runs: ReturnType<typeof snapshot>["archive"]["runs"]) {
   const codexRuns = runs.filter(({ source }) => source === "codex");
   if (!codexRuns.length) return;
   const candidates = ["opencraft-host-state.sqlite", "codex-host-queue.sqlite"]
@@ -222,11 +293,14 @@ if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077
 }
 
 const releases = [];
+const lock = info(join(directory, "server.lock"));
+if (lock && (!lock.isFile() || lock.nlink !== 1)) throw new Error("Writer lock must be an unlinked regular file: server.lock");
+const server = action === "import" ? await openServerDatabase(directory) : undefined;
 try {
   // Gateway owns server.lock. The other locks cover the independent Linux
   // and Compose Host owners when present in this installation.
   for (const name of [
-    "server.lock",
+    ...(server ? [] : ["server.lock"]),
     "native-host.lock",
     "pi-owner.lock",
     "agent/.daemon-storage-owner.lock",
@@ -241,18 +315,21 @@ try {
     releases.push(acquireProcessWriter(path));
   }
   const stores = scheduleStores(directory);
-  const archive = snapshot(stores);
-  if (action === "import") {
+  const identityPath = join(directory, "machine-id");
+  const machineId = info(identityPath) ? readFileSync(identityPath, "utf8").trim() : null;
+  const { archive, tasks, history } = snapshot(stores, isRuntimeMachineId(machineId) ? machineId : null);
+  if (server) {
     const bytes = JSON.stringify(archive) + "\n";
     publishArchive(directory, bytes);
     fenceCodexQueue(directory, archive.runs);
+    writeImportedAutomations(server.database, tasks, history);
     console.log(
       JSON.stringify({
         version: archive.version,
         archive: archiveName,
         sha256: digest(bytes),
-        plans: { imported: 0, archived: archive.plans.length },
-        runs: { imported: 0, archived: archive.runs.length },
+        plans: { imported: tasks.length, archived: archive.plans.length - tasks.length },
+        runs: { imported: history.length, archived: archive.runs.length - history.length },
       }),
     );
   } else {
@@ -260,5 +337,9 @@ try {
     console.log(JSON.stringify(fenceRestoredStores(stores)));
   }
 } finally {
-  for (const release of releases.reverse()) release();
+  try {
+    for (const release of releases.reverse()) release();
+  } finally {
+    await server?.close();
+  }
 }

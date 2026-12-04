@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { CONVERSATION_SCHEDULE_MIGRATIONS } from "@opencraft/host-schedules";
 import { OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
+import { openServerDatabase } from "@opencraft/storage-node/server";
 import { ThreadQueueStore } from "@opencraft/thread-queue";
 import { acquireProcessWriter, nodeSqlDatabase, openManagedDatabase } from "@opencraft/sqlite-node";
 
@@ -80,6 +81,7 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     }
     db.close();
   }
+  await writeFile(join(source, "machine-id"), "1ec536df-8c2d-4353-8ff2-306201de0311\n");
   const host = openLegacyCodexQueue(source);
   const queue = new ThreadQueueStore(nodeSqlDatabase(host));
   const queuedInput = [{ type: "text", text: "Scheduled input already staged by the old owner" }];
@@ -97,8 +99,8 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
   }
   const result = await run(source, "import");
   assert.deepEqual(await run(source, "import"), result);
-  assert.deepEqual(result.plans, { imported: 0, archived: 2 });
-  assert.deepEqual(result.runs, { imported: 0, archived: 2 });
+  assert.deepEqual(result.plans, { imported: 2, archived: 0 });
+  assert.deepEqual(result.runs, { imported: 1, archived: 1 });
   const archive = JSON.parse(await readFile(join(source, result.archive), "utf8"));
   assert.deepEqual(
     archive.plans.map((row: any) => row.value),
@@ -110,6 +112,28 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     [orphan, occurrence],
   );
   assert.equal(archive.runs[1].requiresReconciliation, true);
+
+  const server = await openServerDatabase(source);
+  try {
+    const codexId = archive.plans.find((plan: any) => plan.source === "codex").id;
+    const task = JSON.parse(String(server.database.prepare("SELECT value FROM project_automations WHERE id=?").get(codexId)?.value));
+    assert.equal(task.blockedReason, "authorization_required");
+    assert.equal(task.enabled, false);
+    assert.equal(task.grantId, "");
+    assert.equal(task.creatorActorId, "");
+    assert.equal(task.legacy.createdBy, active.createdBy);
+    assert.equal(task.legacy.permissions, active.permissions);
+    assert.deepEqual(task.legacy.skills, active.skills);
+    assert.equal(task.schedule.nextRunAt, at);
+    assert.deepEqual(task.schedule.window, active.window);
+    const run = JSON.parse(String(server.database.prepare("SELECT value FROM automation_runs WHERE key=?").get(task.reviewRunKey)?.value));
+    assert.equal(run.occurrenceId, occurrence.id);
+    assert.equal(run.state, "unknown");
+    assert.deepEqual(run.result.legacy, occurrence);
+    assert.equal(server.database.prepare("SELECT COUNT(*) AS count FROM automation_grants").get()?.count, 0);
+  } finally {
+    await server.close();
+  }
 
   assert.deepEqual(await run(restored, "prepare-rollback"), { plansPaused: 1, occurrencesFenced: 1 });
   assert.deepEqual(await run(restored, "prepare-rollback"), { plansPaused: 0, occurrencesFenced: 0 });

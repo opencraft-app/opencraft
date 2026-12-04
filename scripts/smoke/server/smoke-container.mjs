@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chown, lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -262,8 +262,35 @@ try {
   compose(['stop', '-t', '30', 'gateway']);
   assert.equal(docker(['inspect', '-f', '{{.State.ExitCode}}', liveGateway]), '0',
     'Gateway still shuts down cleanly when the workspace links respond');
+  // Exercise the shipped offline command under the Compose deployment UID and
+  // bind mount. The Host must leave the original legacy DB intact on restart.
+  compose(['stop', '-t', '30']);
+  const legacy = join(data, 'pi', 'conversation-schedules.sqlite');
+  execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+    import { openConversationScheduleStore } from '@opencraft/host-schedules';
+    const { database } = openConversationScheduleStore(process.argv[1], "write");
+    const threadId = 'pi_cutover_fixture', at = Date.now();
+    database.prepare('INSERT INTO schedules VALUES(?,?)').run(threadId, JSON.stringify({
+      id:'compose-cutover', threadId, nextRunAt:at+3600000, intervalMinutes:60, timeZone:'UTC',
+      status:'paused', revision:2, createdBy:'Legacy Display Name', updatedAt:at, prompt:'Compose cutover'
+    }));
+    database.close();
+  `, legacy], { cwd: root });
+  if (process.getuid() === 0) await chown(legacy, deploymentUid, deploymentGid);
+  const fingerprint = async () => createHash('sha256').update(await readFile(legacy)).digest('hex');
+  const beforeImport = await fingerprint();
+  const importSchedules = () => JSON.parse(compose(['run', '--rm', '--no-deps', '-T', '--entrypoint',
+    '/opt/opencraft/bin/node', 'gateway', '/opt/opencraft/runtime/automation-migrate.mjs', data, 'import']));
+  const receipt = importSchedules();
+  assert.deepEqual(receipt.plans, { imported: 1, archived: 0 });
+  assert.deepEqual(receipt.runs, { imported: 0, archived: 0 });
+  assert.deepEqual(importSchedules(), receipt);
+  compose(['up', '-d', '--no-build', '--wait']);
+  await ready();
+  await smokeCodexAppHost(origin, null, { legacyScheduleProbeOnly: true });
+  assert.equal(await fingerprint(), beforeImport);
   passed = true;
-  console.log(JSON.stringify({ ok: true, origin, services, persistence: true,
+  console.log(JSON.stringify({ ok: true, origin, services, persistence: true, legacyImport: receipt.plans.imported,
     gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true, handsRecovery: true,
     agentIncarnations: [agents.brain.incarnation.id, restarted.incarnation.id, reincarnated.incarnation.id], criticalChildExit: true }));
 } catch (error) {

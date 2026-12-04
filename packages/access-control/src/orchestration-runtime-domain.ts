@@ -176,6 +176,9 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
             case "grant":
               result = automation.grantCommand(input.caller, input.command, input.body, input.key);
               break;
+            case "unassignedImports":
+              result = automation.unassignedImports(input.id);
+              break;
             case "eligible":
               result = automation.eligible();
               break;

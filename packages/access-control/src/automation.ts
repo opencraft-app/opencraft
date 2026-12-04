@@ -1,5 +1,7 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
-import { isConversationInitialPermissionMode, type AutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { sha256Hex } from './portable-crypto.js';
+import { nextCalendarRun, nextIntervalRun } from '@opencraft/appserver-protocol';
+import { isConversationInitialPermissionMode, type AutomationSchedule, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
   | ((ExistingConversationAutomationTarget | NewConversationAutomationTarget) & { environment: string })
@@ -8,10 +10,11 @@ export type AutomationTarget =
   | ScriptAutomationTarget;
 export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
-  schedule: AutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
-  blockedReason?: 'grant_revoked' | 'target_access_revoked' | 'permissions_changed';
+  schedule: AutomationSchedule | ImportedAutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
+  legacy?: { scheduleId: string; status: 'active' | 'paused' | 'completed'; createdBy: string | null; permissions: string | null; skills: string[] };
   scheduledAfter?: number;
   reviewRunKey?: string;
+  blockedReason?: 'authorization_required' | 'grant_revoked' | 'target_access_revoked' | 'permissions_changed';
   concurrencyPolicy: 'skip'; failurePolicy: { consecutiveFailures: 3 }; createdAt: number;
 }
 export type AutomationRunState = 'planned' | 'admitted' | 'running' | 'completed' | 'failed' | 'unknown' | 'skipped';
@@ -74,6 +77,23 @@ export function parseAutomationSchedule(value: unknown): AutomationSchedule {
   try { localMinute(0,timezone); } catch { throw new AutomationError('invalid_timezone'); }
   return {kind:'cron',expression,timezone};
 }
+export function importedOccurrence(value: Automation, now: number): string | null {
+  if (value.schedule.kind !== 'imported' || !value.legacy) return null;
+  const at = value.schedule.nextRunAt;
+  return at !== null && at <= now ? `schedule:${value.legacy.scheduleId}:${at}` : null;
+}
+
+export function nextImportedOccurrence(schedule: ImportedAutomationSchedule, after: number): number | null {
+  if (schedule.calendar) return nextCalendarRun(schedule.calendar, schedule.timeZone, after, schedule.window);
+  if (schedule.intervalMinutes !== null)
+    return nextIntervalRun(schedule.anchorAt, schedule.intervalMinutes, schedule.timeZone, after, schedule.window);
+  return null;
+}
+
+export function importedRunKey(id: string, occurrenceId: string): string {
+  return automationRunKey(id, 1, 'legacy-' + sha256Hex(occurrenceId).slice(0, 32));
+}
+
 /** Only the current minute is eligible. No historic catch-up. Fold selects the earliest UTC instant. */
 export function automationOccurrence(schedule: AutomationSchedule, now: number, after = -Infinity): string | null {
   if (schedule.kind === 'once') return schedule.at > after && now >= schedule.at && now < schedule.at + 60_000 ? `utc-${schedule.at}` : null;

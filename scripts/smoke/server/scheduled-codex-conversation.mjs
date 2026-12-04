@@ -39,11 +39,13 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
   ])).stdout);
   const imported = await migrate(dataDirectory, "import");
   assert.deepEqual(await migrate(dataDirectory, "import"), imported);
-  assert.equal(imported.plans.imported + imported.plans.archived, 2);
-  assert.equal(imported.runs.imported + imported.runs.archived, 2);
+  assert.deepEqual(imported.plans, { imported: 2, archived: 0 });
+  assert.deepEqual(imported.runs, { imported: 2, archived: 0 });
   const archive = JSON.parse(await readFile(join(dataDirectory, imported.archive), "utf8"));
-  const legacyPlan = archive.plans.find((plan) => plan.value.id === seed.scheduleId)?.value;
-  assert.deepEqual(archive.plans.find((plan) => plan.source === "pi")?.value, fixture.pausedPi);
+  const codexImport = archive.plans.find((plan) => plan.value.id === seed.scheduleId);
+  const piImport = archive.plans.find((plan) => plan.source === "pi");
+  const legacyPlan = codexImport.value;
+  assert.deepEqual(piImport.value, fixture.pausedPi);
   assert.equal(legacyPlan.intervalMinutes, 1);
   assert.equal(legacyPlan.nextRunAt, seed.dueAt + 60_000);
   assert.ok(legacyPlan.window.endAt > legacyPlan.nextRunAt);
@@ -87,14 +89,39 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     }
 
     const before = await history(web);
-    const at = Date.now() + 8_000;
-    const task = await create(seed.scheduledPrompt, at, "after-expired-authorization");
+    const at = legacyPlan.nextRunAt;
+    const imported = await cli("automation", "show", codexImport.id);
+    assert.equal(imported.enabled, false);
+    assert.equal(imported.blockedReason, "authorization_required");
+    assert.equal(imported.grantId, "");
+    assert.equal(imported.target.threadId, threadId);
+    assert.equal(imported.schedule.nextRunAt, at);
+    assert.equal(imported.schedule.intervalMinutes, 1);
+    assert.deepEqual(imported.schedule.window, legacyPlan.window);
+    assert.equal(imported.legacy.status, "active");
+    const piTask = await cli("automation", "show", piImport.id);
+    assert.equal(piTask.enabled, false);
+    assert.equal(piTask.blockedReason, "authorization_required");
+    assert.equal(piTask.legacy.status, "paused");
+    assert.equal(piTask.schedule.nextRunAt, fixture.pausedPi.nextRunAt);
+    assert.equal(piTask.schedule.timeZone, "Asia/Shanghai");
+    const historical = await runs(imported.id);
+    assert.deepEqual(new Set(historical.map(run => run.occurrenceId)), new Set([fixture.firstRun.id, fixture.run.id]));
+    assert.equal(historical.find(run => run.occurrenceId === fixture.run.id).state, "failed");
+    await assert.rejects(cli("automation", "resume", imported.id, "--key", "missing-grant"), /authorization_required/iu);
+    const reauthorize = () => cli("automation", "reauthorize", imported.id, "--revision", String(imported.revision), "--key", "reauthorize-import");
+    const task = await reauthorize();
+    assert.equal(task.id, imported.id);
+    assert.equal(task.enabled, true);
+    assert.equal(task.creatorActorId, fixture.actorId);
+    assert.notEqual(task.grantId, "");
+    assert.deepEqual(await reauthorize(), task);
+    assert.deepEqual(await runs(task.id), historical);
     assert.equal((await cli("automation", "show", task.id)).grantId, task.grantId);
     assert.equal(
       (await cli("automation", "list")).items.find((item) => item.id === task.id)?.target.threadId,
       threadId,
     );
-    assert.equal((await create(seed.scheduledPrompt, at, "after-expired-authorization")).id, task.id);
     const api = await browser.call("/__opencraft_actors/collaboration/automations", {
       command: "show",
       arguments: { id: task.id },
@@ -105,14 +132,17 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     assert.equal((await browser.call("/__opencraft_actors/me")).status, 401);
     assert.ok(Date.now() < at, "The Human must log out before the occurrence becomes due");
     web.close();
-    const idle = await waitRun(
-      task.id,
-      (run) => run?.state === "completed" || run?.state === "failed",
-      "idle occurrence must settle with native evidence",
-    );
+    const naturalOccurrence = "schedule:" + seed.scheduleId + ":" + at;
+    const idle = await waitFor(async () => {
+      const run = (await runs(task.id)).find(row => row.occurrenceId === naturalOccurrence);
+      return { done: run?.state === "completed" || run?.state === "failed", value: run };
+    }, "migrated scheduled occurrence must settle", 90_000);
     assert.equal(idle.state, "completed", JSON.stringify(idle));
-    assert.equal(idle.occurrenceId, "utc-" + at);
     assert.equal(idle.result?.mode, "queue");
+    const pause = await cli("automation", "pause", task.id, "--key", "pause-imported-interval");
+    assert.equal(pause.enabled, false);
+    assert.equal(pause.schedule.nextRunAt, at + 60_000);
+    assert.equal((await runs(task.id)).filter(run => run.occurrenceId === naturalOccurrence).length, 1);
     const reader = await fixture.login();
     let client = await connect(origin, reader.browser.cookie);
     try {
@@ -126,8 +156,8 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         newTurns: after.filter((turn) => !previousIds.has(turn.id)).length,
       });
       assert.equal(
-        fixture.modelRequests.filter((entry) => !entry.title && entry.text === seed.scheduledPrompt).length,
-        1,
+        fixture.modelRequests.filter((entry) => !entry.title && entry.text.includes(seed.scheduledPrompt)).length,
+        2,
       );
       const delivered = after.find((turn) => turn.id === idle.result.targetTurnId);
       assert.equal(delivered?.status, "completed");

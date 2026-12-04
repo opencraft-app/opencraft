@@ -216,6 +216,15 @@ export class ThreadOrchestrationBroker {
       || actions.some(action => !this.collaboration.conversationAllowed(context, ref, action)))
       throw new CollaborationError(403, 'automation_resource_denied');
   }
+  canManageImportedAutomation(ref: ConversationRef, context: ActorContext): boolean {
+    try {
+      this.assertAutomationAccess(context, ref, true);
+      return true;
+    } catch (error) {
+      if (error instanceof CollaborationError && error.status === 403) return false;
+      throw error;
+    }
+  }
   private async assertNoLegacySchedule(threadId: string, serverId?: string): Promise<void> {
     if (this.legacySchedulesRetired) return;
     if (!this.legacySchedule) throw new CollaborationError(503, 'legacy_schedule_inspection_unavailable');
