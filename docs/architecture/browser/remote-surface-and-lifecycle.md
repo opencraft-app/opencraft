@@ -74,9 +74,27 @@ activation. The page reloads, so old element references and unsubmitted changes
 may be gone. Once a live page is available, connected viewers resume video.
 
 Suspension shares a per-page slot with activation and native retirement.
-`suspendPage(page, { eligible })` lets a caller recheck eligibility within the
-slot. `lastAgentUseAt` on the live page records Agent use for residency decisions.
-It is updated on authorized Agent activation or native operation admission.
+On Linux, the service reads the latest turn through the trusted execution
+binding for pages used by an Agent. After it observes turn completion, an
+ordinary idle page gets a 90-second grace period, configurable with
+`OPENCRAFT_BROWSER_POST_TURN_GRACE_MS`. A follow-up can reuse the same document
+during the grace period. Viewing and metadata synchronization leave it intact.
+
+Before asking a user to confirm a submission, the Agent calls
+`browser_use(request_confirmation)` with the tab ID and the document token from
+`inspect`. The service holds that document for up to five minutes from
+acceptance. After the user answers, `resolve_confirmation` reports the state
+without issuing browser input. A separate click or press carries the
+confirmation ID and checks the same live document at dispatch. If the page was
+reclaimed or its document changed, the Agent inspects again and obtains a new
+confirmation before submitting. Confirmation IDs expire on service restart.
+
+`reclaimCandidates(ownerId?)` returns ordinary idle pages and pages waiting for
+confirmation in separate groups, each sorted by `lastAgentUseAt`. An operator
+policy can pass a candidate to `suspendReclaimCandidate` to reclaim even a
+waiting page. Eligibility is checked again at suspension, including in the
+serialized intent reducer. Queued and in-flight browser work, live human
+control and ongoing Agent use protect pages from automatic suspension.
 
 ## Linux Server 远程网页 Surface（2026-10-21）
 
