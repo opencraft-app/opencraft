@@ -8,7 +8,7 @@ import type { ThreadLifecycle } from "./thread-lifecycle.js";
 export function dshHostInputs(adapter: DshAppServerAdapter, authority: DshExecutionAuthority, lifecycle: ThreadLifecycle,
   prepare: (threadId: string, inputId?: string) => Promise<void>, owner: DshExecutionOwner): HostInputPort {
   const port: HostInputPort = {
-    policy: threadId => adapter.scheduledInputPolicy(threadId),
+    policy: (threadId, legacyPermission) => adapter.scheduledInputPolicy(threadId, legacyPermission),
     async receipt(threadId, inputId, includeCompletion) {
       const prior = authority.scheduleInput(threadId, inputId);
       if (!prior) return null;

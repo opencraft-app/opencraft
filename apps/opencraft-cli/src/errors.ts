@@ -21,6 +21,7 @@ export function classify(error: unknown): CliError {
       ['automation_review_conflict', 'Use automation runs to find the current uncertain run key.'],
       ['automation_no_future_occurrence', 'Edit the schedule to a future time before resuming.'],
       ['automation_paused', 'Resume the task before starting a manual run.'],
+      ['authorization_required', 'Re-authorize the imported automation before starting it.'],
       ['grant_revoked', 'Re-authorize the automation before resuming.'],
       ['permissions_changed', 'Re-authorize the automation with the current permissions before resuming.'],
       ['target_access_revoked', 'Restore access or edit the target conversation before resuming.'],

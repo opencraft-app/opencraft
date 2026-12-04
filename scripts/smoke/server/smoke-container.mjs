@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { chown, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { createHash, randomBytes } from 'node:crypto';
+import { chown, lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareLayout, SERVICES } from '../../container-deployment/layout.mjs';
+import { reserveHeadlessSmokePort } from './headless-smoke-process.mjs';
+import { smokeCodexAppHost } from './smoke-headless-package.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 // The model proxy is one of the four Compose services; Brain reaches every model through it.
@@ -37,19 +38,6 @@ function docker(args, options = {}) {
     stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], ...options }) ?? '').trim();
 }
 const compose = args => docker(['compose', '--env-file', '/dev/null', ...composeFiles, '-p', name, ...args]);
-async function freePortBelowEphemeralRange() {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const port = 20_000 + Math.floor(Math.random() * 12_000);
-    const listener = createServer();
-    const bound = await new Promise(resolve => {
-      listener.once('error', () => resolve(false));
-      listener.listen(port, '127.0.0.1', () => resolve(true));
-    });
-    if (bound) { await new Promise(resolve => listener.close(resolve)); return port; }
-  }
-  throw new Error('no free port below the ephemeral range');
-}
-
 async function waitFor(read, predicate, description) {
   let last;
   for (let attempt = 0; attempt < 240; attempt++) {
@@ -79,8 +67,10 @@ try {
   // The Gateway binds this port only after Brain and Hands are healthy, and they share
   // the host network. A kernel-assigned port is from the ephemeral range, so one of
   // them can be handed it in between; probe a free port below that range instead.
-  env.OPENCRAFT_PORT = String(await freePortBelowEphemeralRange());
+  const gatewayPort = await reserveHeadlessSmokePort();
+  env.OPENCRAFT_PORT = String(gatewayPort.port);
   origin = `http://127.0.0.1:${env.OPENCRAFT_PORT}`;
+  await gatewayPort.release();
   compose(['up', '-d', '--no-build', '--wait']);
   const health = async () => {
     const response = await fetch(origin + '/health', { signal: AbortSignal.timeout(12_000) });
@@ -88,6 +78,16 @@ try {
   };
   const ready = () => waitFor(health, value => value.status === 200 && value.body.ok && value.body.hosts?.['local-codex']?.state === 'ready', `${services.length}-service readiness`);
   const first = await ready();
+  await smokeCodexAppHost(origin, null, { legacyScheduleProbeOnly: true });
+  for (const store of ['agent', 'codex', 'pi']) {
+    await assert.rejects(lstat(join(data, store, 'conversation-schedules.sqlite')), { code: 'ENOENT' });
+  }
+  const scheduleArtifact = JSON.parse(compose(['exec', '-T', 'gateway', '/opt/opencraft/bin/node', '-e',
+    "const fs=require('node:fs'),root='/opt/opencraft/';const files=JSON.parse(fs.readFileSync(root+'manifest.json')).files;" +
+    "const migrator=files.some(({path})=>path==='runtime/automation-migrate.mjs');" +
+    "const legacySettings=files.some(({path})=>path.startsWith('web/')&&path.endsWith('.js')&&fs.readFileSync(root+path,'utf8').includes('opencraft.schedules.app'));" +
+    "console.log(JSON.stringify({migrator,legacySettings}))"]));
+  assert.deepEqual(scheduleArtifact, { migrator: true, legacySettings: false });
   // No service shares another's PID namespace: the AppServer attests its native child in Brain
   // and the Gateway (which cannot see Brain's processes) only carries that report.
   for (const service of services)
@@ -251,8 +251,38 @@ try {
   compose(['stop', '-t', '30', 'gateway']);
   assert.equal(docker(['inspect', '-f', '{{.State.ExitCode}}', liveGateway]), '0',
     'Gateway still shuts down cleanly when the workspace links respond');
+  // Exercise the shipped offline command under the Compose deployment UID and
+  // bind mount. The Host must leave the original legacy DB intact on restart.
+  compose(['stop', '-t', '30']);
+  const legacy = join(data, 'pi', 'conversation-schedules.sqlite');
+  execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+    import { openConversationScheduleStore } from '@opencraft/host-schedules';
+    const { database } = openConversationScheduleStore(process.argv[1], "write");
+    const threadId = 'pi_cutover_fixture', at = Date.now();
+    database.prepare('INSERT INTO schedules VALUES(?,?)').run(threadId, JSON.stringify({
+      id:'compose-cutover', threadId, nextRunAt:at+3600000, intervalMinutes:60, timeZone:'UTC',
+      status:'paused', revision:2, createdBy:'Legacy Display Name', updatedAt:at, prompt:'Compose cutover'
+    }));
+    database.close();
+  `, legacy], { cwd: root });
+  if (process.getuid() === 0) {
+    await chown(dirname(legacy), deploymentUid, deploymentGid);
+    await chown(legacy, deploymentUid, deploymentGid);
+  }
+  const fingerprint = async () => createHash('sha256').update(await readFile(legacy)).digest('hex');
+  const beforeImport = await fingerprint();
+  const importSchedules = () => JSON.parse(compose(['run', '--rm', '--no-deps', '-T', '--entrypoint',
+    '/opt/opencraft/bin/node', 'gateway', '/opt/opencraft/runtime/automation-migrate.mjs', data, 'import']));
+  const receipt = importSchedules();
+  assert.deepEqual(receipt.plans, { imported: 1, archived: 0 });
+  assert.deepEqual(receipt.runs, { imported: 0, archived: 0 });
+  assert.deepEqual(importSchedules(), receipt);
+  compose(['up', '-d', '--no-build', '--wait']);
+  await ready();
+  await smokeCodexAppHost(origin, null, { legacyScheduleProbeOnly: true });
+  assert.equal(await fingerprint(), beforeImport);
   passed = true;
-  console.log(JSON.stringify({ ok: true, origin, services, persistence: true,
+  console.log(JSON.stringify({ ok: true, origin, services, persistence: true, legacyImport: receipt.plans.imported,
     gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true, handsRecovery: true,
     agentIncarnations: [agents.brain.incarnation.id, restarted.incarnation.id, reincarnated.incarnation.id], criticalChildExit: true }));
 } catch (error) {

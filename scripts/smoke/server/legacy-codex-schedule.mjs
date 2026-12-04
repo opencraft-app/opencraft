@@ -5,15 +5,15 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
+import { permissionModeProfileId } from "@opencraft/appserver-protocol";
 import { AuthBrowser, mockIssuer } from "../../../tests/support/human-auth-fixture.ts";
 import { startFakeResponsesModel } from "../../../tests/fixtures/fake-responses-model.mjs";
-import { startHeadlessSmokeProcess } from "./headless-smoke-process.mjs";
+import { reserveHeadlessSmokePort, startHeadlessSmokeProcess } from "./headless-smoke-process.mjs";
 
 export const LEGACY_CODEX_REVISION = "e2bec5d4c1ecee7c4d35725655e8716511a907b1";
 const originalPrompt = "Seed the legacy Codex schedule fixture";
@@ -29,12 +29,6 @@ async function until(read, label, timeout = 30_000) {
     await delay(200);
   } while (Date.now() < deadline);
   throw new Error(`Timed out waiting for ${label}`);
-}
-
-async function reservePort() {
-  const listener = createServer().listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  return { port: listener.address().port, release: () => new Promise((resolve) => listener.close(resolve)) };
 }
 
 function startReleaseProgram(program, args, cwd, env) {
@@ -131,11 +125,11 @@ export async function connect(origin, cookie, selectedHost = hostId) {
       }
       return reply.result;
     }
-    await request("initialize", {
+    const initialized = await request("initialize", {
       clientInfo: { name: "legacy-codex-schedule-fixture", version: "1" },
       capabilities: { experimentalApi: true },
     });
-    return { request, close: () => socket.terminate() };
+    return { request, initialized, close: () => socket.terminate() };
   } catch (error) {
     socket.terminate();
     throw error;
@@ -176,14 +170,15 @@ export async function readHistory(request, threadId) {
   }
 }
 
-export async function seedLegacyCodexSchedule(request, { expiresAt, workspace }) {
+export async function seedLegacyCodexSchedule(request, { expiresAt, workspace, explicitPermission = false }) {
   const models = await request("model/list");
   const model = models.data.find((entry) => entry.model === `configured/schedule-fixture/${modelId}`);
   assert.ok(
     model,
     `The deterministic model must be available through Codex: ${JSON.stringify(models.data.map((entry) => entry.model))}`,
   );
-  const { thread } = await request("thread/start", { cwd: workspace, model: model.model });
+  const permission = explicitPermission ? { permissions: permissionModeProfileId("read-only") } : {};
+  const { thread } = await request("thread/start", { cwd: workspace, model: model.model, ...permission });
   assert.match(thread.id, /^bridge:codex:/u);
   const { turn } = await request("turn/start", {
     threadId: thread.id,
@@ -210,6 +205,8 @@ export async function seedLegacyCodexSchedule(request, { expiresAt, workspace })
     nextRunAt: firstDueAt,
     intervalMinutes: 1,
     timeZone: "UTC",
+    ...permission,
+    window: { startAt: null, endAt: dueAt + 5 * 60_000, weekdays: [0, 1, 2, 3, 4, 5, 6] },
   });
   assert.equal(saved.schedule.status, "active");
   assert.ok(saved.schedule.createdBy, "The schedule must have a Human creator");
@@ -223,6 +220,33 @@ export async function seedLegacyCodexSchedule(request, { expiresAt, workspace })
     dueAt,
     scheduledPrompt,
   };
+}
+
+async function seedPausedPiSchedule(origin, browser, workspace) {
+  const host = await connect(origin, browser.cookie, "opencraft-server");
+  try {
+    const { data } = await host.request("model/list");
+    const model = data.find((entry) => entry.model?.startsWith("pi:") && entry.model.endsWith(modelId));
+    assert.ok(model, "The deterministic model must be available through Pi");
+    const { thread } = await host.request("thread/start", { cwd: workspace, model: model.model });
+    assert.match(thread.id, /^pi_/u);
+    const saved = await host.request("opencraft/schedules/save", {
+      threadId: thread.id,
+      expectedRevision: 0,
+      prompt: "Preserve the paused Pi automation",
+      nextRunAt: Date.now() + 5 * 60_000,
+      intervalMinutes: null,
+      timeZone: "Asia/Shanghai",
+    });
+    const paused = await host.request("opencraft/schedules/action", {
+      threadId: thread.id, expectedRevision: saved.schedule.revision, action: "pause",
+    });
+    assert.equal(paused.schedule.status, "paused");
+    assert.deepEqual(paused.runs, []);
+    return paused.schedule;
+  } finally {
+    host.close();
+  }
 }
 
 async function observeOccurrence(request, seed, scheduledAt) {
@@ -247,7 +271,7 @@ export function assertScheduledTurnDelivered(observation) {
 // The callback runs after all release owners have stopped. It can open the
 // same data directory for an offline import and run another release against
 // the same model and identity endpoints. The fixture owns temporary cleanup.
-export async function withLegacyCodexSchedule(releaseDirectory, use) {
+export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPausedPi = false, seedCodexPermission = false } = {}) {
   // The release's native-history subprocess resolves python3 through PATH.
   // Select it from the caller's toolchain without carrying the rest of its environment.
   const python = execFileSync(
@@ -309,9 +333,9 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     for (const directory of [workspace, home, codexDirectory, modelDirectory])
       await mkdir(directory, { recursive: true, mode: 0o700 });
     const json = (path, value) => writeFile(path, JSON.stringify(value), { mode: 0o600 });
-    const gatewayPort = await reservePort();
+    const gatewayPort = await reserveHeadlessSmokePort();
     listeners.push(gatewayPort);
-    const proxyPort = await reservePort();
+    const proxyPort = await reserveHeadlessSmokePort();
     listeners.push(proxyPort);
     const origin = `http://127.0.0.1:${gatewayPort.port}`;
     const authConfig = join(root, "auth.json");
@@ -528,7 +552,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     const seeder = await connect(origin, first.browser.cookie);
     let seed;
     try {
-      seed = await seedLegacyCodexSchedule(seeder.request, { expiresAt: first.expiresAt, workspace });
+      seed = await seedLegacyCodexSchedule(seeder.request, { expiresAt: first.expiresAt, workspace, explicitPermission: seedCodexPermission });
     } finally {
       // Observe both occurrences through the same session after the original
       // AppHost connection disconnects. Only the historical authorization expires.
@@ -559,8 +583,10 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     assert.equal(run.turnId, null);
     assert.ok(requests.some((entry) => entry.text === originalPrompt));
     assert.equal(scheduledRequests(), 1, "The failed occurrence must not reach the model");
+    const pausedPi = seedPausedPi ? await seedPausedPiSchedule(origin, observer.browser, workspace) : undefined;
     await stopRelease(true);
     return await use({
+      pausedPi,
       dataDirectory,
       home,
       workspace,
@@ -583,9 +609,11 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         if (dshExecutable) {
           const path = join(modelDirectory, "models.json");
           const catalog = JSON.parse(await readFile(path, "utf8"));
-          catalog.providers.push({
-            ...catalog.providers[0], id: "native-schedule-fixture", protocol: "openai-completions",
-          });
+          if (!catalog.providers.some(({ id }) => id === "native-schedule-fixture")) {
+            catalog.providers.push({
+              ...catalog.providers[0], id: "native-schedule-fixture", protocol: "openai-completions",
+            });
+          }
           catalog.defaultModel = { providerId: "native-schedule-fixture", modelId };
           await json(path, catalog);
         }
@@ -598,6 +626,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         await startPinnedOwners();
         await waitForCodex();
       },
+      stopCandidate: () => stopRelease(true),
       async restartGateway() {
         await gateway.close();
         processes.splice(processes.indexOf(gateway), 1);

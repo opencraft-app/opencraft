@@ -96,7 +96,7 @@ export async function startIndependentDshHost(configuration) {
       };
     }
     await handoff.load();
-    agent = await startLocalAgentHost({...options, ownerHandoff:handoff});
+    agent = await startLocalAgentHost({...options, legacyConversationSchedules: false, ownerHandoff:handoff});
     handoff.attach({...agent,
       get engineProcessId() { return agent.engineProcessId; },
       coldReadResources: async () => {

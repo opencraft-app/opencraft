@@ -114,7 +114,7 @@ export async function attachDshHost(source, expectedDataDirectory, expectedMachi
   const { engineExecution: _initialEngine, ...initial } = await read();
   return { ...initial,
     inputs: {
-      policy: threadId => input('policy', threadId).catch(() => undefined),
+      policy: (threadId, legacyPermission) => input('policy', threadId, { legacyPermission }).catch(() => undefined),
       receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
       submit: async (threadId, inputId, text, canAdmit, permissionSnapshot) =>
         await canAdmit() ? input('submit', threadId, { inputId, text, permissionSnapshot }) : null,

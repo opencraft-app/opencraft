@@ -206,6 +206,7 @@ export async function packageHeadlessLinux(composition = {}) {
     await buildHumanAccountBundle(join(stage, 'runtime/human-account.mjs'));
     await buildHumanAccountBundle(join(stage, 'runtime/ssh-keys.mjs'), 'ssh-keys');
     await buildHumanAccountBundle(join(stage, 'runtime/access-operator.mjs'), 'access-operator');
+    await buildHumanAccountBundle(join(stage, 'runtime/automation-migrate.mjs'), 'automation-migrate');
     // Engine sandboxes run commands through this runner, started from beside the server bundle.
     await build({ entryPoints: [join(repositoryRoot, 'scripts/server-deployment/sandbox-command.mjs')], outfile: join(stage, 'runtime/sandbox-command.mjs'),
       bundle: true, platform: 'node', format: 'esm', target: 'node26', logLevel: 'warning',

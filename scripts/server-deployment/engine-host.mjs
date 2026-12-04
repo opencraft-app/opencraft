@@ -119,7 +119,9 @@ export async function startIndependentEngineHost(options) {
       });
     }
     const retireExecution=async()=>{executionLaunch?.close();await executionAdmission?.close();await executionGit?.close();};
+    const legacyConversationSchedules = options.cloudflareWorkspace === true ? undefined : false;
     pi = new PiEngine({
+      legacyConversationSchedules,
       prepareAttachmentInput:(threadId,input)=>artifactInputs.prepareInput(input,threadId,artifactFiles?(artifact,owner,signal)=>artifactFiles.prepareArtifact(artifact,owner,signal):undefined),
       ...(await createPiModelConfiguration(new ModelConfigurationRepository(fileStateDocumentStore(join(dataDirectory, 'models'))), modelCredentials.credentials, fileStateDocumentStore(join(dataDirectory, 'pi')), modelCredentials.caller)),
       modelPolicyPath: join(dataDirectory, "model-usage-policy.sqlite"),
@@ -241,6 +243,7 @@ export async function startIndependentEngineHost(options) {
       );
     };
     host = await startEngineHost({
+      legacyConversationSchedules,
       ...(socketPath ? { socketPath, handleRequest: control } : {}),
       providers: [...(piBridge ? [piBridge] : []), pi, ...remotes, ...(dshBridge ? [dshBridge] : [])],
       defaultEngine,

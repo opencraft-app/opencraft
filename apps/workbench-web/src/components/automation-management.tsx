@@ -149,8 +149,17 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       },
     });
   const title = text(mode === "create" ? "create" : mode === "edit" ? "edit" : mode === "detail" ? "manage" : "title");
-  const status = (item: ExistingAutomation) =>
-    text(item.reviewRunKey ? "reviewNeeded" : item.blockedReason ? "authority" : item.enabled ? "upcoming" : "paused");
+  const status = (item: ExistingAutomation) => {
+    if (item.reviewRunKey) return text("reviewNeeded");
+    if (item.schedule.kind === "imported" && item.legacy?.status === "completed") return text("completed");
+    if (item.blockedReason) return text("authority");
+    return text(item.enabled ? "upcoming" : "paused");
+  };
+  const schedule = task?.schedule;
+  const noFuture = schedule?.kind === "imported"
+    ? task?.legacy?.status === "completed" || schedule.nextRunAt === null
+    : schedule?.kind === "once" && schedule.at <= Date.now();
+  const authorizationRequired = task?.blockedReason === "authorization_required";
 
   const list = (
     <section className="automation-management" aria-label={title}>
@@ -217,11 +226,20 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       <p role="status">{status(task)}</p>
       {task.schedule.kind === "once" ? (
         <p>{intl.formatDate(task.schedule.at, { dateStyle: "medium", timeStyle: "short" })}</p>
-      ) : (
+      ) : task.schedule.kind === "cron" ? (
         <p>
           {task.schedule.expression} · {task.schedule.timezone}
         </p>
-      )}
+      ) : task.schedule.nextRunAt !== null ? (
+        <p>
+          {intl.formatDate(task.schedule.nextRunAt, {
+            dateStyle: "medium",
+            timeStyle: "short",
+            timeZone: task.schedule.timeZone,
+          })}{" "}
+          · {task.schedule.timeZone}
+        </p>
+      ) : null}
       <p className="automation-management__prompt">{task.target.prompt}</p>
       {confirmation ? (
         <SettingsNotice>
@@ -240,12 +258,14 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         </SettingsNotice>
       ) : (
         <div className="automation-management__actions">
-          <SettingsButton onClick={() => setMode("edit")}>{text("edit")}</SettingsButton>
+          <SettingsButton disabled={authorizationRequired} onClick={() => setMode("edit")}>
+            {text("edit")}
+          </SettingsButton>
           <SettingsButton
             disabled={
               mutation.isPending ||
               Boolean(task.blockedReason || task.reviewRunKey) ||
-              (!task.enabled && task.schedule.kind === "once" && task.schedule.at <= Date.now())
+              (!task.enabled && noFuture)
             }
             onClick={() => execute(task.enabled ? "pause" : "resume")}
           >
@@ -258,13 +278,13 @@ export function AutomationManagement({ port, conversations, current, onClose, re
             {text("reauthorize")}
           </SettingsButton>
           <SettingsButton
-            disabled={mutation.isPending || task.blockedReason === "grant_revoked"}
+            disabled={mutation.isPending || authorizationRequired || task.blockedReason === "grant_revoked"}
             onClick={() => confirm({ action: "revoke", task })}
           >
             {text("revoke")}
           </SettingsButton>
           <SettingsButton
-            disabled={mutation.isPending || Boolean(task.reviewRunKey)}
+            disabled={mutation.isPending || authorizationRequired || Boolean(task.reviewRunKey)}
             onClick={() => confirm({ action: "delete", task })}
           >
             {text("remove")}
@@ -281,7 +301,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
           ) : null}
         </div>
       )}
-      {!task.enabled && task.schedule.kind === "once" && task.schedule.at <= Date.now() ? (
+      {!task.enabled && noFuture ? (
         <SettingsNotice>{text("noFuture")}</SettingsNotice>
       ) : null}
       <h4>{text("runs")}</h4>
@@ -391,18 +411,18 @@ function AutomationEditor({
   const initialAt = localTime(original?.kind === "once" ? original.at : Date.now() + 5 * 60_000);
   const [thread, setThread] = useState(initialThread);
   const [prompt, setPrompt] = useState(task?.target.prompt ?? "");
-  const [kind, setKind] = useState<AutomationSchedule["kind"]>(original?.kind ?? "once");
+  const [kind, setKind] = useState<AutomationSchedule["kind"] | "imported">(original?.kind ?? "once");
   const [when, setWhen] = useState(initialAt);
   const [expression, setExpression] = useState(original?.kind === "cron" ? original.expression : "");
-  const [timezone, setTimezone] = useState(
-    original?.kind === "cron" ? original.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone,
-  );
+  const initialZone = original?.kind === "imported" ? original.timeZone : original?.kind === "cron"
+    ? original.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [timezone, setTimezone] = useState(initialZone);
   const date = new Date(when).getTime();
-  const schedule: AutomationSchedule =
+  const schedule: AutomationSchedule | undefined =
     kind === "once"
       ? { kind, at: original?.kind === "once" && when === initialAt ? original.at : date }
-      : { kind, expression: expression.trim(), timezone: timezone.trim() };
-  const scheduleChanged = !original || JSON.stringify(schedule) !== JSON.stringify(original);
+      : kind === "cron" ? { kind, expression: expression.trim(), timezone: timezone.trim() } : undefined;
+  const scheduleChanged = schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(original);
   const targetChanged = thread !== initialThread;
   const promptChanged = prompt !== task?.target.prompt;
   const choices =
@@ -417,7 +437,7 @@ function AutomationEditor({
     prompt.trim() &&
     (kind === "once"
       ? Number.isFinite(date) && (!scheduleChanged || date > Date.now())
-      : expression.trim() && timezone.trim()) &&
+      : kind === "imported" || expression.trim() && timezone.trim()) &&
     (!task || scheduleChanged || targetChanged || promptChanged),
   );
   const build = async (): Promise<AutomationCommand> => {
@@ -433,6 +453,7 @@ function AutomationEditor({
         },
         idempotencyKey: "",
       };
+    if (!schedule) throw new Error("Creating an automation requires a schedule");
     const { serverId, threadId } = await port.reference(thread);
     return {
       command: "create",
@@ -475,7 +496,14 @@ function AutomationEditor({
         </label>
         <label>
           {text("trigger")}
-          <SettingsSelect value={kind} onChange={(event) => setKind(event.target.value === "once" ? "once" : "cron")}>
+          <SettingsSelect
+            value={kind}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "once" || value === "cron" || value === "imported") setKind(value);
+            }}
+          >
+            {original?.kind === "imported" ? <option value="imported">{text("legacy")}</option> : null}
             <option value="once">{text("once")}</option>
             <option value="cron">{text("cron")}</option>
           </SettingsSelect>
@@ -490,7 +518,7 @@ function AutomationEditor({
               onChange={(event) => setWhen(event.target.value)}
             />
           </label>
-        ) : (
+        ) : kind === "cron" ? (
           <>
             <label>
               {text("expression")}
@@ -511,7 +539,7 @@ function AutomationEditor({
               />
             </label>
           </>
-        )}
+        ) : null}
       </fieldset>
       <SettingsNotice>{text("grantHelp")}</SettingsNotice>
       <div className="schedule-create__actions">

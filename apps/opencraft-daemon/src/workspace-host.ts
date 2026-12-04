@@ -35,7 +35,7 @@ export interface CodexWorkspaceStores {
   readonly hostState: OpenCraftHostStateDatabase;
   readonly provisionalThreads: ProvisionalThreads;
   readonly queue: OpenCraftHostQueue;
-  readonly schedules: ConversationSchedules;
+  readonly schedules: ConversationSchedules | null;
   readonly recovery: InterruptedTurnRecovery;
   readonly providerRetry: ProviderTurnRetry;
   readonly migratedNativeQueue: number;
@@ -52,7 +52,7 @@ export interface CodexWorkspaceHostOptions {
   readonly recovery: TurnRecoveryPort;
   readonly providerRetry: ProviderRetryPort;
   readonly providerRetryAdmission: () => boolean;
-  readonly schedules: ScheduleExecutionPort;
+  readonly schedules: ScheduleExecutionPort | null;
   readonly diagnostic: (event: { event: string; scheduleId?: string }) => void;
   readonly schedulesChanged: () => void;
   readonly now?: () => number;
@@ -102,7 +102,7 @@ export function openCodexWorkspaceHost(
       const migratedNativeQueue = options.migrateNativeQueueFrom
         ? queue.migrateNativeQueue(options.migrateNativeQueueFrom)
         : 0;
-      const schedules = own(
+      const schedules = options.schedules === null ? null : own(
         "conversation-schedules",
         "dispatch",
         new ConversationSchedules(
@@ -153,7 +153,7 @@ export function codexWorkspaceStorageOutcomes({
   return [
     { name: "opencraft-host-state", outcome: stores.hostState.outcome },
     { name: "thread-creation-lifecycle", outcome: stores.provisionalThreads.outcome },
-    { name: "conversation-schedules", outcome: stores.schedules.outcome },
+    ...(stores.schedules ? [{ name: "conversation-schedules", outcome: stores.schedules.outcome }] : []),
     { name: "interrupted-turn-recovery", outcome: stores.recovery.outcome },
     { name: "provider-turn-retry", outcome: stores.providerRetry.outcome },
   ];

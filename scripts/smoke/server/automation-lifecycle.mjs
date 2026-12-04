@@ -69,6 +69,7 @@ export async function exerciseAutomationLifecycle({
   threadId,
   ref,
   secondRef,
+  importedPausedPlan,
 }) {
   const original = await create("Automation lifecycle fixture", Date.now() + 3_600_000, "lifecycle-create");
   const id = original.id;
@@ -216,6 +217,35 @@ export async function exerciseAutomationLifecycle({
     const menuManager = page.getByRole("dialog");
     const sameTask = menuManager.getByRole("listitem").filter({ hasText: shared.id });
     await sameTask.getByText("Paused", { exact: true }).waitFor();
+    if (importedPausedPlan) {
+      const imported = await openTaskManager(page, origin, importedPausedPlan.id);
+      await imported.getByText("Authorization required", { exact: true }).waitFor();
+      await imported.getByText(importedPausedPlan.schedule.timeZone, { exact: false }).waitFor();
+      assert.equal(await imported.getByRole("button", { name: "Resume", exact: true }).isDisabled(), true);
+      await imported.getByRole("button", { name: "Re-authorize", exact: true }).click();
+      await imported.getByRole("button", { name: "Confirm", exact: true }).click();
+      await imported.getByText("Paused", { exact: true }).waitFor();
+      const authorized = await cli("automation", "show", importedPausedPlan.id);
+      assert.equal(authorized.id, importedPausedPlan.id);
+      assert.equal(authorized.enabled, false);
+      assert.ok(authorized.grantId);
+      assert.deepEqual(authorized.schedule, importedPausedPlan.schedule);
+      await imported.getByRole("button", { name: "Edit automation", exact: true }).click();
+      const editedPrompt = importedPausedPlan.target.prompt + " after cutover";
+      await imported.getByRole("textbox", { name: "Prompt", exact: true }).fill(editedPrompt);
+      await imported.getByRole("button", { name: "Save automation", exact: true }).click();
+      await imported.getByRole("heading", { name: editedPrompt, exact: true }).waitFor();
+      const editedImport = await cli("automation", "show", importedPausedPlan.id);
+      assert.equal(editedImport.target.prompt, editedPrompt);
+      assert.equal(editedImport.enabled, false);
+      assert.deepEqual(editedImport.schedule, importedPausedPlan.schedule);
+      await page.goto(origin + "/overhome");
+      const applications = page.getByRole("main", { name: "Applications", exact: true });
+      await applications.waitFor();
+      const launcher = applications.getByRole("list", { name: "Applications", exact: true });
+      await launcher.waitFor({ state: "attached" });
+      assert.equal(await launcher.locator('[data-miniapp-id="opencraft.schedules.app"]').count(), 0);
+    }
     await context.close();
   } finally {
     await chromiumBrowser.close();

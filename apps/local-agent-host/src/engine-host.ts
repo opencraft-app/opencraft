@@ -1,5 +1,5 @@
 import { ThreadCatalogPublisher } from "@opencraft/app-host-server/thread-catalog";
-import { THREAD_CATALOG_CHANGED, threadDirectoryIncomplete } from "@opencraft/appserver-protocol";
+import { CONVERSATION_SCHEDULES_UNSUPPORTED, THREAD_CATALOG_CHANGED, threadDirectoryIncomplete } from "@opencraft/appserver-protocol";
 import { nodeObserver } from "@opencraft/observability-contract/node";
 import { LocalHostResources } from "./host-resources.js";
 import { randomUUID } from "node:crypto";
@@ -21,6 +21,7 @@ interface LegacyHost { websocketUrl: string; resolveWebsocketUrl?: () => Promise
 export async function startEngineHost(options: {
   providers: readonly ExecutionEngineProvider[];
   defaultEngine: string;
+  legacyConversationSchedules?: false;
   legacy?: { id: string; label: string; models?: readonly string[]; start(): Promise<LegacyHost> };
   machine?: unknown;
   admitRequest?: <T>(method: string, operation: () => Promise<T>) => Promise<T>;
@@ -260,6 +261,9 @@ export async function startEngineHost(options: {
               "opencraft/thread-pins": { version: 1 },
               "opencraft/scoped-model-catalog": { version: 1 },
               "opencraft/engine-permission-catalog": { version: 1 } } } }); return;
+          }
+          if (options.legacyConversationSchedules === false && method.startsWith("opencraft/schedules/")) {
+            throw new AppServerRpcError(CONVERSATION_SCHEDULES_UNSUPPORTED);
           }
           if (method === "opencraft/schedules/list") {
             const providers = options.providers.filter(provider => (provider.extensions?.["opencraft/conversation-schedules"] as Value)?.summary === true);

@@ -360,6 +360,21 @@ export class SqlConversationSchedules {
   }
 }
 
+/** The runtime writer and the offline reader share the same managed history. */
+export function openConversationScheduleStore(path: string, mode: "read"): {
+  database: ReturnType<typeof openManagedDatabase>["database"]; outcome: Pick<DatabaseOutcome, "appliedVersion">;
+};
+export function openConversationScheduleStore(path: string, mode: "write"): {
+  database: ReturnType<typeof openManagedDatabase>["database"]; outcome: DatabaseOutcome;
+};
+export function openConversationScheduleStore(path: string, mode: "read" | "write") {
+  return openManagedDatabase({
+    schemaId: "host-schedules", path, legacyPolicy: "reject-unknown",
+    validateSchema: createSchemaValidator(schema), migrations: CONVERSATION_SCHEDULE_MIGRATIONS,
+    readOnly: mode === "read" ? { minimumVersion: 1 } : undefined,
+  });
+}
+
 /** Node owner: opens `conversation-schedules.sqlite` under the Host directory with the managed lifecycle and
  * lends it to the runtime-neutral domain. */
 export class ConversationSchedules extends SqlConversationSchedules {
@@ -367,8 +382,7 @@ export class ConversationSchedules extends SqlConversationSchedules {
   constructor(directory: string, port: ScheduleExecutionPort, now?: () => number,
     diagnostic?: (event: { event: string; scheduleId?: string }) => void, changed?: () => void,
     admissionOpen?: () => boolean, wakeTimer?: OwnerWakeTimerFactory) {
-    const managed = openManagedDatabase({ schemaId: "host-schedules", path: join(directory, "conversation-schedules.sqlite"), legacyPolicy: "reject-unknown",
-      validateSchema: createSchemaValidator(schema), migrations: CONVERSATION_SCHEDULE_MIGRATIONS });
+    const managed = openConversationScheduleStore(join(directory, "conversation-schedules.sqlite"), "write");
     super({ database: nodeSqlDatabase(managed.database), close: () => managed.database.close() },
       port, now, diagnostic, changed, admissionOpen, wakeTimer);
     this.outcome = managed.outcome;

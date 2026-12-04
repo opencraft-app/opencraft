@@ -65,7 +65,7 @@ import { TokenUsageQueryError } from "./token-usage-query.js";
 import { COLLABORATION_METHOD, CONVERSATION_TOOLS, THREAD_ORCHESTRATION_TOOLS, type ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
 import { routedCodexScheduleExecution } from "./codex-schedules-service.js";
 import { ConversationSchedules, ScheduleFault, type ScheduleExecutionPort, type ScheduleExecutionEvent } from "./conversation-schedules.js";
-import { CONVERSATION_SCHEDULES, CONVERSATION_SCHEDULES_EXTENSION, type ConversationScheduleRun } from "@opencraft/appserver-protocol";
+import { CONVERSATION_SCHEDULES, CONVERSATION_SCHEDULES_EXTENSION, CONVERSATION_SCHEDULES_UNSUPPORTED, type ConversationScheduleRun } from "@opencraft/appserver-protocol";
 import type { DatabaseOutcome } from "@opencraft/sqlite-node";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
@@ -363,6 +363,7 @@ interface SharedCodexRoutingOptions {
 }
 
 interface LocalCodexEngineOptions extends SharedCodexRoutingOptions {
+  readonly legacyConversationSchedules?: false;
   readonly desktop?: LocalDesktopService;
   readonly kind?: "local";
   /** Explicit opt-in to the independently owned native core; never falls back to stdio. */
@@ -934,7 +935,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       recovery: this.recoveryPort(),
       providerRetry: this.providerRetryPort(),
       providerRetryAdmission: () => !this.closeOperation && this.physicalInitialized && this.physicalAvailable && !this.admissionPaused(),
-      schedules: this.scheduleExecutionPort(),
+      schedules: this.options.legacyConversationSchedules === false ? null : this.scheduleExecutionPort(),
       diagnostic: event => this.diagnostic(event),
       schedulesChanged: () => {
         for (const clientId of this.initializedClients) this.emit({ method: "opencraft/schedules/changed", params: {} }, clientId);
@@ -1582,7 +1583,10 @@ export class CodexEngineAdapter implements DuplexTransport {
       if (message.method.startsWith("opencraft/schedules/")) {
         try {
           this.validateSubmissionContext(context);
-          if (!this.schedules) throw new ScheduleFault(-32601, "Schedules are not available on this Host");
+          if (!this.schedules) {
+            const { code, message } = CONVERSATION_SCHEDULES_UNSUPPORTED;
+            throw new ScheduleFault(code, message);
+          }
           const result = message.method === CONVERSATION_SCHEDULES.list ? this.schedules.list()
             : await this.schedules.handle(message.method, message.params, context.sender?.loginName ?? null);
           if (this.initializedClients.has(clientId) && this.clientEpoch(clientId) === requestClientEpoch) this.emit({ id, result }, clientId);

@@ -647,6 +647,8 @@ docker compose -f compose.yaml -f compose.workspaces.yaml up -d
 
 ## Upgrade and rollback
 
+If the candidate retires Host schedules, follow the [offline automation cutover](../../docs/operations/legacy-automation-cutover.md) before switching images.
+
 Use the transaction tool with a content-addressed or versioned image reference.
 It checks paths, ownership, capacity, disk, rendered Compose configuration and
 support for `docker compose run --pull never`. The deployment UID must be able

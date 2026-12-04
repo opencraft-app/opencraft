@@ -24,6 +24,8 @@ export interface ManagedDatabaseOptions {
   readonly validateSchema?: (database: DatabaseSync) => void;
   /** Preserve owners that rejected unledgered or unknown structures before managed opening. */
   readonly legacyPolicy?: "reject-unknown" | "reject";
+  /** Offline maintenance can write rows while retaining the installed, ledgered schema. */
+  readonly preserveExistingVersion?: true;
   /** Owner-declared known unledgered schema; never used for ledgered databases. */
   readonly legacyMigration?: {
     readonly accepts: (fingerprint: string, objects: readonly { readonly type: string; readonly name: string; readonly sql: string }[]) => boolean;
@@ -118,6 +120,12 @@ export function openManagedDatabase(options: ManagedDatabaseOptions & Partial<Pi
         throw new SqliteLifecycleError("history-mismatch", "Database is too old for this read-only projection");
       createSchemaValidator(migrations.slice(0, applied).map(m => m.sql).join(";\n"))(database);
       return { database, outcome: { appliedVersion: applied } };
+    }
+    if (options.preserveExistingVersion) {
+      if (applied < 1 || readRecovery(options.path, migrations, applied))
+        throw new SqliteLifecycleError("history-mismatch", "Existing schema is not ready for maintenance");
+      createSchemaValidator(migrations.slice(0, applied).map(m => m.sql).join(";\n"))(database);
+      return { database, outcome: { status: "up-to-date" as const, appliedVersion: applied, movedAsidePaths: [] } };
     }
     const validateSchema = options.validateSchema ?? createSchemaValidator(migrations.map(m => m.sql).join(";\n"));
     let recovery = readRecovery(options.path, migrations, applied);

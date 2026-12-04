@@ -53,7 +53,7 @@ export interface ConversationExecutionPort {
   models?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationModelPage>;
   options?(ref: ConversationRef, context: TransportSubmissionContext): Promise<ConversationExecutionOptions>;
   setArchived?(ref: ConversationRef, action: ConversationArchiveAction, context: TransportSubmissionContext): Promise<ConversationArchiveResult>;
-  nativeAutomationPolicy?(ref: ConversationRef): Promise<import('@opencraft/appserver-protocol/host-inputs').HostInputPolicy | undefined>;
+  nativeAutomationPolicy?(ref: ConversationRef, legacyPermission?: string): Promise<import('@opencraft/appserver-protocol/host-inputs').HostInputPolicy | undefined>;
   metadata?(ref: ConversationRef): Promise<ConversationMetadata>;
   currentTurn?(ref: ConversationRef): Promise<{ id: string; status: string } | null>;
   discoverMetadata?(options: ConversationDiscovery): Promise<{ conversations: ConversationMetadata[]; nextCursor: string | null }>;

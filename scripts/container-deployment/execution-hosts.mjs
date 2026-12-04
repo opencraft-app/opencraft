@@ -18,6 +18,7 @@ export function engineHostConfiguration(paths, root, issuer) {
     dataDirectory: paths.dataDirectory,
     runtimeDirectory: paths.runtimeDirectory,
     engines: paths.proxyMode === "workspace-egress" ? ["pi"] : ["dsh", "pi"],
+    ...(paths.proxyMode === "workspace-egress" ? { cloudflareWorkspace: true } : {}),
     defaultEngine: "pi",
     executionContext: paths.executionContext,
     gitWorkerFile: join(root, "runtime", "personal-git-worker.mjs"),

@@ -1,4 +1,5 @@
 import type { OpenCraftPermissionMode } from "./permission-modes.js";
+import type { ScheduleCalendar, ScheduleWindow } from "./schedule-time.js";
 import type { InputCompletion } from "./input-delivery.js";
 /** Stable resource identity. Host connection paths are deliberately absent. */
 export interface ConversationRef { readonly serverId: string; readonly threadId: string }
@@ -23,6 +24,16 @@ export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { cr
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
+/** Persisted trigger from a Host schedule. Only the offline importer creates this shape. */
+export interface ImportedAutomationSchedule {
+  kind: 'imported';
+  nextRunAt: number | null;
+  anchorAt: number;
+  intervalMinutes: number | null;
+  timeZone: string;
+  calendar: ScheduleCalendar | null;
+  window: ScheduleWindow | null;
+}
 export interface ExistingConversationAutomationTarget {
   kind: 'existing-conversation'; threadId: string; prompt: string;
 }
