@@ -74,17 +74,32 @@ export async function confirmRemoteDocument(service, page, binding, method, inpu
 
 /** Resolve and dispatch are separate calls. The native request still carries
  * the same document guard as an ordinary service action. */
-export function requireDocumentConfirmation(page, binding, method, id) {
+export function requireDocumentConfirmation(page, binding, method, { confirmationId: id, documentToken }) {
+  if (!["click", "press"].includes(method)) {
+    if (id !== undefined || documentToken !== undefined)
+      throw fail("INVALID_ARGUMENT", "Browser input document and confirmation tokens apply to click or press");
+    return;
+  }
+  if (documentToken !== undefined && (!page?.live || page.document !== documentToken))
+    throw fail("DOCUMENT_CHANGED", "Inspect the current browser document before issuing input");
   const confirmation = page?.confirmation;
   if (!sameBinding(confirmation, binding)) {
     if (id === undefined) return;
     throw stale();
   }
-  // Even a settled confirmation cannot apply to a replacement document.
-  if (!page.live || page.document !== confirmation.document) throw stale();
-  if (id === undefined && ["consumed", "declined"].includes(confirmation.status)) return;
+  const settled = ["consumed", "declined"].includes(confirmation.status);
+  if (id === undefined && settled && documentToken !== undefined) return;
+  if (!page.live || page.document !== confirmation.document) {
+    if (id === undefined && settled)
+      throw fail(
+        "CONFIRMATION_DOCUMENT_CHANGED",
+        "Inspect the replacement document. An independent click or press needs the fresh document token. A submission that needs approval requires a new confirmation.",
+      );
+    throw stale();
+  }
+  if (id === undefined && settled) return;
   if (["submitting", "consumed", "uncertain"].includes(confirmation.status)) throw used();
-  if (!["click", "press"].includes(method) || id !== confirmation.id || confirmation.status !== "approved")
+  if (id !== confirmation.id || confirmation.status !== "approved")
     throw fail(
       "CONFIRMATION_REQUIRED",
       "Resolve the confirmation before issuing a separate click or press with its ID",

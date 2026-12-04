@@ -97,6 +97,14 @@ test('the browser capability resolves a structured answer before a separate docu
   await result(invoke({ action: 'press', tab_id: tabId, confirmation_id: confirmationId, key: 'Enter' }));
   assert.equal(presses().length, 1);
   assert.equal(presses()[0].document, documentToken);
+
+  const { page } = presses()[0];
+  const replacement = randomUUID();
+  f.service.native.get(page).document = replacement;
+  f.service.receive({ type: 'input-reset', page, document: replacement });
+  const inspected = await result(invoke({ action: 'inspect', tab_id: tabId }));
+  await result(invoke({ action: 'press', tab_id: tabId, document_token: inspected.documentToken, key: 'Tab' }));
+  assert.deepEqual(presses().map(call => call.document), [documentToken, replacement]);
 });
 
 test('native mutation identity cannot change operation or target after SQLite restart', async t => {

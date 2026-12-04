@@ -832,6 +832,7 @@ test('a confirmation answer sends no input and only a separate action on the hel
       await assert.rejects(call('resolveConfirmation', { confirmationId: second.confirmationId, approved }),
         { code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched' });
     assert.equal(f.service.physical.size, 0, 'the initial answer did not restore or submit the page');
+    await call('navigate', { url: 'https://example.test/recheck' });
     const replacement = await call('inspect');
     assert.notEqual(replacement.documentToken, original.documentToken);
     await assert.rejects(call('click', { ref: 'submit', confirmationId: second.confirmationId }),
@@ -882,7 +883,22 @@ for (const outcome of ['declined', 'submitted', 'interrupted']) {
       await assert.rejects(call('press', { key: 'Enter' }), {
         code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched',
       });
+      for (const [method, input] of [
+        ['navigate', { url: 'https://example.test/recheck' }],
+        ['fill', { ref: 'field', value: 'draft' }],
+        ['scroll', { x: 0, y: 60 }],
+      ]) {
+        assert.equal((await call(method, input)).document, inspected.documentToken);
+      }
       assert.equal((await call('inspect')).submissions, 0);
+      await assert.rejects(call('click', { ref: 'submit', confirmationId, documentToken: inspected.documentToken }), {
+        code: 'CONFIRMATION_DOCUMENT_CHANGED',
+      });
+      if (outcome !== 'interrupted') {
+        const unrelated = await call('click', { ref: 'open-draft', documentToken: inspected.documentToken });
+        assert.equal(unrelated.document, inspected.documentToken);
+        assert.equal(unrelated.submissions, 1);
+      }
     } finally { await f.close(); }
   });
 }
@@ -912,6 +928,40 @@ test('a confirmed input known to be undispatched can retry on its original docum
     await assert.rejects(call('resolveConfirmation', { confirmationId, approved: true }), { code: 'CONFIRMATION_USED' });
     await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'not-dispatched' });
     assert.equal((await call('inspect')).submissions, 1);
+  } finally { await f.close(); }
+});
+
+test('an unknown outcome cannot use the same confirmation again on the original live document', linuxOnly, async () => {
+  const f = await fixture();
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    const call = (method, input = {}) =>
+      f.service.invokeAutomation({ ...tab, turnId: 'turn', callId: randomUUID() }, method, input);
+    const { documentToken } = await call('inspect');
+    const { confirmationId } = await call('requestConfirmation', { documentToken });
+    await call('resolveConfirmation', { confirmationId, approved: true });
+    const request = f.service.request.bind(f.service);
+    let reject = true;
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'click' && reject) {
+        reject = false;
+        throw Object.assign(new Error('Input outcome unknown'), { code: 'CDP_ABORTED', outcome: 'unknown' });
+      }
+      return request(id, method, input, ...rest);
+    };
+
+    await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'unknown' });
+    assert.equal((await call('inspect')).documentToken, documentToken);
+    for (const input of [{ confirmationId }, {}, { documentToken }])
+      await assert.rejects(call('click', { ref: 'submit', ...input }), {
+        code: 'CONFIRMATION_USED', outcome: 'not-dispatched',
+      });
+    assert.equal((await call('inspect')).submissions, 0);
+
+    const fresh = await call('requestConfirmation', { documentToken });
+    await call('resolveConfirmation', { confirmationId: fresh.confirmationId, approved: true });
+    assert.equal((await call('click', { ref: 'another-action', confirmationId: fresh.confirmationId })).submissions, 1);
   } finally { await f.close(); }
 });
 

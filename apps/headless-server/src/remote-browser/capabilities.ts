@@ -32,7 +32,7 @@ const catalog = ['opencraft_browser', 'opencraft_app'].flatMap(name => BROWSER_T
     schema.properties.action.enum = actions;
     if (actions.includes('release')) {
       schema.properties.action.description = 'Use release after finishing browser work. Before asking a user to confirm a browser submission, call request_confirmation with the tab_id and document_token from inspect. After the user answers, call resolve_confirmation with confirmation_id and approved. This never sends input. To submit after approval, send a separate click or press with confirmation_id. If the document changed, inspect and ask again before submitting.';
-      schema.properties.document_token = { type: 'string', description: 'documentToken from the inspect result for request_confirmation.' };
+      schema.properties.document_token = { type: 'string', description: 'documentToken from inspect. Use it for request_confirmation or for a separate, unrelated click or press after a settled confirmation and document replacement.' };
       schema.properties.confirmation_id = { type: 'string', description: 'ID returned by request_confirmation. Required for resolve_confirmation and its confirmed click or press.' };
       schema.properties.approved = { type: 'boolean', description: 'The user answer for resolve_confirmation.' };
     }
@@ -189,6 +189,7 @@ export class RemoteBrowserCapabilities {
           : action === 'press' ? { key: text(args, 'key') } : action === 'scroll' ? { x: args.x ?? 0, y: args.y ?? 0 }
           : action === 'wait' ? { text: text(args, 'text'), timeoutMs: args.timeout_ms ?? 5000 } : {};
         if (args.confirmation_id !== undefined) input.confirmationId = text(args, 'confirmation_id');
+        if (args.document_token !== undefined) input.documentToken = text(args, 'document_token');
         const result = await this.invoke({ ...grant, ...tab, callId: context.callId, authorize: validate }, action === 'screenshot' ? 'capture' : action, input, { signal: controller.signal });
         return navigation.includes(action) ? { action, tabId: tab.tabId, accepted: true }
           : action === 'screenshot' ? { screenshot: true, imageUrl: result }

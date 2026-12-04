@@ -60,10 +60,9 @@ export async function invokeRemoteAutomation(service, binding, method, input, { 
         throw Object.assign(sessionError('BROWSER_OWNER_INCOMPATIBLE', 'Close retained browser tabs before upgrading their owner for service automation'), { outcome: 'not-dispatched' });
       if (navigation.has(method) && service.ownerConnector && service.child?.automationNavigation !== 1)
         throw Object.assign(sessionError('BROWSER_OWNER_INCOMPATIBLE', 'Retained browser runtime does not support cancellable service navigation; close its tabs before upgrading'), { outcome: 'not-dispatched' });
-      const { confirmationId, ...nativeInput } = input ?? {};
-      const confirmation = !readOnly.has(method)
-        ? requireDocumentConfirmation(service.pages.get(key), documentBinding, method, confirmationId)
-        : undefined;
+      const { confirmationId, documentToken, ...nativeInput } = input ?? {};
+      const confirmationInput = { confirmationId, documentToken };
+      const confirmation = requireDocumentConfirmation(service.pages.get(key), documentBinding, method, confirmationInput);
       if (!service.pages.get(key)?.live || service.store.accounts.page(key)?.runtime?.suspended)
         await service.activatePage({ ownerId, key, input: { metadataRequired: true }, authorize: authorizeOperation });
       authorizeOperation();
@@ -77,7 +76,7 @@ export async function invokeRemoteAutomation(service, binding, method, input, { 
         return { active: true };
       }
       const dispatch = () => {
-        const current = !readOnly.has(method) ? requireDocumentConfirmation(page, documentBinding, method, confirmationId) : undefined;
+        const current = requireDocumentConfirmation(page, documentBinding, method, confirmationInput);
         if (current !== confirmation) throw denied();
         service.retention.use(page, binding);
         if (current) current.status = 'submitting';

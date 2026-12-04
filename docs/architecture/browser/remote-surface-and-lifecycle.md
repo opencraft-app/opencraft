@@ -87,7 +87,10 @@ acceptance, then follows ordinary post-turn grace. After the user answers, `reso
 without issuing browser input. A separate click or press carries the
 confirmation ID and checks the same live document at dispatch. If the page was
 reclaimed or its document changed, the Agent inspects again and obtains a new
-confirmation before submitting. Confirmation IDs expire on service restart.
+confirmation before submitting. After a confirmation has been used or declined,
+an unrelated click or press on the replacement document can use the fresh
+`document_token` from inspection. Navigation, filling and scrolling remain
+available during this workflow. Confirmation IDs expire on service restart.
 
 `reclaimCandidates(ownerId?)` returns ordinary idle pages and pages waiting for
 confirmation in separate groups, each sorted by `lastAgentUseAt`. An operator
