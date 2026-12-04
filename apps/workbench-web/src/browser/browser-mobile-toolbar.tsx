@@ -36,17 +36,17 @@ export function BrowserMobileToolbar({ page, tab, panelTabId, address, setAddres
   const text = (descriptor: { id: string; defaultMessage: string }) => intl.formatMessage(descriptor);
   const hideAgent = () => { store.hide(panelTabId, true); store.focus(null); };
   return <PanelMobileToolbar panelTabId={panelTabId} editing={editing}
-    actions={<>{shown || integrated ? <IconButton type="button" className="panel-mobile-dock__button" aria-label={text(page.navigation.isLoading ? { id: 'browser.stop', defaultMessage: 'Stop' } : { id: 'browser.reload', defaultMessage: 'Reload' })} onClick={() => page.navigation.isLoading ? pages.stop(page.id) : pages.reload(page.id)}>{page.navigation.isLoading ? <CloseIcon /> : <RefreshIcon />}</IconButton> : null}<BrowserKeyboardButton touchChrome surfaces={runtime?.surfaces} pageId={page.id} beforeShow={hideAgent} />{annotation}</>}
+    actions={<>{shown || integrated ? <IconButton type="button" className="panel-mobile-dock__button" disabled={page.suspended} aria-label={text(page.navigation.isLoading ? { id: 'browser.stop', defaultMessage: 'Stop' } : { id: 'browser.reload', defaultMessage: 'Reload' })} onClick={() => page.navigation.isLoading ? pages.stop(page.id) : pages.reload(page.id)}>{page.navigation.isLoading ? <CloseIcon /> : <RefreshIcon />}</IconButton> : null}<BrowserKeyboardButton touchChrome surfaces={runtime?.surfaces} pageId={page.id} beforeShow={hideAgent} />{annotation}</>}
     moreLabel={text({ id: 'browser.mobile.more', defaultMessage: 'More browser actions' })}
     renderMore={(run, dismiss) => <div className="panel-mobile-sheet__utilities">
-        <Button variant="secondary" contentLayout="row" disabled={!page.navigation.canGoBack} onClick={() => run(() => pages.goBack(page.id))}><ChevronLeftIcon />{text({ id: 'navigation.back', defaultMessage: 'Back' })}</Button>
-        <Button variant="secondary" contentLayout="row" onClick={() => run(() => page.navigation.isLoading ? pages.stop(page.id) : pages.reload(page.id))}>
+        <Button variant="secondary" contentLayout="row" disabled={page.suspended || !page.navigation.canGoBack} onClick={() => run(() => pages.goBack(page.id))}><ChevronLeftIcon />{text({ id: 'navigation.back', defaultMessage: 'Back' })}</Button>
+        <Button variant="secondary" contentLayout="row" disabled={page.suspended} onClick={() => run(() => page.navigation.isLoading ? pages.stop(page.id) : pages.reload(page.id))}>
           {page.navigation.isLoading ? <CloseIcon /> : <RefreshIcon />}
           {text(page.navigation.isLoading ? { id: 'browser.stop', defaultMessage: 'Stop' } : { id: 'browser.reload', defaultMessage: 'Reload' })}
         </Button>
         <BrowserControlButton surfaces={runtime?.surfaces} pageId={page.id} showLabel />
         <BrowserResourcesButton surfaces={runtime?.surfaces} workbench={workbench} ownerId={tab.ownerId} showLabel />
-        <Button variant="secondary" contentLayout="row" disabled={!page.navigation.canGoForward} onClick={() => run(() => { pages.goForward(page.id); })}>{text({ id: 'navigation.forward', defaultMessage: 'Forward' })}</Button>
+        <Button variant="secondary" contentLayout="row" disabled={page.suspended || !page.navigation.canGoForward} onClick={() => run(() => { pages.goForward(page.id); })}>{text({ id: 'navigation.forward', defaultMessage: 'Forward' })}</Button>
         <Button variant="secondary" contentLayout="row" onClick={() => { toggleDevice(); dismiss(); }}>{text({ id: 'browser.device', defaultMessage: 'Toggle device toolbar' })}</Button>
         <Button variant="secondary" contentLayout="row" disabled={!page.navigation.currentUrl} onClick={() => {
           if (page.navigation.currentUrl) window.open(page.navigation.currentUrl, '_blank', 'noopener,noreferrer');
@@ -60,7 +60,7 @@ export function BrowserMobileToolbar({ page, tab, panelTabId, address, setAddres
     <form className="panel-mobile-dock__location" aria-label={text({ id: 'browser.mobile.navigation', defaultMessage: 'Browser controls' })} onSubmit={event => {
       if (submit(event)) input.current?.blur();
     }}>
-      <input ref={input} aria-label={text({ id: 'browser.address', defaultMessage: 'Web address' })} autoCapitalize="none" autoCorrect="off"
+      <input ref={input} readOnly={page.suspended} aria-label={text({ id: 'browser.address', defaultMessage: 'Web address' })} autoCapitalize="none" autoCorrect="off"
         spellCheck={false} inputMode="url" enterKeyHint="go" value={editing ? address : domain(page.navigation.currentUrl)}
         placeholder={text({ id: 'browser.address.placeholder', defaultMessage: 'Enter a web address' })}
         onFocus={event => { if (!integrated) hideAgent(); setEditing(true); event.currentTarget.value = address; event.currentTarget.select(); }}

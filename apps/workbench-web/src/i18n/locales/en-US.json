@@ -385,6 +385,7 @@
   "browser.permissions": "Site permissions",
   "browser.presentation.failed": "Unable to display this page",
   "browser.presentation.loading": "Opening page…",
+  "browser.presentation.suspended": "Tab suspended",
   "browser.reload": "Reload",
   "browser.reopen": "This tab can be closed and reopened.",
   "browser.resources.capacity": "Your reserved pages: {used}/{limit} · Shared capacity: {total}/{maximum}",

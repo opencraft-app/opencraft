@@ -14,6 +14,7 @@ export type BrowserInputFailureKind = 'focus' | 'edit' | 'copy' | 'control';
 export interface BrowserSurfaceEvents {
   /** Authoritative logical retirement; transport/admission failures are not closure. */
   onSessionClosed?(): void;
+  onSuspendedChange?(suspended: boolean): void;
   /** Nonfatal input feedback must not replace page navigation state. */
   onInputError?(kind: BrowserInputFailureKind): void;
   onNewWindow?(url: string, background: boolean): void;
