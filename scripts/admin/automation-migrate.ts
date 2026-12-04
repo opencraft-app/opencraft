@@ -14,7 +14,12 @@ import {
 import { isAbsolute, join } from "node:path";
 import { isRuntimeMachineId, validScheduleCalendar, validScheduleWindow } from "@opencraft/appserver-protocol";
 import { conversationRef } from "@opencraft/appserver-protocol/collaboration";
-import { importedRunKey, parseExistingConversationTarget, type Automation, type AutomationRun } from "../../packages/access-control/src/automation.js";
+import {
+  importedRunKey,
+  parseExistingConversationTarget,
+  type Automation,
+  type AutomationRun,
+} from "../../packages/access-control/src/automation.js";
 import { writeImportedAutomations } from "../../packages/access-control/src/automation-import.js";
 import { openServerDatabase } from "../../packages/storage-node/src/server/index.js";
 import { openConversationScheduleStore } from "@opencraft/host-schedules";
@@ -82,7 +87,12 @@ function decode(value: unknown, states: ReadonlySet<string>, source: string) {
   return { value: parsed, state, id: parsed.id, threadId: parsed.threadId };
 }
 
-function projectPlan(plan: ReturnType<typeof decode>, id: string, source: typeof sources[number], machineId: string | null): Automation | null {
+function projectPlan(
+  plan: ReturnType<typeof decode>,
+  id: string,
+  source: (typeof sources)[number],
+  machineId: string | null,
+): Automation | null {
   if (!machineId || plan.state === "deleted") return null;
   const value = plan.value as Record<string, unknown>;
   const nextRunAt = value.nextRunAt;
@@ -91,14 +101,30 @@ function projectPlan(plan: ReturnType<typeof decode>, id: string, source: typeof
   const window = value.window ?? null;
   const skills = value.skills ?? [];
   const { timeZone, revision, updatedAt, createdBy, permissions } = value;
-  if (typeof nextRunAt !== "number" || !Number.isSafeInteger(nextRunAt) || nextRunAt < 0
-    || typeof timeZone !== "string" || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1
-    || typeof updatedAt !== "number" || !Number.isSafeInteger(updatedAt) || updatedAt < 0
-    || (intervalMinutes !== null && (typeof intervalMinutes !== "number" || !Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 525600))
-    || (calendar !== null && (!validScheduleCalendar(calendar) || intervalMinutes !== null))
-    || (window !== null && !validScheduleWindow(window))
-    || (createdBy != null && typeof createdBy !== "string") || (permissions != null && typeof permissions !== "string")
-    || !Array.isArray(skills) || skills.length > 32 || skills.some(skill => typeof skill !== "string" || !skill.trim() || skill.length > 512))
+  if (
+    typeof nextRunAt !== "number" ||
+    !Number.isSafeInteger(nextRunAt) ||
+    nextRunAt < 0 ||
+    typeof timeZone !== "string" ||
+    typeof revision !== "number" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    typeof updatedAt !== "number" ||
+    !Number.isSafeInteger(updatedAt) ||
+    updatedAt < 0 ||
+    (intervalMinutes !== null &&
+      (typeof intervalMinutes !== "number" ||
+        !Number.isInteger(intervalMinutes) ||
+        intervalMinutes < 1 ||
+        intervalMinutes > 525600)) ||
+    (calendar !== null && (!validScheduleCalendar(calendar) || intervalMinutes !== null)) ||
+    (window !== null && !validScheduleWindow(window)) ||
+    (createdBy != null && typeof createdBy !== "string") ||
+    (permissions != null && typeof permissions !== "string") ||
+    !Array.isArray(skills) ||
+    skills.length > 32 ||
+    skills.some((skill) => typeof skill !== "string" || !skill.trim() || skill.length > 512)
+  )
     return null;
   if (plan.state !== "active" && plan.state !== "paused" && plan.state !== "completed") return null;
   const engine = source === "agent" ? "dsh" : source;
@@ -107,33 +133,60 @@ function projectPlan(plan: ReturnType<typeof decode>, id: string, source: typeof
   try {
     new Intl.DateTimeFormat("en", { timeZone }).format(nextRunAt);
     conversationRef({ serverId, threadId: plan.threadId });
-    const suffix = skills.length ? `
+    const suffix = skills.length
+      ? `
 
-Use these installed skills for this task: ${skills.join(", ")}` : "";
-    const target = parseExistingConversationTarget({ kind: "existing-conversation", threadId: plan.threadId,
-      prompt: typeof value.prompt === "string" ? value.prompt + suffix : value.prompt });
+Use these installed skills for this task: ${skills.join(", ")}`
+      : "";
+    const target = parseExistingConversationTarget({
+      kind: "existing-conversation",
+      threadId: plan.threadId,
+      prompt: typeof value.prompt === "string" ? value.prompt + suffix : value.prompt,
+    });
     return {
-      id, serverId, projectId: null, creatorActorId: "", revision, enabled: false, grantId: "",
-      blockedReason: "authorization_required", permissionProfile: permissions ?? "",
+      id,
+      serverId,
+      projectId: null,
+      creatorActorId: "",
+      revision,
+      enabled: false,
+      grantId: "",
+      blockedReason: "authorization_required",
+      permissionProfile: permissions ?? "",
       target: { ...target, environment: source === "codex" ? "local-codex" : "opencraft-server" },
       schedule: { kind: "imported", nextRunAt, anchorAt: nextRunAt, intervalMinutes, timeZone, calendar, window },
-      legacy: { scheduleId: plan.id, status: plan.state, createdBy: createdBy ?? null, permissions: permissions ?? null, skills },
-      concurrencyPolicy: "skip", failurePolicy: { consecutiveFailures: 3 }, createdAt: updatedAt,
+      legacy: {
+        scheduleId: plan.id,
+        status: plan.state,
+        createdBy: createdBy ?? null,
+        permissions: permissions ?? null,
+        skills,
+      },
+      concurrencyPolicy: "skip",
+      failurePolicy: { consecutiveFailures: 3 },
+      createdAt: updatedAt,
     };
   } catch (error) {
-    if (error instanceof RangeError || error instanceof TypeError || (error instanceof Error && "code" in error)) return null;
+    if (error instanceof RangeError || error instanceof TypeError || (error instanceof Error && "code" in error))
+      return null;
     throw error;
   }
 }
 
 function projectRun(task: Automation, run: ReturnType<typeof decode>): AutomationRun | null {
   const value = run.value as Record<string, unknown>;
-  if (typeof value.scheduledAt !== "number" || !Number.isSafeInteger(value.scheduledAt) || value.scheduledAt < 0) return null;
-  const state = run.state === "completed" || run.state === "failed" ? run.state
-    : run.state === "reviewed" ? "skipped" : "unknown";
+  if (typeof value.scheduledAt !== "number" || !Number.isSafeInteger(value.scheduledAt) || value.scheduledAt < 0)
+    return null;
+  const state =
+    run.state === "completed" || run.state === "failed" ? run.state : run.state === "reviewed" ? "skipped" : "unknown";
   return {
-    key: importedRunKey(task.id, run.id), occurrenceId: run.id, automationId: task.id,
-    revision: task.revision, state, at: value.scheduledAt, result: { legacy: run.value },
+    key: importedRunKey(task.id, run.id),
+    occurrenceId: run.id,
+    automationId: task.id,
+    revision: task.revision,
+    state,
+    at: value.scheduledAt,
+    result: { legacy: run.value },
   };
 }
 
@@ -158,7 +211,9 @@ function snapshot(stores: ReturnType<typeof scheduleStores>, machineId: string |
         if (row.id !== run.id || row.thread_id !== run.threadId)
           throw new Error(`Legacy occurrence identity mismatch: ${source}`);
         const requiresReconciliation = run.state === "unknown" || changesOnRestore.has(run.state);
-        const task = tasks.get(JSON.stringify([source, run.threadId, (run.value as Record<string, unknown>).scheduleId]));
+        const task = tasks.get(
+          JSON.stringify([source, run.threadId, (run.value as Record<string, unknown>).scheduleId]),
+        );
         const projection = task ? projectRun(task, run) : null;
         if (projection) {
           history.push(projection);
@@ -294,7 +349,8 @@ if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077
 
 const releases = [];
 const lock = info(join(directory, "server.lock"));
-if (lock && (!lock.isFile() || lock.nlink !== 1)) throw new Error("Writer lock must be an unlinked regular file: server.lock");
+if (lock && (!lock.isFile() || lock.nlink !== 1))
+  throw new Error("Writer lock must be an unlinked regular file: server.lock");
 const server = action === "import" ? await openServerDatabase(directory) : undefined;
 try {
   // Gateway owns server.lock. The other locks cover the independent Linux

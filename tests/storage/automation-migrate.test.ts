@@ -116,7 +116,9 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
   const server = await openServerDatabase(source);
   try {
     const codexId = archive.plans.find((plan: any) => plan.source === "codex").id;
-    const task = JSON.parse(String(server.database.prepare("SELECT value FROM project_automations WHERE id=?").get(codexId)?.value));
+    const task = JSON.parse(
+      String(server.database.prepare("SELECT value FROM project_automations WHERE id=?").get(codexId)?.value),
+    );
     assert.equal(task.blockedReason, "authorization_required");
     assert.equal(task.enabled, false);
     assert.equal(task.grantId, "");
@@ -126,7 +128,9 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     assert.deepEqual(task.legacy.skills, active.skills);
     assert.equal(task.schedule.nextRunAt, at);
     assert.deepEqual(task.schedule.window, active.window);
-    const run = JSON.parse(String(server.database.prepare("SELECT value FROM automation_runs WHERE key=?").get(task.reviewRunKey)?.value));
+    const run = JSON.parse(
+      String(server.database.prepare("SELECT value FROM automation_runs WHERE key=?").get(task.reviewRunKey)?.value),
+    );
     assert.equal(run.occurrenceId, occurrence.id);
     assert.equal(run.state, "unknown");
     assert.deepEqual(run.result.legacy, occurrence);
