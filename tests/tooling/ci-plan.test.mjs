@@ -327,6 +327,7 @@ test('automation menu and page changes run the packaged Headless cross-entry smo
   for (const path of [
     'apps/workbench-web/src/components/automation-management.tsx',
     'apps/workbench-web/src/components/conversation-task-menu.tsx',
+    'apps/workbench-web/src/components/toolbar-dock-model.ts',
     'apps/workbench-web/src/components/scheduled-tasks-page.tsx',
     'apps/workbench-web/src/runtime/automation-management.ts',
     'apps/workbench-web/src/styles/scheduled-tasks-page.scss',

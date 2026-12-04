@@ -10,7 +10,7 @@ import {
 } from "./legacy-codex-schedule.mjs";
 import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
 
-import { exerciseAutomationLifecycle } from "./automation-lifecycle.mjs";
+import { exerciseAutomationLifecycle, exerciseStaleReviewConfirmation } from "./automation-lifecycle.mjs";
 
 const [baseline, candidateArg] = process.argv.slice(2);
 assert.ok(
@@ -311,13 +311,30 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         const uncertain = (await runs(reviewable.id))[0];
         assert.equal(uncertain.key, manual.key);
         assert.equal(uncertain.state, "unknown");
-        await assert.rejects(cli("automation", "resume", reviewable.id, "--key", "operator-resume-too-early"),
-          /AUTOMATION_RECONCILIATION_REQUIRED/u);
-        const reviewed = await cli("automation", "review", reviewable.id, uncertain.key, "--key", "operator-review-confirm");
-        assert.equal(reviewed.enabled, false);
-        const resumed = await cli("automation", "resume", reviewable.id, "--key", "operator-resume-future");
-        assert.equal(resumed.enabled, true);
-        assert.ok(resumed.schedule.at > Date.now());
+        await assert.rejects(
+          cli("automation", "resume", reviewable.id, "--key", "operator-resume-too-early"),
+          /AUTOMATION_RECONCILIATION_REQUIRED/u,
+        );
+        await exerciseStaleReviewConfirmation({
+          origin,
+          browser: reader.browser,
+          id: reviewable.id,
+          runKey: uncertain.key,
+          reviewAndResume: async () => {
+            const reviewed = await cli(
+              "automation",
+              "review",
+              reviewable.id,
+              uncertain.key,
+              "--key",
+              "operator-review-confirm",
+            );
+            assert.equal(reviewed.enabled, false);
+            const resumed = await cli("automation", "resume", reviewable.id, "--key", "operator-resume-future");
+            assert.equal(resumed.enabled, true);
+            assert.ok(resumed.schedule.at > Date.now());
+          },
+        });
         const receipts = await runs(reviewable.id);
         assert.deepEqual(receipts.map(run => [run.key, run.state]), [[uncertain.key, "unknown"]]);
         assert.ok(receipts[0].reviewedAt >= uncertain.at);

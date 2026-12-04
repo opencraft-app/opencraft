@@ -1,6 +1,64 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
+function observeAutomationCommands(page) {
+  const commands = [];
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      const request = message.type === "host/send" ? JSON.parse(message.frame) : message;
+      if (request.method === "opencraft/collaboration" && request.params?.action === "automation") {
+        commands.push(request.params);
+      }
+    });
+  });
+  return commands;
+}
+
+async function openTaskManager(page, origin, id) {
+  page.setDefaultTimeout(25_000);
+  await page.goto(origin + "/settings/opencraft.schedules");
+  const task = page.getByRole("listitem").filter({ hasText: id });
+  await task
+    .getByText(id, { exact: true })
+    .waitFor()
+    .catch(async (error) => {
+      throw new Error(
+        `Automation page did not show the task at ${page.url()}: ${(await page.locator("body").innerText()).slice(0, 1000)}`,
+        { cause: error },
+      );
+    });
+  await task.getByRole("button", { name: "Manage automation" }).click();
+  return page.getByRole("dialog");
+}
+
+async function expectStaleConfirmation(page, manager) {
+  await manager.getByRole("button", { name: "Confirm", exact: true }).click();
+  await page.getByText("Could not confirm the operation. Refresh and check its result.", { exact: true }).waitFor();
+}
+
+function fixtureCookies(browser, origin) {
+  return [...browser.cookies].map(([name, value]) => ({ name, value, url: origin }));
+}
+
+export async function exerciseStaleReviewConfirmation({ origin, browser, id, runKey, reviewAndResume }) {
+  const chromiumBrowser = await chromium.launch({ executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE });
+  try {
+    const context = await chromiumBrowser.newContext({ locale: "en-US" });
+    await context.addCookies(fixtureCookies(browser, origin));
+    const page = await context.newPage();
+    const commands = observeAutomationCommands(page);
+    const manager = await openTaskManager(page, origin, id);
+    await manager.getByRole("button", { name: "Confirm review", exact: true }).click();
+    await reviewAndResume();
+    await manager.getByText("Scheduled", { exact: true }).waitFor();
+    await expectStaleConfirmation(page, manager);
+    assert.deepEqual(commands.find((item) => item.command === "review")?.arguments, { id, runKey });
+  } finally {
+    await chromiumBrowser.close();
+  }
+}
+
 export async function exerciseAutomationLifecycle({
   cli,
   create,
@@ -95,7 +153,7 @@ export async function exerciseAutomationLifecycle({
   );
   const chromiumBrowser = await chromium.launch({ executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE });
   try {
-    const cookies = [...browser.cookies].map(([name, value]) => ({ name, value, url: origin }));
+    const cookies = fixtureCookies(browser, origin);
     const conversationUrl = origin + "/local/" + encodeURIComponent(threadId) + "?hostId=local-codex";
     const touch = await chromiumBrowser.newContext({
       locale: "en-US",
@@ -124,20 +182,31 @@ export async function exerciseAutomationLifecycle({
     const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 } });
     await context.addCookies(cookies);
     const page = await context.newPage();
-    page.setDefaultTimeout(25_000);
-    await page.goto(origin + "/settings/opencraft.schedules");
-    const task = page.getByRole("listitem").filter({ hasText: shared.id });
-    await task
-      .getByText(shared.id, { exact: true })
-      .waitFor()
-      .catch(async (error) => {
-        throw new Error(
-          `Automation page did not show the task at ${page.url()}: ${(await page.locator("body").innerText()).slice(0, 1000)}`,
-          { cause: error },
-        );
-      });
-    await task.getByRole("button", { name: "Manage automation" }).click();
-    const manager = page.getByRole("dialog");
+    const commands = observeAutomationCommands(page);
+    const manager = await openTaskManager(page, origin, shared.id);
+    await manager.getByRole("button", { name: "Re-authorize", exact: true }).click();
+    const updatedPrompt = "Automation edited while confirmation is open";
+    const updated = await cli(
+      "automation",
+      "edit",
+      shared.id,
+      "--revision",
+      String(shared.revision),
+      "--prompt",
+      updatedPrompt,
+      "--key",
+      "browser-confirmation-edit",
+    );
+    await manager.getByRole("heading", { name: updatedPrompt, exact: true }).waitFor();
+    await expectStaleConfirmation(page, manager);
+    assert.deepEqual(commands.find((item) => item.command === "reauthorize")?.arguments, {
+      id: shared.id,
+      revision: shared.revision,
+    });
+    const current = await cli("automation", "show", shared.id);
+    assert.equal(current.grantId, updated.grantId);
+    assert.equal(current.revision, updated.revision);
+    await manager.getByRole("button", { name: "Cancel", exact: true }).click();
     await manager.getByRole("button", { name: "Pause", exact: true }).click();
     await manager.getByText("Paused", { exact: true }).waitFor();
     assert.equal((await cli("automation", "show", shared.id)).enabled, false);
