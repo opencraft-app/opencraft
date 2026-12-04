@@ -115,6 +115,7 @@ export async function run(argv: string[]) {
       wait: { type: 'string' }, timeout: { type: 'string' }, delivery: { type: 'string' }, 'delivery-key': { type: 'string' },
       project: { type: 'string' }, cwd: { type: 'string' }, 'expected-turn': { type: 'string' }, 'web-url': { type: 'string' },
       model: { type: 'string' }, 'reasoning-effort': { type: 'string' },
+      'host-id': { type: 'string' }, environment: { type: 'string' }, argv: { type: 'string' },
       at: { type: 'string' }, cron: { type: 'string' }, timezone: { type: 'string' },
       revision: { type: 'string' }, conversation: { type: 'string' }, prompt: { type: 'string' },
       space: { type: 'string' }, engine: { type: 'string' }, limit: { type: 'string' },

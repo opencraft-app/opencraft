@@ -19,7 +19,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationScript?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
@@ -30,6 +30,9 @@ export interface NewConversationAutomationTarget {
   kind: 'new-conversation'; projectId?: string; cwd?: string; prompt: string;
   model?: string; reasoningEffort?: string; initialPermissionMode?: ConversationInitialPermissionMode;
 }
+export interface ScriptAutomationTarget {
+  kind: 'script'; hostId: string; environment: string; cwd: string; argv: string[];
+}
 export interface AutomationEdit {
   id: string;
   revision: number;
@@ -39,6 +42,7 @@ export interface AutomationEdit {
 }
 export type AutomationCommand =
   | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
+  | { command: 'create'; arguments: { target: ScriptAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'update'; arguments: AutomationEdit; idempotencyKey: string }
   | { command: 'reauthorize'; arguments: { id: string; revision: number }; idempotencyKey: string }
   | { command: 'pause' | 'resume' | 'run' | 'revoke' | 'delete'; arguments: { id: string }; idempotencyKey: string }

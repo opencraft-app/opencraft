@@ -376,6 +376,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
         threadOrchestration,
         actorCollaboration,
         codexBridge(),
+        execution.scriptBridge,
       );
       const actorCollaborationApi = new CollaborationHttpApi(actorCollaboration, actorAccess, projectAutomations);
       await projectAutomations.start();

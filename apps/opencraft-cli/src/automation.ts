@@ -14,6 +14,8 @@ export const automationHelp = `  automation create <ref-or-link> <prompt> --key 
     [--server <id>] [--model <model>] [--reasoning-effort <effort>]
     [--permission-mode <read-only|accept-edits|full>]
     (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
+  automation create-script --host-id <id> --environment <id> --cwd <absolute-path>
+    --argv <JSON-array> --key <key> (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
   automation list [--project <id>] [--conversation <ref-or-link>] [--cursor <cursor>] [--limit <count>]
   automation show <id>
   automation edit <id> --revision <revision> --key <key>
@@ -34,6 +36,9 @@ interface Options {
   timezone?: string;
   key?: string;
   project?: string;
+  "host-id"?: string;
+  environment?: string;
+  argv?: string;
   cursor?: string;
   limit?: string;
   server?: string;
@@ -51,6 +56,7 @@ export const automationCommands: Record<string, { count: number; flags: (keyof O
     count: 3,
     flags: ["at", "cron", "timezone", "key", "server", "project", "cwd", "model", "reasoning-effort", "permission-mode"],
   },
+  "create-script": { count: 2, flags: ["at", "cron", "timezone", "key", "host-id", "environment", "cwd", "argv"] },
   list: { count: 2, flags: ["project", "conversation", "server", "cursor", "limit"] },
   show: { count: 3, flags: [] },
   edit: { count: 3, flags: ["revision", "at", "cron", "timezone", "conversation", "server", "prompt", "key"] },
@@ -100,9 +106,28 @@ export function automationRequest(
   resolveServer: (servers: ConversationServer[]) => string,
 ) {
   const command = args[1], id = args[2]!;
-  if (command === "create" || command === "create-new") {
+  if (command === "create" || command === "create-new" || command === "create-script") {
     const idempotencyKeyValue = idempotencyKey(options.key);
-    const schedule = readSchedule(options), prompt = readPrompt(command === "create" ? args[3]! : id);
+    const schedule = readSchedule(options);
+    if (command === "create-script") {
+      const { "host-id": hostId, environment, cwd } = options;
+      if (!hostId?.trim() || !environment?.trim() || !cwd?.startsWith("/"))
+        throw new CliError(2, "INVALID_ARGUMENTS", "Give --host-id, --environment and an absolute --cwd on the Host.");
+      let argv: unknown;
+      try { argv = JSON.parse(options.argv ?? "null"); } catch { /* Invalid JSON. */ }
+      if (!Array.isArray(argv) || typeof argv[0] !== "string" || !argv[0].trim() ||
+          !argv.every(value => typeof value === "string" && !value.includes("\0")))
+        throw new CliError(2, "INVALID_ARGUMENTS", "Give --argv as a JSON array with an executable followed by string arguments.");
+      return (client: CollaborationClient) => {
+        client.require("automationScript");
+        return client.automation({
+          command: "create",
+          arguments: { target: { kind: "script", hostId, environment, cwd, argv }, schedule },
+          idempotencyKey: idempotencyKeyValue,
+        });
+      };
+    }
+    const prompt = readPrompt(command === "create" ? args[3]! : id);
     if (command === "create-new") {
       if ((!options.project && !options.cwd) || options.project === "" || options.cwd === "")
         throw new CliError(2, "AUTOMATION_DESTINATION_REQUIRED", "Choose --project or --cwd.");

@@ -307,6 +307,14 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     throw new Error('A server Codex Engine Host needs the workspace Codex runtime native endpoint');
   const agentBridge=options.agentBridge??(options.agentBridgeFile?await readPrivateJson(options.agentBridgeFile):undefined);
   if(agentBridge!==undefined&&(!agentBridge||typeof agentBridge!=='object'||Array.isArray(agentBridge)))throw new Error('Invalid private agent bridge configuration');
+  const scriptBridge = agentBridge?.automation;
+  if (scriptBridge !== undefined) {
+    const url = typeof scriptBridge?.url === 'string' && URL.parse(scriptBridge.url);
+    if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.username || url.password ||
+        url.pathname !== '/' || url.search || url.hash || typeof scriptBridge.token !== 'string' ||
+        Buffer.byteLength(scriptBridge.token) < 32 || Object.keys(scriptBridge).some((key) => !['url', 'token'].includes(key)))
+      throw new Error('Invalid private automation Host attachment');
+  }
   if(configuredCodexBridge&&!options.codexCoreEndpoint)throw new Error('Codex bridge requires an existing Core endpoint');
   const localAccess = await loadLocalMachineAccess(options.localAccessFile);
   if (composition.createIdentity !== undefined && typeof composition.createIdentity !== "function") throw new Error("Invalid Headless identity factory");
@@ -572,6 +580,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       },
       activeThreadCursor: recordSealer("active-threads." + randomBytes(32).toString("base64url")),
       // The server's own Engine Host starts later (after the capability listener); automations reach it when they run.
+      scriptBridge,
       codexBridge: () => options.codexBridgePrograms!==undefined?{get url(){return lateCodexBridge.current()?.url??'http://127.0.0.1:1/';},get token(){return lateCodexBridge.current()?.token??'';}}:lateCodexBridge.get() });
     const desktop = await nodeLocal.startDesktop({ enabled: options.localDesktop, control: options.desktopControl, access: desktopAccess });
     const connectorService = installation.openConnectors({

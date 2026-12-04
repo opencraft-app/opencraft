@@ -223,6 +223,60 @@ test('Host scripts execute once through the selected sandbox pool and retain bou
   assert.equal(receipt.state,'failed');
 });
 
+test('legacy scripts can run again after temporary authorization or Host policy refusal', async t => {
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
+  const f = await fixture(t);
+  await f.service.close();
+  const setAccess = (enabled: boolean) =>
+    f.actors.setGrant(f.context.actorId, f.actors.managementResource, 'actors.manage', enabled, f.context.actorId);
+  setAccess(true);
+  const target = { kind: 'script', hostId: 'host', environment: 'environment', cwd: tmpdir(), argv: ['script'] };
+  let permissionProfile = 'sandbox-policy:current', dispatches = 0;
+  const host = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/script/capabilities') {
+      response.end(JSON.stringify({ hostId: target.hostId, environment: target.environment, permissionProfile }));
+    } else if (request.url === '/script/run') {
+      dispatches++;
+      request.resume();
+      response.end(JSON.stringify({ state: 'completed' }));
+    } else response.writeHead(404).end();
+  }).listen(0, '127.0.0.1');
+  await once(host, 'listening');
+  const url = 'http://127.0.0.1:' + (host.address() as import('node:net').AddressInfo).port;
+  const runtime = createProjectAutomations(f.worker, {}, { actors: f.actors, admittedActor: () => true }, { url, token: 'fixture' });
+  t.after(async () => {
+    await runtime.close();
+    await new Promise<void>((resolve, reject) => host.close(error => error ? reject(error) : resolve()));
+  });
+  const grant = await runtime.grant(f.caller, 'create', { serverId: 'server', projectId: 'project', target, permissionProfile }, 'legacy-grant') as { id: string };
+  const task = await runtime.command(f.caller, 'create', {
+    grantId: grant.id, schedule: { kind: 'cron', expression: '0 0 1 1 *', timezone: 'UTC' },
+  }, 'legacy-script') as { id: string; revision: number };
+  const run = async (occurrenceId: string) => {
+    const runKey = automationRunKey(task.id, task.revision, occurrenceId);
+    await runtime.command(f.caller, 'run', { id: task.id, occurrenceId, runKey }, occurrenceId);
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { items } = await runtime.command(f.caller, 'runs', { id: task.id }) as { items: { key: string; state: string; result?: { reason?: string } }[] };
+      const row = items.find(item => item.key === runKey);
+      if (row && ['completed', 'failed', 'unknown'].includes(row.state)) return row;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail('The script occurrence did not settle');
+  };
+  setAccess(false);
+  assert.equal((await run('without-access')).result?.reason, 'authorization_refused');
+  setAccess(true);
+  permissionProfile = 'sandbox-policy:different';
+  assert.equal((await run('policy-changed')).result?.reason, 'authorization_refused');
+  assert.equal(dispatches, 0);
+  permissionProfile = 'sandbox-policy:current';
+  assert.equal((await run('restored')).state, 'completed');
+  assert.equal(dispatches, 1);
+});
+
 test('all automation CLI commands use the execution launcher, JSON, help, pagination and explicit mutation keys',async t=>{
   const {createServer}=await import('node:http');
   const {issueThreadCli}=await import('../../packages/session-capabilities/src/thread-cli-provider');

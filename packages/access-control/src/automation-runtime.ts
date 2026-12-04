@@ -1,9 +1,10 @@
-import { conversationRef, type ConversationRef, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { conversationRef, type ConversationRef, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
 import type { AutomationAuthorityProjection, AutomationCaller, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { AutomationInput, AutomationOperation, AutomationResult } from './orchestration-runtime-contract.js';
-import { parseNewConversationTarget, AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, type Automation, type AutomationRun } from './automation.js';
+import { parseNewConversationTarget, AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, parseScriptAutomationTarget, type Automation, type AutomationRun } from './automation.js';
+export { AutomationError };
 
 export interface AutomationStorage {
   automation<O extends AutomationOperation>(operation: O, input: AutomationInput<O>, now: number): Promise<AutomationResult<O>>;
@@ -18,6 +19,7 @@ export interface AutomationExecution {
     assertCurrent: () => void): Promise<AutomationGrantScope>;
   authorizeNew?(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope>;
+  authorizeScript?(target: ScriptAutomationTarget, context: ActorContext): Promise<AutomationGrantScope>;
   /** Validate project membership, effective permissions and current resource access. */
   validate(grant: AutomationGrant, context: ActorContext): Promise<string>;
   dispatch(automation: Automation, run: AutomationRun, grant: AutomationGrant, delegation?: BoundedThreadDelegation): Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}>;
@@ -41,6 +43,7 @@ export class ProjectAutomations {
     return this.started??=(async()=>{await this.call('recover',{});await this.refreshProjection();if(this.closing)return;this.timer=setInterval(()=>{void this.tick().catch(()=>{});},1000);this.timer.unref();})();
   }
   private async refreshProjection():Promise<void>{this.execution.projection?.(await this.call('projection',{}));}
+  get supportsScriptCreation(): boolean { return this.execution.authorizeScript !== undefined; }
   async grant(caller: AutomationCaller, command: string, input: unknown, key: unknown): Promise<unknown> {
     const body=automationRecord(input);
     const previous=await this.call('automationReplay',{caller,scope:'grant',command,body,key});if(previous)return previous;
@@ -96,19 +99,23 @@ export class ProjectAutomations {
     }
     if (command === 'create' && body.target !== undefined) {
       if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
-      automationFields(body, ['serverId', 'target', 'schedule']);
+      const kind = automationRecord(body.target).kind;
+      const script = kind === 'script';
+      automationFields(body, script ? ['target', 'schedule'] : ['serverId', 'target', 'schedule']);
       parseAutomationSchedule(body.schedule);
-      const serverId = automationText(body.serverId);
-      const newConversation = automationRecord(body.target).kind === 'new-conversation';
-      const target = newConversation ? parseNewConversationTarget(body.target) : parseExistingConversationTarget(body.target);
+      const serverId = script ? undefined : automationText(body.serverId);
+      const target = script ? parseScriptAutomationTarget(body.target)
+        : kind === 'new-conversation' ? parseNewConversationTarget(body.target) : parseExistingConversationTarget(body.target);
       const previous = await this.call('automationReplay', { caller, scope: 'automation', command, body, key });
       if (previous) {
         assertCurrent();
         return previous;
       }
-      if (target.kind === 'new-conversation' && this.execution.authorizeNew)
+      if (target.kind === 'script' && this.execution.authorizeScript)
+        scope = await this.execution.authorizeScript(target, caller.context);
+      else if (serverId !== undefined && target.kind === 'new-conversation' && this.execution.authorizeNew)
         scope = await this.execution.authorizeNew(serverId, target, caller.context, assertCurrent);
-      else if (target.kind === 'existing-conversation' && this.execution.authorizeExisting)
+      else if (serverId !== undefined && target.kind === 'existing-conversation' && this.execution.authorizeExisting)
         scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
       else throw new AutomationError('unsupported_capability', 409);
     }
@@ -161,7 +168,12 @@ export class ProjectAutomations {
       if(settled.state==='running')this.active.set(run.key,settled);
     } catch(error) {
       // Any error after execution may have been attempted is ambiguous.
-      await this.call('settle',{key:run.key,state:error instanceof AutomationError?'failed':'unknown',result:target.kind==='script'?{kind:'script',key:run.key,reason:'execution_outcome_unknown'}:error instanceof AutomationError?{reason:error.code}:undefined});
+      const denied = target.kind === 'script' && error instanceof AutomationError && error.code === 'automation_resource_denied';
+      await this.call('settle', { key: run.key, state: error instanceof AutomationError ? 'failed' : 'unknown',
+        result: denied ? { reason: 'target_access_revoked' }
+          : error instanceof AutomationError ? { reason: error.code }
+          : target.kind === 'script' ? { kind: 'script', key: run.key, reason: 'execution_outcome_unknown' } : undefined,
+        ...(denied ? { blockedReason: 'target_access_revoked' as const } : {}) });
     }
   }
   /** Resolves after a sweep that started at or after this call. A running sweep

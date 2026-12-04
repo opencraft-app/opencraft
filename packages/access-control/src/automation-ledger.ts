@@ -72,7 +72,11 @@ export class AutomationLedger {
     const row=this.row('SELECT value FROM project_automations WHERE id=? AND deleted=0',id);
     if(!row)throw new AutomationError('automation_unavailable',404);
     const value=JSON.parse(String(row.value)) as Automation;
-    if(caller && (value.creatorActorId!==caller.context.actorId || caller.authorityId && (value.target.kind==='existing-conversation' || value.target.kind==='new-conversation')))throw new AutomationError('automation_unavailable',404);
+    // Task-scoped scripts use the same Human-only visibility as scheduled
+    // conversations. Legacy project grants keep their execution CLI reads.
+    if (caller && (value.creatorActorId !== caller.context.actorId || caller.authorityId &&
+      (value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation' || value.target.kind === 'script' && value.serverId !== undefined)))
+      throw new AutomationError('automation_unavailable', 404);
     return value;
   }
   private write(value: Automation): void {
@@ -144,7 +148,8 @@ export class AutomationLedger {
       }
       const rows=command==='list'
         ?this.all(`SELECT id AS cursor,value FROM project_automations WHERE (? IS NULL OR project_id=?) AND actor_id=? AND deleted=0 AND id>?
-          AND (?=0 OR json_extract(value, '$.target.kind') NOT IN ('existing-conversation', 'new-conversation'))
+          AND (?=0 OR (json_extract(value, '$.target.kind') NOT IN ('existing-conversation', 'new-conversation')
+            AND (json_extract(value, '$.target.kind')<>'script' OR json_extract(value, '$.serverId') IS NULL)))
           AND (? IS NULL OR (json_extract(value, '$.target.kind')='existing-conversation'
             AND json_extract(value, '$.serverId')=? AND json_extract(value, '$.target.threadId')=?))
           ORDER BY id LIMIT ?`,

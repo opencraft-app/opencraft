@@ -578,7 +578,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
       holdReply,
       deliveryDiagnostics: () => gateway?.deliveryDiagnostics() ?? [],
       login: () => login(origin, issuer, 3600),
-      async startCandidate(candidateDirectory, { sshConfig, dsh } = {}) {
+      async startCandidate(candidateDirectory, { sshConfig, dsh, agentBridgeConfig } = {}) {
         dshExecutable = dsh;
         if (dshExecutable) {
           const path = join(modelDirectory, "models.json");
@@ -590,7 +590,10 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
           await json(path, catalog);
         }
         release = await realpath(candidateDirectory);
-        await configureGateway(sshConfig ? ["--ssh-config", sshConfig] : []);
+        await configureGateway([
+          ...(sshConfig ? ["--ssh-config", sshConfig] : []),
+          ...(agentBridgeConfig ? ["--agent-bridge-config", agentBridgeConfig] : []),
+        ]);
         await startCore();
         await startPinnedOwners();
         await waitForCodex();

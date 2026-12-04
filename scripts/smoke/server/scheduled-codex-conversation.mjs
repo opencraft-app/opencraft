@@ -9,17 +9,23 @@ import {
   withLegacyCodexSchedule,
 } from "./legacy-codex-schedule.mjs";
 import { startScheduledFixture, userInputs, waitFor } from "./scheduled-conversation-fixture.mjs";
-
+import { verifyScheduledScript, withScriptHost } from "./scheduled-script.mjs";
 import { exerciseAutomationLifecycle, exerciseStaleReviewConfirmation } from "./automation-lifecycle.mjs";
 
-const [baseline, candidateArg] = process.argv.slice(2);
+const [baseline, candidateArg, mode] = process.argv.slice(2);
 assert.ok(
-  baseline && candidateArg && process.argv.length === 4,
-  "Usage: node --import tsx scripts/smoke/server/scheduled-codex-conversation.mjs BASELINE_PACKAGE CANDIDATE_PACKAGE",
+  baseline && candidateArg && (mode === undefined || mode === "--script") && process.argv.length <= 5,
+  "Usage: node --import tsx scripts/smoke/server/scheduled-codex-conversation.mjs BASELINE_PACKAGE CANDIDATE_PACKAGE [--script]",
 );
 const candidate = resolve(candidateArg);
 
 await withLegacyCodexSchedule(baseline, async (fixture) => {
+  if (mode === "--script") {
+    return withScriptHost(fixture, candidate, async (agentBridgeConfig) => {
+      const { browser, cli } = await startScheduledFixture(fixture, candidate, { agentBridgeConfig });
+      await verifyScheduledScript(fixture, browser, cli, waitFor);
+    });
+  }
   const { origin, seed, serverId } = fixture;
   const { browser, cli } = await startScheduledFixture(fixture, candidate);
   const web = await connect(origin, browser.cookie);
