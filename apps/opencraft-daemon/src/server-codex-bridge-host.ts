@@ -469,7 +469,9 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   ) => {
     if (!executionLeases) throw new Error("git_execution_unavailable");
     assertSubmissionIdentity(context);
-    executionLeases.capture(nativeThreadId, inputId, snapshotExecutionSubmission(context));
+    const submission = snapshotExecutionSubmission(context);
+    if (heldQueue) executionLeases.captureHeldQueue(nativeThreadId, inputId, submission);
+    else executionLeases.capture(nativeThreadId, inputId, submission);
     const incarnation = await gitNativeIncarnation();
     if (!incarnation) {
       executionLeases.outcome(nativeThreadId, inputId, true);
@@ -506,8 +508,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             if (outcome === "accepted" && nativeTurnId) {
               if (heldQueue) executionLeases!.acknowledgeStart(nativeThreadId, nativeTurnId, inputId, executionId, incarnation);
               else executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
-            }
-            else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
+            } else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
           } catch { /* lease reconciliation runs on next startup */ }
         },
       };
@@ -518,12 +519,13 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   };
   const restoreQueuedContext = async (nativeThreadId: string, inputId: string, publicThreadId: string) => {
     await ensureStoresOpen();
-    const submission = executionLeases?.getSubmission(nativeThreadId, inputId)
-      ?? executionLeases?.getSubmission(publicThreadId, inputId);
+    const submission = executionLeases?.heldQueueSubmission(nativeThreadId, inputId)
+      ?? executionLeases?.heldQueueSubmission(publicThreadId, inputId);
     const restore = options.collaboration?.restoreWorkspaceSubmission;
     if (!submission || submission.ownership !== "human" || !restore)
       throw Object.assign(Error("environment_launch_unavailable"), { permanent: true });
-    return restore(publicThreadId, inputId, submission);
+    const context = await restore(publicThreadId, inputId, submission);
+    return submission.permissionSelection === undefined ? context : { ...context, permissionSelection: submission.permissionSelection };
   };
 
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
@@ -644,12 +646,12 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                 ...submission,
                 permissionSelection: typeof permissions === "string" ? permissions : "",
               };
-              executionLeases.capture(nativeThreadId, inputId, recorded, "accepted", "queue");
+              executionLeases.captureHeldQueue(nativeThreadId, inputId, recorded);
               if (publicThreadId && publicThreadId !== nativeThreadId)
-                executionLeases.capture(publicThreadId, inputId, recorded, "accepted", "queue");
+                executionLeases.captureHeldQueue(publicThreadId, inputId, recorded);
             },
             initiator: (nativeThreadId, inputId) => {
-              const human = executionLeases?.getSubmission(nativeThreadId, inputId)?.human;
+              const human = executionLeases?.heldQueueSubmission(nativeThreadId, inputId)?.human;
               return human ? { actorId: human.actorId } : null;
             },
             prepareQueued: async (nativeThreadId, inputId, publicThreadId) => {

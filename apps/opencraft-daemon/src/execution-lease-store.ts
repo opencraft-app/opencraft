@@ -227,6 +227,15 @@ export class ExecutionLeaseStore extends ExecutionLeaseReader {
     const row = this.db.prepare("SELECT input_kind FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
     return row ? row.input_kind as ExecutionInputKind : null;
   }
+  /** Held dispatch must preserve queue semantics across public/native route binding. */
+  captureHeldQueue(threadId: string, inputId: string, value: ExecutionSubmission): void {
+    const kind = this.inputKind(threadId, inputId);
+    if (kind !== null && kind !== "queue") throw Error("Input is already recorded for a different execution intent");
+    this.capture(threadId, inputId, value, "accepted", "queue");
+  }
+  heldQueueSubmission(threadId: string, inputId: string): ExecutionSubmission | null {
+    return this.inputKind(threadId, inputId) === "queue" ? this.getSubmission(threadId, inputId) : null;
+  }
   getSubmission(threadId: string, inputId: string): ExecutionSubmission | null {
     const row = this.db.prepare("SELECT * FROM execution_submissions WHERE thread_id=? AND input_id=?").get(threadId, inputId);
     return row ? executionSubmissionFromRow(row) : null;
