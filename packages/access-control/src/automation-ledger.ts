@@ -260,6 +260,7 @@ export class AutomationLedger {
         if ((value.target.kind === 'once' || value.target.kind === 'cron') && value.target.kind !== value.schedule.kind)
           throw new AutomationError('automation_schedule_target_mismatch');
         if (scope) {
+          const firstGrant = !value.grantId;
           if (value.legacy?.permissions && value.legacy.permissions !== scope.permissionProfile)
             throw new AutomationError('automation_permissions_changed', 409);
           if (value.legacy && command === 'reauthorize' && (value.target.kind !== 'existing-conversation'
@@ -277,7 +278,7 @@ export class AutomationLedger {
           value.projectId = grant.projectId;
           value.permissionProfile = grant.permissionProfile;
           delete value.blockedReason;
-          if (command === 'reauthorize' && value.legacy && value.schedule.kind === 'imported')
+          if (firstGrant && value.legacy && value.schedule.kind === 'imported')
             value.enabled = value.legacy.status === 'active' && !value.reviewRunKey && value.schedule.nextRunAt !== null;
         }
         if (existing) {

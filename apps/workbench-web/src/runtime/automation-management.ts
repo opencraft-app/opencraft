@@ -3,6 +3,7 @@ import type {
   AutomationSchedule,
   ConversationRef,
   ExistingConversationAutomationTarget,
+  ImportedAutomationSchedule,
 } from "@opencraft/appserver-protocol/collaboration";
 
 export const legacySchedulePresentationEnabled = import.meta.env?.VITE_INCLUDE_SCHEDULES_PRESENTATION !== "false";
@@ -22,8 +23,9 @@ export interface ExistingAutomation {
   revision: number;
   enabled: boolean;
   target: ExistingConversationAutomationTarget;
-  schedule: AutomationSchedule;
-  blockedReason?: "grant_revoked" | "permissions_changed" | "target_access_revoked";
+  schedule: AutomationSchedule | ImportedAutomationSchedule;
+  legacy?: { status: "active" | "paused" | "completed" };
+  blockedReason?: "authorization_required" | "grant_revoked" | "permissions_changed" | "target_access_revoked";
   reviewRunKey?: string;
 }
 

@@ -16,8 +16,9 @@ local Host and the optional Cloudflare assembly have separate rollouts.
 Stop the old Gateway and its execution owners and disable automatic restart.
 For split Compose, stop the project before taking the backup and keep the old
 image and layout alongside it. Take a consistent backup of the installation's
-data, preserving the SQLite sidecars where present. Restore into an independent
-directory with its own lock inodes for any rehearsal.
+SQLite databases and deployment configuration. Include the legacy schedule and
+queue databases and preserve any SQLite sidecars when copying database files.
+Restore a rehearsal copy into an independent directory with its own lock inodes.
 
 Run the candidate's maintenance entry as the deployment user. With the unpacked
 Headless archive, the command is
@@ -64,7 +65,8 @@ records. Explicit review keeps the original receipt and requires a subsequent
 resume.
 
 For rollback, stop the new owners and retain their last state and receipt for
-reconciliation. Restore the pre-cutover backup, then run
+reconciliation. Restore the pre-cutover databases and configuration. Keep native
+conversation data and workspaces at their current locations. Then run
 `automation-migrate.mjs /absolute/restored-data prepare-rollback` using the
 candidate program before starting any old owner. This pauses restored active
 plans and marks unfinished occurrences as unknown while keeping their IDs and

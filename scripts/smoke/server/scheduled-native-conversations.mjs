@@ -76,7 +76,8 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         intervalMinutes: 60,
         timeZone: "UTC",
       };
-      if (web.initialized.capabilities?.extensions?.["opencraft/conversation-schedules"]) {
+      const legacySchedules = !!web.initialized.capabilities?.extensions?.["opencraft/conversation-schedules"];
+      if (legacySchedules) {
         const legacy = await web.request("opencraft/schedules/save", legacySchedule);
         assert.equal(legacy.schedule.status, "active");
         await assert.rejects(
@@ -240,7 +241,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           idle: run.state,
           delivery: run.result.deliveryState,
           busy: "steer_unavailable",
-          legacyConflict: true,
+          legacySchedules: legacySchedules ? "conflict" : "unsupported",
           revoked: true,
           reconciled: settled.state,
         }),

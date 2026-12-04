@@ -99,6 +99,9 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     assert.equal(imported.schedule.intervalMinutes, 1);
     assert.deepEqual(imported.schedule.window, legacyPlan.window);
     assert.equal(imported.legacy.status, "active");
+    const visibleBeforeGrant = await cli("automation", "list", "--conversation", ref);
+    assert.equal(visibleBeforeGrant.items.find((item) => item.id === imported.id)?.grantId, "");
+    assert.ok(visibleBeforeGrant.items.every((item) => item.id !== piImport.id));
     const piTask = await cli("automation", "show", piImport.id);
     assert.equal(piTask.enabled, false);
     assert.equal(piTask.blockedReason, "authorization_required");
@@ -229,7 +232,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         return { done: turns?.some(turn => turn.id === secondaryTurn.id && turn.status === "completed"), value: turns };
       }, "the second target must have a durable native conversation");
       await exerciseAutomationLifecycle({ cli, create, runs, waitRun, origin, browser: reader.browser, threadId, ref,
-        secondRef: encodeConversationRef({ serverId, threadId: secondary.id }) });
+        secondRef: encodeConversationRef({ serverId, threadId: secondary.id }), importedPausedPlan: piTask });
 
       const recoveringPrompt = "Wait while the Gateway restarts";
       const restartGate = fixture.holdReply(recoveringPrompt);
