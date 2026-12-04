@@ -5,8 +5,8 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../../apps/headless-server/src/remote-browser/worker.cjs', import.meta.url), 'utf8');
 function fixture() {
   let now = 0, copies = 0; const sent = [];
-  const context = vm.createContext({ performance: { now: () => now }, encoderReady: true,
-    encoderWindow: { webContents: { send: (...x) => sent.push(x) } }, setTimeout: () => 1, clearTimeout() {}, diffArea: () => 100 });
+  const context = vm.createContext({ performance: { now: () => now }, 
+    encoder: { contents: { send: (...x) => sent.push(x) }, fail() { throw new Error('unexpected encoder failure'); } }, setTimeout: () => 1, clearTimeout() {}, diffArea: () => 100 });
   vm.runInContext(source.slice(source.indexOf('function stream('), source.indexOf('function navigation(')), context);
   const p = { id: 'page', width: 100, height: 100, epoch: 'native-epoch', visible: true, interactive: true, productionGated: true,
     key: true, window: { webContents: { invalidate() {}, setFrameRate() {} } } };

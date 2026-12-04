@@ -109,24 +109,8 @@ const encoder = createEncoderHost({
   createWindow: () => new BrowserWindow({ show: false, width: 1, height: 1,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: join(__dirname, 'encoder-preload.cjs') } }),
   file: join(__dirname, 'encoder.html'),
-  onLost() {
-    recoveringEncoder = true;
-    send({ type: 'encoder-lost' });
-    for (const pending of iconDecodes.values()) {
-      clearTimeout(pending.timer); pending.reject(new Error('Icon decoder unavailable'));
-    }
-    iconDecodes.clear();
-    for (const p of pages.values()) {
-      // Retire old frame/IPC acknowledgements without changing the document.
-      p.epoch = randomUUID(); releaseStreams(p);
-    }
-  },
-  onReady() {
-    if (recoveringEncoder) { recoveringEncoder = false; send({ type: 'encoder-recovered' }); }
-    for (const p of pages.values()) {
-      if (p.visible) { refresh(p); refresh(p, 'slow'); }
-    }
-  },
+  onLost: () => encoderLost(),
+  onReady: () => encoderRecovered(),
 });
 function decodeIcon(bytes, mime) {
   return new Promise((resolve, reject) => {
@@ -239,6 +223,24 @@ function refresh(p, bucket = 'fast') {
   const st = stream(p, bucket); st.key = true; st.previous = null;
   if (p.latest) st.pending = { raw: { image: p.latest }, timestamp: Math.round(performance.now() * 1000) };
   p.window.webContents.invalidate(); pump(p, bucket);
+}
+function encoderLost() {
+  recoveringEncoder = true;
+  send({ type: 'encoder-lost' });
+  for (const pending of iconDecodes.values()) {
+    clearTimeout(pending.timer); pending.reject(new Error('Icon decoder unavailable'));
+  }
+  iconDecodes.clear();
+  for (const p of pages.values()) {
+    // Retire old frame/IPC acknowledgements without changing the document.
+    p.epoch = randomUUID(); releaseStreams(p);
+  }
+}
+function encoderRecovered() {
+  if (recoveringEncoder) { recoveringEncoder = false; send({ type: 'encoder-recovered' }); }
+  for (const p of pages.values()) {
+    if (p.visible) { refresh(p); refresh(p, 'slow'); }
+  }
 }
 function captureThumbnail(p) {
   const wc = p.window.webContents;
