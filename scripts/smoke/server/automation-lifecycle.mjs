@@ -50,13 +50,15 @@ export async function exerciseAutomationLifecycle({ cli, create, runs, waitRun, 
     page.setDefaultTimeout(25_000);
     await page.goto(origin + "/settings/opencraft.schedules");
     const task = page.getByRole("listitem").filter({ hasText: shared.id });
-    await task.getByText(shared.id, { exact: true }).waitFor();
+    await task.getByText(shared.id, { exact: true }).waitFor().catch(async error => {
+      throw new Error(`Automation page did not show the task at ${page.url()}: ${(await page.locator("body").innerText()).slice(0, 1000)}`, { cause: error });
+    });
     await task.getByRole("button", { name: "Manage automation" }).click();
     const manager = page.getByRole("dialog");
     await manager.getByRole("button", { name: "Pause", exact: true }).click();
     await manager.getByText("Paused", { exact: true }).waitFor();
     assert.equal((await cli("automation", "show", shared.id)).enabled, false);
-    await page.goto(origin + "/local/" + encodeURIComponent(threadId) + "?hostId=opencraft-server");
+    await page.goto(origin + "/local/" + encodeURIComponent(threadId) + "?hostId=local-codex");
     await page.getByRole("button", { name: "Conversation actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Automations", exact: true }).click();
     const menuManager = page.getByRole("dialog");

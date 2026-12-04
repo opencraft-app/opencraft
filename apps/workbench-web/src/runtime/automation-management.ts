@@ -2,6 +2,9 @@ import type {
   AutomationCommand, AutomationSchedule, ConversationRef, ExistingConversationAutomationTarget,
 } from "@opencraft/appserver-protocol/collaboration";
 
+export const legacySchedulePresentationEnabled = import.meta.env?.VITE_INCLUDE_SCHEDULES_PRESENTATION !== "false";
+export const scheduledTasksPresentationEnabled = legacySchedulePresentationEnabled || import.meta.env?.VITE_INCLUDE_HEADLESS_APPHOST === "true";
+
 export interface AutomationManagementPort {
   readonly scope: string;
   readonly hostId: string;

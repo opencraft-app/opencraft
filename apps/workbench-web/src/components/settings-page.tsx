@@ -1,3 +1,4 @@
+import { scheduledTasksPresentationEnabled } from "../runtime/automation-management";
 import { SidebarReturnToApp } from "./sidebar-return-to-app";
 import { Button } from "@opencraft/design-system-web/button";
 import { NavigationList, NavigationGroup, NavigationItem, NavigationEmpty, NavigationCount } from "@opencraft/design-system-web/navigation";
@@ -497,7 +498,7 @@ export function SettingsContent({
     if (replacement !== null) onSectionChange(replacement, "replace");
   }, [section, machines, onSectionChange]);
   useEffect(() => {
-    const hiddenSchedules = section === "opencraft.schedules" && import.meta.env.VITE_INCLUDE_SCHEDULES_PRESENTATION === "false";
+    const hiddenSchedules = section === "opencraft.schedules" && !scheduledTasksPresentationEnabled;
     const internalOnly = internalExtensionPage || section === "laboratory" || section === "sqlite-debug" || section === "valdi-ui-kit";
     if (hiddenSchedules || (internalOnly && (!internalDeveloperMode || (section === "sqlite-debug" && platform !== "electron")))) {
       onSectionChange("appearance", "replace");

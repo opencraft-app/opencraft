@@ -71,9 +71,10 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     web.close();
     const idle = await waitRun(
       task.id,
-      (run) => run && ["completed", "failed"].includes(run.state),
-      "idle occurrence must settle",
+      (run) => run?.state === "completed" || run?.state === "failed",
+      "idle occurrence must settle with native evidence",
     );
+    assert.equal(idle.state, "completed", JSON.stringify(idle));
     assert.equal(idle.occurrenceId, "utc-" + at);
     assert.equal(idle.result?.mode, "queue");
     const reader = await fixture.login();
@@ -113,8 +114,8 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         const steer = await create(steerText, Date.now() + 2_000, "busy");
         busy = await waitRun(
           steer.id,
-          (run) => run && ["completed", "failed", "unknown"].includes(run.state),
-          "busy occurrence must settle",
+          (run) => run?.state === "completed" || run?.state === "failed",
+          "busy occurrence must settle with native evidence",
         );
       } finally {
         gate.release();

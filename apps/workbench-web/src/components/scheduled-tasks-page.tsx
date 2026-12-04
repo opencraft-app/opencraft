@@ -10,7 +10,7 @@ import { useAsyncNotices } from "./async-notices";
 import { scheduledTasksMessages as messages } from "./scheduled-tasks-messages";
 import { projectScheduledTaskRows } from "../runtime/scheduled-task-rows";
 import "../styles/scheduled-tasks-page.scss";
-import { isExistingCodexConversation } from "../runtime/automation-management";
+import { isExistingCodexConversation, legacySchedulePresentationEnabled } from "../runtime/automation-management";
 import { AutomationManagement } from "./automation-management";
 import { ScheduleCreateDialog } from "./schedule-create-dialog";
 import { scheduleCreateMessages } from "./schedule-create-messages";
@@ -25,7 +25,7 @@ export function ScheduledTasksPage() {
   const returnFocus = useRef<HTMLElement | null>(null);
   const text = (key: keyof typeof messages) => intl.formatMessage(messages[key]);
   const source = selected && catalog.scheduleCatalogs.find(host => host.hostId === selected.hostId && host.scope === selected.scope);
-  const hosts = catalog.scheduleCatalogs.filter(host => host.phase !== "unsupported");
+  const hosts = legacySchedulePresentationEnabled ? catalog.scheduleCatalogs.filter(host => host.phase !== "unsupported") : [];
   const errors = hosts.filter(host => host.phase === "error").map(host => host.scope).join("|");
   const pending = refreshing || catalog.discovery === "loading";
   useEffect(() => {
@@ -43,7 +43,7 @@ export function ScheduledTasksPage() {
   return <section className="scheduled-tasks-page" aria-label={text("title")}>
     <div className="scheduled-tasks-page__header">
       <SettingsPageHeader title={text("title")} description={text("description")} />
-      <SettingsButton variant="primary" disabled={!hosts.some(host => host.creation && host.port)} onClick={event => { returnFocus.current = event.currentTarget; setCreating(true); }}>{intl.formatMessage(scheduleCreateMessages.title)}</SettingsButton>
+      {legacySchedulePresentationEnabled ? <SettingsButton variant="primary" disabled={!hosts.some(host => host.creation && host.port)} onClick={event => { returnFocus.current = event.currentTarget; setCreating(true); }}>{intl.formatMessage(scheduleCreateMessages.title)}</SettingsButton> : null}
     </div>
     <div className="scheduled-tasks-page__groups">
       {catalog.automations ? <AutomationManagement key={catalog.automations.scope} port={catalog.automations}

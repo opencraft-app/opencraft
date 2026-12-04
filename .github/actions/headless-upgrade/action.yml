@@ -63,7 +63,7 @@ runs:
         JS
     - name: Install Chromium for the cross-entry automation check
       shell: bash
-      run: npx playwright install --with-deps chromium
+      run: bash scripts/ci/install-playwright-chromium.sh
     - name: Verify legacy failure, Codex delivery, and automation management
       shell: bash
       run: |
