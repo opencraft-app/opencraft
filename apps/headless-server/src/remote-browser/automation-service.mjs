@@ -1,8 +1,11 @@
 import { sessionError, sessionLink, conversationScopes } from '../remote-browser-state-file.mjs';
 
+import { invokeWithReceipt } from './operation-receipts.mjs';
+import { trackPageOperation } from './page-lifecycle.mjs';
+
 const readOnly = new Set(['inspect', 'readContext', 'wait', 'capture', 'activate']);
 const navigation = new Set(['navigate', 'back', 'forward', 'reload', 'stop']);
-const methods = new Set([...readOnly, ...navigation, 'click', 'fill', 'press', 'scroll']);
+const methods = new Set([...readOnly, ...navigation, 'click', 'fill', 'press', 'scroll', 'release']);
 const denied = () => Object.assign(sessionError('TAB_ACCESS_DENIED', 'Browser tab is outside the admitted conversation'), { outcome: 'not-dispatched' });
 
 /** Host-only invocation on an existing native tab. The composition supplies
@@ -33,26 +36,46 @@ export async function invokeRemoteAutomation(service, binding, method, input, { 
     if (requirePresentation && !service.presentationAvailable(ownerId))
       throw Object.assign(sessionError('PRESENTATION_UNAVAILABLE', 'No connected workbench can present this browser tab'), { outcome: 'not-dispatched' });
   };
-  checkScope(); checkPresentation(); await service.start(); checkScope(); signal?.throwIfAborted();
-  if (service.ownerConnector && service.child?.automationCancellation !== 1)
-    throw Object.assign(sessionError('BROWSER_OWNER_INCOMPATIBLE', 'Close retained browser tabs before upgrading their owner for service automation'), { outcome: 'not-dispatched' });
-  if (navigation.has(method) && service.ownerConnector && service.child?.automationNavigation !== 1)
-    throw Object.assign(sessionError('BROWSER_OWNER_INCOMPATIBLE', 'Retained browser runtime does not support cancellable service navigation; close its tabs before upgrading'), { outcome: 'not-dispatched' });
-  // Share bootstrap serialization with real viewers; never synthesize an
-  // attachment, change a live tab's viewport or replay an uncertain creation.
-  if (!service.pages.get(key)?.live || service.attachments.has(key)) {
-    const release = await service.acquirePageActivation(key);
-    try {
-      checkScope(); signal?.throwIfAborted();
-      if (!service.pages.get(key)?.live)
-        await service.activatePage({ ownerId, key, input: { metadataRequired: true }, authorize: () => { checkScope(); signal?.throwIfAborted(); } });
-    } finally { release(); }
+  const authorizeOperation = () => {
+    signal?.throwIfAborted(); checkScope(); service.assertConversation(ownerId, key);
+  };
+  signal?.throwIfAborted(); checkScope();
+  if (method === 'release') {
+    const page = service.pages.get(key);
+    if (!page) throw denied();
+    return invokeWithReceipt(service, binding, method, input, { signal }, async () => {
+      await service.suspendPage(page, { authorize: authorizeOperation });
+      return { suspended: true };
+    });
   }
-  checkScope(); signal?.throwIfAborted();
-  const page = service.pages.get(key);
-  if (!page?.live || page.closing || !page.document)
-    throw Object.assign(sessionError('BROWSER_UNAVAILABLE', 'Browser tab has no live native document'), { outcome: 'not-dispatched' });
-  if (method === 'activate') return { active: true };
+  let unlock = await service.acquirePageActivation(key), settleOperation;
+  try {
+    signal?.throwIfAborted(); checkScope();
+    return await invokeWithReceipt(service, binding, method, input, { signal }, async () => {
+      authorizeOperation(); checkPresentation(); await service.start(); authorizeOperation(); checkPresentation();
+      if (service.ownerConnector && service.child?.automationCancellation !== 1)
+        throw Object.assign(sessionError('BROWSER_OWNER_INCOMPATIBLE', 'Close retained browser tabs before upgrading their owner for service automation'), { outcome: 'not-dispatched' });
+      if (navigation.has(method) && service.ownerConnector && service.child?.automationNavigation !== 1)
+        throw Object.assign(sessionError('BROWSER_OWNER_INCOMPATIBLE', 'Retained browser runtime does not support cancellable service navigation; close its tabs before upgrading'), { outcome: 'not-dispatched' });
+      if (!service.pages.get(key)?.live || service.store.accounts.page(key)?.runtime?.suspended)
+        await service.activatePage({ ownerId, key, input: { metadataRequired: true }, authorize: authorizeOperation });
+      authorizeOperation();
+      const page = service.pages.get(key);
+      if (!page?.live || page.closing || !page.document)
+        throw Object.assign(sessionError('BROWSER_UNAVAILABLE', 'Browser tab has no live native document'), { outcome: 'not-dispatched' });
+      settleOperation = trackPageOperation(page);
+      unlock(); unlock = null;
+      if (method === 'activate') {
+        page.lastAgentUseAt = Date.now();
+        return { active: true };
+      }
+      return runRemoteAutomation(service, page, method, input, { signal, checkScope, checkPresentation });
+    });
+  } finally { settleOperation?.(); unlock?.(); }
+}
+
+async function runRemoteAutomation(service, page, method, input, { signal, checkScope, checkPresentation }) {
+  const { key } = page;
   const document = page.document, epoch = page.runtimeEpoch ?? 0, native = service.child;
   const controller = new AbortController(), participant = Object.freeze({ kind: 'service-agent' });
   let token, finished = false, dispatched = false;
@@ -73,6 +96,7 @@ export async function invokeRemoteAutomation(service, binding, method, input, { 
     }
     checkPresentation();
     dispatched = true;
+    page.lastAgentUseAt = Date.now();
     const result = await service.request(page.id, 'automation', { method, input }, token, document, { signal: controller.signal });
     validate();
     if (token && (page.controller !== participant || page.controlToken !== token)) throw sessionError('CONTROL_LOST', 'Browser control changed');

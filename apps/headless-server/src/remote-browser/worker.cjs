@@ -436,8 +436,13 @@ async function command(message) {
   const { page: id, method, input = {} } = message;
   if (method === 'inventory') return [...pages.values()].map(p => ({ id: p.id, ...configuration(p) }));
   if (method === 'create') return createPage(id, input);
-  if (method === 'close') { closePage(id); return; }
-  const p = pages.get(id); if (!p) throw new Error('Browser page closed');
+  const p = pages.get(id);
+  if (method === 'close') {
+    const checkpoint = input?.checkpoint && p ? { url: p.window.webContents.getURL() } : undefined;
+    closePage(id);
+    return checkpoint;
+  }
+  if (!p) throw new Error('Browser page closed');
   const wc = p.window.webContents;
   const checkDocument = () => {
     if (message.document !== undefined && message.document !== p.document)

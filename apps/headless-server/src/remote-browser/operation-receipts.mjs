@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sessionError } from '../remote-browser-state-file.mjs';
-const writes = new Set(['navigate', 'back', 'forward', 'reload', 'stop', 'click', 'fill', 'press', 'scroll']);
+const writes = new Set(['navigate', 'back', 'forward', 'reload', 'stop', 'click', 'fill', 'press', 'scroll', 'release']);
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]));
@@ -53,6 +53,7 @@ export async function invokeWithReceipt(service, binding, method, input, options
   });
   if (admission.previous) {
     options?.signal?.throwIfAborted(); binding.authorize();
+    if (admission.previous.status === 'completed' && method === 'release') return { suspended: true };
     if (admission.previous.status === 'completed') return { completed: true, ...(method === 'navigate' || ['back', 'forward', 'reload', 'stop'].includes(method) ? { accepted: true } : {}) };
     throw fail(admission.previous.code ?? 'BROWSER_OUTCOME_UNKNOWN', 'Browser operation has a durable receipt; inspect the tab before another input', admission.previous.status === 'failed' ? 'not-dispatched' : 'unknown');
   }

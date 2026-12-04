@@ -48,6 +48,10 @@ const receive = service.receive.bind(service);
 service.receive = message => { if (message.type === 'frame') { frames++; streamBytes += Buffer.from(message.bytes, 'base64').length; } receive(message); };
 // A real typed bridge, Page runtime, manager/use claims and Dynamic Tool Host.
 const source = `
+import {createElement,useSyncExternalStore} from 'react';
+import {createRoot} from 'react-dom/client';
+import {IntlProvider} from 'react-intl';
+import {BrowserSuspendedStatus} from ${JSON.stringify(join(root, 'apps/workbench-web/src/browser/browser-suspended-status.tsx'))};
 import {RemoteBrowserStorage} from ${JSON.stringify(join(root, 'apps/workbench-web/src/browser/remote-browser-storage.ts'))};
 import {RemoteBrowserSurfaceHost} from ${JSON.stringify(join(root, 'apps/workbench-web/src/browser/remote-browser-surface-host.ts'))};
 import {WebBrowserPageRuntime} from ${JSON.stringify(join(root, 'apps/workbench-web/src/browser/web-browser-runtime.ts'))};
@@ -76,13 +80,27 @@ const tab=previous?{tabId:previous.tab.id}:tool.open(context,{url:location.origi
 const page=workbench.getTabSnapshot(tab.tabId).pageId;
 const slot=document.createElement('div'); slot.style.position='fixed';slot.style.pointerEvents='none'; document.body.append(slot); let presentation;
 pages.prepareSurface(page);
-window.poc={storage,surfaces,pages,workbench,presentations,tool,context,tab,page,async use(args){return tool.browserUse(context,{...args,tab_id:tab.tabId});},show(width=1280,height=720){slot.style.width=width+'px';slot.style.height=height+'px';if(!presentation)presentation=presentations.present({pageId:page,tabId:tab.tabId,viewId:'proof',surface:'right-panel',slot,viewportMode:{type:'responsive'}});else presentation.measure();},showMode(mode){this.show();presentation.updateViewportMode(mode);},hide(){presentation?.dispose();presentation=null;},async detach(){releaseMetadata();presentation?.dispose();presentations.dispose();workbench.dispose();pages.dispose();surfaces.dispose();await storage.flush();storage.dispose();}};
+const statusRoot=createRoot(slot);
+function Status(){
+  const suspended=useSyncExternalStore(listener=>pages.subscribe(page,listener),()=>pages.getSnapshot(page)?.suspended);
+  return suspended ? createElement(BrowserSuspendedStatus) : null;
+}
+statusRoot.render(createElement(IntlProvider,{locale:'en-US'},createElement(Status)));
+window.poc={storage,surfaces,pages,workbench,presentations,tool,context,tab,page,async use(args){return tool.browserUse(context,{...args,tab_id:tab.tabId});},show(width=1280,height=720){slot.style.width=width+'px';slot.style.height=height+'px';if(!presentation)presentation=presentations.present({pageId:page,tabId:tab.tabId,viewId:'proof',surface:'right-panel',slot,viewportMode:{type:'responsive'}});else presentation.measure();},showMode(mode){this.show();presentation.updateViewportMode(mode);},hide(){presentation?.dispose();presentation=null;},async detach(){statusRoot.unmount();releaseMetadata();presentation?.dispose();presentations.dispose();workbench.dispose();pages.dispose();surfaces.dispose();await storage.flush();storage.dispose();}};
 })();
 `;
-await build({ stdin: { contents: source, resolveDir: root, sourcefile: 'remote-browser-fixture.ts', loader: 'ts' }, outfile: join(web, 'smoke.js'), bundle: true, format: 'iife', platform: 'browser', target: 'chrome130' });
+await build({ stdin: { contents: source, resolveDir: root, sourcefile: 'remote-browser-fixture.ts', loader: 'ts' }, outfile: join(web, 'smoke.js'), bundle: true, format: 'iife', platform: 'browser', jsx: 'automatic', target: 'chrome130' });
 await writeFile(join(web, 'index.html'), '<!doctype html><style>html,body{margin:0}#root{position:fixed;inset:0}.web-browser-surface{position:absolute}</style><div id="root"></div><script src="/smoke.js"></script>');
 await writeFile(join(web, 'demo.html'), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Remote browser proof</title><style>input,button{font-size:24px}body{font:24px sans-serif;margin:30px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#result{margin-top:20px}</style><label>Name <input aria-label="Name" id="name"></label><button onclick="document.querySelector(\'#result\').textContent=\'Hello \'+document.querySelector(\'#name\').value">Submit</button><input type="password" aria-label="Password" value="never-export-this"><div id="result">Ready</div><div id="geometry"></div><script>const update=()=>document.querySelector("#geometry").textContent="Viewport "+innerWidth+"x"+innerHeight+" DPR "+devicePixelRatio;addEventListener("resize",update);update()</script><pre id="device"></pre><div id="input-kind">Pointer none</div><script>document.addEventListener("pointerdown",event=>{document.querySelector("#input-kind").textContent="Pointer "+event.pointerType})</script><button style="position:fixed;left:10px;top:180px" ontouchstart="this.textContent=\'Touched\'">Untouched</button><script>function reportDevice(){let ua=navigator.userAgent;let profile=ua.includes("iPhone")?"iphone":ua.includes("iPad")?"ipad":ua.includes("Android")?(ua.includes("Mobile")?"android-phone":"android-tablet"):"desktop";const target=document.querySelector("#device"),text="Device "+profile+" "+innerWidth+"x"+innerHeight+" DPR"+devicePixelRatio+" touch"+navigator.maxTouchPoints+" coarse:"+matchMedia("(pointer:coarse)").matches+" orientation:"+screen.orientation.type+" hint:"+navigator.userAgentData?.mobile;if(target.textContent!==text)target.textContent=text}addEventListener("resize",reportDevice);setInterval(reportDevice,100);reportDevice()</script>' );
 await writeFile(join(web, 'version.json'), '{}');
+await writeFile(join(web, 'suspension.html'), `<!doctype html><title>Tab suspension</title>
+  <h1 id="login-status"></h1><button>Sign in</button>
+  <script>
+    const update = () => document.querySelector('#login-status').textContent =
+      document.cookie.includes('fixture_login=active') ? 'Fixture signed in' : 'Fixture signed out';
+    document.querySelector('button').onclick = () => { document.cookie = 'fixture_login=active; Path=/'; update(); };
+    update();
+  </script>`);
 await writeFile(join(web, 'cli-navigation.html'), '<!doctype html><title>CLI navigation destination</title><h1>Codex CLI navigation destination</h1>');
 const gateway = await createWorkbenchWebServer({ root: web, loopbackOnly: true, remoteBrowserService: service });
 const address = await gateway.listen({ host: '127.0.0.1', port: 0 });
@@ -275,6 +293,48 @@ try {
       await view.reload(); await view.waitForFunction(() => (window as any).poc);
       await view.evaluate(async () => { const p = (window as any).poc; await p.surfaces.waitUntilReady(p.page); });
       assert.equal(service.viewers(page).size, 1);
+      const suspensionUrl = origin + '/suspension.html';
+      await accepted('navigate', { url: suspensionUrl });
+      assert.equal((await call({ action: 'wait', tab_id: tabId, text: 'Fixture signed out' })).isError, false);
+      const login = await call({ action: 'inspect', tab_id: tabId });
+      const loginPage = JSON.parse((login.content as any[])[0].text);
+      const signIn = loginPage.elements.find((element: any) => element.name === 'Sign in');
+      assert(signIn);
+      assert.equal((await call({ action: 'click', tab_id: tabId, ref: signIn.ref, expected_revision: loginPage.revision })).isError, false);
+      assert.equal((await call({ action: 'wait', tab_id: tabId, text: 'Fixture signed in' })).isError, false);
+      const nativeInventory = async () => await service.request(undefined, 'inventory') as { id: string; document: string }[];
+      const before = (await nativeInventory()).find(native => native.id === page.id);
+      assert(before);
+      const released = await call({ action: 'release', tab_id: tabId });
+      assert.equal(released.isError, false, JSON.stringify(released));
+      assert.deepEqual(JSON.parse((released.content as any[])[0].text), { tabId, suspended: true });
+      assert.deepEqual(await nativeInventory(), []);
+
+      const waitForSuspendedPanel = () => view.waitForFunction(({ tabId, url }) => {
+        const p = (window as any).poc;
+        const snapshot = p?.pages.getSnapshot(p.page);
+        return p?.tab.tabId === tabId && snapshot?.suspended === true && snapshot.navigation.currentUrl === url
+          && document.querySelector('.web-browser-surface')?.getAttribute('data-browser-painted') === 'false';
+      }, { tabId, url: suspensionUrl });
+      await waitForSuspendedPanel();
+      await view.reload(); await view.waitForFunction(() => (window as any).poc);
+      await view.evaluate(() => (window as any).poc.show());
+      await waitForSuspendedPanel();
+      await view.getByRole('status').filter({ hasText: 'Tab suspended' }).waitFor();
+      assert.deepEqual(await nativeInventory(), [], 'reconnecting and showing the saved tab cannot allocate a native page');
+      assert.equal((await service.catalog(page.ownerId, () => {})).capacity.accountUsed, 0);
+
+      const awake = await call({ action: 'wait', tab_id: tabId, text: 'Fixture signed in' });
+      assert.equal(awake.isError, false, JSON.stringify(awake));
+      const after = await nativeInventory();
+      assert.equal(after.length, 1); assert.equal(after[0].id, before.id); assert.notEqual(after[0].document, before.document);
+      await view.waitForFunction(tabId => {
+        const p = (window as any).poc;
+        return p?.tab.tabId === tabId && !p.pages.getSnapshot(p.page)?.suspended
+          && document.querySelector('.web-browser-surface[data-browser-painted="true"]') !== null;
+      }, tabId);
+      await view.getByRole('status').filter({ hasText: 'Tab suspended' }).waitFor({ state: 'hidden' });
+      console.log('REMOTE_BROWSER_SUSPENSION_SMOKE_OK: reconnected without native residency, restored same login partition and rendered video');
       const finalClose = await call({ action: 'close', tab_id: tabId }); assert.equal(finalClose.isError, false, JSON.stringify(finalClose));
       await view.waitForFunction(tabId => (window as any).poc.workbench.getTabSnapshot(tabId) === null, tabId);
       assert.deepEqual(await service.request(undefined, 'inventory'), []);

@@ -9,6 +9,7 @@ import type {
 import {
   browserUrlDisplayValue,
 } from "@opencraft/browser-core";
+import { BrowserSuspendedStatus } from "./browser-suspended-status";
 import { BrowserResourcesButton } from './browser-resources-button';
 import { BrowserControlButton } from './browser-control-button';
 import { BrowserKeyboardButton } from './browser-keyboard-button';
@@ -89,7 +90,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
     () => false,
   );
   const annotator = useMemo(() => pages.annotator(pageId), [pages, pageId, page !== null]);
-  const annotation = useBrowserAnnotation({ annotator, pageId, tabId, url: page?.navigation.currentUrl ?? null, blocked: agentControlled });
+  const annotation = useBrowserAnnotation({ annotator, pageId, tabId, url: page?.navigation.currentUrl ?? null, blocked: agentControlled || page?.suspended === true });
 
   useEffect(() => {
     if (page !== null && !editingAddress) setAddress(browserUrlDisplayValue(page.navigation.currentUrl));
@@ -114,7 +115,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
     presentationRef.current = presentation;
     // First-frame status belongs to this view, never to the navigation gate.
     let current = true;
-    const timeout = setTimeout(() => { if (current) setPresentationState("failed"); }, 15000);
+    const timeout = page.suspended ? undefined : setTimeout(() => { if (current) setPresentationState("failed"); }, 15000);
     void presentation.ready.then(() => {
       if (current) { clearTimeout(timeout); setPresentationState("ready"); }
     }, () => {
@@ -138,6 +139,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
     presentationId,
     presentationAttempt,
     page === null,
+    page?.suspended === true,
     pageId,
     presentations,
     rightPanelLayoutTick,
@@ -168,6 +170,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (page.suspended) return false;
     try {
       if (pages.navigate(page.id, address) === null) setAddress(browserUrlDisplayValue(page.navigation.currentUrl));
       setInputError(null);
@@ -189,17 +192,17 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
       {mobile ? <Suspense fallback={null}><BrowserMobileToolbar page={page} tab={tab} panelTabId={panelTab.id}
         address={address} setAddress={setAddress} submit={submit}
         editing={editingAddress} setEditing={setEditingAddress}
-        annotation={<BrowserAnnotationToggle touchChrome controller={annotation} blocked={agentControlled} />}
+        annotation={<BrowserAnnotationToggle touchChrome controller={annotation} blocked={agentControlled || page.suspended} />}
         toggleDevice={() => workbench.setViewportMode(tab.id, tab.viewportMode.type === 'responsive' ? FIT_VIEWPORT : { type: 'responsive' })} /></Suspense> : <form className="browser-panel__toolbar" onSubmit={submit}>
-        <button type="button" className="browser-toolbar-button" disabled={!page.navigation.canGoBack}
+        <button type="button" className="browser-toolbar-button" disabled={page.suspended || !page.navigation.canGoBack}
           aria-label={intl.formatMessage({ id: "navigation.back", defaultMessage: "Back" })} title={intl.formatMessage({ id: "navigation.back", defaultMessage: "Back" })} onClick={() => pages.goBack(page.id)}>
           <ArrowLeft size={14} />
         </button>
-        <button type="button" className="browser-toolbar-button" disabled={!page.navigation.canGoForward}
+        <button type="button" className="browser-toolbar-button" disabled={page.suspended || !page.navigation.canGoForward}
           aria-label={intl.formatMessage({ id: "navigation.forward", defaultMessage: "Forward" })} title={intl.formatMessage({ id: "navigation.forward", defaultMessage: "Forward" })} onClick={() => pages.goForward(page.id)}>
           <ArrowRight size={14} />
         </button>
-        <button type="button" className="browser-toolbar-button"
+        <button type="button" className="browser-toolbar-button" disabled={page.suspended}
           aria-label={intl.formatMessage(page.navigation.isLoading ? { id: "browser.stop", defaultMessage: "Stop" } : { id: "browser.reload", defaultMessage: "Reload" })}
           title={intl.formatMessage(page.navigation.isLoading ? { id: "browser.stop", defaultMessage: "Stop" } : { id: "browser.reload", defaultMessage: "Reload" })}
           onClick={() => page.navigation.isLoading ? pages.stop(page.id) : pages.reload(page.id)}>
@@ -209,7 +212,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
           {page.navigation.isLoading
             ? <LoaderCircle className="browser-address-field__spinner" size={13} />
             : <Globe2 size={13} />}
-          <input aria-label={intl.formatMessage({ id: "browser.address", defaultMessage: "Web address" })} autoCapitalize="none" autoCorrect="off"
+          <input readOnly={page.suspended} aria-label={intl.formatMessage({ id: "browser.address", defaultMessage: "Web address" })} autoCapitalize="none" autoCorrect="off"
             placeholder={intl.formatMessage({ id: "browser.address.placeholder", defaultMessage: "Enter a web address" })} spellCheck={false} value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => { setEditingAddress(true); event.currentTarget.select(); }}
@@ -225,7 +228,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
           onClick={()=>workbench.setViewportMode(tab.id,tab.viewportMode.type==="responsive"?FIT_VIEWPORT:{type:"responsive"})}>
           <MonitorSmartphone size={15}/>
         </button>
-        <BrowserAnnotationToggle controller={annotation} blocked={agentControlled} />
+        <BrowserAnnotationToggle controller={annotation} blocked={agentControlled || page.suspended} />
         <BrowserResourcesButton surfaces={browserRuntime?.surfaces} workbench={workbench} ownerId={tab.ownerId} />
         <BrowserControlButton surfaces={browserRuntime?.surfaces} pageId={pageId} />
         <BrowserKeyboardButton surfaces={browserRuntime?.surfaces} pageId={pageId} />
@@ -261,7 +264,7 @@ export default function BrowserPanel({ tab: panelTab, presentationId, onPresenta
       ) : null}
       <div ref={slotRef} className="browser-viewport-slot"
         data-viewport-mode={tab.viewportMode.type}>
-        {presentationState !== "ready" ? <div className="browser-panel__presentation-status">
+        {page.suspended ? <BrowserSuspendedStatus /> : presentationState !== "ready" ? <div className="browser-panel__presentation-status">
           <div className="browser-panel__presentation-message" role="status">
             {presentationFailed
               ? <Globe2 size={20} aria-hidden="true" />

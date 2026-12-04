@@ -58,6 +58,26 @@ Remote Presenter 将本地 `SurfaceLayoutFrame` 与当前显示帧 viewport 组�
 clip/letterbox 后换算到 Authority viewport CSS px。显示帧、layoutEpoch 或 Authority
 generation 在 pointer down 与发送之间变化时，丢弃输入而不是猜坐标。
 
+## Explicit Agent tab suspension
+
+On Linux, `browser_use` accepts `action: "release"` with a conversation's
+`tab_id`. Release drains admitted page operations, saves the committed URL,
+viewport and zoom, then closes the native page. The capacity reservation
+remains occupied until native absence is confirmed. The tab, its conversation
+and its browser partition remain available. Repeating the same admitted call
+returns its receipt.
+
+The workbench projects the suspended state when attaching to the tab. Viewing,
+reconnecting, listing tabs and synchronizing metadata leave it suspended. An
+authorized Agent action restores the same tab and partition through native page
+activation. The page reloads, so old element references and unsubmitted changes
+may be gone. Once a live page is available, connected viewers resume video.
+
+Suspension shares a per-page slot with activation and native retirement.
+`suspendPage(page, { eligible })` lets a caller recheck eligibility within the
+slot. `lastAgentUseAt` on the live page records Agent use for residency decisions.
+It is updated on authorized Agent activation or native operation admission.
+
 ## Linux Server 远程网页 Surface（2026-10-21）
 
 Headless 包内置同版本 Electron，Gateway 的 RemoteBrowserService 惰性启动独立进程；不渲染工作台 UI、不公开 CDP。支持 H.264 的客户端使用 RemoteBrowserSurfaceHost（安全上下文优先 WebCodecs，HTTP/其他客户端使用原生 MSE），现有 Tab、Page、Presentation manager、BrowserDynamicToolHost 与线程归属检查保持；普通 Web iframe 与桌面原生 guest 继续使用原适配。渲染地点固定为所连 Server，不因 Thread 的执行 Host 或 SSH Host 改变。远程网页直接访问该 Server 的网络；不把 SSH loopback 代理 URL 交给另一个执行地点。

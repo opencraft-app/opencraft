@@ -486,6 +486,12 @@ export class WebBrowserPageRuntime {
         this.notify(record);
         this.persist();
       },
+      onSuspendedChange: (suspended) => {
+        if (this.pages.get(record.id) !== record) return;
+        record.snapshot = { ...record.snapshot, suspended, error: null, revision: record.snapshot.revision + 1,
+          navigation: { ...record.snapshot.navigation, isLoading: false } };
+        this.notify(record);
+      },
       onSessionClosed: () => {
         if (this.pages.get(record.id) !== record) return;
         this.sessionClosedHandler?.(record.id);

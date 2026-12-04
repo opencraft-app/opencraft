@@ -648,6 +648,7 @@ for (const reportedFailure of [false, true]) test(`another account replacing ret
 
 test('creation failure recovery queries committed retirement after concurrent close and foreign selection', async t => {
   const f = await fixture(t), commit = f.service.commit.bind(f.service); let interrupted = false, key: string;
+  let retirement: Promise<void> | undefined;
   f.service.commit = async (reduce: any, selection: any) => {
     const result = await commit(reduce, selection);
     const record = f.service.store.account('owner').pages.find(page => page.creationUrl === 'https://example.test/create-race');
@@ -655,7 +656,8 @@ test('creation failure recovery queries committed retirement after concurrent cl
       interrupted = true; key = record.key;
       const page = { ...structuredClone(record), controller: null, live: false };
       f.service.pages.set(key, page);
-      await f.service.retire(page);
+      retirement = f.service.retire(page);
+      await f.service.pages.get(key).retirementIntent;
       await f.service.store.transact(() => {}, { ownerId: 'unrelated-account' });
       throw Object.assign(Error('creation published then closed'), { code: 'EIO' });
     }
@@ -663,6 +665,7 @@ test('creation failure recovery queries committed retirement after concurrent cl
   };
   await assert.rejects(f.service.createTab(grant('closed-before-create-return'), { url: 'https://example.test/create-race' }),
     (error: any) => error.code === 'EIO' && error.outcome === 'unknown' && typeof error.tabId === 'string');
+  await retirement;
   assert.equal(await f.service.store.hasRetirement(key!), true);
   assert.equal(f.service.pages.size, 0);
   assert.equal(f.service.store.account('owner').pages.length, 0);
