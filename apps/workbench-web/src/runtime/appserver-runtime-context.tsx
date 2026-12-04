@@ -212,12 +212,18 @@ export function AppServerRuntimeProvider({
   const activeThreadLease = coordinator.getActiveThreadLease();
   const returnProbe = useRef(createConversationReturnProbe()).current;
   useEffect(() => {
+    if (!lifecycleSource) return;
+    return bindConversationReturnLifecycle({
+      source: lifecycleSource,
+      getRuntime: () => coordinator.getRuntime(),
+      getLease: () => coordinator.getActiveThreadLease(),
+    });
+  }, [coordinator, lifecycleSource]);
+  useEffect(() => {
     if (lifecycleSource) {
-      return bindConversationReturnLifecycle({
-        source: lifecycleSource,
-        getRuntime: () => coordinator.getRuntime(),
-        getLease: () => activeThreadLease,
-      });
+      const snapshot = lifecycleSource.getSnapshot();
+      activeThreadLease?.setRecoveryVisibility(snapshot.visible && snapshot.online);
+      return () => activeThreadLease?.setRecoveryVisibility(false);
     }
     const revalidate = () => {
       if (document.visibilityState === "hidden" || coordinator.getRuntime().getSnapshot().phase !== "ready") return;

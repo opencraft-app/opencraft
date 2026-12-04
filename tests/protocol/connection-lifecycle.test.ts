@@ -38,6 +38,101 @@ test('planned gateway updates cap retry gaps for thirty seconds, then restore no
   f.owner.dispose();
 });
 
+test("repeated restart responses do not extend the fast-retry window of one outage", async () => {
+  const f = fixture();
+  const restart = new Error("gateway still restarting");
+  try {
+    const initial = f.owner.connect();
+    await tick();
+    f.runs[0]!.resolve({});
+    await initial;
+
+    f.owner.lost(restart, false, true);
+    let elapsed = 0;
+    while (elapsed < 30_000) {
+      const delay = f.backoffs.at(-1)!;
+      assert.ok(delay <= 2_000);
+      await f.fire(delay);
+      elapsed += delay;
+      f.owner.lost(restart, false, true);
+    }
+    const normalDelay = f.backoffs.at(-1)!;
+    assert.equal(normalDelay, 60_000);
+
+    await f.fire(normalDelay);
+    const recovered = f.owner.connect();
+    f.runs.at(-1)!.resolve({});
+    await recovered;
+    f.owner.lost(restart, false, true);
+    assert.equal(f.backoffs.at(-1), 2_000, "a later outage gets its own restart window");
+  } finally {
+    f.owner.dispose();
+  }
+});
+
+test("a superseded failure cannot publish retry timing after a synchronous successor failure", async () => {
+  let replaced = false;
+  const f = fixture(() => {
+    if (replaced || f.owner.snapshot.phase !== "backoff") return;
+    replaced = true;
+    void f.owner.reconnect().catch(() => undefined);
+    f.owner.lost(new Error("successor failed"));
+  });
+  try {
+    const initial = f.owner.connect();
+    await tick();
+    f.runs[0]!.resolve({});
+    await initial;
+
+    f.owner.lost(new Error("original connection failed"));
+    assert.equal(f.owner.snapshot.error?.message, "successor failed");
+    assert.deepEqual([...f.timers.values()].map(timer => timer.delay), [1_000]);
+    assert.deepEqual(f.backoffs, [1_000], "reported timing must match the current retry");
+  } finally {
+    f.owner.dispose();
+  }
+});
+
+for (const synchronous of [false, true]) {
+  test(`a wake hint publishes the earlier retry deadline (${synchronous ? "during" : "after"} the backoff notification)`, async () => {
+    const f = fixture(() => {
+      if (synchronous && f.owner.snapshot.phase === "backoff" && f.owner.reconnectAttempt === 4) {
+        assert.equal(f.owner.admitRecoveryHint(), false);
+      }
+    });
+    try {
+      const initial = f.owner.connect();
+      await tick();
+      f.runs[0]!.resolve({});
+      await initial;
+      assert.equal(f.owner.admitRecoveryHint(), true);
+
+      for (const delay of [500, 1_000, 2_000]) {
+        f.owner.lost(new Error("outage"));
+        await f.fire(delay);
+      }
+      f.owner.lost(new Error("still unavailable"));
+      const originalTimer = [...f.timers.values()][0]!;
+      if (!synchronous) assert.equal(originalTimer.delay, 5_000);
+      assert.equal(f.owner.admitRecoveryHint(), false);
+      assert.equal(f.owner.admitRecoveryHint(), false, "repeated hints keep the same appointment");
+
+      const expected = synchronous ? [500, 1_000, 2_000, 1_500] : [500, 1_000, 2_000, 5_000, 1_500];
+      assert.deepEqual(f.backoffs, expected);
+      assert.equal(f.owner.reconnectAttempt, 4, "rescheduling keeps the same failure count");
+      if (!synchronous) {
+        originalTimer.run();
+        assert.equal(f.owner.snapshot.phase, "backoff");
+      }
+      assert.deepEqual([...f.timers.values()].map(timer => timer.delay), [1_500]);
+      await f.fire(1_500);
+      assert.equal(f.owner.snapshot.phase, "attempting");
+    } finally {
+      f.owner.dispose();
+    }
+  });
+}
+
 test("revoked cold initialization cannot commit ready or cancel its retry", async () => {
   const f = fixture();
   const first = f.owner.connect(); await tick();
