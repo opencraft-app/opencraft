@@ -13,7 +13,7 @@ import { PersonalAssistants } from './personal-assistants.js';
 import { PERSONAL_ASSISTANT_METHODS, type PersonalAssistantAccess, type PersonalAssistantRuntimeState } from '@opencraft/appserver-protocol';
 import { channelSyncCommand, enqueueChannelDelivery, channelImageType, type ChannelImage, type ChannelSyncCommand } from "./native-channel-sync.js";
 import type { ProjectAutomations } from './automation-runtime.js';
-import { AutomationError } from './automation.js';
+import { automationCreationKey, AutomationError } from './automation.js';
 import type { OrchestrationRuntimeClient } from './orchestration-runtime-client.js';
 // Node resolves the `node` condition (a companion Worker on a Node file); other runtimes get the neutral module.
 import { isOrchestrationRuntimeService, openOrchestrationRuntimeCompanion } from '@opencraft/access-control/orchestration-runtime-companion';
@@ -62,6 +62,9 @@ export interface ConversationExecutionPort {
   read?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
   readBounded?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
   readTail?(ref: ConversationRef, limit: number): Promise<ConversationHistory>;
+  prepareScheduledCreation?(target: ConversationCreateTarget, context: TransportSubmissionContext): Promise<Record<string, unknown>>;
+  allocateScheduledConversation?(serverId: string, settings: Record<string, unknown>, context: TransportSubmissionContext,
+    authorize: () => Promise<void>): Promise<ConversationRef | null>;
   create?(target: ConversationCreateTarget, content: string, operationKey: string, context: TransportSubmissionContext, rememberThread?: (ref: ConversationRef) => Promise<void>): Promise<ConversationCreation>;
   validate(binding: RunBinding): Promise<void>;
   receipt(binding: RunBinding, requestId: string, options?: { includeCompletion: true }): Promise<ExecutionReceipt | null>;
@@ -276,6 +279,7 @@ export class Collaboration {
     return {
       ...COLLABORATION_CAPABILITIES,
       ...(this.automations ? { automation: true } : {}),
+      ...(this.automations && this.supportsScheduledCreation ? { automationNewConversation: true } : {}),
       ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
       ...(this.creationReceipts && this.executionPort?.create ? { createLookup: true } : {}),
       ...(this.executionPort?.projects ? { projectDiscovery: true } : {}),
@@ -627,6 +631,51 @@ export class Collaboration {
     this.#creations.add(attempt);
     try { return await attempt; }
     finally { this.#creations.delete(attempt); }
+  }
+  get supportsScheduledCreation(): boolean {
+    return !!(this.creationReceipts && this.executionPort?.prepareScheduledCreation && this.executionPort.allocateScheduledConversation);
+  }
+  scheduledCreationContext(context: ActorContext, serverId: string, guard: () => void): TransportSubmissionContext {
+    const assertCurrent = () => {
+      guard();
+      if (this.#closed || !this.#owns(serverId) || !this.actors.isCurrent(context) || !this.admittedActor(context.actorId)
+        || !this.actors.allows(context, 'automation.manage') || !this.actors.allows(context, 'conversation.create', serverId)
+        || !this.actors.allows(context, 'execution.delegate'))
+        throw new CollaborationError(403, 'automation_resource_denied');
+    };
+    assertCurrent();
+    return { sender: null, actorContext: context, validUntil: context.expiresAt,
+      threadCreator: this.actors.threadCreator(context),
+      resourceOwner: { id: 'automation-create:' + context.actorId, assertCurrent } };
+  }
+  async allocateScheduledConversation(context: ActorContext, serverId: string, runKey: string, settings: Record<string, unknown>,
+    authorize: () => Promise<void>): Promise<ConversationRef | null> {
+    const store = this.creationReceipts, allocate = this.executionPort?.allocateScheduledConversation;
+    if (!store || !allocate) throw new AutomationError('unsupported_capability', 409);
+    const trusted = this.scheduledCreationContext(context, serverId, () => {});
+    const key = { actorId: context.actorId, operationKey: automationCreationKey(runKey) };
+    const claim = await store.claimConversationCreation({ ...key, serverId, fingerprint: sha256Hex(JSON.stringify(settings)) });
+    if (claim.kind !== 'fresh') return null;
+    let ref;
+    try {
+      ref = await allocate(serverId, settings, trusted, authorize);
+    } catch (error) {
+      const fault = error as { status?: number; code?: unknown };
+      if ([400, 403, 404].includes(fault.status ?? 0)) {
+        const code = typeof fault.code === 'string' ? fault.code : 'creation_rejected';
+        await store.rejectConversationAllocation(key, fault.status!, code);
+        throw new AutomationError(code, fault.status);
+      }
+      throw error;
+    }
+    if (ref) {
+      if (ref.serverId !== serverId) throw Error('Creation returned a different Server');
+      await store.recordConversationAllocation(key, ref.threadId);
+    }
+    return ref;
+  }
+  async scheduledCreationReceipt(actorId: string, serverId: string, runKey: string) {
+    return this.creationReceipts?.readConversationCreation({ actorId, serverId, operationKey: automationCreationKey(runKey) });
   }
   async #createWithReceipt(store: ServerCoreStorage["call"], target: ConversationCreateTarget, content: string,
     operationKey: string, trusted: TransportSubmissionContext, context: ActorContext, assertCurrent: () => void): Promise<ConversationCreation> {

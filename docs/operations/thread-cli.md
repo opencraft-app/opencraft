@@ -84,3 +84,17 @@ leaves the grant valid. The scheduler checks current access on each occurrence
 and stops the task if access or its permission scope changes. Revocation stops
 future executions. A pending legacy conversation schedule must be retired
 before authorizing a new task for that conversation.
+
+## Schedule a new Codex conversation over SSH
+
+`automation create-new` schedules a fresh Codex conversation per occurrence on a
+local Headless server. Choose a project or a server-side working directory.
+With both flags, the directory must be inside the project. The optional
+`--model`, `--reasoning-effort` and `--permission-mode` flags apply to the new
+conversation and its first turn. The default permission mode is `read-only`.
+Use `automation runs` to read the conversation and turn IDs.
+
+```sh
+opencraft automation create-new "Review the latest changes" --project "$project_id" --at 2030-01-01T09:00:00+08:00 --key review-once
+opencraft automation create-new "Summarize the latest changes" --server "$server_id" --cwd /path/on/server --cron '0 9 * * 1-5' --timezone Asia/Shanghai --key daily-summary
+```

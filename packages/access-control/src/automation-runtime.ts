@@ -1,15 +1,17 @@
-import type { ExistingConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import type { ExistingConversationAutomationTarget, NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
 import type { AutomationAuthorityProjection, AutomationCaller, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { AutomationInput, AutomationOperation, AutomationResult } from './orchestration-runtime-contract.js';
-import { AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, type Automation, type AutomationRun } from './automation.js';
+import { parseNewConversationTarget, AutomationError, automationOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, type Automation, type AutomationRun } from './automation.js';
 
 export interface AutomationStorage {
   automation<O extends AutomationOperation>(operation: O, input: AutomationInput<O>, now: number): Promise<AutomationResult<O>>;
 }
 export interface AutomationExecution {
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
+    assertCurrent: () => void): Promise<AutomationGrantScope>;
+  authorizeNew?(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void): Promise<AutomationGrantScope>;
   /** Validate project membership, effective permissions and current resource access. */
   validate(grant: AutomationGrant, context: ActorContext): Promise<string>;
@@ -49,6 +51,11 @@ export class ProjectAutomations {
     if(command==='revoke'){this.execution.revoke?.(result.id);await this.refreshProjection();}
     return result;
   }
+  async delegateNewConversation(runKey: string, threadId: string): Promise<BoundedThreadDelegation> {
+    const delegation = await this.call('delegation', { key: runKey, sourceThreadId: threadId });
+    await this.refreshProjection();
+    return delegation;
+  }
   async checkDelegation(id:string):Promise<{derived:boolean;valid:boolean;grant?:AutomationGrant}> {
     return this.call('checkDelegation',{id});
   }
@@ -61,14 +68,18 @@ export class ProjectAutomations {
       automationFields(body, ['serverId', 'target', 'schedule']);
       parseAutomationSchedule(body.schedule);
       const serverId = automationText(body.serverId);
-      const target = parseExistingConversationTarget(body.target);
+      const newConversation = automationRecord(body.target).kind === 'new-conversation';
+      const target = newConversation ? parseNewConversationTarget(body.target) : parseExistingConversationTarget(body.target);
       const previous = await this.call('automationReplay', { caller, scope: 'automation', command, body, key });
       if (previous) {
         assertCurrent();
         return previous;
       }
-      if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
-      scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
+      if (target.kind === 'new-conversation' && this.execution.authorizeNew)
+        scope = await this.execution.authorizeNew(serverId, target, caller.context, assertCurrent);
+      else if (target.kind === 'existing-conversation' && this.execution.authorizeExisting)
+        scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
+      else throw new AutomationError('unsupported_capability', 409);
     }
     assertCurrent();
     const result = await this.call('command', { caller, command, body, key, scope });
@@ -142,7 +153,7 @@ export class ProjectAutomations {
         }
       }
       for(const run of await this.call('unknownRuns',{})){
-        try {const outcome=await this.execution.inspect(run);if(outcome.state==='completed'||outcome.state==='failed')await this.call('settle',{key:run.key,...outcome,proof:'native-inspection'});}catch{/* Keep the durable fence until native evidence is available. */}
+        try { await this.reconcileRun(run); } catch { /* Keep the durable fence until native evidence is available. */ }
       }
       const now=this.now(),values=await this.call('eligible',{});
       for(const value of values) {
@@ -162,12 +173,16 @@ export class ProjectAutomations {
     const value=await this.command(caller,'show',{id});
     const runs=await this.call('unknownRuns',{});
     const results=[];
-    for(const run of runs.filter(run=>run.automationId===(value as Automation).id)) {
-      const outcome=await this.execution.inspect(run).catch(() => ({ state: 'unknown' as const }));
-      if(outcome.state==='completed'||outcome.state==='failed')results.push(await this.call('settle',{key:run.key,...outcome,proof:'native-inspection'}));
-      else results.push(run);
-    }
+    for(const run of runs.filter(run=>run.automationId===(value as Automation).id))
+      results.push(await this.reconcileRun(run));
     return {items:results};
+  }
+  private async reconcileRun(run: AutomationRun): Promise<AutomationRun> {
+    const outcome = await this.execution.inspect(run).catch(() => null);
+    if (outcome && (outcome.state === 'completed' || outcome.state === 'failed'
+      || outcome.state === 'unknown' && outcome.result !== undefined && JSON.stringify(outcome.result) !== JSON.stringify(run.result)))
+      return this.call('settle', { key: run.key, ...outcome, proof: 'native-inspection' });
+    return run;
   }
   async close(): Promise<void> {
     this.closing=true;if(this.timer)clearInterval(this.timer);

@@ -1,12 +1,18 @@
 import type { CollaborationClient } from "@opencraft/appserver-client/collaboration";
+import { isConversationInitialPermissionMode } from "@opencraft/appserver-protocol/collaboration";
 import type {
   AutomationCommand,
   AutomationSchedule,
   ConversationRef,
+  ConversationServer,
 } from "@opencraft/appserver-protocol/collaboration";
 import { CliError } from "./errors";
 
 export const automationHelp = `  automation create <ref-or-link> <prompt> --key <key>
+    (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
+  automation create-new <prompt> --key <key> (--project <id> | --cwd <absolute-path>)
+    [--server <id>] [--model <model>] [--reasoning-effort <effort>]
+    [--permission-mode <read-only|accept-edits|full>]
     (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
   automation list [--project <id>] [--cursor <cursor>] [--limit <count>]
   automation show <id>
@@ -22,9 +28,18 @@ interface Options {
   project?: string;
   cursor?: string;
   limit?: string;
+  server?: string;
+  cwd?: string;
+  model?: string;
+  "reasoning-effort"?: string;
+  "permission-mode"?: string;
 }
-export const automationCommands: Record<string, { count: number; flags: (keyof Options | "server")[] }> = {
+export const automationCommands: Record<string, { count: number; flags: (keyof Options)[] }> = {
   create: { count: 4, flags: ["at", "cron", "timezone", "key", "server"] },
+  "create-new": {
+    count: 3,
+    flags: ["at", "cron", "timezone", "key", "server", "project", "cwd", "model", "reasoning-effort", "permission-mode"],
+  },
   list: { count: 2, flags: ["project", "cursor", "limit"] },
   show: { count: 3, flags: [] },
   runs: { count: 3, flags: ["cursor", "limit"] },
@@ -38,11 +53,12 @@ function idempotencyKey(key: string | undefined): string {
   return key;
 }
 
-export function automationRequest(args: string[], options: Options, resolveRef: (value: string) => ConversationRef) {
+export function automationRequest(args: string[], options: Options, resolveRef: (value: string) => ConversationRef,
+  resolveServer: (servers: ConversationServer[]) => string) {
   const command = args[1],
     id = args[2]!;
   let request: AutomationCommand;
-  if (command === "create") {
+  if (command === "create" || command === "create-new") {
     const key = idempotencyKey(options.key);
     const at =
       options.at && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/u.test(options.at)
@@ -59,9 +75,30 @@ export function automationRequest(args: string[], options: Options, resolveRef: 
         "INVALID_AUTOMATION_SCHEDULE",
         "Choose --at with an explicit offset or --cron and --timezone.",
       );
-    const prompt = args[3]!;
+    const prompt = (command === "create" ? args[3] : id)!;
     if (!prompt.trim() || prompt.length > 16384)
       throw new CliError(2, "INVALID_ARGUMENTS", "Give a prompt of at most 16384 characters.");
+    if (command === "create-new") {
+      if ((!options.project && !options.cwd) || options.project === "" || options.cwd === "")
+        throw new CliError(2, "AUTOMATION_DESTINATION_REQUIRED", "Choose --project or --cwd.");
+      if (options.cwd !== undefined && !options.cwd.startsWith("/"))
+        throw new CliError(2, "INVALID_ARGUMENTS", "--cwd must be absolute on the Server.");
+      const initialPermissionMode = options["permission-mode"];
+      if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
+        throw new CliError(2, "INVALID_ARGUMENTS", "--permission-mode must be read-only, accept-edits or full.");
+      return (client: CollaborationClient, servers: ConversationServer[]) => client.automation({
+        command: "create",
+        arguments: {
+          serverId: resolveServer(servers),
+          target: {
+            kind: "new-conversation", prompt, projectId: options.project, cwd: options.cwd,
+            model: options.model, reasoningEffort: options["reasoning-effort"], initialPermissionMode,
+          },
+          schedule,
+        },
+        idempotencyKey: key,
+      });
+    }
     return (client: CollaborationClient) => {
       const { serverId, threadId } = resolveRef(id);
       return client.automation({

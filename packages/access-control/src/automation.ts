@@ -1,8 +1,8 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
-import type { AutomationSchedule, ExistingConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { isConversationInitialPermissionMode, type AutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
-  | (ExistingConversationAutomationTarget & { environment: string })
+  | ((ExistingConversationAutomationTarget | NewConversationAutomationTarget) & { environment: string })
   | { kind: 'once'; sourceThreadId: string; driver: string; model: string; reasoning?: string; environment: string; prompt: string }
   | { kind: 'cron'; threadId: string; environment: string; prompt: string }
   | { kind: 'script'; hostId: string; environment: string; cwd: string; argv: string[] };
@@ -90,11 +90,29 @@ export function parseExistingConversationTarget(value: unknown): ExistingConvers
   const body = automationRecord(value);
   automationFields(body, ['kind', 'threadId', 'prompt']);
   if (body.kind !== 'existing-conversation') throw new AutomationError('invalid_target_kind');
-  const prompt = body.prompt;
+  return { kind: body.kind, threadId: automationText(body.threadId), prompt: automationPrompt(body.prompt) };
+}
+function automationPrompt(prompt: unknown): string {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 16384 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(prompt))
     throw new AutomationError('invalid_automation_prompt');
-  return { kind: body.kind, threadId: automationText(body.threadId), prompt };
+  return prompt;
 }
+export function parseNewConversationTarget(value: unknown): NewConversationAutomationTarget {
+  const body = automationRecord(value);
+  automationFields(body, ['kind', 'projectId', 'cwd', 'prompt', 'model', 'reasoningEffort', 'initialPermissionMode']);
+  if (body.kind !== 'new-conversation') throw new AutomationError('invalid_target_kind');
+  const projectId = body.projectId === undefined ? undefined : automationText(body.projectId);
+  const cwd = body.cwd === undefined ? undefined : automationText(body.cwd, 4096);
+  if ((!projectId && !cwd) || (cwd && !cwd.startsWith('/'))) throw new AutomationError('invalid_creation_target');
+  const initialPermissionMode = body.initialPermissionMode ?? 'read-only';
+  if (!isConversationInitialPermissionMode(initialPermissionMode)) throw new AutomationError('invalid_permission_mode');
+  return { kind: body.kind, projectId, cwd, prompt: automationPrompt(body.prompt), initialPermissionMode,
+    model: body.model === undefined ? undefined : automationText(body.model),
+    reasoningEffort: body.reasoningEffort === undefined ? undefined : automationText(body.reasoningEffort) };
+}
+
+// The creation API rejects control characters in caller-supplied keys.
+export const automationCreationKey = (runKey: string): string => '\nautomation-run:' + runKey;
 export function parseAutomationTarget(value: unknown): AutomationTarget {
   const body=automationRecord(value),kind=body.kind;
   if (kind==='script') {

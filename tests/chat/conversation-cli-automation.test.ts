@@ -12,3 +12,13 @@ test("automation create requires a stable key and one explicit schedule", async 
   );
   assert.match(String((await run(["automation", "--help"])).help), /automation create/u);
 });
+
+test("automation create-new requires a destination and accepts either trigger", async () => {
+  const args = ["automation", "create-new", "Start a conversation", "--key", "new"];
+  const once = ["--at", "2030-01-01T00:00:00Z"];
+  const recurring = ["--cron", "* * * * *", "--timezone", "UTC"];
+  await assert.rejects(run([...args, ...once]), { code: "AUTOMATION_DESTINATION_REQUIRED" });
+  await assert.rejects(run([...args, "--project", "p", ...once, ...recurring]), { code: "INVALID_AUTOMATION_SCHEDULE" });
+  await assert.rejects(run([...args, "--cwd", "relative", ...recurring]), { code: "INVALID_ARGUMENTS" });
+  assert.match(String((await run(["automation", "--help"])).help), /automation create-new/u);
+});
