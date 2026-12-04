@@ -353,3 +353,100 @@ test('a scheduled run titles its conversation from the first line of its prompt'
   assert.equal(automationThreadTitle('x'.repeat(200)).length, 80);
   assert.equal(automationThreadTitle('  \n\t\n'), 'Scheduled task');
 });
+
+test('Human automation commands record rejected and unavailable steers and lost access', async t => {
+  const { Collaboration } = await import('../../packages/access-control/src/collaboration');
+  const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
+  const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'oc-existing-conversation-'));
+  const owner = await openServerDatabase(root), actors = new ActorStore(owner);
+  const worker = new OrchestrationRuntimeWorker(join(root, 'opencraft-server.sqlite'));
+  await worker.start();
+  const human = (subject: string) => actors.resolveHuman({ provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 60_000 })!;
+  const alice = human('Alice'), bob = human('Bob');
+  const ref = { serverId: 'server', threadId: 'thread' };
+  let accessible = true;
+  let supportsSteer = true;
+  const requests = new Map<string, { id: string; state: string; targetTurnId: string | null }>();
+  const steers: string[] = [];
+  const collaboration = new Collaboration(owner, actors, {
+    serverId: ref.serverId, hostId: 'host',
+    directory: () => ({ instanceId: 'test', servers: [{ serverId: 'server', label: 'Codex', engine: 'codex', connectionState: 'ready',
+      capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: supportsSteer } }] }),
+    async validate() {},
+    async currentTurn() { return { id: 'active-turn', status: 'inProgress' }; },
+    async metadata() { return { ref, projectId: null, cwd: root, runtime: 'running', currentTurnId: null, recovery: null, attention: null, observedAt: Date.now() }; },
+    async receipt(_, id) { return requests.get(id) ?? null; },
+    async add(binding, id) {
+      assert.equal(binding.mode, 'steer');
+      const receipt = { id, state: 'queued', targetTurnId: null };
+      requests.set(id, receipt);
+      return receipt;
+    },
+    async steer(_binding, _id, _queueId, turnId) {
+      steers.push(turnId);
+      throw Object.assign(Error('Turn changed'), { code: -32602 });
+    },
+    async cancel(_binding, id) { requests.delete(id); return true; },
+  }, Date.now, () => true, worker, context => context.actorId === alice.actorId && accessible);
+  const execution = {
+    async prepare() { return { permissions: ':read-only', approvalPolicy: 'on-request', cwd: root }; },
+  } as unknown as ConstructorParameters<typeof ThreadOrchestrationBroker>[1];
+  const broker = new ThreadOrchestrationBroker(collaboration, execution, Date.now, worker);
+  broker.legacySchedule = async () => null;
+  const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
+  await scheduler.start();
+  t.after(async () => {
+    await scheduler.close();
+    await collaboration.close();
+    await worker.close();
+    actors.close();
+    await owner.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const command = (context: typeof alice, name: string, args: unknown, idempotencyKey?: string) =>
+    collaboration.command(context, { action: 'automation', command: name, arguments: args, idempotencyKey });
+  const definition = {
+    serverId: ref.serverId,
+    target: { kind: 'existing-conversation', threadId: ref.threadId, prompt: 'Follow up' },
+    schedule: { kind: 'once', at: Date.now() },
+  };
+  await assert.rejects(command(bob, 'create', definition, 'other-human'), { code: 'automation_resource_denied' });
+  broker.existingAutomationSupported = () => false;
+  await assert.rejects(command(alice, 'create', definition, 'unsupported-host'), { code: 'unsupported_capability' });
+  broker.existingAutomationSupported = () => true;
+  const [task, replay] = await Promise.all([command(alice, 'create', definition, 'schedule'), command(alice, 'create', definition, 'schedule')]) as any[];
+  assert.equal(replay.id, task.id);
+  await assert.rejects(command(bob, 'show', { id: task.id }), { code: 'automation_unavailable' });
+  await assert.rejects(scheduler.command({ context: alice }, 'create', { grantId: task.grantId, schedule: definition.schedule }, 'reuse'),
+    { code: 'automation_grant_unavailable' });
+
+  async function result(id: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await scheduler.tick();
+      await collaboration.pump();
+      const page = await command(alice, 'runs', { id }) as { items: any[] };
+      if (page.items[0]?.state === 'failed') return page.items[0];
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail('Automation did not expose a failed delivery');
+  }
+  const rejected = await result(task.id);
+  assert.equal(rejected.result.reason, 'steer_rejected');
+  assert.equal(rejected.result.expectedTurnId, 'active-turn');
+  assert.deepEqual(steers, ['active-turn']);
+
+  supportsSteer = false;
+  const unavailable = await command(alice, 'create', definition, 'unsupported-steer') as any;
+  const unavailableRun = await result(unavailable.id);
+  assert.equal(unavailableRun.result.reason, 'steer_unavailable');
+  assert.equal(unavailableRun.result.expectedTurnId, 'active-turn');
+  assert.deepEqual(steers, ['active-turn']);
+
+  const scheduled = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'target-access') as any;
+  accessible = false;
+  const blocked = await result(scheduled.id);
+  assert.equal(blocked.result.reason, 'target_access_revoked');
+  assert.equal((await command(alice, 'show', { id: scheduled.id }) as any).blockedReason, 'target_access_revoked');
+  assert.deepEqual(steers, ['active-turn']);
+});

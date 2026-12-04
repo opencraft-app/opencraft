@@ -12,6 +12,7 @@ import { parseConversationRef, conversationLink, encodeConversationRef, isConver
 import { CliSshTransport } from './ssh';
 import { CliError, classify } from './errors';
 import { prepareSend, sendMessage, type SendInput } from './send';
+import { automationCommands, automationHelp, automationRequest } from './automation';
 export { CliError, classify } from './errors';
 
 interface Profile { sshAlias: string; instanceId: string; defaultServer?: string; sshConfig?: string; webUrl?: string }
@@ -37,6 +38,7 @@ Its private launcher uses this CLI's execution mode (OPENCRAFT_THREAD_CLI_CONNEC
     [--mode steer --expected-turn <exact-turn-id>]
   thread show <ref-or-link> --delivery <request-id>
   thread lookup [ref-or-link] --key <key>
+${automationHelp}
 Options: --connection <name> --server <id> --json --help
 SSH uses your SSH config, agent/key and known_hosts.
 show/list return metadata. log reads one bounded page.
@@ -112,6 +114,7 @@ export async function run(argv: string[]) {
       mode: { type: 'string' }, key: { type: 'string' }, 'message-file': { type: 'string' },
       wait: { type: 'string' }, timeout: { type: 'string' }, delivery: { type: 'string' }, 'delivery-key': { type: 'string' },
       project: { type: 'string' }, cwd: { type: 'string' }, 'expected-turn': { type: 'string' }, 'web-url': { type: 'string' },
+      at: { type: 'string' }, cron: { type: 'string' }, timezone: { type: 'string' },
       space: { type: 'string' }, engine: { type: 'string' }, limit: { type: 'string' },
     } });
   } catch { throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.'); }
@@ -122,13 +125,16 @@ export async function run(argv: string[]) {
   const command = args.slice(0, args[0] === 'status' ? 1 : 2).join(' ');
   const counts: Record<string, number> = { status: 1, 'server list': 2, 'server models': 2, 'project list': 2, 'connection add': 3, 'thread create': 3, 'thread list': 2, 'thread show': 3, 'thread options': 3, 'thread log': 3,
     'thread archive': 3, 'thread unarchive': 3, 'thread send': args.length === 4 ? 4 : 3, 'thread lookup': args.length === 2 ? 2 : 3 };
-  if (counts[command] !== args.length) throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.');
-  const allowed = ['json', 'connection', 'server', ...(command === 'thread create' ? ['key','project','cwd','permission-mode'] : []), ...(command === 'connection add' ? ['ssh','ssh-config','instance','default','default-server','web-url'] : []),
+  const automation = args[0] === 'automation' && Object.hasOwn(automationCommands, args[1] ?? '') ? automationCommands[args[1]!] : undefined;
+  if ((automation?.count ?? counts[command]) !== args.length) throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.');
+  const allowed = automation ? ['json', 'connection', ...automation.flags] : ['json', 'connection', 'server', ...(command === 'thread create' ? ['key','project','cwd','permission-mode'] : []), ...(command === 'connection add' ? ['ssh','ssh-config','instance','default','default-server','web-url'] : []),
     ...(['thread list','thread log','project list','server models'].includes(command) ? ['cursor'] : []), ...(command === 'thread log' ? ['tail'] : []), ...(command === 'thread list' ? ['include-title','metadata-only','project','cwd','space','engine','limit'] : []),
     ...(command === 'thread send' ? ['mode','key','message-file','wait','timeout','expected-turn'] : []),
     ...(command === 'thread lookup' ? ['key'] : []), ...(command === 'thread show' ? ['delivery','delivery-key'] : [])];
   if (Object.keys(options).some(key => !allowed.includes(key))) throw new CliError(2, 'INVALID_ARGUMENTS', 'Option is not valid for this command.');
-  const scopedList = options.space !== undefined || options.engine !== undefined || options.limit !== undefined;
+  const automationCall = automation && automationRequest(args, options, value =>
+    reference(value, options.server ?? (parseConversationRef(value) ? undefined : profile.defaultServer)));
+  const scopedList = !automation && (options.space !== undefined || options.engine !== undefined || options.limit !== undefined);
   const listLimit = options.limit === undefined ? undefined : Number(options.limit);
   if (scopedList && (!options.space?.trim() || !options.engine?.trim() || options.server !== undefined
     || options.project !== undefined || options.cwd !== undefined || options['metadata-only'] !== undefined
@@ -186,6 +192,7 @@ export async function run(argv: string[]) {
       await save(config);
       return { connection: selected, instanceId: directory.instanceId, actor: directory.actor };
     }
+    if (automationCall) return await automationCall(client);
     if (args[0] === 'server' && args[1] === 'list' && args.length === 2) return directory;
     if (scopedList) return await client.activeThreads({
       spaceId: options.space!, engine: options.engine!, limit: listLimit, cursor: options.cursor,

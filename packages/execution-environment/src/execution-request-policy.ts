@@ -25,9 +25,10 @@ export function executionRequestEffect(method: string): ExecutionRequestEffect {
   return "none";
 }
 export function requiresEnvironmentAuthority(method: string, collaborationRequestId?: string): boolean {
-  // The collaboration service already authorized a cancellation of this request.
-  // The Host must still match the exact queued input to the trusted request ID.
-  if (method === "thread/queue/delete" && collaborationRequestId) return false;
+  // The collaboration ledger authorizes this input. The Host must match the
+  // trusted request ID to the queue row and recheck exact-turn steer authority.
+  // A steer uses the active turn's environment and does not mint another one.
+  if (collaborationRequestId && (method === "thread/queue/delete" || method === "thread/queue/steer")) return false;
   return executionRequestEffect(method) !== "none";
 }
 export const requiresCurrentEnvironmentAuthority = (method: string, _params?: unknown): boolean => executionRequestEffect(method) === "configured-execution";

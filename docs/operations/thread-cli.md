@@ -52,3 +52,35 @@ Derived automation execution cannot create or mutate another automation.
 See [Agent bridge Host decisions](../../apps/agent-bridge-host/README.md#design-decisions-and-known-limits)
 for grant fields, schedules, reconciliation, script Host configuration, decisions
 and remaining real-execution gaps.
+
+## Schedule an existing Codex conversation over SSH
+
+Use the same Human SSH connection and conversation reference accepted by `thread show`.
+Scheduling is available for local Codex on Headless. A split Codex Bridge
+requires account-environment delivery to enforce the grant at turn start.
+A successful create authorizes the task with the conversation's current execution permissions.
+
+```sh
+opencraft automation create "$conversation" "Check the status" --at 2030-01-01T09:00:00+08:00 --key status-once
+opencraft automation create "$conversation" "Check the status" --cron '0 9 * * 1-5' --timezone Asia/Shanghai --key status-weekdays
+opencraft automation list
+opencraft automation show "$task_id"
+opencraft automation runs "$task_id"
+opencraft automation reconcile "$task_id"
+opencraft automation revoke "$task_id" --key stop-status
+```
+
+Reuse the same key and arguments if a create or revoke response is lost. Run history
+identifies each occurrence by task ID, task revision, and occurrence ID. An idle
+target receives one queued input. A busy target receives a steer pinned to the
+observed native turn. The run records the delivery mode, input and turn identities
+when available. A completed steer records native acceptance. If delivery is
+uncertain, the scheduler holds subsequent occurrences for that task and
+reconciliation checks the existing receipt.
+
+The task grant belongs to its Human creator and binds the prompt, target,
+server, project scope, environment, and execution permissions. Signing out
+leaves the grant valid. The scheduler checks current access on each occurrence
+and stops the task if access or its permission scope changes. Revocation stops
+future executions. A pending legacy conversation schedule must be retired
+before authorizing a new task for that conversation.

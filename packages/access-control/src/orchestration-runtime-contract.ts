@@ -1,7 +1,7 @@
 import type { ConversationRef, ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
 import type { AssistantThreadAllocation, AssistantThreadStore } from "./assistant-thread-store.js";
-import type { AutomationCaller, AutomationLedger } from "./automation-ledger.js";
-import type { AutomationRunState } from "./automation.js";
+import type { AutomationCaller, AutomationDeliveryIntent, AutomationGrantScope, AutomationLedger } from "./automation-ledger.js";
+import type { Automation, AutomationRunState } from "./automation.js";
 import type { ChannelSyncCommand, ChannelSyncResult } from "./native-channel-sync.js";
 import type { CommunicationCommand, CommunicationResult } from "./communication-command.js";
 import type { ExecutionRequestState } from "./execution-request-state.js";
@@ -24,18 +24,18 @@ type AutomationMutation = { caller: AutomationCaller; command: string; body: Rec
 
 /** `AutomationLedger` operations, as `ProjectAutomations` and the broker request them. */
 export interface AutomationOperations {
-  command: { input: Omit<AutomationMutation, "key"> & { key?: unknown }; result: ReturnType<Ledger["command"]> };
-  grantReplay: { input: AutomationMutation; result: ReturnType<Ledger["grantReplay"]> };
+  command: { input: Omit<AutomationMutation, "key"> & { key?: unknown; scope?: AutomationGrantScope }; result: ReturnType<Ledger["command"]> };
+  automationReplay: { input: AutomationMutation & { scope: "grant" | "automation" }; result: ReturnType<Ledger["replay"]> };
   grant: { input: AutomationMutation; result: ReturnType<Ledger["grantCommand"]> };
   eligible: { input: NoInput; result: ReturnType<Ledger["eligible"]> };
   recover: { input: NoInput; result: void };
   claim: { input: { id: string; revision: number; occurrenceId: string }; result: ReturnType<Ledger["claim"]> };
   settle: {
-    input: { key: string; state: AutomationRunState; result?: unknown; proof?: string };
+    input: { key: string; state: AutomationRunState; result?: unknown; proof?: string; blockedReason?: Automation["blockedReason"] };
     result: ReturnType<Ledger["settle"]>;
   };
   delegation: { input: { key: string; sourceThreadId: string }; result: ReturnType<Ledger["delegation"]> };
-  enqueue: { input: { key: string; id: string; threadId: string }; result: ReturnType<Ledger["enqueue"]> };
+  enqueue: { input: { key: string; id: string; threadId: string; intent: AutomationDeliveryIntent }; result: ReturnType<Ledger["enqueue"]> };
   projection: { input: NoInput; result: ReturnType<Ledger["projection"]> };
   unknownRuns: { input: NoInput; result: ReturnType<Ledger["unknownRuns"]> };
   runGrant: { input: { key: string }; result: ReturnType<Ledger["runGrant"]> };

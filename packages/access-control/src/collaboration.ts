@@ -54,6 +54,7 @@ export interface ConversationExecutionPort {
   options?(ref: ConversationRef, context: TransportSubmissionContext): Promise<ConversationExecutionOptions>;
   setArchived?(ref: ConversationRef, action: ConversationArchiveAction, context: TransportSubmissionContext): Promise<ConversationArchiveResult>;
   metadata?(ref: ConversationRef): Promise<ConversationMetadata>;
+  currentTurn?(ref: ConversationRef): Promise<{ id: string; status: string } | null>;
   discoverMetadata?(options: ConversationDiscovery): Promise<{ conversations: ConversationMetadata[]; nextCursor: string | null }>;
   activeThreadPage?(serverId: string, cursor: string | null, limit: number, includeTitle: boolean): Promise<{
     conversations: Pick<ActiveThread, 'ref' | 'updatedAt' | 'cwd' | 'title'>[]; nextCursor: string | null;
@@ -145,7 +146,16 @@ export class Collaboration {
   }
   #closed = false;
   #creations = new Set<Promise<unknown>>();
+  automations?: ProjectAutomations;
   automationAuthorityAllowed?: (id:string)=>boolean;
+  automationPermissionOverrides?: (id: string) => Record<string, unknown> | undefined;
+  scheduledInputPermissions(threadId: string, inputId: string): Record<string, unknown> | undefined {
+    const origin = this.inputOrigin(threadId, inputId);
+    if (origin?.kind !== 'system' || !origin.operationId || !origin.delegationId) return undefined;
+    if (!this.automationAuthorityAllowed?.(origin.delegationId))
+      throw new CollaborationError(403, 'automation_grant_revoked');
+    return this.automationPermissionOverrides?.(origin.delegationId);
+  }
   #cursor = 0;
   #pump: Promise<void> | null = null;
   // Timer pumps re-read an unchanged receipt with backoff: "queued" 500 ms -> 5 s, "unknown"
@@ -265,6 +275,7 @@ export class Collaboration {
   get capabilities(): CollaborationCapabilities {
     return {
       ...COLLABORATION_CAPABILITIES,
+      ...(this.automations ? { automation: true } : {}),
       ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
       ...(this.creationReceipts && this.executionPort?.create ? { createLookup: true } : {}),
       ...(this.executionPort?.projects ? { projectDiscovery: true } : {}),
@@ -797,6 +808,7 @@ export class Collaboration {
           queueId:null,turnId,now:this.now()});
       }).catch(error => this.#failureDiagnostics.report(String(request.id), this.#executionBinding(request), 'started', error));
     }
+    if (request?.mode === 'steer' && this.inputOrigin(threadId, inputId)?.kind === 'system') return;
     const inputAuthority=this.database.prepare('SELECT * FROM conversation_authorities WHERE thread_id=? AND input_id=? UNION ALL SELECT a.* FROM conversation_authorities a JOIN opencraft_input_authorities i ON i.authority_id=a.id WHERE i.thread_id=? AND i.input_id=? LIMIT 1').get(threadId,inputId,threadId,inputId);
     if (inputAuthority) {
       const existing=this.#authority(threadId,turnId);
@@ -1068,6 +1080,26 @@ export class Collaboration {
   }
   async command(context: ActorContext, body: Record<string, unknown>, submission?: TransportSubmissionContext) {
     const {action,...args} = body;
+    if (action === 'automation') {
+      fields(args, ['command', 'arguments', 'idempotencyKey']);
+      const command = text(args.command), input = record(args.arguments);
+      if (!this.automations) throw new CollaborationError(409, 'unsupported_capability');
+      if (!this.actors.allows(context, 'automation.manage') || !this.admittedActor(context.actorId) || context.credentialId !== null)
+        throw new CollaborationError(403, 'automation_human_authority_required');
+      const assertCurrent = () => {
+        submission?.resourceOwner?.assertCurrent();
+        if (!this.actors.allows(context, 'automation.manage') || !this.admittedActor(context.actorId))
+          throw new CollaborationError(403, 'automation_human_authority_required');
+      };
+      assertCurrent();
+      if (command === 'reconcile') {
+        fields(input, ['id']);
+        return this.automations.reconcile({ context }, text(input.id));
+      }
+      if (!['create', 'show', 'list', 'runs', 'revoke'].includes(command) || command === 'create' && input.target === undefined)
+        throw new CollaborationError(400, 'unknown_automation_command');
+      return this.automations.command({ context }, command, input, args.idempotencyKey, assertCurrent);
+    }
     if (action === 'servers') { fields(args, []); return this.servers(context); }
     if (action === 'projects') return this.projects(context, args, submission);
     if (action === 'models') return this.models(context, args, submission);
@@ -1895,7 +1927,8 @@ export class Collaboration {
         // A failed observation says nothing about execution. Do not rewrite the
         // durable outcome, invoke add/cancel, or repeat the same broken query here.
         if (phase === 'binding' || phase === 'receipt') continue;
-        if (code === -32600 || code === -32601 || code === -32602) {
+        if (code === -32600 || code === -32601 || code === -32602
+            || phase === 'steer' && (error as { submissionOutcome?: string }).submissionOutcome === 'rejected') {
           // A native rejection can still leave a claimed/ambiguous delivery. Its receipt wins.
           try {
             const receipt = await this.#readReceipt(binding!, id);
@@ -1983,7 +2016,7 @@ export class CollaborationHttpApi {
         const command=text(body.command),args=record(body.arguments);
         const result=path==='automation-reconcile'?await this.automations.reconcile({context},text(args.id)):path==='automation-grants'
           ?await this.automations.grant({context},command,args,body.idempotencyKey)
-          :await this.automations.command({context},command,args,body.idempotencyKey);
+          :await this.automations.command({context},command,args,body.idempotencyKey,current);
         current();send(200,result);
       }
       else if (path === 'messages') { const result = await this.service.communicate(context, 'send', body); current(); send(200, result); }

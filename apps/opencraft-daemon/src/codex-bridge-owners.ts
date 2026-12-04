@@ -91,7 +91,8 @@ export function collaborationQueueGuard(owners: CollaborationQueueOwners): Codex
       : null;
     const clientId = selected?.clientUserMessageId ?? text(params.clientUserMessageId);
     const actorInput = clientId.startsWith(ACTOR_INPUT);
-    if (method === "thread/queue/delete" && actorRequest && selected?.clientUserMessageId !== `${ACTOR_INPUT}${actorRequest}`)
+    if (actorRequest && (method === "thread/queue/delete" || method === "thread/queue/steer")
+      && selected?.clientUserMessageId !== `${ACTOR_INPUT}${actorRequest}`)
       throw new CollaborationQueueRefusal(-32600, "Actor input requires its trusted admission");
     if (
       selected &&
@@ -126,6 +127,9 @@ export function collaborationQueueGuard(owners: CollaborationQueueOwners): Codex
         if (!mode) throw new CollaborationQueueRefusal(-32600, "Actor request unavailable");
         if (mode === "queue" && !owners.collaborationInput?.authorize(threadId, clientId, mode))
           throw new CollaborationQueueRefusal(-32600, "Actor execution authorization changed");
+        // The Actor ledger will authorize the exact steer immediately before
+        // dispatch. Persist the hold with the input so a restart cannot start it.
+        if (mode === "steer") params.ownerHoldReason = "steer-only";
       } else if (context.actorContext && owners.collaboration) {
         context.resourceOwner?.assertCurrent();
         owners.collaboration.authorize(

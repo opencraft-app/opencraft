@@ -1,18 +1,21 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
-export type AutomationSchedule = { kind: 'once'; at: number } | { kind: 'cron'; expression: string; timezone: string };
+import type { AutomationSchedule, ExistingConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+export type { AutomationSchedule };
 export type AutomationTarget =
+  | (ExistingConversationAutomationTarget & { environment: string })
   | { kind: 'once'; sourceThreadId: string; driver: string; model: string; reasoning?: string; environment: string; prompt: string }
   | { kind: 'cron'; threadId: string; environment: string; prompt: string }
   | { kind: 'script'; hostId: string; environment: string; cwd: string; argv: string[] };
 export interface Automation {
-  id: string; projectId: string; creatorActorId: string; revision: number; enabled: boolean;
+  id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
   schedule: AutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
+  blockedReason?: 'grant_revoked' | 'target_access_revoked' | 'permissions_changed';
   concurrencyPolicy: 'skip'; failurePolicy: { consecutiveFailures: 3 }; createdAt: number;
 }
 export type AutomationRunState = 'planned' | 'admitted' | 'running' | 'completed' | 'failed' | 'unknown' | 'skipped';
 export interface AutomationRun {
   key: string; automationId: string; revision: number; occurrenceId: string; state: AutomationRunState;
-  at: number; result?: unknown;
+  at: number; grantId?: string; result?: unknown;
 }
 export class AutomationError extends Error {
   constructor(readonly code: string, readonly status = 400) { super(code); }
@@ -82,6 +85,15 @@ export function automationOccurrence(schedule: AutomationSchedule, now: number):
   for (let previous=instant-60_000;previous>=instant-26*3_600_000;previous-=60_000)
     if (localMinute(previous,schedule.timezone).key === local.key) return null;
   return `utc-${instant}`;
+}
+export function parseExistingConversationTarget(value: unknown): ExistingConversationAutomationTarget {
+  const body = automationRecord(value);
+  automationFields(body, ['kind', 'threadId', 'prompt']);
+  if (body.kind !== 'existing-conversation') throw new AutomationError('invalid_target_kind');
+  const prompt = body.prompt;
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 16384 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(prompt))
+    throw new AutomationError('invalid_automation_prompt');
+  return { kind: body.kind, threadId: automationText(body.threadId), prompt };
 }
 export function parseAutomationTarget(value: unknown): AutomationTarget {
   const body=automationRecord(value),kind=body.kind;

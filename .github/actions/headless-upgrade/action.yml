@@ -45,6 +45,24 @@ runs:
       uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
       with:
         python-version: '3.12'
-    - name: Observe the expired-authorization Codex schedule failure
+    - name: Build the candidate managed Headless release
       shell: bash
-      run: node --import tsx scripts/smoke/server/legacy-codex-schedule.mjs "$RUNNER_TEMP/legacy-codex-release/package"
+      run: |
+        node --input-type=module <<'JS'
+        import { join } from "node:path";
+        import { packageWebServer } from "./scripts/packaging/package-web-server.mjs";
+        import { productVersion } from "./scripts/release/product-version.mjs";
+        await packageWebServer({
+          version: productVersion(process.cwd()),
+          output: join(process.env.RUNNER_TEMP, "candidate-codex-release"),
+          execution: true,
+          executionProfile: "headless",
+          completeRuntime: true,
+          dryRun: true,
+        });
+        JS
+    - name: Verify the legacy failure and scheduled Codex delivery through SSH
+      shell: bash
+      run: |
+        node --import tsx scripts/smoke/server/scheduled-codex-conversation.mjs \
+          "$RUNNER_TEMP/legacy-codex-release/package" "$RUNNER_TEMP/candidate-codex-release/package"

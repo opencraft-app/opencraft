@@ -3,6 +3,7 @@ import type { SqlDatabase } from "@opencraft/sql";
 import { inputExecutionEnded, type InputDeliveryReceipt } from "@opencraft/appserver-protocol";
 import { InputDeliveryStore } from "./delivery-store.js";
 
+export type QueueInitialHold = "server-dispatch" | "steer-only";
 export type QueueState = "queued" | "dispatching" | "steering" | "unknown" | "delivered" | "discarded" | "closed";
 
 export interface QueuedSubmission<S> {
@@ -161,7 +162,7 @@ export class ThreadQueueStore<S = never> {
     return row ? this.project(row) : null;
   }
 
-  add(threadId: string, clientId: string, input: readonly unknown[], submission?: S): QueuedSubmission<S> {
+  add(threadId: string, clientId: string, input: readonly unknown[], submission?: S, hold?: QueueInitialHold): QueuedSubmission<S> {
     return this.atomic(() => {
       requiredText(threadId, "thread id");
       requiredText(clientId, "client message id");
@@ -186,9 +187,9 @@ export class ThreadQueueStore<S = never> {
       const id = randomUUID();
       this.db
         .prepare(
-          "INSERT INTO opencraft_host_queue(id,thread_id,client_id,input_json,position,created_at_ms,updated_at_ms,state) VALUES(?,?,?,?,?,?,?,'queued')",
+          "INSERT INTO opencraft_host_queue(id,thread_id,client_id,input_json,position,created_at_ms,updated_at_ms,state,paused_reason) VALUES(?,?,?,?,?,?,?,'queued',?)",
         )
-        .run(id, threadId, clientId, JSON.stringify(input), position, now, now);
+        .run(id, threadId, clientId, JSON.stringify(input), position, now, now, hold ?? null);
       this.deliveries.register(threadId, clientId);
       return this.row(threadId, id)!;
     });
@@ -294,7 +295,7 @@ export class ThreadQueueStore<S = never> {
       .prepare(
         `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND (state IN ('queued','dispatching') OR (state='unknown' AND COALESCE(paused_reason,'')!='execution-interrupted' AND (${this.owned} OR paused_reason='execution-fault-unconfirmed')))
       AND NOT EXISTS (SELECT 1 FROM opencraft_turn_delivery t WHERE t.thread_id=opencraft_host_queue.thread_id AND t.turn_id=opencraft_host_queue.target_turn_id)
-      ${dispatchable ? "AND COALESCE(paused_reason,'') NOT IN ('delivery-failed','delivery-rejected')" : ""}
+      ${dispatchable ? "AND COALESCE(paused_reason,'') NOT IN ('delivery-failed','delivery-rejected','steer-only')" : ""}
       ORDER BY position,created_at_ms,id LIMIT 1`,
       )
       .get(threadId);
@@ -378,7 +379,7 @@ export class ThreadQueueStore<S = never> {
         return null;
       const result = this.db
         .prepare(
-          "UPDATE opencraft_host_queue SET state='dispatching',target_turn_id=?,paused_reason=NULL,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
+          "UPDATE opencraft_host_queue SET state='dispatching',target_turn_id=?,paused_reason=CASE WHEN paused_reason='steer-only' THEN paused_reason END,updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
         )
         .run(targetTurnId, Date.now(), threadId, id);
       if (result.changes === 1) this.deliveries.attempting(threadId, this.row(threadId, id)!.clientUserMessageId);
@@ -396,12 +397,14 @@ export class ThreadQueueStore<S = never> {
     return this.atomic(() => {
       const row = this.row(threadId, id);
       if (!row) return false;
+      // A definitive steer rejection is final for an input bound to that turn.
+      const next = state === "queued" && row.pausedReason === "steer-only" ? "discarded" : state;
       const changed =
         this.db
           .prepare(
             "UPDATE opencraft_host_queue SET state=CASE WHEN state='closed' THEN 'closed' ELSE ? END,paused_reason=CASE WHEN state='closed' THEN NULL WHEN ?='unknown' AND paused_reason IN ('execution-fault-unconfirmed','execution-interrupted') THEN paused_reason ELSE ? END,target_turn_id=CASE WHEN state='closed' THEN target_turn_id WHEN ?='queued' THEN NULL ELSE COALESCE(?,target_turn_id) END,updated_at_ms=? WHERE thread_id=? AND id=? AND state IN ('dispatching','steering','unknown','closed')",
           )
-          .run(state, state, reason, state, turnId, Date.now(), threadId, id).changes === 1;
+          .run(next, state, reason, next, turnId, Date.now(), threadId, id).changes === 1;
       if (changed && state === "delivered")
         this.db
           .prepare("UPDATE opencraft_host_queue SET state='delivered' WHERE thread_id=? AND id=?")

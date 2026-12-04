@@ -107,6 +107,10 @@ test("bridge queue: a person deleting Actor input cancels the request instead", 
   const trusted = { collaborationRequestId: "r1" };
   assert.equal(await run("thread/queue/delete", { queuedSubmissionId: "q1" }, trusted), null);
   await assert.rejects(run("thread/queue/delete", { queuedSubmissionId: "q2" }, trusted), /trusted admission/u);
+  await assert.rejects(
+    run("thread/queue/steer", { queuedSubmissionId: "q2", expectedTurnId: "turn-1" }, trusted),
+    /trusted admission/u,
+  );
 });
 
 test("bridge queue: collaboration receipts come from the Host queue rows", async () => {

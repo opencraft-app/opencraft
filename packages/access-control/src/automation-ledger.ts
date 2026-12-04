@@ -3,15 +3,28 @@ import { Collaboration } from './collaboration.js';
 import { ActorStore } from './actors.js';
 import { decodeBase64, encodeBase64Url, randomUUID, sha256Hex, utf8ByteLength, utf8Decode } from './portable-crypto.js';
 import type { SqlDatabase } from '@opencraft/sql';
+import type { ConversationReceipt } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import { canonical } from './orchestration-ledger.js';
 import { AutomationError, automationFields, automationRecord, automationRunKey, automationText, parseAutomationSchedule,
   parseAutomationTarget, type Automation, type AutomationRun, type AutomationTarget } from './automation.js';
 
 export interface AutomationGrant {
-  id: string; serverId: string; projectId: string; actorId: string; generation: number;
-  target: AutomationTarget; permissionSnapshot: string; permissionProfile: string; revokedAt: number | null; createdAt: number;
+  id: string; taskId?: string; serverId: string; projectId: string | null; actorId: string; generation: number;
+  target: AutomationTarget; permissionOverrides?: Record<string, unknown>; permissionSnapshot: string; permissionProfile: string; revokedAt: number | null; createdAt: number;
 }
+export type AutomationGrantScope = Pick<AutomationGrant, 'serverId' | 'projectId' | 'target' | 'permissionProfile' | 'permissionSnapshot' | 'permissionOverrides'>;
+export interface AutomationAuthorityProjection {
+  authorityId: string;
+  grantId: string;
+  valid: boolean;
+  permissionOverrides?: Record<string, unknown>;
+}
+export type AutomationDeliveryIntent = { mode: 'queue' } | { mode: 'steer'; expectedTurnId: string };
+export type AutomationDelivery = AutomationDeliveryIntent & {
+  serverId: string; threadId: string; requestId: string; inputId: string;
+  deliveryState: ConversationReceipt['deliveryState']; targetTurnId: string | null;
+};
 export interface AutomationCaller { context: ActorContext; authorityId?: string }
 /** Borrows the installation owner's migrated connection inside that owner
  * (`orchestrationRuntimeDomain`: a Node owner Worker or a single-writer
@@ -29,7 +42,7 @@ export class AutomationLedger {
   private grant(id: string): AutomationGrant {
     const row=this.row('SELECT * FROM automation_grants WHERE id=?',id);
     if (!row) throw new AutomationError('automation_grant_unavailable',404);
-    return {id,serverId:String(row.server_id),projectId:String(row.project_id),actorId:String(row.actor_id),generation:Number(row.generation),
+    return {id,serverId:String(row.server_id),projectId:String(row.project_id)||null,actorId:String(row.actor_id),generation:Number(row.generation),
       ...JSON.parse(String(row.scope_json)),revokedAt:row.revoked_at===null?null:Number(row.revoked_at),createdAt:Number(row.created_at)};
   }
   private currentGrant(id: string): AutomationGrant {
@@ -56,7 +69,7 @@ export class AutomationLedger {
     const row=this.row('SELECT value FROM project_automations WHERE id=? AND deleted=0',id);
     if(!row)throw new AutomationError('automation_unavailable',404);
     const value=JSON.parse(String(row.value)) as Automation;
-    if(caller && value.creatorActorId!==caller.context.actorId)throw new AutomationError('automation_unavailable',404);
+    if(caller && (value.creatorActorId!==caller.context.actorId || caller.authorityId && value.target.kind==='existing-conversation'))throw new AutomationError('automation_unavailable',404);
     return value;
   }
   private write(value: Automation): void {
@@ -67,11 +80,12 @@ export class AutomationLedger {
     const root=this.row('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?',authorityId)?.root_authority_id??authorityId;
     return !!this.row('SELECT 1 FROM automation_delegations WHERE authority_id=?',String(root));
   }
-  grantReplay(caller:AutomationCaller,command:string,body:Record<string,unknown>,key:unknown):unknown {
+  replay(caller: AutomationCaller, scope: 'grant' | 'automation', command: string, body: Record<string, unknown>, key: unknown): unknown {
     this.actor(caller.context);
+    if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
     const id=automationText(key,128),old=this.row('SELECT digest,result FROM automation_mutations WHERE actor_id=? AND key=?',caller.context.actorId,id);
     if(!old)return null;
-    const digest=sha256Hex(JSON.stringify(canonical(['grant',command,body])));
+    const digest=sha256Hex(JSON.stringify(canonical([scope,command,body])));
     if(old.digest!==digest)throw new AutomationError('automation_idempotency_conflict',409);
     return JSON.parse(String(old.result));
   }
@@ -83,7 +97,7 @@ export class AutomationLedger {
       if(command==='revoke') {
         automationFields(body,['id']);
         const grant=this.grant(automationText(body.id));
-        if(grant.actorId!==caller.context.actorId)throw new AutomationError('automation_grant_unavailable',404);
+        if(grant.actorId!==caller.context.actorId || grant.taskId)throw new AutomationError('automation_grant_unavailable',404);
         this.run('UPDATE automation_grants SET revoked_at=COALESCE(revoked_at,?) WHERE id=?',this.now,grant.id);
         return {...grant,revokedAt:grant.revokedAt??this.now};
       }
@@ -92,48 +106,78 @@ export class AutomationLedger {
       const grant:AutomationGrant={id:randomUUID(),serverId:automationText(body.serverId),projectId:automationText(body.projectId),
         actorId:caller.context.actorId,generation:caller.context.generation,target:parseAutomationTarget(body.target),
         permissionProfile:automationText(body.permissionProfile),permissionSnapshot:automationText(body.permissionSnapshot,4096),revokedAt:null,createdAt:this.now};
-      this.run('INSERT INTO automation_grants VALUES(?,?,?,?,?,?,NULL,?)',grant.id,grant.serverId,grant.projectId,grant.actorId,grant.generation,
-        JSON.stringify({target:grant.target,permissionProfile:grant.permissionProfile,permissionSnapshot:grant.permissionSnapshot}),this.now);
+      this.insertGrant(grant);
       return grant;
     });
   }
-  command(caller: AutomationCaller, command: string, body: Record<string,unknown>, key?: unknown): unknown {
+  private insertGrant(grant: AutomationGrant): void {
+    this.run('INSERT INTO automation_grants VALUES(?,?,?,?,?,?,NULL,?)',
+      grant.id, grant.serverId, grant.projectId ?? '', grant.actorId, grant.generation,
+      JSON.stringify({ target: grant.target, permissionProfile: grant.permissionProfile, permissionSnapshot: grant.permissionSnapshot,
+        ...(grant.permissionOverrides ? { permissionOverrides: grant.permissionOverrides } : {}),
+        ...(grant.taskId ? { taskId: grant.taskId } : {}) }), this.now);
+  }
+  command(caller: AutomationCaller, command: string, body: Record<string,unknown>, key?: unknown, scope?: AutomationGrantScope): unknown {
     this.actor(caller.context);
     if(command==='list'||command==='runs') {
       automationFields(body,command==='list'?['projectId','cursor','limit']:['id','cursor','limit']);
-      const scope=command==='list'?automationText(body.projectId):automationText(body.id);
-      if(command==='runs')this.definition(scope,caller);
+      const filter=command==='list' ? body.projectId===undefined ? null : automationText(body.projectId) : automationText(body.id);
+      if(command==='runs')this.definition(filter!,caller);
       const limit=body.limit??20;
       if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>100)throw new AutomationError('invalid_automation_limit');
       let after='';
       if(body.cursor!==undefined) {
         try { const value=JSON.parse(utf8Decode(decodeBase64(automationText(body.cursor,2048))));
-          if(value.command!==command || value.scope!==scope || value.actor!==caller.context.actorId)throw Error();
+          if(value.command!==command || value.scope!==filter || value.actor!==caller.context.actorId)throw Error();
           after=automationText(value.after);
         } catch {throw new AutomationError('invalid_automation_cursor');}
       }
       const rows=command==='list'
-        ?this.all('SELECT id AS cursor,value FROM project_automations WHERE project_id=? AND actor_id=? AND deleted=0 AND id>? ORDER BY id LIMIT ?',scope,caller.context.actorId,after,Number(limit)+1)
-        :this.all('SELECT key AS cursor,value FROM automation_runs WHERE automation_id=? AND key>? ORDER BY key LIMIT ?',scope,after,Number(limit)+1);
+        ?this.all(`SELECT id AS cursor,value FROM project_automations WHERE (? IS NULL OR project_id=?) AND actor_id=? AND deleted=0 AND id>?
+          AND (?=0 OR json_extract(value, '$.target.kind')<>'existing-conversation') ORDER BY id LIMIT ?`,
+          filter,filter,caller.context.actorId,after,caller.authorityId?1:0,Number(limit)+1)
+        :this.all('SELECT key AS cursor,value FROM automation_runs WHERE automation_id=? AND key>? ORDER BY key LIMIT ?',filter,after,Number(limit)+1);
       const page:typeof rows=[];let bytes=0;
       for(const row of rows.slice(0,Number(limit))){const size=utf8ByteLength(String(row.value));if(page.length&&bytes+size>24*1024)break;page.push(row);bytes+=size;}
-      return {items:page.map(row=>{const value=JSON.parse(String(row.value));if(command==='runs'&&utf8ByteLength(String(row.value))>20*1024)value.result={truncated:true,reason:'output_exceeds_page_limit'};return value;}),nextCursor:rows.length>page.length?encodeBase64Url(JSON.stringify({command,scope,actor:caller.context.actorId,after:page.at(-1)!.cursor})):null};
+      return {items:page.map(row=>{const value=JSON.parse(String(row.value));if(command==='runs'&&utf8ByteLength(String(row.value))>20*1024)value.result={truncated:true,reason:'output_exceeds_page_limit'};return value;}),nextCursor:rows.length>page.length?encodeBase64Url(JSON.stringify({command,scope:filter,actor:caller.context.actorId,after:page.at(-1)!.cursor})):null};
     }
     if(command==='show') {automationFields(body,['id']);return this.definition(automationText(body.id),caller);}
     if(this.derived(caller.authorityId))throw new AutomationError(command==='create'?'automation_recursive_creation_denied':'automation_recursive_mutation_denied',403);
     return this.mutation(caller,key,['automation',command,body],()=>{
       if(command==='create') {
-        automationFields(body,['grantId','schedule']);
-        const grant=this.currentGrant(automationText(body.grantId));
-        if(grant.actorId!==caller.context.actorId)throw new AutomationError('automation_grant_unavailable',404);
-        const schedule=parseAutomationSchedule(body.schedule);
-        if(grant.target.kind!=='script' && grant.target.kind!==schedule.kind)throw new AutomationError('automation_schedule_target_mismatch');
-        const value:Automation={id:randomUUID(),projectId:grant.projectId,creatorActorId:grant.actorId,revision:1,enabled:true,schedule,
-          target:grant.target,permissionProfile:grant.permissionProfile,grantId:grant.id,concurrencyPolicy:'skip',failurePolicy:{consecutiveFailures:3},createdAt:this.now};
-        this.run('INSERT INTO project_automations(id,grant_id,project_id,actor_id,revision,enabled,value) VALUES(?,?,?,?,1,1,?)',value.id,value.grantId,value.projectId,value.creatorActorId,JSON.stringify(value));
+        const id = randomUUID(), schedule = parseAutomationSchedule(body.schedule);
+        let grant: AutomationGrant;
+        if (scope) {
+          if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
+          grant = { ...scope, id: randomUUID(), taskId: id, actorId: caller.context.actorId, generation: caller.context.generation,
+            createdAt: this.now, revokedAt: null };
+          this.insertGrant(grant);
+        } else {
+          automationFields(body,['grantId','schedule']);
+          grant = this.currentGrant(automationText(body.grantId));
+          if (grant.actorId !== caller.context.actorId || grant.taskId) throw new AutomationError('automation_grant_unavailable',404);
+          if (grant.target.kind !== 'script' && grant.target.kind !== schedule.kind)
+            throw new AutomationError('automation_schedule_target_mismatch');
+        }
+        const value: Automation = { id, projectId: grant.projectId, ...(scope ? { serverId: grant.serverId } : {}),
+          creatorActorId: grant.actorId, revision: 1, enabled: true, schedule, target: grant.target,
+          permissionProfile: grant.permissionProfile, grantId: grant.id, concurrencyPolicy: 'skip', failurePolicy: { consecutiveFailures: 3 }, createdAt: this.now };
+        this.run('INSERT INTO project_automations(id,grant_id,project_id,actor_id,revision,enabled,value) VALUES(?,?,?,?,1,1,?)',
+          value.id, value.grantId, value.projectId ?? '', value.creatorActorId, JSON.stringify(value));
         return value;
       }
       const value=this.definition(automationText(body.id),caller);
+      if (command === 'revoke') {
+        automationFields(body, ['id']);
+        if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
+        const grant = this.grant(value.grantId);
+        if (grant.taskId !== value.id) throw new AutomationError('automation_grant_unavailable', 404);
+        this.run('UPDATE automation_grants SET revoked_at=COALESCE(revoked_at,?) WHERE id=?', this.now, grant.id);
+        value.enabled = false;
+        value.blockedReason = 'grant_revoked';
+        this.write(value);
+        return value;
+      }
       if(command==='run') {
         automationFields(body,['id','runKey','occurrenceId']);
         const occurrenceId=automationText(body.occurrenceId),expected=automationRunKey(value.id,value.revision,occurrenceId);
@@ -146,12 +190,12 @@ export class AutomationLedger {
         automationFields(body,['id','revision','schedule']);
         if(body.revision!==value.revision)throw new AutomationError('automation_revision_conflict',409);
         value.schedule=parseAutomationSchedule(body.schedule);
-        if(value.target.kind!=='script' && value.target.kind!==value.schedule.kind)throw new AutomationError('automation_schedule_target_mismatch');
+        if((value.target.kind==='once' || value.target.kind==='cron') && value.target.kind!==value.schedule.kind)throw new AutomationError('automation_schedule_target_mismatch');
       } else {
         automationFields(body,['id']);
         if(!['pause','resume','delete'].includes(command))throw new AutomationError('unknown_automation_command');
         value.enabled=command==='resume';
-        if(command==='resume'){this.currentGrant(value.grantId);this.run('UPDATE project_automations SET failures=0 WHERE id=?',value.id);}
+        if(command==='resume'){if (value.blockedReason) throw new AutomationError(value.blockedReason, 409);this.currentGrant(value.grantId);this.run('UPDATE project_automations SET failures=0 WHERE id=?',value.id);}
         if(command==='delete')this.run('UPDATE project_automations SET deleted=1 WHERE id=?',value.id);
       }
       value.revision++;this.write(value);return value;
@@ -177,16 +221,16 @@ export class AutomationLedger {
       const value=this.definition(id);
       if(value.revision!==revision || !value.enabled)throw new AutomationError('automation_revision_conflict',409);
       const active=this.row("SELECT state FROM automation_runs WHERE automation_id=? AND state IN ('planned','admitted','running','unknown') LIMIT 1",id);
-      const run:AutomationRun={key,automationId:id,revision,occurrenceId,state:active?'skipped':'admitted',at:this.now,...(active?{result:{reason:active.state==='unknown'?'reconciliation_required':'overlap'}}:{})};
+      const run:AutomationRun={key,automationId:id,revision,occurrenceId,state:active?'skipped':'admitted',at:this.now,grantId:value.grantId,...(active?{result:{reason:active.state==='unknown'?'reconciliation_required':'overlap'}}:{})};
       let grant:AutomationGrant;
-      try {grant=this.currentGrant(value.grantId);} catch {
-        run.state='skipped';run.result={reason:'grant_revoked'};value.enabled=false;this.write(value);this.storeRun(run);return {run,fresh:false};
+      try {grant=this.currentGrant(value.grantId);if(grant.taskId && grant.taskId!==id)throw new AutomationError('automation_grant_unavailable');} catch {
+        run.state='skipped';run.result={reason:'grant_revoked'};value.enabled=false;value.blockedReason='grant_revoked';this.write(value);this.storeRun(run);return {run,fresh:false};
       }
       this.storeRun(run);
       return {run,fresh:!active,grant,automation:value};
     });
   }
-  settle(key: string, state: AutomationRun['state'], result?: unknown, proof?: string): AutomationRun {
+  settle(key: string, state: AutomationRun['state'], result?: unknown, proof?: string, blockedReason?: Automation['blockedReason']): AutomationRun {
     return this.db.transaction(()=>{
       const row=this.row('SELECT value FROM automation_runs WHERE key=?',key);
       if(!row)throw new AutomationError('automation_run_unavailable',404);
@@ -197,7 +241,13 @@ export class AutomationLedger {
       run.state=state;if(result!==undefined)run.result=result;this.storeRun(run);
       if(state==='completed'||state==='failed') {
         const owner=this.row('SELECT value,failures FROM project_automations WHERE id=?',run.automationId)!;
-        const value=JSON.parse(String(owner.value)) as Automation, failures=state==='completed'?0:Number(owner.failures)+1;
+        const value=JSON.parse(String(owner.value)) as Automation;
+        if (value.revision !== run.revision || run.grantId && value.grantId !== run.grantId) return run;
+        if (blockedReason) {
+          value.enabled = false;
+          value.blockedReason = blockedReason;
+        }
+        const failures=state==='completed'?0:Number(owner.failures)+1;
         if(failures>=3 || value.schedule.kind==='once' && value.revision===run.revision)value.enabled=false;
         this.run('UPDATE project_automations SET failures=? WHERE id=?',failures,value.id);this.write(value);
       }
@@ -208,44 +258,54 @@ export class AutomationLedger {
     return this.db.transaction(()=>{
       const run=this.row("SELECT * FROM automation_runs WHERE key=? AND state='admitted'",key);
       if(!run)throw new AutomationError('automation_run_not_admitted',409);
-      const automation=this.definition(String(run.automation_id)),grant=this.currentGrant(automation.grantId);
+      if (!this.checkRunGrant(key)) throw new AutomationError('automation_grant_revoked', 403);
+      const automation = this.definition(String(run.automation_id)), grant = this.currentGrant(automation.grantId);
+      const target = grant.target;
+      const approvedThread = target.kind === 'once' ? target.sourceThreadId : target.kind !== 'script' ? target.threadId : undefined;
+      if (sourceThreadId !== approvedThread) throw new AutomationError('automation_target_changed', 403);
       const id=randomUUID(),expiresAt=this.now+3_600_000;
       this.run('INSERT INTO conversation_authorities VALUES(?,?,NULL,?,?,?,?,?,?)',id,sourceThreadId,`automation-${key}`,grant.actorId,grant.generation,null,expiresAt,this.now);
       this.run('INSERT INTO automation_delegations VALUES(?,?,?)',id,key,grant.id);
       return {id,sourceThreadId,context:{actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt},expiresAtMs:expiresAt};
     });
   }
-  enqueue(key:string, id:string, threadId:string):{requestId:string;inputId:string} {
-    return this.db.transaction(()=>{
-      const grantCheck=this.checkDelegation(id);
-      if(!grantCheck.valid || !grantCheck.grant)throw new AutomationError('automation_grant_revoked',403);
-      const grant=grantCheck.grant,target=grant.target;
-      if(target.kind!=='cron'||target.threadId!==threadId)throw new AutomationError('automation_target_changed',403);
-      const authority=this.row('SELECT * FROM conversation_authorities WHERE id=?',id)!;
-      const context={actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt:Number(authority.expires_at)};
-      const source={database:this.db,outcome:{status:'up-to-date',path:''} as any};
-      const actors=new ActorStore(source,()=>this.now);
-      const collaboration=new Collaboration(source,actors,{serverId:grant.serverId,hostId:target.environment,
-        async validate(){},async receipt(){return null;},async add(){return null;},async steer(){},async cancel(){return false;},},()=>this.now);
-      attachCrewRules(collaboration,this.db,actors,()=>this.now);
+  enqueue(key: string, id: string, threadId: string, intent: AutomationDeliveryIntent): AutomationDelivery {
+    return this.db.transaction(() => {
+      const grantCheck = this.checkDelegation(id);
+      if (!grantCheck.valid || !grantCheck.grant || grantCheck.runKey !== key || !this.checkRunGrant(key))
+        throw new AutomationError('automation_grant_revoked', 403);
+      const grant = grantCheck.grant, target = grant.target;
+      if ((target.kind !== 'cron' && target.kind !== 'existing-conversation') || target.threadId !== threadId)
+        throw new AutomationError('automation_target_changed', 403);
+      const authority = this.row('SELECT * FROM conversation_authorities WHERE id=?', id)!;
+      const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: Number(authority.expires_at) };
+      const source = { database: this.db, outcome: { status: 'up-to-date', path: '' } as any };
+      const actors = new ActorStore(source, () => this.now);
+      const collaboration = new Collaboration(source, actors, { serverId: grant.serverId, hostId: target.environment,
+        async validate() {}, async receipt() { return null; }, async add() { return null; }, async steer() {}, async cancel() { return false; },
+      }, () => this.now);
+      attachCrewRules(collaboration, this.db, actors, () => this.now);
       try {
-        const sent=collaboration.sendConversation(context,{reference:{serverId:grant.serverId,threadId},content:target.prompt,idempotencyKey:key,execution:{mode:'queue'}},null,id,true,key);
-        if(!sent.requestId)throw new AutomationError('automation_input_unavailable',503);
-        const inputId='actor-input:'+sent.requestId;
-        this.run('INSERT OR IGNORE INTO opencraft_input_authorities(thread_id,input_id,authority_id) VALUES(?,?,?)',threadId,inputId,id);
-        const row=this.row('SELECT value FROM automation_runs WHERE key=?',key)!;
-        const run=JSON.parse(String(row.value)) as AutomationRun;
-        run.result={serverId:grant.serverId,threadId,inputId};this.storeRun(run);
-        return {requestId:sent.requestId,inputId};
-      } finally {actors.close();void collaboration.close();}
+        const sent = collaboration.sendConversation(context, { reference: { serverId: grant.serverId, threadId },
+          content: target.prompt, idempotencyKey: key, execution: intent }, null, id, true, key);
+        if (!sent.requestId) throw new AutomationError('automation_input_unavailable', 503);
+        const delivery: AutomationDelivery = { ...intent, serverId: grant.serverId, threadId,
+          requestId: sent.requestId, inputId: 'actor-input:' + sent.requestId, deliveryState: 'accepted', targetTurnId: null };
+        this.run('INSERT OR IGNORE INTO opencraft_input_authorities(thread_id,input_id,authority_id) VALUES(?,?,?)', threadId, delivery.inputId, id);
+        const row = this.row('SELECT value FROM automation_runs WHERE key=?', key)!;
+        const run = JSON.parse(String(row.value)) as AutomationRun;
+        run.result = delivery;
+        this.storeRun(run);
+        return delivery;
+      } finally { actors.close(); void collaboration.close(); }
     });
   }
-  projection(): {authorityId:string;grantId:string;valid:boolean}[] {
+  projection(): AutomationAuthorityProjection[] {
     // Only live run authorities participate. Historical audit rows stay durable
     // without entering the per-second projection or the main-thread Map.
     return this.db.transaction(()=>this.all(`SELECT d.authority_id,d.grant_id FROM automation_runs r
       JOIN automation_delegations d ON d.run_key=r.key WHERE r.state IN ('admitted','running','unknown')`).map(row=>{
-      const id=String(row.authority_id),valid=this.checkDelegation(id).valid;
+      const id = String(row.authority_id), { valid, grant } = this.checkDelegation(id);
       if(valid){
         const authority=this.row('SELECT expires_at FROM conversation_authorities WHERE id=?',id);
         if(authority && Number(authority.expires_at)<this.now+900_000){
@@ -261,23 +321,24 @@ export class AutomationLedger {
           }
         }
       }
-      return {authorityId:id,grantId:String(row.grant_id),valid};
+      return { authorityId: id, grantId: String(row.grant_id), valid, permissionOverrides: grant?.permissionOverrides };
     }));
   }
   unknownRuns():AutomationRun[] {return this.all("SELECT value FROM automation_runs WHERE state='unknown'").map(row=>JSON.parse(String(row.value)));}
   runGrant(key:string):AutomationGrant {
-    const run=this.row('SELECT automation_id FROM automation_runs WHERE key=?',key);
+    const run=this.row('SELECT automation_id,value FROM automation_runs WHERE key=?',key);
     if(!run)throw new AutomationError('automation_run_unavailable',404);
     const owner=this.row('SELECT grant_id FROM project_automations WHERE id=?',String(run.automation_id));
     if(!owner)throw new AutomationError('automation_unavailable',404);
-    return this.grant(String(owner.grant_id));
+    return this.grant((JSON.parse(String(run.value)) as AutomationRun).grantId ?? String(owner.grant_id));
   }
   checkRunGrant(key: string): boolean {
-    const run=this.row('SELECT automation_id FROM automation_runs WHERE key=?',key);
-    if(!run)return false;
+    const run=this.row('SELECT automation_id,revision,state FROM automation_runs WHERE key=?',key);
+    if (!run || run.state !== 'admitted') return false;
     const value=this.definition(String(run.automation_id));
     if(!value.enabled)return false;
-    this.currentGrant(value.grantId);return true;
+    const grant = this.currentGrant(value.grantId);
+    return (!grant.taskId || grant.taskId === value.id) && value.revision === Number(run.revision);
   }
   checkDelegation(id: string): {derived:boolean; valid:boolean; grant?:AutomationGrant; runKey?:string} {
     const root=String(this.row('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?',id)?.root_authority_id??id);

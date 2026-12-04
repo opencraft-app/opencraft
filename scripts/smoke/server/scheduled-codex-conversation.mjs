@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
+import {
+  assertScheduledTurnDelivered,
+  connect,
+  readHistory,
+  withLegacyCodexSchedule,
+} from "./legacy-codex-schedule.mjs";
+
+const exec = promisify(execFile);
+const [baseline, candidateArg] = process.argv.slice(2);
+assert.ok(
+  baseline && candidateArg && process.argv.length === 4,
+  "Usage: node --import tsx scripts/smoke/server/scheduled-codex-conversation.mjs BASELINE_PACKAGE CANDIDATE_PACKAGE",
+);
+const candidate = resolve(candidateArg);
+
+async function waitFor(read, label, timeout = 40_000) {
+  const deadline = Date.now() + timeout;
+  let last;
+  do {
+    const observation = await read();
+    if (observation.done) return observation.value;
+    last = observation.value;
+    await delay(200);
+  } while (Date.now() < deadline);
+  assert.fail(label + ": " + JSON.stringify(last));
+}
+
+function userInputs(turn) {
+  return turn.items
+    .filter((item) => item.type === "userMessage")
+    .flatMap((item) => item.content.filter((part) => part.type === "text").map((part) => part.text));
+}
+
+await withLegacyCodexSchedule(baseline, async (fixture) => {
+  const { home, origin, actorId, seed, serverId } = fixture;
+  const hostKey = join(home, "fixture-host"),
+    userKey = join(home, "fixture-user");
+  for (const key of [hostKey, userKey]) await exec("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+  const hostPublic = (await readFile(hostKey + ".pub", "utf8")).trim();
+  const userPublic = (await readFile(userKey + ".pub", "utf8")).trim();
+  const sshConfig = join(home, "ingress.json"),
+    cliSshConfig = join(home, "ssh.conf"),
+    knownHosts = join(home, "known_hosts");
+  const { hostname, port } = new URL(origin);
+  await writeFile(sshConfig, JSON.stringify({ hostKeyFile: hostKey, authorizedKeys: { bootstrap: [hostPublic] } }), {
+    mode: 0o600,
+  });
+  await writeFile(knownHosts, `[${hostname}]:${port} ${hostPublic}\n`, { mode: 0o600 });
+  await writeFile(
+    cliSshConfig,
+    [
+      "Host fixture",
+      `  HostName ${hostname}`,
+      `  Port ${port}`,
+      "  User fixture",
+      `  IdentityFile ${userKey}`,
+      `  UserKnownHostsFile ${knownHosts}`,
+      "  IdentitiesOnly yes",
+      "",
+    ].join("\n"),
+    { mode: 0o600 },
+  );
+  await fixture.startCandidate(candidate, { sshConfig });
+  const login = await fixture.login();
+  assert.equal(login.actorId, actorId);
+  const browser = login.browser;
+  const key = await browser.call("/__opencraft_ssh_keys", {
+    name: "Smoke test",
+    publicKey: userPublic,
+    expectedActorId: actorId,
+  });
+  assert.equal(key.status, 201, await key.clone().text());
+  const web = await connect(origin, browser.cookie);
+  const env = { PATH: process.env.PATH, HOME: home, OPENCRAFT_CONFIG: join(home, "connections.json") };
+  async function cli(...args) {
+    try {
+      const { stdout } = await exec(
+        process.execPath,
+        [join(candidate, "runtime/opencraft-cli.mjs"), ...args, "--json"],
+        { env, timeout: 30_000 },
+      );
+      const reply = JSON.parse(stdout);
+      assert.equal(reply.ok, true);
+      return reply.data;
+    } catch (error) {
+      throw new Error(`CLI ${args.slice(0, 2).join(" ")} failed: ${error.stdout ?? error.message}`, { cause: error });
+    }
+  }
+  const threadId = seed.threadId;
+  const ref = encodeConversationRef({ serverId, threadId });
+  const create = (prompt, at, key) =>
+    cli("automation", "create", ref, prompt, "--at", new Date(at).toISOString(), "--key", key);
+  const runs = async (id) => (await cli("automation", "runs", id)).items;
+  const waitRun = (id, test, label) =>
+    waitFor(async () => {
+      const items = await runs(id);
+      return { done: test(items[0]), value: items[0] };
+    }, label);
+  const history = async (client) =>
+    waitFor(async () => {
+      const turns = await readHistory(client.request, threadId);
+      return { done: !!turns, value: turns };
+    }, "original conversation history");
+  try {
+    const connection = await cli(
+      "connection",
+      "add",
+      "isolated",
+      "--ssh",
+      "fixture",
+      "--ssh-config",
+      cliSshConfig,
+      "--default",
+    );
+    assert.equal(connection.actor.id, actorId);
+    const legacy = await web.request("opencraft/schedules/read", { threadId });
+    assert.equal(legacy.schedule.id, seed.scheduleId);
+    assert.ok(legacy.runs.some((run) => run.id === fixture.run.id && run.state === "failed"));
+    // #770 will import plans offline. Here the owner stops this exact legacy
+    // plan through the product before authorizing a task with the same prompt.
+    await web.request("opencraft/schedules/action", {
+      threadId,
+      expectedRevision: legacy.schedule.revision,
+      action: "delete",
+    });
+
+    const before = await history(web);
+    const at = Date.now() + 8_000;
+    const task = await create(seed.scheduledPrompt, at, "after-expired-authorization");
+    assert.equal((await cli("automation", "show", task.id)).grantId, task.grantId);
+    assert.equal(
+      (await cli("automation", "list")).items.find((item) => item.id === task.id)?.target.threadId,
+      threadId,
+    );
+    assert.equal((await create(seed.scheduledPrompt, at, "after-expired-authorization")).id, task.id);
+    const api = await browser.call("/__opencraft_actors/collaboration/automations", {
+      command: "show",
+      arguments: { id: task.id },
+    });
+    assert.equal(api.status, 200);
+    assert.equal((await api.json()).id, task.id);
+    assert.equal((await browser.call("/__opencraft_auth/logout", {})).status, 200);
+    assert.equal((await browser.call("/__opencraft_actors/me")).status, 401);
+    assert.ok(Date.now() < at, "The Human must log out before the occurrence becomes due");
+    web.close();
+    const idle = await waitRun(
+      task.id,
+      (run) => run && ["completed", "failed", "unknown"].includes(run.state),
+      "idle occurrence must settle",
+    );
+    assert.equal(idle.occurrenceId, "utc-" + at);
+    assert.equal(idle.result?.mode, "queue");
+    const reader = await fixture.login();
+    let client = await connect(origin, reader.browser.cookie);
+    try {
+      const after = await waitFor(async () => {
+        const turns = await history(client);
+        return { done: turns.some((turn) => turn.id === idle.result.targetTurnId), value: turns };
+      }, "the new idle turn in the original conversation");
+      const previousIds = new Set(before.map((turn) => turn.id));
+      assertScheduledTurnDelivered({
+        state: idle.state,
+        newTurns: after.filter((turn) => !previousIds.has(turn.id)).length,
+      });
+      assert.equal(
+        fixture.modelRequests.filter((entry) => !entry.title && entry.text === seed.scheduledPrompt).length,
+        1,
+      );
+      const delivered = after.find((turn) => turn.id === idle.result.targetTurnId);
+      assert.equal(delivered?.status, "completed");
+      assert.deepEqual(userInputs(delivered), [seed.scheduledPrompt]);
+
+      const steerText = "Scheduled steer fixture";
+      const busyText = "Wait for a scheduled steer";
+      const gate = fixture.holdReply(busyText);
+      let active, busy;
+      try {
+        ({ turn: active } = await client.request("turn/start", {
+          threadId,
+          clientUserMessageId: "busy-fixture",
+          input: [{ type: "text", text: busyText, text_elements: [] }],
+        }));
+        await Promise.race([
+          gate.requested,
+          delay(10_000, undefined, { ref: false }).then(() => assert.fail("Busy Turn must reach the model")),
+        ]);
+        const steer = await create(steerText, Date.now() + 2_000, "busy");
+        busy = await waitRun(
+          steer.id,
+          (run) => run && ["completed", "failed", "unknown"].includes(run.state),
+          "busy occurrence must settle",
+        );
+      } finally {
+        gate.release();
+      }
+      assert.equal(busy.state, "completed", JSON.stringify(busy));
+      assert.equal(busy.result.mode, "steer");
+      assert.equal(busy.result.expectedTurnId, active.id);
+      assert.equal(busy.result.targetTurnId, active.id);
+      assert.equal(busy.result.deliveryState, "injected");
+      const sameTurn = await waitFor(async () => {
+        const turns = await history(client);
+        const turn = turns.find((turn) => turn.id === active.id);
+        return { done: turn?.status === "completed", value: turns };
+      }, "the steered turn must complete");
+      const existingIds = new Set([...before, ...after].map((turn) => turn.id));
+      assert.deepEqual(
+        sameTurn.filter((turn) => !existingIds.has(turn.id)).map((turn) => turn.id),
+        [active.id],
+      );
+      assert.deepEqual(
+        sameTurn.flatMap(userInputs).filter((text) => text === steerText),
+        [steerText],
+      );
+      assert.ok(userInputs(sameTurn.find((turn) => turn.id === active.id)).includes(steerText));
+
+      const revoked = await create("Revoked task fixture", Date.now() + 6_000, "to-revoke");
+      const revocation = await cli("automation", "revoke", revoked.id, "--key", "revoke-task");
+      assert.equal(revocation.enabled, false);
+      assert.equal(revocation.blockedReason, "grant_revoked");
+      await delay(Math.max(0, revoked.schedule.at - Date.now()) + 1_200);
+      assert.deepEqual(await runs(revoked.id), []);
+      assert.ok((await history(client)).every((turn) => !userInputs(turn).includes("Revoked task fixture")));
+
+      const recoveringPrompt = "Wait while the Gateway restarts";
+      const restartGate = fixture.holdReply(recoveringPrompt);
+      let recovering, recovered;
+      try {
+        recovering = await create(recoveringPrompt, Date.now() + 2_000, "restart");
+        const admitted = await waitRun(
+          recovering.id,
+          (run) => run?.result?.requestId,
+          "the occurrence must persist its delivery identity",
+        );
+        await Promise.race([
+          restartGate.requested,
+          delay(15_000, undefined, { ref: false }).then(() => assert.fail("The scheduled Turn must reach the model")),
+        ]);
+        client.close();
+        await fixture.restartGateway();
+        recovered = (await runs(recovering.id))[0];
+        assert.equal(recovered.key, admitted.key);
+        assert.equal(recovered.occurrenceId, admitted.occurrenceId);
+        assert.equal(recovered.result.requestId, admitted.result.requestId);
+        assert.equal(recovered.state, "unknown", JSON.stringify(recovered));
+        const reconciliation = await cli("automation", "reconcile", recovering.id);
+        assert.equal(reconciliation.items[0]?.key, recovered.key);
+      } finally {
+        restartGate.release();
+      }
+      client = await connect(origin, reader.browser.cookie);
+      const evidence = await waitFor(async () => {
+        const turns = await history(client);
+        const matches = turns.filter((turn) => userInputs(turn).includes(recoveringPrompt));
+        return { done: matches.length === 1 && matches[0].status === "completed", value: matches };
+      }, "the resumed server must observe one completed native turn");
+      const reconciled = await waitRun(
+        recovering.id,
+        (run) => run?.state === "completed",
+        "the original occurrence must reconcile",
+      );
+      assert.equal(reconciled.key, recovered.key);
+      assert.equal(reconciled.result.requestId, recovered.result.requestId);
+      assert.equal(reconciled.result.targetTurnId, evidence[0].id);
+      assert.deepEqual(
+        (await runs(recovering.id)).map((run) => run.key),
+        [recovered.key],
+      );
+      assert.equal(
+        fixture.modelRequests.filter((entry) => !entry.title && entry.text.includes(recoveringPrompt)).length,
+        1,
+      );
+      console.log(
+        JSON.stringify({
+          legacyState: fixture.run.state,
+          idle: idle.state,
+          steer: busy.state,
+          revoked: revocation.blockedReason,
+          stateAfterRestart: recovered.state,
+          reconciled: reconciled.state,
+        }),
+      );
+    } catch (error) {
+      const diagnostics = fixture.deliveryDiagnostics();
+      if (diagnostics.length) console.error(diagnostics.join("\n"));
+      throw error;
+    } finally {
+      client.close();
+    }
+  } finally {
+    web.close();
+  }
+});

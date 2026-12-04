@@ -54,6 +54,9 @@ function startReleaseProgram(program, args, cwd, env) {
     failure = error;
   });
   return {
+    deliveryDiagnostics() {
+      return output.split("\n").filter(line => line.startsWith("[conversation-delivery]") || line.startsWith("[thread-orchestration]"));
+    },
     async ready(read, label, timeout) {
       try {
         return await until(
@@ -76,7 +79,7 @@ function startReleaseProgram(program, args, cwd, env) {
   };
 }
 
-async function connect(origin, cookie) {
+export async function connect(origin, cookie) {
   const socket = new WebSocket(origin.replace(/^http/u, "ws") + "/apphost", {
     origin,
     headers: { cookie },
@@ -153,16 +156,20 @@ async function login(origin, issuer, lifetimeSeconds, owner) {
   return { actorId: actor.id, browser, expiresAt };
 }
 
-async function readHistory(request, threadId) {
+export async function readHistory(request, threadId) {
   try {
-    return (
-      await request("thread/turns/list", {
-        threadId,
-        limit: 10,
-        sortDirection: "desc",
-        itemsView: "full",
-      })
-    ).data;
+    const turns = [], seen = new Set();
+    let cursor = null;
+    do {
+      const page = await request("thread/turns/list", { threadId, limit: 10, cursor, sortDirection: "desc", itemsView: "full" });
+      turns.push(...page.data);
+      cursor = page.nextCursor ?? null;
+      if (cursor !== null) {
+        assert.ok(!seen.has(cursor), "History cursor must advance");
+        seen.add(cursor);
+      }
+    } while (cursor !== null && turns.length < 20);
+    return turns;
   } catch (error) {
     if (error?.data?.code === "HISTORY_READ_UNAVAILABLE" && error.data.retryable === true) return undefined;
     throw error;
@@ -251,7 +258,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     ],
     { encoding: "utf8", timeout: 5_000 },
   ).trim();
-  const release = await realpath(releaseDirectory);
+  let release = await realpath(releaseDirectory);
   const provenance = JSON.parse(await readFile(join(release, "release/provenance.json"), "utf8"));
   assert.equal(provenance.sourceRevision, LEGACY_CODEX_REVISION);
   const root = await realpath(await mkdtemp(join(tmpdir(), "oc764-")));
@@ -279,7 +286,21 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
   try {
     issuer = await mockIssuer();
     const requests = [];
-    model = await startFakeResponsesModel({ onRequest: (entry) => requests.push(entry) });
+    const gates = new Map();
+    const holdReply = (prompt) => {
+      const requested = Promise.withResolvers(), released = Promise.withResolvers();
+      const release = () => { gates.delete(prompt); released.resolve(); };
+      gates.set(prompt, { requested, released, release });
+      return { requested: requested.promise, release };
+    };
+    model = await startFakeResponsesModel({
+      onRequest: (entry) => requests.push(entry),
+      async beforeReply({ title, text }) {
+        if (title) return;
+        const gate = gates.get(text);
+        if (gate) { gate.requested.resolve(); await gate.released.promise; }
+      },
+    });
     const dataDirectory = join(root, "data");
     const workspace = join(root, "work");
     const home = join(root, "home");
@@ -304,10 +325,8 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     const piDescriptor = join(root, "pi-descriptor.json");
     const coreEndpoint = join(root, "core.sock");
     const appEndpoint = join(root, "app.sock");
-    const executable = join(
-      release,
-      "full/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
-    );
+    const codexExecutable = () => join(release, "full/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex");
+    const executable = codexExecutable();
     await access(executable);
     await json(setupTokenFile, { token: proof });
     await json(authConfig, {
@@ -324,7 +343,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         },
       ],
     });
-    await json(headlessConfig, {
+    const configureGateway = (extra = []) => json(headlessConfig, {
       argv: [
         "--host",
         "127.0.0.1",
@@ -338,8 +357,10 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         "pi",
         "--human-auth-config",
         authConfig,
+        ...extra,
       ],
     });
+    await configureGateway();
     await writeFile(tokenFile, randomBytes(48).toString("base64url"), { mode: 0o600 });
     await json(join(modelDirectory, "models.json"), {
       schemaVersion: 1,
@@ -375,7 +396,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
       processes.push(owner);
       return owner;
     };
-    const shared = [
+    const shared = () => [
       "--token-file",
       tokenFile,
       "--data-directory",
@@ -383,21 +404,24 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
       "--runtime-directory",
       workspace,
       "--codex-executable",
-      executable,
+      codexExecutable(),
     ];
+    const startCore = async () => {
+      const core = launch("full/core/main.cjs", [
+        "--endpoint",
+        coreEndpoint,
+        "--app-server-endpoint",
+        appEndpoint,
+        "--proxy-port",
+        String(proxyPort.port),
+        "--native-codex-home-directory",
+        join(home, ".codex"),
+        ...shared(),
+      ]);
+      await core.ready((output) => output.includes("codex-accounts-listening"), "Codex account Core");
+    };
     await proxyPort.release();
-    const core = launch("full/core/main.cjs", [
-      "--endpoint",
-      coreEndpoint,
-      "--app-server-endpoint",
-      appEndpoint,
-      "--proxy-port",
-      String(proxyPort.port),
-      "--native-codex-home-directory",
-      join(home, ".codex"),
-      ...shared,
-    ]);
-    await core.ready((output) => output.includes("codex-accounts-listening"), "Codex account Core");
+    await startCore();
     const startPi = async (options = {}) => {
       await json(piConfig, {
         descriptorPath: piDescriptor,
@@ -419,7 +443,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         "--core-endpoint",
         coreEndpoint,
         ...args,
-        ...shared,
+        ...shared(),
       ]);
       await app.ready((output) => output.includes("codex-app-server-ready"), "native Codex AppServer", 60_000);
       return app;
@@ -430,7 +454,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
         OPENCRAFT_DAEMON_TOKEN_FILE: tokenFile,
         OPENCRAFT_ENGINE_HOST_DESCRIPTOR: piDescriptor,
         OPENCRAFT_CODEX_CORE_ENDPOINT: coreEndpoint,
-        OPENCRAFT_CODEX_EXECUTABLE: executable,
+        OPENCRAFT_CODEX_EXECUTABLE: codexExecutable(),
         OPENCRAFT_DSH_EXECUTABLE: join(root, "unused-dsh"),
         OPENCRAFT_RUNTIME_DIRECTORY: workspace,
         OPENCRAFT_ENVIRONMENT_DELIVERY: "opaque",
@@ -452,21 +476,28 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
     }
     gateway = undefined;
     const machineId = (await readFile(join(dataDirectory, "machine-id"), "utf8")).trim();
-    await json(launchConfig, {
+    const configureApp = () => json(launchConfig, {
       environmentIssuerFile: issuerFile,
       instance: `server:${machineId}:codex`,
       directory: dataDirectory,
       admissionWorkerFile: join(release, "runtime/execution-admission-worker.mjs"),
     });
-    await startPi({ environmentIssuerFile: issuerFile });
-    await startApp(["--environment-launch-config", launchConfig]);
-    await startGateway();
-    const health = await until(async () => {
-      const response = await fetch(origin + "/health", { signal: AbortSignal.timeout(5_000) });
-      const state = await response.json();
-      return state.hosts?.[hostId]?.state === "ready" && state.ok ? state : undefined;
-    }, "Headless Codex health");
-    assert.equal(health.core.environmentLaunchVersion, 1);
+    const startPinnedOwners = async () => {
+      await configureApp();
+      await startPi({ environmentIssuerFile: issuerFile });
+      await startApp(["--environment-launch-config", launchConfig]);
+      await startGateway();
+    };
+    const waitForCodex = async () => {
+      const health = await until(async () => {
+        const response = await fetch(origin + "/health", { signal: AbortSignal.timeout(5_000) });
+        const state = await response.json();
+        return state.hosts?.[hostId]?.state === "ready" && state.ok ? state : undefined;
+      }, "Headless Codex health");
+      assert.equal(health.core.environmentLaunchVersion, 1);
+    };
+    await startPinnedOwners();
+    await waitForCodex();
     const owner = new AuthBrowser(origin);
     const setup = await owner.call("/__opencraft_account/setup", {
       proof,
@@ -526,7 +557,24 @@ export async function withLegacyCodexSchedule(releaseDirectory, use) {
       firstRun,
       run,
       observation,
+      serverId: `server:${machineId}:codex`,
+      modelRequests: requests,
+      holdReply,
+      deliveryDiagnostics: () => gateway?.deliveryDiagnostics() ?? [],
       login: () => login(origin, issuer, 3600),
+      async startCandidate(candidateDirectory, { sshConfig } = {}) {
+        release = await realpath(candidateDirectory);
+        await configureGateway(sshConfig ? ["--ssh-config", sshConfig] : []);
+        await startCore();
+        await startPinnedOwners();
+        await waitForCodex();
+      },
+      async restartGateway() {
+        await gateway.close();
+        processes.splice(processes.indexOf(gateway), 1);
+        await startGateway();
+        await waitForCodex();
+      },
     });
   } finally {
     try {

@@ -143,6 +143,8 @@ Server 控制面调度、Worker 存 run 账本，Host 执行。run key=`automati
 
 automation 不能持久保存短期 Thread bearer：保存 human 授权的可撤销项目 grant，触发时复核并签发本次 execution delegation，权限不高于原 grant。新线程复用 Broker，reprompt 走输入账本，脚本走同一 sandbox authority。automation 派生执行默认不许创建 automation，管理员显式有界授权才可例外。现有 thread schedule 不改表冒充此实体：先维持旧调度，用户确认导入时事务禁用旧 schedule 并记录迁移映射，杜绝双 tick。
 
+现有会话的人用入口经 `opencraft/collaboration` 的 `automation` capability 和现有 HTTP automation endpoint 进入 `ProjectAutomations`。新任务的 `schedule` 与 `target.kind = 'existing-conversation'` 独立，后续目标沿用同一任务、授权和 run 账本。Worker 在同一事务写任务与 grant，grant 记录 `taskId`，run 固定领取时的 `grantId`。编辑和重新授权可在原任务 ID 上换 grant，并继续按发生时的 revision、grant 和投递标识读取历史。新会话和脚本可各自扩展目标授权、执行与对账适配。Pi/DSH 可沿用已有会话的授权和投递策略，执行端按实际能力提供当前轮次与 steer。导入时由 #770 将旧规则和 next due time 归一化到调度层，并保留旧 occurrence 标识。
+
 ## 7. 每批如何独立合入与本机验收
 
 所有批次默认不开启新建默认路由；已有线程不变。每批只依赖已合入批次，附独立审查、能力负例与回滚步骤后提 PR。实现期每次检查相关实际进程版本，不能拿源码测试代替已运行客户端。

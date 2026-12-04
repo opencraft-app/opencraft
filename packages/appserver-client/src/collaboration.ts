@@ -1,4 +1,4 @@
-import type { ConversationArchiveAction, ConversationArchiveResult, ConversationRef, CollaborationReadCommandMap, ConversationReceipt, ConversationLookup, ConversationCreateTarget, ConversationCreation, ConversationCreationLookup } from '@opencraft/appserver-protocol/collaboration';
+import type { AutomationCommand, ConversationArchiveAction, ConversationArchiveResult, ConversationRef, CollaborationReadCommandMap, ConversationReceipt, ConversationLookup, ConversationCreateTarget, ConversationCreation, ConversationCreationLookup } from '@opencraft/appserver-protocol/collaboration';
 import { COLLABORATION_METHOD } from '@opencraft/appserver-protocol/collaboration';
 import { JsonRpcAppServerClient } from './client';
 import type { DuplexTransport } from './transport';
@@ -79,6 +79,9 @@ export class CollaborationClient {
   }
   lookupCreation(serverId: string, operationKey: string) {
     return this.command<ConversationCreationLookup>('createLookup', { action: 'createLookup', serverId, operationKey });
+  }
+  automation(command: AutomationCommand) {
+    return this.command<Record<string, unknown>>('automation', { action: 'automation', ...command });
   }
   close() { return this.connection.close(); }
 }

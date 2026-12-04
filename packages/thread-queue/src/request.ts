@@ -1,13 +1,13 @@
 import { inputExecutionEnded, THREAD_QUEUE_RECEIPT_TURN_LIMIT } from "@opencraft/appserver-protocol";
 import type { QueueStoreAccess } from "./dispatch.js";
-import type { QueueListPage, QueuedSubmission } from "./queue-store.js";
+import type { QueueInitialHold, QueueListPage, QueuedSubmission } from "./queue-store.js";
 
 type Awaitable<T> = T | Promise<T>;
 
 /** The queue operations request handling needs beyond reconciliation and dispatch. */
 export interface QueueRequestStore<S> extends QueueStoreAccess<S> {
   listPage(threadId: string, offset: number, limit: number, receiptTurnIds?: readonly string[]): Awaitable<QueueListPage<S>>;
-  add(threadId: string, clientId: string, input: readonly unknown[]): Awaitable<QueuedSubmission<S>>;
+  add(threadId: string, clientId: string, input: readonly unknown[], submission?: S, hold?: QueueInitialHold): Awaitable<QueuedSubmission<S>>;
   pause?(threadId: string, id: string, reason: string): Awaitable<boolean>;
   update(threadId: string, id: string, input: readonly unknown[]): Awaitable<QueuedSubmission<S> | null>;
   delete(threadId: string, id: string): Awaitable<boolean>;
@@ -133,8 +133,9 @@ export async function threadQueueRequest<S>(
     case "thread/queue/add": {
       const clientId = text(params.clientUserMessageId);
       if (!clientId) refuse("Queued input requires clientUserMessageId", -32602);
-      const row = await queue.add(threadId, clientId, params.input as readonly unknown[]);
-      if (params.ownerHoldReason === "server-dispatch") await queue.pause?.(threadId, row.id, "server-dispatch");
+      const hold = params.ownerHoldReason;
+      const row = await queue.add(threadId, clientId, params.input as readonly unknown[], undefined,
+        hold === "server-dispatch" || hold === "steer-only" ? hold : undefined);
       port.changed();
       port.schedule();
       return { queuedSubmission: projectQueuedSubmission(row) };

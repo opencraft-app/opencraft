@@ -98,6 +98,8 @@ export function callConversationHost(appHost, binding, requestId, method, params
                   return finish(archiveFailure(frame.error));
                 return finish(Object.assign(new Error('Actor engine request rejected'), {
                 code: frame.error.code,
+                ...(method === 'thread/queue/steer' && frame.error.data?.submissionOutcome === 'rejected'
+                  ? { submissionOutcome: 'rejected' } : {}),
                 ...(['thread/read','thread/items/list','thread/turns/list'].includes(method) && frame.error.code === -32072 && frame.error.data?.code === 'HISTORY_RESPONSE_TOO_LARGE'
                   ? {code: 'HISTORY_RESPONSE_TOO_LARGE', status: 413, retryable: false} : {}),
                 ...(frame.id === "operation" && method === "thread/start" && frame.error.code === -32006
@@ -308,6 +310,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       }
       return projectConversationMetadata(serverId, thread, false, recovery);
     },
+    currentTurn(ref) {
+      if (ref.serverId !== serverId) throw fault(404, 'conversation_unavailable');
+      return readConversationCurrentTurn(getAppHost(), binding(ref.threadId));
+    },
     async activeThreadPage(_serverId, position, limit, includeTitle) {
       const cursor = position?.startsWith('n:') ? position.slice(2) : null;
       const offset = position?.startsWith('f:') ? Number(position.slice(2)) : 0;
@@ -458,7 +464,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       const result = await invoke(binding, id, 'thread/queue/add', { clientUserMessageId: `actor-input:${id}`, input: [{ type: 'text', text: input }] });
       return { id: result.queuedSubmission.id, state: 'queued', targetTurnId: null };
     },
-    async steer(binding, id, queueId, expectedTurnId) { await invoke(binding, id, 'thread/queue/steer', { queuedSubmissionId: queueId, expectedTurnId }); },
+    async steer(binding, id, queueId, expectedTurnId) {
+      const result = await invoke(binding, id, 'thread/queue/steer', { queuedSubmissionId: queueId, expectedTurnId });
+      if (result?.turnId !== expectedTurnId) throw Error('Steer acknowledgment did not confirm the expected turn');
+    },
     async cancel(binding, id, queueId) { return (await invoke(binding, id, 'thread/queue/delete', { queuedSubmissionId: queueId })).deleted === true; },
   };
 }
@@ -522,6 +531,7 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       if (!port) throw fault(404, 'conversation_unavailable');
       return port.activeThreadPage(serverId, cursor, limit, includeTitle);
     },
+    currentTurn(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.currentTurn(ref); },
     metadata(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.metadata(ref); },
     async discoverMetadata(options) {
       const port = ports.get(options.serverId); if (!port) return reject();
