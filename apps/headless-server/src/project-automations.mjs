@@ -18,15 +18,17 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     const authority = projection.get(id);
     return authority?.valid ? authority.permissionOverrides : undefined;
   };
-  const assertScriptAccess = (actorId, generation) => {
+  const scriptAuthorizationError = (taskScoped, code) =>
+    new AutomationError(taskScoped ? code : 'authorization_refused', 403);
+  const assertScriptAccess = (actorId, generation, taskScoped) => {
     const actors = collaboration.actors;
     if (!collaboration.admittedActor(actorId) || !actors.canAdmitted(actorId, generation, actors.managementResource, 'actors.manage'))
-      throw new AutomationError('automation_resource_denied', 403);
+      throw scriptAuthorizationError(taskScoped, 'automation_resource_denied');
   };
-  async function scriptScope(bridge, target, context) {
-    assertScriptAccess(context.actorId, context.generation);
+  async function scriptScope(bridge, target, context, taskScoped) {
+    assertScriptAccess(context.actorId, context.generation, taskScoped);
     const capabilities = await rpc(bridge, '/script/capabilities');
-    assertScriptAccess(context.actorId, context.generation);
+    assertScriptAccess(context.actorId, context.generation, taskScoped);
     if (!capabilities || capabilities.hostId !== target.hostId || capabilities.environment !== target.environment ||
         typeof capabilities.permissionProfile !== 'string' || !capabilities.permissionProfile)
       throw new AutomationError('automation_script_environment_unavailable', 409);
@@ -52,7 +54,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     authorizeNew: (serverId, target, context, assertCurrent) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent),
     ...(scriptBridge ? {
       async authorizeScript(target, context) {
-        return { serverId: collaboration.execution.serverId, projectId: null, target, ...await scriptScope(scriptBridge, target, context) };
+        return { serverId: collaboration.execution.serverId, projectId: null, target, ...await scriptScope(scriptBridge, target, context, true) };
       },
     } : {}),
     async validate(grant,context) {
@@ -60,15 +62,16 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
         || (grant.target.kind === 'existing-conversation' || grant.target.kind === 'new-conversation') && !collaboration.actors.allows(context, 'automation.manage'))
         throw Object.assign(new Error('Automation Human authority was revoked'), { code: 'automation_resource_denied' });
       if(grant.target.kind!=='script')return broker.prepareAutomation(grant,context);
-      const { permissionProfile, permissionSnapshot } = await scriptScope(bridgeFor(grant), grant.target, context);
+      const taskScoped = grant.taskId !== undefined;
+      const { permissionProfile, permissionSnapshot } = await scriptScope(bridgeFor(grant), grant.target, context, taskScoped);
       if (permissionProfile !== grant.permissionProfile || grant.permissionSnapshot && grant.permissionSnapshot !== permissionSnapshot)
-        throw new AutomationError('automation_permissions_changed', 403);
+        throw scriptAuthorizationError(taskScoped, 'automation_permissions_changed');
       return permissionSnapshot;
     },
     async dispatch(value,run,grant,delegation) {
       if(value.target.kind!=='script')return broker.dispatchAutomation(value,run,grant,delegation);
       const target = grant.target;
-      assertScriptAccess(grant.actorId, grant.generation);
+      assertScriptAccess(grant.actorId, grant.generation, grant.taskId !== undefined);
       const receipt=await rpc(bridgeFor(grant),'/script/run',{key:run.key,hostId:target.hostId,environment:target.environment,permissionProfile:grant.permissionProfile,cwd:target.cwd,argv:target.argv});
       return scriptOutcome(run.key, receipt);
     },
