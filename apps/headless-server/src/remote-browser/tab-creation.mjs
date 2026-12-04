@@ -29,7 +29,12 @@ export async function createRemoteTab(service, binding, input, { signal, require
   const release = await service.acquirePageActivation(key);
   let committed, prepared;
   try {
-    committed = await service.commit(draft => {
+    const authorizeCapacity = () => {
+      authorize();
+      if (requirePresentation && !service.presentationAvailable(binding.ownerId))
+        throw fail('PRESENTATION_UNAVAILABLE', 'No connected workbench can present this browser tab');
+    };
+    committed = await service.withPageCapacity(binding.ownerId, authorizeCapacity, () => service.commit(draft => {
       authorize();
       if (draft.retired.includes(key)) throw fail('SESSION_CLOSED', 'This creation already belongs to a closed tab');
       const previous = draft.pages.find(p => p.key === key);
@@ -42,10 +47,10 @@ export async function createRemoteTab(service, binding, input, { signal, require
       }
       if (requirePresentation && !service.presentationAvailable(binding.ownerId))
         throw fail('PRESENTATION_UNAVAILABLE', 'No connected workbench can present this browser tab');
+      if (draft.pages.filter(p => p.ownerId === binding.ownerId).length >= 256) throw fail('SESSION_CAPACITY', 'Your saved browser session limit (256) is reached');
       const used = draft.pages.filter(occupied);
       if (used.filter(p => p.ownerId === binding.ownerId).length >= 16) throw fail('ACCOUNT_CAPACITY', 'Your active browser page limit (16) is reached');
       if (draft.capacityUsed >= 64) throw fail('RUNTIME_CAPACITY', 'Shared browser capacity (64) is full');
-      if (draft.pages.filter(p => p.ownerId === binding.ownerId).length >= 256) throw fail('SESSION_CAPACITY', 'Your saved browser session limit (256) is reached');
       const state = draft.states.find(([owner]) => owner === binding.ownerId)?.[1] ?? { revision: 0, values: {} };
       const pages = parse(state, 'pages', []), tabs = parse(state, 'tabs', []), storage = parse(state, 'storage', {}), bindings = parse(state, 'bindings', []);
       // Prefer the existing persisted conversation alias so open clients keep
@@ -70,7 +75,7 @@ export async function createRemoteTab(service, binding, input, { signal, require
       const record = { id: createHash('sha256').update(key).digest('hex'), key, ownerId: binding.ownerId, lifecycle: 'open', createdAt, version: 1,
         url: url.href, creationUrl: url.href, zoom: 100, link: { pageId, tabId, scopeId, hostId: binding.hostId }, runtime: { kind: 'starting', generation: 0, operationId: identity } };
       draft.pages.push(record); return prepared = { record: structuredClone(record), changed: true };
-    }, { ownerId: binding.ownerId, keys: [key] });
+    }, { ownerId: binding.ownerId, keys: [key] }));
     for (const [owner, state] of service.store.account(binding.ownerId).states) service.states.set(owner, state);
     if (!service.pages.has(key)) service.pages.set(key, { ...committed.record, controller: null, live: false });
     if (committed.changed) service.metadataChanged(binding.ownerId);

@@ -34,6 +34,7 @@ export function createWorkspaceBrowserRouter({
   const peers = new Map(),
     routes = new Map(),
     pending = new Map();
+  router.pressureSource = page => peers.get(routes.get(page))?.peer;
   const unavailable = () =>
     Object.assign(Error("Workspace browser unavailable"), {
       code: "BROWSER_UNAVAILABLE",
@@ -92,6 +93,10 @@ export function createWorkspaceBrowserRouter({
           if (!message || typeof message !== "object") return;
           if (message.type === "owner-failure") {
             retire();
+            return;
+          }
+          if (message.type === "owner-pressure") {
+            router.emit("message", message, peer);
             return;
           }
           if (message.type === "result") {
