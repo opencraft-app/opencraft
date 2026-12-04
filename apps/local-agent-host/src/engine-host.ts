@@ -1,5 +1,5 @@
 import { ThreadCatalogPublisher } from "@opencraft/app-host-server/thread-catalog";
-import { THREAD_CATALOG_CHANGED } from "@opencraft/appserver-protocol";
+import { THREAD_CATALOG_CHANGED, threadDirectoryIncomplete } from "@opencraft/appserver-protocol";
 import { nodeObserver } from "@opencraft/observability-contract/node";
 import { LocalHostResources } from "./host-resources.js";
 import { randomUUID } from "node:crypto";
@@ -180,15 +180,17 @@ export async function startEngineHost(options: {
         internal.set(id, { resolve, reject, timer }); connection.send(JSON.stringify({ jsonrpc: "2.0", id, method, params, [LOGICAL_CLIENT_FIELD]: clientId }));
       });
     };
-    const allLegacy = async (method: string, params: Value, clientId: string) => {
+    const collectCatalog = async (request: (params: Value) => Promise<Value>, params: Value) => {
+      let incomplete = false;
       const data: Value[] = []; let cursor = null; const seen = new Set<string>();
       do {
-        const page = await callLegacy(method, { ...params, cursor, limit: 200 }, clientId); data.push(...page.data);
+        const page = await request({ ...params, cursor, limit: 200 }); data.push(...page.data);
+        incomplete ||= threadDirectoryIncomplete(page);
         cursor = page.nextCursor;
         if (cursor != null && seen.has(cursor)) throw new Error("Engine returned a repeated catalog cursor");
         if (cursor != null) seen.add(cursor);
       } while (cursor != null);
-      return data;
+      return { data, incomplete };
     };
     socket.on("message", data => {
       if (stopped) return;
@@ -356,16 +358,20 @@ export async function startEngineHost(options: {
           if ((method === "model/list" || method === "thread/list") && !params.threadId) {
             const catalog = await singleflight(`${method}:${JSON.stringify(params)}`, async () => {
             const outcomes = await Promise.allSettled([
-              ...(options.legacy ? [allLegacy(method, params, clientId).then(data => ({ data: method === "model/list" ? data.map(model => ({ ...model,
+              ...(options.legacy ? [collectCatalog(page => callLegacy(method, page, clientId), params).then(({ data, incomplete }) => ({ incomplete, data: method === "model/list" ? data.map(model => ({ ...model,
                 agentId: model.agentId ?? options.legacy!.id, agentLabel: model.agentLabel ?? options.legacy!.label,
                 groupKey: `dsh:${model.groupKey ?? "models"}`, groupLabel: `DSH · ${model.groupLabel ?? "Models"}`,
                 isDefault: options.defaultEngine === options.legacy?.id && model.isDefault })) : data }))] : []),
-              ...options.providers.map(provider => provider.request(method, params, state.owner).then(page => ({ ...page, data: method === "model/list"
-                ? page.data.map((model: Value) => ({ ...model, agentId: model.agentId ?? provider.id, agentLabel: model.agentLabel ?? provider.label, isDefault: provider.id === options.defaultEngine && model.isDefault })) : page.data }))),
+              ...options.providers.map(provider => method === "thread/list"
+                ? collectCatalog(page => provider.request(method, page, state.owner), params)
+                : provider.request(method, params, state.owner).then(page => ({ incomplete: false, data:
+                  page.data.map((model: Value) => ({ ...model, agentId: model.agentId ?? provider.id, agentLabel: model.agentLabel ?? provider.label, isDefault: provider.id === options.defaultEngine && model.isDefault })) }))),
             ]);
             const pages = outcomes.flatMap(outcome => outcome.status === "fulfilled" ? [outcome.value] : []);
             if (!pages.length) throw new Error("No execution engine catalog is available");
-            const unavailableEngines = outcomes.flatMap((outcome, index) => outcome.status === "rejected" ? [[...(options.legacy ? [options.legacy.id] : []), ...options.providers.map(provider => provider.id)][index]] : []);
+            const engineIds = [...(options.legacy ? [options.legacy.id] : []), ...options.providers.map(provider => provider.id)];
+            const unavailableEngines = outcomes.flatMap((outcome, index) => outcome.status === "rejected" ? [engineIds[index]] : []);
+            const incomplete = outcomes.some(outcome => outcome.status === "fulfilled" && outcome.value.incomplete);
             let entries = pages.flatMap(page => page.data);
             if (method === "thread/list") {
               const key = params.sortKey === "updated_at" ? "updatedAt" : "createdAt";
@@ -375,7 +381,8 @@ export async function startEngineHost(options: {
             const offset = params.cursor == null ? 0 : /^engines:\d+$/u.test(params.cursor) ? Number(params.cursor.slice(8)) : NaN;
             if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid engine catalog cursor");
             const limit = Math.max(1, Math.min(200, Number(params.limit) || 100));
-            return { data: entries.slice(offset, offset + limit), nextCursor: offset + limit < entries.length ? `engines:${offset + limit}` : null, unavailableEngines };
+            return { data: entries.slice(offset, offset + limit), nextCursor: offset + limit < entries.length ? `engines:${offset + limit}` : null,
+              unavailableEngines, ...(method === "thread/list" && incomplete ? { catalog: { state: "error", coverage: "partial" } } : {}) };
             });
             reply(catalog); return;
           }

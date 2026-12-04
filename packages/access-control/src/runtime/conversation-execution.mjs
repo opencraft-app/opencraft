@@ -4,7 +4,7 @@ import { normalize, isAbsolute, relative, sep } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import { APP_HOST_PROTOCOL_VERSION } from '@opencraft/app-host-protocol/version';
 import { projectConversationMetadata, readConversationPage, readConversationTail, readConversationProjectPage, readConversationModelPage, readConversationOptions } from './conversation-projections.mjs';
-import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, parseThreadLifecycleCapability, parseTurnRecoveryNotice, permissionModeProfileId } from '@opencraft/appserver-protocol';
+import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, parseThreadLifecycleCapability, parseTurnRecoveryNotice, permissionModeProfileId, threadDirectoryIncomplete } from '@opencraft/appserver-protocol';
 import { executionEngineExtension } from '@opencraft/appserver-client';
 
 /** Resource identity is broader than delegated execution support. The Host is
@@ -308,6 +308,26 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       }
       return projectConversationMetadata(serverId, thread, false, recovery);
     },
+    async activeThreadPage(_serverId, cursor, limit, includeTitle) {
+      const result = await invoke(binding(''), 'active-thread-list', 'thread/list', {
+        cursor, limit, archived: false, useStateDbOnly: true, sortKey: 'updated_at', sortDirection: 'desc',
+      }, 10_000).catch(() => { throw fault(503, 'thread_catalog_unavailable'); });
+      const next = result?.nextCursor;
+      // A partial mixed-Host page cannot establish the end of enumeration.
+      if (!Array.isArray(result?.data) || result.data.length > limit || threadDirectoryIncomplete(result)
+        || (result.unavailableEngines !== undefined && (!Array.isArray(result.unavailableEngines) || result.unavailableEngines.length > 0))
+        || (next !== null && (typeof next !== 'string' || !next || Buffer.byteLength(next) > 2048 || next === cursor)))
+        throw fault(503, 'thread_catalog_unavailable');
+      const conversations = result.data.flatMap(thread => {
+        if (typeof thread?.id !== 'string' || !thread.id.trim() || thread.id.length > 256 || /[\x00-\x20\x7f]/u.test(thread.id))
+          throw fault(503, 'thread_catalog_unavailable');
+        if (thread.archived === true || thread.ephemeral === true || !ownsThread(thread.id)) return [];
+        return [{ ref: { serverId, threadId: thread.id }, updatedAt: Number.isFinite(thread.updatedAt) ? thread.updatedAt : null,
+          cwd: typeof thread.cwd === 'string' ? thread.cwd : null,
+          ...(includeTitle && typeof thread.name === 'string' ? { title: thread.name } : {}) }];
+      });
+      return { conversations, nextCursor: next };
+    },
     async discoverMetadata(options) {
       const result = await invoke(binding(''), 'catalog-metadata', 'thread/list', {
         limit:30, archived:false, useStateDbOnly:true, cursor:options.cursor ?? null,
@@ -491,6 +511,11 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       const port = ports.get(ref.serverId);
       if (!port?.setArchived) throw fault(409, 'unsupported_capability');
       return port.setArchived(ref, action, context);
+    },
+    activeThreadPage(serverId, cursor, limit, includeTitle) {
+      const port = ports.get(serverId);
+      if (!port) throw fault(404, 'conversation_unavailable');
+      return port.activeThreadPage(serverId, cursor, limit, includeTitle);
     },
     metadata(ref) { const hostId = ports.get(ref.serverId)?.hostId ?? reject(); return select({...ref,hostId}).port.metadata(ref); },
     async discoverMetadata(options) {

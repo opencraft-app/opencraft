@@ -19,6 +19,14 @@ import { threadCatalogEntry } from '@opencraft/appserver-protocol';
 import { legacyDirectServerProjectionFromHost, projectAppServerThread } from '@opencraft/workbench-runtime';
 import { filterThreadsByServerSpace } from '../../apps/workbench-web/src/runtime/server-space-threads';
 import { cacheThreadCatalog, restoreThreadCatalog, threadCatalogResource } from '../../apps/workbench-web/src/runtime/thread-catalog-cache';
+import { openServerCoreOwner } from '@opencraft/storage-node/server-owner';
+import { assembleInstallation } from '../../apps/headless-server/src/assembly/installation.mjs';
+import { AgentDriverSession } from '../../apps/opencraft-daemon/src/agent-driver-transport';
+import { CollaborationClient } from '@opencraft/appserver-client/collaboration';
+import type { ActorContext } from '@opencraft/identity-core/actors';
+import { ownedCleanup } from '../support/owned-cleanup.mjs';
+import { randomBytes } from 'node:crypto';
+import { recordSealer } from '@opencraft/secret-storage/sealed-records';
 
 async function fixture(t:test.TestContext) {
   const path=mkdtempSync(join(tmpdir(),'opencraft-spaces-'));
@@ -28,6 +36,134 @@ async function fixture(t:test.TestContext) {
   t.after(async()=>{actors.close();await owner.close();rmSync(path,{recursive:true,force:true});});
   return {path,owner,actors,alice,bob,eve};
 }
+
+test('active thread RPC scopes native pages to the current engine, Space and thread permissions', async t => {
+  const cleanup = ownedCleanup(t);
+  const root = mkdtempSync(join(tmpdir(), 'opencraft-active-threads-'));
+  cleanup.last(() => rmSync(root, { recursive: true, force: true }));
+  const storage = await openServerCoreOwner(root, { entry: new URL('../../apps/headless-server/src/server-core-worker.mjs', import.meta.url) });
+  cleanup.own(() => storage.close());
+  const install = assembleInstallation({ serverStorage: storage });
+  install.openOrchestrationStorage();
+  cleanup.own(() => install.closeOrchestrationStorage());
+  const { actorStore } = await install.openIdentity({});
+  cleanup.own(() => install.closeActorStore());
+  const { serverSpaces, threadAccess } = await install.openSpaces();
+  cleanup.own(() => install.closeServerSpaces());
+  cleanup.own(() => install.closeThreadAccess());
+  const human = (name: string) => actorStore.resolveHuman({ provider: 'test', subject: name, displayName: name, expiresAt: Date.now() + 60_000 })!;
+  const alice = human('Alice'), bob = human('Bob'), eve = human('Eve');
+  await serverSpaces.bootstrap(alice.actorId);
+  const { spaceId } = await serverSpaces.command(alice, { action: 'create', name: 'Team' });
+  const { code } = await serverSpaces.command(alice, { action: 'invite', spaceId });
+  await serverSpaces.command(bob, { action: 'join', code });
+
+  const rows = {
+    'local-codex': [
+      { id: 'outside', updatedAt: 30 }, { id: 'archived', archived: true, updatedAt: 29 },
+      { id: 'private', updatedAt: 28 }, { id: 'unassigned', updatedAt: 27 },
+      { id: 'owned', updatedAt: 22 },
+      { id: 'visible', updatedAt: 20, cwd: '/work', name: 'Title', preview: 'Private prompt' },
+    ],
+    'opencraft-server': [{ id: 'dsh_visible', updatedAt: 17 }, { id: 'pi_visible', updatedAt: 16 }],
+  };
+  let beforePage: (() => Promise<void>) | undefined;
+  let incomplete = false;
+  const host = new AppHostServer({
+    physicalHostLifetime: 'server',
+    createTransport: (hostId) => new MemoryTransport({ server: { async receive(raw, peer) {
+      const frame = JSON.parse(raw);
+      if (frame.method === 'initialize') return peer.send(JSON.stringify({ id: frame.id, result: {} }));
+      if (frame.method !== 'thread/list') return;
+      const { cursor, limit, archived } = frame.params;
+      const start = cursor === null ? 0 : rows[hostId as keyof typeof rows].findIndex(row => row.id === cursor) + 1;
+      const data = rows[hostId as keyof typeof rows].slice(start, start + limit);
+      assert.equal(archived, false);
+      await beforePage?.();
+      peer.send(JSON.stringify({ id: frame.id, result: {
+        data, nextCursor: start + limit < rows[hostId as keyof typeof rows].length ? data.at(-1)?.id : null,
+        ...(incomplete ? { catalog: { state: 'error', coverage: 'partial' } } : {}),
+      } }));
+    } } }),
+  });
+  cleanup.own(() => host.close());
+  const execution = createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: ['dsh', 'pi'] });
+  const { actorCollaboration } = await install.openCollaboration({
+    conversationExecution: execution, operator: { owns: () => false }, appHost: { current: () => host },
+    engines: ['dsh', 'pi'], codexBridge: () => undefined,
+    activeThreadCursor: recordSealer('test.' + randomBytes(32).toString('base64url')),
+  });
+  cleanup.own(() => install.closeCollaboration());
+  cleanup.own(() => install.closeThreadOrchestration());
+  cleanup.own(() => install.closeProjectAutomations());
+  for (const [hostId, threads] of Object.entries(rows)) {
+    for (const { id } of threads.filter(thread => thread.id !== 'unassigned')) {
+      const serverId = execution.serverForHost!(hostId, id);
+      await serverSpaces.assign(alice, serverId, id, id === 'outside' ? 'myself' : spaceId);
+      threadAccess.created(serverId, id, alice, id === 'private' ? 'private' : 'shared');
+    }
+  }
+  actorCollaboration.orchestration.createThread({
+    threadId: 'owned', serverId: execution.serverId!, ownerActorId: alice.actorId,
+    driverKind: 'codex', parentThreadId: null, lifecycleOwnerThreadId: null, forkedFromId: null,
+    visibility: 'visible', engineHostGeneration: null, nativeSessionId: null, runtimeStatus: 'idle',
+    rootTurnId: null, turnId: null, delegationRevision: 1, autoExchangeDepth: 0,
+    hasDirectUserInput: false, userInputExcerpt: null,
+  });
+  const connect = async (context?: ActorContext) => {
+    let driver: AgentDriverSession | undefined;
+    const client = new CollaborationClient(new MemoryTransport({ server: { async receive(raw, peer) {
+      driver ??= new AgentDriverSession(actorCollaboration, execution.serverForThread!, frame => peer.send(frame));
+      const frame = JSON.parse(raw);
+      if (frame.method === 'initialize') {
+        await driver.prepare(raw, { sender: null, actorContext: context });
+        peer.send(driver.project(JSON.stringify({ id: frame.id, result: { capabilities: {} } })));
+      } else if (frame.method === 'opencraft/collaboration') {
+        await driver.prepare(raw, { sender: null, actorContext: context });
+      }
+    } } }));
+    cleanup.own(async () => { driver?.close(); await client.close(); });
+    await client.connect();
+    return client;
+  };
+  const owner = await connect(alice), member = await connect(bob), outsider = await connect(eve), anonymous = await connect();
+  const query = { spaceId, engine: 'codex', limit: 2, includeTitle: true };
+  const status = (code: number) => (error: unknown) => (error as { data?: { status: number } }).data?.status === code;
+  await assert.rejects(outsider.activeThreads(query), status(403));
+  await assert.rejects(member.activeThreads({ ...query, spaceId: 'myself' }), status(403));
+  await assert.rejects(anonymous.activeThreads(query), status(401));
+  await assert.rejects(member.activeThreads({ ...query, limit: 101 }), status(400));
+  await assert.rejects(member.activeThreads({ ...query, engine: 'unknown' }), status(404));
+  const first = await member.activeThreads(query);
+  assert.deepEqual(first.conversations, []);
+  assert.ok(first.nextCursor && !first.nextCursor.includes('archived'));
+  await assert.rejects(owner.activeThreads({ ...query, cursor: first.nextCursor }), status(400));
+  await assert.rejects(member.activeThreads({ ...query, cursor: first.nextCursor, engine: 'pi' }), status(400));
+  const second = await member.activeThreads({ ...query, cursor: first.nextCursor });
+  assert.deepEqual(second.conversations, []);
+  assert.ok(second.nextCursor);
+  assert.deepEqual(await member.activeThreads({ ...query, cursor: second.nextCursor }), {
+    conversations: [{
+      ref: { serverId: execution.serverId, threadId: 'visible' }, spaceId, engine: 'codex', archived: false,
+      creatorActorId: alice.actorId, accessMode: 'shared', updatedAt: 20, cwd: '/work', title: 'Title',
+    }],
+    nextCursor: null,
+  });
+  const ownFirst = await owner.activeThreads(query);
+  const ownSecond = await owner.activeThreads({ ...query, cursor: ownFirst.nextCursor! });
+  assert.deepEqual(ownSecond.conversations.map(row => [row.ref.threadId, row.accessMode]), [['private', 'private']]);
+  const ownLast = await owner.activeThreads({ ...query, cursor: ownSecond.nextCursor! });
+  assert.deepEqual(ownLast.conversations.map(row => row.ref.threadId), ['owned', 'visible']);
+  const pi = await member.activeThreads({ spaceId, engine: 'pi' });
+  assert.deepEqual(pi.conversations.map(row => row.ref.threadId), ['pi_visible']);
+  const dsh = await member.activeThreads({ spaceId, engine: 'dsh' });
+  assert.deepEqual(dsh.conversations.map(row => row.ref.threadId), ['dsh_visible']);
+  incomplete = true;
+  await assert.rejects(member.activeThreads({ spaceId, engine: 'dsh' }), status(503));
+  incomplete = false;
+  beforePage = () => serverSpaces.command(alice, { action: 'remove', spaceId, actorId: bob.actorId });
+  await assert.rejects(member.activeThreads({ ...query, cursor: second.nextCursor }), status(403));
+});
 
 test('spaces keep memberships, invitations, private policy and engine namespaces independent',async t=>{
   const f=await fixture(t);let now=Date.now();const ledger=new ServerSpacesLedger(f.owner.database,()=>now);

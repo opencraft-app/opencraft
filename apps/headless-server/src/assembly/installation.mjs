@@ -321,7 +321,22 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
         (serverId, threadId) => threadAccess?.read(serverId, threadId).creatorActorId ?? null,
       );
       // Inbox team commands go to the Server space ledger, the only writer of team membership.
-      if (serverSpaces) actorCollaboration.attachSpaces({ command: (context, command) => serverSpaces.command(context, command) });
+      if (serverSpaces) actorCollaboration.attachSpaces({
+        command: (context, command) => serverSpaces.command(context, command),
+        ...(execution?.activeThreadCursor && threadAccess ? {
+          activeThreads: {
+            hasMember: (actorId, spaceId) => serverSpaces.hasMember(actorId, spaceId),
+            access: (context, { serverId, threadId }, spaceId) => {
+              if (!serverSpaces.allows(context.actorId, serverId, threadId)
+                || serverSpaces.spaceFor(serverId, threadId) !== spaceId) return null;
+              const policy = threadAccess.readablePolicy(serverId, threadId, context);
+              return policy && { creatorActorId: policy.creatorActorId, accessMode: policy.accessMode };
+            },
+            // Native positions may contain identifiers that were filtered out.
+            cursor: execution.activeThreadCursor,
+          },
+        } : {}),
+      });
       if (!execution) {
         const actorCollaborationApi = new CollaborationHttpApi(actorCollaboration, actorAccess, undefined, { personalAssistant: false });
         return { actorCollaboration, actorCollaborationApi };

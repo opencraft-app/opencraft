@@ -30,6 +30,7 @@ opencraft thread lookup --server '<server-id>' --key create-01 --json
 opencraft thread show '<conversation-uri>' --delivery '<request-id>' --json
 opencraft thread send '<conversation-uri>' 'Adjust the current turn' --mode steer --expected-turn '<exact-turn-id>' --key steer-01 --wait delivered --json
 opencraft thread list --server '<server-id>' --project '<project-id>' --cwd /remote/repo --json
+opencraft thread list --space myself --engine codex --limit 30 --json
 ```
 
 Profiles contain only the SSH alias, expected installation identity and optional
@@ -46,6 +47,13 @@ in the selected Server's filesystem and is normalized there; the caller's cwd
 is not substituted. Each request remains a bounded native catalog page. Filters
 are negotiated independently; this release supports Codex filters, and other
 engines explicitly return unsupported rather than ignore a filter.
+
+For a Space inventory, pass `--space` and `--engine` together. Follow
+`data.nextCursor` using `--cursor` and the same options, even if
+`data.conversations` is empty. The command returns only unarchived threads
+visible to your authenticated Actor in that Space. See the
+[active conversation contract](../architecture/conversation-interoperability.md#active-conversations-in-a-space)
+for the fields and pagination behavior.
 
 On the Codex Server, `project list` returns IDs, names and workspace roots
 from the same Server catalog used for creation. Follow `nextCursor` for

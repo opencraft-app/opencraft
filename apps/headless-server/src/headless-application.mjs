@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { fileStateDocumentStore } from "@opencraft/document-storage/state-file";
+import { recordSealer } from "@opencraft/secret-storage/sealed-records";
 import {openWorkspaceExecutionService} from './workspaces/execution-service.js';
 import {openHeadlessAssetsStorage} from './headless-assets-storage.js';
 import {humanGitRuntimeDirectory,createHumanGitExecution} from './human-git-execution.js';
@@ -51,7 +52,7 @@ import { RemoteBrowserService } from './remote-browser-service.mjs';
 import { connectBrowserOwner } from './remote-browser-owner.mjs';
 
 import { access, chmod, mkdir, mkdtemp, stat, readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -560,6 +561,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       serverSpaces, membership, actorStore, instanceAccess, identity, anonymousHandoff });
     const { actorCollaboration, threadOrchestration, actorCollaborationApi } = await installation.openCollaboration({
       conversationExecution, operator, anonymousHandoff, appHost: clientSession.appHost, engines,
+      activeThreadCursor: recordSealer("active-threads." + randomBytes(32).toString("base64url")),
       // The server's own Engine Host starts later (after the capability listener); automations reach it when they run.
       codexBridge: () => options.codexBridgePrograms!==undefined?{get url(){return lateCodexBridge.current()?.url??'http://127.0.0.1:1/';},get token(){return lateCodexBridge.current()?.token??'';}}:lateCodexBridge.get() });
     const desktop = await nodeLocal.startDesktop({ enabled: options.localDesktop, control: options.desktopControl, access: desktopAccess });

@@ -35,6 +35,7 @@ import { type BoundedThreadDelegation, type OrchestrationMessageOrigin } from '.
 import { communicationCommand, type CommunicationCommand } from './communication-command.js';
 import type { ActorInboxPage } from '@opencraft/appserver-protocol/collaboration';
 import { NativeChannels } from './native-channels.js';
+import type { ActiveThread, ActiveThreadPage } from '@opencraft/appserver-protocol/collaboration';
 
 export const ACTOR_INPUT_PREFIX = 'actor-input:';
 export type InputMode = 'queue' | 'steer';
@@ -54,6 +55,9 @@ export interface ConversationExecutionPort {
   setArchived?(ref: ConversationRef, action: ConversationArchiveAction, context: TransportSubmissionContext): Promise<ConversationArchiveResult>;
   metadata?(ref: ConversationRef): Promise<ConversationMetadata>;
   discoverMetadata?(options: ConversationDiscovery): Promise<{ conversations: ConversationMetadata[]; nextCursor: string | null }>;
+  activeThreadPage?(serverId: string, cursor: string | null, limit: number, includeTitle: boolean): Promise<{
+    conversations: Pick<ActiveThread, 'ref' | 'updatedAt' | 'cwd' | 'title'>[]; nextCursor: string | null;
+  }>;
   read?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
   readBounded?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
   readTail?(ref: ConversationRef, limit: number): Promise<ConversationHistory>;
@@ -151,7 +155,14 @@ export class Collaboration {
   // (its Worker attaches them). An instance on a network thread has none and the rules stand aside.
   #crew?: { contact: CrewContact; work: CrewWork };
   // The Server space ledger owns team membership; Inbox team commands are forwarded to it, never written here.
-  #spaces?: { command(context: ActorContext, command: Record<string, unknown>): Promise<unknown> };
+  #spaces?: {
+    command(context: ActorContext, command: Record<string, unknown>): Promise<unknown>;
+    activeThreads?: {
+      hasMember(actorId: string, spaceId: string): boolean;
+      access(context: ActorContext, ref: ConversationRef, spaceId: string): Pick<ActiveThread, 'creatorActorId' | 'accessMode'> | null;
+      cursor: { seal(scope: string, position: string): string; unseal(scope: string, cursor: string): string };
+    };
+  };
   attachSpaces(spaces: NonNullable<Collaboration['spaces']>) {
     if (this.#spaces) throw Error('Server spaces already attached');
     this.#spaces = spaces;
@@ -254,6 +265,7 @@ export class Collaboration {
   get capabilities(): CollaborationCapabilities {
     return {
       ...COLLABORATION_CAPABILITIES,
+      ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
       ...(this.creationReceipts && this.executionPort?.create ? { createLookup: true } : {}),
       ...(this.executionPort?.projects ? { projectDiscovery: true } : {}),
       ...(this.executionPort?.models ? { modelDiscovery: true } : {}),
@@ -409,6 +421,49 @@ export class Collaboration {
     const result = await this.execution.discoverMetadata(options);
     this.servers(context);
     return { ...result, conversations: result.conversations.filter(row => this.conversationAllowed(context, row.ref, 'conversation.discover')) };
+  }
+  async activeThreads(context: ActorContext, args: Record<string, unknown>, submission?: TransportSubmissionContext): Promise<ActiveThreadPage> {
+    fields(args, ['spaceId', 'engine', 'cursor', 'limit', 'includeTitle']);
+    const spaceId = text(args.spaceId), engine = text(args.engine);
+    const limit = args.limit === undefined ? 30 : args.limit;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new CollaborationError(400, 'invalid_pagination');
+    if (args.includeTitle !== undefined && typeof args.includeTitle !== 'boolean')
+      throw new CollaborationError(400, 'invalid_field');
+    const includeTitle = args.includeTitle === true;
+    const spaces = this.#spaces?.activeThreads, readOwner = this.readConversationOwner, execution = this.executionPort;
+    if (!spaces || !readOwner || !execution?.activeThreadPage) throw new CollaborationError(409, 'unsupported_capability');
+    const assertScope = () => {
+      submission?.resourceOwner?.assertCurrent();
+      const directory = this.servers(context);
+      if (!spaces.hasMember(context.actorId, spaceId) || this.#spaces?.activeThreads !== spaces)
+        throw new CollaborationError(403, 'conversation_action_denied');
+      return directory;
+    };
+    const matches = assertScope().servers.filter(server => server.engine === engine);
+    if (matches.length !== 1) throw new CollaborationError(404, 'conversation_unavailable');
+    const { serverId } = matches[0]!;
+    if (!this.#owns(serverId)) throw new CollaborationError(404, 'conversation_unavailable');
+    const scope = JSON.stringify(['active-threads-v1', context.actorId, context.generation, context.credentialId,
+      serverId, spaceId, limit, includeTitle]);
+    let position = null;
+    if (args.cursor !== undefined) {
+      try { position = spaces.cursor.unseal(scope, text(args.cursor, 4096)); }
+      catch { throw new CollaborationError(400, 'invalid_cursor'); }
+    }
+    const page = await execution.activeThreadPage(serverId, position, limit, includeTitle);
+    assertScope();
+    const candidates = page.conversations.filter(row => row.ref.serverId === serverId
+      && spaces.access(context, row.ref, spaceId) !== null);
+    const owners = await Promise.all(candidates.map(row => readOwner(row.ref.threadId)));
+    assertScope();
+    const conversations = candidates.flatMap((row, index): ActiveThread[] => {
+      if (!this.#conversationBaseAllowed(context, row.ref)
+        || !this.#conversationOwnerAllowed(context, row.ref, 'conversation.discover', owners[index] ?? null)) return [];
+      const access = spaces.access(context, row.ref, spaceId);
+      return access ? [{ ...row, ...access, spaceId, engine, archived: false }] : [];
+    });
+    return { conversations, nextCursor: page.nextCursor === null ? null : spaces.cursor.seal(scope, page.nextCursor) };
   }
   async readConversation(context: ActorContext, value: unknown, cursor: string | null = null, bounded = false, tail?: number) {
     const ref = this.#conversation(context, value, 'conversation.read');
@@ -1004,6 +1059,7 @@ export class Collaboration {
     if (action === 'servers') { fields(args, []); return this.servers(context); }
     if (action === 'projects') return this.projects(context, args, submission);
     if (action === 'models') return this.models(context, args, submission);
+    if (action === 'activeThreads') return this.activeThreads(context, args, submission);
     if (action === 'options') return this.executionOptions(context, args, submission);
     if (action === 'metadata') { fields(args, ['reference']); return this.metadata(context, args.reference); }
     if (action === 'discover' && args.metadataOnly === true) {

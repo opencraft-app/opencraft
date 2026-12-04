@@ -6,6 +6,42 @@ import { WebSocketTransport } from "@opencraft/appserver-transport-websocket";
 import { startEngineHost } from "../../apps/local-agent-host/src/engine-host.js";
 import { projectComposerModelChoices } from "../../packages/workbench-runtime/src/composer-model-catalog.js";
 
+test("mixed Host thread pages follow each engine's cursor and carry incomplete coverage", async t => {
+  const provider = (id: string, updated: number, incomplete = false) => ({
+    id, label: id, threadPrefix: `${id}_`, modelPrefix: `${id}:`,
+    ownsThread: () => false, ownsModel: () => false,
+    subscribe: () => () => {}, disconnect() {}, async close() {},
+    async request(method: string, params: { cursor?: string | null }) {
+      if (method !== "thread/list") return {};
+      if (params.cursor != null && params.cursor !== "native-next") throw new Error("Foreign cursor");
+      const second = params.cursor === "native-next";
+      return {
+        data: [{ id: `${id}_${second ? 2 : 1}`, updatedAt: updated - (second ? 2 : 0) }],
+        nextCursor: second ? null : "native-next",
+        ...(second && incomplete ? { catalog: { coverage: "partial" } } : {}),
+      };
+    },
+  });
+  const host = await startEngineHost({
+    defaultEngine: "pi",
+    providers: [provider("pi", 4), provider("acp", 3, true)] as never,
+  });
+  const client = new JsonRpcAppServerClient({ hostId: "fixture", transport: new WebSocketTransport({ url: host.websocketUrl, createSocket: url => new WebSocket(url) as never }) });
+  t.after(async () => { await client.close(); await host.close(); });
+  await client.connect({ clientInfo: { name: "test", version: "1" } });
+  const list = (cursor: string | null) => client.requestRaw<{
+    data: { id: string }[]; nextCursor: string | null; catalog: { coverage: string };
+  }>("thread/list", { archived: false, sortKey: "updated_at", limit: 2, cursor });
+  const first = await list(null);
+  assert.deepEqual(first.data.map(row => row.id), ["pi_1", "acp_1"]);
+  assert.equal(first.catalog.coverage, "partial");
+  assert.ok(first.nextCursor);
+  const second = await list(first.nextCursor);
+  assert.deepEqual(second.data.map(row => row.id), ["pi_2", "acp_2"]);
+  assert.equal(second.catalog.coverage, "partial");
+  assert.equal(second.nextCursor, null);
+});
+
 test("server assigns Agent identity independently of provider grouping and preserves connected identity", async t => {
   const raw = { id: "same", model: "same", displayName: "Same model", description: "", hidden: false,
     supportedReasoningEfforts: [], defaultReasoningEffort: null, inputModalities: ["text"],
