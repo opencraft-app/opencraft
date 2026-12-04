@@ -102,11 +102,11 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
     if (pending) this.pending.delete(key(value));
     delete value[EXECUTION_ENVIRONMENT_FIELD];
     const encoded = JSON.stringify(value);
-    const commit = pending && !value.error ? this.commit(pending, value, encoded) : undefined;
+    const commit = pending && !value.error ? this.commit(pending, value) : undefined;
     // Delivery after an await must still belong to the native owner that sent it.
     this.deliver({ encoded, current: this.captureMessageScope(), ...(commit ? { commit } : {}) });
   }
-  private commit(pending: Pending, value: Frame, encoded: string): (() => Promise<string>) | undefined {
+  private commit(pending: Pending, value: Frame): (() => Promise<string>) | undefined {
     const result = object(value.result),
       thread = object(result.thread);
     const threadId = typeof thread.id === "string" ? thread.id : undefined;
@@ -138,6 +138,7 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
                 ? pending.projectId
                 : await this.metadata.project(this.hostId, pending.projectFrom);
           await this.metadata.bind(this.hostId, threadId!, projectId);
+          if (thread.projectId == null && projectId !== null) thread.projectId = projectId;
         }
         if (projects)
           await this.metadata.rememberProjects(
@@ -148,7 +149,7 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
       } catch {
         return rejected("Unable to record the task environment");
       }
-      return encoded;
+      return JSON.stringify(value);
     };
   }
   /** Frames leave in arrival order. With nothing committing, a frame is still

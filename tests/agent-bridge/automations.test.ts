@@ -450,3 +450,97 @@ test('Human automation commands record rejected and unavailable steers and lost 
   assert.equal((await command(alice, 'show', { id: scheduled.id }) as any).blockedReason, 'target_access_revoked');
   assert.deepEqual(steers, ['active-turn']);
 });
+
+test('a recovered new conversation receives the first input once, even if enqueue loses its reply', async t => {
+  const { Collaboration } = await import('../../packages/access-control/src/collaboration');
+  const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
+  const { conversationCreationReceiptMethods } = await import('../../packages/storage-node/src/server/conversation-creation-receipts');
+  const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'oc-new-conversation-recovery-'));
+  const owner = await openServerDatabase(root), actors = new ActorStore(owner);
+  const worker = new OrchestrationRuntimeWorker(join(root, 'opencraft-server.sqlite'));
+  await worker.start();
+  const context = actors.resolveHuman({ provider: 'local', subject: 'automation-owner', displayName: 'Owner', expiresAt: Date.now() + 60_000 })!;
+  const ref = { serverId: 'server', threadId: 'allocated-thread' };
+  const allocations: string[] = [], inputs: string[] = [];
+  let fault: 'before-input' | 'lost-enqueue-reply' | null = 'before-input';
+  const storage: AutomationStorage = {
+    async automation(operation, input, now) {
+      if (fault === 'before-input' && operation === 'delegation') throw Error('Gateway left after allocation');
+      const reply = await worker.automation(operation, input, now);
+      if (fault === 'lost-enqueue-reply' && operation === 'enqueue') {
+        fault = null;
+        throw Error('Gateway lost the committed enqueue reply');
+      }
+      return reply;
+    },
+  };
+  const creation = conversationCreationReceiptMethods(owner.database) as unknown as ConstructorParameters<typeof Collaboration>[7];
+  const delivery = (id: string) => ({ id, state: 'delivered', targetTurnId: 'first-turn',
+    completion: { version: 1 as const, turnId: 'first-turn', status: 'completed' as const, text: 'first reply' } });
+  const collaboration = new Collaboration(owner, actors, {
+    serverId: ref.serverId, hostId: 'host',
+    directory: () => ({ instanceId: 'test', servers: [{ serverId: ref.serverId, engine: 'codex', label: 'Codex', connectionState: 'ready',
+      capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true, create: true } }] }),
+    async prepareScheduledCreation() { return { cwd: root, permissions: ':read-only' }; },
+    async allocateScheduledConversation(serverId, _settings, _context, authorize) {
+      await authorize();
+      allocations.push(serverId);
+      return ref;
+    },
+    async validate() {},
+    async add(binding, id) {
+      assert.equal(binding.threadId, ref.threadId);
+      inputs.push(id);
+      return delivery(id);
+    },
+    async receipt(_binding, id) { return inputs.includes(id) ? delivery(id) : null; },
+    async steer() { assert.fail('A new conversation must queue its first input'); },
+    async cancel() { return true; },
+  }, Date.now, () => true, worker, () => true, creation);
+  const execution = {} as ConstructorParameters<typeof ThreadOrchestrationBroker>[1];
+  const broker = new ThreadOrchestrationBroker(collaboration, execution, Date.now,
+    storage as ConstructorParameters<typeof ThreadOrchestrationBroker>[3]);
+  let scheduler = createProjectAutomations(storage, broker, collaboration, undefined);
+  await scheduler.start();
+  t.after(async () => {
+    await scheduler.close(); await collaboration.close(); await worker.close();
+    actors.close(); await owner.close(); await rm(root, { recursive: true, force: true });
+  });
+  const command = (name: string, args: Record<string, unknown>, idempotencyKey?: string) =>
+    collaboration.command(context, { action: 'automation', command: name, arguments: args, idempotencyKey });
+  const task = await command('create', {
+    serverId: ref.serverId,
+    target: { kind: 'new-conversation', cwd: root, prompt: 'First and only input' },
+    schedule: { kind: 'once', at: Date.now() },
+  }, 'new-after-allocation') as { id: string };
+  const runs = async () => (await command('runs', { id: task.id }) as { items: any[] }).items;
+  async function observe(state: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await scheduler.tick();
+      await collaboration.pump();
+      const [run] = await runs();
+      if (run?.state === state) return run;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail(JSON.stringify(await runs()));
+  }
+
+  const unknown = await observe('unknown');
+  const reconciled = await command('reconcile', { id: task.id }) as { items: any[] };
+  assert.equal(reconciled.items[0].key, unknown.key);
+  assert.deepEqual(inputs, [], 'an inspect-only command must never enqueue an input');
+  await scheduler.close();
+  fault = 'lost-enqueue-reply';
+  scheduler = createProjectAutomations(storage, broker, collaboration, undefined);
+  await scheduler.start();
+
+  const completed = await observe('completed');
+  assert.equal(completed.key, unknown.key);
+  assert.equal(completed.occurrenceId, unknown.occurrenceId);
+  assert.equal(completed.result.threadId, ref.threadId);
+  assert.equal(completed.result.targetTurnId, 'first-turn');
+  assert.deepEqual(inputs, [completed.result.requestId]);
+  assert.deepEqual(allocations, [ref.serverId]);
+  assert.deepEqual(await runs(), [completed]);
+});

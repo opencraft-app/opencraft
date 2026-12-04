@@ -222,28 +222,32 @@ async function readPermissionProfiles(invoke, cwd) {
   throw fault(503, 'discovery_unavailable');
 }
 
+export async function readConversationPermissionModes(invoke, cwd) {
+  const [requirements, profiles] = await Promise.all([readRequirements(invoke), readPermissionProfiles(invoke, cwd)]);
+  const permissionModes = profiles === null ? null : profiles.map(profile => ({
+    ...profile,
+    allowed: profile.allowed ? allowedByRequirements(requirements, profile.nativeProfileId, profile.mode, profile.approvalPolicy) : false,
+  }));
+  return { requirementsConfigured: requirements === undefined ? null : requirements !== null, permissionModes };
+}
+
 export async function readConversationOptions(invoke, ref) {
   const result = await probe(invoke, 'thread/read', { includeTurns: false });
   const thread = result?.thread;
   if (thread?.id !== ref.threadId) throw fault(404, 'conversation_unavailable');
   const path = valueString(thread.cwd, 4096), cwd = path && isAbsolute(path) ? path : null;
   const configuration = { model: valueString(thread.model), reasoningEffort: valueString(thread.reasoningEffort, 128) };
-  const [modelCatalog, requirements, profiles, collaboration] = await Promise.all([
+  const [modelCatalog, permissions, collaboration] = await Promise.all([
     readConversationModelPage(invoke, ref.serverId, null),
-    readRequirements(invoke),
-    readPermissionProfiles(invoke, cwd),
+    readConversationPermissionModes(invoke, cwd),
     probe(invoke, 'collaborationMode/list', {}, true),
   ]);
   if (collaboration !== undefined && (!Array.isArray(collaboration?.data) || collaboration.data.length > 100))
     throw fault(503, 'discovery_unavailable');
   const collaborationModes = collaboration === undefined ? null
     : [...new Set(collaboration.data.map(row => row?.mode).filter(mode => mode === 'default' || mode === 'plan'))];
-  const permissionModes = profiles === null ? null : profiles.map(profile => ({
-    ...profile,
-    allowed: profile.allowed ? allowedByRequirements(requirements, profile.nativeProfileId, profile.mode, profile.approvalPolicy) : false,
-  }));
   return {
     ref, observedAt: Date.now(), nativeConfirmedConfiguration: configuration, modelCatalog,
-    optionCatalog: { cwd, requirementsConfigured: requirements === undefined ? null : requirements !== null, permissionModes, collaborationModes },
+    optionCatalog: { cwd, ...permissions, collaborationModes },
   };
 }

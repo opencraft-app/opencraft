@@ -1323,6 +1323,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
           }
         }
+        // The Server Project already scoped the environment. Native Codex has
+        // its own project catalog and receives the resolved workspace instead.
+        if (context.serverProjectId !== undefined && native.projectId === context.serverProjectId) delete native.projectId;
         try {
           result = await command("session/create", {
             native,

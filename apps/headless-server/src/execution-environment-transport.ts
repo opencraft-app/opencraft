@@ -53,8 +53,11 @@ export class ExecutionEnvironmentTransport implements DuplexTransport {
             return;
           }
         }
-        if (['thread/start', 'thread/fork', 'thread/resume', 'thread/read'].includes(pending.method) && typeof thread.id === 'string')
-          this.runtime.bind(this.hostId, thread.id, typeof thread.projectId === 'string' ? thread.projectId : pending.projectId);
+        if (['thread/start', 'thread/fork', 'thread/resume', 'thread/read'].includes(pending.method) && typeof thread.id === 'string') {
+          const projectId = typeof thread.projectId === 'string' ? thread.projectId : pending.projectId;
+          this.runtime.bind(this.hostId, thread.id, projectId);
+          if (thread.projectId == null && projectId !== null) thread.projectId = projectId;
+        }
         if (pending.method === 'project/list' && Array.isArray(result.data)) this.runtime.rememberProjects(this.hostId, result.data);
         if (pending.method === 'project/create' && result.project) this.runtime.rememberProjects(this.hostId, [result.project]);
       }

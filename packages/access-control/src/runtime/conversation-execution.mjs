@@ -3,7 +3,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { normalize, isAbsolute, relative, sep } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import { APP_HOST_PROTOCOL_VERSION } from '@opencraft/app-host-protocol/version';
-import { projectConversationMetadata, readConversationPage, readConversationTail, readConversationProjectPage, readConversationModelPage, readConversationOptions } from './conversation-projections.mjs';
+import { projectConversationMetadata, readConversationPage, readConversationTail, readConversationProjectPage, readConversationModelPage, readConversationOptions, readConversationPermissionModes } from './conversation-projections.mjs';
 import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, parseThreadLifecycleCapability, parseTurnRecoveryNotice, permissionModeProfileId, threadDirectoryIncomplete } from '@opencraft/appserver-protocol';
 import { executionEngineExtension } from '@opencraft/appserver-client';
 
@@ -119,8 +119,13 @@ export function callConversationHost(appHost, binding, requestId, method, params
                 if(trustedOrchestration && method==='thread/name/set' && !submissionContext.orchestrationCanAdmit())
                   return finish(Object.assign(new Error('Orchestration delegation revoked'),{status:403}));
                 const selected = selectRequest?.(frame.result) ?? { method, params };
-                stage = 'request';
-                send('operation', selected.method, { ...selected.params, ...(binding.threadId ? {threadId: binding.threadId} : {}) });
+                const submit = request => {
+                  if (finished) return;
+                  stage = 'request';
+                  send('operation', request.method, { ...request.params, ...(binding.threadId ? {threadId: binding.threadId} : {}) });
+                };
+                if (selected instanceof Promise) void selected.then(submit).catch(finish);
+                else submit(selected);
               }
               // A successful allocation is custody evidence, not permission for further work.
               // Core must retain its identity even if the grant was revoked in flight.
@@ -378,6 +383,30 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
         }, ref);
       },
     } : {}),
+    async prepareScheduledCreation(target, context) {
+      if (engine) throw fault(409, 'unsupported_capability');
+      const invoke = (host, method, params) =>
+        callConversationHost(getAppHost(), { hostId: host, threadId: '' }, 'automation-prepare-creation', method, params, context, 5_000);
+      const workspace = await prepareCreation(params => invoke(projectHostId, 'project/list', params), target);
+      const mode = target.initialPermissionMode ?? 'read-only';
+      const { permissionModes } = await readConversationPermissionModes((method, params) => invoke(hostId, method, params), workspace.cwd);
+      const profile = permissionModes?.find(item => item.mode === mode);
+      if (profile?.allowed !== true) throw fault(403, 'automation_permissions_changed');
+      return { ...workspace, permissions: profile.nativeProfileId, approvalPolicy: profile.approvalPolicy };
+    },
+    async allocateScheduledConversation(settings, context, authorize) {
+      if (engine) throw fault(409, 'unsupported_capability');
+      const submission = typeof settings.projectId === 'string' ? { ...context, serverProjectId: settings.projectId } : context;
+      const result = await callConversationHost(getAppHost(), binding(''), 'automation-create', 'thread/start', settings, submission,
+        35_000, async () => {
+          await authorize();
+          return { method: 'thread/start', params: settings };
+        });
+      const thread = result?.thread;
+      if (typeof thread?.id === 'string' && thread.id && thread.ephemeral !== true && ownsThread(thread.id))
+        return { serverId, threadId: thread.id };
+      return null;
+    },
     async create(target, content, operationKey, context, rememberThread) {
       if (target.serverId !== serverId || !supportsEmployeeCli(engine)) throw fault(409, 'unsupported_capability');
       if (engine === 'pi' && target.initialPermissionMode !== 'full') throw fault(400, 'creation_rejected');
@@ -516,6 +545,14 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
         tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),initialPermissionMode:supportsEmployeeCli(server.engine),
         projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,
         archive:!server.engine,unarchive:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
+    prepareScheduledCreation(target, ...args) {
+      if (target.serverId !== primary.serverId) throw fault(409, 'unsupported_capability');
+      return primary.prepareScheduledCreation(target, ...args);
+    },
+    allocateScheduledConversation(serverId, ...args) {
+      if (serverId !== primary.serverId) throw fault(409, 'unsupported_capability');
+      return primary.allocateScheduledConversation(...args);
+    },
     create(target, ...args) {
       const port = ports.get(target.serverId);
       if (!port) throw fault(409, 'unsupported_capability');

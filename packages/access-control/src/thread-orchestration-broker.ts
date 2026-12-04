@@ -4,13 +4,13 @@ import type { ThreadAccessStore } from "./thread-access.js";
 import { AssistantThreadAuthority } from "./assistant-thread-authority.js";
 import { codexPermissionMode } from "@opencraft/appserver-protocol";
 import { parseThreadCommand, threadDeliveryIntent } from "@opencraft/appserver-protocol/thread-command";
-import type { AutomationStorage, ProjectAutomations } from './automation-runtime.js';
+import type { AutomationInspection, AutomationStorage, ProjectAutomations } from './automation-runtime.js';
 import { AutomationError, type Automation, type AutomationRun } from './automation.js';
 import type { AutomationDelivery, AutomationDeliveryIntent, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { OrchestrationRuntimeStorage } from './orchestration-runtime-store.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { conversationRef, encodeConversationRef, parseConversationRef, parseThreadTitle, type ConversationRef, type ExistingConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { conversationRef, encodeConversationRef, parseConversationRef, parseThreadTitle, type ConversationRef, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import { ACTOR_INPUT_PREFIX, Collaboration, CollaborationError } from './collaboration.js';
 import type { BoundedThreadDelegation, OrchestrationMessageOrigin } from './orchestration-authority.js';
 import { canonical,type ChildOutcome,type ToolOperation } from './orchestration-ledger.js';
@@ -246,9 +246,97 @@ export class ThreadOrchestrationBroker {
     return { serverId, projectId: metadata.projectId, target: { ...target, environment: execution.hostForServer?.(serverId) ?? execution.hostId },
       permissionProfile: profile, permissionSnapshot: permissionSnapshot(settings), permissionOverrides: scheduledCodexPermissions(settings) };
   }
+  async authorizeNewAutomation(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
+    assertCurrent: () => void): Promise<AutomationGrantScope> {
+    const execution = this.collaboration.execution;
+    const trusted = this.collaboration.scheduledCreationContext(context, serverId, assertCurrent);
+    const server = execution.directory?.().servers.find(candidate => candidate.serverId === serverId);
+    if (!this.collaboration.supportsScheduledCreation || server?.engine !== 'codex' || !server.capabilities.create)
+      throw new CollaborationError(409, 'unsupported_capability');
+    let settings;
+    try {
+      settings = await execution.prepareScheduledCreation!({ ...target, serverId }, trusted);
+    } catch (error) {
+      const { status, code } = error as { status?: number; code?: string };
+      if (status === 404 || code === 'invalid_cwd' || status === 403 && code !== 'automation_permissions_changed')
+        throw new CollaborationError(403, 'automation_resource_denied');
+      throw error;
+    }
+    trusted.resourceOwner!.assertCurrent();
+    if (typeof settings.permissions !== 'string') throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
+    return {
+      serverId, projectId: target.projectId ?? null, target: { ...target, environment: execution.hostForServer?.(serverId) ?? execution.hostId },
+      permissionProfile: settings.permissions, permissionSnapshot: permissionSnapshot(settings),
+      permissionOverrides: {
+        ...scheduledCodexPermissions(settings),
+        ...(target.model ? { model: target.model } : {}),
+        ...(target.reasoningEffort ? { effort: target.reasoningEffort } : {}),
+      },
+    };
+  }
+  private async validateNewAutomation(grant: AutomationGrant, target: NewConversationAutomationTarget & { environment: string },
+    context: ActorContext) {
+    const scope = await this.authorizeNewAutomation(grant.serverId, target, context, () => {});
+    if (scope.target.environment !== target.environment || scope.projectId !== grant.projectId)
+      throw new CollaborationError(403, 'automation_project_environment_mismatch');
+    if (scope.permissionProfile !== grant.permissionProfile || scope.permissionSnapshot !== grant.permissionSnapshot)
+      throw new CollaborationError(403, 'automation_permissions_changed');
+    return scope;
+  }
+  private async dispatchNewAutomation(run: AutomationRun, grant: AutomationGrant): Promise<{ state: 'running' | 'failed' | 'unknown'; result: unknown }> {
+    const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
+    const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: this.now() + 3_600_000 };
+    if (!this.automations || !grant.permissionOverrides) throw new AutomationError('unsupported_capability', 409);
+    const { effort, ...settings } = grant.permissionOverrides;
+    const authorize = async () => {
+      if (!await storage.automation('checkRunGrant', { key: run.key }, this.now()))
+        throw new AutomationError('automation_grant_revoked', 403);
+    };
+    const ref = await this.collaboration.allocateScheduledConversation(context, grant.serverId, run.key, {
+      ...settings, ...(grant.projectId ? { projectId: grant.projectId } : {}),
+      ...(effort ? { config: { model_reasoning_effort: effort } } : {}),
+    }, authorize);
+    if (!ref) return { state: 'unknown', result: { serverId: grant.serverId, reason: 'creation_outcome_unknown' } };
+    return this.deliverNewConversation(run, context, ref);
+  }
+  private async deliverNewConversation(run: AutomationRun, context: ActorContext, ref: ConversationRef) {
+    const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
+    try {
+      this.assertExistingAutomationSupport(ref);
+      if (!this.collaboration.conversationAllowed(context, ref, 'message.send')
+        || !this.collaboration.conversationAllowed(context, ref, 'execution.queue'))
+        throw new AutomationError('automation_resource_denied', 403);
+      const delegation = await this.automations!.delegateNewConversation(run.key, ref.threadId);
+      const delivery = await storage.automation('enqueue', {
+        key: run.key, id: delegation.id, threadId: ref.threadId, intent: { mode: 'queue' },
+      }, this.now());
+      void this.collaboration.pump().catch(() => {});
+      return { state: 'running' as const, result: delivery };
+    } catch (error) {
+      if (error instanceof AutomationError || error instanceof CollaborationError)
+        return { state: 'failed' as const, result: { ...ref, reason: error.code } };
+      return { state: 'unknown' as const, result: ref };
+    }
+  }
+  async resumeNewConversation(run: AutomationRun, ref: ConversationRef): Promise<AutomationInspection | null> {
+    const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
+    const grant = await storage.automation('runGrant', { key: run.key }, this.now());
+    if (grant.target.kind !== 'new-conversation') return null;
+    const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: this.now() + 3_600_000 };
+    try {
+      await this.validateNewAutomation(grant, grant.target, context);
+      if (!await storage.automation('resumeNewConversationDelivery', { key: run.key, threadId: ref.threadId }, this.now()))
+        return null;
+    } catch (error) {
+      if (!(error instanceof AutomationError || error instanceof CollaborationError) || error.status >= 500) return null;
+      return { state: 'failed', result: { ...ref, reason: error.code } };
+    }
+    return this.deliverNewConversation(run, context, ref);
+  }
   async prepareAutomation(grant:AutomationGrant,context:BoundedThreadDelegation['context']):Promise<string> {
     const target=grant.target;
     if(target.kind==='script')throw new CollaborationError(503,'script_requires_host_authority');
+    if (target.kind === 'new-conversation') return (await this.validateNewAutomation(grant, target, context)).permissionSnapshot;
     const threadId=target.kind==='once'?target.sourceThreadId:target.threadId;
     const ref={serverId:grant.serverId,threadId};
     this.assertAutomationAccess(context, ref, target.kind === 'existing-conversation');
@@ -265,8 +353,10 @@ export class ThreadOrchestrationBroker {
     if(grant.permissionSnapshot && snapshot!==grant.permissionSnapshot)throw new CollaborationError(403,'automation_permissions_changed');
     return snapshot;
   }
-  async dispatchAutomation(value:Automation,run:AutomationRun,grant:AutomationGrant,delegation:BoundedThreadDelegation):Promise<{state:'running'|'failed';result:unknown}> {
+  async dispatchAutomation(value:Automation,run:AutomationRun,grant:AutomationGrant,delegation:BoundedThreadDelegation):Promise<{state:'running'|'failed'|'unknown';result:unknown}> {
     const target=value.target;
+    if (grant.target.kind === 'new-conversation') return this.dispatchNewAutomation(run, grant);
+    if (target.kind === 'new-conversation') throw new AutomationError('automation_target_changed', 403);
     if(target.kind==='script')throw new CollaborationError(400,'invalid_agent_target');
     let threadId:string,inputId:string;
     if(target.kind==='once') {
@@ -300,7 +390,7 @@ export class ThreadOrchestrationBroker {
     }
     return {state:'running',result:{serverId:grant.serverId,threadId,inputId}};
   }
-  async inspectAutomation(run:AutomationRun):Promise<{state:'running'|'completed'|'failed'|'unknown';result?:unknown}> {
+  async inspectAutomation(run:AutomationRun):Promise<AutomationInspection> {
     const storage=this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
     const grant=await storage.automation('runGrant',{key:run.key},this.now());
     const context={actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt:this.now()+60_000};
@@ -320,6 +410,14 @@ export class ThreadOrchestrationBroker {
         const authority=await storage.automation('checkDelegation',{id:origin.delegationId},this.now());
         if(!authority.derived||authority.runKey!==run.key)return {state:'unknown'};
         binding={serverId:grant.serverId,threadId:grant.target.threadId,inputId:ACTOR_INPUT_PREFIX+lookup.receipt.requestId};
+      }else if (grant.target.kind === 'new-conversation') {
+        const receipt = await this.collaboration.scheduledCreationReceipt(grant.actorId, grant.serverId, run.key);
+        if (receipt?.state === 'rejected') return { state: 'failed', result: { reason: receipt.code } };
+        if (receipt && 'threadId' in receipt) {
+          const ref = { serverId: grant.serverId, threadId: receipt.threadId };
+          return { state: 'unknown', result: ref, observedAllocation: ref };
+        }
+        return { state: 'unknown' };
       }else return {state:'unknown'};
     }
     const ref = { serverId: binding.serverId, threadId: binding.threadId };
@@ -330,7 +428,7 @@ export class ThreadOrchestrationBroker {
     if (delivery.deliveryState === 'rejected' || delivery.deliveryState === 'cancelled')
       return { state: 'failed', result: { ...result, reason: delivery.mode === 'steer' ? 'steer_rejected' : 'delivery_rejected' } };
     if (!delivery.targetTurnId || delivery.targetTurnId === 'unknown') return { state: 'running', result };
-    if (grant.target.kind === 'existing-conversation') {
+    if (grant.target.kind === 'existing-conversation' || grant.target.kind === 'new-conversation') {
       if (delivery.mode === 'steer')
         return delivery.deliveryState === 'injected' && delivery.targetTurnId === binding.expectedTurnId
           ? { state: 'completed', result } : { state: 'unknown', result };

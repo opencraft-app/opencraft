@@ -152,7 +152,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     web.close();
     const idle = await waitRun(
       task.id,
-      (run) => run && ["completed", "failed", "unknown"].includes(run.state),
+      (run) => run && ["completed", "failed"].includes(run.state),
       "idle occurrence must settle",
     );
     assert.equal(idle.occurrenceId, "utc-" + at);
@@ -277,6 +277,89 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         fixture.modelRequests.filter((entry) => !entry.title && entry.text.includes(recoveringPrompt)).length,
         1,
       );
+      const projectClient = await connect(origin, reader.browser.cookie, "opencraft-server");
+      const { project } = await projectClient.request("project/create", {
+        idempotencyKey: "scheduled-new-conversation-project",
+        name: "Scheduled conversation project",
+        roots: [{ path: fixture.workspace }],
+      }).finally(() => projectClient.close());
+      const model = "configured/schedule-fixture/gpt-test";
+      const selected = ["--server", serverId, "--model", model, "--reasoning-effort", "low", "--permission-mode", "read-only"];
+      const newThreads = new Set([threadId]);
+      async function createNew(prompt, key, destination, schedule, expectedSchedule, projectId) {
+        const args = ["automation", "create-new", prompt, "--key", key, ...selected, ...destination, ...schedule];
+        const task = await cli(...args);
+        assert.equal((await cli(...args)).id, task.id);
+        assert.deepEqual(await cli("automation", "show", task.id), task);
+        assert.equal(task.target.kind, "new-conversation");
+        assert.equal(task.projectId, projectId);
+        assert.equal(task.target.model, model);
+        assert.equal(task.target.reasoningEffort, "low");
+        assert.equal(task.target.initialPermissionMode, "read-only");
+        assert.deepEqual(task.schedule, expectedSchedule);
+        return task;
+      }
+      async function assertNewRun(task, at) {
+        const occurrence = await waitFor(async () => {
+          const [run] = await runs(task.id);
+          return { done: run && ["completed", "failed"].includes(run.state), value: run };
+        }, "the new conversation occurrence must settle", 110_000);
+        assert.equal(occurrence.state, "completed", JSON.stringify(occurrence));
+        assert.equal(occurrence.occurrenceId, "utc-" + at);
+        const { threadId: newThreadId, targetTurnId } = occurrence.result;
+        assert.equal(occurrence.result.serverId, serverId);
+        assert.ok(newThreadId && targetTurnId && !newThreads.has(newThreadId));
+        newThreads.add(newThreadId);
+        const read = await client.request("thread/read", { threadId: newThreadId, includeTurns: false });
+        assert.equal(read.thread.cwd, fixture.workspace);
+        assert.equal(read.thread.projectId ?? null, task.projectId);
+        const turns = await waitFor(async () => {
+          const history = await readHistory(client.request, newThreadId);
+          return { done: history?.some((turn) => turn.id === targetTurnId && turn.status === "completed"), value: history };
+        }, "the new conversation history must contain the completed turn");
+        assert.deepEqual(turns.map((turn) => [turn.id, turn.status, userInputs(turn)]),
+          [[targetTurnId, "completed", [task.target.prompt]]]);
+        assert.equal(fixture.modelRequests.filter((entry) => !entry.title && entry.text === task.target.prompt).length, 1);
+        await cli("automation", "reconcile", task.id);
+        assert.deepEqual(await runs(task.id), [occurrence]);
+        return occurrence;
+      }
+
+      const projectPrompt = "Start in the selected project";
+      const creationGate = fixture.holdReply(projectPrompt);
+      const projectAt = Date.now() + 15_000;
+      let projectTask, pending;
+      try {
+        projectTask = await createNew(projectPrompt, "new-project", ["--project", project.id],
+          ["--at", new Date(projectAt).toISOString()], { kind: "once", at: projectAt }, project.id);
+        assert.ok(Date.now() < projectAt, "The project task is created before its occurrence");
+        pending = await waitRun(projectTask.id, (run) => run?.result?.requestId, "the first input must be bound to the created conversation");
+        await Promise.race([
+          creationGate.requested,
+          delay(15_000, undefined, { ref: false }).then(() => assert.fail("The new conversation must reach the model")),
+        ]);
+        client.close();
+        await fixture.restartGateway();
+        assert.equal((await runs(projectTask.id))[0].state, "unknown");
+        const { items: [observed] } = await cli("automation", "reconcile", projectTask.id);
+        assert.equal(observed.key, pending.key);
+        assert.equal(observed.result.threadId, pending.result.threadId);
+        assert.equal(observed.result.requestId, pending.result.requestId);
+      } finally {
+        creationGate.release();
+      }
+      client = await connect(origin, reader.browser.cookie);
+      const projectRun = await assertNewRun(projectTask, projectAt);
+      assert.equal(projectRun.key, pending.key);
+      assert.equal(projectRun.result.threadId, pending.result.threadId);
+      assert.equal(projectRun.result.requestId, pending.result.requestId);
+
+      const recurringAt = new Date(Math.ceil((Date.now() + 12_000) / 60_000) * 60_000);
+      const cron = `${recurringAt.getUTCMinutes()} ${recurringAt.getUTCHours()} * * *`;
+      const environmentTask = await createNew("Start in the selected environment", "new-environment", ["--cwd", fixture.workspace],
+        ["--cron", cron, "--timezone", "UTC"], { kind: "cron", expression: cron, timezone: "UTC" }, null);
+      assert.ok(Date.now() < recurringAt.getTime(), "The recurring task is created before its first occurrence");
+      await assertNewRun(environmentTask, recurringAt.getTime());
       console.log(
         JSON.stringify({
           legacyState: fixture.run.state,
@@ -285,6 +368,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           revoked: revocation.blockedReason,
           stateAfterRestart: recovered.state,
           reconciled: reconciled.state,
+          newConversationOccurrences: 2,
         }),
       );
     } catch (error) {

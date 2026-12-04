@@ -114,6 +114,7 @@ export async function run(argv: string[]) {
       mode: { type: 'string' }, key: { type: 'string' }, 'message-file': { type: 'string' },
       wait: { type: 'string' }, timeout: { type: 'string' }, delivery: { type: 'string' }, 'delivery-key': { type: 'string' },
       project: { type: 'string' }, cwd: { type: 'string' }, 'expected-turn': { type: 'string' }, 'web-url': { type: 'string' },
+      model: { type: 'string' }, 'reasoning-effort': { type: 'string' },
       at: { type: 'string' }, cron: { type: 'string' }, timezone: { type: 'string' },
       space: { type: 'string' }, engine: { type: 'string' }, limit: { type: 'string' },
     } });
@@ -133,7 +134,14 @@ export async function run(argv: string[]) {
     ...(command === 'thread lookup' ? ['key'] : []), ...(command === 'thread show' ? ['delivery','delivery-key'] : [])];
   if (Object.keys(options).some(key => !allowed.includes(key))) throw new CliError(2, 'INVALID_ARGUMENTS', 'Option is not valid for this command.');
   const automationCall = automation && automationRequest(args, options, value =>
-    reference(value, options.server ?? (parseConversationRef(value) ? undefined : profile.defaultServer)));
+    reference(value, options.server ?? (parseConversationRef(value) ? undefined : profile.defaultServer)), servers => {
+      const selected = options.server ?? profile.defaultServer;
+      const eligible = selected ? servers.filter(server => server.serverId === selected)
+        : servers.filter(server => server.engine === 'codex' && server.capabilities.create);
+      if (eligible.length === 0) throw new CliError(3, 'UNKNOWN_SERVER', 'Server unavailable.');
+      if (eligible.length > 1) throw new CliError(5, 'AMBIGUOUS_SERVER', 'Choose --server.');
+      return eligible[0]!.serverId;
+    });
   const scopedList = !automation && (options.space !== undefined || options.engine !== undefined || options.limit !== undefined);
   const listLimit = options.limit === undefined ? undefined : Number(options.limit);
   if (scopedList && (!options.space?.trim() || !options.engine?.trim() || options.server !== undefined
@@ -192,7 +200,7 @@ export async function run(argv: string[]) {
       await save(config);
       return { connection: selected, instanceId: directory.instanceId, actor: directory.actor };
     }
-    if (automationCall) return await automationCall(client);
+    if (automationCall) return await automationCall(client, directory.servers);
     if (args[0] === 'server' && args[1] === 'list' && args.length === 2) return directory;
     if (scopedList) return await client.activeThreads({
       spaceId: options.space!, engine: options.engine!, limit: listLimit, cursor: options.cursor,

@@ -6,7 +6,7 @@ import type { SqlDatabase } from '@opencraft/sql';
 import type { ConversationReceipt } from '@opencraft/appserver-protocol/collaboration';
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import { canonical } from './orchestration-ledger.js';
-import { AutomationError, automationFields, automationRecord, automationRunKey, automationText, parseAutomationSchedule,
+import { automationCreationKey, AutomationError, automationFields, automationRecord, automationRunKey, automationText, parseAutomationSchedule,
   parseAutomationTarget, type Automation, type AutomationRun, type AutomationTarget } from './automation.js';
 
 export interface AutomationGrant {
@@ -25,6 +25,9 @@ export type AutomationDelivery = AutomationDeliveryIntent & {
   serverId: string; threadId: string; requestId: string; inputId: string;
   deliveryState: ConversationReceipt['deliveryState']; targetTurnId: string | null;
 };
+function hasDelivery(value: unknown): boolean {
+  return !!value && typeof value === 'object' && 'inputId' in value && typeof value.inputId === 'string';
+}
 export interface AutomationCaller { context: ActorContext; authorityId?: string }
 /** Borrows the installation owner's migrated connection inside that owner
  * (`orchestrationRuntimeDomain`: a Node owner Worker or a single-writer
@@ -69,7 +72,7 @@ export class AutomationLedger {
     const row=this.row('SELECT value FROM project_automations WHERE id=? AND deleted=0',id);
     if(!row)throw new AutomationError('automation_unavailable',404);
     const value=JSON.parse(String(row.value)) as Automation;
-    if(caller && (value.creatorActorId!==caller.context.actorId || caller.authorityId && value.target.kind==='existing-conversation'))throw new AutomationError('automation_unavailable',404);
+    if(caller && (value.creatorActorId!==caller.context.actorId || caller.authorityId && (value.target.kind==='existing-conversation' || value.target.kind==='new-conversation')))throw new AutomationError('automation_unavailable',404);
     return value;
   }
   private write(value: Automation): void {
@@ -134,7 +137,7 @@ export class AutomationLedger {
       }
       const rows=command==='list'
         ?this.all(`SELECT id AS cursor,value FROM project_automations WHERE (? IS NULL OR project_id=?) AND actor_id=? AND deleted=0 AND id>?
-          AND (?=0 OR json_extract(value, '$.target.kind')<>'existing-conversation') ORDER BY id LIMIT ?`,
+          AND (?=0 OR json_extract(value, '$.target.kind') NOT IN ('existing-conversation', 'new-conversation')) ORDER BY id LIMIT ?`,
           filter,filter,caller.context.actorId,after,caller.authorityId?1:0,Number(limit)+1)
         :this.all('SELECT key AS cursor,value FROM automation_runs WHERE automation_id=? AND key>? ORDER BY key LIMIT ?',filter,after,Number(limit)+1);
       const page:typeof rows=[];let bytes=0;
@@ -238,7 +241,12 @@ export class AutomationLedger {
       if(['completed','failed','skipped'].includes(run.state))return run;
       if(run.state==='unknown' && !proof)throw new AutomationError('automation_reconciliation_required',409);
       if(!['running','completed','failed','unknown'].includes(state))throw new AutomationError('invalid_automation_settlement');
-      run.state=state;if(result!==undefined)run.result=result;this.storeRun(run);
+      // An allocation observation cannot overwrite the first input committed
+      // by a concurrent recovery or by an enqueue whose response was lost.
+      if (state === 'unknown' && proof && run.state !== 'unknown') return run;
+      run.state = state;
+      if (result !== undefined && !(state === 'unknown' && hasDelivery(run.result) && !hasDelivery(result))) run.result = result;
+      this.storeRun(run);
       if(state==='completed'||state==='failed') {
         const owner=this.row('SELECT value,failures FROM project_automations WHERE id=?',run.automationId)!;
         const value=JSON.parse(String(owner.value)) as Automation;
@@ -254,6 +262,28 @@ export class AutomationLedger {
       return run;
     });
   }
+  private newConversationThread(grant: AutomationGrant, key: string): unknown {
+    return this.row("SELECT thread_id FROM conversation_creation_receipts WHERE actor_id=? AND operation_key=? AND server_id=? AND state='created'",
+      grant.actorId, automationCreationKey(key), grant.serverId)?.thread_id;
+  }
+  resumeNewConversationDelivery(key: string, threadId: string): boolean {
+    return this.db.transaction(() => {
+      const row = this.row("SELECT value FROM automation_runs WHERE key=? AND state='unknown'", key);
+      if (!row) return false;
+      const run = JSON.parse(String(row.value)) as AutomationRun;
+      if (hasDelivery(run.result)) return false;
+      const value = this.definition(run.automationId);
+      if (!value.enabled || value.revision !== run.revision || value.grantId !== run.grantId)
+        throw new AutomationError('automation_grant_revoked', 403);
+      const grant = this.currentGrant(value.grantId);
+      if (grant.target.kind !== 'new-conversation' || grant.taskId !== value.id || this.newConversationThread(grant, key) !== threadId)
+        throw new AutomationError('automation_target_changed', 403);
+      // A known allocation and no durably enqueued input allow a continuation.
+      // Recover will fence this same claim again if the Gateway exits early.
+      this.storeRun({ ...run, state: 'admitted', result: { serverId: grant.serverId, threadId } });
+      return true;
+    });
+  }
   delegation(key: string, sourceThreadId: string): {id:string;context:ActorContext;sourceThreadId:string;expiresAtMs:number} {
     return this.db.transaction(()=>{
       const run=this.row("SELECT * FROM automation_runs WHERE key=? AND state='admitted'",key);
@@ -261,7 +291,8 @@ export class AutomationLedger {
       if (!this.checkRunGrant(key)) throw new AutomationError('automation_grant_revoked', 403);
       const automation = this.definition(String(run.automation_id)), grant = this.currentGrant(automation.grantId);
       const target = grant.target;
-      const approvedThread = target.kind === 'once' ? target.sourceThreadId : target.kind !== 'script' ? target.threadId : undefined;
+      const approvedThread = target.kind === 'new-conversation' ? this.newConversationThread(grant, key)
+        : target.kind === 'once' ? target.sourceThreadId : target.kind !== 'script' ? target.threadId : undefined;
       if (sourceThreadId !== approvedThread) throw new AutomationError('automation_target_changed', 403);
       const id=randomUUID(),expiresAt=this.now+3_600_000;
       this.run('INSERT INTO conversation_authorities VALUES(?,?,NULL,?,?,?,?,?,?)',id,sourceThreadId,`automation-${key}`,grant.actorId,grant.generation,null,expiresAt,this.now);
@@ -275,7 +306,9 @@ export class AutomationLedger {
       if (!grantCheck.valid || !grantCheck.grant || grantCheck.runKey !== key || !this.checkRunGrant(key))
         throw new AutomationError('automation_grant_revoked', 403);
       const grant = grantCheck.grant, target = grant.target;
-      if ((target.kind !== 'cron' && target.kind !== 'existing-conversation') || target.threadId !== threadId)
+      const approvedThread = target.kind === 'new-conversation' && intent.mode === 'queue' ? this.newConversationThread(grant, key)
+        : target.kind === 'cron' || target.kind === 'existing-conversation' ? target.threadId : undefined;
+      if (target.kind === 'script' || approvedThread !== threadId)
         throw new AutomationError('automation_target_changed', 403);
       const authority = this.row('SELECT * FROM conversation_authorities WHERE id=?', id)!;
       const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: Number(authority.expires_at) };

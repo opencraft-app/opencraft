@@ -19,15 +19,19 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
 export interface ExistingConversationAutomationTarget {
   kind: 'existing-conversation'; threadId: string; prompt: string;
 }
+export interface NewConversationAutomationTarget {
+  kind: 'new-conversation'; projectId?: string; cwd?: string; prompt: string;
+  model?: string; reasoningEffort?: string; initialPermissionMode?: ConversationInitialPermissionMode;
+}
 export type AutomationCommand =
-  | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
+  | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'revoke'; arguments: { id: string }; idempotencyKey: string }
   | { command: 'show' | 'reconcile'; arguments: { id: string } }
   | { command: 'list'; arguments: { projectId?: string; cursor?: string; limit?: number } }

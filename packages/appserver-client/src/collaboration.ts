@@ -81,6 +81,7 @@ export class CollaborationClient {
     return this.command<ConversationCreationLookup>('createLookup', { action: 'createLookup', serverId, operationKey });
   }
   automation(command: AutomationCommand) {
+    if (command.command === 'create' && command.arguments.target.kind === 'new-conversation') this.require('automationNewConversation');
     return this.command<Record<string, unknown>>('automation', { action: 'automation', ...command });
   }
   close() { return this.connection.close(); }

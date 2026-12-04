@@ -34,6 +34,7 @@ export interface AutomationOperations {
     input: { key: string; state: AutomationRunState; result?: unknown; proof?: string; blockedReason?: Automation["blockedReason"] };
     result: ReturnType<Ledger["settle"]>;
   };
+  resumeNewConversationDelivery: { input: { key: string; threadId: string }; result: boolean };
   delegation: { input: { key: string; sourceThreadId: string }; result: ReturnType<Ledger["delegation"]> };
   enqueue: { input: { key: string; id: string; threadId: string; intent: AutomationDeliveryIntent }; result: ReturnType<Ledger["enqueue"]> };
   projection: { input: NoInput; result: ReturnType<Ledger["projection"]> };

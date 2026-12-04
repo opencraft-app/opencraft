@@ -19,9 +19,10 @@ export function createProjectAutomations(storage, broker, collaboration, bridge)
     projection:values=>{projection.clear();for(const value of values)projection.set(value.authorityId,value);},
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
     authorizeExisting: (serverId, target, context, assertCurrent) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent),
+    authorizeNew: (serverId, target, context, assertCurrent) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent),
     async validate(grant,context) {
       if (!collaboration.actors.isCurrent(context) || !collaboration.admittedActor(context.actorId)
-        || grant.target.kind === 'existing-conversation' && !collaboration.actors.allows(context, 'automation.manage'))
+        || (grant.target.kind === 'existing-conversation' || grant.target.kind === 'new-conversation') && !collaboration.actors.allows(context, 'automation.manage'))
         throw Object.assign(new Error('Automation Human authority was revoked'), { code: 'automation_resource_denied' });
       if(grant.target.kind!=='script')return broker.prepareAutomation(grant,context);
       // Shared Host script execution requires the installation's existing explicit
@@ -40,6 +41,7 @@ export function createProjectAutomations(storage, broker, collaboration, bridge)
       const receipt=await rpc('/script/run',{key:run.key,hostId:target.hostId,environment:target.environment,permissionProfile:value.permissionProfile,cwd:target.cwd,argv:target.argv});
       return {state:['completed','failed','unknown'].includes(receipt.state)?receipt.state:'running',result:{kind:'script',key:run.key,receipt}};
     },
+    resumeNewConversation: (run, ref) => broker.resumeNewConversation(run, ref),
     async inspect(run) {
       const grant=await storage.automation('runGrant',{key:run.key},Date.now());
       if(grant.target.kind!=='script')return broker.inspectAutomation(run);
