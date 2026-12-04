@@ -1676,3 +1676,60 @@ for (const mappingReady of [true, false]) test(`held queue admission waits for c
     assert.equal(snapshots, mappingReady ? 1 : 2);
   } finally { opening.resolve(); await session.close(); }
 });
+
+test('held queue start settles the lease from the native turn in the Host reply', async () => {
+  const threadId = 'bridge:codex:held', route = JSON.stringify(['fixture', threadId]);
+  const actorId = 'human://fixture/initiator';
+  const outcome: unknown[][] = [];
+  const frames: any[] = [];
+  let dispatches = 0;
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, publish => new BridgeGatewaySession({
+    serverId: 'fixture',
+    async request(path, body) {
+      if (path.startsWith('/snapshot')) return Response.json({
+        routes: [{ route }], nativeSessions: [{ route, native_id: 'native-held' }], interactions: [],
+      });
+      assert.equal(path, '/queue');
+      const request = body as any;
+      if (request.method === 'thread/queue/list') return Response.json({
+        data: [{ id: 'queue-item', clientUserMessageId: 'held-input', pausedReason: 'server-dispatch' }],
+        nextCursor: null,
+      });
+      assert.equal(request.method, 'thread/queue/start');
+      assert.equal(request.params.queuedSubmissionId, 'queue-item');
+      dispatches++;
+      // dispatchQueuedStart returns the native result directly, without another response envelope.
+      return Response.json({ turn: { id: 'native-turn', status: 'inProgress', items: [] } });
+    },
+    inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+      async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+  }, publish), { manualPull: true, executionGit: {
+    holdQueuedDispatch: true,
+    initiator: () => ({ actorId }),
+    async prepare() { assert.fail('Expected a held queue start'); },
+    async prepareQueued(nativeId, inputId) {
+      assert.equal(nativeId, 'native-held');
+      assert.equal(inputId, 'held-input');
+      return { environment: {}, delivery: { key: 'fixture', locator: {} },
+        settle: (...args) => outcome.push(args) };
+    },
+    notification() {},
+  } });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  const send = (method: string, params: Record<string, unknown> = {}) => session.sendWithContext(JSON.stringify({
+    id: method, method, params, [LOGICAL_CLIENT_FIELD]: 'fixture',
+  }), { sender: null, actorContext: { actorId, generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 } });
+  try {
+    await session.connect();
+    await send('initialize');
+    await send('thread/queue/start', { threadId, queuedSubmissionId: 'queue-item' });
+    const reply = frames.find(frame => frame.id === 'thread/queue/start');
+    assert.equal(reply?.error, undefined);
+    assert.equal(reply?.result?.turn.id, 'native-turn');
+    assert.equal(dispatches, 1);
+    assert.deepEqual(outcome, [['accepted', 'native-turn']]);
+  } finally { await session.close(); }
+});

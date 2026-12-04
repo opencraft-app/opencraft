@@ -265,6 +265,10 @@ export class HostQueue {
           params,
         );
         const response = object(receipt.response);
+        if (kind === "start" && receipt.state === "rejected")
+          throw Object.assign(new QueueRequestError(-32600, "Queued delivery was not accepted"), {
+            settlement: "rejected",
+          });
         if (receipt.state !== "accepted")
           throw Object.assign(Error(String(object(response.error).message ?? "Queued delivery was not accepted")), {
             settlement: receipt.state,

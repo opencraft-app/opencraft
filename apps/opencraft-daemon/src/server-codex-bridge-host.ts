@@ -465,6 +465,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     inputId: string,
     context: TransportSubmissionContext,
     publicThreadId: string,
+    heldQueue = false,
   ) => {
     if (!executionLeases) throw new Error("git_execution_unavailable");
     assertSubmissionIdentity(context);
@@ -502,7 +503,10 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         environment,
         settle: (outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) => {
           try {
-            if (outcome === "accepted" && nativeTurnId) executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
+            if (outcome === "accepted" && nativeTurnId) {
+              if (heldQueue) executionLeases!.acknowledgeStart(nativeThreadId, nativeTurnId, inputId, executionId, incarnation);
+              else executionLeases!.started(nativeThreadId, nativeTurnId, inputId);
+            }
             else executionLeases!.outcome(nativeThreadId, inputId, outcome === "rejected");
           } catch { /* lease reconciliation runs on next startup */ }
         },
@@ -650,7 +654,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
             },
             prepareQueued: async (nativeThreadId, inputId, publicThreadId) => {
               const prepared = await prepareTurnExecution(
-                nativeThreadId, inputId, await restoreQueuedContext(nativeThreadId, inputId, publicThreadId), publicThreadId,
+                nativeThreadId, inputId, await restoreQueuedContext(nativeThreadId, inputId, publicThreadId), publicThreadId, true,
               );
               try {
                 const sessionMcp = options.admission.sessionMcp

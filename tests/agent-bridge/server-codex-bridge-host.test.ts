@@ -318,6 +318,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       }
       if (frame.method === "turn/start") {
         const current = sessions.get(frame.params.threadId)!;
+        if (frame.params.clientUserMessageId === "msg-native-refused") {
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32602, message: "Invalid fixture input" } }));
+          return;
+        }
         if (!current.loaded || current.archived) {
           socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Thread is not loaded" } }));
           return;
@@ -736,6 +740,27 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.equal(nativeParent.permissions, "bob-sandbox");
   assert.equal(nativeParent.env?.BOB_ONLY, "bob-only-value");
   assert.equal(nativeParent.env?.ALICE_ONLY, undefined);
+  const refused = await rpc("native-refused-add", "thread/queue/add", {
+    threadId: parentId, clientUserMessageId: "msg-native-refused", input: [{ type: "text", text: "refused" }],
+  }, aliceContext);
+  const refusedId = refused.queuedSubmission.id;
+  const refusedRow = await until(
+    () => rpc("native-refused-find", "thread/queue/find", { threadId: parentId, queuedSubmissionId: refusedId }, aliceContext),
+    (value) => value.queuedSubmission?.delivery.nativeAdmission === "rejected",
+  );
+  assert.equal(refusedRow.queuedSubmission.state, "queued");
+  assert.equal(refusedRow.queuedSubmission.delivery.nativeAdmission, "rejected");
+  assert.equal(refusedRow.queuedSubmission.targetTurnId, null);
+  // Wait for the Gateway to consume the Bridge Host's definitive refusal.
+  const leaseDb = new DatabaseSync(join(root, "codex", "opencraft-host-state.sqlite"), { readOnly: true });
+  try {
+    const query = leaseDb.prepare("SELECT state, turn_id FROM execution_leases WHERE input_id=?");
+    const leases = await until(() => Promise.resolve(query.all("msg-native-refused")),
+      rows => rows.length > 0 && rows.every(row => row.state !== "pending"));
+    assert.deepEqual(leases.map(row => [row.state, row.turn_id]), [["rejected", null]]);
+  } finally { leaseDb.close(); }
+  assert.ok(!nativeParent.turns.some(turn => turn.items.some(item => item.clientId === "msg-native-refused")));
+  await rpc("native-refused-cancel", "thread/queue/delete", { threadId: parentId, queuedSubmissionId: refusedId }, aliceContext);
   const fullMode = await rpc("full-mode", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-full-mode", permissions: "opencraft:permission-mode:full",
     input: [{ type: "text", text: "full-mode" }],
