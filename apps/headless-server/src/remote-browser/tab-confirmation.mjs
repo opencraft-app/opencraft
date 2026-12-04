@@ -8,6 +8,8 @@ const stale = () =>
     "CONFIRMATION_DOCUMENT_CHANGED",
     "The confirmed document is unavailable. Inspect the tab again and obtain a new confirmation before submitting.",
   );
+const used = () =>
+  fail("CONFIRMATION_USED", "This confirmation already admitted an input. Inspect before taking another action.");
 
 function sameBinding(confirmation, binding) {
   return (
@@ -24,12 +26,6 @@ export async function confirmRemoteDocument(service, page, binding, method, inpu
     if (typeof input.approved !== "boolean")
       throw fail("INVALID_ARGUMENT", "An explicit confirmation answer is required");
     if (!sameBinding(confirmation, binding) || confirmation.id !== input.confirmationId) throw stale();
-    if (confirmation.status === "consumed") throw fail("CONFIRMATION_USED", "This confirmation was already used");
-    if (!input.approved) {
-      confirmation.status = "declined";
-      return { confirmationId: confirmation.id, status: confirmation.status };
-    }
-    if (confirmation.status === "declined") throw fail("CONFIRMATION_DECLINED", "This confirmation was declined");
   }
 
   if (!page?.live || page.closing || service.store.accounts.page(page.key)?.runtime?.kind !== "live") throw stale();
@@ -43,8 +39,11 @@ export async function confirmRemoteDocument(service, page, binding, method, inpu
   if (!page.live || page.document !== expected || document !== expected) throw stale();
 
   if (method === "resolveConfirmation") {
-    confirmation.status = "approved";
-    service.retention.use(page, binding);
+    if (["submitting", "consumed", "uncertain"].includes(confirmation.status)) throw used();
+    if (confirmation.status === "declined" && input.approved)
+      throw fail("CONFIRMATION_DECLINED", "This confirmation was declined");
+    confirmation.status = input.approved ? "approved" : "declined";
+    if (input.approved) service.retention.use(page, binding);
     return { confirmationId: confirmation.id, status: confirmation.status };
   }
 
@@ -77,12 +76,14 @@ export async function confirmRemoteDocument(service, page, binding, method, inpu
  * the same document guard as an ordinary service action. */
 export function requireDocumentConfirmation(page, binding, method, id) {
   const confirmation = page?.confirmation;
-  if (
-    id === undefined &&
-    (!sameBinding(confirmation, binding) || !["waiting", "approved"].includes(confirmation.status))
-  )
-    return;
-  if (!sameBinding(confirmation, binding) || !page.live || page.document !== confirmation.document) throw stale();
+  if (!sameBinding(confirmation, binding)) {
+    if (id === undefined) return;
+    throw stale();
+  }
+  // Even a settled confirmation cannot apply to a replacement document.
+  if (!page.live || page.document !== confirmation.document) throw stale();
+  if (id === undefined && ["consumed", "declined"].includes(confirmation.status)) return;
+  if (["submitting", "consumed", "uncertain"].includes(confirmation.status)) throw used();
   if (!["click", "press"].includes(method) || id !== confirmation.id || confirmation.status !== "approved")
     throw fail(
       "CONFIRMATION_REQUIRED",

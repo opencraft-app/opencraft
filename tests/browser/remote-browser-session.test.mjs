@@ -828,8 +828,9 @@ test('a confirmation answer sends no input and only a separate action on the hel
     const [waiting] = f.service.reclaimCandidates().waitingConfirmation;
     assert.equal(await f.service.suspendReclaimCandidate(waiting), true);
     assert.equal(f.service.physical.size, 0);
-    await assert.rejects(call('resolveConfirmation', { confirmationId: second.confirmationId, approved: true }),
-      { code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched' });
+    for (const approved of [true, false])
+      await assert.rejects(call('resolveConfirmation', { confirmationId: second.confirmationId, approved }),
+        { code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched' });
     assert.equal(f.service.physical.size, 0, 'the initial answer did not restore or submit the page');
     const replacement = await call('inspect');
     assert.notEqual(replacement.documentToken, original.documentToken);
@@ -848,13 +849,80 @@ test('a confirmation answer sends no input and only a separate action on the hel
   } finally { await f.close(); }
 });
 
+for (const outcome of ['declined', 'submitted', 'interrupted']) {
+  test(`${outcome} confirmation cannot submit on a replacement document`, linuxOnly, async () => {
+    const f = await fixture();
+    try {
+      f.service.echoAutomation = true;
+      const tab = await dormantServiceTab(f.service);
+      const call = (method, input = {}) =>
+        f.service.invokeAutomation({ ...tab, turnId: 'turn', callId: randomUUID() }, method, input);
+      const initial = await call('inspect');
+      const { confirmationId } = await call('requestConfirmation', { documentToken: initial.documentToken });
+      await call('resolveConfirmation', { confirmationId, approved: outcome !== 'declined' });
+      const replace = () => {
+        const [[id, page]] = f.service.physical;
+        page.document = randomUUID();
+        page.submissions = 0;
+        f.service.receive({ type: 'input-reset', page: id, document: page.document });
+      };
+      if (outcome === 'interrupted') {
+        const request = f.service.request.bind(f.service);
+        f.service.request = (id, method, input, ...rest) => {
+          if (method === 'automation' && input.method === 'click') replace();
+          return request(id, method, input, ...rest);
+        };
+        await assert.rejects(call('click', { ref: 'submit', confirmationId }), { code: 'DOCUMENT_CHANGED' });
+      } else {
+        if (outcome === 'submitted') assert.equal((await call('click', { ref: 'submit', confirmationId })).submissions, 1);
+        replace();
+      }
+      const inspected = await call('inspect');
+      assert.notEqual(inspected.documentToken, initial.documentToken);
+      await assert.rejects(call('press', { key: 'Enter' }), {
+        code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched',
+      });
+      assert.equal((await call('inspect')).submissions, 0);
+    } finally { await f.close(); }
+  });
+}
+
+test('a confirmed input known to be undispatched can retry on its original document', linuxOnly, async () => {
+  const f = await fixture();
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    const call = (method, input = {}) =>
+      f.service.invokeAutomation({ ...tab, turnId: 'turn', callId: randomUUID() }, method, input);
+    const original = await call('inspect');
+    const { confirmationId } = await call('requestConfirmation', { documentToken: original.documentToken });
+    await call('resolveConfirmation', { confirmationId, approved: true });
+    const request = f.service.request.bind(f.service);
+    let reject = true;
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'click' && reject) {
+        reject = false;
+        throw Object.assign(new Error('Input never dispatched'), { code: 'CONTROL_LOST', outcome: 'not-dispatched' });
+      }
+      return request(id, method, input, ...rest);
+    };
+    await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'not-dispatched' });
+    assert.equal((await call('inspect')).submissions, 0);
+    assert.equal((await call('click', { ref: 'submit', confirmationId })).submissions, 1);
+    await assert.rejects(call('resolveConfirmation', { confirmationId, approved: true }), { code: 'CONFIRMATION_USED' });
+    await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'not-dispatched' });
+    assert.equal((await call('inspect')).submissions, 1);
+  } finally { await f.close(); }
+});
+
 test('a structured pause expires five minutes from acceptance and cannot reclaim browser work in flight', linuxOnly, async () => {
   const clock = tabRetentionClock(), f = await fixture({ retentionClock: clock });
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
   try {
     f.service.echoAutomation = true;
     const tab = await dormantServiceTab(f.service);
-    const binding = { ...tab, turnId: 'active', callId: 'confirmation', observeTurn: async () => ({ id: 'active', status: 'inProgress' }) };
+    let status = 'inProgress';
+    const binding = { ...tab, turnId: 'active', callId: 'confirmation', observeTurn: async () => ({ id: 'active', status }) };
     const inspection = await f.service.invokeAutomation(binding, 'inspect', {});
     const input = { documentToken: inspection.documentToken };
     const accepted = await f.service.invokeAutomation(binding, 'requestConfirmation', input);
@@ -876,7 +944,13 @@ test('a structured pause expires five minutes from acceptance and cannot reclaim
     assert.deepEqual(f.service.reclaimCandidates(), { idle: [], waitingConfirmation: [] });
     finish.resolve();
     assert.equal((await pending).document, inspection.documentToken);
-    assert.equal(f.service.reclaimCandidates().idle.length, 1);
+    assert.deepEqual(f.service.reclaimCandidates(), { idle: [], waitingConfirmation: [] });
+    await clock.advance(2_000);
+    assert.equal(f.service.physical.size, 1, 'expiry does not suspend a tab in a running turn');
+    status = 'completed';
+    await clock.advance(2_000);
+    await clock.advance(89_999);
+    assert.equal(f.service.physical.size, 1, 'the ordinary post-turn grace still applies');
     await clock.advance(2_000);
     assert.equal(f.service.physical.size, 0);
   } finally { finish.resolve(); await f.close(); }

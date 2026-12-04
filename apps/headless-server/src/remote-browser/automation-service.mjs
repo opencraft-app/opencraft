@@ -77,12 +77,11 @@ export async function invokeRemoteAutomation(service, binding, method, input, { 
         return { active: true };
       }
       const dispatch = () => {
-        if (!readOnly.has(method)) {
-          const current = requireDocumentConfirmation(page, documentBinding, method, confirmationId);
-          if (current !== confirmation) throw denied();
-          if (current) current.status = 'consumed';
-        }
+        const current = !readOnly.has(method) ? requireDocumentConfirmation(page, documentBinding, method, confirmationId) : undefined;
+        if (current !== confirmation) throw denied();
         service.retention.use(page, binding);
+        if (current) current.status = 'submitting';
+        return current;
       };
       return runRemoteAutomation(service, page, method, nativeInput, { signal, checkScope, checkPresentation, dispatch });
     });
@@ -93,7 +92,7 @@ async function runRemoteAutomation(service, page, method, input, { signal, check
   const { key } = page;
   const document = page.document, epoch = page.runtimeEpoch ?? 0, native = service.child;
   const controller = new AbortController(), participant = Object.freeze({ kind: 'service-agent' });
-  let token, finished = false, dispatched = false;
+  let token, confirmation, finished = false, dispatched = false;
   const current = () => !finished && !controller.signal.aborted && !service.closed && !page.closing && page.live
     && service.pages.get(key) === page && service.child === native && (page.runtimeEpoch ?? 0) === epoch
     && (navigation.has(method) || page.document === document)
@@ -110,13 +109,18 @@ async function runRemoteAutomation(service, page, method, input, { signal, check
       token = grant.token; validate();
     }
     checkPresentation();
-    dispatch();
+    confirmation = dispatch();
     dispatched = true;
     const result = await service.request(page.id, 'automation', { method, input }, token, document, { signal: controller.signal });
+    if (confirmation) confirmation.status = 'consumed';
     validate();
     if (token && (page.controller !== participant || page.controlToken !== token)) throw sessionError('CONTROL_LOST', 'Browser control changed');
     return method === 'inspect' && process.platform === 'linux' ? { ...result, documentToken: document } : result;
   } catch (error) {
+    if (confirmation?.status === 'submitting') {
+      confirmation.status = error.outcome === 'not-dispatched' ? 'approved' : 'uncertain';
+      error.outcome ??= 'unknown';
+    }
     if (!dispatched && error.outcome === undefined) Object.assign(error, { outcome: 'not-dispatched' });
     throw error;
   } finally {

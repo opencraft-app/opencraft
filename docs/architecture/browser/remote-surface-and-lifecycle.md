@@ -82,8 +82,8 @@ during the grace period. Viewing and metadata synchronization leave it intact.
 
 Before asking a user to confirm a submission, the Agent calls
 `browser_use(request_confirmation)` with the tab ID and the document token from
-`inspect`. The service holds that document for up to five minutes from
-acceptance. After the user answers, `resolve_confirmation` reports the state
+`inspect`. The document receives five minutes of retention priority from
+acceptance, then follows ordinary post-turn grace. After the user answers, `resolve_confirmation` reports the state
 without issuing browser input. A separate click or press carries the
 confirmation ID and checks the same live document at dispatch. If the page was
 reclaimed or its document changed, the Agent inspects again and obtains a new

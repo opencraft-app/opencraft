@@ -109,10 +109,7 @@ export class BrowserTabRetention {
       confirmation.tabId === record.link?.tabId;
     if (waiting && now < confirmation.expiresAt) return "waitingConfirmation";
     const endedAt = page.agentTurn?.endedAt;
-    if (endedAt !== undefined && now >= endedAt + this.graceMs) return "idle";
-    // An expired structured pause no longer pins a document, even when its
-    // originating turn is still waiting for the user's answer.
-    return waiting ? "idle" : null;
+    return endedAt !== undefined && now >= endedAt + this.graceMs ? "idle" : null;
   }
 
   candidates(ownerId) {
