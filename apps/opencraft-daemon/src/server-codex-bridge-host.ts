@@ -589,7 +589,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     ...(environmentLaunch ? {
       prepareEnvironmentCreation: async (params, context, source) => {
         let nativeSource: string | null = null;
-        let project: string | null = context.serverProjectId ?? (text(params.projectId) || null);
+        let project: string | null = text(params.projectId) || null;
         if (source) {
           if (!source.nativeId || params.path) throw Error("environment_launch_unavailable");
           nativeSource = source.nativeId;
@@ -615,7 +615,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         const settle = (outcome: "launched" | "abandoned") => environmentLaunch.settleCreation(operationId, outcome);
         await environmentLaunch.reserveCreation({
           operationId, actorId: actor.actorId, actorGeneration: actor.generation, incarnation,
-          source: nativeSource, projectId: source ? null : project,
+          source: nativeSource, projectId: source ? null : text(params.projectId) || null,
         });
         try {
           current();

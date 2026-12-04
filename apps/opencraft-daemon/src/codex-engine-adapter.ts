@@ -1896,6 +1896,11 @@ export class CodexEngineAdapter implements DuplexTransport {
           const delivered = await this.stageEnvironmentCreation(message.method, params, context);
           if (delivered) { pending.environmentLaunch = delivered; this.environmentLaunchCreations.set(physicalId, delivered); }
         }
+        if (message.method === "thread/start" && context.serverProjectId !== undefined && params.projectId === context.serverProjectId) {
+          // Environment admission has already consumed the Server Project.
+          const { projectId: _serverProject, ...nativeParams } = params;
+          message = { ...message, params: nativeParams };
+        }
         this.pending.set(physicalId, pending);
         if (message.method === "thread/resume") {
           const threadId = string(params.threadId);

@@ -131,8 +131,6 @@ export class ExecutionEnvironmentTransport implements DuplexTransport {
           ...(['thread/start', 'thread/fork'].includes(value.method) && scope ? { creation: scope } : {}) });
       }
     } catch (error) { this.pending.delete(key(value)); this.rejectBeforeDelivery(value, error); return; }
-    if (this.hostId === 'local-codex' && value.method === 'thread/start' && typeof context.serverProjectId === 'string'
-      && params.projectId === context.serverProjectId) delete object(value.params).projectId;
     const encoded = JSON.stringify(value);
     try {
       if (this.inner.sendWithContext) await this.inner.sendWithContext(encoded, context, signal); else await this.inner.send(encoded, signal);

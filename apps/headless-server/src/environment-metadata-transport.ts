@@ -267,10 +267,6 @@ export class EnvironmentMetadataTransport implements DuplexTransport {
       this.rejectBeforeDelivery(value, error);
       return undefined;
     }
-    // The grant's Project is owned by the Server catalog. Its ID is bound by
-    // this transport and must not be resolved against Codex's private catalog.
-    if (this.hostId === "local-codex" && method === "thread/start" && typeof context.serverProjectId === "string"
-      && params.projectId === context.serverProjectId) delete params.projectId;
     const encoded = JSON.stringify(value);
     const delivery = this.inner.sendWithContext
       ? this.inner.sendWithContext(encoded, context, signal)
