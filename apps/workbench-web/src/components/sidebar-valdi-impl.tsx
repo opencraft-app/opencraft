@@ -164,6 +164,7 @@ export interface SidebarCatalogItem {
 
 interface SidebarProps {
   threads: readonly SidebarThread[];
+  directoryThreads?: readonly SidebarThread[];
   pendingDraftRows?: readonly {
     key: string;
     title: string;
@@ -393,6 +394,7 @@ function ValdiThreadBadge({
 function SidebarInner(props: SidebarProps) {
   const {
     threads,
+    directoryThreads,
     activeHostId,
     activeThreadId,
     sidebarLayout,
@@ -598,7 +600,7 @@ function SidebarInner(props: SidebarProps) {
   const references = useMemo(
     () =>
       threads
-        .filter((thread) => thread.visibility !== "hidden")
+        .filter((thread) => thread.visibility !== "hidden" && thread.interactionAvailable !== false)
         .map((thread) => ({
           hostId: thread.connectionHostId,
           threadId: thread.id,
@@ -647,7 +649,7 @@ function SidebarInner(props: SidebarProps) {
   const projection = useMemo(
     () =>
       projectWorkbenchSidebarModel({
-        threads,
+        threads: !grouping.mode && query.trim() ? directoryThreads ?? threads : threads,
         pendingDraftRows,
         activeHostId,
         activeThreadId,
@@ -684,6 +686,7 @@ function SidebarInner(props: SidebarProps) {
       }),
     [
       threads,
+      directoryThreads,
       pendingDraftRows,
       activeHostId,
       activeThreadId,
