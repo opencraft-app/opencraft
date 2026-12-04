@@ -29,6 +29,12 @@ export function createBrowserGrantResolver(options: {
     const context = source.context;
     const authorize = () => options.authorize(context, session.serverId, session.threadId);
     authorize();
-    return Object.freeze({ ownerId: options.owner(context), hostId, threadId: session.threadId, turnId: source.turnId, authorize });
+    return Object.freeze({
+      ownerId: options.owner(context), hostId, threadId: session.threadId, turnId: source.turnId, authorize,
+      observeTurn: async () => {
+        try { authorize(); } catch { return null; }
+        return options.currentTurn(hostId, session.threadId, context);
+      },
+    });
   };
 }

@@ -59,7 +59,7 @@ async function createBrowserOwner({ socketPath, spawnWorker, onFailure = () => {
       const job = pending.get(message.id); if (!job) return;
       clearTimeout(job.timer); pending.delete(message.id);
       message.error ? job.reject(Object.assign(new Error(message.error.message), message.error)) : job.resolve(message.value);
-    } else if (peer?.attached) send(peer, message);
+    } else if (peer?.attached && (message.type !== 'owner-pressure' || !peer.writableNeedDrain)) send(peer, message);
   });
   const fail = () => {
     if (closing) return;

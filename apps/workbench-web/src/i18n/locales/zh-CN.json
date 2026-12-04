@@ -387,6 +387,7 @@
   "browser.permissions": "网站权限",
   "browser.presentation.failed": "暂时无法显示网页",
   "browser.presentation.loading": "正在打开网页…",
+  "browser.presentation.suspended": "标签页已休眠",
   "browser.reload": "重新加载",
   "browser.reopen": "可关闭此标签页后重新打开。",
   "browser.resources.capacity": "本账户占用：{used}/{limit} · 共享容量：{total}/{maximum}",

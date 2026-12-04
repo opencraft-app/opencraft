@@ -56,6 +56,7 @@ export function BrowserResourcesButton({ surfaces, workbench, ownerId, showLabel
           metadata={resource.lifecycle === 'closing'
             ? intl.formatMessage({ id: 'browser.resources.closing', defaultMessage: 'Closing…' })
             : resource.runtime === 'live' ? intl.formatMessage({ id: 'browser.resources.live', defaultMessage: 'Running' })
+            : resource.runtime === 'suspended' ? intl.formatMessage({ id: 'browser.presentation.suspended', defaultMessage: 'Tab suspended' })
             : resource.runtime === 'absent' ? intl.formatMessage({ id: 'browser.resources.saved', defaultMessage: 'Saved · no active page' })
             : intl.formatMessage({ id: 'browser.resources.pending', defaultMessage: 'Awaiting runtime confirmation' })}
           actions={<SettingsButton variant="quiet" disabled={busy} onClick={() => {

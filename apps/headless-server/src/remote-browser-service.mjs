@@ -18,16 +18,20 @@ import { acquireBrowserStateWriter, sessionError, sessionLink, sessionLinkIndex,
 import { BrowserStateStore } from './remote-browser/state-store.mjs';
 import { startBrowserOwner } from './remote-browser-owner.mjs';
 import { invokeRemoteAutomation } from './remote-browser/automation-service.mjs';
-import { activateRemotePage, acquirePageActivation } from './remote-browser/page-lifecycle.mjs';
-import { bindBrowserInvocation, invokeWithReceipt } from './remote-browser/operation-receipts.mjs';
+import { activateRemotePage, acquirePageActivation, suspendRemotePage, trackPageOperation } from './remote-browser/page-lifecycle.mjs';
+import { bindBrowserInvocation } from './remote-browser/operation-receipts.mjs';
 import { presentRemoteTab, acknowledgePresentation } from './remote-browser/tab-presentation.mjs';
 import { createRemoteTab } from './remote-browser/tab-creation.mjs';
 import { retireRemotePage, commitRemoteRetirement } from './remote-browser/tab-retirement.mjs';
 import { closeRemoteTab } from './remote-browser/tab-close.mjs';
+import { releaseRemoteTab } from './remote-browser/tab-release.mjs';
+import { BrowserTabRetention } from './remote-browser/tab-retention.mjs';
 import { referenceLookup, referenceFacts, validateReferences } from './remote-browser/retirement-selection.mjs';
 import { retirementFacts, retirementSnapshot } from './remote-browser/retirement-facts.mjs';
+import { MemoryPressureReclaimer, pressureOptions as configuredPressureOptions } from './remote-browser/memory-pressure.mjs';
 
 const methods = new Set(['viewport', 'navigate', 'reload', 'stop', 'back', 'forward', 'visible', 'keyframe', 'capture', 'annotation-overlay', 'zoom', 'input', 'text', 'ime', 'copy', 'automation', 'close']);
+const runtimeStatus = record => record.runtime?.suspended && record.runtime.kind === 'absent' ? 'suspended' : record.runtime?.kind ?? 'unknown';
 const quietMethods = new Set(['visible', 'keyframe', 'input', 'text']);
 const unavailable = message => Object.assign(new Error(message), { code: 'BROWSER_UNAVAILABLE', retryable: true });
 const interruptedRequest = (request, message) => Object.assign(unavailable(message),
@@ -53,8 +57,10 @@ function removedStorageLeases(previous, next) {
  * never a CDP endpoint, filesystem path or arbitrary JavaScript evaluator. */
 export class RemoteBrowserService {
   constructor({ root, dataDirectory, executable, allowNoSandbox = false, spawnImpl = spawn, mediaBuckets, conversationLifecycle, ownerAvailable,
-    ownerConnector = process.platform === 'linux' && process.getuid?.() === 0 && !allowNoSandbox && spawnImpl === spawn ? startBrowserOwner : null }) {
+    ownerConnector = process.platform === 'linux' && process.getuid?.() === 0 && !allowNoSandbox && spawnImpl === spawn ? startBrowserOwner : null,
+    pressureOptions = configuredPressureOptions(), pressureClock, postTurnGraceMs, retentionClock } = {}) {
     this.conversationLifecycle = conversationLifecycle;
+    this.retention = new BrowserTabRetention(this, { postTurnGraceMs, retentionClock });
     this.directory = join(root, 'runtime/browser');
     this.executable = executable ?? join(this.directory, 'electron/electron');
     this.dataDirectory = join(dataDirectory, 'remote-browser');
@@ -71,6 +77,9 @@ export class RemoteBrowserService {
     this.mediaBuckets = mediaPolicy.bucketBounds(mediaBuckets);
     this.diagnosticCount = 0;
     this.diagnosticCounts = new Map();
+    this.pressureOptions = pressureOptions;
+    this.pressureClock = pressureClock;
+    this.pressureSources = new Map();
     this.display = displayFlow.createDisplayFlow({ bounds: this.mediaBuckets, keyframe: (page, bucket) => this.keyframe(page, bucket), diagnose: event => this.diagnose(event), pace: page => this.displayPace(page) });
     this.server = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: browserMetadataWireLimit });
   }
@@ -104,6 +113,44 @@ export class RemoteBrowserService {
     });
     return this.loading;
   }
+  receiveFromOwner(child, message, source = child) {
+    if (this.child !== child) return;
+    if (message.type !== 'owner-pressure') {
+      this.receive(message);
+      return;
+    }
+    if (!this.pressureReady || this.closed) return;
+    let policy = this.pressureSources.get(source);
+    if (!policy && message.pressure) {
+      const matches = page => this.child === child && (child.pressureSource ? child.pressureSource(page.id) === source : source === child);
+      policy = new MemoryPressureReclaimer({
+        options: this.pressureOptions, now: this.pressureClock,
+        reclaim: current => this.reclaimOne(undefined, matches, current),
+        report: (reason, before, after) => this.diagnosePressure(reason, before, after),
+      });
+      this.pressureSources.set(source, policy);
+    }
+    return policy?.observe(message.pressure);
+  }
+  resetPressure() {
+    this.pressureReady = false;
+    for (const policy of this.pressureSources.values()) policy.close();
+    this.pressureSources.clear();
+  }
+  diagnosePressure(reason, before, after) {
+    const key = 'pressure_' + reason, count = this.diagnosticCounts.get(key) ?? 0;
+    if (count >= 20) return;
+    this.diagnosticCounts.set(key, count + 1);
+    const sample = value => {
+      if (!value) return undefined;
+      const { memoryCurrent, memoryMax, headroom, diagnostics } = value;
+      const { someAvg10, fullAvg10 } = diagnostics;
+      const psiElevated = someAvg10 >= this.pressureOptions.psiSomeAvg10 || fullAvg10 >= this.pressureOptions.psiFullAvg10;
+      return { memoryCurrent, memoryMax, headroom, ...diagnostics,
+        ...(someAvg10 !== undefined || fullAvg10 !== undefined ? { psiElevated } : {}) };
+    };
+    console.warn('[opencraft-browser]', JSON.stringify({ event: key, before: sample(before), after: sample(after) }));
+  }
 
   storageOutcomes() {
     const outcome = this.loaded && !this.closed && this.store?.outcome;
@@ -133,22 +180,25 @@ export class RemoteBrowserService {
     if (!/^[a-zA-Z0-9-]{20,128}$/.test(input?.lease ?? '')) throw new Error('Invalid browser lease');
     await this.load(); authorize();
     const key = JSON.stringify([ownerId, input.lease]), page = this.pages.get(key);
-    if (!page || page.closing || await this.store.hasRetirement(key)) return null;
+    if (!page || page.closing || this.store.accounts.page(key)?.runtime?.suspended || await this.store.hasRetirement(key)) return null;
     // Attach to the owner inventory; never create/resume a physical page or viewer.
     await this.start(); authorize();
-    if (!page.live || this.pages.get(key) !== page || page.closing) return null;
-    const capabilities = await this.request(page.id, 'snapshot'); authorize();
-    if (capabilities.presentationVersion !== 1) return null;
-    const value = readPresentation(await this.request(page.id, 'presentation'));
-    authorize();
-    if (this.pages.get(key) !== page || page.closing || value && page.document && value.document !== page.document) return null;
-    return value?.revision === input.revision ? { version: 1, unchanged: true, revision: value.revision } : value;
+    if (!page.live || this.pages.get(key) !== page || page.closing || page.suspending) return null;
+    const settle = trackPageOperation(page);
+    try {
+      const capabilities = await this.request(page.id, 'snapshot'); authorize();
+      if (capabilities.presentationVersion !== 1) return null;
+      const value = readPresentation(await this.request(page.id, 'presentation'));
+      authorize();
+      if (this.pages.get(key) !== page || page.closing || value && page.document && value.document !== page.document) return null;
+      return value?.revision === input.revision ? { version: 1, unchanged: true, revision: value.revision } : value;
+    } finally { settle(); }
   }
   async catalog(ownerId, authorize) {
     await this.load(); await this.store.tail; authorize();
     return { sessions: this.store.account(ownerId).pages.filter(p => p.lifecycle !== 'closed').map(p => ({
       sessionId: p.id, lease: JSON.parse(p.key)[1], lifecycle: p.lifecycle,
-      runtime: p.runtime?.kind ?? 'unknown', link: p.link ?? null, url: p.url,
+      runtime: runtimeStatus(p), link: p.link ?? null, url: p.url,
       createdAt: p.createdAt ?? null,
     })), capacity: { limit: 64, used: this.store.accounts.used, accountLimit: 16,
       accountUsed: this.store.account(ownerId).pages.filter(occupied).length } };
@@ -164,6 +214,7 @@ export class RemoteBrowserService {
   }
   presentTab(binding, input, options) { return presentRemoteTab(this, binding, input, options); }
   closeTab(binding, input, options) { return closeRemoteTab(this, binding, input, options); }
+  releaseTab(binding, input, options) { return releaseRemoteTab(this, binding, input, options); }
   metadataChanged(ownerId, change) {
     if (change) { this.publishMetadata(ownerId, change.origin, change.key, change.value, change.keyRevision, change.revision, change.sideChatDirectory); return; }
     const state = this.store.account(ownerId).states[0]?.[1];
@@ -183,7 +234,7 @@ export class RemoteBrowserService {
       const record = this.store.account(ownerId).pages.find(page => page.key === entry.key);
       if (!record || record.lifecycle !== 'open' || entry.link.hostId !== hostId || !scopes.has(entry.link.scopeId)) return [];
       return [{ tabId: entry.link.tabId, pageId: entry.link.pageId, lease: JSON.parse(entry.key)[1], scopeId: entry.link.scopeId,
-        url: record.url, runtime: record.runtime?.kind ?? 'unknown' }];
+        url: record.url, runtime: runtimeStatus(record) }];
     });
   }
   assertConversation(ownerId, key) {
@@ -220,31 +271,57 @@ export class RemoteBrowserService {
       const state = this.states.get(page.ownerId), record = this.store.accounts.page(page.key);
       // A committed positive absence needs no command against a retired owner.
       // Unknown/starting/stopping pages are still reconciled, never inferred gone.
-      if (!page.live && !page.creating && record?.runtime?.kind === 'absent') return false;
+      if (!page.live && !page.creating && record?.runtime?.kind === 'absent' && !this.viewers(page).size) return false;
       const owner = browserConversation(state, sessionLink(state, JSON.parse(page.key)[1]) ?? record?.link);
       return owner?.hostId === hostId && owner.threadId === threadId;
     });
-    await Promise.all(matches.map(page => this.suspendPage(page)));
+    await Promise.all(matches.map(page => this.suspendPage(page, { archive: true })));
   }
-  async suspendPage(page) {
-    if (page.retirement) return page.retirement; // Explicit tab deletion wins.
-    if (page.suspension) return page.suspension;
-    page.closing = true; this.resetVisibility(page);
-    page.suspension = (async () => {
-      await this.runtimeState(page, 'stopping');
-      for (const ws of this.viewers(page).keys()) ws.close(1000, 'Conversation archived');
-      if (page.creating) await page.creating.catch(() => {});
-      await this.start();
-      await this.request(page.id, 'close');
-      page.live = false; page.controller = null; this.viewers(page).clear();
-      await this.runtimeState(page, 'absent');
-      // Keep URL/zoom and logical tab. Unarchive may create a fresh native page.
-      page.closing = false;
-    })().finally(() => { page.suspension = null; });
-    return page.suspension;
+  suspendPage(page, options) { return suspendRemotePage(this, page, options); }
+  reclaimCandidates(ownerId, options) { return this.retention.candidates(ownerId, options); }
+  suspendReclaimCandidate(candidate, options) { return this.retention.suspend(candidate, options); }
+  async reclaimOne(ownerId, matches = () => true, current = () => true) {
+    const { idle, waitingConfirmation } = this.reclaimCandidates(ownerId, { respectGrace: false });
+    for (const candidate of [...idle, ...waitingConfirmation]) {
+      if (!current()) return 'changed';
+      const page = this.pages.get(candidate.key);
+      // Never queue reclamation behind an activation. A quota caller may
+      // already hold another page slot, and admitted work gets precedence.
+      if (!page || this.attachments.has(page.key) || !matches(page)) continue;
+      try {
+        const released = await this.suspendReclaimCandidate(candidate, {
+          respectGrace: false,
+          current: () => matches(page) && current(),
+        });
+        if (released) return 'released';
+      } catch (error) {
+        if (error.outcome !== 'not-dispatched') return 'unconfirmed';
+      }
+    }
+    return 'no-candidate';
+  }
+  /** Try the atomic admission first: ownership errors, replay and saved-tab
+   * limits cannot evict a native page as a side effect of failing admission. */
+  async withPageCapacity(ownerId, authorize, admit) {
+    const attempted = new Set();
+    for (;;) {
+      try { return await admit(); }
+      catch (error) {
+        const personal = error.code === 'ACCOUNT_CAPACITY';
+        if ((!personal && error.code !== 'RUNTIME_CAPACITY') || attempted.has(error.code)) throw error;
+        attempted.add(error.code);
+        const accountUsed = () => this.store.account(ownerId).pages.filter(occupied).length;
+        const full = () => personal ? accountUsed() >= 16 : accountUsed() < 16 && this.store.accounts.used >= 64;
+        const authorized = () => { authorize(); return full(); };
+        if (!authorized()) continue;
+        const result = await this.reclaimOne(personal ? ownerId : undefined, undefined, authorized);
+        authorize();
+        if (result !== 'released' && full()) throw error;
+      }
+    }
   }
   async reserve(ownerId, key, input, authorize) {
-    return this.commit(draft => {
+    return this.withPageCapacity(ownerId, authorize, () => this.commit(draft => {
       authorize(); this.assertConversation(ownerId, key);
       if (draft.retired.includes(key)) throw sessionError('SESSION_CLOSED', 'Browser tab is closed');
       let record = draft.pages.find(p => p.key === key);
@@ -255,6 +332,7 @@ export class RemoteBrowserService {
       const page = this.pages.get(key);
       if (record?.runtime?.kind === 'unknown' && !page?.live)
         throw sessionError('RUNTIME_UNKNOWN', 'Browser page outcome is being reconciled; reconnect to check again', true);
+      if (!record && draft.pages.length >= 256) throw sessionError('SESSION_CAPACITY', 'Your saved browser session limit (256) is reached; close a session in Browser resources');
       if (!record || !occupied(record)) {
         const used = draft.pages.filter(occupied);
         if (used.filter(p => p.ownerId === ownerId).length >= 16)
@@ -263,7 +341,6 @@ export class RemoteBrowserService {
           throw sessionError('RUNTIME_CAPACITY', 'Shared browser capacity (64) is full; use Browser resources to manage your pages', true);
       }
       if (!record) {
-        if (draft.pages.filter(p => p.ownerId === ownerId).length >= 256) throw sessionError('SESSION_CAPACITY', 'Your saved browser session limit (256) is reached; close a session in Browser resources');
         record = { id: createHash('sha256').update(key).digest('hex'), key, ownerId, lifecycle: 'open',
           createdAt: Date.now(), version: 0, url: checkpointUrl(input.initialUrl ?? null), zoom: 100, viewport: input.viewport, runtime: { kind: 'absent', generation: 0 } };
         draft.pages.push(record);
@@ -271,20 +348,25 @@ export class RemoteBrowserService {
       if (link) record.link = link;
       if (!page?.live) {
         const generation = (record.runtime?.generation ?? 0) + 1;
-        record.runtime = { kind: 'starting', generation, operationId: randomUUID() };
+        record.runtime = { ...record.runtime, kind: 'starting', generation, operationId: randomUUID() };
       }
       record.version = (record.version ?? 0) + 1;
       return structuredClone(record);
-    }, { ownerId, keys: [key] });
+    }, { ownerId, keys: [key] }));
   }
-  async runtimeState(page, kind, epoch = page.runtimeEpoch ?? 0) {
+  async runtimeState(page, kind, epoch = page.runtimeEpoch ?? 0, { suspended, checkpoint, guard = () => {} } = {}) {
     return this.commit(draft => {
+      guard();
       const record = draft.pages.find(p => p.key === page.key);
       if (!record || (page.runtimeEpoch ?? 0) !== epoch) return;
       // A close intent wins over every late create/config ACK.
-      if (record.lifecycle !== 'open' && kind === 'live') return;
+      if (record.lifecycle !== 'open') {
+        if (kind === 'absent') record.closeNativeAbsent = true;
+        return;
+      }
       record.runtime = { ...record.runtime, kind };
-      if (kind === 'live') { record.url = page.url; record.viewport = page.viewport; record.zoom = page.zoom; }
+      if (suspended !== undefined) record.runtime.suspended = suspended;
+      if (kind === 'live' || checkpoint) { record.url = page.url; record.viewport = page.viewport; record.zoom = page.zoom; }
     }, { ownerId: page.ownerId });
   }
   checkpoint(key) {
@@ -568,7 +650,7 @@ export class RemoteBrowserService {
       return { ...value, deferred: false };
     });
   }
-  invokeAutomation(binding, method, input, options) { return invokeWithReceipt(this, binding, method, input, options, () => invokeRemoteAutomation(this, binding, method, input, options)); }
+  invokeAutomation(binding, method, input, options) { return invokeRemoteAutomation(this, binding, method, input, options); }
   keyframe(page, bucket = 'fast') {
     const input = page.productionDemand ? { bucket } : undefined;
     void this.request(page.id, 'keyframe', input).catch(() => {});
@@ -576,7 +658,7 @@ export class RemoteBrowserService {
     // One shared delayed refresh guarantees a decodable keyframe even at idle.
     const timer = bucket === 'slow' ? 'slowKeyTimer' : 'keyTimer';
     if (!page[timer]) {
-      page[timer] = setTimeout(() => { page[timer] = null; if (!page.closing && page.painted) void this.request(page.id, 'keyframe', input).catch(() => {}); }, 550);
+      page[timer] = setTimeout(() => { page[timer] = null; if (!page.suspending && !page.closing && page.live && page.painted) void this.request(page.id, 'keyframe', input).catch(() => {}); }, 550);
       page[timer].unref();
     }
   }
@@ -585,7 +667,7 @@ export class RemoteBrowserService {
     if (page.displayRateUnsupported) return;
     const native = this.child;
     const fps = Math.max(5, ...[...this.viewers(page).values()].filter(viewer => viewer.visible).map(viewer => viewer.decodeFps ?? 30));
-    if (page.closing || !page.live || page.displayFps === fps) return;
+    if (page.suspending || page.closing || !page.live || page.displayFps === fps) return;
     page.displayFps = fps;
     void this.request(page.id, 'display-rate', { fps }).catch(error => {
       if (this.child !== native) return;
@@ -594,13 +676,13 @@ export class RemoteBrowserService {
     });
   }
   production(page) {
-    if (page.closing || !page.live) return;
+    if (page.suspending || page.closing || !page.live) return;
     const plan = this.display.production(page), signature = JSON.stringify(plan), now = performance.now();
     if (page.productionSignature === signature && now - (page.productionSent ?? -Infinity) < 500) return;
     page.productionPending = { plan, signature };
     if (page.productionJob) return;
     const generation = page.visibilityGeneration ?? 0, native = this.child;
-    const current = () => !page.closing && page.live && this.child === native && (page.visibilityGeneration ?? 0) === generation;
+    const current = () => !page.suspending && !page.closing && page.live && this.child === native && (page.visibilityGeneration ?? 0) === generation;
     page.productionJob = (async () => {
       while (current() && page.productionPending) {
         const next = page.productionPending; page.productionPending = null;
@@ -626,7 +708,7 @@ export class RemoteBrowserService {
   visibility(page) {
     if (page.visibilityJob) return page.visibilityJob;
     const generation = page.visibilityGeneration ?? 0, child = this.child;
-    const current = () => !this.closed && !page.closing && page.live
+    const current = () => !this.closed && !page.suspending && !page.closing && page.live
       && this.child === child && (page.visibilityGeneration ?? 0) === generation;
     const job = (async () => {
       let failures = 0;
@@ -678,7 +760,10 @@ export class RemoteBrowserService {
       const token = page.controlToken;
       page.controller = null; page.controlToken = null; page.controlKind = null; page.controlEpoch = (page.controlEpoch ?? 0) + 1;
       for (const request of this.requests.values()) if (request.page === page.id && request.method === 'automation' && request.control === token) request.cancel?.();
-      if (!page.closing) void this.controlQueue(page, () => this.request(page.id, 'control', { token: null })).catch(() => {});
+      if (!page.closing && page.live) void this.controlQueue(page, () => {
+        if (page.closing || !page.live || this.store.accounts.page(page.key)?.runtime?.kind === 'stopping') return;
+        return this.request(page.id, 'control', { token: null });
+      }).catch(() => {});
     }
     this.controlChanged(page);
     if (!page.closing) void this.visibility(page).catch(() => {});
@@ -724,10 +809,11 @@ export class RemoteBrowserService {
           throw unavailable('Browser owner unavailable; reconnecting');
         }
         if (this.closed) { child.kill(); throw new Error('Browser service closed'); }
+        this.resetPressure();
         this.child = child; this.isolated = false;
         const retire = event => {
           if (this.child !== child) return;
-          this.child = null; this.starting = null; this.diagnose(event);
+          this.child = null; this.starting = null; this.resetPressure(); this.diagnose(event);
           for (const request of this.requests.values()) { clearTimeout(request.timer); request.reject(Object.assign(unavailable('Browser owner disconnected'), { retryable: false, outcome: 'unknown' })); }
           this.requests.clear();
           for (const page of this.pages.values()) {
@@ -738,9 +824,9 @@ export class RemoteBrowserService {
           child.kill();
         };
         child.on('error', () => retire('owner_transport_error')); child.on('exit', () => retire('owner_detached'));
-        child.on('message', message => { if (this.child !== child) return;
+        child.on('message', (message, source) => { if (this.child !== child) return;
           if (message.type === 'owner-failure') this.lastBrowserFailure = { event: 'owner_exited', native: message.native };
-          else this.receive(message);
+          else this.receiveFromOwner(child, message, source);
         });
         // Only durable logical pages may adopt a live native page. Unknown
         // native IDs are orphans, never a source of new authorization.
@@ -753,7 +839,7 @@ export class RemoteBrowserService {
           const inventoryComplete = child.inventoryComplete !== false;
           const inventory = new Map(child.inventory.map(config => [config.id, config]));
           for (const page of this.pages.values()) {
-            const config = inventory.get(page.id); if (!config) continue;
+            const config = inventory.get(page.id); if (!config || this.store.accounts.page(page.key)?.runtime?.suspended) continue;
             inventory.delete(page.id); page.live = true; page.painted = false; page.document = config.document;
             page.viewport = { width: config.width, height: config.height, deviceProfile: config.deviceProfile };
             page.url = checkpointUrl(config.navigation?.url); page.controller = null; page.controlToken = null; page.controlKind = null;
@@ -774,7 +860,7 @@ export class RemoteBrowserService {
               record.runtime = { ...record.runtime, kind };
             }
           }, { resourcesOnly: true });
-          requireOwner();
+          requireOwner(); this.pressureReady = true;
           return;
         } catch (error) { retire('owner_recovery_failed'); throw error; }
       }
@@ -801,12 +887,14 @@ export class RemoteBrowserService {
           '-p', 'BindReadOnlyPaths=' + this.directory + ':/opt/opencraft-browser',
           '-p', 'Environment=OPENCRAFT_BROWSER_DATA_DIR=/var/lib/' + state,
           '-p', 'Environment=HOME=/var/lib/' + state,
+          '--setenv=OPENCRAFT_BROWSER_PRESSURE_SAMPLE_MS=' + this.pressureOptions.sampleIntervalMs,
           '/usr/bin/env', '/opt/opencraft-browser/electron/electron', ...flags, '/opt/opencraft-browser/worker.cjs'],
           { env, stdio: ['pipe', 'pipe', 'pipe'] });
       } else {
         child = this.spawnImpl(this.executable, [...flags, ...(this.allowNoSandbox ? ['--no-sandbox'] : []), join(this.directory, 'worker.cjs')],
           { env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'json' });
       }
+      this.resetPressure();
       this.child = child;
       const diagnostics = nativeDiagnostics.createNativeDiagnostics();
       let failure;
@@ -814,6 +902,7 @@ export class RemoteBrowserService {
       const retire = event => {
         if (this.child !== child) return;
         this.child = null; this.starting = null; this.nativeReconciled = false;
+        this.resetPressure();
         failure = { event, native: diagnostics.snapshot() };
         this.lastBrowserFailure = failure;
         if (!this.closed) this.diagnose(event);
@@ -836,7 +925,7 @@ export class RemoteBrowserService {
       // A write callback does not consume Writable's separate error event.
       // Keep handlers after bootstrap/close so late EPIPE cannot kill Gateway.
       for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.on('error', () => retire('transport_error'));
-      child.on('message', message => { if (this.child === child) this.receive(message); });
+      child.on('message', message => this.receiveFromOwner(child, message));
       if (isolated) {
         const lines = createInterface({ input: child.stdout });
         lines.on('error', () => retire('transport_error'));
@@ -875,7 +964,7 @@ export class RemoteBrowserService {
             requireNative();
             for (const record of draft.pages) record.runtime = { ...record.runtime, kind: 'absent' };
           }, { resourcesOnly: true });
-          requireNative(); this.nativeReconciled = true;
+          requireNative(); this.nativeReconciled = true; this.pressureReady = true;
         }
       } catch (error) { retire('startup_failed'); throw error; }
     })();
@@ -988,7 +1077,7 @@ export class RemoteBrowserService {
         if (pending >= 128) { this.diagnose('input_backlog'); ws.close(1013, 'Browser input backlog; reconnecting'); return; }
         let message;
         pending++;
-        let releaseAttachment;
+        let releaseAttachment, settleOperation;
         try {
           authorize(); message = JSON.parse(bytes.toString());
           if (typeof message.id !== 'string' || message.id.length > 100) throw new Error('Invalid request id');
@@ -1040,12 +1129,19 @@ export class RemoteBrowserService {
               for (const old of this.viewers(existing).keys()) { this.detach(existing, old); old.close(4009, 'Browser viewer transferred'); }
             }
             if (existing && this.viewers(existing).size >= 16) throw new Error('Browser viewer limit reached');
+            const attach = target => {
+              page = target;
+              this.viewers(page).set(ws, { visible: !modern || message.input.visible === true, visibilityEpoch: 0, modern, documentInput: message.input.documentInput === true, inputAcknowledgements: message.input.inputAcknowledgements === true, authorize, abort: new AbortController(), ready: false });
+            };
+            if (existing && this.store.accounts.page(key)?.runtime?.suspended) {
+              attach(existing);
+              reply(message.id, { ...existing.viewport, zoom: existing.zoom, suspended: true, resumed: true, multiView: true,
+                control: this.controlState(existing, ws), navigation: { url: existing.url ?? 'about:blank', canGoBack: false, canGoForward: false, isLoading: false } });
+              opening = false; return;
+            }
             try {
               await this.activatePage({ ownerId, key, input: message.input, modern, authorize,
-                attach: target => {
-                  page = target;
-                  this.viewers(page).set(ws, { visible: !modern || message.input.visible === true, visibilityEpoch: 0, modern, documentInput: message.input.documentInput === true, inputAcknowledgements: message.input.inputAcknowledgements === true, authorize, abort: new AbortController(), ready: false });
-                },
+                attach,
                 detach: target => this.detach(target, ws),
                 finish: async (target, { config, resumed, restored, initialized }) => {
                   if (target.closing) throw sessionError('SESSION_CLOSING', 'Browser tab is closing');
@@ -1071,6 +1167,17 @@ export class RemoteBrowserService {
             if (original?.page === target) original.abort.abort();
             reply(message.id); return;
           }
+          if (message.method === 'close') {
+            await this.retire(target, ws, { admit: authorize }); if (page === target) page = null;
+            authorize(); reply(message.id); ws.close(1000, 'Browser tab closed'); return;
+          }
+          if (!target.live || target.closing || target.suspending || this.store.accounts.page(target.key)?.runtime?.suspended) {
+            if (message.method === 'visible') { viewer.visible = message.input?.visible === true; return; }
+            if (['keyframe', 'mediaFeedback'].includes(message.method)) return;
+            if (message.method === 'layoutViewport') { reply(message.id, { deferred: true }); return; }
+            throw sessionError('BROWSER_SUSPENDED', 'Browser tab has no active page', true);
+          }
+          settleOperation = trackPageOperation(target);
           if (message.method === 'mediaDiagnostics') {
             const config = await this.request(target.id, 'snapshot'); authorize();
             reply(message.id, { media: this.display.snapshot(ws), productionDemand: !!target.productionDemand, native: config.production ?? null }); return;
@@ -1079,11 +1186,6 @@ export class RemoteBrowserService {
           if (message.method === 'control') { reply(message.id, await this.control(target, ws, message.input, authorize)); return; }
           if (message.method === 'layoutViewport') { reply(message.id, await this.layoutViewport(target, ws, message.input, authorize)); return; }
           if (!methods.has(message.method)) throw new Error('Unsupported browser command');
-          if (message.method === 'close') {
-            await this.retire(target, ws, { admit: authorize }); if (page === target) page = null;
-            authorize(); reply(message.id); ws.close(1000, 'Browser tab closed'); return;
-          }
-          if (target.closing) throw new Error('Browser tab is closing');
           if (message.method === 'visible') {
             viewer.visible = message.input?.visible === true;
             if (!viewer.visible) viewer.visibilityEpoch = (viewer.visibilityEpoch ?? 0) + 1;
@@ -1126,7 +1228,7 @@ export class RemoteBrowserService {
           if (message?.method === 'visible' && error.code === 'BROWSER_UNAVAILABLE')
             ws.close(1013, 'Browser display unavailable; reconnecting');
         }
-        finally { releaseAttachment?.(); pending--; }
+        finally { settleOperation?.(); releaseAttachment?.(); pending--; }
       });
       ws.on('close', code => {
         this.presentationObservers.delete(ws); this.metadataObservers.delete(ws); this.metadataPeers.delete(ws);
@@ -1142,6 +1244,8 @@ export class RemoteBrowserService {
     if (this.closed) return this.persistence;
     if (this.loaded) void this.persist().catch(() => {});
     this.closed = true;
+    this.retention.close();
+    this.resetPressure();
     this.display.close();
     this.cancelStartup?.();
     this.diagnose('gateway_shutdown');
