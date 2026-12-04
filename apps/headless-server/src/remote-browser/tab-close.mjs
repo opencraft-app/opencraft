@@ -45,28 +45,31 @@ export async function closeRemoteTab(service, binding, { tabId }, { signal } = {
   if (page.retirement || record.lifecycle === 'closing') {
     await waitForRetirement(service.retire(page), signal); return { tabId, closed: true };
   }
-  const native = service.child, epoch = page.runtimeEpoch ?? 0;
-  const participant = Object.freeze({ kind: 'service-agent' }); let token, committed = false;
-  const current = () => !page.closing && service.pages.get(record.key) === page && service.child === native && (page.runtimeEpoch ?? 0) === epoch
-    && (token === undefined || page.controller === participant && page.controlToken === token);
-  const validate = () => { owns(); if (!current()) throw Object.assign(sessionError('CONTROL_LOST', 'Browser close admission expired'), { outcome: 'not-dispatched' }); };
-  try {
-    validate();
-    if (page.live) {
-      const control = await service.changeControl(page, participant, { action: 'agent' }, validate, current);
-      token = control.token; validate();
-    } else if (page.controller) throw Object.assign(sessionError('CONTROL_BUSY', 'Browser is controlled elsewhere'), { outcome: 'not-dispatched' });
-    const { retirement } = await service.controlQueue(page, async () => {
+  const prepare = async commit => {
+    const native = service.child, epoch = page.runtimeEpoch ?? 0;
+    const participant = Object.freeze({ kind: 'service-agent' }); let token, committed = false;
+    const current = () => !page.closing && service.pages.get(record.key) === page && service.child === native && (page.runtimeEpoch ?? 0) === epoch
+      && (token === undefined || page.controller === participant && page.controlToken === token);
+    const validate = () => { owns(); if (!current()) throw Object.assign(sessionError('CONTROL_LOST', 'Browser close admission expired'), { outcome: 'not-dispatched' }); };
+    try {
       validate();
-      const retirement = service.retire(page, undefined, { admit: validate, threadId: binding.threadId });
-      void retirement.catch(() => {});
-      await page.retirementIntent; return { retirement };
-    });
-    committed = true;
-    await waitForRetirement(retirement, signal); return { tabId, closed: true };
-  } finally {
-    if (!committed && !page.closing && token && page.controller === participant && page.controlToken === token)
-      await service.changeControl(page, participant, { action: 'release', token }, () => {}, () => !service.closed && !page.closing && service.pages.get(record.key) === page)
-        .catch(error => { throw Object.assign(error, { retryable: false, outcome: 'unknown' }); });
-  }
+      if (page.live) {
+        const control = await service.changeControl(page, participant, { action: 'agent' }, validate, current);
+        token = control.token; validate();
+      } else if (page.controller) throw Object.assign(sessionError('CONTROL_BUSY', 'Browser is controlled elsewhere'), { outcome: 'not-dispatched' });
+      const intent = await service.controlQueue(page, () => commit(validate));
+      committed = true;
+      return intent;
+    } finally {
+      if (!committed && !page.closing && token && page.controller === participant && page.controlToken === token)
+        await service.changeControl(page, participant, { action: 'release', token }, () => {}, () => !service.closed && !page.closing && service.pages.get(record.key) === page)
+          .catch(error => { throw Object.assign(error, { retryable: false, outcome: 'unknown' }); });
+    }
+  };
+  const retirement = service.retire(page, undefined, { prepare, threadId: binding.threadId });
+  // A caller cancelled before the intent must still receive its admission
+  // error. Only committed retirement continues independently of that caller.
+  void retirement.catch(() => {});
+  await page.retirementIntent;
+  await waitForRetirement(retirement, signal); return { tabId, closed: true };
 }

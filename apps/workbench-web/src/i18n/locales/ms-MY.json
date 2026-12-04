@@ -385,6 +385,7 @@
   "browser.permissions": "Kebenaran tapak",
   "browser.presentation.failed": "Tidak dapat memaparkan halaman ini",
   "browser.presentation.loading": "Membuka halaman…",
+  "browser.presentation.suspended": "Tab digantung",
   "browser.reload": "Muat semula",
   "browser.reopen": "Tab ini boleh ditutup dan dibuka semula.",
   "browser.resources.capacity": "Halaman diperuntukkan: {used}/{limit} · Kapasiti dikongsi: {total}/{maximum}",

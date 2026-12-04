@@ -18,16 +18,18 @@ import { acquireBrowserStateWriter, sessionError, sessionLink, sessionLinkIndex,
 import { BrowserStateStore } from './remote-browser/state-store.mjs';
 import { startBrowserOwner } from './remote-browser-owner.mjs';
 import { invokeRemoteAutomation } from './remote-browser/automation-service.mjs';
-import { activateRemotePage, acquirePageActivation } from './remote-browser/page-lifecycle.mjs';
-import { bindBrowserInvocation, invokeWithReceipt } from './remote-browser/operation-receipts.mjs';
+import { activateRemotePage, acquirePageActivation, suspendRemotePage, trackPageOperation } from './remote-browser/page-lifecycle.mjs';
+import { bindBrowserInvocation } from './remote-browser/operation-receipts.mjs';
 import { presentRemoteTab, acknowledgePresentation } from './remote-browser/tab-presentation.mjs';
 import { createRemoteTab } from './remote-browser/tab-creation.mjs';
 import { retireRemotePage, commitRemoteRetirement } from './remote-browser/tab-retirement.mjs';
 import { closeRemoteTab } from './remote-browser/tab-close.mjs';
+import { releaseRemoteTab } from './remote-browser/tab-release.mjs';
 import { referenceLookup, referenceFacts, validateReferences } from './remote-browser/retirement-selection.mjs';
 import { retirementFacts, retirementSnapshot } from './remote-browser/retirement-facts.mjs';
 
 const methods = new Set(['viewport', 'navigate', 'reload', 'stop', 'back', 'forward', 'visible', 'keyframe', 'capture', 'annotation-overlay', 'zoom', 'input', 'text', 'ime', 'copy', 'automation', 'close']);
+const runtimeStatus = record => record.runtime?.suspended && record.runtime.kind === 'absent' ? 'suspended' : record.runtime?.kind ?? 'unknown';
 const quietMethods = new Set(['visible', 'keyframe', 'input', 'text']);
 const unavailable = message => Object.assign(new Error(message), { code: 'BROWSER_UNAVAILABLE', retryable: true });
 const interruptedRequest = (request, message) => Object.assign(unavailable(message),
@@ -133,22 +135,25 @@ export class RemoteBrowserService {
     if (!/^[a-zA-Z0-9-]{20,128}$/.test(input?.lease ?? '')) throw new Error('Invalid browser lease');
     await this.load(); authorize();
     const key = JSON.stringify([ownerId, input.lease]), page = this.pages.get(key);
-    if (!page || page.closing || await this.store.hasRetirement(key)) return null;
+    if (!page || page.closing || this.store.accounts.page(key)?.runtime?.suspended || await this.store.hasRetirement(key)) return null;
     // Attach to the owner inventory; never create/resume a physical page or viewer.
     await this.start(); authorize();
-    if (!page.live || this.pages.get(key) !== page || page.closing) return null;
-    const capabilities = await this.request(page.id, 'snapshot'); authorize();
-    if (capabilities.presentationVersion !== 1) return null;
-    const value = readPresentation(await this.request(page.id, 'presentation'));
-    authorize();
-    if (this.pages.get(key) !== page || page.closing || value && page.document && value.document !== page.document) return null;
-    return value?.revision === input.revision ? { version: 1, unchanged: true, revision: value.revision } : value;
+    if (!page.live || this.pages.get(key) !== page || page.closing || page.suspending) return null;
+    const settle = trackPageOperation(page);
+    try {
+      const capabilities = await this.request(page.id, 'snapshot'); authorize();
+      if (capabilities.presentationVersion !== 1) return null;
+      const value = readPresentation(await this.request(page.id, 'presentation'));
+      authorize();
+      if (this.pages.get(key) !== page || page.closing || value && page.document && value.document !== page.document) return null;
+      return value?.revision === input.revision ? { version: 1, unchanged: true, revision: value.revision } : value;
+    } finally { settle(); }
   }
   async catalog(ownerId, authorize) {
     await this.load(); await this.store.tail; authorize();
     return { sessions: this.store.account(ownerId).pages.filter(p => p.lifecycle !== 'closed').map(p => ({
       sessionId: p.id, lease: JSON.parse(p.key)[1], lifecycle: p.lifecycle,
-      runtime: p.runtime?.kind ?? 'unknown', link: p.link ?? null, url: p.url,
+      runtime: runtimeStatus(p), link: p.link ?? null, url: p.url,
       createdAt: p.createdAt ?? null,
     })), capacity: { limit: 64, used: this.store.accounts.used, accountLimit: 16,
       accountUsed: this.store.account(ownerId).pages.filter(occupied).length } };
@@ -164,6 +169,7 @@ export class RemoteBrowserService {
   }
   presentTab(binding, input, options) { return presentRemoteTab(this, binding, input, options); }
   closeTab(binding, input, options) { return closeRemoteTab(this, binding, input, options); }
+  releaseTab(binding, input, options) { return releaseRemoteTab(this, binding, input, options); }
   metadataChanged(ownerId, change) {
     if (change) { this.publishMetadata(ownerId, change.origin, change.key, change.value, change.keyRevision, change.revision, change.sideChatDirectory); return; }
     const state = this.store.account(ownerId).states[0]?.[1];
@@ -183,7 +189,7 @@ export class RemoteBrowserService {
       const record = this.store.account(ownerId).pages.find(page => page.key === entry.key);
       if (!record || record.lifecycle !== 'open' || entry.link.hostId !== hostId || !scopes.has(entry.link.scopeId)) return [];
       return [{ tabId: entry.link.tabId, pageId: entry.link.pageId, lease: JSON.parse(entry.key)[1], scopeId: entry.link.scopeId,
-        url: record.url, runtime: record.runtime?.kind ?? 'unknown' }];
+        url: record.url, runtime: runtimeStatus(record) }];
     });
   }
   assertConversation(ownerId, key) {
@@ -220,29 +226,13 @@ export class RemoteBrowserService {
       const state = this.states.get(page.ownerId), record = this.store.accounts.page(page.key);
       // A committed positive absence needs no command against a retired owner.
       // Unknown/starting/stopping pages are still reconciled, never inferred gone.
-      if (!page.live && !page.creating && record?.runtime?.kind === 'absent') return false;
+      if (!page.live && !page.creating && record?.runtime?.kind === 'absent' && !this.viewers(page).size) return false;
       const owner = browserConversation(state, sessionLink(state, JSON.parse(page.key)[1]) ?? record?.link);
       return owner?.hostId === hostId && owner.threadId === threadId;
     });
-    await Promise.all(matches.map(page => this.suspendPage(page)));
+    await Promise.all(matches.map(page => this.suspendPage(page, { archive: true })));
   }
-  async suspendPage(page) {
-    if (page.retirement) return page.retirement; // Explicit tab deletion wins.
-    if (page.suspension) return page.suspension;
-    page.closing = true; this.resetVisibility(page);
-    page.suspension = (async () => {
-      await this.runtimeState(page, 'stopping');
-      for (const ws of this.viewers(page).keys()) ws.close(1000, 'Conversation archived');
-      if (page.creating) await page.creating.catch(() => {});
-      await this.start();
-      await this.request(page.id, 'close');
-      page.live = false; page.controller = null; this.viewers(page).clear();
-      await this.runtimeState(page, 'absent');
-      // Keep URL/zoom and logical tab. Unarchive may create a fresh native page.
-      page.closing = false;
-    })().finally(() => { page.suspension = null; });
-    return page.suspension;
-  }
+  suspendPage(page, options) { return suspendRemotePage(this, page, options); }
   async reserve(ownerId, key, input, authorize) {
     return this.commit(draft => {
       authorize(); this.assertConversation(ownerId, key);
@@ -271,20 +261,25 @@ export class RemoteBrowserService {
       if (link) record.link = link;
       if (!page?.live) {
         const generation = (record.runtime?.generation ?? 0) + 1;
-        record.runtime = { kind: 'starting', generation, operationId: randomUUID() };
+        record.runtime = { ...record.runtime, kind: 'starting', generation, operationId: randomUUID() };
       }
       record.version = (record.version ?? 0) + 1;
       return structuredClone(record);
     }, { ownerId, keys: [key] });
   }
-  async runtimeState(page, kind, epoch = page.runtimeEpoch ?? 0) {
+  async runtimeState(page, kind, epoch = page.runtimeEpoch ?? 0, { suspended, checkpoint, guard = () => {} } = {}) {
     return this.commit(draft => {
+      guard();
       const record = draft.pages.find(p => p.key === page.key);
       if (!record || (page.runtimeEpoch ?? 0) !== epoch) return;
       // A close intent wins over every late create/config ACK.
-      if (record.lifecycle !== 'open' && kind === 'live') return;
+      if (record.lifecycle !== 'open') {
+        if (kind === 'absent') record.closeNativeAbsent = true;
+        return;
+      }
       record.runtime = { ...record.runtime, kind };
-      if (kind === 'live') { record.url = page.url; record.viewport = page.viewport; record.zoom = page.zoom; }
+      if (suspended !== undefined) record.runtime.suspended = suspended;
+      if (kind === 'live' || checkpoint) { record.url = page.url; record.viewport = page.viewport; record.zoom = page.zoom; }
     }, { ownerId: page.ownerId });
   }
   checkpoint(key) {
@@ -568,7 +563,7 @@ export class RemoteBrowserService {
       return { ...value, deferred: false };
     });
   }
-  invokeAutomation(binding, method, input, options) { return invokeWithReceipt(this, binding, method, input, options, () => invokeRemoteAutomation(this, binding, method, input, options)); }
+  invokeAutomation(binding, method, input, options) { return invokeRemoteAutomation(this, binding, method, input, options); }
   keyframe(page, bucket = 'fast') {
     const input = page.productionDemand ? { bucket } : undefined;
     void this.request(page.id, 'keyframe', input).catch(() => {});
@@ -576,7 +571,7 @@ export class RemoteBrowserService {
     // One shared delayed refresh guarantees a decodable keyframe even at idle.
     const timer = bucket === 'slow' ? 'slowKeyTimer' : 'keyTimer';
     if (!page[timer]) {
-      page[timer] = setTimeout(() => { page[timer] = null; if (!page.closing && page.painted) void this.request(page.id, 'keyframe', input).catch(() => {}); }, 550);
+      page[timer] = setTimeout(() => { page[timer] = null; if (!page.suspending && !page.closing && page.live && page.painted) void this.request(page.id, 'keyframe', input).catch(() => {}); }, 550);
       page[timer].unref();
     }
   }
@@ -585,7 +580,7 @@ export class RemoteBrowserService {
     if (page.displayRateUnsupported) return;
     const native = this.child;
     const fps = Math.max(5, ...[...this.viewers(page).values()].filter(viewer => viewer.visible).map(viewer => viewer.decodeFps ?? 30));
-    if (page.closing || !page.live || page.displayFps === fps) return;
+    if (page.suspending || page.closing || !page.live || page.displayFps === fps) return;
     page.displayFps = fps;
     void this.request(page.id, 'display-rate', { fps }).catch(error => {
       if (this.child !== native) return;
@@ -594,13 +589,13 @@ export class RemoteBrowserService {
     });
   }
   production(page) {
-    if (page.closing || !page.live) return;
+    if (page.suspending || page.closing || !page.live) return;
     const plan = this.display.production(page), signature = JSON.stringify(plan), now = performance.now();
     if (page.productionSignature === signature && now - (page.productionSent ?? -Infinity) < 500) return;
     page.productionPending = { plan, signature };
     if (page.productionJob) return;
     const generation = page.visibilityGeneration ?? 0, native = this.child;
-    const current = () => !page.closing && page.live && this.child === native && (page.visibilityGeneration ?? 0) === generation;
+    const current = () => !page.suspending && !page.closing && page.live && this.child === native && (page.visibilityGeneration ?? 0) === generation;
     page.productionJob = (async () => {
       while (current() && page.productionPending) {
         const next = page.productionPending; page.productionPending = null;
@@ -626,7 +621,7 @@ export class RemoteBrowserService {
   visibility(page) {
     if (page.visibilityJob) return page.visibilityJob;
     const generation = page.visibilityGeneration ?? 0, child = this.child;
-    const current = () => !this.closed && !page.closing && page.live
+    const current = () => !this.closed && !page.suspending && !page.closing && page.live
       && this.child === child && (page.visibilityGeneration ?? 0) === generation;
     const job = (async () => {
       let failures = 0;
@@ -678,7 +673,10 @@ export class RemoteBrowserService {
       const token = page.controlToken;
       page.controller = null; page.controlToken = null; page.controlKind = null; page.controlEpoch = (page.controlEpoch ?? 0) + 1;
       for (const request of this.requests.values()) if (request.page === page.id && request.method === 'automation' && request.control === token) request.cancel?.();
-      if (!page.closing) void this.controlQueue(page, () => this.request(page.id, 'control', { token: null })).catch(() => {});
+      if (!page.closing && page.live) void this.controlQueue(page, () => {
+        if (page.closing || !page.live || this.store.accounts.page(page.key)?.runtime?.kind === 'stopping') return;
+        return this.request(page.id, 'control', { token: null });
+      }).catch(() => {});
     }
     this.controlChanged(page);
     if (!page.closing) void this.visibility(page).catch(() => {});
@@ -753,7 +751,7 @@ export class RemoteBrowserService {
           const inventoryComplete = child.inventoryComplete !== false;
           const inventory = new Map(child.inventory.map(config => [config.id, config]));
           for (const page of this.pages.values()) {
-            const config = inventory.get(page.id); if (!config) continue;
+            const config = inventory.get(page.id); if (!config || this.store.accounts.page(page.key)?.runtime?.suspended) continue;
             inventory.delete(page.id); page.live = true; page.painted = false; page.document = config.document;
             page.viewport = { width: config.width, height: config.height, deviceProfile: config.deviceProfile };
             page.url = checkpointUrl(config.navigation?.url); page.controller = null; page.controlToken = null; page.controlKind = null;
@@ -988,7 +986,7 @@ export class RemoteBrowserService {
         if (pending >= 128) { this.diagnose('input_backlog'); ws.close(1013, 'Browser input backlog; reconnecting'); return; }
         let message;
         pending++;
-        let releaseAttachment;
+        let releaseAttachment, settleOperation;
         try {
           authorize(); message = JSON.parse(bytes.toString());
           if (typeof message.id !== 'string' || message.id.length > 100) throw new Error('Invalid request id');
@@ -1040,12 +1038,19 @@ export class RemoteBrowserService {
               for (const old of this.viewers(existing).keys()) { this.detach(existing, old); old.close(4009, 'Browser viewer transferred'); }
             }
             if (existing && this.viewers(existing).size >= 16) throw new Error('Browser viewer limit reached');
+            const attach = target => {
+              page = target;
+              this.viewers(page).set(ws, { visible: !modern || message.input.visible === true, visibilityEpoch: 0, modern, documentInput: message.input.documentInput === true, inputAcknowledgements: message.input.inputAcknowledgements === true, authorize, abort: new AbortController(), ready: false });
+            };
+            if (existing && this.store.accounts.page(key)?.runtime?.suspended) {
+              attach(existing);
+              reply(message.id, { ...existing.viewport, zoom: existing.zoom, suspended: true, resumed: true, multiView: true,
+                control: this.controlState(existing, ws), navigation: { url: existing.url ?? 'about:blank', canGoBack: false, canGoForward: false, isLoading: false } });
+              opening = false; return;
+            }
             try {
               await this.activatePage({ ownerId, key, input: message.input, modern, authorize,
-                attach: target => {
-                  page = target;
-                  this.viewers(page).set(ws, { visible: !modern || message.input.visible === true, visibilityEpoch: 0, modern, documentInput: message.input.documentInput === true, inputAcknowledgements: message.input.inputAcknowledgements === true, authorize, abort: new AbortController(), ready: false });
-                },
+                attach,
                 detach: target => this.detach(target, ws),
                 finish: async (target, { config, resumed, restored, initialized }) => {
                   if (target.closing) throw sessionError('SESSION_CLOSING', 'Browser tab is closing');
@@ -1071,6 +1076,17 @@ export class RemoteBrowserService {
             if (original?.page === target) original.abort.abort();
             reply(message.id); return;
           }
+          if (message.method === 'close') {
+            await this.retire(target, ws, { admit: authorize }); if (page === target) page = null;
+            authorize(); reply(message.id); ws.close(1000, 'Browser tab closed'); return;
+          }
+          if (!target.live || target.closing || target.suspending || this.store.accounts.page(target.key)?.runtime?.suspended) {
+            if (message.method === 'visible') { viewer.visible = message.input?.visible === true; return; }
+            if (['keyframe', 'mediaFeedback'].includes(message.method)) return;
+            if (message.method === 'layoutViewport') { reply(message.id, { deferred: true }); return; }
+            throw sessionError('BROWSER_SUSPENDED', 'Browser tab has no active page', true);
+          }
+          settleOperation = trackPageOperation(target);
           if (message.method === 'mediaDiagnostics') {
             const config = await this.request(target.id, 'snapshot'); authorize();
             reply(message.id, { media: this.display.snapshot(ws), productionDemand: !!target.productionDemand, native: config.production ?? null }); return;
@@ -1079,11 +1095,6 @@ export class RemoteBrowserService {
           if (message.method === 'control') { reply(message.id, await this.control(target, ws, message.input, authorize)); return; }
           if (message.method === 'layoutViewport') { reply(message.id, await this.layoutViewport(target, ws, message.input, authorize)); return; }
           if (!methods.has(message.method)) throw new Error('Unsupported browser command');
-          if (message.method === 'close') {
-            await this.retire(target, ws, { admit: authorize }); if (page === target) page = null;
-            authorize(); reply(message.id); ws.close(1000, 'Browser tab closed'); return;
-          }
-          if (target.closing) throw new Error('Browser tab is closing');
           if (message.method === 'visible') {
             viewer.visible = message.input?.visible === true;
             if (!viewer.visible) viewer.visibilityEpoch = (viewer.visibilityEpoch ?? 0) + 1;
@@ -1126,7 +1137,7 @@ export class RemoteBrowserService {
           if (message?.method === 'visible' && error.code === 'BROWSER_UNAVAILABLE')
             ws.close(1013, 'Browser display unavailable; reconnecting');
         }
-        finally { releaseAttachment?.(); pending--; }
+        finally { settleOperation?.(); releaseAttachment?.(); pending--; }
       });
       ws.on('close', code => {
         this.presentationObservers.delete(ws); this.metadataObservers.delete(ws); this.metadataPeers.delete(ws);

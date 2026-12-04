@@ -75,6 +75,7 @@ export async function createRemoteTab(service, binding, input, { signal, require
     if (committed.changed) service.metadataChanged(binding.ownerId);
     const result = await service.activatePage({ ownerId: binding.ownerId, key, input: { metadataRequired: true }, authorize });
     authorize();
+    result.page.lastAgentUseAt = Date.now();
     return { tabId: committed.record.link.tabId, pageId: committed.record.link.pageId, url: result.page.url, visible: false, placement: 'right', runtime: 'live' };
   } catch (error) {
     // A reported failure may follow a known committed draft.
