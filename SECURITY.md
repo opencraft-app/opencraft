@@ -264,3 +264,26 @@ tag. `apps/local-agent-host` still requires the `/api/events.mux` and
 `/api/events.host` downlinks, which the fixed engines replaced with the
 launch-token/signed-cookie browser flow, so the coordinated engine migration
 remains required instead of a dependency-only update.
+
+### Compatible dependency remediation (2026-12-02)
+
+The root workspace adds `ws` 7.5.14 for the 7.x line and selects 8.23.0 under
+`miniflare`
+([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)),
+`terser` 5.51.3
+([GHSA-6jpm-p5cq-9q44](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)),
+and moves `node-forge` from 1.4.3 to 1.4.4
+([GHSA-w73w-hhm4-q25p](https://github.com/advisories/GHSA-w73w-hhm4-q25p)).
+`miniflare` 4.20260730.0 pinned `ws` 8.21.0; the nested override selects the
+8.23.0 release that the workspace already uses. The current lockfile does not
+contain `terser` or `node-forge`; their overrides are refreshed so that a
+future transitive edge cannot select the vulnerable releases.
+
+`npm ci` exits 0 and `npm ls ws --all` reports 8.23.0 for every consumer,
+including `miniflare`. OSV reports no hits for `ws`, `terser` or `node-forge`
+over the 1,323 unique lock entries and 1,281 installed entries. The RelayHub
+workerd suite passes 6/6 against Miniflare and a `ws` echo smoke passes. OSV
+still reports the previously tracked `@opentelemetry/core`, `cross-spawn`,
+`glob`, `minimatch`, `sharp`, `tar` and `undici` findings outside these lines,
+and the root audit still reports 28 existing entries. No audit rule, unrelated
+package version or finding is hidden or exempted.
