@@ -7,6 +7,7 @@ import test from "node:test";
 import { build } from "esbuild";
 import { WebSocketServer, type WebSocket } from "ws";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
+import { serveFetchHttpExchange } from "@opencraft/http-exchange/fetch";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { InterruptedTurnRecovery } from "@opencraft/host-recovery";
 import { TranscriptReadCache } from "@opencraft/native-history-node";
@@ -21,6 +22,15 @@ import { OpenCraftHostQueue } from "../../apps/opencraft-daemon/src/opencraft-ho
 import { OpenCraftHostStateDatabase } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { OpenCraftMessageSenders } from "../../apps/opencraft-daemon/src/opencraft-message-senders.js";
 import type { CodexRuntimeEndpoints } from "../../apps/opencraft-daemon/src/codex-native-core-transport.js";
+import { createProjectAutomations } from "../../apps/headless-server/src/project-automations.mjs";
+import { ActorAccess } from "../../packages/access-control/src/actor-access.js";
+import { ActorStore } from "../../packages/access-control/src/actors.js";
+import type { Automation, AutomationRun } from "../../packages/access-control/src/automation.js";
+import type { AutomationDelivery } from "../../packages/access-control/src/automation-ledger.js";
+import { Collaboration, CollaborationHttpApi } from "../../packages/access-control/src/collaboration.js";
+import { OrchestrationRuntimeWorker } from "../../packages/access-control/src/orchestration-runtime-store.js";
+import { ThreadOrchestrationBroker } from "../../packages/access-control/src/thread-orchestration-broker.js";
+import { openServerDatabase } from "../../packages/storage-node/src/server/index.js";
 import { createThreadParticipantsMetadata } from "../../plugins/thread-participants/src/server.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 
@@ -56,6 +66,8 @@ interface RegressionFixtureOptions {
   readonly separateRuntimeSocket?: boolean;
   readonly createThreadMetadata?: Parameters<typeof createServerCodexBridgeHost>[0]["createThreadMetadata"];
   readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
+  readonly collaborationInput?: Parameters<typeof createServerCodexBridgeHost>[0]["collaborationInput"];
+  readonly holdNativeTurn?: (frame: Frame) => boolean;
   readonly extraSessions?: (root: string) => Array<[string, Frame]>;
   readonly onTurnsList?: (frame: Frame, session: Frame) => Frame | undefined | Promise<Frame | undefined>;
   readonly onItemsList?: (frame: Frame, session: Frame) => Frame | undefined;
@@ -368,7 +380,9 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
           content: frame.params.input ?? [],
         };
         const answer = { id: `a-${sequence}`, type: "agentMessage", text: "ack", phase: "final_answer" };
-        current.turns.push({ id: turnId, status: "completed", error: null, items: [item, answer] });
+        const held = options.holdNativeTurn?.(frame) === true;
+        current.turns.push({ id: turnId, status: held ? "inProgress" : "completed", error: null,
+          items: held ? [item] : [item, answer] });
         if (current.path) await appendFile(current.path, JSON.stringify({ type: "turn_context", payload: { turn_id: turnId } }) + "\n");
         send(socket, { id: frame.id, result: { turn: { id: turnId, status: "inProgress" } } });
         queueMicrotask(() => {
@@ -376,6 +390,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
             client.send(
               JSON.stringify({ method: "turn/started", params: { threadId: current.id, turn: { id: turnId } } }),
             );
+            if (held) continue;
             client.send(
               JSON.stringify({
                 method: "turn/completed",
@@ -384,6 +399,17 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
             );
           }
         });
+        return;
+      }
+      if (frame.method === "turn/interrupt" && options.holdNativeTurn) {
+        const current = sessions.get(frame.params.threadId);
+        const turn = current?.turns.find((candidate: Frame) => candidate.id === frame.params.turnId);
+        if (turn?.status !== "inProgress")
+          return send(socket, { id: frame.id, error: { code: -32600, message: "Turn is not active" } });
+        turn.status = "interrupted";
+        send(socket, { id: frame.id, result: {} });
+        for (const client of nativeWs.clients)
+          send(client, { method: "turn/completed", params: { threadId: current!.id, turn } });
         return;
       }
       if (frame.method === "model/list") {
@@ -474,6 +500,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
     },
     codexDataDirectory: codexDirectory,
     artifactDirectory: join(root, "artifacts"),
+    collaborationInput: options.collaborationInput,
     ...(options.createThreadMetadata ? { createThreadMetadata: options.createThreadMetadata } : {}),
   });
   const policyPath = join(root, "model-usage-policy.sqlite");
@@ -899,6 +926,125 @@ test("legacy collaborationReceipt returns null without row, enforces admission, 
   );
   assert.equal(oldRequests.filter((request) => request.method === "thread/read").length, 0);
   assert.equal(f.hostServiceCloses.length, 0);
+});
+
+test("an injected one-off automation settles after its Codex turn is interrupted and archived", async (t) => {
+  let collaboration: Collaboration;
+  const f = await createRegressionFixture(t, {
+    holdNativeTurn: frame => String(frame.params.clientUserMessageId).startsWith("actor-input:"),
+    collaborationInput: {
+      mode: id => collaboration.inputMode(id),
+      authorize: (threadId, id, mode, expectedTurnId) => collaboration.authorizeInput(threadId, id, mode, expectedTurnId),
+    },
+  });
+  const root = await mkdtemp("/tmp/ocsb-automation-");
+  const owner = await openServerDatabase(root);
+  const actors = new ActorStore(owner);
+  const worker = new OrchestrationRuntimeWorker(join(root, "opencraft-server.sqlite"));
+  await worker.start();
+  const principal = { provider: "local", subject: "owner", displayName: "Owner", expiresAt: Date.now() + 60_000 };
+  const access = new ActorAccess(actors, {
+    authenticateHuman: request => request.headers.cookie === "human=fixture" ? principal : null,
+    admitted: () => true, administrator: () => false,
+  });
+  const { thread } = await f.rpc("automation-thread", "thread/start", { cwd: f.root, model: "gpt-test" });
+  const ref = { serverId: "server:test:codex", threadId: thread.id as string };
+  let sequence = 0;
+  const nativeRpc = (method: string, params: Frame, requestId?: string) => f.rpc(
+    `automation-${sequence++}`, method, { threadId: ref.threadId, ...params },
+    { sender: null, ...(requestId ? { collaborationRequestId: requestId } : {}) },
+  );
+  collaboration = new Collaboration(owner, actors, {
+    serverId: ref.serverId, hostId: "local-codex",
+    directory: () => ({ instanceId: "test", servers: [{ serverId: ref.serverId, label: "Codex", engine: "codex",
+      connectionState: "ready", capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true } }] }),
+    async validate() {},
+    async currentTurn() { return null; },
+    async metadata() { return { ref, projectId: null, cwd: f.root, runtime: "idle", currentTurnId: null,
+      recovery: null, attention: null, observedAt: Date.now() }; },
+    async add(_binding, requestId, input) {
+      const { queuedSubmission } = await nativeRpc("thread/queue/add", {
+        clientUserMessageId: `actor-input:${requestId}`, input: [{ type: "text", text: input }],
+      }, requestId);
+      return queuedSubmission;
+    },
+    async receipt(_binding, requestId, options) {
+      const { receipt } = await nativeRpc("thread/queue/collaborationReceipt", options ?? {}, requestId);
+      return receipt;
+    },
+    async steer() { assert.fail("An idle conversation queues the input"); },
+    async cancel() { return false; },
+  }, Date.now, () => true, worker, () => true);
+  const execution = {
+    async prepare() { return { permissions: ":read-only", approvalPolicy: "on-request", cwd: f.root }; },
+    snapshot() {
+      const operationId = `automation-status-${sequence++}`;
+      return f.rpc(operationId, "opencraft/orchestration/status", { ...ref, operationId },
+        { sender: null, orchestrationOperationId: operationId, orchestrationCanAdmit: () => true });
+    },
+  } as ConstructorParameters<typeof ThreadOrchestrationBroker>[1];
+  const broker = new ThreadOrchestrationBroker(collaboration, execution, Date.now, worker);
+  broker.legacySchedulesRetired = true;
+  const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
+  t.after(async () => {
+    await scheduler.close(); await collaboration.close(); await worker.close(); actors.close(); await owner.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  // Drive scheduler ticks explicitly so it cannot see interruption before archive commits.
+  const api = new CollaborationHttpApi(collaboration, access, scheduler);
+  async function command<T>(name: string, args: object, idempotencyKey?: string): Promise<T> {
+    const origin = "http://automation.test";
+    const request = new Request(origin + "/__opencraft_actors/collaboration/automations", {
+      method: "POST", headers: { cookie: "human=fixture", origin, "content-type": "application/json" },
+      body: JSON.stringify({ command: name, arguments: args, idempotencyKey }),
+    });
+    const response = await serveFetchHttpExchange(request, exchange => api.handle(exchange));
+    assert.ok(response);
+    assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+    return response.json() as Promise<T>;
+  }
+  const prompt = "One scheduled input";
+  const task = await command<Automation>("create", {
+    serverId: ref.serverId, target: { kind: "existing-conversation", threadId: ref.threadId, prompt },
+    schedule: { kind: "once", at: Date.now() + 100 },
+  }, "create-once");
+  type Run = AutomationRun & { result: AutomationDelivery & { reason?: string } };
+  const runs = async () => (await command<{ items: Run[] }>("runs", { id: task.id })).items;
+  let injected: Run | undefined;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    await collaboration.pump();
+    await scheduler.tick();
+    [injected] = await runs();
+    if (injected?.result?.deliveryState === "injected") break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(injected?.state, "running");
+  assert.equal(injected.result.deliveryState, "injected");
+  const { requestId, targetTurnId } = injected.result;
+  assert.ok(targetTurnId && targetTurnId !== "unknown");
+
+  await nativeRpc("turn/interrupt", { turnId: targetTurnId });
+  await nativeRpc("thread/archive", {});
+  const afterArchive = f.requests.length;
+  await assert.rejects(nativeRpc("thread/items/list", { turnId: targetTurnId }), { code: -32071 });
+  const { thread: archived } = await nativeRpc("thread/read", { includeTurns: true, openArchivedHistory: true });
+  assert.equal(archived.archived, true);
+  assert.deepEqual(archived.turns.map((turn: Frame) => [turn.id, turn.status]), [[targetTurnId, "interrupted"]]);
+  assert.equal((await nativeRpc("thread/queue/collaborationReceipt", {}, requestId)).receipt.state, "delivered");
+
+  await scheduler.tick();
+  await scheduler.tick();
+  const [terminal, duplicate] = await runs();
+  assert.equal(terminal.state, "failed");
+  assert.equal(terminal.result.reason, "interrupted");
+  assert.equal(terminal.key, injected.key);
+  assert.equal(terminal.occurrenceId, injected.occurrenceId);
+  assert.equal(terminal.result.requestId, requestId);
+  assert.equal(terminal.result.targetTurnId, targetTurnId);
+  assert.equal(duplicate, undefined);
+  assert.deepEqual(f.requests.filter(request => request.method === "turn/start")
+    .map(request => request.params.clientUserMessageId), [`actor-input:${requestId}`]);
+  assert.ok(!f.requests.slice(afterArchive).some(request => ["thread/resume", "thread/unarchive"].includes(request.method)));
 });
 
 test("orchestration status reflects legacy host queue states and active/recovering/terminal turn lifecycles", async (t) => {
