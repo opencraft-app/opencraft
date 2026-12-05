@@ -9,7 +9,7 @@ export function isConversationInitialPermissionMode(value: unknown): value is Co
 }
 export const CONVERSATION_TAIL_MAX_TURNS = 5;
 export interface ConversationCreateTarget {
-  serverId: string; projectId?: string; cwd?: string; initialPermissionMode?: ConversationInitialPermissionMode;
+  serverId: string; projectId?: string; cwd?: string; model?: string; initialPermissionMode?: ConversationInitialPermissionMode;
 }
 export type ConversationCreation = { operationKey: string } & (
   | { ref: ConversationRef; creationState: 'created'; firstMessageState: 'submitted' | 'rejected' | 'unknown' }

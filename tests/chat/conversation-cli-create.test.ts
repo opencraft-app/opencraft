@@ -826,6 +826,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   const ref = { serverId: "codex", threadId: "known-thread" };
   const receipts = new Map<string, object>();
   const seenRecords: string[] = [];
+  const selectedModels: (string | undefined)[] = [];
   server.on("connection", socket => {
     socket.on("message", async raw => {
       const request = JSON.parse(raw.toString());
@@ -846,6 +847,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
         return;
       }
       createCalls++;
+      selectedModels.push(params.model);
       const stored = receipts.get(key);
       if (stored) { result(stored); return; }
       allocations++;
@@ -860,7 +862,8 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   });
 
   const create = ["thread", "create", "synthetic first input", "--cwd", root];
-  const lost = await cli(create, 7);
+  const selected = [...create, "--model", "configured/private/fixture"];
+  const lost = await cli(selected, 7);
   assert.equal(lost.code, "CREATE_OUTCOME_UNKNOWN");
   const key = lost.details.operationKey;
   assert.deepEqual(await readdir(join(root, "operations")), ["create-" + key + ".json"]);
@@ -873,7 +876,8 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   assert.equal((await cli(lookup)).found, false);
   actor = "first";
   drop = false;
-  assert.deepEqual((await cli([...create, "--key", key])).ref, ref);
+  assert.deepEqual((await cli([...selected, "--key", key])).ref, ref);
+  assert.deepEqual(selectedModels, ["configured/private/fixture", "configured/private/fixture"]);
   assert.deepEqual([createCalls, allocations], [2, 1]);
   const rejected = await cli([...create, "--key", "reject-first"], 8);
   assert.equal(rejected.code, "FIRST_MESSAGE_REJECTED");
@@ -881,6 +885,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
 
   legacy = true;
   assert.equal((await cli(create)).firstMessageState, "submitted");
+  assert.equal(selectedModels.at(-1), undefined);
   assert.equal((await cli(lookup, 6)).code, "UNSUPPORTED_CAPABILITY");
   assert.deepEqual(await readdir(join(root, "operations")), ["create-" + key + ".json"]);
 });

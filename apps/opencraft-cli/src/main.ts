@@ -25,7 +25,7 @@ Its private launcher uses this CLI's execution mode (OPENCRAFT_THREAD_CLI_CONNEC
   server list
   server models [--cursor <cursor>]
   project list [--cursor <cursor>]
-  thread create <message> (--project <id> | --cwd <absolute-path>) [--permission-mode read-only|accept-edits|full] [--key <key>]
+  thread create <message> (--project <id> | --cwd <absolute-path>) [--model <model>] [--permission-mode read-only|accept-edits|full] [--key <key>]
   thread list [--project <id>] [--cwd <absolute-path>] [--cursor <cursor>] [--include-title]
   thread list --space <id> --engine <id> [--limit <count>] [--cursor <cursor>] [--include-title]
   thread show <ref-or-link>
@@ -130,7 +130,7 @@ export async function run(argv: string[]) {
     'thread archive': 3, 'thread unarchive': 3, 'thread send': args.length === 4 ? 4 : 3, 'thread lookup': args.length === 2 ? 2 : 3 };
   const automation = args[0] === 'automation' && Object.hasOwn(automationCommands, args[1] ?? '') ? automationCommands[args[1]!] : undefined;
   if ((automation?.count ?? counts[command]) !== args.length) throw new CliError(2, 'INVALID_ARGUMENTS', 'Check --help.');
-  const allowed = automation ? ['json', 'connection', ...automation.flags] : ['json', 'connection', 'server', ...(command === 'thread create' ? ['key','project','cwd','permission-mode'] : []), ...(command === 'connection add' ? ['ssh','ssh-config','instance','default','default-server','web-url'] : []),
+  const allowed = automation ? ['json', 'connection', ...automation.flags] : ['json', 'connection', 'server', ...(command === 'thread create' ? ['key','project','cwd','model','permission-mode'] : []), ...(command === 'connection add' ? ['ssh','ssh-config','instance','default','default-server','web-url'] : []),
     ...(['thread list','thread log','project list','server models'].includes(command) ? ['cursor'] : []), ...(command === 'thread log' ? ['tail'] : []), ...(command === 'thread list' ? ['include-title','metadata-only','project','cwd','space','engine','limit'] : []),
     ...(command === 'thread send' ? ['mode','key','message-file','wait','timeout','expected-turn'] : []),
     ...(command === 'thread lookup' ? ['key'] : []), ...(command === 'thread show' ? ['delivery','delivery-key'] : [])];
@@ -162,6 +162,8 @@ export async function run(argv: string[]) {
       throw new CliError(2, 'INVALID_ARGUMENTS', 'Check message and operation key.');
     if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
       throw new CliError(2, 'INVALID_ARGUMENTS', '--permission-mode must be read-only, accept-edits or full.');
+    if (options.model !== undefined && (!options.model.trim() || options.model.length > 2048 || /[\x00-\x1f\x7f]/u.test(options.model)))
+      throw new CliError(2, 'INVALID_ARGUMENTS', 'Give a valid --model.');
   }
   const tail = options.tail === undefined ? undefined : Number(options.tail);
   if (tail !== undefined && (options.cursor !== undefined || !/^\d+$/u.test(options.tail!) || !Number.isInteger(tail) || tail < 1 || tail > CONVERSATION_TAIL_MAX_TURNS))
@@ -255,6 +257,7 @@ export async function run(argv: string[]) {
         } catch { throw new CliError(2, 'OPERATION_RECORD_FAILED', 'Cannot save operation key.'); }
       }
       const target = { serverId: server.serverId, projectId: options.project, cwd: options.cwd,
+        ...(options.model === undefined ? {} : { model: options.model }),
         initialPermissionMode: isConversationInitialPermissionMode(initialPermissionMode) ? initialPermissionMode : undefined };
       const unknown = (details: object) => new CliError(7, 'CREATE_OUTCOME_UNKNOWN',
         lookupSupported ? 'Creation or first input could not be confirmed. Use thread lookup --key without a reference.'

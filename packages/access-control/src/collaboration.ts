@@ -598,10 +598,11 @@ export class Collaboration {
     return result;
   }
   async createConversation(context: ActorContext, body: Record<string, unknown>, submission?: TransportSubmissionContext) {
-    fields(body, ['serverId','projectId','cwd','content','operationKey','initialPermissionMode']);
+    fields(body, ['serverId','projectId','cwd','model','content','operationKey','initialPermissionMode']);
     const serverId = text(body.serverId), content = text(body.content, 16384), operationKey = creationOperationKey(body.operationKey);
     const projectId = body.projectId === undefined ? undefined : text(body.projectId);
     const cwd = body.cwd === undefined ? undefined : text(body.cwd, 4096);
+    const model = body.model === undefined ? undefined : text(body.model, 2048);
     if ((!projectId && !cwd) || (cwd && (!isAbsoluteHostPath(cwd) || /[\x00-\x1f]/u.test(cwd))))
       throw new CollaborationError(400, 'invalid_creation_target');
     const initialPermissionMode = body.initialPermissionMode;
@@ -621,7 +622,7 @@ export class Collaboration {
     if (!this.execution.create || !server?.capabilities.create || (initialPermissionMode && !server.capabilities.initialPermissionMode))
       throw new CollaborationError(409, 'unsupported_capability');
 
-    const target = { serverId, projectId, cwd, initialPermissionMode };
+    const target = { serverId, projectId, cwd, ...(model === undefined ? {} : { model }), initialPermissionMode };
     const trusted: TransportSubmissionContext = {
       ...submission, sender: submission?.sender ?? null, actorContext: context, validUntil: Math.min(context.expiresAt, submission?.validUntil ?? Infinity),
       threadCreator: this.actors.threadCreator(context),
@@ -684,6 +685,7 @@ export class Collaboration {
     const key = { actorId: context.actorId, operationKey };
     const fingerprint = sha256Hex(JSON.stringify([
       target.serverId, target.projectId ?? null, target.cwd ?? null, target.initialPermissionMode ?? 'read-only', content,
+      ...(target.model === undefined ? [] : [target.model]),
     ]));
     const claim = await store.claimConversationCreation({ ...key, serverId: target.serverId, fingerprint });
     assertCurrent();

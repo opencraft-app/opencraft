@@ -225,7 +225,7 @@ async function prepareCreation(invokeProject, { projectId, cwd }) {
 
 const supportsEmployeeCli = engine => !engine || engine === 'dsh' || engine === 'pi';
 
-function managedThreadStart(initialized, workspace, permission, engine) {
+function managedThreadStart(initialized, workspace, permission, engine, model) {
   const extensions = initialized?.capabilities?.extensions;
   const routing = extensions?.['opencraft/execution-engines'];
   const canSelectEngine = routing?.version === 1 && routing.threadStartRouting === true;
@@ -236,13 +236,14 @@ function managedThreadStart(initialized, workspace, permission, engine) {
   return { method: 'thread/start', params: {
     ...workspace, permissions: permission,
     ...(engine === 'pi' ? { runtimeWorkspaceRoots: [workspace.cwd] } : {}),
+    ...(model ? { model } : {}),
     ...(canSelectEngine ? { opencraftExecutionEngine: engine } : {}),
   } };
 }
 
 async function createManagedConversation({
   getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
-  reference, rememberThread, engine, operationKey,
+  reference, rememberThread, engine, operationKey, model,
 }) {
   let ref = null, allocationError;
   let firstMessageState = 'unknown';
@@ -250,7 +251,7 @@ async function createManagedConversation({
     const result = await callConversationHost(getAppHost(), binding(''), 'create', 'thread/start', {}, context, 35_000,
       initialized => {
         assertCurrent();
-        return managedThreadStart(initialized, workspace, permission, engine);
+        return managedThreadStart(initialized, workspace, permission, engine, model);
       }, async result => {
         const allocated = reference(result);
         if (!allocated) return null;
@@ -426,11 +427,11 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       if (engine) {
         return createManagedConversation({
           getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
-          reference, rememberThread, engine, operationKey,
+          reference, rememberThread, engine, operationKey, model: target.model,
         });
       }
       try {
-        const result = await scoped(hostId, '', 'create', 'thread/start', { ...workspace, permissions: permission });
+        const result = await scoped(hostId, '', 'create', 'thread/start', { ...workspace, permissions: permission, ...(target.model ? { model: target.model } : {}) });
         ref = reference(result);
       } catch (error) {
         if (error.status === 400) throw fault(400, error.code === 'model_catalog_unavailable' ? error.code : 'creation_rejected');
