@@ -12,6 +12,9 @@ async function fixture() {
   spawns++;commands.push(command);const p=spawn(command.command[0]!,command.command.slice(1),{cwd:command.cwd,env:command.env,stdio:['pipe','pipe','pipe']});
   children.push(p);const exited=new Promise<{code:number}>(resolve=>p.on('close',code=>resolve({code:code??1})));
   p.stdout.on('data',data=>output?.({stream:'stdout',data}));p.stderr.resume();
+  // writeStdin reports a broken input pipe through the write callback. Node
+  // also emits that error on stdin if the resident dies during the write.
+  p.stdin.on('error',(error:NodeJS.ErrnoException)=>{if(error.code!=='EPIPE')throw error;});
   return {kind:'process',id:String(p.pid),exited,async writeStdin(d){await new Promise<void>((res,rej)=>p.stdin.write(d,e=>e?rej(e):res()));},async closeStdin(){p.stdin.end();},async terminate(){if(p.exitCode===null)p.kill();await exited;}};
  }};
  const options={sandbox,root,python:'/usr/bin/python3',writable:true,async authorize(){if(!allowed)throw Error('revoked');},onCleanupUnconfirmed(){throw Error('cleanup');}};
@@ -98,6 +101,7 @@ test('resident process loss fails in-flight requests without replay; the next re
   f.children[0].kill('SIGKILL');
   const settled=await Promise.allSettled(inflight);
   for(const result of settled)if(result.status==='rejected')assert.match(String(result.reason),/File process ended|input failed/);
+  assert.equal(f.spawns,1,'the in-flight requests must not launch a replacement');
   assert.deepEqual(await f.port.request('fs/readFile',{path:f.root+'/a'}),{dataBase64:Buffer.from('a').toString('base64')});
   assert.equal(f.spawns,2);
  }finally{await f.close();}
