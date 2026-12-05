@@ -259,10 +259,13 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     access.created(serverId, oldId, alice);
     const advertised = (await cli.servers()).servers.find(server => server.serverId === serverId)!.capabilities;
     assert.equal(advertised.create && advertised.boundedRead && advertised.tailRead && advertised.createLookup, true);
+    assert.notEqual(advertised.createModel, true);
     const target = { serverId, cwd: dir, ...(engine === "pi" ? { initialPermissionMode: "full" as const } : {}) };
     const denied = (error: any) => error.data?.status === 403;
     await assert.rejects(nonMember.create(target, "outside space", engine + "-space-denied"), denied);
     await assert.rejects(member.create(target, "outside policy", engine + "-actor-denied"), denied);
+    await assert.rejects(cli.create({ ...target, model: "unsupported" }, "new input", engine + "-create"),
+      (error: any) => error.data?.status === 409 && error.data?.code === "unsupported_capability");
     const created = await cli.create(target, "new input", engine + "-create");
     assert.equal(created.firstMessageState, "submitted");
     assert.ok(created.ref);
@@ -441,7 +444,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
   );
   operations.length = 0;
 
-  const capabilities = { ...COLLABORATION_CAPABILITIES };
+  const capabilities = { ...COLLABORATION_CAPABILITIES, createModel: service.capabilities.createModel };
   assert.equal(Object.hasOwn(capabilities, "createLookup"), false);
   let disconnect = false,
     creates = 0;
@@ -470,7 +473,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
   );
   await client.connect();
   t.after(() => client.close());
-  const target = { serverId, projectId: "project", initialPermissionMode: "accept-edits" } as const;
+  const target = { serverId, projectId: "project", model: "configured/fixture/private", initialPermissionMode: "accept-edits" } as const;
   const ref = { serverId, threadId: "created-thread" };
   assert.deepEqual(await client.create(target, "first message", "one"), {
     operationKey: "one",
@@ -490,6 +493,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
     cwd: root,
     runtimeWorkspaceRoots: [root],
     projectId: "project",
+    model: target.model,
     permissions: "opencraft:permission-mode:accept-edits",
   });
   assert.equal(operations[2]!.params.threadId, ref.threadId);
@@ -826,18 +830,19 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   const ref = { serverId: "codex", threadId: "known-thread" };
   const receipts = new Map<string, object>();
   const seenRecords: string[] = [];
+  const selectedModels: (string | undefined)[] = [];
   server.on("connection", socket => {
     socket.on("message", async raw => {
       const request = JSON.parse(raw.toString());
       if (request.id === undefined) return;
       const result = (value: unknown) => socket.send(JSON.stringify({ id: request.id, result: value }));
       if (request.method === "initialize") {
-        result({ capabilities: { extensions: { "opencraft/collaboration": { ...COLLABORATION_CAPABILITIES, ...(!legacy ? { createLookup: true } : {}) } } } });
+        result({ capabilities: { extensions: { "opencraft/collaboration": { ...COLLABORATION_CAPABILITIES, ...(!legacy ? { createLookup: true, createModel: true } : {}) } } } });
         return;
       }
       const params = request.params;
       if (params.action === "servers") {
-        result({ instanceId: "fixture", actor: { id: actor }, servers: [{ serverId: "codex", capabilities: { create: true, createLookup: !legacy } }] });
+        result({ instanceId: "fixture", actor: { id: actor }, servers: [{ serverId: "codex", capabilities: { create: true, createLookup: !legacy, createModel: !legacy } }] });
         return;
       }
       const key = actor + ":" + params.operationKey;
@@ -846,6 +851,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
         return;
       }
       createCalls++;
+      selectedModels.push(params.model);
       const stored = receipts.get(key);
       if (stored) { result(stored); return; }
       allocations++;
@@ -860,7 +866,8 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   });
 
   const create = ["thread", "create", "synthetic first input", "--cwd", root];
-  const lost = await cli(create, 7);
+  const selected = [...create, "--model", "configured/private/fixture"];
+  const lost = await cli(selected, 7);
   assert.equal(lost.code, "CREATE_OUTCOME_UNKNOWN");
   const key = lost.details.operationKey;
   assert.deepEqual(await readdir(join(root, "operations")), ["create-" + key + ".json"]);
@@ -873,14 +880,17 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   assert.equal((await cli(lookup)).found, false);
   actor = "first";
   drop = false;
-  assert.deepEqual((await cli([...create, "--key", key])).ref, ref);
+  assert.deepEqual((await cli([...selected, "--key", key])).ref, ref);
+  assert.deepEqual(selectedModels, ["configured/private/fixture", "configured/private/fixture"]);
   assert.deepEqual([createCalls, allocations], [2, 1]);
   const rejected = await cli([...create, "--key", "reject-first"], 8);
   assert.equal(rejected.code, "FIRST_MESSAGE_REJECTED");
   assert.deepEqual(rejected.details.ref, ref);
 
   legacy = true;
+  assert.equal((await cli(selected, 6)).code, "UNSUPPORTED_CAPABILITY");
   assert.equal((await cli(create)).firstMessageState, "submitted");
+  assert.equal(selectedModels.at(-1), undefined);
   assert.equal((await cli(lookup, 6)).code, "UNSUPPORTED_CAPABILITY");
   assert.deepEqual(await readdir(join(root, "operations")), ["create-" + key + ".json"]);
 });

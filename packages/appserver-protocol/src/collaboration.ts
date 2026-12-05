@@ -9,7 +9,7 @@ export function isConversationInitialPermissionMode(value: unknown): value is Co
 }
 export const CONVERSATION_TAIL_MAX_TURNS = 5;
 export interface ConversationCreateTarget {
-  serverId: string; projectId?: string; cwd?: string; initialPermissionMode?: ConversationInitialPermissionMode;
+  serverId: string; projectId?: string; cwd?: string; model?: string; initialPermissionMode?: ConversationInitialPermissionMode;
 }
 export type ConversationCreation = { operationKey: string } & (
   | { ref: ConversationRef; creationState: 'created'; firstMessageState: 'submitted' | 'rejected' | 'unknown' }
@@ -20,7 +20,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationScript?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; createModel?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationScript?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
@@ -68,7 +68,7 @@ export const COLLABORATION_CAPABILITIES = { version: 1, read: true, queue: true,
   servers: true, metadata: true, metadataDiscovery: true, boundedRead: true, tailRead: true, lookup: true, deliveryMetadata: true, discoverFilters: true, create: true, initialPermissionMode: true } as const;
 export interface ConversationServer {
   serverId: string; label: string; engine: string; connectionState: 'ready' | 'unavailable' | 'unknown';
-  capabilities: { metadata: boolean; read: boolean; boundedRead: boolean; tailRead?: boolean; create?: boolean; createLookup?: boolean; projectDiscovery?: boolean; modelDiscovery?: boolean; executionOptions?: boolean; initialPermissionMode?: boolean; queue: boolean; steer: boolean; discoverFilters?: boolean; archive?: boolean; unarchive?: boolean };
+  capabilities: { metadata: boolean; read: boolean; boundedRead: boolean; tailRead?: boolean; create?: boolean; createLookup?: boolean; createModel?: boolean; projectDiscovery?: boolean; modelDiscovery?: boolean; executionOptions?: boolean; initialPermissionMode?: boolean; queue: boolean; steer: boolean; discoverFilters?: boolean; archive?: boolean; unarchive?: boolean };
 }
 export interface ConversationProjectPage {
   serverId: string;

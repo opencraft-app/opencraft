@@ -75,6 +75,7 @@ export class CollaborationClient {
   }
   create(target: ConversationCreateTarget, content: string, operationKey: string) {
     if (target.initialPermissionMode !== undefined) this.require('initialPermissionMode');
+    if (target.model !== undefined) this.require('createModel');
     return this.command<ConversationCreation>('create', { action: 'create', ...target, content, operationKey }, 90_000);
   }
   lookupCreation(serverId: string, operationKey: string) {

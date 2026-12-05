@@ -424,13 +424,14 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       };
       let ref;
       if (engine) {
+        if (target.model !== undefined) throw fault(409, 'unsupported_capability');
         return createManagedConversation({
           getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
           reference, rememberThread, engine, operationKey,
         });
       }
       try {
-        const result = await scoped(hostId, '', 'create', 'thread/start', { ...workspace, permissions: permission });
+        const result = await scoped(hostId, '', 'create', 'thread/start', { ...workspace, permissions: permission, ...(target.model ? { model: target.model } : {}) });
         ref = reference(result);
       } catch (error) {
         if (error.status === 400) throw fault(400, error.code === 'model_catalog_unavailable' ? error.code : 'creation_rejected');
@@ -545,7 +546,7 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       engine:server.engine ?? 'codex', connectionState: ['recovering','unavailable'].includes(getAppHost()?.hostExecutionState?.(server.hostId))
         ? 'unavailable' : getAppHost()?.hostState(server.hostId) === 'open' ? 'ready' : 'unknown',
       capabilities:{metadata:true,read:supportsEmployeeCli(server.engine),boundedRead:supportsEmployeeCli(server.engine),
-        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),initialPermissionMode:supportsEmployeeCli(server.engine),
+        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),createModel:!server.engine,initialPermissionMode:supportsEmployeeCli(server.engine),
         projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,
         archive:!server.engine,unarchive:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
     prepareScheduledCreation(target, ...args) {
