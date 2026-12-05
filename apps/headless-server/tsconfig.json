@@ -30,6 +30,7 @@
     "src/access-operator.ts",
     "src/environment-launch-admission.ts",
     "src/codex-environment-launch.ts",
+    "src/release-smoke-routing.ts",
     "src/personal-mcp-provider.ts",
     "src/assembly/account.d.mts",
     "src/assembly/account-node.d.mts",

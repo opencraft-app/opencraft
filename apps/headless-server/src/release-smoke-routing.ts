@@ -17,7 +17,8 @@ export function createReleaseSmokeRouting(
       if (execution.hostForServer?.(ref.serverId) !== "local-codex") return;
       const spaceId = scope.creationSpace(owner.actorId, cwd);
       if (!spaceId) return;
-      if (!spaces.hasOnlyAllowedMembers(spaceId, scope.actors(spaceId)))
+      const allowedActors = scope.actors(spaceId);
+      if (!allowedActors || !spaces.hasOnlyAllowedMembers(spaceId, allowedActors))
         throw new Error("Release smoke space is no longer isolated");
       await spaces.assign(owner, ref.serverId, ref.threadId, spaceId);
     },
