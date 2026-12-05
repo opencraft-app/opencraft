@@ -10,12 +10,15 @@ import {
   parseConversationRef,
 } from "@opencraft/appserver-protocol/collaboration";
 import { parseThreadCommand } from "@opencraft/appserver-protocol/thread-command";
+import { parseReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
+import { createReleaseSmokeRouting } from "../../apps/headless-server/src/release-smoke-routing";
 import { ActorStore } from "../../packages/access-control/src/actors";
 import {
   Collaboration,
   type ConversationExecutionPort,
 } from "../../packages/access-control/src/collaboration";
 import { ThreadAccessStore } from "../../packages/access-control/src/thread-access";
+import { ServerSpacesRuntime } from "../../packages/access-control/src/server-spaces-runtime";
 import { ThreadOrchestrationBroker } from "../../packages/access-control/src/thread-orchestration-broker";
 const prefix = "opencraft/personal-assistant/";
 async function fixture(t: test.TestContext) {
@@ -1038,6 +1041,50 @@ test("a deployment can place an allocated assistant root before its first input"
   await f.service.pump();
   assert.equal(f.creates, 1);
   assert.equal(f.inputs, 1);
+});
+
+test("an assistant root in the release workspace is assigned and admitted before its first delivery", async (t) => {
+  const f = await fixture(t);
+  const spaces = new ServerSpacesRuntime({ path: join(f.dir, "opencraft-server.sqlite") });
+  t.after(() => spaces.close());
+  await spaces.ready;
+  await spaces.bootstrap(f.alice.actorId);
+  const { spaceId } = await spaces.command(f.alice, { action: "create", name: "Release smoke" });
+  const scope = parseReleaseSmokeModelScope({
+    endpoint: "http://127.0.0.1:19001/v1",
+    spaces: [{ spaceId, actorIds: [f.alice.actorId], creationCwd: "/authorized" }],
+  });
+  const admissions: { actorId: string; spaceId: string; inputId: string; nativeThreadId: string }[] = [];
+  const routing = createReleaseSmokeRouting(scope, spaces, f.native, {
+    async admitReleaseSmokeModel(value) {
+      admissions.push(value);
+      return true;
+    },
+    async retireReleaseSmokeModel() {},
+  });
+  f.commands.assistantRootScope = routing.placeAssistantRoot;
+  const add = f.native.add.bind(f.native);
+  f.native.add = async (binding, id, ...rest) => {
+    assert.equal(spaces.spaceFor(f.server, binding.threadId), spaceId);
+    assert.equal(f.inputs, 0);
+    const prepared = await routing.prepareTurn(f.service, binding.threadId, "native-" + binding.threadId, "actor-input:" + id);
+    assert.equal(prepared?.created, true);
+    return add(binding, id, ...rest);
+  };
+  await f.grant();
+  const receipt = await f.call(start);
+  const ref = parseConversationRef(receipt.reference);
+  assert.ok(ref);
+  await f.service.pump();
+  assert.equal(f.inputs, 1);
+  assert.equal(admissions.length, 1);
+  assert.equal(admissions[0]?.actorId, f.alice.actorId);
+  assert.equal(admissions[0]?.spaceId, spaceId);
+  assert.equal(admissions[0]?.nativeThreadId, "native-" + ref.threadId);
+  assert.equal(admissions[0]?.inputId, "actor-input:" + receipt.requestId);
+  await assert.rejects(routing.prepareTurn(f.service, ref.threadId, "native-" + ref.threadId, "unadmitted"), {
+    code: "execution_delegation_revoked",
+  });
 });
 
 test('one Broker serves native execution CLI and assistant commands with the same execution/input owner', async t => {

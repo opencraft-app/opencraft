@@ -113,6 +113,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     inputId: string;
     retire: () => Promise<void>;
     turnId?: string;
+    completionBeforeReceipt?: string;
     retirement?: Promise<void>;
   }>();
   private gateway: BridgeGatewaySession;
@@ -297,8 +298,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         const turnId = text(object(object(frame.params).turn).id);
         if (smoke && turnId) {
           if (frame.method === "turn/started") smoke.turnId ??= turnId;
-          if (frame.method === "turn/completed" && smoke.turnId === turnId)
-            void this.retireReleaseSmokeModel(threadId, smoke.inputId);
+          if (frame.method === "turn/completed") {
+            if (!smoke.turnId) smoke.completionBeforeReceipt = turnId;
+            else if (this.sameReleaseSmokeTurn(threadId, smoke.turnId, turnId))
+              void this.retireReleaseSmokeModel(threadId, smoke.inputId);
+          }
         }
       }
       if (frame.method === "interaction/resolved") {
@@ -368,6 +372,20 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     }).finally(() => {
       if (this.releaseSmokeTurns.get(threadId) === smoke) this.releaseSmokeTurns.delete(threadId);
     });
+  }
+
+  private sameReleaseSmokeTurn(threadId: string, left: string, right: string): boolean {
+    return left === right || (this.gateway.canonicalTurn(threadId, left) ?? left) ===
+      (this.gateway.canonicalTurn(threadId, right) ?? right);
+  }
+
+  /** A resumed Gateway may see a receipt and completion without the original start event. */
+  private bindReleaseSmokeTurn(threadId: string, inputId: string, turnId: string | undefined): void {
+    const smoke = this.releaseSmokeTurns.get(threadId);
+    if (!turnId || smoke?.inputId !== inputId) return;
+    smoke.turnId = turnId;
+    if (smoke.completionBeforeReceipt && this.sameReleaseSmokeTurn(threadId, turnId, smoke.completionBeforeReceipt))
+      void this.retireReleaseSmokeModel(threadId, inputId);
   }
   /**
    * Settle whether `method` on `threadId` runs on the bridge: an existing local Thread this
@@ -490,6 +508,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         ...(preparation.permissions ? { permissions: preparation.permissions } : {}),
       }));
       const turnId = text(object(started.turn).id) || text(started.turnId) || text(object(object(started.response).turn).id);
+      this.bindReleaseSmokeTurn(threadId, inputId, turnId);
       preparation.settle(turnId ? "accepted" : "unknown", turnId || undefined);
       return started;
     } catch (error) {
@@ -1448,7 +1467,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               preparation?.settle(rejected ? "rejected" : "unknown");
               throw error;
             }
-            const nativeTurnId = this.nativeTurnOf(threadId, object(object(started).turn).id);
+            const turnId = text(object(object(started).turn).id);
+            this.bindReleaseSmokeTurn(threadId, String(requestKey), turnId);
+            const nativeTurnId = this.nativeTurnOf(threadId, turnId);
             if (acceptedReplay) {
               if (preparedReleaseSmokeModel) await this.retireReleaseSmokeModel(threadId, String(requestKey));
               preparation?.settle("rejected");
