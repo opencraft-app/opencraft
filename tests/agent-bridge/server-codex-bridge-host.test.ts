@@ -819,6 +819,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const heldList = await rpc("held-list", "thread/queue/list", { threadId: parentId }, aliceContext);
   assert.equal(heldList.data?.find((row: { id: string }) => row.id === recoverAdd.queuedSubmission.id)?.pausedReason, "server-dispatch");
   assert.equal(heldList.data?.find((row: { id: string }) => row.id === later.queuedSubmission.id)?.pausedReason, "server-dispatch");
+  const heldLeaseDb = new DatabaseSync(join(root, "codex", "opencraft-host-state.sqlite"), { readOnly: true });
+  try {
+    assert.deepEqual(heldLeaseDb.prepare("SELECT input_id FROM execution_leases WHERE input_id IN (?, ?)")
+      .all("msg-recover", "msg-alice-later"), []);
+  } finally { heldLeaseDb.close(); }
   failRecoverLaunch = true;
   releaseGate.resolve();
   holdCompletion = undefined;

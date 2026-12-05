@@ -997,6 +997,24 @@ export class BridgeGatewaySession {
         : {}),
     };
   }
+  /** Read the Host's start fence without asking it to claim an input. */
+  async queueStartReady(threadId: string): Promise<boolean | undefined> {
+    try {
+      const result = await this.rpc("/queue", {
+        serverId: this.ports.serverId, threadId, method: "thread/queue/start-ready", params: {},
+      });
+      const ready = record(result)?.ready;
+      if (typeof ready !== "boolean") throw Error("Invalid queue start readiness");
+      return ready;
+    } catch (error) {
+      // A Gateway restart can attach to an older, still-running Host. It
+      // still enforces the authoritative idle check in thread/queue/start.
+      const refusal = error as { code?: number; kind?: string } | null;
+      if (refusal?.code === -32601 && refusal.kind === "unsupported") return undefined;
+      throw error;
+    }
+  }
+
   /** Host-owned queue of a bridge Thread; changes arrive as thread/queue/changed events. */
   async queue(threadId: string, method: string, params: Record<string, unknown>): Promise<unknown> {
     await this.hydrateThread(threadId);

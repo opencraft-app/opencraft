@@ -14,6 +14,8 @@ import { codexDeclaration } from '../../apps/agent-bridge-host/src/codex-declara
 import { BridgeExecutionAdmissionTransport, createServerCodexBridge } from '../../apps/opencraft-daemon/src/bridge-execution-admission';
 import { CodexProviderBridge } from '../../apps/opencraft-daemon/src/codex-provider-bridge.js';
 import { CodexProviderBridgeSession } from '../../apps/opencraft-daemon/src/codex-provider-bridge-session.js';
+import { ExecutionLeaseStore } from '../../apps/opencraft-daemon/src/execution-lease-store.js';
+import { OpenCraftHostStateDatabase } from '../../apps/opencraft-daemon/src/opencraft-host-state-database.js';
 import { BridgeGatewaySession, BridgeOutboxReadError } from '../../apps/agent-bridge-host/src/gateway-session.js';
 import { localTestBackend } from './fixtures/local-backend.js';
 import { LOGICAL_CLIENT_FIELD } from '@opencraft/app-host-protocol';
@@ -1761,6 +1763,7 @@ test('held queue start settles the lease from the native turn in the Host reply'
         data: [{ id: 'queue-item', clientUserMessageId: 'held-input', pausedReason: 'server-dispatch' }],
         nextCursor: null,
       });
+      if (request.method === 'thread/queue/start-ready') return Response.json({ ready: true });
       assert.equal(request.method, 'thread/queue/start');
       assert.equal(request.params.queuedSubmissionId, 'queue-item');
       dispatches++;
@@ -1802,4 +1805,88 @@ test('held queue start settles the lease from the native turn in the Host reply'
     emit(threadId, { method: 'turn/completed', params: { turn: { id: 'native-turn', status: 'interrupted' } } });
     await until(() => retired, n => n === 1);
   } finally { await session.close(); }
+});
+
+for (const preflight of ['steer-only', 'busy', 'unavailable', 'idle', 'older Host'] as const) test(`held queue preserves execution custody with preflight: ${preflight}`, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'held-queue-steer-'));
+  const db = new OpenCraftHostStateDatabase(dir);
+  const leases = new ExecutionLeaseStore(db.database);
+  const nativeId = 'native-held', nativeTurn = 'native-active', publicTurn = 'turn-active';
+  const threadId = 'bridge:codex:held', route = JSON.stringify(['fixture', threadId]);
+  const actorId = 'human://fixture/initiator', inputId = 'held-input';
+  const current = leases.begin(nativeId, 'turn-launcher', 'fixture-engine');
+  leases.started(nativeId, nativeTurn, 'turn-launcher', 'fixture-engine');
+  leases.captureHeldQueue(nativeId, inputId, { ownership: 'human', principal: null,
+    human: { actorId, generation: 1 } });
+  const frames: any[] = [];
+  let steers = 0, starts = 0;
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, publish => new BridgeGatewaySession({
+    serverId: 'fixture',
+    async request(path, raw) {
+      if (path.startsWith('/snapshot')) return Response.json({
+        routes: [{ route }], nativeSessions: [{ route, native_id: nativeId }], interactions: [],
+      });
+      assert.equal(path, '/queue');
+      const request = raw as { method: string; params: Record<string, unknown> };
+      if (request.method === 'thread/queue/list') return Response.json({
+        data: [{ id: 'queued', clientUserMessageId: inputId, pausedReason: 'server-dispatch' }], nextCursor: null,
+      });
+      if (request.method === 'thread/queue/start-ready') {
+        if (preflight === 'unavailable') throw new DOMException('Host status unavailable', 'TimeoutError');
+        if (preflight === 'older Host') return Response.json({
+          error: 'Unsupported queue method thread/queue/start-ready', code: -32601, kind: 'unsupported',
+        }, { status: 409 });
+        return Response.json({ ready: preflight === 'idle' });
+      }
+      if (request.method === 'thread/queue/start') {
+        starts++;
+        if (preflight === 'older Host') return Response.json({
+          error: 'Thread is not idle', code: -32600, kind: 'explicit-reject',
+        }, { status: 409 });
+        // A private RPC can time out behind busy work or after custody has changed.
+        throw new DOMException('Timed out waiting for the queue owner', 'TimeoutError');
+      }
+      assert.equal(request.method, 'thread/queue/steer');
+      assert.equal(request.params.expectedTurnId, nativeTurn);
+      steers++;
+      return Response.json({ turnId: nativeTurn, delivery: { nativeAdmission: 'accepted' } });
+    },
+    inbox: { async cursor() { return 1; }, async read() { return []; },
+      async readIdentities(_route, after) { return after ? [] : [{ seq: 1, turn: { nativeId: nativeTurn, id: publicTurn } }]; },
+      async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+  }, publish), { manualPull: true, executionGit: {
+    holdQueuedDispatch: true,
+    initiator: () => ({ actorId }),
+    async prepare() { assert.fail('Expected a held queue request'); },
+    async prepareQueued() {
+      leases.begin(nativeId, inputId, 'fixture-engine');
+      return { environment: {}, delivery: { key: 'fixture', locator: {} },
+        settle: outcome => leases.outcome(nativeId, inputId, outcome === 'rejected') };
+    },
+    notification() {},
+  } });
+  t.after(async () => { await session.close(); db.close(); await rm(dir, { recursive: true, force: true }); });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  const send = (method: string, params: Record<string, unknown> = {}) => session.sendWithContext(JSON.stringify({
+    id: method, method, params, [LOGICAL_CLIENT_FIELD]: 'fixture',
+  }), { sender: null, actorContext: { actorId, generation: 1, credentialId: null, expiresAt: Date.now() + 60_000 } });
+  await session.connect();
+  await send('initialize');
+  if (preflight !== 'steer-only') await send('thread/queue/start', { threadId, queuedSubmissionId: 'queued' });
+  await send('thread/queue/steer', { threadId, queuedSubmissionId: 'queued', expectedTurnId: publicTurn });
+  assert.equal(frames.find(frame => frame.id === 'thread/queue/steer')?.result?.delivery?.nativeAdmission, 'accepted');
+  assert.equal(steers, 1);
+  leases.observedInput(nativeId, nativeTurn, inputId);
+  assert.deepEqual(leases.unsettledTargets(nativeId), [
+    { turnId: nativeTurn, inputId: 'turn-launcher' },
+    ...(preflight === 'idle' ? [{ turnId: null, inputId }] : []),
+  ]);
+  assert.equal(starts, preflight === 'idle' || preflight === 'older Host' ? 1 : 0);
+  if (preflight !== 'steer-only')
+    assert.equal(frames.find(frame => frame.id === 'thread/queue/start')?.error?.data?.submissionOutcome,
+      preflight === 'idle' ? 'unknown' : 'rejected');
+  assert.equal(leases.resolve({ threadId: nativeId, executionId: current }).status, 'unowned');
 });

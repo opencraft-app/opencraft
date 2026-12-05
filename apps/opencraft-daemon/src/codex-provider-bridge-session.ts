@@ -479,6 +479,15 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       if (!initiator?.actorId || initiator.actorId !== caller.actorContext?.actorId)
         throw Object.assign(Error("execution_authority_unavailable"), { kind: "explicit-reject" });
     }
+    // A queue item can still be steered into the running Turn. Reserving a
+    // start before checking custody can leave a lease when no start was sent.
+    const ready = await this.gateway.queueStartReady(threadId).catch(() => {
+      throw Object.assign(Error("Queue start readiness is unavailable"), { code: -32006, kind: "explicit-reject" });
+    });
+    if (ready === false) {
+      if (onlyHeld) return {};
+      throw Object.assign(Error("Thread is not idle"), { code: -32600, kind: "explicit-reject" });
+    }
     let preparation: Awaited<ReturnType<NonNullable<typeof git.prepareQueued>>>;
     try { preparation = await git.prepareQueued(nativeThreadId, inputId, threadId); }
     catch (error) {
@@ -1596,6 +1605,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       // Bridge history reads have no cancellable in-flight work in this Host.
       else if (method === "thread/history/cancel") result = { cancelled: false };
       else if (method.startsWith("thread/queue/")) {
+        if (method === "thread/queue/fail" || method === "thread/queue/start-ready")
+          throw Object.assign(Error("Method unavailable for this bridge thread"), { code: -32601, kind: "explicit-reject" });
         const { threadId: _, ownerHoldReason: _hold, ...params } = p;
         const guarded = this.policy.queueGuard
           ? await this.policy
@@ -1628,8 +1639,6 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             editing ? "queue-edit" : undefined,
           );
         }
-        if (method === "thread/queue/fail")
-          throw Object.assign(Error("Method unavailable for this bridge thread"), { code: -32601, kind: "explicit-reject" });
         const retryList = method === "thread/queue/retry" && this.policy.executionGit?.holdQueuedDispatch
           ? object(await this.gateway.queue(threadId, "thread/queue/list", {}))
           : undefined;
