@@ -480,6 +480,11 @@ export class ThreadOrchestrationBroker {
       return { state: 'failed', result: { ...result, reason: delivery.mode === 'steer' ? 'steer_rejected' : 'delivery_rejected' } };
     }
     if (!delivery.targetTurnId || delivery.targetTurnId === 'unknown') return { state: 'running', result };
+    const inspection = {
+      result,
+      ...(delivery.mode === 'queue' && delivery.deliveryState === 'injected' ? { observedDelivery: true as const } : {}),
+    };
+    let awaitingNativeCompletion = false;
     if (grant.target.kind === 'existing-conversation' || grant.target.kind === 'new-conversation') {
       if (delivery.mode === 'steer')
         return delivery.deliveryState === 'injected' && delivery.targetTurnId === binding.expectedTurnId
@@ -489,19 +494,33 @@ export class ThreadOrchestrationBroker {
       if (usesHostInput && delivery.deliveryState !== 'injected' && delivery.deliveryState !== 'submitted')
         return { state: 'running', result };
       const execution = this.collaboration.execution;
-      const native = await execution.receipt(this.collaboration.conversationDeliveryBinding(context, delivery), delivery.requestId, { includeCompletion: true });
+      const nativeBinding = this.collaboration.conversationDeliveryBinding(context, delivery);
+      const native = await execution.receipt(nativeBinding, delivery.requestId, { includeCompletion: true })
+        .catch(error => {
+          if (!inspection.observedDelivery) throw error;
+          return undefined;
+        });
+      if (native === undefined) return { state: 'unknown', ...inspection };
       const completion = parseInputCompletion(native?.completion, delivery.targetTurnId);
       if (native?.targetTurnId === delivery.targetTurnId && completion?.status === 'completed') return { state: 'completed', result };
       if (native?.targetTurnId === delivery.targetTurnId && (completion?.status === 'failed' || completion?.status === 'interrupted'))
         return { state: 'failed', result: { ...result, reason: completion.status } };
       if (usesHostInput)
-        return { state: native?.targetTurnId !== delivery.targetTurnId || completion?.status === 'unknown' ? 'unknown' : 'running', result };
+        return { state: native?.targetTurnId !== delivery.targetTurnId || completion?.status === 'unknown' ? 'unknown' : 'running', ...inspection };
+      // A Codex queue receipt can already name the accepted Turn while the
+      // conversation snapshot still names a different Turn.
+      awaitingNativeCompletion = inspection.observedDelivery === true && native?.state === 'delivered'
+        && native.targetTurnId === delivery.targetTurnId && completion?.status === 'unknown' && !completion.unavailable;
     }
-    const snapshot=await this.execution.snapshot(binding.threadId);
-    if(snapshot.turnId!==delivery.targetTurnId && snapshot.rootTurnId!==delivery.targetTurnId)return {state:'unknown',result};
+    const snapshot = await this.execution.snapshot(binding.threadId).catch(error => {
+      if (!inspection.observedDelivery) throw error;
+      return null;
+    });
+    if (!snapshot || snapshot.turnId !== delivery.targetTurnId && snapshot.rootTurnId !== delivery.targetTurnId)
+      return { state: awaitingNativeCompletion ? 'running' : 'unknown', ...inspection };
     if(snapshot.state==='completed' && ['submitted', 'injected'].includes(delivery.deliveryState))return {state:'completed',result};
     if(['failed','error','interrupted_by_user','exhausted'].includes(snapshot.state))return {state:'failed',result};
-    return {state:'running',result};
+    return { state: 'running', ...inspection };
   }
   private async perform(threadId:string,turnId:string,key:string,name:string,args:Record<string,unknown>,delegationId?:string,callbackIncarnation?:string):Promise<unknown>{
     // A direct operation on a child is new evidence; read it again on the next sweep.
