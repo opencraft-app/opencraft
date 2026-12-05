@@ -324,6 +324,11 @@ export class HostQueue {
     }
   }
   async request(route: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (method === "thread/queue/start-ready") {
+      // Read the Host's custody before the Gateway reserves an execution.
+      // Do not queue behind history reconciliation: a busy Thread needs no preparation.
+      return { ready: await this.port.isIdle(route) };
+    }
     if (method === "thread/queue/fail") {
       const id = typeof params.queuedSubmissionId === "string" ? params.queuedSubmissionId : "";
       const row = id ? await this.store.find(route, id) : null;
@@ -338,6 +343,9 @@ export class HostQueue {
     const staged = gitEnvironment !== undefined || environmentLaunch !== undefined || sessionMcp !== undefined || permissions !== undefined;
     let preparedKey: string | undefined;
     if (staged && method === "thread/queue/start") {
+      // Recheck after Gateway staging. The shared dispatch still checks again
+      // under the route's exclusive queue operation before sending.
+      if (!(await this.port.isIdle(route))) throw new QueueRequestError(-32600, "Thread is not idle");
       const id = typeof forwarded.queuedSubmissionId === "string" ? forwarded.queuedSubmissionId : "";
       const row = id ? await this.store.find(route, id) : await this.store.firstAwaitingAdmission(route);
       if (row) {

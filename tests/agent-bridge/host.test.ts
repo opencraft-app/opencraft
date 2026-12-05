@@ -798,11 +798,23 @@ test("real gateway process restart leaves independent Host/bridge PID and Turn r
     (r) => r.state === "accepted",
   );
   const bridgePid = created.response.result.pid;
+  const startReady = () => rpc(descriptor.url, "/queue", {
+    serverId: "server-1", threadId: "thread-1", method: "thread/queue/start-ready", params: {},
+  });
+  assert.deepEqual(await startReady(), { ready: true });
   await rpc(descriptor.url, "/command", command("start", "turn/start", { hold: true }));
   await until(
     () => rpc(descriptor.url, "/command?id=start"),
     (r) => r.state === "accepted",
   );
+  assert.deepEqual(await startReady(), { ready: false });
+  const refusedStart = await fetch(descriptor.url + "/queue", {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ serverId: "server-1", threadId: "thread-1", method: "thread/queue/start",
+      params: { sessionMcp: null } }),
+  });
+  assert.equal(refusedStart.status, 409);
+  assert.deepEqual(await refusedStart.json(), { code: -32600, kind: "explicit-reject", error: "Thread is not idle" });
   const env = { INBOX_DB: join(root, "gateway.db"), HOST_URL: descriptor.url, TEST_TOKEN: token };
   gateway = child("gateway-process.ts", env);
   await once(gateway, "message");
@@ -818,6 +830,7 @@ test("real gateway process restart leaves independent Host/bridge PID and Turn r
     () => rpc(descriptor.url, "/events?cursor=" + first.events.at(-1).seq),
     (events) => events.some((e: any) => e.payload.event?.kind === "turn.completed"),
   );
+  assert.deepEqual(await startReady(), { ready: true });
   gateway = child("gateway-process.ts", env);
   await once(gateway, "message");
   answer = once(gateway, "message");
