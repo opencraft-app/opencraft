@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp,rm } from 'node:fs/promises';
+import { mkdtemp,rm,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -11,13 +11,15 @@ import {CodexNativeCoreTransport} from '../../apps/opencraft-daemon/src/codex-na
 import { startOrchestrationCallbackRelay } from '../../apps/codex-core/src/orchestration-callback-lane';
 import { codexSandboxRequestPolicy } from '../../apps/codex-core/src/execution-sandbox';
 async function until(condition:()=>boolean) {const deadline=Date.now()+3000;while(!condition()){if(Date.now()>deadline)throw Error('Timed out');await delay(5);}}
-async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,params:Record<string,unknown>)=>Promise<Record<string,unknown>>,limits: {requestTimeoutMs?:number;maxPendingRequests?:number;idleLaneMs?:number}={}) {
+async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,params:Record<string,unknown>)=>Promise<Record<string,unknown>>,limits: {requestTimeoutMs?:number;maxPendingRequests?:number;idleLaneMs?:number;transcriptHistory?:boolean}={}) {
  const root=await mkdtemp(join(tmpdir(),'oc-callback-')),nativePath=join(root,'native.sock'),proxy=join(root,'gateway.sock');
  const http=createServer(),wss=new WebSocketServer({server:http});
  await new Promise<void>(resolve=>http.listen(nativePath,resolve));
  const nativeSockets:WebSocket[]=[],requests:any[]=[];
  wss.on('connection',socket=>{nativeSockets.push(socket);socket.on('message',frame=>{const message=JSON.parse(String(frame));requests.push(message);if(message.method==='initialize')socket.send(JSON.stringify({id:message.id,result:{userAgent:'fixture'}}));});});
- const relay=await startOrchestrationCallbackRelay(proxy,nativePath,{disconnectWindowMs:windowMs,requestPolicy,...limits});
+ const {transcriptHistory,...relayLimits}=limits;
+ const relay=await startOrchestrationCallbackRelay(proxy,nativePath,{disconnectWindowMs:windowMs,requestPolicy,...relayLimits,
+  ...(transcriptHistory ? {history:{home:root,directory:root}} : {})});
  const gateways:WebSocket[]=[];
  t.after(async()=>{for(const socket of gateways)socket.terminate();await relay.close();for(const socket of nativeSockets)socket.terminate();wss.close();await new Promise<void>(resolve=>http.close(()=>resolve()));await rm(root,{recursive:true,force:true});});
  async function connect(lane='gateway') {
@@ -28,7 +30,7 @@ async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,param
   await until(()=>messages.some(m=>m.id==='init'));socket.send(JSON.stringify({method:'initialized'}));
   return {socket,messages,send(value:unknown){socket.send(JSON.stringify(value));}};
  }
- return {relay,nativeSockets,requests,connect,proxy};
+ return {relay,nativeSockets,requests,connect,proxy,root};
 }
 const callback={id:'native-call',method:'item/tool/call',params:{threadId:'child',turnId:'turn',callId:'call',tool:'thread_tell',arguments:{threadId:'parent',message:'Done'}}};
 test('Resume and Fork keep mutation receipts body-free even when callers request full history', async t => {
@@ -572,6 +574,53 @@ test('the self-title tool is supported only when its specific callback capabilit
   transport.control.health=async()=>({protocolVersion:1,pid:process.pid,codexPid:child.pid!,nativeSocket:f.proxy,callbackProtocolVersion:1,pendingCallbacks:0,pendingOrchestrationMutations:0,...(titleVersion?{threadTitleToolVersion:titleVersion}:{})});
   await transport.connect();assert.equal(transport.supportsOrchestration,true);assert.equal(transport.supportsThreadTitle,titleVersion===1);await transport.close();
  }
+});
+
+test('cached history cursors can traverse headers before fetching the oldest body', async t => {
+ const f=await fixture(t,1000,undefined,{transcriptHistory:true});
+ const id='test-history',path=join(f.root,'rollout.jsonl');
+ await writeFile(path,'{}\n');
+ const turns=['newest','middle','oldest'].map(id=>({id,status:'completed',itemsView:'notLoaded',items:[]}));
+ let forwardedCacheCursor=false;
+ const gateway=await f.connect();
+ const served=new Set();
+ async function read(method:string,params:Record<string,unknown>,key:string) {
+  gateway.send({id:key,method,params:{threadId:id,...params}});
+  while(!gateway.messages.some(message=>message.id===key)) {
+   await until(()=>gateway.messages.some(message=>message.id===key)
+    || f.requests.some(request=>request.method.startsWith('thread/') && !served.has(request.id)));
+   for(const request of f.requests.filter(request=>request.method.startsWith('thread/') && !served.has(request.id))) {
+    served.add(request.id);
+    const native=f.nativeSockets.at(-1)!;
+    if(String(request.params.cursor).startsWith('transcript:')) {
+     forwardedCacheCursor=true;
+     native.send(JSON.stringify({id:request.id,error:{code:-32600,message:'Invalid native cursor'}}));continue;
+    }
+    const start=Number(request.params.cursor ?? 0), end=start+Number(request.params.limit);
+    const result=request.method==='thread/read' ? {thread:{id,path}} :
+     request.method==='thread/turns/list' ? {
+      data:turns.slice(start,end).map(turn=>request.params.itemsView==='full'
+       ? {...turn,itemsView:'full',items:[{id:'answer',type:'agentMessage',text:'oldest body'}]} : turn),
+      nextCursor:end<turns.length ? String(end) : null,
+     } : {data:[{item:{id:'answer',type:'agentMessage',text:'oldest body'}}],nextCursor:null};
+    native.send(JSON.stringify({id:request.id,result}));
+   }
+  }
+  const reply=gateway.messages.find(message=>message.id===key);
+  assert.equal(reply.error,undefined);
+  return reply.result;
+ }
+ const initial=(await read('thread/read',{initialTurnsPage:{limit:1,itemsView:'notLoaded'}},'initial')).initialTurnsPage;
+ assert.deepEqual(initial.data.map((turn:{id:string})=>turn.id),['newest']);
+ assert.match(initial.nextCursor,/^transcript:/u);
+ const headers=await read('thread/turns/list',{cursor:initial.nextCursor,limit:1,itemsView:'notLoaded'},'headers');
+ assert.deepEqual(headers.data,[{id:'middle',status:'completed',itemsView:'notLoaded',items:[]}]);
+ assert.equal(f.requests.some(request=>request.method==='thread/items/list'),false);
+ const oldest=await read('thread/turns/list',{cursor:headers.nextCursor,limit:1,itemsView:'full'},'oldest');
+ assert.equal(oldest.data[0].id,'oldest');
+ assert.equal(oldest.data[0].items[0].text,'oldest body');
+ assert.equal(oldest.nextCursor,null);
+ assert.equal(forwardedCacheCursor,false);
 });
 
 test('oversized history receives an explicit retryable budget error; control and later history stay available', async t => {
