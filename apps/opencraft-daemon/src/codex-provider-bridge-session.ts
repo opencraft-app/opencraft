@@ -1618,8 +1618,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                   ).queuedSubmission;
                   return found ? (found as BridgeQueueRow) : null;
                 },
+                // A retained archive can still prove the exact Turn accepted for this Actor input.
                 (row) => readQueuedInputCompletion(row, (turnId, cursor) =>
-                  this.gateway.observe(threadId, { turnId, cursor, limit: 100 }),
+                  this.gateway.observe(threadId, { turnId, cursor, limit: 100, openArchivedHistory: true }),
                 ),
               )
               .catch((error: Error & { code?: number }) => {
