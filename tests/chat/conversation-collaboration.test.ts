@@ -217,6 +217,24 @@ test('a throwing receipt is diagnosed without resetting custody or resending', a
  assert.equal(logs.filter(line=>line.includes('handoff-failed')).length,1);
 });
 
+test('historical unknown requests are reconciled after restart without a new handoff diagnostic', async t=>{
+ const f=await fixture(t),logs:string[]=[];const original=console.warn;t.after(()=>{console.warn=original;});
+ console.warn=(...parts)=>logs.push(parts.join(' '));
+ const request=f.service.sendConversation(f.human,{reference:ref,content:'restart history',idempotencyKey:'restart-history'});
+ f.drop();
+ await f.service.pump();
+ assert.equal(f.service.getRequest(f.human,request.requestId!).state,'unknown');
+ logs.length=0;
+ await f.restart();
+ let reads=0;
+ f.port.receipt=async()=>{reads++;throw Object.assign(Error('old host is gone'),{code:-32000,conversationDiagnostic:{transportStage:'request',reason:'host_unavailable'}});};
+ await f.service.pump();
+ assert.equal(reads,1);
+ assert.equal(f.inputs.length,1);
+ assert.equal(f.service.getRequest(f.human,request.requestId!).state,'unknown');
+ assert.equal(logs.filter(line=>line.includes('handoff-failed')).length,0);
+});
+
 test('suggestion command validates the bound and keeps per-caller discovery authorization',async t=>{
  const f=await fixture(t);let queries:any[]=[];
  f.port.discover=async(search,cursor,options)=>{queries.push({search,cursor,options});return {conversations:[{ref,title:'Owned'}],nextCursor:null};};

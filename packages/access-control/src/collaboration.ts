@@ -236,6 +236,10 @@ export class Collaboration {
   /** Crew work and its dispatch chain; Collaboration is the ledger's only writer. */
   get crewWork(): CrewWork { return this.#crew?.work ?? (() => { throw new CollaborationError(503, 'crew_unavailable'); })(); }
   readonly #receiptPacing = new Map<string, { key: string; unchanged: number; dueAt: number }>();
+  // Requests already uncertain when this owner opens are historical facts. A
+  // restart may re-observe them, but that observation must not look like a new
+  // handoff failure (and must never replay the input).
+  readonly #historicalUnknown = new Set<string>();
   #operations: Promise<unknown> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | null = null;
   readonly #closeDatabase: () => void;
@@ -249,6 +253,9 @@ export class Collaboration {
     const managed = openServerRepository(path, "actor-collaboration");
     this.#closeDatabase = managed.close;
     this.database = managed.database; this.outcome = managed.outcome; this.#storageLocation = managed.location;
+    for (const row of this.database.prepare("SELECT id FROM actor_execution_requests WHERE state='unknown'").all() as Row[]) {
+      if (typeof row.id === 'string') this.#historicalUnknown.add(row.id);
+    }
     this.orchestration = new ThreadOrchestrationLedger(this.database, now);
     this.channels = new NativeChannels(this.database, actors, actorId => !this.#closed && admittedActor(actorId),
       (c,target)=>this.#allows(c,target,'message.send'),()=>this.#crew?.contact.hasSpaces ?? false);
@@ -1992,9 +1999,13 @@ export class Collaboration {
         const code = (error as { code?: unknown }).code;
         if(code==='assistant_authority_unavailable')continue;
         const diagnosticBinding = binding ?? { hostId: 'unresolved', threadId: String(snapshot.thread_id) };
-        this.#failureDiagnostics.report(id, diagnosticBinding, phase, error);
-        if (this.#reconciliation.status(id).state === 'recovery_required')
-          this.#failureDiagnostics.report(id, diagnosticBinding, 'recovery_required', error);
+        const historicalObservation = (phase === 'binding' || phase === 'receipt')
+          && snapshot.state === 'unknown' && this.#historicalUnknown.has(id);
+        if (!historicalObservation) {
+          this.#failureDiagnostics.report(id, diagnosticBinding, phase, error);
+          if (this.#reconciliation.status(id).state === 'recovery_required')
+            this.#failureDiagnostics.report(id, diagnosticBinding, 'recovery_required', error);
+        }
         // A failed observation says nothing about execution. Do not rewrite the
         // durable outcome, invoke add/cancel, or repeat the same broken query here.
         if (phase === 'binding' || phase === 'receipt') continue;

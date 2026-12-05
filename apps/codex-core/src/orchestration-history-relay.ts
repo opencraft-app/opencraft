@@ -91,8 +91,14 @@ export function createOrchestrationHistoryRelay(
       signal.throwIfAborted();
       let reply: Record<string, unknown>;
       try {
+        // A header-only request can continue a page from the cache or native.
+        // Keep the cursor with the reader that issued it.
+        const cursor = prepared.cursor;
+        const cacheCursor = typeof cursor === "string" &&
+          (cursor.startsWith("transcript:") || cursor.startsWith("transcript-asc:"));
+        const nativeHeaders = m.method === "thread/turns/list" && prepared.itemsView === "notLoaded" && !cacheCursor;
         reply =
-          transcript && !(m.method === "thread/turns/list" && prepared.itemsView === "notLoaded")
+          transcript && !nativeHeaders
             ? { id: m.id, result: await transcript.request(m.method as string, prepared, signal) }
             : object(JSON.parse(await reads.read({ id: m.id, method: m.method as string, params: prepared }, signal)));
       } catch (error) {
