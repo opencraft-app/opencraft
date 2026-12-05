@@ -470,7 +470,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
   );
   await client.connect();
   t.after(() => client.close());
-  const target = { serverId, projectId: "project", initialPermissionMode: "accept-edits" } as const;
+  const target = { serverId, projectId: "project", model: "configured/fixture/private", initialPermissionMode: "accept-edits" } as const;
   const ref = { serverId, threadId: "created-thread" };
   assert.deepEqual(await client.create(target, "first message", "one"), {
     operationKey: "one",
@@ -490,6 +490,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
     cwd: root,
     runtimeWorkspaceRoots: [root],
     projectId: "project",
+    model: target.model,
     permissions: "opencraft:permission-mode:accept-edits",
   });
   assert.equal(operations[2]!.params.threadId, ref.threadId);
