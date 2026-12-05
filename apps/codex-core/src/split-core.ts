@@ -50,9 +50,10 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
           options.releaseSmokeModel.retire(input.nativeThreadId, input.inputId);
           return { status: 200, value: {} };
         }
-        if (input.action !== "admit" || !options.releaseSmokeModel.admit(input.admission))
+        const admitted = input.action === "admit" && options.releaseSmokeModel.admit(input.admission);
+        if (!admitted)
           return { status: 403, value: { error: "Release smoke model scope denied" } };
-        return { status: 200, value: {} };
+        return { status: 200, value: { created: admitted === "created" } };
       }
       if (request.method === "GET" && request.url === "/owner-handoff") {
         return { status: 200, value: { pid: process.pid, handoff: owner.snapshot(),

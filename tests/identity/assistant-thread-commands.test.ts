@@ -1016,6 +1016,30 @@ test("a lost injection acknowledgement recovers the existing receipt and never i
   assert.equal(f.steers.length, 1);
 });
 
+test("a deployment can place an allocated assistant root before its first input", async (t) => {
+  const f = await fixture(t);
+  await f.grant();
+  const placed: string[] = [];
+  f.commands.assistantRootScope = async (owner, ref, cwd) => {
+    assert.equal(owner.actorId, f.alice.actorId);
+    assert.equal(ref.serverId, f.server);
+    assert.equal(cwd, "/authorized");
+    assert.equal(f.inputs, 0);
+    placed.push(ref.threadId);
+    if (placed.length === 1) throw new Error("fixture placement unavailable");
+  };
+  await assert.rejects(f.call(start), /fixture placement unavailable/);
+  assert.equal(f.creates, 1);
+  assert.equal(f.inputs, 0);
+  const receipt = await f.call(start);
+  const ref = parseConversationRef(receipt.reference);
+  assert.ok(ref);
+  assert.deepEqual(placed, [ref.threadId, ref.threadId]);
+  await f.service.pump();
+  assert.equal(f.creates, 1);
+  assert.equal(f.inputs, 1);
+});
+
 test('one Broker serves native execution CLI and assistant commands with the same execution/input owner', async t => {
   const f=await fixture(t);
   assert.ok(f.commands instanceof ThreadOrchestrationBroker);

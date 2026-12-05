@@ -578,6 +578,14 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport);
     const { actorCollaboration, threadOrchestration, actorCollaborationApi } = await installation.openCollaboration({
       conversationExecution, operator, anonymousHandoff, appHost: clientSession.appHost, engines,
+      ...(releaseSmokeScope ? { assistantRootScope: async (owner, ref, cwd) => {
+        if (conversationExecution.hostForServer(ref.serverId) !== 'local-codex') return;
+        const spaceId = releaseSmokeScope.creationSpace(owner.actorId, cwd);
+        if (!spaceId) return;
+        if (!serverSpaces.hasOnlyAllowedMembers(spaceId, releaseSmokeScope.actors(spaceId)))
+          throw new Error("Release smoke space is no longer isolated");
+        await serverSpaces.assign(owner, ref.serverId, ref.threadId, spaceId);
+      } } : {}),
       existingAutomationSupported: ref => {
         const hostId = conversationExecution.hostForServer(ref.serverId);
         if (hostId === 'opencraft-server')
@@ -607,11 +615,11 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           throw new Error("Release smoke space is no longer isolated");
       };
       assertIsolated();
-      await releaseSmokeControl.admitReleaseSmokeModel({ nativeThreadId, inputId, actorId, spaceId, expiresAt });
+      const created = await releaseSmokeControl.admitReleaseSmokeModel({ nativeThreadId, inputId, actorId, spaceId, expiresAt });
       const retire = () => releaseSmokeControl.retireReleaseSmokeModel(nativeThreadId, inputId);
       try { assertIsolated(); }
-      catch (error) { await retire(); throw error; }
-      return retire;
+      catch (error) { if (created) await retire(); throw error; }
+      return { created, retire };
     } : undefined;
     const desktop = await nodeLocal.startDesktop({ enabled: options.localDesktop, control: options.desktopControl, access: desktopAccess });
     const connectorService = installation.openConnectors({

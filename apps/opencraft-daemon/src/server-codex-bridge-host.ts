@@ -150,7 +150,7 @@ export interface ServerCodexBridgeHostOptions {
     threadId: string,
     nativeThreadId: string,
     inputId: string,
-  ) => Promise<(() => Promise<void>) | undefined>;
+  ) => Promise<{ created: boolean; retire: () => Promise<void> } | undefined>;
   readonly modelViewer?: (context: TransportSubmissionContext) => string | null;
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;

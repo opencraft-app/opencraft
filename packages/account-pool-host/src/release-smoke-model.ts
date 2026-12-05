@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, normalize } from "node:path";
 
 const MAX_CONFIGURATION_BYTES = 16 * 1024;
 const MAX_ACTIVE_ADMISSIONS = 64;
@@ -16,7 +16,7 @@ export interface ReleaseSmokeModelScope {
   readonly endpoint: string;
   actors(spaceId: string): ReadonlySet<string> | undefined;
   allows(actorId: string, spaceId: string): boolean;
-  creationSpace(actorId: string): string | undefined;
+  creationSpace(actorId: string, cwd: unknown): string | undefined;
 }
 
 /** Deliberately accept one canonical loopback form, without DNS, redirects or embedded credentials. */
@@ -34,10 +34,11 @@ export function parseReleaseSmokeModelScope(value: unknown): ReleaseSmokeModelSc
   const port = Number(value.endpoint.split(":")[2]!.split("/")[0]);
   if (port < 1024 || port > 65535) throw invalidConfiguration();
   const spaces = new Map<string, ReadonlySet<string>>();
+  const creationDirectories = new Map<string, string>();
   for (const row of value.spaces) {
     if (
       !isRecord(row) ||
-      Object.keys(row).some((key) => key !== "spaceId" && key !== "actorIds") ||
+      Object.keys(row).some((key) => !["spaceId", "actorIds", "creationCwd"].includes(key)) ||
       !isIdentifier(row.spaceId) ||
       row.spaceId === "myself" ||
       spaces.has(row.spaceId) ||
@@ -48,14 +49,27 @@ export function parseReleaseSmokeModelScope(value: unknown): ReleaseSmokeModelSc
       new Set(row.actorIds).size !== row.actorIds.length
     )
       throw invalidConfiguration();
+    if (row.creationCwd !== undefined) {
+      if (
+        !isIdentifier(row.creationCwd) ||
+        !isAbsolute(row.creationCwd) ||
+        row.creationCwd === "/" ||
+        normalize(row.creationCwd) !== row.creationCwd
+      )
+        throw invalidConfiguration();
+      creationDirectories.set(row.spaceId, row.creationCwd);
+    }
     spaces.set(row.spaceId, new Set(row.actorIds));
   }
   return {
     endpoint: value.endpoint,
     actors: (spaceId) => spaces.get(spaceId),
     allows: (actorId, spaceId) => spaces.get(spaceId)?.has(actorId) === true,
-    creationSpace(actorId) {
-      const matches = [...spaces].filter(([, actors]) => actors.has(actorId));
+    creationSpace(actorId, cwd) {
+      if (typeof cwd !== "string") return undefined;
+      const matches = [...spaces].filter(
+        ([space, actors]) => actors.has(actorId) && creationDirectories.get(space) === cwd,
+      );
       return matches.length === 1 ? matches[0]![0] : undefined;
     },
   };
@@ -104,7 +118,7 @@ export class ReleaseSmokeModelRoutes {
     private readonly now = Date.now,
   ) {}
 
-  admit(value: unknown): boolean {
+  admit(value: unknown): "created" | "already-active" | false {
     if (
       !isRecord(value) ||
       Object.keys(value).some(
@@ -126,9 +140,11 @@ export class ReleaseSmokeModelRoutes {
       this.#active.delete(value.nativeThreadId);
     const previous = this.#active.get(value.nativeThreadId);
     if (previous)
-      return (
-        previous.inputId === value.inputId && previous.actorId === value.actorId && previous.spaceId === value.spaceId
-      );
+      return previous.inputId === value.inputId &&
+        previous.actorId === value.actorId &&
+        previous.spaceId === value.spaceId
+        ? "already-active"
+        : false;
     if (this.#active.size >= MAX_ACTIVE_ADMISSIONS) return false;
     this.#active.set(value.nativeThreadId, {
       nativeThreadId: value.nativeThreadId,
@@ -137,7 +153,7 @@ export class ReleaseSmokeModelRoutes {
       spaceId: value.spaceId,
       expiresAt,
     });
-    return true;
+    return "created";
   }
 
   retire(nativeThreadId: unknown, inputId: unknown): void {

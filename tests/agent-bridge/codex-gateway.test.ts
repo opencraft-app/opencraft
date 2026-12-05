@@ -1677,6 +1677,57 @@ for (const mappingReady of [true, false]) test(`held queue admission waits for c
   } finally { opening.resolve(); await session.close(); }
 });
 
+test('an accepted turn replay preserves its scoped fixture route until the original completion', async () => {
+  const threadId = 'bridge:codex:smoke-replay', route = JSON.stringify(['fixture', threadId]);
+  const calls: string[] = [], frames: any[] = [];
+  let requests = 0;
+  let emit: (threadId: string, frame: unknown) => void = () => assert.fail('Bridge not created');
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, publish => {
+    emit = publish;
+    return new BridgeGatewaySession({
+      serverId: 'fixture',
+      async request(path) {
+        if (path.startsWith('/snapshot')) return Response.json({
+          routes: [{ route }], interactions: [], nativeSessions: [{ route, native_id: 'native-smoke' }],
+        });
+        if (path === '/command') return Response.json({ state: ++requests === 1 ? 'registered' : 'accepted' });
+        assert.ok(path.startsWith('/command?id='));
+        return Response.json({
+          state: 'accepted',
+          identities: { turn: { id: 'turn-smoke', nativeId: 'native-turn-smoke' } },
+          response: { result: { turn: { id: 'turn-smoke' } } },
+        });
+      },
+      inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+        async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+    }, publish);
+  }, { manualPull: true, async prepareReleaseSmokeModel(publicId, nativeId, inputId) {
+    assert.deepEqual([publicId, nativeId, inputId], [threadId, 'native-smoke', 'one-input']);
+    calls.push('admitted');
+    return { created: true, async retire() { calls.push('retired'); } };
+  } });
+  const send = (id: string, method: string, params: Record<string, unknown> = {}) =>
+    session.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: 'smoke-client' }), { sender: null });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  try {
+    await session.connect();
+    await send('init', 'initialize');
+    const input = { threadId, clientUserMessageId: 'one-input', input: [{ type: 'text', text: 'fixture' }] };
+    await send('first', 'turn/start', input);
+    emit(threadId, { method: 'turn/started', params: { turn: { id: 'turn-smoke' } } });
+    await send('retry', 'turn/start', input);
+    assert.equal(frames.find(frame => frame.id === 'first')?.result.turn.id, 'turn-smoke');
+    assert.equal(frames.find(frame => frame.id === 'retry')?.result.turn.id, 'turn-smoke');
+    assert.deepEqual(calls, ['admitted']);
+    emit(threadId, { method: 'turn/completed', params: { turn: { id: 'turn-smoke', status: 'completed' } } });
+    await until(() => calls.length, n => n > 1);
+    assert.deepEqual(calls, ['admitted', 'retired']);
+  } finally { await session.close(); }
+});
+
 test('held queue start settles the lease from the native turn in the Host reply', async () => {
   const threadId = 'bridge:codex:held', route = JSON.stringify(['fixture', threadId]);
   const actorId = 'human://fixture/initiator';

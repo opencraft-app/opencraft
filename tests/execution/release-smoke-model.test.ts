@@ -1,23 +1,27 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { AccountPoolStore, CodexAccountPoolProxy } from "@opencraft/account-pool-host";
+import { AccountPoolStore, CodexAccountPoolProxy, CodexCoreControlClient } from "@opencraft/account-pool-host";
 import { parseReleaseSmokeModelScope, ReleaseSmokeModelRoutes } from "@opencraft/account-pool-host/release-smoke-model";
+import { startCodexCore } from "../../apps/codex-core/src/main.js";
 
 const actorId = "human://fixture/canary";
 const spaceId = "space-canary";
 const endpoint = "http://127.0.0.1:19001/v1";
-const scopeInput = { endpoint, spaces: [{ spaceId, actorIds: [actorId] }] };
+const scopeInput = { endpoint, spaces: [{ spaceId, actorIds: [actorId], creationCwd: "/workspace/release-smoke" }] };
 
 test("a release smoke scope admits exact Actor-space pairs and literal loopback only", () => {
   const scope = parseReleaseSmokeModelScope(scopeInput);
   assert.equal(scope.allows(actorId, spaceId), true);
   assert.equal(scope.allows(actorId, "other-space"), false);
   assert.equal(scope.allows("human://fixture/observer", spaceId), false);
-  assert.equal(scope.creationSpace("human://fixture/observer"), undefined);
-  assert.equal(scope.creationSpace(actorId), spaceId);
+  assert.equal(scope.creationSpace("human://fixture/observer", "/workspace/release-smoke"), undefined);
+  assert.equal(scope.creationSpace(actorId, "/workspace/ordinary"), undefined);
+  assert.equal(scope.creationSpace(actorId, "/workspace/release-smoke"), spaceId);
   for (const endpoint of [
     "https://model.example/v1",
     "http://192.168.1.2:19001/v1",
@@ -98,7 +102,8 @@ test("Codex forwards only the privately admitted native turn to the loopback fix
   assert.equal(routes.admit({ ...authorization, actorId: "human://fixture/observer" }), false);
   assert.equal(routes.admit({ ...authorization, spaceId: "other-space" }), false);
   assert.equal(await ask(enabled, "canary"), 200);
-  assert.equal(routes.admit(authorization), true);
+  assert.equal(routes.admit(authorization), "created");
+  assert.equal(routes.admit(authorization), "already-active");
   assert.equal(await ask(disabled, "canary"), 200, "off retains the original upstream");
   assert.equal(await ask(enabled, "other-thread"), 200, "another Actor's thread retains the original upstream");
   assert.equal(await ask(enabled, "canary", false), 401);
@@ -108,4 +113,54 @@ test("Codex forwards only the privately admitted native turn to the loopback fix
   routes.retire("canary", "first");
   assert.equal(await ask(enabled, "canary"), 200);
   assert.deepEqual(observed, ["ordinary", "ordinary", "ordinary", "fixture", "ordinary"]);
+});
+
+test("only the opt-in private account control can admit a release smoke turn", async () => {
+  const root = await mkdtemp(join(tmpdir(), "release-smoke-control-"));
+  const endpoint = join(root, "account.sock");
+  const authToken = "control-fixture-token-".repeat(2);
+  const reservation = createServer().listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const proxyPort = (reservation.address() as AddressInfo).port;
+  await new Promise<void>((resolve) => reservation.close(() => resolve()));
+  const options = {
+    accountsOnly: true,
+    endpoint,
+    authToken,
+    proxyPort,
+    executable: process.execPath,
+    runtimeDirectory: root,
+    dataDirectory: root,
+    nativeCodexHomeDirectory: join(root, "unused-native"),
+  };
+  const controller = new CodexCoreControlClient(endpoint, authToken);
+  const untrusted = new CodexCoreControlClient(endpoint, "different-token");
+  const admission = {
+    nativeThreadId: "native-session",
+    inputId: "admitted-input",
+    actorId,
+    spaceId,
+    expiresAt: Date.now() + 60_000,
+  };
+  let core;
+  try {
+    core = await startCodexCore(options);
+    await assert.rejects(controller.admitReleaseSmokeModel(admission), /Unknown operation/);
+    await core.close();
+    core = await startCodexCore({
+      ...options,
+      releaseSmokeModel: new ReleaseSmokeModelRoutes(parseReleaseSmokeModelScope(scopeInput), "fixture-test-key"),
+    });
+    await assert.rejects(untrusted.admitReleaseSmokeModel(admission), /authentication failed/);
+    await assert.rejects(
+      controller.admitReleaseSmokeModel({ ...admission, spaceId: "ordinary-space" }),
+      /scope denied/,
+    );
+    assert.equal(await controller.admitReleaseSmokeModel(admission), true);
+    assert.equal(await controller.admitReleaseSmokeModel(admission), false);
+    await controller.retireReleaseSmokeModel(admission.nativeThreadId, admission.inputId);
+  } finally {
+    await core?.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

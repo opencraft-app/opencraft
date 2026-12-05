@@ -457,7 +457,13 @@ absolute container path in both roles:
 ```json
 {
   "endpoint": "http://127.0.0.1:19001/v1",
-  "spaces": [{ "spaceId": "dedicated-test-space", "actorIds": ["human://fixture/canary"] }]
+  "spaces": [
+    {
+      "spaceId": "dedicated-test-space",
+      "actorIds": ["human://fixture/canary"],
+      "creationCwd": "/workspace/release-smoke"
+    }
+  ]
 }
 ```
 
@@ -471,10 +477,11 @@ space assignment, isolation and existing execution admission before it asks
 Proxy's authenticated Unix control socket to admit the native execution.
 Without a matching admission, normal Codex routing, model catalogs and settings
 remain unchanged. The default space cannot be configured as a fixture space.
-If an Actor has exactly one configured space, it becomes that Actor's default
-for Codex creation without a selected space, including employee CLI creation.
-Explicitly selected spaces still take precedence. For a real-provider check,
-select a separate space outside the fixture scope.
+When the operator supplies a dedicated `creationCwd`, a Codex creation without a
+selected space (including employee CLI creation) uses the configured space only
+for the exact listed Actor and workspace. Explicitly selected spaces take
+precedence. For a real-provider check, select a separate space outside the
+fixture scope.
 
 Proxy logs `release-smoke-model-enabled` when this feature is active. Use
 fixture replies and request counts to verify routing; proxy health alone is not

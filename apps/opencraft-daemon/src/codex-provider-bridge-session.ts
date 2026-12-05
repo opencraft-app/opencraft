@@ -213,7 +213,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         publicThreadId: string,
         nativeThreadId: string,
         inputId: string,
-      ) => Promise<(() => Promise<void>) | undefined>;
+      ) => Promise<{ created: boolean; retire: () => Promise<void> } | undefined>;
       /** Human Thread creation reserves and seals ENV before native creation. */
       prepareEnvironmentCreation?: (
         params: Record<string, unknown>,
@@ -348,13 +348,15 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     });
   }
 
-  private async prepareReleaseSmokeModel(threadId: string, nativeId: string | undefined, inputId: string): Promise<void> {
-    if (!this.policy.prepareReleaseSmokeModel || !nativeId) return;
+  private async prepareReleaseSmokeModel(threadId: string, nativeId: string | undefined, inputId: string): Promise<boolean> {
+    if (!this.policy.prepareReleaseSmokeModel || !nativeId) return false;
     const previous = this.releaseSmokeTurns.get(threadId);
     if (previous?.retirement) await previous.retirement;
-    else if (previous?.inputId === inputId) return;
-    const retire = await this.policy.prepareReleaseSmokeModel(threadId, nativeId, inputId);
-    if (retire) this.releaseSmokeTurns.set(threadId, { inputId, retire });
+    else if (previous?.inputId === inputId) return false;
+    const prepared = await this.policy.prepareReleaseSmokeModel(threadId, nativeId, inputId);
+    if (!prepared) return false;
+    this.releaseSmokeTurns.set(threadId, { inputId, retire: prepared.retire });
+    return prepared.created;
   }
 
   private retireReleaseSmokeModel(threadId: string, inputId: string): Promise<void> | undefined {
@@ -469,11 +471,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       preparation.settle("rejected");
       throw Object.assign(Error("environment_launch_unavailable"), { kind: "explicit-reject" });
     }
+    let preparedReleaseSmokeModel = false;
     try {
       caller?.resourceOwner?.assertCurrent();
       preparation.assertCurrent?.();
       if (this.policy.prepareReleaseSmokeModel) {
-        await this.prepareReleaseSmokeModel(threadId, nativeThreadId, inputId).catch(() => {
+        preparedReleaseSmokeModel = await this.prepareReleaseSmokeModel(threadId, nativeThreadId, inputId).catch(() => {
           throw Object.assign(Error("release_smoke_model_admission_unavailable"), { kind: "explicit-reject" });
         });
         caller?.resourceOwner?.assertCurrent();
@@ -492,14 +495,14 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message === "Thread is not idle" || message.includes("already being dispatched")) {
-        if (this.releaseSmokeTurns.has(threadId)) await this.retireReleaseSmokeModel(threadId, inputId);
+        if (preparedReleaseSmokeModel) await this.retireReleaseSmokeModel(threadId, inputId);
         preparation.settle("rejected");
         throw error;
       }
       const kind = String(object(error).kind ?? "");
       const rejected = ["explicit-reject", "invalid", "unsupported", "stale-target"].includes(kind)
         || message === "git_execution_unavailable" || message === "environment_launch_unavailable";
-      if (rejected && this.releaseSmokeTurns.has(threadId)) await this.retireReleaseSmokeModel(threadId, inputId);
+      if (rejected && preparedReleaseSmokeModel) await this.retireReleaseSmokeModel(threadId, inputId);
       preparation.settle(rejected ? "rejected" : "unknown");
       throw error;
     }
@@ -1412,10 +1415,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               }
             }
             let dispatching = false;
+            let preparedReleaseSmokeModel = false;
             let started: unknown;
             try {
               if (this.policy.prepareReleaseSmokeModel)
-                await this.prepareReleaseSmokeModel(threadId, nativeThreadId, String(requestKey)).catch(() => {
+                preparedReleaseSmokeModel = await this.prepareReleaseSmokeModel(threadId, nativeThreadId, String(requestKey)).catch(() => {
                   throw Object.assign(Error("release_smoke_model_admission_unavailable"), { kind: "explicit-reject" });
                 });
               started = await this.gateway.command(threadId, commandId, "turn/start", {
@@ -1440,13 +1444,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               });
             } catch (error) {
               const rejected = !dispatching || ["explicit-reject", "invalid", "stale-target", "unsupported", "frame-too-large"].includes(String(object(error).kind));
-              if (rejected && this.releaseSmokeTurns.has(threadId)) await this.retireReleaseSmokeModel(threadId, String(requestKey));
+              if (rejected && preparedReleaseSmokeModel) await this.retireReleaseSmokeModel(threadId, String(requestKey));
               preparation?.settle(rejected ? "rejected" : "unknown");
               throw error;
             }
             const nativeTurnId = this.nativeTurnOf(threadId, object(object(started).turn).id);
             if (acceptedReplay) {
-              if (this.releaseSmokeTurns.has(threadId)) await this.retireReleaseSmokeModel(threadId, String(requestKey));
+              if (preparedReleaseSmokeModel) await this.retireReleaseSmokeModel(threadId, String(requestKey));
               preparation?.settle("rejected");
             }
             else preparation?.settle(nativeTurnId ? "accepted" : "unknown", nativeTurnId);
