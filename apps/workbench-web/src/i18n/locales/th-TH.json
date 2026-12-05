@@ -385,6 +385,7 @@
   "browser.permissions": "สิทธิ์ของเว็บไซต์",
   "browser.presentation.failed": "ไม่สามารถแสดงหน้านี้ได้",
   "browser.presentation.loading": "กำลังเปิดหน้า…",
+  "browser.presentation.suspended": "ระงับแท็บแล้ว",
   "browser.reload": "โหลดใหม่",
   "browser.reopen": "แท็บนี้สามารถปิดและเปิดใหม่ได้",
   "browser.resources.capacity": "หน้าที่จองไว้: {used}/{limit} · ความจุที่ใช้ร่วมกัน: {total}/{maximum}",

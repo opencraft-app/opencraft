@@ -28,7 +28,7 @@ interface Page {
   inputAcknowledgements: boolean; inputQueue: RemoteBrowserInputQueue | null;
   humanIntent?: number; control: Control; controlGeneration: number; acquiring: { kind: 'human' | 'agent'; promise: Promise<string>; generation: number } | null; agentQueue: Promise<unknown>; serverInitialNavigation: boolean; gestureActive: boolean;
   media: H264MediaSource | null; video: HTMLVideoElement | null; cancelVideoReady: (() => void) | null; id: BrowserPageId; lease: string; container: HTMLDivElement; canvas: HTMLCanvasElement; receiver: HTMLInputElement; editor: string | null; keyboard: RemoteKeyboardPolicy | null; keyboardIntent: { pointer: number; x: number; y: number; editor: string | null; until: number; completed: boolean } | null; ime: RemoteBrowserIme | null; editable: boolean; nativeIme: boolean; multiTouch: boolean;
-  serverClosed?: boolean;
+  serverClosed?: boolean; suspended?: boolean;
   events: BrowserSurfaceEvents; navigation: number; url: BrowserUrl | null | undefined; socket: WebSocket | null;
   restored: boolean; resumed: boolean; ready: Promise<void>; opened: boolean; disconnected: boolean; displaced: boolean; closed: boolean; visible: boolean; watching?: boolean; blocked: boolean;
   pending: Map<string, Pending>; decoder: VideoDecoder | null; latest: VideoFrame | null; raf: number;
@@ -78,6 +78,7 @@ export class RemoteBrowserSurfaceHost implements BrowserSurfaceHost {
     p.viewportDeferred = false; this.queueViewport(p);
   }
   private acquireControl(p: Page, kind: 'human' | 'agent', temporary = false): Promise<string> {
+    if (p.suspended) return Promise.reject(new BrowserAutomationError('BROWSER_SUSPENDED', 'Browser tab is suspended'));
     if (kind === 'human' && !temporary) p.humanIntent = (p.humanIntent ?? 0) + 1;
     if (kind === 'human' && !this.isVisible(p)) return Promise.reject(new BrowserAutomationError('CONTROL_LOST', 'Browser interaction ended', true));
     if (p.control.controller && p.control.kind === kind && p.control.token) return Promise.resolve(p.control.token);
@@ -570,13 +571,19 @@ export class RemoteBrowserSurfaceHost implements BrowserSurfaceHost {
       ws.onopen = () => { if (!current()) return; clearTimeout(timer);
         const viewport = p.viewportMeasured ? { ...p.viewport } : undefined;
         void this.call(p, 'open', { lease: p.lease, metadataRequired: !!this.storage.flush, multiView: true, documentInput: true, inputAcknowledgements: true, mediaFeedback: 1, mediaStage: typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined' ? 'rendered' : 'received', visible: this.isVisible(p), initialUrl: p.url ?? null, viewport, defaultDeviceProfile: remoteBrowserDeviceProfile() }).then(async config => {
-          if (!current()) return; this.applyDocument(p, config.document); p.cdpAutomation = config.automationBackend === 'electron-cdp'; p.inputAcknowledgements = config.inputAcknowledgements === true; p.adaptiveInput = config.inputWindow === 12; p.serverInitialNavigation = config.multiView === true; p.layoutViewport = config.layoutViewport === true; p.viewportDeferred = false; this.setControl(p, config.control); p.resumed = config.resumed === true; p.restored = (config.resumed || config.restored) && !!config.navigation?.url && config.navigation.url !== 'about:blank'; p.nativeCopy = config.nativeCopy === true; p.nativeIme = config.nativeIme === true; p.multiTouch = config.multiTouch === true; this.keyboardChanged(); this.applyViewport(p, config);
+          if (!current()) return;
+          const suspended = config.suspended === true;
+          if (suspended !== (p.suspended === true)) {
+            p.suspended = suspended;
+            p.events.onSuspendedChange?.(suspended);
+          }
+          this.applyDocument(p, config.document); p.cdpAutomation = config.automationBackend === 'electron-cdp'; p.inputAcknowledgements = config.inputAcknowledgements === true; p.adaptiveInput = config.inputWindow === 12; p.serverInitialNavigation = config.multiView === true; p.layoutViewport = config.layoutViewport === true; p.viewportDeferred = false; this.setControl(p, config.control); p.resumed = config.resumed === true; p.restored = (config.resumed || config.restored) && !!config.navigation?.url && config.navigation.url !== 'about:blank'; p.nativeCopy = config.nativeCopy === true; p.nativeIme = config.nativeIme === true; p.multiTouch = config.multiTouch === true; this.keyboardChanged(); this.applyViewport(p, config);
           const effective = { width: config.width, height: config.height, deviceProfile: config.deviceProfile };
           if (!p.viewportMeasured) p.viewport = effective;
-          p.sentViewport = JSON.stringify(effective); p.opened = true; for (const listener of this.controlListeners) listener(); p.retries = 0; clearTimeout(timer); resolve();
+          p.sentViewport = JSON.stringify(effective); p.opened = !suspended; for (const listener of this.controlListeners) listener(); p.retries = 0; clearTimeout(timer); resolve();
           if (p.restored && config.navigation) { p.events.onNavigation?.(config.navigation); if (config.navigation.url) p.url = config.navigation.url; }
           if (!config.navigation?.isLoading) p.events.onLoaded(config.navigation?.title || null);
-          this.queueViewport(p); this.run(p, 'visible', { visible: this.isVisible(p) });
+          this.queueViewport(p); if (!suspended) this.run(p, 'visible', { visible: this.isVisible(p) });
         }).catch(error => {
           clearTimeout(timer); reject(error); if (!current()) return; p.disconnected = true;
           if (error instanceof BrowserAutomationError && !error.retryable) terminalError = error;
@@ -642,6 +649,12 @@ export class RemoteBrowserSurfaceHost implements BrowserSurfaceHost {
         clearTimeout(timer); reject(new Error('Browser connection closed'));
         if (!current()) return;
         p.disconnected = true; this.resetTransport(p);
+        if (event.code === 4010) {
+          // A residency change keeps the logical surface; reopen only its viewer.
+          p.hasPaint = false; p.container.dataset.browserPainted = 'false';
+          p.canvas.getContext('2d')?.clearRect(0, 0, p.canvas.width, p.canvas.height);
+          this.reconnect(p); return;
+        }
         if (event.code === 4009) { p.displaced = true; p.events.onError('Browser tab opened in another client; reload this tab to take over'); return; }
         // Logical retirement and admission are terminal; a transport ending
         // cleanly is not itself a Tab close. Retain compatibility with the
@@ -654,7 +667,7 @@ export class RemoteBrowserSurfaceHost implements BrowserSurfaceHost {
               : 'Browser authorization expired; reload OpenCraft'
             : 'Browser tab closed')); return;
         }
-        p.events.onError('Browser disconnected; reconnecting');
+        if (!p.suspended) p.events.onError('Browser disconnected; reconnecting');
         p.reconnect = setTimeout(() => {
           if (!current()) return;
           p.reconnect = null; p.ready = this.connect(p); this.watchConnection(p);
@@ -688,7 +701,7 @@ export class RemoteBrowserSurfaceHost implements BrowserSurfaceHost {
         if (p.opened) void this.rawCall(p, 'control', { action: 'release', token }).catch(() => {});
       }
     } else { p.resizeRetry = undefined; p.viewportDeferred = false; this.queueViewport(p); }
-    if (p.opened) this.run(p, 'visible', { visible: watching });
+    if (p.opened || p.suspended) this.run(p, 'visible', { visible: watching });
   }
   private acceptsInput(p: Page) {
     return this.root !== null && !p.closed && !this.inputFailed && !p.blocked && this.isVisible(p) && p.opened && p.container.style.pointerEvents !== 'none';

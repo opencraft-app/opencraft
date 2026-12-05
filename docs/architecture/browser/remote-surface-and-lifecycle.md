@@ -58,6 +58,47 @@ Remote Presenter 将本地 `SurfaceLayoutFrame` 与当前显示帧 viewport 组�
 clip/letterbox 后换算到 Authority viewport CSS px。显示帧、layoutEpoch 或 Authority
 generation 在 pointer down 与发送之间变化时，丢弃输入而不是猜坐标。
 
+## Explicit Agent tab suspension
+
+On Linux, `browser_use` accepts `action: "release"` with a conversation's
+`tab_id`. Release drains admitted page operations, saves the committed URL,
+viewport and zoom, then closes the native page. The capacity reservation
+remains occupied until native absence is confirmed. The tab, its conversation
+and its browser partition remain available. Repeating the same admitted call
+returns its receipt.
+
+The workbench projects the suspended state when attaching to the tab. Viewing,
+reconnecting, listing tabs and synchronizing metadata leave it suspended. An
+authorized Agent action restores the same tab and partition through native page
+activation. The page reloads, so old element references and unsubmitted changes
+may be gone. Once a live page is available, connected viewers resume video.
+
+Suspension shares a per-page slot with activation and native retirement.
+On Linux, the service reads the latest turn through the trusted execution
+binding for pages used by an Agent. After it observes turn completion, an
+ordinary idle page gets a 90-second grace period, configurable with
+`OPENCRAFT_BROWSER_POST_TURN_GRACE_MS`. A follow-up can reuse the same document
+during the grace period. Viewing and metadata synchronization leave it intact.
+
+Before asking a user to confirm a submission, the Agent calls
+`browser_use(request_confirmation)` with the tab ID and the document token from
+`inspect`. The document receives five minutes of retention priority from
+acceptance, then follows ordinary post-turn grace. After the user answers, `resolve_confirmation` reports the state
+without issuing browser input. A separate click or press carries the
+confirmation ID and checks the same live document at dispatch. If the page was
+reclaimed or its document changed, the Agent inspects again and obtains a new
+confirmation before submitting. After a confirmation has been used or declined,
+an unrelated click or press on the replacement document can use the fresh
+`document_token` from inspection. Navigation, filling and scrolling remain
+available during this workflow. Confirmation IDs expire on service restart.
+
+`reclaimCandidates(ownerId?)` returns ordinary idle pages and pages waiting for
+confirmation in separate groups, each sorted by `lastAgentUseAt`. An operator
+policy can pass a candidate to `suspendReclaimCandidate` to reclaim even a
+waiting page. Eligibility is checked again at suspension, including in the
+serialized intent reducer. Queued and in-flight browser work, live human
+control and ongoing Agent use protect pages from automatic suspension.
+
 ## Linux Server 远程网页 Surface（2026-10-21）
 
 Headless 包内置同版本 Electron，Gateway 的 RemoteBrowserService 惰性启动独立进程；不渲染工作台 UI、不公开 CDP。支持 H.264 的客户端使用 RemoteBrowserSurfaceHost（安全上下文优先 WebCodecs，HTTP/其他客户端使用原生 MSE），现有 Tab、Page、Presentation manager、BrowserDynamicToolHost 与线程归属检查保持；普通 Web iframe 与桌面原生 guest 继续使用原适配。渲染地点固定为所连 Server，不因 Thread 的执行 Host 或 SSH Host 改变。远程网页直接访问该 Server 的网络；不把 SSH loopback 代理 URL 交给另一个执行地点。
@@ -78,6 +119,12 @@ change DPR, device identity, H.264 encoding, or idle frame suppression.
 
 站点权限默认拒绝、下载默认阻止、popup 转为当前 scope 的受管标签。远程站点权限设置、下载管理、音频、跨后端运行中状态迁移、原生设备模拟尚未提供。登录态保留在服务端隔离分区，不发送到客户端。
 
+
+If the shared H.264 encoder renderer exits, the browser worker keeps the live
+pages and their control state. It retires the old media epochs and retries a
+single replacement with backoff once the host and its applicable memory limits
+have headroom. Visible tabs resume with a fresh keyframe; the replacement does
+not navigate pages or replay input.
 
 ### Remote tab state and viewer lifecycle
 

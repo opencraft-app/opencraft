@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sessionError } from '../remote-browser-state-file.mjs';
-const writes = new Set(['navigate', 'back', 'forward', 'reload', 'stop', 'click', 'fill', 'press', 'scroll']);
+const writes = new Set(['navigate', 'back', 'forward', 'reload', 'stop', 'click', 'fill', 'press', 'scroll', 'release']);
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]));
@@ -35,12 +35,18 @@ export async function bindBrowserInvocation(service, binding, tool, input, { sig
  * call identity preserve their existing API; every platform adapter supplies it. */
 export async function invokeWithReceipt(service, binding, method, input, options, dispatch) {
   if (!writes.has(method) || !binding?.callId) return dispatch();
-  if (typeof binding.authorize !== 'function' || ['ownerId', 'hostId', 'threadId', 'turnId', 'callId', 'lease', 'scopeId'].some(key => typeof binding[key] !== 'string' || !binding[key]))
+  // Release addresses a logical tab. Its receipt stays readable after that
+  // tab retires. A fresh release verifies ownership in its dispatch callback.
+  const release = method === 'release';
+  const fields = ['ownerId', 'hostId', 'threadId', 'turnId', 'callId', ...(release ? [] : ['lease', 'scopeId'])];
+  if (typeof binding.authorize !== 'function' || fields.some(key => typeof binding[key] !== 'string' || !binding[key]))
     throw fail('TAB_ACCESS_DENIED', 'Browser operation requires admitted execution identity', 'not-dispatched');
   options?.signal?.throwIfAborted(); binding.authorize(); await service.load(); binding.authorize();
-  const key = JSON.stringify([binding.ownerId, binding.lease]);
-  const tabs = await service.conversationTabs(binding.ownerId, binding.hostId, binding.threadId, binding.authorize);
-  if (!tabs.some(tab => tab.lease === binding.lease && tab.scopeId === binding.scopeId)) throw fail('TAB_ACCESS_DENIED', 'Browser operation is outside the admitted conversation', 'not-dispatched');
+  const key = JSON.stringify([binding.ownerId, release ? input.tabId : binding.lease]);
+  if (!release) {
+    const tabs = await service.conversationTabs(binding.ownerId, binding.hostId, binding.threadId, binding.authorize);
+    if (!tabs.some(tab => tab.lease === binding.lease && tab.scopeId === binding.scopeId)) throw fail('TAB_ACCESS_DENIED', 'Browser operation is outside the admitted conversation', 'not-dispatched');
+  }
   const id = createHash('sha256').update(JSON.stringify([binding.ownerId, binding.hostId, binding.threadId, binding.turnId, binding.callId, 'effect'])).digest('hex');
   const fingerprint = createHash('sha256').update(JSON.stringify(stable({ method, key, input }))).digest('hex');
   const admission = await service.store.transactOperation(binding.ownerId, id, previous => {

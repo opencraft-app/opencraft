@@ -25,15 +25,24 @@ class FixtureService extends RemoteBrowserService {
     }
     if (method === 'close') { this.physical.delete(id); return; }
     if (!p) throw Object.assign(new Error('Browser page closed'), { code: 'BROWSER_ERROR' });
-    if (method === 'automation' && this.echoAutomation) return { method: input.method, control, document, memory: p.memory };
+    if (method === 'automation' && this.echoAutomation) {
+      if (document !== p.document) throw Object.assign(new Error('Browser document changed'), { code: 'DOCUMENT_CHANGED' });
+      if (['click', 'press'].includes(input.method)) p.submissions = (p.submissions ?? 0) + 1;
+      return { method: input.method, control, document, memory: p.memory, submissions: p.submissions ?? 0 };
+    }
     if (method === 'navigate') { if (input.url && !['https:', 'http:'].includes(new URL(input.url).protocol)) throw new Error('Unsupported browser URL'); if (!this.pendingNavigation) p.url = input.url ?? 'about:blank'; this.receive({ type: 'navigation', page: id, state: { url: p.url, title: 'Fixture', isLoading: this.pendingNavigation } }); }
+    if (method === 'viewport') {
+      Object.assign(p, input);
+      this.receive({ type: 'viewport', page: id, ...input });
+      return input;
+    }
     if (method === 'presentation') return { version: 1, document: p.document, revision: 'one', updatedAt: 1, thumbnail: 'data:image/jpeg;base64,YQ==', favicon: 'data:image/png;base64,Yg==' };
     if (method === 'snapshot') return { presentationVersion: 1, ...p, navigation: { url: p.url, title: 'Fixture', isLoading: false } };
   }
 }
-async function fixture() {
+async function fixture(options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'remote-tab-session-'));
-  let service = new FixtureService({ root: directory, dataDirectory: directory });
+  let service = new FixtureService({ root: directory, dataDirectory: directory, ...options });
   const server = createServer();
   let revoked = false;
   server.on('upgrade', (request, socket, head) => service.upgrade(request, socket, head, {
@@ -51,7 +60,7 @@ async function fixture() {
   }
   return { directory, get service() { return service; }, connect,
     revoke() { revoked = true; },
-    async restart() { service.close(); await service.persistence; service = new FixtureService({ root: directory, dataDirectory: directory }); },
+    async restart() { service.close(); await service.persistence; service = new FixtureService({ root: directory, dataDirectory: directory, ...options }); },
     async close() { service.close(); await service.persistence; await new Promise(resolve => server.close(resolve)); await rm(directory, { recursive: true, force: true }); },
   };
 }
@@ -483,6 +492,554 @@ test('a newer human takeover queued ahead of Agent close intent wins', async () 
     assert.equal((await f.service.closeTab(binding, { tabId: 'service-tab' })).closed, true);
     await viewer.detach(); assert.equal(f.service.pages.size, 0);
   } finally { release?.(); await f.close(); }
+});
+
+test('Agent release drains admitted work, keeps capacity until close ACK, and orders a new Agent wake', async () => {
+  const f = await fixture();
+  const work = Promise.withResolvers(), close = Promise.withResolvers();
+  const workStarted = Promise.withResolvers(), closeStarted = Promise.withResolvers();
+  let closeDispatched = false;
+  try {
+    const binding = { ...await dormantServiceTab(f.service), turnId: 'running-turn', callId: 'release-call' };
+    f.service.echoAutomation = true;
+    const viewer = await f.connect('owner');
+    const first = await viewer.call('open', { lease: binding.lease, multiView: true, visible: true,
+      initialUrl: 'https://example.test/finished', viewport: { width: 430, height: 932, deviceProfile: 'iphone' } });
+    const human = await viewer.call('control', { action: 'human' });
+    await viewer.call('zoom', { percent: 125 }, human.token);
+    await viewer.call('navigate', { url: 'https://example.test/finished' }, human.token);
+    await viewer.call('viewport', { width: 430, height: 932, deviceProfile: 'iphone' }, human.token);
+    await viewer.call('control', { action: 'release', token: human.token });
+
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'wait') { workStarted.resolve(); await work.promise; }
+      if (method === 'close') { closeDispatched = true; closeStarted.resolve(); await close.promise; }
+      return request(id, method, input, ...rest);
+    };
+    const waiting = f.service.invokeAutomation(binding, 'wait', { text: 'finishes before close' });
+    await workStarted.promise;
+    const releasing = f.service.releaseTab(binding, { tabId: 'service-tab' });
+    await settle();
+    assert.equal(f.service.physical.size, 1);
+    assert.equal(closeDispatched, false, 'release must not reach the native owner before admitted work settles');
+    work.resolve();
+    assert.equal((await waiting).memory, first.memory);
+    await closeStarted.promise;
+    const catalog = () => f.service.catalog('owner', binding.authorize);
+    assert.equal((await catalog()).capacity.accountUsed, 1);
+    assert.equal(f.service.physical.size, 1);
+    await assert.rejects(viewer.call('automation', { method: 'inspect' }), { code: 'BROWSER_SUSPENDED' });
+    const waking = f.service.invokeAutomation(binding, 'inspect', {});
+    await settle();
+    assert.equal(f.service.commands.filter(row => row.method === 'create').length, 1);
+    const viewerReconnect = once(viewer.ws, 'close');
+    close.resolve();
+    assert.deepEqual(await releasing, { tabId: 'service-tab', suspended: true });
+    assert.equal((await viewerReconnect)[0], 4010);
+
+    const awakened = await waking;
+    assert.notEqual(awakened.memory, first.memory);
+    const directory = await catalog();
+    assert.equal(directory.sessions.length, 1);
+    assert.equal(directory.sessions[0].link.tabId, 'service-tab');
+    assert.equal(directory.sessions[0].url, 'https://example.test/finished');
+    const create = f.service.commands.filter(row => row.method === 'create');
+    assert.equal(create.length, 2); assert.equal(create[1].id, create[0].id);
+    assert.deepEqual(create[1].input, { width: 430, height: 932, deviceProfile: 'iphone', productionDemand: true });
+    assert.equal(f.service.commands.at(-1).method, 'automation');
+    assert.equal(f.service.commands.filter(row => row.method === 'zoom').at(-1).input.percent, 125);
+  } finally { work.resolve(); close.resolve(); await f.close(); }
+});
+
+test('released tab survives restart without native work on reconnect or metadata reads and closes while suspended', async () => {
+  const f = await fixture();
+  try {
+    const binding = { ...await dormantServiceTab(f.service), threadId: 'thread', turnId: 'turn', callId: 'release-call' };
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    const active = await f.service.catalog('owner', binding.authorize);
+    await f.service.releaseTab(binding, { tabId: 'service-tab' });
+    assert.equal(f.service.physical.size, 0);
+    const catalog = await f.service.catalog('owner', binding.authorize);
+    assert.deepEqual(catalog.sessions, [{ ...active.sessions[0], runtime: 'suspended' }]);
+    assert.equal(catalog.capacity.accountUsed, 0);
+    await f.restart();
+    const viewer = await f.connect('owner');
+    assert.equal((await viewer.call('open', { lease: binding.lease, multiView: true, visible: true })).suspended, true);
+    await viewer.call('state'); await viewer.call('catalog');
+    await viewer.call('presentation', { lease: binding.lease });
+    await assert.rejects(f.service.invokeAutomation({ ...binding, scopeId: 'other-scope' }, 'inspect', {}), { code: 'TAB_ACCESS_DENIED' });
+    assert.deepEqual(f.service.commands, []);
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    assert.deepEqual(await f.service.releaseTab(binding, { tabId: 'service-tab' }), { tabId: 'service-tab', suspended: true });
+    assert.equal(f.service.physical.size, 1, 'retrying an old release cannot close the replacement document');
+    await f.service.releaseTab({ ...binding, callId: 'new-release' }, { tabId: 'service-tab' });
+    const beforeClose = f.service.commands.length;
+    await f.service.closeTab(binding, { tabId: 'service-tab' });
+    assert.equal(f.service.commands.length, beforeClose);
+    assert.deepEqual((await f.service.catalog('owner', binding.authorize)).sessions, []);
+    assert.deepEqual(await f.service.releaseTab(binding, { tabId: 'service-tab' }), { tabId: 'service-tab', suspended: true });
+    assert.equal(f.service.commands.length, beforeClose, 'the completed receipt survives logical retirement');
+    await assert.rejects(f.service.releaseTab({ ...binding, threadId: 'another-thread' }, { tabId: 'service-tab' }), { code: 'TAB_ACCESS_DENIED' });
+    await assert.rejects(f.service.releaseTab(binding, { tabId: 'another-tab' }), { code: 'OPERATION_CONFLICT' });
+  } finally { await f.close(); }
+});
+
+test('an uncertain release holds capacity until native absence and a queued logical close reuses that confirmation', async () => {
+  const f = await fixture();
+  const closing = Promise.withResolvers(), closeStarted = Promise.withResolvers();
+  try {
+    const binding = { ...await dormantServiceTab(f.service), turnId: 'turn', callId: 'initial-release' };
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    const request = f.service.request.bind(f.service);
+    let attempts = 0;
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'close') {
+        if (++attempts === 1) throw Object.assign(Error('Native close ACK lost'), { code: 'BROWSER_UNAVAILABLE' });
+        closeStarted.resolve(); await closing.promise;
+        await request(id, method, input, ...rest);
+        f.service.receive({ type: 'renderer-gone', page: id });
+        throw Object.assign(Error('Browser renderer exited; reconnecting'), { code: 'BROWSER_UNAVAILABLE' });
+      }
+      return request(id, method, input, ...rest);
+    };
+    await assert.rejects(f.service.releaseTab(binding, { tabId: 'service-tab' }), { outcome: 'unknown' });
+    const catalog = () => f.service.catalog('owner', binding.authorize);
+    assert.equal((await catalog()).capacity.accountUsed, 1);
+    assert.equal(f.service.physical.size, 1);
+    const viewer = await f.connect('owner');
+    assert.equal((await viewer.call('open', { lease: binding.lease, multiView: true, visible: true })).suspended, true);
+
+    await assert.rejects(f.service.releaseTab(binding, { tabId: 'service-tab' }), { outcome: 'unknown' });
+    const retry = f.service.releaseTab({ ...binding, callId: 'retry-release' }, { tabId: 'service-tab' });
+    await closeStarted.promise;
+    const retiring = f.service.closeTab(binding, { tabId: 'service-tab' });
+    assert.equal((await catalog()).sessions.length, 1);
+    closing.resolve(); await retry; await retiring;
+    assert.deepEqual((await catalog()).sessions, []);
+    assert.equal((await catalog()).capacity.accountUsed, 0);
+    assert.equal(attempts, 2, 'logical close reuses confirmed native absence');
+    assert.equal(f.service.physical.size, 0);
+  } finally { closing.resolve(); await f.close(); }
+});
+
+test('a viewer disconnect during archival teardown does not issue native control after close', async () => {
+  const f = await fixture();
+  const close = Promise.withResolvers(), closeStarted = Promise.withResolvers();
+  try {
+    const binding = await dormantServiceTab(f.service);
+    const viewer = await f.connect('owner');
+    await viewer.call('open', { lease: binding.lease, multiView: true, visible: true });
+    await viewer.call('control', { action: 'human' });
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, ...args) => {
+      if (method === 'close') { closeStarted.resolve(); await close.promise; }
+      return request(id, method, ...args);
+    };
+    const archiving = f.service.releaseThread(binding.hostId, binding.threadId);
+    await closeStarted.promise;
+    const commands = f.service.commands.length;
+    await viewer.detach();
+    assert.equal(f.service.commands.length, commands);
+    close.resolve(); await archiving;
+    assert.equal((await f.service.catalog('owner', binding.authorize)).capacity.accountUsed, 0);
+  } finally { close.resolve(); await f.close(); }
+});
+
+test('archiving an already suspended tab disconnects its viewer without native work', async () => {
+  const f = await fixture();
+  try {
+    const binding = { ...await dormantServiceTab(f.service), turnId: 'turn', callId: 'release' };
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    await f.service.releaseTab(binding, { tabId: 'service-tab' });
+    const viewer = await f.connect('owner');
+    assert.equal((await viewer.call('open', { lease: binding.lease, multiView: true })).suspended, true);
+    const detached = once(viewer.ws, 'close'), nativeCount = f.service.commands.length;
+    await f.service.releaseThread(binding.hostId, binding.threadId);
+    const [code, reason] = await detached;
+    assert.equal(code, 1000); assert.equal(reason.toString(), 'Conversation archived');
+    assert.equal(f.service.commands.length, nativeCount);
+    assert.equal((await f.service.catalog('owner', binding.authorize)).sessions[0].runtime, 'suspended');
+  } finally { await f.close(); }
+});
+
+test('suspension eligibility uses admitted Agent recency through passive viewer and metadata activity', async t => {
+  const f = await fixture();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const admitted = Promise.withResolvers(), settleWork = Promise.withResolvers(), selected = Promise.withResolvers();
+  try {
+    const binding = await dormantServiceTab(f.service);
+    f.service.echoAutomation = true;
+    await f.service.invokeAutomation(binding, 'activate', {});
+    const page = [...f.service.physical.keys()][0];
+    const record = [...f.service.pages.values()].find(candidate => candidate.id === page);
+    const cutoff = now + 100;
+    const eligible = candidate => candidate.lastAgentUseAt < cutoff;
+    now += 200;
+    const viewer = await f.connect('owner');
+    await viewer.call('open', { lease: binding.lease, multiView: true, visible: true });
+    await viewer.call('state'); await viewer.call('catalog');
+    await viewer.call('presentation', { lease: binding.lease });
+    await f.service.conversationTabs('owner', 'host', 'thread', binding.authorize);
+    assert.equal(await f.service.suspendPage(record, { eligible }), true);
+    assert.equal(f.service.physical.size, 0, 'passive viewers and metadata leave the old usage time eligible');
+
+    await f.service.invokeAutomation(binding, 'inspect', {});
+    assert.equal(await f.service.suspendPage(record, { eligible }), false);
+    assert.equal(f.service.physical.size, 1, 'admitted Agent inspection makes the reactivated page recent');
+
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'wait') { admitted.resolve(); await settleWork.promise; }
+      return request(id, method, input, ...rest);
+    };
+    const observing = f.service.invokeAutomation(binding, 'wait', { text: 'admitted work' });
+    await admitted.promise;
+    let stillEligible = true;
+    const selection = f.service.suspendPage(record, { eligible() { selected.resolve(); return stillEligible; } });
+    await selected.promise;
+    stillEligible = false;
+    settleWork.resolve(); await observing;
+    assert.equal(await selection, false);
+    assert.equal((await f.service.catalog('owner', binding.authorize)).sessions[0].runtime, 'live');
+  } finally { settleWork.resolve(); await f.close(); }
+});
+
+function tabRetentionClock() {
+  let now = 1_000, scheduled;
+  return {
+    now: () => now,
+    setTimeout(callback, delay) {
+      scheduled = { callback, at: now + delay };
+      return scheduled;
+    },
+    clearTimeout() { scheduled = undefined; },
+    elapse(ms) { now += ms; },
+    async advance(ms) {
+      now += ms;
+      if (scheduled?.at <= now) {
+        const { callback } = scheduled;
+        scheduled = undefined;
+        await callback();
+      }
+    },
+  };
+}
+
+const linuxOnly = { skip: process.platform !== 'linux' };
+
+test('service keeps the original document for a quick follow-up, then suspends it after post-turn inactivity', linuxOnly, async () => {
+  const clock = tabRetentionClock(), f = await fixture({ retentionClock: clock });
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    let current = { id: 'first', status: 'inProgress' };
+    const invoke = () => f.service.invokeAutomation({ ...tab, turnId: current.id, observeTurn: async () => current }, 'inspect', {});
+    const original = await invoke();
+    await clock.advance(120_000);
+    assert.equal(f.service.physical.size, 1, 'time in an active turn does not count as idle time');
+    current = { ...current, status: 'completed' };
+    await clock.advance(2_000);
+    await clock.advance(60_000);
+    current = { id: 'follow-up', status: 'inProgress' };
+    const followUp = await invoke();
+    assert.equal(followUp.documentToken, original.documentToken);
+    assert.equal(followUp.memory, original.memory);
+    current = { ...current, status: 'completed' };
+    await clock.advance(2_000);
+    await clock.advance(89_999);
+    assert.equal(f.service.physical.size, 1);
+
+    const viewer = await f.connect('owner');
+    await viewer.call('open', { lease: tab.lease, multiView: true, visible: true });
+    await viewer.call('state');
+    await viewer.call('catalog');
+    viewer.quiet('keyframe', {});
+    await clock.advance(2_000);
+    const tabs = () => f.service.conversationTabs('owner', 'host', 'thread', tab.authorize);
+    assert.equal(f.service.physical.size, 0, 'passive viewing did not extend the deadline');
+    assert.deepEqual((await tabs()).map(tab => [tab.tabId, tab.runtime]), [['service-tab', 'suspended']]);
+
+    current = { id: 'later', status: 'inProgress' };
+    const restored = await invoke();
+    assert.notEqual(restored.documentToken, original.documentToken);
+    assert.notEqual(restored.memory, original.memory);
+    assert.deepEqual((await tabs()).map(tab => [tab.tabId, tab.runtime]), [['service-tab', 'live']]);
+    assert.equal(f.service.commands.filter(row => row.method === 'create').length, 2);
+  } finally { await f.close(); }
+});
+
+test('a queued Agent follow-up cancels retention teardown before the suspension intent', linuxOnly, async () => {
+  const clock = tabRetentionClock(), f = await fixture({ retentionClock: clock, postTurnGraceMs: 10 });
+  const snapshot = Promise.withResolvers(), resume = Promise.withResolvers(), queued = Promise.withResolvers();
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    const firstTurn = { ...tab, turnId: 'first', observeTurn: async () => ({ id: 'first', status: 'completed' }) };
+    const original = await f.service.invokeAutomation(firstTurn, 'inspect', {});
+    await clock.advance(2_000);
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'snapshot') { snapshot.resolve(); await resume.promise; }
+      return request(id, method, input, ...rest);
+    };
+    const sweep = clock.advance(2_000);
+    await snapshot.promise;
+    const acquire = f.service.acquirePageActivation.bind(f.service);
+    f.service.acquirePageActivation = key => { queued.resolve(); return acquire(key); };
+    const followUp = f.service.invokeAutomation({ ...tab, turnId: 'new', observeTurn: async () => ({ id: 'new', status: 'inProgress' }) }, 'inspect', {});
+    await queued.promise;
+    resume.resolve();
+    await sweep;
+    assert.equal((await followUp).memory, original.memory);
+    assert.equal(f.service.physical.size, 1);
+    assert.equal(f.service.commands.some(row => row.method === 'close'), false);
+  } finally { resume.resolve(); await f.close(); }
+});
+
+test('a confirmation answer sends no input and only a separate action on the held document can submit', linuxOnly, async () => {
+  const clock = tabRetentionClock(), f = await fixture({ retentionClock: clock });
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    const call = (method, input = {}, binding = tab) =>
+      f.service.invokeAutomation({ ...binding, turnId: 'turn', callId: randomUUID() }, method, input);
+    const submissions = () => f.service.commands.filter(row => ['click', 'press'].includes(row.input?.method));
+    const original = await call('inspect');
+    const first = await call('requestConfirmation', { documentToken: original.documentToken });
+    assert.equal(first.expiresAt, clock.now() + 300_000);
+    assert.equal(f.service.reclaimCandidates().idle.length, 0);
+    assert.equal(f.service.reclaimCandidates('owner').waitingConfirmation.length, 1);
+    assert.deepEqual(f.service.reclaimCandidates('other-owner'), { idle: [], waitingConfirmation: [] });
+
+    await assert.rejects(call('click', { ref: 'submit' }), { code: 'CONFIRMATION_REQUIRED', outcome: 'not-dispatched' });
+    assert.equal((await call('resolveConfirmation', { confirmationId: first.confirmationId, approved: true })).status, 'approved');
+    assert.equal(submissions().length, 0, 'receiving the answer never issues browser input');
+    assert.equal((await call('click', { ref: 'submit', confirmationId: first.confirmationId })).document, original.documentToken);
+    assert.equal(submissions().length, 1);
+
+    const second = await call('requestConfirmation', { documentToken: original.documentToken });
+    await clock.advance(10_000);
+    const [waiting] = f.service.reclaimCandidates().waitingConfirmation;
+    assert.equal(await f.service.suspendReclaimCandidate(waiting), true);
+    assert.equal(f.service.physical.size, 0);
+    for (const approved of [true, false])
+      await assert.rejects(call('resolveConfirmation', { confirmationId: second.confirmationId, approved }),
+        { code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched' });
+    assert.equal(f.service.physical.size, 0, 'the initial answer did not restore or submit the page');
+    await call('navigate', { url: 'https://example.test/recheck' });
+    const replacement = await call('inspect');
+    assert.notEqual(replacement.documentToken, original.documentToken);
+    await assert.rejects(call('click', { ref: 'submit', confirmationId: second.confirmationId }),
+      { code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched' });
+    await assert.rejects(call('press', { key: 'Enter' }),
+      { code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched' });
+    assert.equal(submissions().length, 1);
+    assert.equal(replacement.submissions, 0);
+
+    const fresh = await call('requestConfirmation', { documentToken: replacement.documentToken });
+    assert.notEqual(fresh.confirmationId, second.confirmationId);
+    await call('resolveConfirmation', { confirmationId: fresh.confirmationId, approved: true });
+    assert.equal((await call('press', { key: 'Enter', confirmationId: fresh.confirmationId })).submissions, 1);
+    assert.deepEqual(submissions().map(row => row.document), [original.documentToken, replacement.documentToken]);
+  } finally { await f.close(); }
+});
+
+for (const outcome of ['declined', 'submitted', 'interrupted']) {
+  test(`${outcome} confirmation cannot submit on a replacement document`, linuxOnly, async () => {
+    const f = await fixture();
+    try {
+      f.service.echoAutomation = true;
+      const tab = await dormantServiceTab(f.service);
+      const call = (method, input = {}) =>
+        f.service.invokeAutomation({ ...tab, turnId: 'turn', callId: randomUUID() }, method, input);
+      const initial = await call('inspect');
+      const { confirmationId } = await call('requestConfirmation', { documentToken: initial.documentToken });
+      await call('resolveConfirmation', { confirmationId, approved: outcome !== 'declined' });
+      const replace = () => {
+        const [[id, page]] = f.service.physical;
+        page.document = randomUUID();
+        page.submissions = 0;
+        f.service.receive({ type: 'input-reset', page: id, document: page.document });
+      };
+      if (outcome === 'interrupted') {
+        const request = f.service.request.bind(f.service);
+        f.service.request = (id, method, input, ...rest) => {
+          if (method === 'automation' && input.method === 'click') replace();
+          return request(id, method, input, ...rest);
+        };
+        await assert.rejects(call('click', { ref: 'submit', confirmationId }), { code: 'DOCUMENT_CHANGED' });
+      } else {
+        if (outcome === 'submitted') assert.equal((await call('click', { ref: 'submit', confirmationId })).submissions, 1);
+        replace();
+      }
+      const inspected = await call('inspect');
+      assert.notEqual(inspected.documentToken, initial.documentToken);
+      await assert.rejects(call('press', { key: 'Enter' }), {
+        code: 'CONFIRMATION_DOCUMENT_CHANGED', outcome: 'not-dispatched',
+      });
+      for (const [method, input] of [
+        ['navigate', { url: 'https://example.test/recheck' }],
+        ['fill', { ref: 'field', value: 'draft' }],
+        ['scroll', { x: 0, y: 60 }],
+      ]) {
+        assert.equal((await call(method, input)).document, inspected.documentToken);
+      }
+      assert.equal((await call('inspect')).submissions, 0);
+      await assert.rejects(call('click', { ref: 'submit', confirmationId, documentToken: inspected.documentToken }), {
+        code: 'CONFIRMATION_DOCUMENT_CHANGED',
+      });
+      if (outcome !== 'interrupted') {
+        const unrelated = await call('click', { ref: 'open-draft', documentToken: inspected.documentToken });
+        assert.equal(unrelated.document, inspected.documentToken);
+        assert.equal(unrelated.submissions, 1);
+      }
+    } finally { await f.close(); }
+  });
+}
+
+test('a confirmed input known to be undispatched can retry on its original document', linuxOnly, async () => {
+  const f = await fixture();
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    const call = (method, input = {}) =>
+      f.service.invokeAutomation({ ...tab, turnId: 'turn', callId: randomUUID() }, method, input);
+    const original = await call('inspect');
+    const { confirmationId } = await call('requestConfirmation', { documentToken: original.documentToken });
+    await call('resolveConfirmation', { confirmationId, approved: true });
+    const request = f.service.request.bind(f.service);
+    let reject = true;
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'click' && reject) {
+        reject = false;
+        throw Object.assign(new Error('Input never dispatched'), { code: 'CONTROL_LOST', outcome: 'not-dispatched' });
+      }
+      return request(id, method, input, ...rest);
+    };
+    await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'not-dispatched' });
+    assert.equal((await call('inspect')).submissions, 0);
+    assert.equal((await call('click', { ref: 'submit', confirmationId })).submissions, 1);
+    await assert.rejects(call('resolveConfirmation', { confirmationId, approved: true }), { code: 'CONFIRMATION_USED' });
+    await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'not-dispatched' });
+    assert.equal((await call('inspect')).submissions, 1);
+  } finally { await f.close(); }
+});
+
+test('an unknown outcome cannot use the same confirmation again on the original live document', linuxOnly, async () => {
+  const f = await fixture();
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    const call = (method, input = {}) =>
+      f.service.invokeAutomation({ ...tab, turnId: 'turn', callId: randomUUID() }, method, input);
+    const { documentToken } = await call('inspect');
+    const { confirmationId } = await call('requestConfirmation', { documentToken });
+    await call('resolveConfirmation', { confirmationId, approved: true });
+    const request = f.service.request.bind(f.service);
+    let reject = true;
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'click' && reject) {
+        reject = false;
+        throw Object.assign(new Error('Input outcome unknown'), { code: 'CDP_ABORTED', outcome: 'unknown' });
+      }
+      return request(id, method, input, ...rest);
+    };
+
+    await assert.rejects(call('click', { ref: 'submit', confirmationId }), { outcome: 'unknown' });
+    assert.equal((await call('inspect')).documentToken, documentToken);
+    for (const input of [{ confirmationId }, {}, { documentToken }])
+      await assert.rejects(call('click', { ref: 'submit', ...input }), {
+        code: 'CONFIRMATION_USED', outcome: 'not-dispatched',
+      });
+    assert.equal((await call('inspect')).submissions, 0);
+
+    const fresh = await call('requestConfirmation', { documentToken });
+    await call('resolveConfirmation', { confirmationId: fresh.confirmationId, approved: true });
+    assert.equal((await call('click', { ref: 'another-action', confirmationId: fresh.confirmationId })).submissions, 1);
+  } finally { await f.close(); }
+});
+
+test('a structured pause expires five minutes from acceptance and cannot reclaim browser work in flight', linuxOnly, async () => {
+  const clock = tabRetentionClock(), f = await fixture({ retentionClock: clock });
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  try {
+    f.service.echoAutomation = true;
+    const tab = await dormantServiceTab(f.service);
+    let status = 'inProgress';
+    const binding = { ...tab, turnId: 'active', callId: 'confirmation', observeTurn: async () => ({ id: 'active', status }) };
+    const inspection = await f.service.invokeAutomation(binding, 'inspect', {});
+    const input = { documentToken: inspection.documentToken };
+    const accepted = await f.service.invokeAutomation(binding, 'requestConfirmation', input);
+    await clock.advance(299_999);
+    assert.equal(f.service.physical.size, 1);
+    assert.deepEqual(await f.service.invokeAutomation(binding, 'requestConfirmation', input), accepted);
+    const [waiting] = f.service.reclaimCandidates().waitingConfirmation;
+
+    const request = f.service.request.bind(f.service);
+    f.service.request = async (id, method, input, ...rest) => {
+      if (method === 'automation' && input.method === 'wait') { started.resolve(); await finish.promise; }
+      return request(id, method, input, ...rest);
+    };
+    const pending = f.service.invokeAutomation({ ...binding, callId: 'wait' }, 'wait', { text: 'finish browser work' });
+    await started.promise;
+    assert.equal(await f.service.suspendReclaimCandidate(waiting), false);
+    await clock.advance(2_000);
+    assert.equal(f.service.physical.size, 1);
+    assert.deepEqual(f.service.reclaimCandidates(), { idle: [], waitingConfirmation: [] });
+    finish.resolve();
+    assert.equal((await pending).document, inspection.documentToken);
+    assert.deepEqual(f.service.reclaimCandidates(), { idle: [], waitingConfirmation: [] });
+    await clock.advance(2_000);
+    assert.equal(f.service.physical.size, 1, 'expiry does not suspend a tab in a running turn');
+    status = 'completed';
+    await clock.advance(2_000);
+    await clock.advance(89_999);
+    assert.equal(f.service.physical.size, 1, 'the ordinary post-turn grace still applies');
+    await clock.advance(2_000);
+    assert.equal(f.service.physical.size, 0);
+  } finally { finish.resolve(); await f.close(); }
+});
+
+test('reclaim queries expose the two priority groups in least-recent-Agent-use order', linuxOnly, async () => {
+  const clock = tabRetentionClock(), f = await fixture({ retentionClock: clock });
+  try {
+    f.service.echoAutomation = true;
+    const grant = { ownerId: 'owner', hostId: 'host', threadId: 'thread', authorize() {} };
+    const binding = (turnId, status) => ({ ...grant, turnId, callId: randomUUID(), observeTurn: async () => ({ id: turnId, status }) });
+    const create = async (id, held) => {
+      const turn = binding(id, held ? 'inProgress' : 'completed');
+      const tab = await f.service.createTab(turn, { url: 'https://example.test/' + id });
+      const serviceTab = (await f.service.conversationTabs(grant.ownerId, grant.hostId, grant.threadId, grant.authorize))
+        .find(candidate => candidate.tabId === tab.tabId);
+      if (held) {
+        const invocation = { ...turn, ...serviceTab, callId: randomUUID() };
+        const inspected = await f.service.invokeAutomation(invocation, 'inspect', {});
+        await f.service.invokeAutomation(invocation, 'requestConfirmation', { documentToken: inspected.documentToken });
+      }
+      const usedAt = clock.now();
+      clock.elapse(10);
+      return usedAt;
+    };
+    const idleOld = await create('idle-old', false);
+    const waitingOld = await create('waiting-old', true);
+    const idleNew = await create('idle-new', false);
+    const waitingNew = await create('waiting-new', true);
+    await clock.advance(2_000);
+    clock.elapse(90_000);
+
+    const { idle, waitingConfirmation } = f.service.reclaimCandidates('owner');
+    assert.deepEqual(idle.map(candidate => candidate.lastAgentUseAt), [idleOld, idleNew]);
+    assert.deepEqual(waitingConfirmation.map(candidate => candidate.lastAgentUseAt), [waitingOld, waitingNew]);
+    assert.equal(await f.service.suspendReclaimCandidate(idle[0]), true);
+    assert.equal(f.service.physical.size, 3);
+    assert.deepEqual(f.service.reclaimCandidates('owner').idle, [idle[1]]);
+  } finally { await f.close(); }
 });
 
 test('service recovers a dormant tab without a viewer and preserves metadata revisions and saved native configuration', async () => {

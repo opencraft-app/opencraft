@@ -10,6 +10,8 @@ const { installIme } = require('./ime.cjs');
 const { initializeNativeFocus } = require('./focus.cjs');
 const { createCdpAutomation } = require('@opencraft/browser-cdp/automation');
 const { createAutomationRequests } = require('./automation-requests.cjs');
+const { createEncoderHost } = require('./encoder-host.cjs');
+const { startMemoryPressureSampler, pressureSampleInterval } = require('./cgroup-memory.cjs');
 const automationRequests = createAutomationRequests();
 const { createControls } = require('./controls.cjs');
 const { isTouchInput, createTouchInput, createWidgetTouchDispatcher, createWidgetWheelDispatcher, MAX_TOUCH_POINTS } = require('./touch.cjs');
@@ -102,19 +104,28 @@ function resize(p, input = {}) {
   return operation;
 }
 const pages = new Map();
-let encoderWindow, encoderReady = false;
 const iconDecodes = new Map();
+let recoveringEncoder = false;
+const encoder = createEncoderHost({
+  createWindow: () => new BrowserWindow({ show: false, width: 1, height: 1,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: join(__dirname, 'encoder-preload.cjs') } }),
+  file: join(__dirname, 'encoder.html'),
+  onLost: () => encoderLost(),
+  onReady: () => encoderRecovered(),
+});
 function decodeIcon(bytes, mime) {
   return new Promise((resolve, reject) => {
+    const contents = encoder.contents;
+    if (!contents) { reject(new Error('Icon decoder unavailable')); return; }
     const id = randomUUID();
     const timer = setTimeout(() => { iconDecodes.delete(id); reject(new Error('Icon decode timed out')); }, 3000);
     iconDecodes.set(id, { resolve, reject, timer });
-    try { encoderWindow.webContents.send('decode-icon', { id, bytes, mime }); }
+    try { contents.send('decode-icon', { id, bytes, mime }); }
     catch (error) { clearTimeout(timer); iconDecodes.delete(id); reject(error); }
   });
 }
 ipcMain.on('decoded-icon', (event, { id, bytes }) => {
-  if (event.sender !== encoderWindow?.webContents) return;
+  if (event.sender !== encoder.contents) return;
   const pending = iconDecodes.get(id); if (!pending) return;
   iconDecodes.delete(id); clearTimeout(pending.timer);
   pending.resolve(bytes && bytes.length <= 18000 ? nativeImage.createFromBuffer(Buffer.from(bytes)) : nativeImage.createEmpty());
@@ -178,13 +189,16 @@ function releaseStreams(p) {
   for (const bucket of ['fast', 'slow']) {
     const st = stream(p, bucket);
     clearTimeout(st.mergeTimer); clearTimeout(st.rateTimer);
+    st.mergeTimer = st.rateTimer = null;
     st.inFlight = false; st.pending = st.previous = null; st.key = true; st.mergeUntil = 0; st.nextAt = 0;
-    encoderWindow.webContents.send('release-encoder', encoderId(p, bucket));
+    const contents = encoder.contents;
+    try { contents?.send('release-encoder', encoderId(p, bucket)); }
+    catch { encoder.fail(contents); }
   }
 }
 function pump(p, bucket = 'fast') {
-  const st = stream(p, bucket), now = performance.now();
-  if (p.closed || p.reconfiguring || !p.visible || !encoderReady || st.inFlight || !st.pending || !permitted(p, bucket) || st.mergeUntil > now) return;
+  const st = stream(p, bucket), now = performance.now(), contents = encoder.contents;
+  if (p.closed || p.reconfiguring || !p.visible || !contents || st.inFlight || !st.pending || !permitted(p, bucket) || st.mergeUntil > now) return;
   const parameters = p.productionPlan?.[bucket] ?? { fps: 30, bitrate: 2500000 };
   if (now < (st.nextAt ?? 0)) {
     if (!st.rateTimer) st.rateTimer = setTimeout(() => { st.rateTimer = null; pump(p, bucket); }, st.nextAt - now);
@@ -201,13 +215,33 @@ function pump(p, bucket = 'fast') {
     st.mergeTimer = setTimeout(() => { st.mergeUntil = 0; if (st.pending) st.pending.merged = true; pump(p, bucket); }, 150); return;
   }
   st.pending = null; st.previous = bytes; st.inFlight = true; st.nextAt = now + 1000 / parameters.fps;
-  encoderWindow.webContents.send('encode-frame', { id: encoderId(p, bucket), page: p.id, bucket, epoch: p.epoch,
-    width: p.width, height: p.height, bytes, timestamp: frame.timestamp, key: st.key, ...parameters }); st.key = false;
+  try {
+    contents.send('encode-frame', { id: encoderId(p, bucket), page: p.id, bucket, epoch: p.epoch,
+      width: p.width, height: p.height, bytes, timestamp: frame.timestamp, key: st.key, ...parameters }); st.key = false;
+  } catch { encoder.fail(contents); }
 }
 function refresh(p, bucket = 'fast') {
   const st = stream(p, bucket); st.key = true; st.previous = null;
   if (p.latest) st.pending = { raw: { image: p.latest }, timestamp: Math.round(performance.now() * 1000) };
   p.window.webContents.invalidate(); pump(p, bucket);
+}
+function encoderLost() {
+  recoveringEncoder = true;
+  send({ type: 'encoder-lost' });
+  for (const pending of iconDecodes.values()) {
+    clearTimeout(pending.timer); pending.reject(new Error('Icon decoder unavailable'));
+  }
+  iconDecodes.clear();
+  for (const p of pages.values()) {
+    // Retire old frame/IPC acknowledgements without changing the document.
+    p.epoch = randomUUID(); releaseStreams(p);
+  }
+}
+function encoderRecovered() {
+  if (recoveringEncoder) { recoveringEncoder = false; send({ type: 'encoder-recovered' }); }
+  for (const p of pages.values()) {
+    if (p.visible) { refresh(p); refresh(p, 'slow'); }
+  }
 }
 function captureThumbnail(p) {
   const wc = p.window.webContents;
@@ -275,7 +309,7 @@ async function createPage(id, input) {
     webPreferences: { partition, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: join(__dirname, 'annotation-preload.cjs') } });
   const p = { id, window, width, height, deviceProfile:'desktop', deviceConfigured:false,
     desktopUserAgent:window.webContents.getUserAgent(), desktopPlatform:process.platform === 'darwin'?'MacIntel':process.platform === 'win32'?'Win32':'Linux x86_64',
-    desktopPlatformName:process.platform === 'darwin'?'macOS':process.platform === 'win32'?'Windows':'Linux', epoch: randomUUID(), visible: false, closed: false, key: true, encoderReady: false, document: randomUUID(), interactive: false, productionGated: input.productionDemand === true };
+    desktopPlatformName:process.platform === 'darwin'?'macOS':process.platform === 'win32'?'Windows':'Linux', epoch: randomUUID(), visible: false, closed: false, key: true, document: randomUUID(), interactive: false, productionGated: input.productionDemand === true };
   pages.set(id, p);
   const wc = window.webContents;
   p.presentation = createPresentation({ capture: () => captureThumbnail(p), fetchIcon: (url, options) => ses.fetch(url, options), decode: decodeIcon, document: () => p.document, notify: metadata => send({ type: 'presentation-changed', page: id, metadata }) });
@@ -436,8 +470,13 @@ async function command(message) {
   const { page: id, method, input = {} } = message;
   if (method === 'inventory') return [...pages.values()].map(p => ({ id: p.id, ...configuration(p) }));
   if (method === 'create') return createPage(id, input);
-  if (method === 'close') { closePage(id); return; }
-  const p = pages.get(id); if (!p) throw new Error('Browser page closed');
+  const p = pages.get(id);
+  if (method === 'close') {
+    const checkpoint = input?.checkpoint && p ? { url: p.window.webContents.getURL() } : undefined;
+    closePage(id);
+    return checkpoint;
+  }
+  if (!p) throw new Error('Browser page closed');
   const wc = p.window.webContents;
   const checkDocument = () => {
     if (message.document !== undefined && message.document !== p.document)
@@ -585,17 +624,18 @@ async function command(message) {
   }
   throw new Error('Unsupported browser command');
 }
-ipcMain.on('encoder-ready', event => { if (encoderWindow?.webContents === event.sender) { encoderReady = true; for (const p of pages.values()) { pump(p); pump(p, 'slow'); } } });
+ipcMain.on('encoder-ready', event => encoder.ready(event.sender));
 ipcMain.on('encoder-error', (event, packet) => {
+  if (!packet) { encoder.fail(event.sender); return; }
   const p = pages.get(packet?.page ?? packet?.id);
-  if (p && packet.epoch === p.epoch && encoderWindow?.webContents === event.sender) {
+  if (p && packet.epoch === p.epoch && encoder.contents === event.sender) {
     const st = stream(p, packet.bucket ?? 'fast'); st.inFlight = false; st.key = true;
     send({ type: 'error', page: p.id, message: 'H.264 encoder unavailable' });
   }
 });
 ipcMain.on('encoded-packet', (event, packet) => {
   const p = pages.get(packet.page ?? packet.id), bucket = packet.bucket ?? 'fast';
-  if (!p || packet.epoch !== p.epoch || encoderWindow?.webContents !== event.sender || !['fast', 'slow'].includes(bucket)) return;
+  if (!p || packet.epoch !== p.epoch || encoder.contents !== event.sender || !['fast', 'slow'].includes(bucket)) return;
   const st = stream(p, bucket);
   const header = Buffer.alloc(9); header[0] = packet.key ? 1 : 0; header.writeBigUInt64BE(BigInt(packet.timestamp), 1);
   const bytes = Buffer.concat([header, Buffer.from(packet.bytes)]);
@@ -604,9 +644,7 @@ ipcMain.on('encoded-packet', (event, packet) => {
   else st.inFlight = false;
 });
 app.whenReady().then(async () => {
-  encoderWindow = new BrowserWindow({ show: false, width: 1, height: 1,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: join(__dirname, 'encoder-preload.cjs') } });
-  await encoderWindow.loadFile(join(__dirname, 'encoder.html'));
+  await encoder.start();
   dispatch = createControls(command, id => pages.get(id)?.document);
   const receive = message => {
     if (message.method === 'cancelAutomation') { automationRequests.cancel(message.page, message.input?.requestId); return; }
@@ -617,7 +655,18 @@ app.whenReady().then(async () => {
   if (ipc) process.on('message', receive);
   else { const lines = createInterface({ input: process.stdin }); lines.on('line', line => { try { receive(JSON.parse(line)); } catch {} }); lines.on('close', () => app.exit(0)); }
   send({ type: 'ready', automationNavigation: 1 });
+  if (process.platform === 'linux') {
+    const stopSampling = startMemoryPressureSampler({
+      intervalMs: pressureSampleInterval(),
+      send: pressure => {
+        if (!connected() || (!ipc && process.stdout.writableNeedDrain)) return;
+        return new Promise(resolve => send({ type: 'owner-pressure', pressure }, resolve));
+      },
+    });
+    app.on('before-quit', stopSampling);
+  }
 });
 app.on('window-all-closed', () => {});
+app.on('before-quit', () => encoder.stop());
 process.on('disconnect', () => app.exit(0));
 process.on('SIGTERM', () => app.exit(0));
