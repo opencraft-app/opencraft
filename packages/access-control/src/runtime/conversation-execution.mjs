@@ -225,7 +225,7 @@ async function prepareCreation(invokeProject, { projectId, cwd }) {
 
 const supportsEmployeeCli = engine => !engine || engine === 'dsh' || engine === 'pi';
 
-function managedThreadStart(initialized, workspace, permission, engine, model) {
+function managedThreadStart(initialized, workspace, permission, engine) {
   const extensions = initialized?.capabilities?.extensions;
   const routing = extensions?.['opencraft/execution-engines'];
   const canSelectEngine = routing?.version === 1 && routing.threadStartRouting === true;
@@ -236,14 +236,13 @@ function managedThreadStart(initialized, workspace, permission, engine, model) {
   return { method: 'thread/start', params: {
     ...workspace, permissions: permission,
     ...(engine === 'pi' ? { runtimeWorkspaceRoots: [workspace.cwd] } : {}),
-    ...(model ? { model } : {}),
     ...(canSelectEngine ? { opencraftExecutionEngine: engine } : {}),
   } };
 }
 
 async function createManagedConversation({
   getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
-  reference, rememberThread, engine, operationKey, model,
+  reference, rememberThread, engine, operationKey,
 }) {
   let ref = null, allocationError;
   let firstMessageState = 'unknown';
@@ -251,7 +250,7 @@ async function createManagedConversation({
     const result = await callConversationHost(getAppHost(), binding(''), 'create', 'thread/start', {}, context, 35_000,
       initialized => {
         assertCurrent();
-        return managedThreadStart(initialized, workspace, permission, engine, model);
+        return managedThreadStart(initialized, workspace, permission, engine);
       }, async result => {
         const allocated = reference(result);
         if (!allocated) return null;
@@ -425,9 +424,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       };
       let ref;
       if (engine) {
+        if (target.model !== undefined) throw fault(409, 'unsupported_capability');
         return createManagedConversation({
           getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
-          reference, rememberThread, engine, operationKey, model: target.model,
+          reference, rememberThread, engine, operationKey,
         });
       }
       try {
@@ -546,7 +546,7 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       engine:server.engine ?? 'codex', connectionState: ['recovering','unavailable'].includes(getAppHost()?.hostExecutionState?.(server.hostId))
         ? 'unavailable' : getAppHost()?.hostState(server.hostId) === 'open' ? 'ready' : 'unknown',
       capabilities:{metadata:true,read:supportsEmployeeCli(server.engine),boundedRead:supportsEmployeeCli(server.engine),
-        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),initialPermissionMode:supportsEmployeeCli(server.engine),
+        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),createModel:!server.engine,initialPermissionMode:supportsEmployeeCli(server.engine),
         projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,
         archive:!server.engine,unarchive:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
     prepareScheduledCreation(target, ...args) {

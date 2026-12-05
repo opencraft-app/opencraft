@@ -620,7 +620,8 @@ export class Collaboration {
     assertCurrent();
     const server = this.execution.directory?.().servers.find(row => row.serverId === serverId);
     if (!this.#owns(serverId)) throw new CollaborationError(404, 'conversation_unavailable');
-    if (!this.execution.create || !server?.capabilities.create || (initialPermissionMode && !server.capabilities.initialPermissionMode))
+    if (!this.execution.create || !server?.capabilities.create || (initialPermissionMode && !server.capabilities.initialPermissionMode)
+      || (model !== undefined && server.capabilities.createModel !== true))
       throw new CollaborationError(409, 'unsupported_capability');
 
     const target = { serverId, projectId, cwd, ...(model === undefined ? {} : { model }), initialPermissionMode };

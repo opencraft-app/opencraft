@@ -239,6 +239,8 @@ export async function run(argv: string[]) {
     if (command === 'thread create') {
       if (!server.capabilities.create || (initialPermissionMode !== undefined && !server.capabilities.initialPermissionMode))
         throw new CliError(6, 'UNSUPPORTED_CAPABILITY', 'Host lacks thread creation or the requested initial permission control.');
+      if (options.model !== undefined && server.capabilities.createModel !== true)
+        throw new CliError(6, 'UNSUPPORTED_CAPABILITY', 'Host lacks model selection at thread creation.');
       if (server.engine === 'pi' && initialPermissionMode !== 'full')
         throw new CliError(2, 'INVALID_ARGUMENTS', 'Pi thread creation requires --permission-mode full.');
       client.require('create');

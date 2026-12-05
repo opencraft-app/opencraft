@@ -259,10 +259,13 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     access.created(serverId, oldId, alice);
     const advertised = (await cli.servers()).servers.find(server => server.serverId === serverId)!.capabilities;
     assert.equal(advertised.create && advertised.boundedRead && advertised.tailRead && advertised.createLookup, true);
+    assert.notEqual(advertised.createModel, true);
     const target = { serverId, cwd: dir, ...(engine === "pi" ? { initialPermissionMode: "full" as const } : {}) };
     const denied = (error: any) => error.data?.status === 403;
     await assert.rejects(nonMember.create(target, "outside space", engine + "-space-denied"), denied);
     await assert.rejects(member.create(target, "outside policy", engine + "-actor-denied"), denied);
+    await assert.rejects(cli.create({ ...target, model: "unsupported" }, "new input", engine + "-create"),
+      (error: any) => error.data?.status === 409 && error.data?.code === "unsupported_capability");
     const created = await cli.create(target, "new input", engine + "-create");
     assert.equal(created.firstMessageState, "submitted");
     assert.ok(created.ref);
@@ -839,7 +842,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
       }
       const params = request.params;
       if (params.action === "servers") {
-        result({ instanceId: "fixture", actor: { id: actor }, servers: [{ serverId: "codex", capabilities: { create: true, createLookup: !legacy } }] });
+        result({ instanceId: "fixture", actor: { id: actor }, servers: [{ serverId: "codex", capabilities: { create: true, createLookup: !legacy, createModel: !legacy } }] });
         return;
       }
       const key = actor + ":" + params.operationKey;

@@ -68,7 +68,7 @@ export const COLLABORATION_CAPABILITIES = { version: 1, read: true, queue: true,
   servers: true, metadata: true, metadataDiscovery: true, boundedRead: true, tailRead: true, lookup: true, deliveryMetadata: true, discoverFilters: true, create: true, initialPermissionMode: true } as const;
 export interface ConversationServer {
   serverId: string; label: string; engine: string; connectionState: 'ready' | 'unavailable' | 'unknown';
-  capabilities: { metadata: boolean; read: boolean; boundedRead: boolean; tailRead?: boolean; create?: boolean; createLookup?: boolean; projectDiscovery?: boolean; modelDiscovery?: boolean; executionOptions?: boolean; initialPermissionMode?: boolean; queue: boolean; steer: boolean; discoverFilters?: boolean; archive?: boolean; unarchive?: boolean };
+  capabilities: { metadata: boolean; read: boolean; boundedRead: boolean; tailRead?: boolean; create?: boolean; createLookup?: boolean; createModel?: boolean; projectDiscovery?: boolean; modelDiscovery?: boolean; executionOptions?: boolean; initialPermissionMode?: boolean; queue: boolean; steer: boolean; discoverFilters?: boolean; archive?: boolean; unarchive?: boolean };
 }
 export interface ConversationProjectPage {
   serverId: string;
