@@ -18,10 +18,10 @@
     "@opencraft/composer-core": "0.1.0",
     "@opencraft/appserver-transport-replay": "0.1.0",
     "@opencraft/appserver-transport-websocket": "0.1.0",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/ws": "8.18.2",
     "@opencraft/appserver-transport-memory": "0.1.0",
     "typescript": "^6.0.3"

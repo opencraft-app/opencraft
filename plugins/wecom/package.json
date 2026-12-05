@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@opencraft/plugin-im": "0.1.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

@@ -104,7 +104,7 @@
     "@opencraft/worker-owner": "0.1.0",
     "acorn": "8.19.0",
     "parse5": "^8.1.1",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "tsx": "^4.23.15"
