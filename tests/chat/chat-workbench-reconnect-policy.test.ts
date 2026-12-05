@@ -60,7 +60,10 @@ class GenerationTransport implements DuplexTransport {
   private currentStatus: TransportStatus = { state: "idle" };
   closed = false;
 
-  constructor(private readonly connectSucceeds: boolean) {}
+  constructor(
+    private readonly connectSucceeds: boolean,
+    private readonly holdInitialize?: (reply: () => void) => void,
+  ) {}
 
   get status(): TransportStatus {
     return this.currentStatus;
@@ -81,7 +84,8 @@ class GenerationTransport implements DuplexTransport {
     if (this.closed) return Promise.reject(new Error("transport generation is closed"));
     const request = JSON.parse(frame) as { id?: string | number; method?: string };
     if (request.method === "initialize") {
-      queueMicrotask(() => {
+      const listeners = this.holdInitialize ? [...this.messageListeners] : this.messageListeners;
+      const reply = () => {
         const response = JSON.stringify({
           jsonrpc: "2.0",
           id: request.id,
@@ -92,8 +96,10 @@ class GenerationTransport implements DuplexTransport {
             userAgent: "generation-test/1",
           },
         });
-        for (const listener of this.messageListeners) listener(response);
-      });
+        for (const listener of listeners) listener(response);
+      };
+      if (this.holdInitialize) this.holdInitialize(reply);
+      else queueMicrotask(reply);
     }
     return Promise.resolve();
   }
@@ -167,6 +173,37 @@ test("Workbench reconnect replaces a transport generation closed by failed initi
     assert.equal(created, 2);
     assert.equal(generations[1]!.closed, false);
     assert.equal(runtime.getSnapshot().phase, "ready");
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("Workbench manual reconnect replaces a stalled initialize on an open transport", { timeout: 3_000 }, async () => {
+  const firstInitialize = Promise.withResolvers<() => void>();
+  const retired = new GenerationTransport(true, firstInitialize.resolve);
+  const replacement = new GenerationTransport(true);
+  const transports = [retired, replacement];
+  const runtime = createAppServerWorkbenchRuntime({
+    hostId: "replace-stalled-initialize",
+    createTransport: () => {
+      const transport = transports.shift();
+      assert.ok(transport, "only two connection attempts are expected");
+      return transport;
+    },
+    autoReconnect: false,
+  });
+
+  try {
+    const originalRejected = assert.rejects(runtime.connect(), /superseded/u);
+    const replyLate = await firstInitialize.promise;
+    assert.equal(retired.status.state, "open");
+    await Promise.all([runtime.reconnect(), originalRejected]);
+    assert.equal(replacement.connectCalls, 1);
+    assert.equal(runtime.getSnapshot().phase, "ready");
+
+    const ready = runtime.getSnapshot();
+    replyLate();
+    assert.equal(runtime.getSnapshot(), ready, "a late initialize reply cannot update the replacement");
   } finally {
     await runtime.dispose();
   }

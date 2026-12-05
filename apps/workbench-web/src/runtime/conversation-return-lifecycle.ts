@@ -3,6 +3,8 @@ import { createConversationReturnProbe } from "@opencraft/workbench-runtime/conv
 export interface ConversationLifecycleSnapshot {
   readonly visible: boolean;
   readonly online: boolean;
+  /** Monotonic route generation when the lifecycle source can observe route changes. */
+  readonly networkEpoch?: number;
 }
 
 export interface ConversationLifecycleSource {
@@ -20,9 +22,9 @@ export function bindConversationReturnLifecycle(input: {
   const now = input.now ?? Date.now;
   let disposed = false;
   let previous = input.source.getSnapshot();
-  let wasOffline = !previous.online;
+  let onlineRetry: ReturnType<typeof setTimeout> | undefined;
   if (!previous.visible) probe.background(now());
-  if (wasOffline) probe.offline();
+  if (!previous.online) probe.offline();
   input.getLease()?.setRecoveryVisibility(previous.visible && previous.online);
   const recover = () => {
     if (disposed || !previous.visible || !previous.online) return;
@@ -36,25 +38,50 @@ export function bindConversationReturnLifecycle(input: {
       ?.retryRestore()
       .catch(() => undefined);
   };
+  const cancelOnlineRetry = () => {
+    clearTimeout(onlineRetry);
+    onlineRetry = undefined;
+  };
+  const recoverNetwork = (at: number) => {
+    if (disposed || !previous.visible || !previous.online) return;
+    const hasRouteGeneration = previous.networkEpoch !== undefined;
+    if (probe.online(at, hasRouteGeneration)) {
+      cancelOnlineRetry();
+      recover();
+      return;
+    }
+    const delay = hasRouteGeneration ? probe.onlineRetryDelay(at) : null;
+    if (delay !== null && onlineRetry === undefined) {
+      onlineRetry = setTimeout(() => {
+        onlineRetry = undefined;
+        recoverNetwork(now());
+      }, delay);
+    }
+  };
   const stop = input.source.subscribe((snapshot) => {
     if (disposed) return;
     const changedVisibility = previous.visible !== snapshot.visible;
+    const routeChanged =
+      previous.networkEpoch !== undefined &&
+      snapshot.networkEpoch !== undefined &&
+      snapshot.networkEpoch > previous.networkEpoch;
     previous = snapshot;
     input.getLease()?.setRecoveryVisibility(snapshot.visible && snapshot.online);
-    if (!snapshot.online) {
-      wasOffline = true;
-      probe.offline();
+    if (!snapshot.online || routeChanged) probe.offline();
+    const at = now();
+    if (changedVisibility && !snapshot.visible) probe.background(at);
+    if (!snapshot.visible || !snapshot.online) {
+      cancelOnlineRetry();
+      return;
     }
-    if (changedVisibility && !snapshot.visible) probe.background(now());
-    if (!snapshot.visible || !snapshot.online) return;
-    const networkRecovery = wasOffline;
-    const admitted = networkRecovery ? probe.online(now()) : changedVisibility && probe.foreground(now());
-    wasOffline = false;
-    if (networkRecovery && changedVisibility) probe.foreground(now());
-    if (admitted) recover();
+    const networkPending = probe.onlineRetryDelay(at) !== null;
+    if (networkPending) recoverNetwork(at);
+    if (changedVisibility && probe.foreground(at) && !networkPending) recover();
   });
   return () => {
+    if (disposed) return;
     disposed = true;
+    cancelOnlineRetry();
     stop();
     input.getLease()?.setRecoveryVisibility(false);
   };

@@ -167,6 +167,21 @@ settle locally without releasing physical barriers; late results are fenced.
 Production budgets and executable cases are in the [recovery contract](connection-recovery-contract.md). Explicit
 user retry remains immediate and manual failures remain blocked.
 
+A planned service restart caps the retry delay at two seconds for 30 seconds
+from the first restart response in an outage. Additional restart responses keep
+the same deadline. Successful Host initialization clears the window for a later
+outage. A retry observation belongs to the exact failure that scheduled it, even
+when a synchronous observer starts another attempt that immediately fails.
+A retained wake that advances a pending retry publishes the revised deadline
+with the same failure count. Only the active retry timer owns that deadline.
+
+A conversation lifecycle source can report a monotonic route generation even
+when connectivity remains online. The Workbench coalesces such changes with
+network returns. If a change arrives during the five-second cooldown, one
+history refresh stays pending until the conversation is visible and online.
+The refresh uses the current Thread lease. Disposing the lifecycle cancels its
+timer. Sources without a route generation retain their existing behavior.
+
 While a page remains visible and has logical transports, the Web AppHost factory
 owns one five-second observation timer shared by its Host leases. It probes the
 current physical route through the existing negotiated `connection/probe`
