@@ -236,10 +236,7 @@ export class Collaboration {
   /** Crew work and its dispatch chain; Collaboration is the ledger's only writer. */
   get crewWork(): CrewWork { return this.#crew?.work ?? (() => { throw new CollaborationError(503, 'crew_unavailable'); })(); }
   readonly #receiptPacing = new Map<string, { key: string; unchanged: number; dueAt: number }>();
-  // Requests already uncertain when this owner opens are historical facts. A
-  // restart may re-observe them, but that observation must not look like a new
-  // handoff failure (and must never replay the input).
-  readonly #historicalUnknown = new Set<string>();
+  readonly #openedAt: number;
   #operations: Promise<unknown> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | null = null;
   readonly #closeDatabase: () => void;
@@ -250,12 +247,10 @@ export class Collaboration {
     private readonly conversationCreator?: (serverId: string, threadId: string) => string | null) {
     if (executionPort !== undefined && (!executionPort || typeof executionPort.hostId !== 'string' || !executionPort.hostId.trim() || executionPort.hostId.length > 256 || /[\x00-\x1f]/u.test(executionPort.hostId))) throw new CollaborationError(500, 'execution_host_required');
     this.managedStorage = typeof path !== "string";
+    this.#openedAt = now();
     const managed = openServerRepository(path, "actor-collaboration");
     this.#closeDatabase = managed.close;
     this.database = managed.database; this.outcome = managed.outcome; this.#storageLocation = managed.location;
-    for (const row of this.database.prepare("SELECT id FROM actor_execution_requests WHERE state='unknown'").all() as Row[]) {
-      if (typeof row.id === 'string') this.#historicalUnknown.add(row.id);
-    }
     this.orchestration = new ThreadOrchestrationLedger(this.database, now);
     this.channels = new NativeChannels(this.database, actors, actorId => !this.#closed && admittedActor(actorId),
       (c,target)=>this.#allows(c,target,'message.send'),()=>this.#crew?.contact.hasSpaces ?? false);
@@ -1999,8 +1994,10 @@ export class Collaboration {
         const code = (error as { code?: unknown }).code;
         if(code==='assistant_authority_unavailable')continue;
         const diagnosticBinding = binding ?? { hostId: 'unresolved', threadId: String(snapshot.thread_id) };
+        // Requests already uncertain when this owner opened are historical
+        // facts. A failed observation is not a new handoff failure.
         const historicalObservation = (phase === 'binding' || phase === 'receipt')
-          && snapshot.state === 'unknown' && this.#historicalUnknown.has(id);
+          && snapshot.state === 'unknown' && Number(snapshot.updated_at) < this.#openedAt;
         if (!historicalObservation) {
           this.#failureDiagnostics.report(id, diagnosticBinding, phase, error);
           if (this.#reconciliation.status(id).state === 'recovery_required')
