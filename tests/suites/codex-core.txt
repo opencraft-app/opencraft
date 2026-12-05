@@ -16,6 +16,7 @@ tests/execution/operation-receipts.test.ts
 tests/execution/orchestration-callback-lane.test.ts
 tests/execution/personal-subscription-route.test.ts
 tests/execution/personal-subscription.test.ts
+tests/execution/release-smoke-model.test.ts
 tests/execution/shared-interaction-routing.test.ts
 tests/execution/thread-queue-dispatch.test.ts
 tests/execution/thread-queue-store.test.ts

@@ -19,6 +19,8 @@ import { deploymentOperator } from "@opencraft/access-control/deployment-operato
 import { localExecutionCli } from "@opencraft/session-capabilities/execution-cli";
 import { executionCliSourceToken } from '@opencraft/session-capabilities/credentials';
 import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,readCodexBridgeConfiguration } from '@opencraft/opencraft-daemon/bridge-execution-admission';
+import { loadReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
+import { createReleaseSmokeRouting } from "./release-smoke-routing.ts";
 import { CodexHostServices, codexAccountsService, codexModelsService, codexPinsService, codexTasksService } from '@opencraft/opencraft-daemon/codex-host-services';
 import { CodexNativeReader } from '@opencraft/opencraft-daemon/codex-native-reader';
 import { startCodexEngineHost } from '@opencraft/opencraft-daemon/codex-bridge-stack';
@@ -552,6 +554,10 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
       engineHostDescriptor: options.engineHostDescriptor, machineIdentity });
     const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces(defaultSpaceId, composition.shouldEnrollDefaultSpace);
+    const releaseSmokeScope = await loadReleaseSmokeModelScope();
+    if (releaseSmokeScope && (!options.codexCoreEndpoint || !options.codexCoreAuthToken
+      || (!configuredCodexBridge && !options.codexBridgePrograms)))
+      throw new Error("Release smoke model requires the Codex bridge and private account control");
     // Configuration, never missing request credentials, selects the anonymous authority.
     const anonymousDeployment = !membership && !humanConfiguration && !composition.createIdentity
       && !relayConfiguration && !!hubController.node
@@ -566,11 +572,18 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       : transport;
     // Access sessions for App Host RPC and Web's App Server socket; opening them opens nothing.
     const { accessServerForHost } = clientSession.openAccessSessions({ machineIdentity, conversationExecution, threadAccess, threadNotes,
-      serverSpaces, membership, actorStore, instanceAccess, identity, anonymousHandoff });
+      serverSpaces, membership, actorStore, instanceAccess, identity, anonymousHandoff,
+      releaseSmokeCreationSpace: releaseSmokeScope?.creationSpace,
+    });
     const usesCodexBridgeHost = () => !!(lateCodexBridge.get() && options.codexCoreEndpoint
       && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport);
+    const releaseSmokeRouting = releaseSmokeScope ? createReleaseSmokeRouting(
+      releaseSmokeScope, serverSpaces, conversationExecution,
+      new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken),
+    ) : undefined;
     const { actorCollaboration, threadOrchestration, actorCollaborationApi } = await installation.openCollaboration({
       conversationExecution, operator, anonymousHandoff, appHost: clientSession.appHost, engines,
+      assistantRootScope: releaseSmokeRouting?.placeAssistantRoot,
       existingAutomationSupported: ref => {
         const hostId = conversationExecution.hostForServer(ref.serverId);
         if (hostId === 'opencraft-server')
@@ -582,6 +595,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       // The server's own Engine Host starts later (after the capability listener); automations reach it when they run.
       scriptBridge,
       codexBridge: () => options.codexBridgePrograms!==undefined?{get url(){return lateCodexBridge.current()?.url??'http://127.0.0.1:1/';},get token(){return lateCodexBridge.current()?.token??'';}}:lateCodexBridge.get() });
+    const prepareReleaseSmokeModel = releaseSmokeRouting
+      ? (threadId, nativeThreadId, inputId) => releaseSmokeRouting.prepareTurn(actorCollaboration, threadId, nativeThreadId, inputId)
+      : undefined;
     const desktop = await nodeLocal.startDesktop({ enabled: options.localDesktop, control: options.desktopControl, access: desktopAccess });
     const connectorService = installation.openConnectors({
       createConnectors: ({ access, hosts, admitted, resolveServer }) => new HeadlessConnectors(join(dataDirectory, "connectors"), access,
@@ -850,6 +866,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             nativeTool: codexBridgeConversationTools(actorCollaboration, codexNativeTool),
             creationTools: codexBridgeCreationTools,
             filterGatewayModelCatalog: serverStorage.call.filterGatewayModelCatalog,
+            prepareReleaseSmokeModel,
             modelViewer: context => context.actorContext && actorStore.isCurrent(context.actorContext)
               ? actorStore.get(context.actorContext.actorId)?.id ?? null : null,
             desktop,
@@ -972,6 +989,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           nativeCodexHomeDirectory: join(dataDirectory, "native-codex"),
           desktop,
         }), lateCodexBridge.get(), serverCodexAdmission, {admissionPaused:()=>codexAdmissionPaused(join(dataDirectory,"codex")),
+          prepareReleaseSmokeModel,
           // Bridge Threads get the conversation tools the local Host gives its own, then the browser tools.
           nativeTool:codexBridgeConversationTools(actorCollaboration,codexNativeTool),creationTools:codexBridgeCreationTools,
           ...(codexEngineHost&&codexReader?{adoptExisting:true,newThreads:true,

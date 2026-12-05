@@ -195,6 +195,7 @@ export interface InstallationAssembly {
     engines: readonly string[];
     codexBridge(): { readonly url: string; readonly token: string } | undefined;
     scriptBridge?: { readonly url: string; readonly token: string };
+    assistantRootScope?: ThreadOrchestrationBroker["assistantRootScope"];
   }): Promise<{
     actorCollaboration: Collaboration;
     threadOrchestration: ThreadOrchestrationBroker;

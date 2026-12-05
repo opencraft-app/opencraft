@@ -155,6 +155,17 @@ export class CodexCoreControlClient {
     return this.request("POST", "/accounts", { method, params });
   }
 
+  async admitReleaseSmokeModel(admission: import("./release-smoke-model.js").ReleaseSmokeModelAdmission, signal?: AbortSignal): Promise<boolean> {
+    const receipt = await this.request("POST", "/release-smoke-model", { action: "admit", admission },
+      AbortSignal.any([AbortSignal.timeout(5_000), ...(signal ? [signal] : [])])) as { created?: unknown };
+    if (typeof receipt?.created !== "boolean") throw new Error("Invalid release smoke model admission receipt");
+    return receipt.created;
+  }
+
+  async retireReleaseSmokeModel(nativeThreadId: string, inputId: string): Promise<void> {
+    await this.request("POST", "/release-smoke-model", { action: "retire", nativeThreadId, inputId }, AbortSignal.timeout(5_000));
+  }
+
   /** Private, synthetic broker credentials only; never returned by the gateway. */
   async appServerLaunch(signal?: AbortSignal): Promise<CodexAppServerLaunch> {
     const value = await this.request("GET", "/launch", undefined, signal) as CodexAppServerLaunch;

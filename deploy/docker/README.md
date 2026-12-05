@@ -447,6 +447,47 @@ Brain to the proxy, which stores it and answers only "configured / not
 configured". Image generation, speech transcription, IM channels and the
 personal assistant run in the Gateway, which remains the owner of those keys.
 
+### Scoped release smoke model
+
+The split proxy can route an admitted Codex turn in a dedicated release test space
+to a fixture. It is off by default. Operators may mount the same read-only JSON
+in Gateway and Proxy and set `OPENCRAFT_RELEASE_SMOKE_MODEL_SCOPE_FILE` to its
+absolute container path in both roles:
+
+```json
+{
+  "endpoint": "http://127.0.0.1:19001/v1",
+  "spaces": [
+    {
+      "spaceId": "dedicated-test-space",
+      "actorIds": ["human://fixture/canary"],
+      "creationCwd": "/workspace/release-smoke"
+    }
+  ]
+}
+```
+
+The fixture must accept OpenAI Responses on the literal IPv4 loopback address.
+Only Proxy receives the deployment's fixture bearer file through
+`OPENCRAFT_RELEASE_SMOKE_MODEL_TOKEN_FILE`. The fixture credential is separate
+from Codex accounts and from the local account control socket's token.
+
+Use spaces reserved for the named synthetic Actors. Gateway checks committed
+space assignment, isolation and existing execution admission before it asks
+Proxy's authenticated Unix control socket to admit the native execution.
+Without a matching admission, normal Codex routing, model catalogs and settings
+remain unchanged. The default space cannot be configured as a fixture space.
+When the operator supplies a dedicated `creationCwd`, a Codex creation without a
+selected space (including employee CLI creation) uses the configured space only
+for the exact listed Actor and workspace. Explicitly selected spaces take
+precedence. For a real-provider check, select a separate space outside the
+fixture scope.
+
+Proxy logs `release-smoke-model-enabled` when this feature is active. Use
+fixture replies and request counts to verify routing; proxy health alone is not
+proof that a turn used the fixture. Removing the configuration from both roles
+and restarting removes the fixture route.
+
 ### Personal execution ENV for Codex
 
 The `proxy` service runs `--accounts-only`: it owns accounts and models but no

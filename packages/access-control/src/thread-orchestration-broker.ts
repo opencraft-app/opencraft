@@ -54,6 +54,8 @@ export class ThreadOrchestrationBroker {
   automations?: ProjectAutomations;
   /** Record the already-created child in its source collaboration scope before delivery. */
   childScope?: (parent:import('@opencraft/appserver-protocol/collaboration').ConversationRef,child:import('@opencraft/appserver-protocol/collaboration').ConversationRef)=>Promise<void>;
+  /** Deployment placement for an already-owned private root, before its first input. */
+  assistantRootScope?: (owner: ActorContext, ref: ConversationRef, cwd: unknown) => Promise<void>;
   legacySchedulesRetired = false;
   legacySchedule?: (threadId:string, serverId?:string)=>Promise<{status:string}|null>;
   existingAutomationSupported?: (ref: ConversationRef) => boolean;
@@ -994,11 +996,17 @@ export class ThreadOrchestrationBroker {
     target ??= assistantRef(args.reference);
     g = await this.assistant!.current(c, r);
     if (r.command === "start") {
-      await this.execution.finalizeRoot?.(r.id,target.threadId,{
+      const settings = {
         ...JSON.parse(g.profile.settings as string),
         ...(args.title ? { orchestrationTitle: args.title } : {}),
-      },()=>!this.closed && g.expiresAt>this.collaboration.now() && this.collaboration.actors.isCurrent(c) && this.assistant!.sourceAllowed(g));
+      };
+      await this.execution.finalizeRoot?.(r.id,target.threadId,settings,
+        ()=>!this.closed && g.expiresAt>this.collaboration.now() && this.collaboration.actors.isCurrent(c) && this.assistant!.sourceAllowed(g));
       g = await this.assistant!.current(c,r);
+      if (this.assistantRootScope) {
+        await this.assistantRootScope(g.context, target, settings.cwd);
+        g = await this.assistant!.current(c,r);
+      }
     }
     if (r.command === "tell") {
       const observed = await this.execution.snapshot(target.threadId);

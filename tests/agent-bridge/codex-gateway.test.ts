@@ -1677,16 +1677,79 @@ for (const mappingReady of [true, false]) test(`held queue admission waits for c
   } finally { opening.resolve(); await session.close(); }
 });
 
+for (const phase of ['same gateway', 'restored gateway', 'completion before replay receipt'] as const)
+test(`an accepted turn replay preserves its scoped fixture route until the original completion: ${phase}`, async () => {
+  const threadId = 'bridge:codex:smoke-replay', route = JSON.stringify(['fixture', threadId]);
+  const calls: string[] = [], frames: any[] = [];
+  let requests = 0;
+  let emit: (threadId: string, frame: unknown) => void = () => assert.fail('Bridge not created');
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
+  }, publish => {
+    emit = publish;
+    return new BridgeGatewaySession({
+      serverId: 'fixture',
+      async request(path) {
+        if (path.startsWith('/snapshot')) return Response.json({
+          routes: [{ route }], interactions: [], nativeSessions: [{ route, native_id: 'native-smoke' }],
+        });
+        if (path === '/command') return Response.json({ state: ++requests === 1 && phase === 'same gateway' ? 'registered' : 'accepted' });
+        assert.ok(path.startsWith('/command?id='));
+        if (phase === 'completion before replay receipt')
+          emit(threadId, { method: 'turn/completed', params: { turn: { id: 'turn-smoke', status: 'completed' } } });
+        return Response.json({
+          state: 'accepted',
+          identities: { turn: { id: 'turn-smoke', nativeId: 'native-turn-smoke' } },
+          response: { result: { turn: { id: 'turn-smoke' } } },
+        });
+      },
+      inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+        async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+    }, publish);
+  }, { manualPull: true, async prepareReleaseSmokeModel(publicId, nativeId, inputId) {
+    assert.deepEqual([publicId, nativeId, inputId], [threadId, 'native-smoke', 'one-input']);
+    calls.push('admitted');
+    return { created: phase === 'same gateway', async retire() { calls.push('retired'); } };
+  } });
+  const send = (id: string, method: string, params: Record<string, unknown> = {}) =>
+    session.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: 'smoke-client' }), { sender: null });
+  session.subscribeMessage(raw => frames.push(JSON.parse(raw)));
+  try {
+    await session.connect();
+    await send('init', 'initialize');
+    const input = { threadId, clientUserMessageId: 'one-input', input: [{ type: 'text', text: 'fixture' }] };
+    if (phase === 'same gateway') {
+      await send('first', 'turn/start', input);
+      emit(threadId, { method: 'turn/started', params: { turn: { id: 'turn-smoke' } } });
+      assert.equal(frames.find(frame => frame.id === 'first')?.result.turn.id, 'turn-smoke');
+    }
+    await send('retry', 'turn/start', input);
+    assert.equal(frames.find(frame => frame.id === 'retry')?.result.turn.id, 'turn-smoke');
+    if (phase !== 'completion before replay receipt') {
+      emit(threadId, { method: 'turn/completed', params: { turn: { id: 'different-turn', status: 'completed' } } });
+      assert.deepEqual(calls, ['admitted']);
+      emit(threadId, { method: 'turn/completed', params: { turn: { id: 'turn-smoke', status: 'completed' } } });
+    }
+    await until(() => calls.length, n => n > 1);
+    assert.deepEqual(calls, ['admitted', 'retired']);
+  } finally { await session.close(); }
+});
+
 test('held queue start settles the lease from the native turn in the Host reply', async () => {
   const threadId = 'bridge:codex:held', route = JSON.stringify(['fixture', threadId]);
   const actorId = 'human://fixture/initiator';
   const outcome: unknown[][] = [];
   const frames: any[] = [];
   let dispatches = 0;
+  let retired = 0;
+  let emit: (threadId: string, frame: unknown) => void = () => assert.fail("Bridge not created");
   const session = new CodexProviderBridgeSession({
     status: { state: 'open' }, async connect() {}, async close() {}, async send() {},
     subscribeStatus: () => () => {}, subscribeMessage: () => () => {},
-  }, publish => new BridgeGatewaySession({
+  }, publish => {
+    emit = publish;
+    return new BridgeGatewaySession({
     serverId: 'fixture',
     async request(path, body) {
       if (path.startsWith('/snapshot')) return Response.json({
@@ -1706,7 +1769,11 @@ test('held queue start settles the lease from the native turn in the Host reply'
     },
     inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
       async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
-  }, publish), { manualPull: true, executionGit: {
+    }, publish);
+  }, { manualPull: true, async prepareReleaseSmokeModel(publicId, nativeId, inputId) {
+    assert.deepEqual([publicId, nativeId, inputId], [threadId, 'native-held', 'held-input']);
+    return { created: false, async retire() { retired++; } };
+  }, executionGit: {
     holdQueuedDispatch: true,
     initiator: () => ({ actorId }),
     async prepare() { assert.fail('Expected a held queue start'); },
@@ -1731,5 +1798,8 @@ test('held queue start settles the lease from the native turn in the Host reply'
     assert.equal(reply?.result?.turn.id, 'native-turn');
     assert.equal(dispatches, 1);
     assert.deepEqual(outcome, [['accepted', 'native-turn']]);
+    assert.equal(retired, 0);
+    emit(threadId, { method: 'turn/completed', params: { turn: { id: 'native-turn', status: 'interrupted' } } });
+    await until(() => retired, n => n === 1);
   } finally { await session.close(); }
 });

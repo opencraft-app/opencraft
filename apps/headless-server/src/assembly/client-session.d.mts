@@ -57,6 +57,7 @@ export interface ClientSessionAssembly {
       { isThreadCreator?: (...args: never[]) => unknown; readonly [member: string]: unknown } | null | undefined;
     /** Whether an anonymous deployment hands its local Hosts' Threads to the deployment operator now. */
     anonymousHandoff(): boolean;
+    releaseSmokeCreationSpace?(actorId: string, cwd: unknown): string | undefined;
   }): {
     accessServerForHost(hostId: string, threadId: string): string;
     createThreadAccessSession: CreateThreadAccessSession;

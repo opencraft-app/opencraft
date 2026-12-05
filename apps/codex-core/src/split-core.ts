@@ -43,6 +43,18 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
     // Accounts-only: the runtime owner's health belongs to its WorkspaceHost, not to this Core.
     const runtime = options.appServerEndpoint ? new CodexCoreControlClient(options.appServerEndpoint, options.authToken) : null;
     control = await startControlServer(options.endpoint, options.authToken, async request => {
+      if (request.method === "POST" && request.url === "/release-smoke-model" && options.releaseSmokeModel) {
+        if (!owner.isOpen() || !accounts) return { status: 503, value: { error: "Account Core unavailable" } };
+        const input = await readControlJson(request, 4096);
+        if (input.action === "retire") {
+          options.releaseSmokeModel.retire(input.nativeThreadId, input.inputId);
+          return { status: 200, value: {} };
+        }
+        const admitted = input.action === "admit" && options.releaseSmokeModel.admit(input.admission);
+        if (!admitted)
+          return { status: 403, value: { error: "Release smoke model scope denied" } };
+        return { status: 200, value: { created: admitted === "created" } };
+      }
       if (request.method === "GET" && request.url === "/owner-handoff") {
         return { status: 200, value: { pid: process.pid, handoff: owner.snapshot(),
           proof: owner.inspect(accounts?.handoffObservation()), maintenance: { interrupting, interrupted: maintenanceInterrupted } } };
@@ -145,6 +157,8 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
       }
       finally { leave?.(); }
     });
+    if (options.releaseSmokeModel) console.info(JSON.stringify({ event: "release-smoke-model-enabled",
+      endpoint: options.releaseSmokeModel.scope.endpoint }));
     // A listening account plane can bootstrap the runtime before health becomes ready.
     return { endpoint: options.endpoint, health: { protocolVersion: CODEX_CORE_PROTOCOL_VERSION, pid: process.pid,
       codexPid: 0, nativeSocket: options.appServerEndpoint ? codexNativeSocket(options.appServerEndpoint) : "" }, close };
