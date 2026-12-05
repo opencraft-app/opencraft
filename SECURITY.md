@@ -339,3 +339,34 @@ client package would not install the fixed server and would break the existing
 transport, so this finding remains and needs the coordinated engine migration.
 The 2026-12-04 registry check finds 0.2.2-rc.5 and 0.2.3-alpha.3 as the newest
 engine lines.
+
+### Dependency security updates (2026-12-05)
+
+Two advisories published on 2026-12-04 after the initial remediation raise the
+selected patches:
+
+- `cross-spawn` 7.1.2 clears
+  [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)
+  (high, command injection on Windows when the command is not a plain program
+  name or path; 7.1.1 is the minimum fixed release).
+- `minimatch` 11.0.10 clears
+  [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
+  (low, shared matcher cache key weighting; 11.0.10 is the first release
+  outside the affected `11.0.6`-`11.0.9` range).
+
+The root override and the isolated DSH runtime override select the new
+versions. The remaining `glob` 7.2.3 copy under `rimraf` 2.6.3
+(`electron-winstaller` -> `temp`) is reported by
+[GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+(range `<= 14.0.5`). That line has no 7.x patch; the fixed release is 14.0.6,
+which is already selected for the root and 13.x consumers. Forcing the 7.x
+consumer across the major line would break `rimraf` 2.x's callback contract, so
+the dev-only Windows packaging edge is left for a coordinated
+`electron-winstaller`/`temp` update and recorded here rather than hidden.
+
+Verified with a frozen `npm ci` (Node 26.7.0, npm 11.19.0): the install and
+lockfile resolve `cross-spawn` 7.1.2 and `minimatch` 11.0.10, and `npm ls` has
+no 7.1.0/11.0.8 copies. `npm audit` drops the three high findings and the low
+minimatch finding; the remaining moderate entries are the known
+`electron-winstaller`/`glob` 7.2.3 edge above. No audit rule or finding is
+suppressed.
