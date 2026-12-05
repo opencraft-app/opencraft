@@ -20,7 +20,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationScript?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; createModel?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationScript?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };

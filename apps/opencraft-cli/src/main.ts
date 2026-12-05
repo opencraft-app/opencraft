@@ -243,6 +243,7 @@ export async function run(argv: string[]) {
         throw new CliError(2, 'INVALID_ARGUMENTS', 'Pi thread creation requires --permission-mode full.');
       client.require('create');
       if (initialPermissionMode !== undefined) client.require('initialPermissionMode');
+      if (options.model !== undefined) client.require('createModel');
       const operationKey = options.key ?? randomUUID();
       const lookupSupported = server.capabilities.createLookup === true;
       if (lookupSupported && options.key === undefined) {

@@ -284,6 +284,7 @@ export class Collaboration {
       ...(this.automations?.supportsScriptCreation ? { automationScript: true } : {}),
       ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
       ...(this.creationReceipts && this.executionPort?.create ? { createLookup: true } : {}),
+      ...(this.executionPort?.create ? { createModel: true } : {}),
       ...(this.executionPort?.projects ? { projectDiscovery: true } : {}),
       ...(this.executionPort?.models ? { modelDiscovery: true } : {}),
       ...(this.executionPort?.options && this.readConversationOwner ? { executionOptions: true } : {}),

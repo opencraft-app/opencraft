@@ -441,7 +441,7 @@ test("create resolves Server project roots, preserves the Actor lane and returns
   );
   operations.length = 0;
 
-  const capabilities = { ...COLLABORATION_CAPABILITIES };
+  const capabilities = { ...COLLABORATION_CAPABILITIES, createModel: service.capabilities.createModel };
   assert.equal(Object.hasOwn(capabilities, "createLookup"), false);
   let disconnect = false,
     creates = 0;
@@ -834,7 +834,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
       if (request.id === undefined) return;
       const result = (value: unknown) => socket.send(JSON.stringify({ id: request.id, result: value }));
       if (request.method === "initialize") {
-        result({ capabilities: { extensions: { "opencraft/collaboration": { ...COLLABORATION_CAPABILITIES, ...(!legacy ? { createLookup: true } : {}) } } } });
+        result({ capabilities: { extensions: { "opencraft/collaboration": { ...COLLABORATION_CAPABILITIES, ...(!legacy ? { createLookup: true, createModel: true } : {}) } } } });
         return;
       }
       const params = request.params;
@@ -885,6 +885,7 @@ test("the CLI saves generated creation keys and reads a disconnected operation w
   assert.deepEqual(rejected.details.ref, ref);
 
   legacy = true;
+  assert.equal((await cli(selected, 6)).code, "UNSUPPORTED_CAPABILITY");
   assert.equal((await cli(create)).firstMessageState, "submitted");
   assert.equal(selectedModels.at(-1), undefined);
   assert.equal((await cli(lookup, 6)).code, "UNSUPPORTED_CAPABILITY");
