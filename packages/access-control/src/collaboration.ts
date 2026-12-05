@@ -933,7 +933,7 @@ export class Collaboration {
     return {id:String(row.id),context,sourceThreadId:threadId,expiresAtMs:Number(row.expires_at)};
   }
   /** Server admission proof before a native Turn exists; never authorizes a CLI write. */
-  async admittedExecution(threadId:string,inputId:string):Promise<{turnId:string|null}> {
+  async admittedExecution(threadId:string,inputId:string):Promise<{turnId:string|null; actorId:string; expiresAt:number}> {
     const storage=await this.#runtimeStorage();
     if(!storage.admission)throw new CollaborationError(503,'execution_admission_unavailable');
     const row=await storage.admission(threadId,inputId);
@@ -941,7 +941,7 @@ export class Collaboration {
     const context:ActorContext={actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)};
     const serverId=this.execution.serverForThread?.(threadId)??this.execution.serverId;
     if(!serverId||!this.conversationAllowed(context,{serverId,threadId},'execution.delegate'))throw new CollaborationError(403,'conversation_action_denied');
-    return {turnId:typeof row.turn_id==='string'?row.turn_id:null};
+    return {turnId:typeof row.turn_id==='string'?row.turn_id:null, actorId:context.actorId, expiresAt:context.expiresAt};
   }
 
   executionSource(threadId: string, execution: {inputId?: string; turnId?: string}) {

@@ -11,7 +11,8 @@ export class ServerSpacesSession {
   constructor(private readonly runtime:ServerSpacesRuntime,private readonly context:ActorContext|undefined,
     private readonly server:(threadId:string)=>string,private readonly emit:(frame:string)=>void,
     private readonly base:RpcSession,private readonly readable:(serverId:string,threadId:string)=>boolean,private readonly current:()=>void=()=>{},
-    private readonly historicalMetadata?:(threadId:string)=>Promise<unknown>) {
+    private readonly historicalMetadata?:(threadId:string)=>Promise<unknown>,
+    private readonly defaultCreationSpace?:(actorId:string)=>string|undefined) {
     this.unsubscribe=runtime.subscribe(()=>{if(!this.closed)this.emit(JSON.stringify({method:SERVER_SPACES_CHANGED,params:{}}));});
   }
   private lane(packet:Record<string,unknown>) {return typeof packet.__opencraftClient==='string'?packet.__opencraftClient:'';}
@@ -45,7 +46,7 @@ export class ServerSpacesSession {
       const handoffSource=packet.method==='thread/start'?params.handoffSource?.threadId:undefined;
       const spaceId=typeof handoffSource==='string'
         ?this.runtime.spaceFor(this.server(handoffSource),handoffSource):packet.method==='thread/fork'&&typeof params.threadId==='string'
-        ?this.runtime.spaceFor(this.server(params.threadId),params.threadId):params.collaborationSpaceId??this.selected.get(this.lane(packet))??'myself';
+        ?this.runtime.spaceFor(this.server(params.threadId),params.threadId):params.collaborationSpaceId??this.selected.get(this.lane(packet))??this.defaultCreationSpace?.(context.actorId)??'myself';
       if(!this.runtime.hasMember(context.actorId,spaceId)) {
         this.emit(JSON.stringify({id:packet.id,...(packet.__opencraftClient===undefined?{}:{__opencraftClient:packet.__opencraftClient}),error:{code:403,message:'Server unavailable'}}));return true;
       }

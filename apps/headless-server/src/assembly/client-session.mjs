@@ -49,6 +49,7 @@ export function assembleClientSession() {
       instanceAccess,
       identity,
       anonymousHandoff,
+      releaseSmokeCreationSpace,
     }) {
       accessServerForHost = (hostId, threadId) =>
         conversationAccessServer(conversationExecution, machineIdentity.machineId, hostId, threadId);
@@ -111,6 +112,7 @@ export function assembleClientSession() {
               threadId,
               includeTurns: false,
             }),
+          hostId === "local-codex" ? releaseSmokeCreationSpace : undefined,
         );
         return {
           async receive(frame) {

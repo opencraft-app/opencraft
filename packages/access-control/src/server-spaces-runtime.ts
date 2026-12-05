@@ -133,6 +133,11 @@ export class ServerSpacesRuntime {
     return !!actorId && this.members.has(JSON.stringify([spaceId,actorId]));
   }
   hasMember(actorId:string,spaceId:string):boolean {return !this.failed&&this.members.has(JSON.stringify([spaceId,actorId]));}
+  hasOnlyAllowedMembers(spaceId: string, allowedActors: ReadonlySet<string>): boolean {
+    if (this.failed) return false;
+    const members = this.projection.members.filter((member) => member.spaceId === spaceId);
+    return members.length > 0 && members.every(({ actorId }) => allowedActors.has(actorId));
+  }
   directory(context?:ActorContext):ServerSpaceDirectory {
     const {actorId}=this.context(context);
     const memberships=new Map(this.projection.members.filter(m=>m.actorId===actorId).map(m=>[m.spaceId,m.role]));

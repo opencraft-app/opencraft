@@ -19,6 +19,7 @@ import { CONFIGURED_CODEX_MODEL_PREFIX, type ConfiguredCodexResponses } from "./
 import { responsesPayloadForOpenAI } from "./foreign-history.js";
 import { decodeResponsesRequestBody, forwardConfiguredResponses, forwardedResponseHeaders } from "./configured-forward.js";
 import type { ConfiguredModelCredentials } from "./configured-responses.js";
+import type { ReleaseSmokeModelRoutes } from "./release-smoke-model.js";
 
 const HOST_TOKEN_HEADER = "x-opencraft-account-pool-token";
 /** Host-token identities for non-Codex model callers. They may only use provider passthrough. */
@@ -233,6 +234,7 @@ export class CodexAccountPoolProxy {
   private readonly fetch: typeof fetch;
   private readonly now: () => number;
   private readonly configuredResponses?: ConfiguredCodexResponses;
+  private readonly releaseSmokeModel?: ReleaseSmokeModelRoutes;
   private readonly modelCredentials?: ConfiguredModelCredentials;
   private readonly resolveCredential?: (
     account: AccountPoolAccount,
@@ -248,6 +250,7 @@ export class CodexAccountPoolProxy {
     readonly fetch?: typeof fetch;
     readonly now?: () => number;
     readonly configuredResponses?: ConfiguredCodexResponses;
+    readonly releaseSmokeModel?: ReleaseSmokeModelRoutes;
     readonly modelCredentials?: ConfiguredModelCredentials;
     readonly resolveCredential?: (
       account: AccountPoolAccount,
@@ -259,6 +262,7 @@ export class CodexAccountPoolProxy {
     this.privateHostId = options.privateHostId;
     this.personalRoute = options.personalRoute;
     this.configuredResponses = options.configuredResponses;
+    this.releaseSmokeModel = options.releaseSmokeModel;
     this.upstreamBaseUrl = options.upstreamBaseUrl;
     this.fetch = createUpstreamFetch(options.fetch);
     this.now = options.now ?? Date.now;
@@ -407,6 +411,15 @@ export class CodexAccountPoolProxy {
       decoded = result;
     }
     const payload = route === "/v1/responses" ? parseJson(decoded) : null;
+    if (this.releaseSmokeModel && !this.privateHostId && typeof payload?.model === "string") {
+      const fixture = this.releaseSmokeModel.resolve(affinity(request, decoded).affinityId);
+      if (fixture === "expired")
+        return Response.json({ error: { message: "Release smoke model authorization expired" } }, { status: 403 });
+      if (fixture) return forwardConfiguredResponses({ configured: fixture, payload, publicModel: payload.model,
+        accept: request.headers.get("accept"), signal: request.signal, fetch: this.fetch,
+        onDispatch: () => onDispatch?.("release-smoke-model"),
+      });
+    }
     if (typeof payload?.model === "string" && payload.model.startsWith(CONFIGURED_CODEX_MODEL_PREFIX)) {
       let configured;
       try { configured = await this.configuredResponses?.resolve(payload.model); }

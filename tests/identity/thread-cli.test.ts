@@ -322,7 +322,9 @@ test('connected execution CLI becomes readable only after the native start recei
   f.policy.created('server','old-private',f.owner,'private');
   const prepared=JSON.parse((await driver.prepare(JSON.stringify({id:'start',method:'turn/start',params:{threadId:'parent',clientUserMessageId:'new-input',input:[]}}),{sender:null,actorContext:f.owner}))!);
   const lease=await port.issue('parent','new-input',prepared.params.__opencraftExecutionCli);
-  assert.deepEqual(await f.service.admittedExecution('parent','new-input'),{turnId:null});
+  const admission = await f.service.admittedExecution('parent','new-input');
+  assert.equal(admission.turnId, null);
+  assert.equal(admission.actorId, f.owner.actorId);
   driver.project(JSON.stringify({id:'start',result:{turn:{id:'native-turn',items:[]}}}));
   assert.equal((await f.run(lease!.environment.OPENCRAFT_THREAD_CLI,'output',ref('old-private'))).history.entries[0].text,'Child result');
   await lease!.revoke();

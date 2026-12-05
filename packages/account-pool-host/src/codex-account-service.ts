@@ -16,6 +16,7 @@ import { createCodexMaintenanceClient } from "./codex-maintenance-client.js";
 import { createCodexAccountPoolLaunch } from "./codex-launch.js";
 import type { ConfiguredCodexResponses, ConfiguredModelCredentials } from "./configured-responses.js";
 import { startCodexAccountPoolServer, type AccountPoolUncertainDiagnostic } from "./server.js";
+import type { ReleaseSmokeModelRoutes } from "./release-smoke-model.js";
 
 function string(value: unknown): string { return typeof value === "string" ? value : ""; }
 
@@ -27,6 +28,7 @@ export interface CodexAccountServiceOptions {
   /** Fixed loopback port for an independently running AppServer. */
   readonly proxyPort?: number;
   readonly configuredResponses?: ConfiguredCodexResponses;
+  readonly releaseSmokeModel?: ReleaseSmokeModelRoutes;
   /** Proxy-mode credential writes from engine settings (caller:pi, caller:dsh). */
   readonly modelCredentials?: ConfiguredModelCredentials;
   readonly fetch?: typeof fetch;
@@ -91,6 +93,7 @@ export class CodexAccountService {
     this.proxy = new CodexAccountPoolProxy({ store,
       privateHostId: personal ? "personal-subscription:"+createHash("sha256").update(personal).digest("hex") : undefined,
       personalRoute: personal ? undefined : request => this.personalRoute(request),
+      releaseSmokeModel: personal ? undefined : options.releaseSmokeModel,
       configuredResponses: options.configuredResponses ? {
         catalog: () => options.configuredResponses!.catalog(),
         resolve: async model => {

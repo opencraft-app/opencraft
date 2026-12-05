@@ -5,6 +5,7 @@ import { AccountCoreOwner, sealLegacyAccountMaintenance, sealFencedAccountMainte
 import { isAbsolute, dirname, join } from "node:path";
 import { createConfiguredCodexResponses } from "./configured-responses.js";
 import { fileModelCredentials } from "@opencraft/local-agent-host/model-config";
+import { loadReleaseSmokeModelRoutes, loadReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
 
 function argument(name: string): string {
   const index = process.argv.indexOf(name);
@@ -22,6 +23,10 @@ async function main() {
   if (modelDirectory !== undefined && !isAbsolute(modelDirectory)) throw new Error("Model storage directory must be absolute");
   if (!explicitModelDirectory && process.argv.includes("--allow-insecure-local-model-network")) throw new Error("Local model network opt-in requires a model storage directory");
   const token = (await readFile(argument("--token-file"), "utf8")).trim();
+  const accountsOnly = process.argv.includes("--accounts-only");
+  const releaseSmokeScope = await loadReleaseSmokeModelScope();
+  if (releaseSmokeScope && !accountsOnly) throw new Error("Release smoke model requires a split account proxy");
+  const releaseSmokeModel = releaseSmokeScope ? await loadReleaseSmokeModelRoutes(releaseSmokeScope) : undefined;
   let shutdown: ((code: number) => Promise<void>) | undefined;
   const options: CodexCoreOptions = {
     endpoint: argument("--endpoint"), authToken: token,
@@ -29,7 +34,8 @@ async function main() {
     dataDirectory: argument("--data-directory"), nativeCodexHomeDirectory: argument("--native-codex-home-directory"),
     appServerEndpoint: optional("--app-server-endpoint"),
     // Account plane only: no runtime owner behind this Core (it never forwards health to one).
-    accountsOnly: process.argv.includes("--accounts-only"),
+    accountsOnly,
+    releaseSmokeModel,
     configuredResponses: createConfiguredCodexResponses(modelDirectory, {
       allowInsecureLocalNetwork: process.argv.includes("--allow-insecure-local-model-network"),
     }),

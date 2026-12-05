@@ -146,6 +146,11 @@ export interface ServerCodexBridgeHostOptions {
   ) => Promise<unknown> | null;
   readonly creationTools?: () => readonly Record<string, unknown>[];
   readonly filterGatewayModelCatalog?: (path: string, actorId: string | null, models: unknown[]) => Promise<unknown[]>;
+  readonly prepareReleaseSmokeModel?: (
+    threadId: string,
+    nativeThreadId: string,
+    inputId: string,
+  ) => Promise<(() => Promise<void>) | undefined>;
   readonly modelViewer?: (context: TransportSubmissionContext) => string | null;
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;
@@ -747,6 +752,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       collaborationInput: options.collaborationInput,
     }),
     topology: options.collaboration?.topology,
+    prepareReleaseSmokeModel: options.prepareReleaseSmokeModel,
     releaseForAdoption: async () => true,
   });
 
