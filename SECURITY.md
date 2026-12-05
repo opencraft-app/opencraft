@@ -264,3 +264,109 @@ tag. `apps/local-agent-host` still requires the `/api/events.mux` and
 `/api/events.host` downlinks, which the fixed engines replaced with the
 launch-token/signed-cookie browser flow, so the coordinated engine migration
 remains required instead of a dependency-only update.
+
+### Dependency security updates (2026-12-03)
+
+The root workspace moves the following dependency lines to releases that clear the
+2026-12-03 OSV scan. `tar` crosses a major line; the other live packages stay on
+their existing major lines.
+
+- `cross-spawn` 7.1.0 clears [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
+- `minimatch` 11.0.8 clears [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) and [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw).
+- `sharp` 0.35.5 clears [GHSA-rgj7-g3m4-5g8c](https://github.com/advisories/GHSA-rgj7-g3m4-5g8c) and [GHSA-wq5f-xc86-pv6w](https://github.com/advisories/GHSA-wq5f-xc86-pv6w).
+- `tar` 8.1.0 clears the 20 advisories recorded for this line, including [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm), [GHSA-3wwj-8j6r-q339](https://github.com/advisories/GHSA-3wwj-8j6r-q339), [GHSA-4pf9-5fpx-xmr6](https://github.com/advisories/GHSA-4pf9-5fpx-xmr6) and [GHSA-6wwr-g865-f46r](https://github.com/advisories/GHSA-6wwr-g865-f46r).
+- `undici` 7.30.2 clears the 23 advisories recorded for this line, including [GHSA-2gqq-gqf2-x968](https://github.com/advisories/GHSA-2gqq-gqf2-x968), [GHSA-2jfj-6hjv-fm6j](https://github.com/advisories/GHSA-2jfj-6hjv-fm6j), [GHSA-2m5v-pch6-74hx](https://github.com/advisories/GHSA-2m5v-pch6-74hx) and [GHSA-3wwx-pv8p-q78v](https://github.com/advisories/GHSA-3wwx-pv8p-q78v).
+- `ws` 8.23.0 clears [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
+- `@opentelemetry/core` 2.12.0 for the 2.x SDK packages and 3.1.1 for the 3.x OTLP transformer tree clears [GHSA-8988-4f7v-96qf](https://github.com/advisories/GHSA-8988-4f7v-96qf). The personal-assistant package also moves `@opentelemetry/resources` to 2.12.0 and `@opentelemetry/sdk-logs` to 0.223.0, which select the fixed core; the 3.x transformer keeps its own 3.1.1 core copy.
+- `glob` 14.0.6 clears [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c).
+
+The scan proposed `tar` 7.5.24, but a live OSV query on 2026-12-03 still
+reports 19 of the 20 advisories for 7.5.24. The first fully clean release is
+8.1.0; 8.0.0 still has [GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp),
+fixed in 8.0.2. tar 8 keeps the high-level `create`/`extract`/`list` commands and
+the CommonJS entry point, but requires Node.js 22 and removed the stream-based
+`Parser`, `ReadEntry` and `Pack` APIs. `scripts/full-release/archive.mjs` now
+drives the tar 8 `Parser` state machine directly, and
+`apps/personal-assistant` passes its exporter through the new
+`SimpleLogRecordProcessor({ exporter })` options object. `npm install` for the
+lock update used `--legacy-peer-deps` because `@opentelemetry/api` 1.10.0 is
+required by the 3.x OTLP transformer while the 2.x SDK packages still declare
+peers below 1.10.0; the frozen `npm ci` that CI runs succeeds from the committed
+lock.
+
+`node-pty@1.1.0` invokes node-gyp from its install script, and node-gyp 12.4.0
+still uses tar 7's stream-destination extraction API. The root package denies
+the node-pty install script in `allowScripts`; its `postinstall` first applies
+`scripts/postinstall/patch-node-gyp-tar.mjs` (guarded by node-gyp 12.4.0 and tar
+8) and then runs `scripts/postinstall/build-node-pty.mjs`. Linux builds node-pty
+from source against the patched node-gyp, while macOS and Windows keep their
+published prebuilds. This keeps a single tar 8.1.0 copy instead of accepting a
+vulnerable tar 7 build-tool copy.
+
+Both `npm ci --ignore-scripts --no-audit --no-fund` (the dependency-audit path)
+and `npm ci --no-audit --no-fund` (the build/test path, which applies the
+node-gyp patch and rebuilds node-pty with a fresh headers cache) exit 0 and
+leave the lockfile unchanged. `npm ls cross-spawn minimatch sharp tar undici ws glob
+@opentelemetry/core --all` exits 0. An OSV query over the installed target
+versions reports no hits. The personal-assistant suite passes 522 of 568 tests
+with 46 skipped, its integration suite passes 28 of 31 with 3 skipped, the
+telemetry suite passes 9, the web deployment closure/full-release suites pass
+39, and the Miniflare RelayHub suite passes 6. A tar 8 create/extract/list smoke
+also passes. The lockfile also drops the stale `apps/mobile` workspace entry,
+the tar 7-only dependencies, and the old nested Miniflare sharp platform
+binaries; no audit rule or finding is suppressed.
+
+### Dependency security updates (2026-12-04)
+
+The root workspace overrides DOMPurify 3.5.0 under Mermaid's existing
+`^3.3.3` range, clearing
+[GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j).
+
+The isolated DSH runtime overrides `cross-spawn` 7.1.0
+([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)) and
+`ws` 8.23.0
+([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr));
+both are patch releases within the engine's existing major lines.
+
+`@deepseek-ai/dsh-client-connection` 0.1.1-rc.2 remains affected by
+[GHSA-8m2g-8cgm-3vcp](https://github.com/advisories/GHSA-8m2g-8cgm-3vcp). The
+advisory is fixed in 0.1.2-alpha.1, and no fixed 0.1.1 release exists. The first
+fixed engine line replaces the local HTTP control-plane with browser
+launch-token/signed-cookie authentication and renames the Remote RPC paths;
+`apps/local-agent-host` still depends on the `/api/events.mux` and
+`/api/events.host` downlinks and the dotted RPC names. Overriding only the
+client package would not install the fixed server and would break the existing
+transport, so this finding remains and needs the coordinated engine migration.
+The 2026-12-04 registry check finds 0.2.2-rc.5 and 0.2.3-alpha.3 as the newest
+engine lines.
+
+### Dependency security updates (2026-12-05)
+
+Two advisories published on 2026-12-04 after the initial remediation raise the
+selected patches:
+
+- `cross-spawn` 7.1.2 clears
+  [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)
+  (high, command injection on Windows when the command is not a plain program
+  name or path; 7.1.1 is the minimum fixed release).
+- `minimatch` 11.0.10 clears
+  [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
+  (low, shared matcher cache key weighting; 11.0.10 is the first release
+  outside the affected `11.0.6`-`11.0.9` range).
+
+The root override and the isolated DSH runtime override select the new
+versions. The remaining `glob` 7.2.3 copy under `rimraf` 2.6.3
+(`electron-winstaller` -> `temp`) is reported by
+[GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+(range `<= 14.0.5`). That line has no 7.x patch; the fixed release is 14.0.6,
+which is already selected for the root and 13.x consumers. Forcing the 7.x
+consumer across the major line would break `rimraf` 2.x's callback contract, so
+the dev-only Windows packaging edge is left for a coordinated
+`electron-winstaller`/`temp` update and recorded here rather than hidden.
+
+Verified with a frozen `npm ci` (Node 26.7.0, npm 11.19.0): the install and
+lockfile resolve `cross-spawn` 7.1.2 and `minimatch` 11.0.10, and `npm ls` has
+no 7.1.0/11.0.8 copies. `npm audit` drops the three high findings and the low
+minimatch finding; the remaining moderate entries are the known
+`electron-winstaller`/`glob` 7.2.3 edge above. No audit rule or finding is
+suppressed.
