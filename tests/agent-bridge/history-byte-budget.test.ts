@@ -210,6 +210,20 @@ test("single-item disclosure near the frame limit provides readable byte ranges"
   assert.equal(JSON.parse(Buffer.concat(parts).toString()).text, text);
 });
 
+test("one full history request observes the completed turn after the native projection catches up", async t => {
+  const f = await fixture(t, 1, false, { item: () => ({ id: "answer", type: "agentMessage", text: "warm reply" }) });
+  await f.read();
+  await appendFile(join(f.home, "rollout.jsonl"),
+    '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn"}}\n');
+  const page = f.read({ itemsView: "full" });
+  void page.catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await f.advanceProjection();
+  const result = await page;
+  assert.equal(result.data[0].status, "completed");
+  assert.equal(result.data[0].items[0].text, "warm reply");
+});
+
 test("JSONL ahead of the Native WAL cannot permanently seal a stale cached Turn", async (t) => {
   const f = await fixture(t, 1, false);
   await f.read();
@@ -226,7 +240,10 @@ test("JSONL ahead of the Native WAL cannot permanently seal a stale cached Turn"
     join(f.home, "rollout.jsonl"),
     '{"type":"event_msg","payload":{"type":"agent_message","turn_id":"turn","message":"fresh"}}\n',
   );
-  await assert.rejects(f.read(), { code: -32073 });
+  await assert.rejects(f.read(), {
+    code: -32073,
+    data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true },
+  });
   assert.equal(index().source_cursor, before.source_cursor, "lagging SQLite cannot advance the accepted log boundary");
   const db = new DatabaseSync(join(f.home, "thread_history_1.sqlite"));
   db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run(

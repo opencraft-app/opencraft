@@ -11,5 +11,5 @@ port.on('message',({id,method,args})=>{
     const result=Reflect.apply(storage[method as keyof TranscriptCacheStorage] as Function,storage,args);
     port.postMessage({id,result,outcome:storage.outcome});
     if(method==='close')port.close();
-  }catch(error){const e=error as Error&{code?:unknown};port.postMessage({id,error:{message:e.message,code:e.code}});}
+  }catch(error){const e=error as Error&{code?:unknown;data?:unknown};port.postMessage({id,error:{message:e.message,code:e.code,data:e.data}});}
 });

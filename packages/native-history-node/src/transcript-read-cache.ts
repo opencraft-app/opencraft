@@ -4,6 +4,7 @@ import { TranscriptCacheWorker } from "./transcript-cache-worker.js";
 import type { TranscriptItemsView } from "./transcript-cache-storage.js";
 import { resolveCacheDataDirectory } from "./cache-directory.js";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type {DatabaseOutcome} from "@opencraft/sqlite-node";
 import type { AppServerThread, AppServerTurn, HistoryImageResource, ThreadTurnsListResponse } from "@opencraft/appserver-protocol";
 import { canonicalRolloutPath, readRolloutIncrement, type NativeRolloutSource } from "./codex-rollout-reader.js";
@@ -595,6 +596,23 @@ export class TranscriptReadCache {
       if (cursor === read.cursor) break;
       cursor = read.cursor;
     }
+    if (this.port.nativeSqliteItems && source) {
+      // The writer flushes JSONL before advancing SQLite in a separate
+      // transaction. Wait briefly for this fixed cut before fetching headers
+      // or changing the cache. Reading headers first could seal a stale page
+      // if the projection commits between the header read and the fence.
+      for (const wait of [25, 50, 100, 200, 125, 0]) {
+        throwIfAborted(signal);
+        try {
+          await this.storage.assertNativeProgress(threadId, source.nativeHome, path, cursor, requireNativeProjection);
+          break;
+        } catch (error) {
+          if (!wait || object(error).code !== -32073 ||
+              object(object(error).data).code !== "HISTORY_READ_UNAVAILABLE") throw error;
+          await delay(wait, undefined, { signal });
+        }
+      }
+    }
     if (rebuild) {
       await this.storage.drop(threadId); meta = undefined;
     }
@@ -631,7 +649,6 @@ export class TranscriptReadCache {
       const resources = await this.prepareImages(threadId, fresh, signal);
       await this.storage.append(threadId,fresh.reverse(),Number(max.seq??-1)+1,resources);
     }
-    if (this.port.nativeSqliteItems && source) await this.storage.assertNativeProgress(threadId, source.nativeHome, path, cursor, requireNativeProjection);
     await this.storage.finish(threadId,native.watermark,cursor,native.identity,path,meta?.epoch??randomUUID());
     return { kind: rebuild ? "rebuild" : "increment", nativeBytes: bytes };
   }
