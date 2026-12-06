@@ -370,3 +370,36 @@ no 7.1.0/11.0.8 copies. `npm audit` drops the three high findings and the low
 minimatch finding; the remaining moderate entries are the known
 `electron-winstaller`/`glob` 7.2.3 edge above. No audit rule or finding is
 suppressed.
+
+### Dependency security updates (2026-12-06)
+
+The recurring scan reported the 2026-12-04/05 package lines against the
+maintenance snapshot before it had advanced to the branch head. The snapshot
+now matches `99e8f57192` (cross-spawn 7.1.2, minimatch 11.0.10), and the frozen
+install is repeated in the target workspace.
+
+`glob` 7.2.3 under `rimraf` 2.6.3 (`electron-winstaller` -> `temp` 0.9.4) is
+now removed. The root overrides `glob@7` to 14.0.6, clearing
+[GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g).
+`glob` 14 removed the callable CommonJS default and the callback API that
+`rimraf` 2.6.3 uses, so `scripts/postinstall/patch-rimraf-glob.mjs` adapts the
+pinned caller to `glob.glob()` and keeps `glob.sync`/`glob.hasMagic` available.
+The version-guarded patch covers `rimraf.sync`, callback deletion, a magic
+pattern and `temp` cleanup. `npm ls glob --all` resolves only 14.0.6.
+
+`@deepseek-ai/dsh-client-connection` 0.1.1-rc.2 remains affected by
+[GHSA-8m2g-8cgm-3vcp](https://github.com/advisories/GHSA-8m2g-8cgm-3vcp). The
+2026-12-06 registry check still finds no 0.1.1 patch; the latest `next` engine
+0.2.2-rc.5 and `alpha` 0.2.3-alpha.4 still require the browser launch-token
+transport (client-connection 0.2.2-rc.5 contains `BrowserAuth`), and
+`apps/local-agent-host` still consumes `/api/events.mux`, `/api/events.host`
+and the dotted RPC names. The finding needs the coordinated engine migration,
+not a dependency-only override.
+
+Verified in the target workspace with Node 26.7.0 and npm 11.19.0: frozen
+`npm ci --ignore-scripts` and `npm ci` (scripts enabled) exit 0 with the
+lockfile unchanged; `prepare:dsh-runtime` exits 0; `npm audit` reports no
+findings at either root; an OSV query over 1,254 root and 448 DSH installed
+package versions reports only the documented client-connection entry. The
+focused tooling tests pass 17, and the rimraf/temp smoke passes. No audit rule
+or finding is suppressed.
