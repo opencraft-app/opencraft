@@ -1755,12 +1755,15 @@ test(`an accepted turn replay preserves its scoped fixture route until the origi
   } finally { await session.close(); }
 });
 
-test('held queue start settles the lease from the native turn in the Host reply', async () => {
+for (const lostReply of [false, true]) test(`held queue start settles the lease and projects the accepted turn (lostReply=${lostReply})`, async () => {
   const threadId = 'bridge:codex:held', route = JSON.stringify(['fixture', threadId]);
   const actorId = 'human://fixture/initiator';
   const outcome: unknown[][] = [];
   const frames: any[] = [];
   let dispatches = 0;
+  let startReceiptId: string | undefined;
+  let accepted = false;
+  const nativeResult = { turn: { id: 'native-turn', status: 'inProgress', items: [] } };
   let retired = 0;
   let emit: (threadId: string, frame: unknown) => void = () => assert.fail("Bridge not created");
   const session = new CodexProviderBridgeSession({
@@ -1780,14 +1783,29 @@ test('held queue start settles the lease from the native turn in the Host reply'
         data: [{ id: 'queue-item', clientUserMessageId: 'held-input', pausedReason: 'server-dispatch' }],
         nextCursor: null,
       });
-      if (request.method === 'thread/queue/start-ready') return Response.json({ ready: true });
+      if (request.method === 'thread/queue/start-ready') return Response.json({ ready: true, retainsStartReceipts: lostReply });
+      if (request.method === 'thread/queue/start-result') {
+        assert.equal(typeof startReceiptId, 'string');
+        assert.equal(request.params.startReceiptId, startReceiptId);
+        accepted = true;
+        return Response.json({ state: 'accepted', result: nativeResult });
+      }
       assert.equal(request.method, 'thread/queue/start');
       assert.equal(request.params.queuedSubmissionId, 'queue-item');
       dispatches++;
       // dispatchQueuedStart returns the native result directly, without another response envelope.
-      return Response.json({ turn: { id: 'native-turn', status: 'inProgress', items: [] } });
+      if (lostReply) {
+        startReceiptId = request.params.startReceiptId;
+        throw new DOMException('Private Host response lost', 'TimeoutError');
+      }
+      accepted = true;
+      return Response.json(nativeResult);
     },
-    inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+    inbox: { async cursor() { return 0; }, async read(cursor) {
+      return cursor === 0 && accepted ? [{ seq: 1, route, generation: 'test', payload: {
+        kind: 'canonical', event: { kind: 'turn.started', threadId, nativeTurnId: 'native-turn', turnId: 't1.1' },
+      } }] : [];
+    }, async readIdentities() { return []; },
       async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
     }, publish);
   }, { manualPull: true, async prepareReleaseSmokeModel(publicId, nativeId, inputId) {
@@ -1815,7 +1833,7 @@ test('held queue start settles the lease from the native turn in the Host reply'
     await send('thread/queue/start', { threadId, queuedSubmissionId: 'queue-item' });
     const reply = frames.find(frame => frame.id === 'thread/queue/start');
     assert.equal(reply?.error, undefined);
-    assert.equal(reply?.result?.turn.id, 'native-turn');
+    assert.equal(reply?.result?.turn.id, 't1.1');
     assert.equal(dispatches, 1);
     assert.deepEqual(outcome, [['accepted', 'native-turn']]);
     assert.equal(retired, 0);

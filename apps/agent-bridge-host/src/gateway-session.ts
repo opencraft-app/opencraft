@@ -1031,7 +1031,12 @@ export class BridgeGatewaySession {
         const reply = record(await this.rpc("/queue", {
           serverId: this.ports.serverId, threadId, method: "thread/queue/start-result", params: { startReceiptId },
         }).catch(() => null));
-        if (reply?.state === "accepted") return reply.result;
+        if (reply?.state === "accepted") {
+          // Match the direct queue reply: project committed Turn identities
+          // before the caller reads the result.
+          await this.pull().catch(() => {});
+          return reply.result;
+        }
         if (reply?.state === "unknown") throw cause;
         if (reply?.state === "refused") {
           const error = record(reply.error);
