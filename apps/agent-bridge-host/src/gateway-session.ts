@@ -1,5 +1,5 @@
 import {
-  BRIDGE_HISTORY_SELECTION_LIMIT, isOutboxId,
+  BRIDGE_HISTORY_SELECTION_LIMIT, existingSteerInputRefusal, isOutboxId,
   type BridgeHistorySelection, type BridgeStreamMessage, type EphemeralEvent, type EphemeralEventPage,
   type Receipt, type OutboxEvent, type OutboxFence, type Generation,
 } from "./types.js";
@@ -1193,7 +1193,9 @@ export class BridgeGatewaySession {
         await this.pull().catch(() => {});
         const error =
           receipt.state === "rejected" && receipt.response && "error" in receipt.response
-            ? receipt.response.error
+            ? method === "turn/steer" && existingSteerInputRefusal(receipt.response)
+              ? { code: -32005, message: receipt.response.error.message, kind: "unknown-outcome" }
+              : receipt.response.error
             : { code: -32005, message: "Native outcome unknown; query original command", kind: "unknown-outcome" };
         throw Object.assign(Error(error.message), error, { commandId });
       }

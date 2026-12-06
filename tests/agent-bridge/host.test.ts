@@ -885,6 +885,7 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
     { clientId: "invalid-start-ack", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed",
       result: { turn: { id: {} } } },
     { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "closed", admission: "rejected", paused: "delivery-rejected" },
+    { clientId: "duplicate-already-saved", kind: "steer", target: "turn-id", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "maybe-sent", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "other-revision", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
   ];
@@ -899,6 +900,11 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
     await admit(command(id, "turn/" + fixture.kind));
     if (fixture.clientId === "maybe-sent" || fixture.result) await storage.call("dispatch", { id });
     if (fixture.clientId === "refusal-already-saved") await storage.call("settle", { id, state: "rejected" });
+    if (fixture.clientId === "duplicate-already-saved") await storage.call("settle", {
+      id, state: "rejected", response: { jsonrpc: "2.0", id: "host-command:" + id,
+        error: { code: -32006, kind: "explicit-reject", message: "Input already pending",
+          data: { reason: "existing-steer-input" } } },
+    });
     if (fixture.terminal) await storage.call("queue", { method: "finishTurn", args: [route, fixture.target, "completed"] });
     if (fixture.result) await storage.call("settle", {
       id, state: "accepted", response: { jsonrpc: "2.0", id: "host-command:" + id, result: fixture.result },

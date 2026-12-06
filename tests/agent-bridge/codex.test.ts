@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CODEX_INPUT_MAX_BYTES, CodexBridge, CodexBridgeError } from '../../apps/agent-bridge-host/src/codex.js';
+import { CODEX_INPUT_MAX_BYTES, CodexBridge, CodexBridgeError, CodexExistingSteerInput } from '../../apps/agent-bridge-host/src/codex.js';
 import { codexDeclaration } from '../../apps/agent-bridge-host/src/codex-declaration.js';
 import { BRIDGE_SCHEMA_VERSION, parseDelta, type BridgeDelta } from '@opencraft/agent-bridge-protocol';
 import { assemble, createAssemblerState, projectToAppServer } from '@opencraft/agent-bridge-assembler';
@@ -114,7 +114,7 @@ test('Codex steer admission does not manufacture input evidence and stale never 
   bridge.notification('turn/completed', { threadId: 'native', turn: { id: 'turn', status: 'completed' } });
   await assert.rejects(bridge.steer('route', { ...input, inputId: 'stale', clientRequestId: 'new-client' }),
     (e: unknown) => e instanceof CodexBridgeError && e.kind === 'stale-target');
-  await assert.rejects(bridge.steer('route', input), { kind: 'unknown-outcome' });
+  await assert.rejects(bridge.steer('route', input), CodexExistingSteerInput);
   assert.equal(calls.length, 1);
 });
 
@@ -141,7 +141,7 @@ test('transport loss stays unknown and repeated input cannot resend', async () =
   const input = { inputId: 'input', clientRequestId: 'client', expectedTurnId: 'turn', input: [{ type: 'text', text: 'hello' }] };
   await assert.rejects(bridge.steer('route', input));
   assert.equal(bridge.query('route', 'input')?.state, 'unknown');
-  await assert.rejects(bridge.steer('route', input), { kind: 'unknown-outcome' });
+  await assert.rejects(bridge.steer('route', input), CodexExistingSteerInput);
   assert.equal(calls, 1);
 });
 

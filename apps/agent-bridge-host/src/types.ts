@@ -1,5 +1,13 @@
 import { BRIDGE_ERROR_CODES, type BridgeCommand, type BridgeDeclaration, type BridgeWireMessage } from '@opencraft/agent-bridge-protocol';
 import type { SandboxCommand } from '@opencraft/sandbox';
+
+export const EXISTING_STEER_INPUT = 'existing-steer-input';
+/** This command did not send. It is not evidence about the earlier input. */
+export function existingSteerInputRefusal(response: BridgeWireMessage | undefined): boolean {
+  if (!response || typeof response !== 'object' || !('error' in response) || response.error?.kind !== 'explicit-reject') return false;
+  const data = response.error.data;
+  return !!data && typeof data === 'object' && 'reason' in data && data.reason === EXISTING_STEER_INPUT;
+}
 export interface Generation {
   id: string;
   digest: string;

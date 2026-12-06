@@ -797,8 +797,13 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       const steer = (id: string) => rpc(`steer-${id}`, "thread/queue/steer", {
         threadId, queuedSubmissionId: id, expectedTurnId: turn.id,
       }, aliceContext);
-      const first = await add("first-steer-without-evidence");
-      await steer(first);
+      const initial = {
+        serverId: "server:test:codex", threadId, commandId: "original-steer-before-native-evidence",
+        method: "turn/steer" as const, params: { inputId: "first-steer-without-evidence",
+          clientRequestId: "first-steer-without-evidence", expectedTurnId: nativeTurn!.id, input },
+      };
+      await bridgeHost.accept(initial);
+      await until(() => bridgeHost.query(initial.commandId), receipt => receipt?.state === "accepted");
       const refused = await add("second-steer-before-evidence");
       await assert.rejects(steer(refused), /Another input is pending/);
       const ids = (await rpc("list-refused-steer", "thread/queue/list", { threadId }, aliceContext));
@@ -810,6 +815,19 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       assert.equal(found.queuedSubmission.delivery.nativeAdmission, "rejected");
       assert.equal((await bridgeHost.maintenance()).queued, 0);
       await assert.rejects(steer(refused), /Queued message is unavailable/);
+      const duplicate = await add(initial.params.inputId);
+      const priorRow = (await rpc("find-before-duplicate", "thread/queue/find", {
+        threadId, queuedSubmissionId: duplicate,
+      }, aliceContext)).queuedSubmission;
+      await assert.rejects(steer(duplicate), { code: -32005 });
+      const duplicateRow = (await rpc("find-duplicate-steer", "thread/queue/find", {
+        threadId, queuedSubmissionId: duplicate,
+      }, aliceContext)).queuedSubmission;
+      assert.equal(duplicateRow.state, "unknown", "the original input's custody is still unconfirmed in the queue");
+      const duplicateKey = createHash("sha256").update(JSON.stringify([
+        JSON.stringify([initial.serverId, threadId]), initial.params.inputId, nativeTurn!.id, priorRow.delivery.revision + 1,
+      ])).digest("hex");
+      assert.equal((await bridgeHost.query("queue-steer:" + duplicateKey))?.state, "rejected", "the duplicate attempt did not start a new unknown command");
       assert.deepEqual(nativeSteers, ["first-steer-without-evidence"]);
       assert.equal((await rpc("dismiss-refused-steer", "thread/queue/delete", {
         threadId, queuedSubmissionId: refused,
@@ -824,6 +842,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       release.resolve();
       holdCompletion = undefined;
     }
+    const next = (await rpc("add-after-duplicate", "thread/queue/add", {
+      threadId, clientUserMessageId: "after-duplicate", input,
+    }, aliceContext)).queuedSubmission.id;
+    await until(() => rpc("find-after-duplicate", "thread/queue/find", {
+      threadId, queuedSubmissionId: next,
+    }, aliceContext), value => value.queuedSubmission.state === "delivered");
   });
   const fullMode = await rpc("full-mode", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-full-mode", permissions: "opencraft:permission-mode:full",

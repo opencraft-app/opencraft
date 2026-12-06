@@ -41,6 +41,14 @@ export class CodexBridgeError extends Error {
     super(message);
   }
 }
+
+/** The duplicate attempt was refused, but this does not settle the original input. */
+export class CodexExistingSteerInput extends CodexBridgeError {
+  constructor() {
+    super("explicit-reject", "Input already pending; query its status");
+  }
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new CodexBridgeError("invalid", "Expected object");
@@ -261,7 +269,7 @@ export class CodexBridge {
       ?? [...session.inputs.values()].find((i) => i.clientRequestId === clientRequestId);
     // Refusing a duplicate does not prove that the original input failed.
     if (existing && existing.state !== "rejected")
-      throw new CodexBridgeError("unknown-outcome", "Input already pending; query its status");
+      throw new CodexExistingSteerInput();
     if (expectedTurnId !== session.activeTurn)
       throw new CodexBridgeError("stale-target", "Target turn is no longer active");
     if (p.deliveryMethod !== undefined && p.deliveryMethod !== "native-inject")

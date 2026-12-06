@@ -298,9 +298,9 @@ revision, so a restart cannot send it twice while an explicit retry is a new
 attempt. An explicit delivery rejection closes the input as not sent. It remains visible
 and dismissible, but does not count toward maintenance drain or get dispatched
 again. A local refusal before command registration may instead leave the input
-held for explicit retry. An unclear outcome, including a duplicate of an input
-whose original delivery is unconfirmed, stays unknown for reconciliation from
-native history.
+held for explicit retry. A duplicate attempt is definitively refused without a
+second native write or command fence. If the original input's delivery is
+unconfirmed, its queue receipt is kept unknown for native history reconciliation.
 
 Queued turns carry no execution-CLI credential (signed credentials are never
 persisted), so with the execution CLI enabled the Host delivers them as ordinary

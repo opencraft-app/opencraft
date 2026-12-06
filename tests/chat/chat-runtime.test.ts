@@ -3152,12 +3152,15 @@ test('terminal Host rejections stay visible without entering the active queue or
     }),
     history: { async loadOlder() {} },
   });
-  const active = (id: string) => ({ id, clientUserMessageId: id, input: [], createdAt: 1, pausedReason: null });
+  const active = (id: string) => ({ id, clientUserMessageId: id, input: [], createdAt: 1, pausedReason: null,
+    actions: { edit: true, delete: true, start: true, reorder: true } });
   runtime.replaceQueuedSubmissions([active('one'), active('two'), {
     ...active('refused'), pausedReason: 'delivery-rejected',
     actions: { edit: false, delete: true, start: false, reorder: false },
   }]);
-  assert.equal(runtime.getSnapshot().queuedSubmissions.find(row => row.serverSubmissionId === 'refused')?.state, 'failed');
+  assert.deepEqual(runtime.getSnapshot().queuedSubmissions.map(row => [row.serverSubmissionId, row.state, row.actions?.reorder]), [
+    ['one', 'queued', true], ['two', 'queued', true], ['refused', 'failed', false],
+  ]);
   await assert.rejects(runtime.startQueuedSubmission('refused'), /cannot be started/);
   await runtime.reorderQueuedSubmissions(['two', 'one', 'refused']);
   assert.deepEqual(reordered, [['two', 'one']]);

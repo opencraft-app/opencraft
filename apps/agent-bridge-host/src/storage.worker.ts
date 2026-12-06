@@ -12,6 +12,7 @@ import { ThreadQueueStore } from '@opencraft/thread-queue';
 import { threadCatalogEntry, type ThreadCatalogEntry } from '@opencraft/appserver-protocol';
 import { migrations } from './migrations.js';
 import { queuedCommandId, queuedTurnAcknowledgement } from './queue.js';
+import { existingSteerInputRefusal } from './types.js';
 import { BridgeInboxRefusal, createBridgeInboxStore, HISTORY_IDENTITIES, HISTORY_IDENTITY_COLUMNS, historyIdentity, prepareSelectedHistory } from './inbox-store.js';
 import {
   EPHEMERAL_THREAD_NOTIFICATIONS, isArchiveCommand,
@@ -157,12 +158,13 @@ const queue = workerData.role === 'host' ? tx(() => {
     const outcome = row.targetTurnId
       ? commandOutcome.get(queuedCommandId(kind, route, row, revision ?? 0), route, 'turn/' + kind)
       : undefined;
-    const acknowledgement = outcome?.state === 'accepted' && typeof outcome.response === 'string'
-      ? queuedTurnAcknowledgement(JSON.parse(outcome.response), kind === 'steer' ? row.targetTurnId! : undefined)
+    const response = typeof outcome?.response === 'string' ? JSON.parse(outcome.response) : undefined;
+    const acknowledgement = outcome?.state === 'accepted'
+      ? queuedTurnAcknowledgement(response, kind === 'steer' ? row.targetTurnId! : undefined)
       : null;
     if (acknowledgement)
       queue.settle(route, id, kind === 'start' ? 'delivered' : 'steering', null, acknowledgement.turnId);
-    else if (outcome?.state === 'rejected' &&
+    else if (outcome?.state === 'rejected' && !(kind === 'steer' && existingSteerInputRefusal(response)) &&
       row.delivery?.nativeAdmission !== 'accepted' && row.delivery?.context !== 'recorded')
       queue.settle(route, id, 'rejected');
     else

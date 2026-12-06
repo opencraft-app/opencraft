@@ -11,7 +11,8 @@ import {
   type BridgeInitializeParams,
   type BridgeErrorKind,
 } from "@opencraft/agent-bridge-protocol";
-import { CodexBridge, CodexBridgeError, type CodexOwnerPort } from "./codex.js";
+import { CodexBridge, CodexBridgeError, CodexExistingSteerInput, type CodexOwnerPort } from "./codex.js";
+import { EXISTING_STEER_INPUT } from "./types.js";
 import { codexDeclaration } from "./codex-declaration.js";
 import { rolloutArchiveState } from "./codex-archive-state.js";
 import { EPHEMERAL_THREAD_NOTIFICATIONS, type ConfirmedArchiveState } from "./types.js";
@@ -369,6 +370,7 @@ export class CodexBridgeRuntime {
           code,
           kind,
           message: error instanceof CodexBridgeError ? error.message : "Native command outcome unknown",
+          ...(error instanceof CodexExistingSteerInput ? { data: { reason: EXISTING_STEER_INPUT } } : {}),
           ...(error instanceof CodexArchiveConflict
             ? { data: { archiveState: error.archiveState, detached: error.detached } } : {}),
           ...(request.method === "session/create" && error instanceof CodexBridgeError && error.nativeCreateFailure

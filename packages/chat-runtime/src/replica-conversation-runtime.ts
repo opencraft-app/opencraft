@@ -1626,7 +1626,7 @@ export function createReplicaConversationRuntime(
           ...submission,
           ...(submission.sender === undefined && sender ? { sender: { ...sender } } : {}),
           ...(submission.actions ? { actions: { ...submission.actions,
-            reorder: submission.actions.reorder && ![...authoritativeQueue.values()].some(item => item.actions?.reorder === false) } } : {}),
+            reorder: submission.actions.reorder && ![...authoritativeQueue.values()].some(item => item.state !== "failed" && item.actions?.reorder === false) } } : {}),
           operation: queuePromotions.has(submission.clientMessageId) ? "starting" : submission.operation,
           steerable: submission.actions?.start !== false && (submission.serverSubmissionId !== null || (submission.state === "submitting"
             && replica.authoritative && replica.phase === "live" && submission.error === null)),

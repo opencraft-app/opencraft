@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { BRIDGE_ERROR_CODES } from "@opencraft/agent-bridge-protocol";
 import {
   dispatchQueuedStart,
   dispatchQueuedSteer,
@@ -9,7 +10,7 @@ import {
   type QueuedSubmission,
 } from "@opencraft/thread-queue";
 import type { Storage } from "./storage.js";
-import type { Receipt } from "./types.js";
+import { existingSteerInputRefusal, type Receipt } from "./types.js";
 
 /** The Host's view of the shared queue: every operation runs in the storage worker. */
 function remoteQueue(storage: Storage): QueueRequestStore<never> {
@@ -282,6 +283,10 @@ export class HostQueue {
           });
         if (receipt.state !== "accepted") {
           const error = object(response.error);
+          if (kind === "steer" && existingSteerInputRefusal(receipt.response))
+            throw Object.assign(Error(String(error.message)), {
+              code: BRIDGE_ERROR_CODES.unknownOutcome, kind: "unknown-outcome",
+            });
           throw Object.assign(Error(String(error.message ?? "Queued delivery was not accepted")), {
             code: error.code,
             kind: error.kind,
