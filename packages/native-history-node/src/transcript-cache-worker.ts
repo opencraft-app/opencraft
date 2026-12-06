@@ -30,7 +30,7 @@ export class TranscriptCacheWorker {
         this.worker.on('message',packet=>{
           const request=this.pending.get(packet.id);if(!request)return;
           this.pending.delete(packet.id);this.outcome=packet.outcome??this.outcome;
-          if(packet.error)request.reject(Object.assign(new Error(packet.error.message),{code:packet.error.code}));
+          if(packet.error)request.reject(Object.assign(new Error(packet.error.message),{code:packet.error.code,data:packet.error.data}));
           else request.resolve(packet.result);
         });
       } catch(error) {this.fail(error as Error);return Promise.reject(error);}

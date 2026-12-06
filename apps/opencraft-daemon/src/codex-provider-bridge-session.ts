@@ -1707,6 +1707,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       const error = cause as Error & { code?: number; kind?: string; commandId?: string; data?: unknown };
       const size = object(error.data);
       const oversizedHistory = error.kind === "frame-too-large" && historyRead;
+      const retryableHistory = historyRead && !oversizedHistory && size.retryable === true;
       if (watchedRead && error.code === -32071 && subscribers.get(client) === watching) this.archiveSubscriptions(threadId);
       const rejected = cause instanceof InteractionResponseNotDispatched ||
         ["explicit-reject", "stale-target", "invalid", "unsupported"].includes(error.kind ?? "") ||
@@ -1720,7 +1721,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               message: error.message,
               data: {
                 ...(oversizedHistory ? { code: "HISTORY_RESPONSE_TOO_LARGE" } : {}),
-                ...(historyRead && size.code === "THREAD_ARCHIVED" ? { code: size.code } : {}),
+                ...(historyRead && !oversizedHistory && typeof size.code === "string" ? { code: size.code } : {}),
                 ...(size.code === "BRIDGE_REQUEST_TOO_LARGE" && typeof size.maxBytes === "number"
                   ? { code: size.code, maxBytes: size.maxBytes } : {}),
                 ...(error.message === "cliUnavailable" && typeof size.cliStage === "string"
@@ -1730,9 +1731,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 ...(optIn && method === "thread/start" && error.code === -32006 && error.kind === "explicit-reject"
                   && size.creationOutcome === "not-allocated" ? { creationOutcome: "not-allocated",
                     ...(size.creationRejectionCode === "model_catalog_unavailable" ? { creationRejectionCode: size.creationRejectionCode } : {}) } : {}),
-                submissionOutcome: oversizedHistory || rejected ? "rejected" : "unknown",
-                retryable: false,
-                bridgeErrorKind: error.kind ?? (rejected ? "explicit-reject" : "unknown-outcome"),
+                submissionOutcome: oversizedHistory || retryableHistory || rejected ? "rejected" : "unknown",
+                retryable: retryableHistory,
+                bridgeErrorKind: error.kind ?? (rejected || retryableHistory ? "explicit-reject" : "unknown-outcome"),
                 bridgeCommandId: error.commandId,
               },
             },

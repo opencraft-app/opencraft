@@ -564,6 +564,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const git = cli === 'git';
   const initial=git||cli==='initial'||String(cli).includes('contradiction');
   let serverStarted=0,serverReset=0;
+  let refuseHistory = false;
   const root = await mkdtemp(join(tmpdir(), 'codex-p2a-'));
   const native = createServer(), control = createServer((req, res) => {
     assert.equal(req.headers.authorization, `Bearer ${token}`);
@@ -696,7 +697,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
           reply({ data: [{ id: 'native-turn', status: 'completed', itemsView: 'full', items: [{ type: 'agentMessage', id: 'large', text }] }], nextCursor: 'older-turn' });
           return;
         }
-        assert.deepEqual(f.params, { threadId: 'native-new', limit: 1, cursor: null, sortDirection: 'desc', itemsView: 'notLoaded' });
+        assert.deepEqual(f.params, { threadId: 'native-new', limit: 1, cursor: null, ...(refuseHistory ? {} : { sortDirection: 'desc' }), itemsView: 'notLoaded' });
         reply({ data: [{ id: 'native-turn', status: nativeActive ? 'inProgress' : 'completed', items: [] }], nextCursor: 'older-turn' });
       }
       if(f.method==='thread/unsubscribe'){if(!blockRetirement)loaded=false;reply({});}
@@ -764,6 +765,16 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         notification(method, params) { gitEvents.push([method, params.threadId, params.turnId]); },
       } } : {}),
     }):new CodexProviderBridge(legacy,options,{admissionPaused:()=>paused,nativeTool,creationTools,
+      get readNativeHistory() {
+        if (!refuseHistory) return undefined;
+        return async (method, params) => {
+          assert.equal(method, 'thread/turns/list');
+          assert.equal(params.threadId, 'native-new');
+          throw Object.assign(Error('Native history projection is catching up'), {
+            code: -32073, data: { code: 'HISTORY_READ_UNAVAILABLE', retryable: true },
+          });
+        };
+      },
       prepareInput: async (threadId, clientId, input, context, purpose) => {
         if (context.sender && clientId === undefined && purpose !== 'queue-edit') throw new Error('Message identity is required');
         staged.push([threadId, clientId]);
@@ -815,6 +826,12 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
     const initial = { limit: 1, sortDirection: 'desc', itemsView: 'presentation' };
     assert.equal((await request('thread/read', { threadId, initialTurnsPage: initial })).initialTurnsPage.data[0].itemsView, 'full');
     assert.equal((await request('thread/turns/list', { threadId, ...initial })).data[0].itemsView, 'full');
+    refuseHistory = true;
+    try {
+      await assert.rejects(request('thread/turns/list', { threadId, ...initial }), (error: AppServerRpcError) =>
+        error.code === -32073 && (error.data as any)?.retryable === true &&
+        (error.data as any)?.code === 'HISTORY_READ_UNAVAILABLE');
+    } finally { refuseHistory = false; }
     await assert.rejects(request('thread/turns/list', { threadId, ...initial, detailItemId: 'tool' }), { code: -32601 });
   }
   if (!cli) assert.deepEqual(identityCalls[0], {

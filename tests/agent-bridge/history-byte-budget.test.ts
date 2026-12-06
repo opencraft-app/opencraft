@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { HISTORY_PAGE_BYTE_BUDGET, HISTORY_ITEM_CHUNK_BYTES } from "@opencraft/appserver-protocol";
 import { CodexTranscriptHistory } from "../../apps/opencraft-daemon/src/codex-transcript-history.js";
 import { NATIVE_HISTORY_EXPORTER } from "../../packages/native-history-node/src/native-history-exporter.js";
+import { TranscriptCacheWorker } from "../../packages/native-history-node/src/transcript-cache-worker.js";
 import { materializeNativeTurn } from "../../packages/native-history-node/src/native-history-materializer.js";
 
 async function fixture(
@@ -46,7 +47,8 @@ async function fixture(
   }
   db.exec("COMMIT");
   db.close();
-  let calls = 0;
+  let calls = 0, headers = 0;
+  let status = options.status ?? "completed";
   const create = () =>
     new CodexTranscriptHistory(
       root,
@@ -55,12 +57,13 @@ async function fixture(
         calls++;
         if (method === "thread/read") {
           assert.notEqual(params.includeTurns, true);
-          return { thread: { id: "thread", path } };
+          return { thread: { id: "thread", path, historyMode: "paginated" } };
         }
         assert.equal(method, "thread/turns/list", "large bodies are read locally, never sent as a native RPC frame");
         assert.equal(params.itemsView, "notLoaded");
+        headers++;
         return {
-          data: [{ id: "turn", status: options.status ?? "completed", items: [], itemsView: "notLoaded" }],
+          data: [{ id: "turn", status, items: [], itemsView: "notLoaded" }],
           nextCursor: null,
         };
       },
@@ -85,6 +88,8 @@ async function fixture(
     home,
     payload,
     total,
+    setTurnStatus(next: string) { status = next; },
+    get headers() { return headers; },
     async advanceProjection() {
       const db = new DatabaseSync(join(home, "thread_history_1.sqlite"));
       db.prepare("UPDATE thread_history_projection_state SET next_rollout_byte_offset=? WHERE thread_id='thread'").run(
@@ -210,6 +215,52 @@ test("single-item disclosure near the frame limit provides readable byte ranges"
   assert.equal(JSON.parse(Buffer.concat(parts).toString()).text, text);
 });
 
+test("one full history request observes the completed turn after the native projection catches up", async t => {
+  const f = await fixture(t, 1, false, { status: "inProgress",
+    item: () => ({ id: "input", type: "userMessage", content: [{ type: "text", text: "warm input" }] }) });
+  assert.equal((await f.read()).data[0].status, "inProgress");
+  await appendFile(join(f.home, "rollout.jsonl"),
+    '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn"}}\n');
+  const headers = f.headers;
+  const checkProgress = TranscriptCacheWorker.prototype.assertNativeProgress;
+  let caughtUp = false;
+  t.mock.method(TranscriptCacheWorker.prototype, "assertNativeProgress", async function (
+    this: TranscriptCacheWorker, ...args: Parameters<typeof checkProgress>
+  ) {
+    try {
+      return await checkProgress.apply(this, args);
+    } catch (error) {
+      assert.equal((error as { code?: number }).code, -32073);
+      assert.equal(f.headers, headers, "no header was acquired while the projection lagged");
+      assert.equal(caughtUp, false);
+      const db = new DatabaseSync(join(f.home, "thread_history_1.sqlite"));
+      db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run("thread", "turn", "answer", "agentMessage", 1,
+        JSON.stringify({ id: "answer", type: "agentMessage", text: "warm reply" }));
+      db.close();
+      f.setTurnStatus("completed");
+      await f.advanceProjection();
+      caughtUp = true;
+      throw error;
+    }
+  });
+  const result = await f.read({ itemsView: "full" });
+  assert.equal(caughtUp, true);
+  assert.equal(result.data[0].status, "completed");
+  assert.equal(result.data[0].items.at(-1).text, "warm reply");
+});
+
+test("opening a legacy SQLite-backed projection refreshes stale headers without a rollout append", async (t) => {
+  const f = await fixture(t, 0, false, { status: "inProgress" });
+  assert.equal((await f.read()).data[0].status, "inProgress");
+  await f.history.close();
+  const db = new DatabaseSync(join(f.root, "cache/transcript-index.sqlite"));
+  db.exec("UPDATE opencraft_cache_meta SET projection_schema_version=2");
+  db.close();
+  f.setTurnStatus("completed");
+  await f.restart();
+  assert.equal((await f.read()).data[0].status, "completed");
+});
+
 test("JSONL ahead of the Native WAL cannot permanently seal a stale cached Turn", async (t) => {
   const f = await fixture(t, 1, false);
   await f.read();
@@ -222,11 +273,16 @@ test("JSONL ahead of the Native WAL cannot permanently seal a stale cached Turn"
     }
   };
   const before = index();
+  const headers = f.headers;
   await appendFile(
     join(f.home, "rollout.jsonl"),
     '{"type":"event_msg","payload":{"type":"agent_message","turn_id":"turn","message":"fresh"}}\n',
   );
-  await assert.rejects(f.read(), { code: -32073 });
+  await assert.rejects(f.read(), {
+    code: -32073,
+    data: { code: "HISTORY_READ_UNAVAILABLE", retryable: true },
+  });
+  assert.equal(f.headers, headers, "headers must be acquired only after SQLite covers the cut");
   assert.equal(index().source_cursor, before.source_cursor, "lagging SQLite cannot advance the accepted log boundary");
   const db = new DatabaseSync(join(f.home, "thread_history_1.sqlite"));
   db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run(
