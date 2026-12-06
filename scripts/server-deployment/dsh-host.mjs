@@ -1,3 +1,4 @@
+import { readProxyCaller } from '../../apps/local-agent-host/src/model-config/service.ts';
 import { createHostFileSystem } from '../../apps/headless-server/src/host-filesystem.ts';
 import { ModelPolicyStore } from '@opencraft/model-usage-policy';
 import { existsSync as existsSyncEntry, realpathSync as realpathSyncEntry } from 'node:fs';
@@ -86,6 +87,12 @@ export async function startIndependentDshHost(configuration) {
     runtime.machineId = machineIdentity.machineId;
     const sessionCapabilities = new RemoteSessionCapabilities(dirname(options.dataDirectory), `server:${machineIdentity.machineId}:dsh`);
     options.sessionCapabilities ??= sessionCapabilities;
+    if (process.env.OPENCRAFT_RELEASE_SMOKE_MANAGED === "1") {
+      const caller = await readProxyCaller();
+      if (caller?.caller !== "caller:dsh") throw Error("Release smoke model requires the DSH proxy caller");
+      options.releaseSmokeModel = { dataDirectory: dirname(options.dataDirectory),
+        serverId: `server:${machineIdentity.machineId}:dsh`, proxyOrigin: caller.baseUrl };
+    }
     options.authorizeHostInput ??= (threadId, inputId) => sessionCapabilities.authorizeInput(threadId, inputId);
     options.taskServerId ??= "opencraft-server";
     options.taskSkillDirectories ??= [resolve(options.dataDirectory, "../codex/runtime/skills")];

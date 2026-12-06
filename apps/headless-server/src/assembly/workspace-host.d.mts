@@ -99,6 +99,7 @@ export interface WorkspaceHostEngineInputs {
     text: string,
     admit: () => Promise<boolean>,
     permissionSnapshot?: string,
+    releaseSmoke?: true,
   ): Promise<{ state?: string; turnId?: string | null } | null | undefined>;
 }
 
@@ -182,6 +183,7 @@ export interface WorkspaceHostAssembly {
   openConversationExecution(options: {
     engines: readonly string[];
     engineHostDescriptor: string | undefined;
+    isReleaseSmokeThread?(threadId: string): boolean;
     machineIdentity: { machineId: string };
   }): WorkspaceHostConversationExecution & Record<string, unknown>;
   /** Refuses a configured vault owner without an Actor/lease handoff. */

@@ -192,6 +192,7 @@ export async function startLocalAgentHost(
     readonly runtimeDirectory?: string;
     /** Explicit development/package path; the Agent Host never infers Electron's cwd. */
     readonly dshCapabilityPlugin?: string;
+    readonly releaseSmokeModel?: { dataDirectory: string; serverId: string; proxyOrigin: string };
     readonly modelPolicyPath?: string;
     readonly dataDirectory?: string;
     readonly artifactDirectory?: string;
@@ -370,6 +371,7 @@ export async function startLocalAgentHost(
                   gitExecution: options.gitExecution,
                   token: bridgeToken,
                   ownerRequired: !!options.ownerHandoff,
+                  releaseSmokeModel: options.releaseSmokeModel,
                   skillsRoot: join(bridgeDirectory, "skills"),
                   persistentSkillsRoot,
                   taskSkillsRoot: join(productDataRoot, "task-agent"),
@@ -585,6 +587,10 @@ export async function startLocalAgentHost(
     }
     if (capabilityLink)
       adapter.setBackgroundProofReader((threadId, messageId) => capabilityLink!.backgroundProof(threadId, messageId));
+    if (options.releaseSmokeModel) {
+      if (!capabilityLink) throw new Error("Release smoke model requires the owned DSH capability plugin");
+      adapter.setReleaseSmokeInput((threadId, rpcId, inputId) => capabilityLink!.registerReleaseSmokeInput(threadId, rpcId, inputId));
+    }
     if (capabilityLink) adapter.setModelInfoReader((provider, model) => capabilityLink!.modelInfo(provider, model));
     if (capabilityLink)
       adapter.setSkillInvocationValidator((threadId, skills) =>

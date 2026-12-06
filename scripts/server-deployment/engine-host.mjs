@@ -94,6 +94,9 @@ export async function startIndependentEngineHost(options) {
     const machine = await readDaemonMachineIdentity(dataDirectory, options.machineName);
     const scope = `server:${machine.machineId}:pi`;
     const capabilities = new RemoteSessionCapabilities(dataDirectory, scope);
+    const releaseSmoke = process.env.OPENCRAFT_RELEASE_SMOKE_MANAGED === "1";
+    if (releaseSmoke && modelCredentials.caller?.caller !== "caller:pi")
+      throw Error("Release smoke model requires the Pi proxy caller");
     if(executionContext==='assets')executionGit=createRemoteHumanGitExecution({
       directory:dataDirectory,runtimeDirectory:humanGitRuntimeDirectory(join(dataDirectory,'git-runtime'),'pi'),
       workerFile:gitWorkerFile,
@@ -129,6 +132,8 @@ export async function startIndependentEngineHost(options) {
       attachmentDirectory: join(dataDirectory, 'agent', 'attachments'),
       cwd: runtimeDirectory,
       sessionCapabilities: capabilities,
+      ...(releaseSmoke ? { releaseSmokeModelFetch: (threadId, inputId, send) =>
+        capabilities.modelFetch(threadId, inputId, modelCredentials.caller.baseUrl, send) } : {}),
     });
     pi.setOrchestration({ tools: [],
       call: (threadId, turnId, callId, name, args, signal, inputId) => capabilities.orchestration(threadId, {
@@ -170,8 +175,8 @@ export async function startIndependentEngineHost(options) {
         return pi.inputs.policy(threadId);
       },
       receipt: (threadId,inputId,includeCompletion) => threadId.startsWith('pi_') ? pi.inputs.receipt(threadId,inputId,includeCompletion) : remoteInputCustody.receipt(threadId,inputId),
-      submit: (threadId,inputId,text,admit,permissionSnapshot) => threadId.startsWith('pi_')
-        ? pi.inputs.submit(threadId,inputId,text,admit,permissionSnapshot)
+      submit: (threadId,inputId,text,admit,permissionSnapshot,releaseSmoke) => threadId.startsWith('pi_')
+        ? pi.inputs.submit(threadId,inputId,text,admit,permissionSnapshot,releaseSmoke)
         : permissionSnapshot === undefined ? remoteInputCustody.submit(threadId,inputId,text,admit) : { state: 'discarded', turnId: null },
     };
     const control = (request, response) => {

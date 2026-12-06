@@ -138,8 +138,10 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
       const { id, method, params, __opencraftClient: lane } = JSON.parse(String(raw));
       if (id === undefined) return;
       const respond = (result: unknown) => socket.send(JSON.stringify({ id, result }));
-      if (method === "initialize") return respond({ capabilities: { extensions: {} } });
+      if (method === "initialize") return respond({ capabilities: { extensions: { "opencraft/dsh-thread-start": { version: 1 } } } });
+      if (method === "model/list") return respond({ data: [{ id: "dsh-model:fixture:enabled", model: "dsh-model:fixture:enabled" }], nextCursor: null });
       if (method === "thread/start") {
+        if (params.model !== undefined) assert.equal(params.model, "dsh-model:fixture:enabled");
         assert.equal(params.permissions, permissionModeProfileId("read-only"));
         assert.equal(params.opencraftExecutionEngine, undefined);
         const thread = { id: "dsh-" + dshThreads.size, cwd: params.cwd, turns: [], updatedAt: 1, status: { type: "idle" } };
@@ -259,19 +261,24 @@ test("employee CLI creates, reads and continues DSH and Pi through the existing 
     access.created(serverId, oldId, alice);
     const advertised = (await cli.servers()).servers.find(server => server.serverId === serverId)!.capabilities;
     assert.equal(advertised.create && advertised.boundedRead && advertised.tailRead && advertised.createLookup, true);
-    assert.notEqual(advertised.createModel, true);
+    assert.equal(advertised.createModel, true);
     const target = { serverId, cwd: dir, ...(engine === "pi" ? { initialPermissionMode: "full" as const } : {}) };
     const denied = (error: any) => error.data?.status === 403;
     await assert.rejects(nonMember.create(target, "outside space", engine + "-space-denied"), denied);
     await assert.rejects(member.create(target, "outside policy", engine + "-actor-denied"), denied);
-    await assert.rejects(cli.create({ ...target, model: "unsupported" }, "new input", engine + "-create"),
-      (error: any) => error.data?.status === 409 && error.data?.code === "unsupported_capability");
-    const created = await cli.create(target, "new input", engine + "-create");
+    const piModel = `pi:${encodeURIComponent(faux.models[0]!.provider)}:${encodeURIComponent(faux.models[0]!.id)}`;
+    const dshModel = "dsh-model:fixture:enabled";
+    await assert.rejects(cli.create({ ...target, model: engine === "pi" ? dshModel : piModel }, "new input", engine + "-wrong-owner"),
+      (error: any) => error.data?.status === 400 && error.data?.code === "creation_rejected");
+    await assert.rejects(cli.create({ ...target, model: engine === "pi" ? "pi:fixture:missing" : "dsh-model:fixture:missing" }, "new input", engine + "-not-enabled"),
+      (error: any) => error.data?.status === 400 && error.data?.code === "creation_rejected");
+    const selected = { ...target, model: engine === "pi" ? piModel : dshModel };
+    const created = await cli.create(selected, "new input", engine + "-create");
     assert.equal(created.firstMessageState, "submitted");
     assert.ok(created.ref);
     assert.equal(spaces.hasAssignment(serverId, created.ref.threadId), true);
     assert.equal(spaces.spaceFor(serverId, created.ref.threadId), "myself");
-    assert.deepEqual(await cli.create(target, "new input", engine + "-create"), created);
+    assert.deepEqual(await cli.create(selected, "new input", engine + "-create"), created);
     assert.deepEqual(await readUntil(created.ref, label + " new reply"), ["new input", label + " new reply"]);
     let cursor: string | undefined;
     const entries: string[] = [];

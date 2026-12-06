@@ -449,7 +449,7 @@ personal assistant run in the Gateway, which remains the owner of those keys.
 
 ### Scoped release smoke model
 
-The split proxy can route an admitted Codex turn in a dedicated release test space
+The split proxy can route an admitted turn in a dedicated release test space
 to a fixture. It is off by default. Operators may mount the same read-only JSON
 in Gateway and Proxy and set `OPENCRAFT_RELEASE_SMOKE_MODEL_SCOPE_FILE` to its
 absolute container path in both roles:
@@ -482,6 +482,20 @@ selected space (including employee CLI creation) uses the configured space only
 for the exact listed Actor and workspace. Explicitly selected spaces take
 precedence. For a real-provider check, select a separate space outside the
 fixture scope.
+
+For managed DSH and Pi, also set `OPENCRAFT_RELEASE_SMOKE_MANAGED=1` in Brain
+while using the split Proxy. Brain receives neither the scope file nor the fixture
+token. Gateway identifies candidate inputs by the same isolated space assignment.
+The live native owner binds its model request to that exact admitted input, and
+Proxy checks the engine caller before forwarding the original wire protocol.
+The fixture must also support the selected models' protocols, such as
+`/v1/chat/completions` or `/v1/messages`. An explicitly marked input fails if it
+cannot reach the fixture. Unmarked inputs keep the ordinary provider path.
+
+Employee CLI creation on a capable managed Host can pass `--model` with an
+existing enabled model owned by the selected engine. A scoped probe must use a
+model that uses Proxy passthrough. The fixture never appears in any engine's
+model list and does not change which model is selected by default.
 
 Proxy logs `release-smoke-model-enabled` when this feature is active. Use
 fixture replies and request counts to verify routing; proxy health alone is not

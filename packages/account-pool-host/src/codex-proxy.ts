@@ -323,12 +323,19 @@ export class CodexAccountPoolProxy {
     if (body.byteLength > ACCOUNT_POOL_MAX_REQUEST_BYTES) return Response.json({ error: { message: "Request too large" } }, { status: 413 });
     const payload = parseJson(body), model = text(payload?.model);
     if (!payload || !model) return Response.json({ error: { message: "A model is required" } }, { status: 400 });
+    const smokeKey = request.headers.get("x-opencraft-release-smoke-route");
+    const fixture = smokeKey === null ? null
+      : (caller === "caller:pi" || caller === "caller:dsh") && /^[a-f0-9]{32}$/u.test(smokeKey)
+        ? this.releaseSmokeModel?.resolve(`managed:${caller.slice(PROXY_CALLER_PREFIX.length)}:${smokeKey}`)
+        : null;
+    if (smokeKey !== null && (!fixture || fixture === "expired"))
+      return Response.json({ error: { message: "Release smoke model authorization unavailable" } }, { status: 403 });
     const publicModel = CONFIGURED_CODEX_MODEL_PREFIX + encodeURIComponent(providerId) + "/" + encodeURIComponent(model);
     const meteredPath = configuredModelGatewayPath();
     if (meteredPath && requiresModelGateway(publicModel, meteredPath))
       return Response.json({ error: { message: "gateway_human_sponsor_required", code: "gateway_human_sponsor_required" } }, { status: 403 });
     let configured;
-    try { configured = await this.configuredResponses?.resolve(publicModel); }
+    try { configured = fixture && fixture !== "expired" ? { ...fixture, protocol } : await this.configuredResponses?.resolve(publicModel); }
     catch { return Response.json({ error: { message: "Configured model connection is unavailable" } }, { status: 503 }); }
     if (!configured) return Response.json({ error: { message: "Configured model is disabled or unavailable" } }, { status: 404 });
     if ((configured.protocol ?? "openai-responses") !== protocol) return Response.json({ error: { message: "Provider protocol mismatch" } }, { status: 400 });
@@ -353,7 +360,7 @@ export class CodexAccountPoolProxy {
       console.warn(JSON.stringify({ event: "proxy-provider-failure", caller, provider: providerId, model, durationMs: this.now() - startedAt }));
       throw error;
     }
-    console.info(JSON.stringify({ event: "proxy-provider-forward", caller, provider: providerId, model, status: upstream.status, headersMs: this.now() - startedAt }));
+    console.info(JSON.stringify({ event: "proxy-provider-forward", caller, provider: providerId, model, ...(fixture ? { route: "release-smoke-model" } : {}), status: upstream.status, headersMs: this.now() - startedAt }));
     return new Response(upstream.body, { status: upstream.status, headers: forwardedResponseHeaders(upstream.headers) });
   }
 

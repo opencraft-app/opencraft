@@ -58,7 +58,7 @@ export interface CapabilityAuthentication {
   readonly nativeTool?: boolean;
 }
 
-export type CapabilityRequestAudience = "mcp" | "session" | "execution-cli" | "host-git" | "host-environment";
+export type CapabilityRequestAudience = "mcp" | "session" | "execution-cli" | "release-smoke-model" | "host-git" | "host-environment";
 
 export class CapabilityInvocationFault extends Error {
   constructor(
@@ -116,6 +116,11 @@ export class CapabilitySessionAuthority {
     }
     if (requested === "host-git" || requested === "host-environment") return null;
 
+    if (requested === "release-smoke-model" || audience === "release-smoke-model") {
+      if (requested !== audience || claims.length !== 4 || !hostId(first) || !hostId(second) || !hostId(source))
+        return null;
+      return { session: Object.freeze({ serverId: first, threadId: second, execution: { inputId: source } }) };
+    }
     const cli = requested === "execution-cli";
     if (audience === "execution-cli") {
       const session = cli ? executionCliClaimsSession(claims) : null;

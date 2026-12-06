@@ -77,8 +77,8 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
     inputs: {
       policy: threadId => input('policy', threadId).catch(() => undefined),
       receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
-      submit: async (threadId, inputId, text, canAdmit, permissionSnapshot) =>
-        (await canAdmit()) ? input('submit', threadId, { inputId, text, permissionSnapshot }) : null,
+      submit: async (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) =>
+        (await canAdmit()) ? input('submit', threadId, { inputId, text, permissionSnapshot, ...(releaseSmoke ? { releaseSmoke } : {}) }) : null,
     },
     resolveWebsocketUrl: async () => (await read()).descriptor.websocketUrl,
     /** The process holding the Thread's execution as the owner reports it: its PID (the

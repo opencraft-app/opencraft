@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -5,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sessionCapabilityToken } from "./mcp.js";
 import { fileKeyMaterial } from "@opencraft/secret-storage/file";
-import { nativeToolCapabilityToken, hostGitToken, hostEnvironmentToken, SESSION_CAPABILITY_KEY, type HostGitSource } from './credentials.js';
+import { nativeToolCapabilityToken, hostGitToken, hostEnvironmentToken, signCapabilityClaims, SESSION_CAPABILITY_KEY, type HostGitSource } from './credentials.js';
 import type { CapabilityExecution, CapabilityResult, CapabilityTool, SessionCapabilityPort } from "./index.js";
 import { capabilityResultFromMcp } from "./content.js";
 
@@ -57,6 +58,49 @@ export class RemoteSessionCapabilities implements SessionCapabilityPort {
       signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
     await response.body?.cancel(); if (!response.ok) throw Error('Execution admission refused');
     signal.throwIfAborted();
+  }
+  /** Private Host attachment. The signed locator is checked against Gateway's
+   * existing execution admission and isolated space before any Proxy grant. */
+  async prepareReleaseSmokeModel(threadId: string, inputId: string) {
+    const key = randomBytes(16).toString("hex");
+    const credential = signCapabilityClaims(await this.signingKey(), ["release-smoke-model", this.serverId, threadId, inputId]);
+    const call = async (action: "admit" | "retire") => {
+      const { url } = await this.connection(threadId);
+      const response = await fetch(new URL("/release-smoke-model", url), {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+        headers: { authorization: "Bearer " + credential, "content-type": "application/json" },
+        body: JSON.stringify({ action, key }),
+      });
+      if (!response.ok) { await response.body?.cancel(); throw Error("Release smoke model admission unavailable"); }
+      const { admitted } = await response.json() as { admitted?: unknown };
+      if (typeof admitted !== "boolean") throw Error("Release smoke model admission unavailable");
+      return admitted;
+    };
+    try {
+      if (!await call("admit")) return null;
+      return { key, retire: async () => { await call("retire"); } };
+    } catch (error) {
+      await call("retire").catch(() => {});
+      throw error;
+    }
+  }
+  /** Route only the native HTTP generation itself. Never attach the key to a
+   * provider outside the configured local Proxy, even on SDK retries. */
+  modelFetch(threadId: string, inputId: string, proxyOrigin: string, send: typeof fetch = fetch): typeof fetch {
+    return async (input, init) => {
+      const lease = await this.prepareReleaseSmokeModel(threadId, inputId);
+      if (!lease) throw Error("Release smoke model admission unavailable");
+      try {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.origin !== proxyOrigin || url.username || url.password || !url.pathname.startsWith("/providers/"))
+          throw Error("Release smoke model requires the local model proxy");
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        headers.set("x-opencraft-release-smoke-route", lease.key);
+        return await send(input, { ...init, headers, redirect: "error" });
+      } finally {
+        await lease.retire().catch(() => console.warn(JSON.stringify({ event: "release-smoke-model-retirement-unconfirmed" })));
+      }
+    };
   }
   /** Compiled native owner only: no retries, no account selector, no clear Git secrets. */
   async hostGit(threadId:string,source:HostGitSource,signal?:AbortSignal):Promise<unknown> {

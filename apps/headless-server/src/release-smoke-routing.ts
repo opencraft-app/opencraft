@@ -9,12 +9,18 @@ import type { ActorContext } from "@opencraft/identity-core/actors";
 export function createReleaseSmokeRouting(
   scope: ReleaseSmokeModelScope,
   spaces: ServerSpacesRuntime,
-  execution: Pick<ConversationExecutionPort, "hostForServer" | "serverForThread">,
+  execution: Pick<ConversationExecutionPort, "hostForServer" | "serverForThread" | "serverForHost">,
   control: Pick<CodexCoreControlClient, "admitReleaseSmokeModel" | "retireReleaseSmokeModel">,
 ) {
-  return {
+  const routing = {
+    isManagedThread(threadId: string): boolean {
+      const serverId = execution.serverForHost?.("opencraft-server", threadId);
+      return !!serverId && /:(dsh|pi)$/u.test(serverId) && spaces.hasAssignment(serverId, threadId)
+        && scope.actors(spaces.spaceFor(serverId, threadId)) !== undefined;
+    },
     async placeAssistantRoot(owner: ActorContext, ref: ConversationRef, cwd: unknown): Promise<void> {
-      if (execution.hostForServer?.(ref.serverId) !== "local-codex") return;
+      const host = execution.hostForServer?.(ref.serverId);
+      if (host !== "local-codex" && !(host === "opencraft-server" && /:(dsh|pi)$/u.test(ref.serverId))) return;
       const spaceId = scope.creationSpace(owner.actorId, cwd);
       if (!spaceId) return;
       const allowedActors = scope.actors(spaceId);
@@ -23,18 +29,42 @@ export function createReleaseSmokeRouting(
       await spaces.assign(owner, ref.serverId, ref.threadId, spaceId);
     },
 
+    async manageHostRoute(
+      collaboration: Pick<Collaboration, "admittedExecution">,
+      session: import("@opencraft/session-capabilities").CapabilitySession,
+      action: "admit" | "retire",
+      key: string,
+    ): Promise<boolean> {
+      const engine = session.serverId.endsWith(":dsh") ? "dsh" : session.serverId.endsWith(":pi") ? "pi" : null;
+      const inputId = session.execution?.inputId;
+      if (!engine || !inputId || execution.serverForHost?.("opencraft-server", session.threadId) !== session.serverId)
+        throw new Error("Release smoke execution owner mismatch");
+      const route = `managed:${engine}:${key}`;
+      if (action === "retire") {
+        await control.retireReleaseSmokeModel(route, inputId);
+        return false;
+      }
+      return !!await routing.prepareTurn(collaboration, session.threadId, route, inputId,
+        { engine, serverId: session.serverId });
+    },
+
     async prepareTurn(
       collaboration: Pick<Collaboration, "admittedExecution">,
       threadId: string,
       nativeThreadId: string,
       inputId: string,
+      managed?: { serverId: string; engine: "dsh" | "pi" },
     ) {
-      const serverId = execution.serverForThread?.(threadId);
+      const serverId = managed
+        ? execution.serverForHost?.("opencraft-server", threadId)
+        : execution.serverForThread?.(threadId);
+      if (managed && (serverId !== managed.serverId || !serverId.endsWith(":" + managed.engine)))
+        throw new Error("Release smoke execution owner mismatch");
       if (!serverId || !spaces.hasAssignment(serverId, threadId)) return;
       const spaceId = spaces.spaceFor(serverId, threadId);
       const allowedActors = scope.actors(spaceId);
       if (!allowedActors) return;
-      const { actorId, expiresAt } = await collaboration.admittedExecution(threadId, inputId);
+      const { actorId, expiresAt } = await collaboration.admittedExecution(threadId, inputId, managed ? "opencraft-server" : undefined);
       if (!allowedActors.has(actorId)) return;
       const assertIsolated = () => {
         if (
@@ -58,4 +88,5 @@ export function createReleaseSmokeRouting(
       return { created, retire };
     },
   };
+  return routing;
 }

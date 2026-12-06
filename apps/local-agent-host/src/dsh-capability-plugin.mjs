@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {humanGitRuntimeDirectory} from '@opencraft/execution-environment/human-git-execution';
 import { createDshPolicyBoundary } from '@opencraft/model-usage-policy/native';
 import { ExecutionEnvironmentRuntime } from "@opencraft/execution-environment";
@@ -99,8 +100,74 @@ export async function apply(ctx, config) {
   }):undefined;
   const environmentRuntime = mode==='legacy'&&config.environmentDataDirectory ? await ExecutionEnvironmentRuntime.open(config.environmentDataDirectory, { create: true }) : undefined;
   ctx.on("dispose", async () => {await git?.close();environmentLaunch?.close();await admission?.close();environmentRuntime?.close();});
-  registerDshExecutionEnvironment(ctx, nativeId => generations.get(nativeId)?.logicalSessionId ?? nativeId, environmentRuntime,git,environmentLaunch);
+  const logicalThread = nativeId => generations.get(nativeId)?.logicalSessionId ?? nativeId;
+  registerDshExecutionEnvironment(ctx, logicalThread, environmentRuntime,git,environmentLaunch);
+  const smokeInputs = new Map();
+  const releaseSmoke = config.releaseSmokeModel;
+  if (releaseSmoke) {
+    const { dataDirectory, serverId, proxyOrigin } = releaseSmoke;
+    if (!isAbsolute(dataDirectory) || !serverId.endsWith(":dsh") || !/^http:\/\/127\.0\.0\.1:[0-9]+$/u.test(proxyOrigin))
+      throw Error("Invalid DSH release smoke attachment");
+    const capabilities = new RemoteSessionCapabilities(dataDirectory, serverId);
+    const active = new AsyncLocalStorage();
+    const symbol = Symbol.for("opencraft.dsh.release-smoke.v1");
+    globalThis[symbol] = {
+      isCanarySource: source => typeof source?.rpcId === "string" && source.rpcId.startsWith("opencraft-smoke-"),
+      // Bind only the actual model request in the current native generation.
+      // The rpc id comes from the accepted user event, not the session id or latest prompt.
+      stream(session, turn, source) {
+        const sessionId = String(session.id ?? session.header.id);
+        const events = session.events;
+        const start = events.findLastIndex(event => event.type === "turn/start" && event.data.turn === turn);
+        const original = start < 0 ? undefined : events.slice(start + 1).find(event =>
+          event.type === "user/message" && ["user", "human"].includes(event.data.source?.kind));
+        const rpcId = original?.data?.source?.rpcId;
+        if (typeof rpcId !== "string" || !rpcId.startsWith("opencraft-smoke-")) return source();
+        const proof = smokeInputs.get(rpcId);
+        if (!proof || proof.sessionId !== sessionId || logicalThread(sessionId) !== proof.threadId)
+          throw Error("DSH release smoke input association is unavailable");
+        return (async function* () {
+          const lease = await capabilities.prepareReleaseSmokeModel(proof.threadId, proof.inputId);
+          if (!lease) throw Error("DSH release smoke model admission unavailable");
+          let iterator;
+          try {
+            iterator = active.run(lease.key, () => source()[Symbol.asyncIterator]());
+            for (;;) {
+              const result = await active.run(lease.key, () => iterator.next());
+              if (result.done) return;
+              yield result.value;
+            }
+          } finally {
+            try { await active.run(lease.key, () => iterator?.return?.()); }
+            finally { await lease.retire().catch(() => console.warn(JSON.stringify({ event: "release-smoke-model-retirement-unconfirmed" }))); }
+          }
+        })();
+      },
+      piHeaders(baseUrl, headers) {
+        if (!active.getStore()) return {};
+        return { headers: { ...headers, ...this.headers(baseUrl) } };
+      },
+      headers(baseUrl) {
+        const key = active.getStore();
+        if (!key) return {};
+        const url = new URL(baseUrl);
+        if (url.origin !== proxyOrigin || url.username || url.password || !url.pathname.startsWith("/providers/"))
+          throw Error("DSH release smoke model requires the local model proxy");
+        return { "x-opencraft-release-smoke-route": key };
+      },
+    };
+    ctx.effect(() => () => { smokeInputs.clear(); delete globalThis[symbol]; });
+  }
   ctx.on("session/event", (session, event) => {
+    if (releaseSmoke && event.type === "turn/end") {
+      const events = session.events;
+      const start = events.findLastIndex(row => row.type === "turn/start" && row.data.turn === event.data.turn);
+      if (start >= 0) for (const row of events.slice(start + 1)) {
+        if (row.type !== "user/message") continue;
+        const rpcId = row.data.source?.rpcId;
+        if (smokeInputs.get(rpcId)?.sessionId === String(session.id ?? session.header.id)) smokeInputs.delete(rpcId);
+      }
+    }
     if (nativeOwner && event.type === "turn/end") void ctx.sessions.flush(session)
       .then(() => nativeOwner.commitPrivateTurn(String(session.id ?? session.header.id),event.data.turn))
       .catch(() => console.error("[opencraft] Native private receipt flush failed"));
@@ -325,6 +392,20 @@ export async function apply(ctx, config) {
       if (nativeOwner && route !== "/events") releaseBridge = nativeOwner.bridgeLease();
       if (nativeOwner && !nativeOwner.open() && !["/native-owner","/events","/respond","/thread/describe","/thread/historySource","/resolve-generation","/background-proof","/model-info"].includes(route)
         && !(route === "/permissions" && !body.preset && !body.policy)) throw new Error("Native bridge fenced");
+      if (req.method === "POST" && route === "/release-smoke-input" && releaseSmoke) {
+        const { threadId, sessionId, rpcId, inputId } = body;
+        if (Object.keys(body).length !== 4 || ![threadId, sessionId, rpcId, inputId].every(value =>
+          typeof value === "string" && value.length > 0 && value.length <= 512)
+          || !/^opencraft-smoke-(execution|queue)-[0-9a-f-]+$/u.test(rpcId)
+          || logicalThread(sessionId) !== threadId || !ctx.agents.get(sessionId)
+          || smokeInputs.has(rpcId))
+          throw Error("Invalid DSH release smoke input");
+        const now = Date.now();
+        for (const [id, proof] of smokeInputs) if (proof.expiresAt <= now) smokeInputs.delete(id);
+        if (smokeInputs.size >= 256) throw Error("DSH release smoke input capacity exceeded");
+        smokeInputs.set(rpcId, { threadId, sessionId, inputId, expiresAt: now + 180_000 });
+        res.end(JSON.stringify({ accepted: true })); return;
+      }
       if (req.method === "POST" && route === "/model-info") {
         if (typeof body.provider !== "string" || !body.provider || typeof body.model !== "string" || !body.model)
           throw new Error("Invalid model identity");

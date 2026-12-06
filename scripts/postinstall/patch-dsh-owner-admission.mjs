@@ -10,7 +10,21 @@ export const ownerAdmissionEdits = {
     ['\t\t\t\tif (first === void 0) continue;\n\t\t\t\tconst meta = parseHeaderMeta(first);', `\t\t\t\tif (first === void 0) { if (${required}) throw new Error("DSH history header missing"); continue; }\n\t\t\t\tconst meta = parseHeaderMeta(first);`],
     ['\t\t\t\tif (meta === void 0) continue;\n', `\t\t\t\tif (meta === void 0) { if (${required}) throw new Error("DSH history header invalid"); continue; }\n`],
   ],
+  'dsh-session-title': [
+    // Keep the existing local fallback title for canary input. A second model
+    // request for an automatic title is not part of the admitted generation.
+    ['if (registration !== void 0 && !registration.closing) {\n\t\t\tconst messages = collectSessionTitleMessages', 'if (registration !== void 0 && !registration.closing && !globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.isCanarySource(event.data.source)) {\n\t\t\tconst messages = collectSessionTitleMessages'],
+  ],
+  'dsh-llm-deepseek': [
+    ['...attributionHeaders(),\n\t\t\t"x-deepseek-harness-user-id"', '...attributionHeaders(),\n\t\t\t...globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.headers(connection.baseURL),\n\t\t\t"x-deepseek-harness-user-id"'],
+  ],
+  'dsh-llm-pi-ai': [
+    ['\n\t\t\t\t}), model.contextWindow)[Symbol.asyncIterator]();',
+      ',\n\t\t\t\t\t...globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.piHeaders(model.baseUrl, requestHeaders(profile.headers))\n\t\t\t\t}), model.contextWindow)[Symbol.asyncIterator]();'],
+  ],
   'dsh-agent-loop': [
+    ['const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request);',
+      'const source = () => preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request);\n\t\t\t\tconst stream = globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.stream(this.session, turn, source) ?? source();'],
     ['\t\tsignal.throwIfAborted();\n\t\tconst header = canonicalHeader({\n', '\t\tsignal.throwIfAborted();\n\t\tawait globalThis[Symbol.for("opencraft.dsh.model-policy.v1")]?.admit(session, turn, config);\n\t\tconst header = canonicalHeader({\n'],
     ['\t\t\t\tconst promise = ctx.tools[TOOL_RUNTIME_SCHEDULER].dispatch(prepared.exec).then((outcome) => {\n', `\t\t\t\tconst nativeOwner = ${required} ? ${gate} : null;\n\t\t\t\tconst effect = nativeOwner?.beginEffect({sessionId:String(session.id),turn,step,callId:call.block.id});\n\t\t\t\tconst promise = ctx.tools[TOOL_RUNTIME_SCHEDULER].dispatch(prepared.exec).then((outcome) => {\n\t\t\t\t\tnativeOwner?.effectResult(effect, outcome.result, signal.aborted);\n`],
     ['\t\t\tappendToolResult(session, turn, step, call.block, result, callSeqs[committed]);\n', `\t\t\tappendToolResult(session, turn, step, call.block, result, callSeqs[committed]);\n\t\t\tif (${required}) { await ctx.sessions.flush(session); ${gate}?.commitEffect({sessionId:String(session.id),turn,step,callId:call.block.id}); }\n`],

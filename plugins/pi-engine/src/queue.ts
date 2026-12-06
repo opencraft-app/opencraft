@@ -8,6 +8,8 @@ export type PiQueuedInput = {
   executionAdmission?: string;
   /** Private native queue custody; never included in queue/history projections. */
   executionCliCredential?: string;
+  /** Non-secret native input disposition, not a reusable Proxy admission. */
+  releaseSmoke?: true;
   input: Value[];
   content: Value[];
   additionalContext: Value | null;

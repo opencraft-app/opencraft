@@ -551,8 +551,10 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     if (environmentLaunch) await options.awaitEnvironmentPin?.(environmentLaunch.issuer);
     const actorAccess = installation.openActorAccess();
     const engines = options.engines ?? ["dsh"];
+    let releaseSmokeRouting;
+    const isReleaseSmokeThread = threadId => releaseSmokeRouting?.isManagedThread(threadId) === true;
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
-      engineHostDescriptor: options.engineHostDescriptor, machineIdentity });
+      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread });
     const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces(defaultSpaceId, composition.shouldEnrollDefaultSpace);
     const releaseSmokeScope = await loadReleaseSmokeModelScope();
     if (releaseSmokeScope && (!options.codexCoreEndpoint || !options.codexCoreAuthToken
@@ -577,7 +579,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     });
     const usesCodexBridgeHost = () => !!(lateCodexBridge.get() && options.codexCoreEndpoint
       && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport);
-    const releaseSmokeRouting = releaseSmokeScope ? createReleaseSmokeRouting(
+    releaseSmokeRouting = releaseSmokeScope ? createReleaseSmokeRouting(
       releaseSmokeScope, serverSpaces, conversationExecution,
       new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken),
     ) : undefined;
@@ -764,7 +766,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             });
             const transport = agentIdentity?.wrapTransport(engine) ?? engine;
             return new AgentDriverTransport(new ExecutionOwnershipTransport(new ModelCapabilityTransport(new ImageModelTransport(transport, new ImageGenerationConfiguration(fileStateDocumentStore(join(dataDirectory,'models')), new ModelCredentialRepository(fileSecretStore(join(dataDirectory,'models'))))), {read:()=>new ModelConfigurationRepository(fileStateDocumentStore(join(dataDirectory,'models'))).read(),credential:async ref=>(await new ModelCredentialRepository(fileSecretStore(join(dataDirectory,'models'))).resolve(ref))??process.env[ref]}), executionStore, resolveExecutionNative), actorCollaboration,
-              threadId => conversationExecution.serverForHost('opencraft-server', threadId), signExecutionCli, operator.context);
+              threadId => conversationExecution.serverForHost('opencraft-server', threadId), signExecutionCli, operator.context, isReleaseSmokeThread);
           });
           const withUsage = codexCoreUsageControl ? new CodexCoreAgentUsageTransport(machine, codexCoreUsageControl) : machine;
           return new TokenUsageQueryTransport(withUsage, usageQueries, actorId => actorStore.get(actorId));
@@ -1058,7 +1060,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       webRelease, isolateBrowserStorage: options.isolateBrowserStorage, machineIdentity,
       observability, ownerWake, getExecutionHealth: options.getExecutionHealth, hostReadiness: workspaceHost.hostReadiness,
       // The App Server, driver, query and Hands sessions for the server's own Host.
-      sessions: clientSession.openWebSessions({ actorCollaboration, conversationExecution, signExecutionCli, operator, usageQueries, actorStore,
+      sessions: clientSession.openWebSessions({ actorCollaboration, conversationExecution, signExecutionCli, operator, isReleaseSmokeThread, usageQueries, actorStore,
         terminalService: options.terminalOwner ? terminalService : undefined, terminalScope, fileSystem, resourceAuthority,
         selectHostTerminalService: composition.selectHostTerminalService, selectHostFiles: composition.selectHostFiles,
         sessions: {

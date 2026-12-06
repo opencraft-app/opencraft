@@ -88,6 +88,7 @@ export class PiDurableSession {
   private replaceTools!: (tools: Value[]) => void;
   private constructor(private readonly options: { threadId: string; cwd: string; file: string; agentDirectory: string; models: ModelRuntime; tools: Value[];
     modelPolicyPath?: string;
+    releaseSmokeModelFetch?: (threadId: string, inputId: string, send?: typeof fetch) => typeof fetch;
     policyCatalog?():Promise<Value[]>;
     onPolicyDenied?(error:ModelPolicyError):void;
     ephemeral?: boolean; inherited?: PiForkContext; executionEnvironment?: ExecutionEnvironmentRuntime; executionGit?:ExecutionGitPort; projectId?: string | null;
@@ -206,7 +207,20 @@ export class PiDurableSession {
     })) }));
     this.replaceTools(this.options.tools);
     this.storage = this.options.ephemeral ? new MemoryStorage() : await openNodeSqliteStorage(this.options.file);
-    this.harness = await Harness.open(this.storage, { models: this.options.models, registry, settings: shellQueueModes, env: target => {
+    const models = this.options.models;
+    const routeFetch = this.options.releaseSmokeModelFetch;
+    const scopedModels = routeFetch ? new Proxy(models, { get: (target, prop) => {
+      if (prop === "streamSimple") return (model: Parameters<typeof models.streamSimple>[0],
+        input: Parameters<typeof models.streamSimple>[1], options?: Parameters<typeof models.streamSimple>[2]) =>
+        target.streamSimple(model, input, { ...options, fetch: async (request, init) => {
+          const inputId = await this.liveInputId(context, true);
+          const send = options?.fetch ?? fetch;
+          return (inputId ? routeFetch(this.options.threadId, inputId, send) : send)(request, init);
+        } });
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    } }) : models;
+    this.harness = await Harness.open(this.storage, { models: scopedModels, registry, settings: shellQueueModes, env: target => {
       const cwd = target.cwd ?? this.options.cwd;
       const snapshot = this.environmentSnapshot();
       const key = JSON.stringify([cwd, snapshot?.key]);
@@ -268,12 +282,19 @@ export class PiDurableSession {
       throw error;
     }
   }
-  private liveInputId(ctx: Context) {
+  private liveInputId(ctx: Context, releaseSmoke = false) {
     return this.root.commit(async tx => {
       const live = await tx.doc(LiveDoc, this.root.id);
-      const requestId=live.run?.inputs[0]===undefined?null:(await this.storage.submission(live.run.inputs[0],ctx))?.requestId??null;
-      const prefix=`${this.options.threadId}:turn:client:`;
-      return requestId?.startsWith(prefix)?requestId.slice(prefix.length):requestId;
+      const origin = live.run?.inputs[0];
+      if (origin === undefined) return null;
+      const submission = await this.storage.submission(origin, ctx);
+      if (releaseSmoke) {
+        const entry = submission?.entry === undefined ? undefined : await tx.entry(submission.entry);
+        if (entry?.kind !== "opencraft.input" || (entry.data as Value)?.releaseSmoke !== true) return null;
+      }
+      const requestId = submission?.requestId ?? null;
+      const prefix = `${this.options.threadId}:turn:client:`;
+      return requestId?.startsWith(prefix) ? requestId.slice(prefix.length) : requestId;
     }, ctx);
   }
   /** Delivered values live only in their worker process; retiring it is the only revocation. */

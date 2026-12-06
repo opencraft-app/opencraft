@@ -26,10 +26,10 @@ export class DshNativeAdmission {
     for (const entry of authority.queuedInputs()) { this.queued.set(entry.rpcId, entry); this.managed.add(entry.threadId); }
   }
 
-  begin(threadId: string, owner: DshExecutionOwner, requestId: string | number, clientMessageId?: string) {
+  begin(threadId: string, owner: DshExecutionOwner, requestId: string | number, clientMessageId?: string, releaseSmoke = false) {
     const admission = this.authority.claim(threadId, owner, requestId);
     this.managed.add(threadId);
-    const rpcId = "opencraft-execution-" + admission.executionId;
+    const rpcId = (releaseSmoke ? "opencraft-smoke-execution-" : "opencraft-execution-") + admission.executionId;
     try { this.authority.rememberInput(admission, rpcId, clientMessageId); }
     catch (error) { this.authority.finish(admission, "failed", "inputIdentityPersistenceFailed"); throw error; }
     this.backgroundOwners.set(rpcId, { threadId, owner, requestId });
@@ -55,8 +55,8 @@ export class DshNativeAdmission {
     this.goals.set(threadId, { owner, requestId, id: previous?.id, revision: previous?.revision, round: previous?.round ?? 0 });
     this.managed.add(threadId);
   }
-  reserveQueued(threadId: string, owner: DshExecutionOwner, requestId: string | number, clientMessageId: string): string {
-    const rpcId = "opencraft-queue-" + randomUUID();
+  reserveQueued(threadId: string, owner: DshExecutionOwner, requestId: string | number, clientMessageId: string, releaseSmoke = false): string {
+    const rpcId = (releaseSmoke ? "opencraft-smoke-queue-" : "opencraft-queue-") + randomUUID();
     this.authority.queueInput(rpcId, threadId, owner, requestId, clientMessageId);
     this.managed.add(threadId);
     this.queued.set(rpcId, { threadId, owner, requestId, clientMessageId });
