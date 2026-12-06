@@ -139,7 +139,7 @@ test('transport loss stays unknown and repeated input cannot resend', async () =
   const input = { inputId: 'input', clientRequestId: 'client', expectedTurnId: 'turn', input: [{ type: 'text', text: 'hello' }] };
   await assert.rejects(bridge.steer('route', input));
   assert.equal(bridge.query('route', 'input')?.state, 'unknown');
-  await assert.rejects(bridge.steer('route', input));
+  await assert.rejects(bridge.steer('route', input), { kind: 'unknown-outcome' });
   assert.equal(calls, 1);
 });
 
@@ -152,7 +152,8 @@ test('an unconfirmed input retains session custody across turn end and cannot be
   bridge.notification('turn/completed', { threadId: 'native', turn: { id: 'old', status: 'completed' } });
   await assert.rejects(bridge.close('route'), /reconciliation/);
   bridge.notification('turn/started', { threadId: 'native', turn: { id: 'new' } });
-  await assert.rejects(bridge.steer('route', { inputId: 'other', clientRequestId: 'other', expectedTurnId: 'new', input: [{ type: 'text', text: 'hello' }] }), /pending/);
+  await assert.rejects(bridge.steer('route', { inputId: 'other', clientRequestId: 'other', expectedTurnId: 'new', input: [{ type: 'text', text: 'hello' }] }), { kind: 'explicit-reject' });
+  assert.equal(bridge.query('route', 'other'), null);
   assert.deepEqual(calls, ['turn/steer']);
 });
 

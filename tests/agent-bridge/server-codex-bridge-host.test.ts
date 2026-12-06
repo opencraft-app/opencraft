@@ -73,6 +73,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let loseArchiveReply = false;
   let seq = 0;
   let holdCompletion: { id: string; gate: Promise<void> } | undefined;
+  const nativeSteers: string[] = [];
   const archiveRequests: string[] = [];
 
   const coreHttp = createServer((req, res) => {
@@ -317,6 +318,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           id: frame.id,
           result: { data: [{ id: ":danger-full-access", allowed: true }], nextCursor: null },
         }));
+        return;
+      }
+      if (frame.method === "turn/steer") {
+        nativeSteers.push(frame.params.clientUserMessageId);
+        // ACK admission, but withhold the separate native input observation.
+        socket.send(JSON.stringify({ id: frame.id, result: { turnId: frame.params.expectedTurnId } }));
         return;
       }
       if (frame.method === "turn/start") {
@@ -751,7 +758,13 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     () => rpc("native-refused-find", "thread/queue/find", { threadId: parentId, queuedSubmissionId: refusedId }, aliceContext),
     (value) => value.queuedSubmission?.delivery.nativeAdmission === "rejected",
   );
-  assert.equal(refusedRow.queuedSubmission.state, "queued");
+  assert.equal(refusedRow.queuedSubmission.state, "closed");
+  const refusedPage = await rpc("native-refused-list", "thread/queue/list", {
+    threadId: parentId, receiptTurnIds: [],
+  }, aliceContext);
+  const failed = refusedPage.data.find((row: { id: string }) => row.id === refusedId);
+  assert.equal(failed?.pausedReason, "delivery-rejected");
+  assert.deepEqual(failed?.actions, { edit: false, delete: true, start: false, reorder: false });
   assert.equal(refusedRow.queuedSubmission.delivery.nativeAdmission, "rejected");
   assert.equal(refusedRow.queuedSubmission.targetTurnId, null);
   // Wait for the Gateway to consume the Bridge Host's definitive refusal.
@@ -763,7 +776,55 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.deepEqual(leases.map(row => [row.state, row.turn_id]), [["rejected", null]]);
   } finally { leaseDb.close(); }
   assert.ok(!nativeParent.turns.some(turn => turn.items.some(item => item.clientId === "msg-native-refused")));
+  assert.equal((await bridgeHost.maintenance()).queued, 0, "a visible failure cannot block drain");
   await rpc("native-refused-cancel", "thread/queue/delete", { threadId: parentId, queuedSubmissionId: refusedId }, aliceContext);
+  await t.test("a different steer refused while a previous input awaits native evidence stops counting toward drain", async () => {
+    const { thread } = await rpc("create-distinct-steer-thread", "thread/start", { cwd: root }, aliceContext);
+    const threadId = thread.id as string;
+    const native = [...sessions.values()].at(-1)!;
+    const release = Promise.withResolvers<void>();
+    const input = [{ type: "text", text: "synthetic" }];
+    holdCompletion = { id: "hold-distinct-steer-turn", gate: release.promise };
+    let nativeTurn: (typeof native.turns)[number] | undefined;
+    try {
+      const { turn } = await rpc("start-distinct-steer-turn", "turn/start", {
+        threadId, clientUserMessageId: holdCompletion.id, input,
+      }, aliceContext);
+      nativeTurn = native.turns.at(-1);
+      const add = async (clientUserMessageId: string) => (await rpc(`add-${clientUserMessageId}`, "thread/queue/add", {
+        threadId, clientUserMessageId, input,
+      }, aliceContext)).queuedSubmission.id as string;
+      const steer = (id: string) => rpc(`steer-${id}`, "thread/queue/steer", {
+        threadId, queuedSubmissionId: id, expectedTurnId: turn.id,
+      }, aliceContext);
+      const first = await add("first-steer-without-evidence");
+      await steer(first);
+      const refused = await add("second-steer-before-evidence");
+      await assert.rejects(steer(refused), /Another input is pending/);
+      const ids = (await rpc("list-refused-steer", "thread/queue/list", { threadId }, aliceContext));
+      assert.equal(ids.data.find((row: { id: string }) => row.id === refused)?.pausedReason, "delivery-rejected");
+      const found = await rpc("find-refused-steer", "thread/queue/find", {
+        threadId, queuedSubmissionId: refused,
+      }, aliceContext);
+      assert.equal(found.queuedSubmission.state, "closed");
+      assert.equal(found.queuedSubmission.delivery.nativeAdmission, "rejected");
+      assert.equal((await bridgeHost.maintenance()).queued, 0);
+      await assert.rejects(steer(refused), /Queued message is unavailable/);
+      assert.deepEqual(nativeSteers, ["first-steer-without-evidence"]);
+      assert.equal((await rpc("dismiss-refused-steer", "thread/queue/delete", {
+        threadId, queuedSubmissionId: refused,
+      }, aliceContext)).deleted, true);
+    } finally {
+      if (nativeTurn && nativeSteers.includes("first-steer-without-evidence")) {
+        const item = { id: "first-steer-item", type: "userMessage", clientId: "first-steer-without-evidence", content: input };
+        nativeTurn.items.push(item);
+        for (const socket of nativeWs.clients)
+          socket.send(JSON.stringify({ method: "item/completed", params: { threadId: native.id, turnId: nativeTurn.id, item } }));
+      }
+      release.resolve();
+      holdCompletion = undefined;
+    }
+  });
   const fullMode = await rpc("full-mode", "thread/queue/add", {
     threadId: parentId, clientUserMessageId: "msg-full-mode", permissions: "opencraft:permission-mode:full",
     input: [{ type: "text", text: "full-mode" }],

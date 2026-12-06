@@ -201,7 +201,7 @@ export class ThreadQueueStore<S = never> {
       ? " AND paused_reason='delivery-retry-requested'"
       : receiptTurnIds === undefined ? "" : ` AND target_turn_id IN (${receiptTurnIds.map(() => "?").join(",")})`;
     return this.db
-      .prepare(`${select} IN (${states}) UNION ALL ${select}='closed'${closed} ORDER BY position,created_at_ms,id`)
+      .prepare(`${select} IN (${states}) UNION ALL ${select}='closed' AND paused_reason IS NOT 'delivery-rejected'${closed} ORDER BY position,created_at_ms,id`)
       .all(threadId, threadId, ...(receiptTurnIds ?? []));
   }
 
@@ -211,8 +211,8 @@ export class ThreadQueueStore<S = never> {
   }
 
   listPage(threadId: string, offset: number, limit: number, receiptTurnIds?: readonly string[]): QueueListPage<S> {
-    const statement = `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND state='queued'
-      ORDER BY position,created_at_ms,id LIMIT ? OFFSET ?`;
+    const statement = `SELECT * FROM opencraft_host_queue WHERE thread_id=? AND (state='queued' OR (state='closed' AND paused_reason='delivery-rejected'))
+      ORDER BY state<>'queued',position,created_at_ms,id LIMIT ? OFFSET ?`;
     const rows = this.db.prepare(statement).all(threadId, limit + 1, offset);
     return {
       queued: rows.slice(0, limit).map(row => this.project(row)),
@@ -272,7 +272,7 @@ export class ThreadQueueStore<S = never> {
   inputOutcomes(threadId: string): { delivered: number; discarded: number } {
     const row = this.db
       .prepare(
-        "SELECT coalesce(sum(state IN ('delivered','closed')),0) AS delivered, coalesce(sum(state='discarded'),0) AS discarded FROM opencraft_host_queue WHERE thread_id=?",
+        "SELECT coalesce(sum(state='delivered' OR (state='closed' AND paused_reason IS NOT 'delivery-rejected')),0) AS delivered, coalesce(sum(state='discarded'),0) AS discarded FROM opencraft_host_queue WHERE thread_id=?",
       )
       .get(threadId)!;
     return { delivered: Number(row.delivered), discarded: Number(row.discarded) };
@@ -335,7 +335,7 @@ export class ThreadQueueStore<S = never> {
     return (
       this.db
         .prepare(
-          "UPDATE opencraft_host_queue SET state='discarded',updated_at_ms=? WHERE thread_id=? AND id=? AND state='queued'",
+          "UPDATE opencraft_host_queue SET state='discarded',updated_at_ms=? WHERE thread_id=? AND id=? AND (state='queued' OR (state='closed' AND paused_reason='delivery-rejected'))",
         )
         .run(Date.now(), threadId, id).changes === 1
     );
@@ -390,21 +390,31 @@ export class ThreadQueueStore<S = never> {
   settle(
     threadId: string,
     id: string,
-    state: "queued" | "steering" | "unknown" | "delivered" | "discarded",
+    state: "queued" | "steering" | "unknown" | "delivered" | "discarded" | "rejected",
     reason: string | null = null,
     turnId: string | null = null,
   ): boolean {
     return this.atomic(() => {
       const row = this.row(threadId, id);
-      if (!row) return false;
+      if (!row || (row.state === "closed" && row.pausedReason === "delivery-rejected")) return false;
+      const rejected = state === "rejected";
+      // A rejected admission closes the input, not the turn. Never overwrite
+      // stronger evidence from a race with native context observation.
+      if (rejected && (row.delivery?.nativeAdmission === "accepted" || row.delivery?.context === "recorded")) return false;
       // A definitive steer rejection is final for an input bound to that turn.
-      const next = state === "queued" && row.pausedReason === "steer-only" ? "discarded" : state;
+      const next = rejected ? "closed" : state === "queued" && row.pausedReason === "steer-only" ? "discarded" : state;
       const changed =
         this.db
           .prepare(
-            "UPDATE opencraft_host_queue SET state=CASE WHEN state='closed' THEN 'closed' ELSE ? END,paused_reason=CASE WHEN state='closed' THEN NULL WHEN ?='unknown' AND paused_reason IN ('execution-fault-unconfirmed','execution-interrupted') THEN paused_reason ELSE ? END,target_turn_id=CASE WHEN state='closed' THEN target_turn_id WHEN ?='queued' THEN NULL ELSE COALESCE(?,target_turn_id) END,updated_at_ms=? WHERE thread_id=? AND id=? AND state IN ('dispatching','steering','unknown','closed')",
+            `UPDATE opencraft_host_queue SET
+              state=CASE WHEN state='closed' THEN 'closed' ELSE ? END,
+              paused_reason=CASE WHEN ? THEN 'delivery-rejected' WHEN state='closed' THEN NULL
+                WHEN ?='unknown' AND paused_reason IN ('execution-fault-unconfirmed','execution-interrupted') THEN paused_reason ELSE ? END,
+              target_turn_id=CASE WHEN ? THEN NULL WHEN state='closed' THEN target_turn_id
+                WHEN ?='queued' THEN NULL ELSE COALESCE(?,target_turn_id) END,updated_at_ms=?
+              WHERE thread_id=? AND id=? AND state IN ('dispatching','steering','unknown','closed')`,
           )
-          .run(next, state, reason, next, turnId, Date.now(), threadId, id).changes === 1;
+          .run(next, Number(rejected), state, reason, Number(rejected), next, turnId, Date.now(), threadId, id).changes === 1;
       if (changed && state === "delivered")
         this.db
           .prepare("UPDATE opencraft_host_queue SET state='delivered' WHERE thread_id=? AND id=?")

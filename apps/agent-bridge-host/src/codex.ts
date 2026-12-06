@@ -257,17 +257,20 @@ export class CodexBridge {
     const inputId = id(p.inputId),
       clientRequestId = id(p.clientRequestId),
       expectedTurnId = id(p.expectedTurnId);
+    const existing = session.inputs.get(inputId)
+      ?? [...session.inputs.values()].find((i) => i.clientRequestId === clientRequestId);
+    // Refusing a duplicate does not prove that the original input failed.
+    if (existing && existing.state !== "rejected")
+      throw new CodexBridgeError("unknown-outcome", "Input already pending; query its status");
     if (expectedTurnId !== session.activeTurn)
       throw new CodexBridgeError("stale-target", "Target turn is no longer active");
     if (p.deliveryMethod !== undefined && p.deliveryMethod !== "native-inject")
       throw new CodexBridgeError("unsupported", "Only native injection is available");
     if (!nativeInput(p.input)) throw new CodexBridgeError("unsupported", "Unsupported steer content");
-    if (
-      session.inputs.has(inputId) ||
-      [...session.inputs.values()].some((i) => i.clientRequestId === clientRequestId) ||
-      [...session.inputs.values()].some((i) => i.state !== "rejected" && !i.evidence)
-    )
-      throw new CodexBridgeError("explicit-reject", "Input already pending; query its status");
+    if (existing)
+      throw new CodexBridgeError("explicit-reject", "Input was already rejected");
+    if ([...session.inputs.values()].some((i) => i.state !== "rejected" && !i.evidence))
+      throw new CodexBridgeError("explicit-reject", "Another input is pending; query its status");
     // Native client identity, rather than text matching, joins events even if
     // the input event arrives before the RPC response.
     const input: Input = {

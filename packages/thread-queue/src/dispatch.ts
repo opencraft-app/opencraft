@@ -18,7 +18,7 @@ export interface QueueStoreAccess<S> {
   settle(
     threadId: string,
     id: string,
-    state: "queued" | "steering" | "unknown" | "delivered" | "discarded",
+    state: "queued" | "steering" | "unknown" | "delivered" | "discarded" | "rejected",
     reason?: string | null,
     turnId?: string | null,
   ): Awaitable<boolean>;
@@ -117,9 +117,9 @@ export async function reconcileThreadQueue<S>(
   }
 }
 
-/** How a send failure is recorded: back to queued (nothing was sent) or unknown. */
+/** How a send failure is recorded: held for retry, definitively closed, or unknown. */
 export interface QueueSendFailure {
-  readonly state: "queued" | "unknown";
+  readonly state: "queued" | "rejected" | "unknown";
   readonly reason: string | null;
   /** Runs after the failure is recorded and before the change is announced. */
   readonly after?: () => void;
@@ -150,7 +150,7 @@ async function sendable<S>(
   if (head?.state === "unknown") refuse(unknownMessage);
   if (head?.state === "dispatching") refuse("Earlier delivery is still being sent");
   const queued = await queue.find(threadId, id);
-  if (!queued) refuse("Queued message is unavailable");
+  if (!queued || queued.state !== "queued") refuse("Queued message is unavailable");
   return queued;
 }
 

@@ -469,6 +469,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       }
     }
     if (!target || (onlyHeld && target.pausedReason !== "server-dispatch")) return {};
+    if (object(target.actions).start === false)
+      throw Object.assign(Error("Queued message is unavailable"), { code: -32600, kind: "explicit-reject" });
     if (target.pausedReason === "steer-only")
       throw Object.assign(Error("This input is bound to an active turn"), { kind: "explicit-reject" });
     const inputId = text(target.clientUserMessageId);

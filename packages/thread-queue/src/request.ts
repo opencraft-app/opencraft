@@ -51,7 +51,7 @@ const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Owner-neutral list projection: no sender attribution and no managed (owner-reconciled) inputs. */
 export function projectQueuedSubmission<S>(row: QueuedSubmission<S>) {
-  const open = !inputExecutionEnded(row.delivery);
+  const open = !(row.state === "closed" && row.pausedReason === "delivery-rejected") && !inputExecutionEnded(row.delivery);
   return {
     actions: { edit: open, delete: true, start: open, reorder: open },
     delivery: row.delivery,

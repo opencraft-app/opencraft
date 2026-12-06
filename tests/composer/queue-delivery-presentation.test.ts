@@ -51,6 +51,20 @@ test("server queue retains authoritative permissions and per-message recovery", 
   );
 });
 
+test("a terminal server rejection is visible as not sent without retry controls", () => {
+  const row = queuedSubmissionPresentation({
+    ...base, local: false, serverSubmissionId: "server", state: "failed", pausedReason: "delivery-rejected",
+    actions: { edit: false, delete: true, start: false, reorder: false },
+  }, true);
+  assert.equal(row.pausedReason, "Not sent");
+  assert.equal(row.state, "failed");
+  assert.equal(row.resumable, false);
+  assert.equal(row.steerable, false);
+  assert.equal(row.actionable, false);
+  assert.equal(row.deletable, true);
+  assert.equal(row.reorderable, false);
+});
+
 test("uncertain local input stays visible when no transcript or recovery projection is available", () => {
   const unknown = { ...base, state: "unknown" as const, pausedReason: "outbox-unconfirmed" };
   assert.deepEqual(visibleQueuedSubmissions([unknown], null), [unknown]);

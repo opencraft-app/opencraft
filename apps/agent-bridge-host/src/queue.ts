@@ -278,24 +278,30 @@ export class HostQueue {
         const response = object(receipt.response);
         if (kind === "start" && receipt.state === "rejected")
           throw Object.assign(new QueueRequestError(-32600, "Queued delivery was not accepted"), {
-            settlement: "rejected",
+            settlement: "rejected-delivery",
           });
-        if (receipt.state !== "accepted")
-          throw Object.assign(Error(String(object(response.error).message ?? "Queued delivery was not accepted")), {
-            settlement: receipt.state,
+        if (receipt.state !== "accepted") {
+          const error = object(response.error);
+          throw Object.assign(Error(String(error.message ?? "Queued delivery was not accepted")), {
+            code: error.code,
+            kind: error.kind,
+            settlement: receipt.state === "rejected" ? "rejected-delivery" : receipt.state,
           });
+        }
         const acknowledgement = queuedTurnAcknowledgement(response, expectedTurnId);
         if (!acknowledgement)
           throw Object.assign(Error("Invalid native acknowledgement"), { settlement: "unknown" });
         return acknowledgement;
       },
-      // An explicit rejection proves nothing was sent. Keep the input in the
-      // visible queue with a failure reason; automatic dispatch skips it while
-      // a person can still edit, delete or explicitly resume the same row.
-      failed: (error: unknown) =>
-        object(error).settlement === "rejected"
-          ? { state: "queued" as const, reason: "delivery-failed" }
-          : { state: "unknown" as const, reason: "steer-delivery-unconfirmed" },
+      failed: (error: unknown) => {
+        const settlement = object(error).settlement;
+        if (settlement === "rejected-delivery")
+          return { state: "rejected" as const, reason: null, after: () => this.schedule(route) };
+        // Local admission refused before there was a command to dispatch.
+        if (settlement === "rejected")
+          return { state: "queued" as const, reason: "delivery-failed" };
+        return { state: "unknown" as const, reason: "steer-delivery-unconfirmed" };
+      },
       changed: () => this.changed(route),
     };
   }
