@@ -261,7 +261,7 @@ test('managed-web runs every suite exactly once across its parallel groups', () 
   const expected = [
     'typecheck --workspace @opencraft/workbench-web', 'test:web-release', 'test:web-updates', 'test:web-updates:e2e',
     'smoke:attachment-upload-recovery', 'smoke:image-metadata-preview', 'smoke:offline-startup-continuity',
-    'test:queue-delivery-retry', 'smoke:queue-delivery-retry', 'smoke:sidebar-pagination',
+    'test:queue-delivery-retry', 'smoke:queue-delivery-retry', 'smoke:sidebar-pagination', 'smoke:server-drawer-title',
   ];
   const steps = [...managed.matchAll(/- run: npm run (.+)\n\s+if: (.+)\n/g)].map(([, command, condition]) => ({ command, condition }));
   assert.deepEqual(steps.map(step => step.command).sort(), [...expected].sort());
