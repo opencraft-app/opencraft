@@ -56,7 +56,7 @@ async function fixture(
         calls++;
         if (method === "thread/read") {
           assert.notEqual(params.includeTurns, true);
-          return { thread: { id: "thread", path } };
+          return { thread: { id: "thread", path, historyMode: "paginated" } };
         }
         assert.equal(method, "thread/turns/list", "large bodies are read locally, never sent as a native RPC frame");
         assert.equal(params.itemsView, "notLoaded");

@@ -516,11 +516,11 @@ export class TranscriptCacheStorage {
   batch(threadId: string, turns: Array<{turn: AppServerTurn; seq: number}>, resources: ImageResources = {}) { transaction(this.database(),()=>{ for(const value of turns)this.storeTurn(threadId,value.turn,value.seq,encodeTurn(value.turn,resources)); }); }
   hydrate(threadId: string, turns: AppServerTurn[], resources: ImageResources = {}) { transaction(this.database(),()=>{for(const turn of turns){const row=this.turn(threadId,turn.id);if(!row)throw new Error("Transcript Turn disappeared during hydration");this.storeTurn(threadId,turn,Number(row.turn_seq),encodeTurn(turn,resources));}}); }
   append(threadId: string, turns: AppServerTurn[], next: number, resources: ImageResources = {}) { transaction(this.database(),()=>{for(const turn of turns){const row=this.turn(threadId,turn.id);this.storeTurn(threadId,turn,row?Number(row.turn_seq):next++,encodeTurn(turn,resources));}}); }
-  finish(threadId: string, watermark: string, cursor: number, identity: string, path: string, epoch: string) {
+  finish(threadId: string, watermark: string, cursor: number, identity: string, path: string, epoch: string, schema = this.schema) {
     const db=this.database();
     if(!existsSync(this.paths(threadId).turns))writeFileSync(this.paths(threadId).turns,"",{mode:0o600});
     const total=db.prepare("SELECT count(*) AS n FROM opencraft_turn_offset_index WHERE thread_id=?").get(threadId) as Row;
-    db.prepare("INSERT OR REPLACE INTO opencraft_cache_meta VALUES(?,?,?,?,?,?,?,?,?)").run(threadId,this.schema,watermark,cursor,identity,path,epoch,total.n,Date.now());
+    db.prepare("INSERT OR REPLACE INTO opencraft_cache_meta VALUES(?,?,?,?,?,?,?,?,?)").run(threadId,schema,watermark,cursor,identity,path,epoch,total.n,Date.now());
   }
   snapshot(threadId: string, turns: AppServerTurn[], source: {position:number;identity:string;path:string}, watermark: string, meta: Row|undefined, rebuild: boolean, resources: ImageResources = {}): {kind:"rebuild"|"increment";nativeBytes:number} {
     const db = this.database();

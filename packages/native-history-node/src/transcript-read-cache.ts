@@ -225,8 +225,7 @@ export class TranscriptReadCache {
     options: { storageWorkerURL?: URL; projectionSchema?: number; pageBytes?: number; hydrationTurns?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
     const cacheData = resolveCacheDataDirectory(dataDirectory);
     this.directory = join(cacheData, "cache", "transcripts");
-    this.schema = options.projectionSchema ?? (port.nativeSqliteItems ? TRANSCRIPT_NATIVE_SQLITE_SCHEMA
-      : port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
+    this.schema = options.projectionSchema ?? (port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
     this.storage = new TranscriptCacheWorker(cacheData, this.schema, options.storageWorkerURL);
     this.itemReadScheduler = options.itemReadScheduler ?? new NativeItemReadScheduler();
     this.measured = options.measured;
@@ -546,14 +545,18 @@ export class TranscriptReadCache {
     throwIfAborted(signal);
     const native = snapshotSource ? { ...snapshotSource } : await stamp(path);
     native.watermark = JSON.stringify([(snapshotSource ?? source)!.key, native.watermark]);
+    // Only the native paginated format can have been sealed against a
+    // separate SQLite projection. Legacy entries may hold item bodies too
+    // large to refetch from an unpaginated native RPC.
+    const schema = this.port.nativeSqliteItems && requireNativeProjection ? TRANSCRIPT_NATIVE_SQLITE_SCHEMA : this.schema;
     let meta = await this.storage.meta(threadId);
-    if (meta?.projection_schema_version === this.schema && meta.source_path === path
+    if (meta?.projection_schema_version === schema && meta.source_path === path
       && meta.native_watermark === native.watermark && await this.storage.exists(threadId)) {
       return { kind: "hit", nativeBytes: 0 };
     }
     let sameSource = false;
     try { sameSource = JSON.parse(meta?.native_watermark ?? "null")?.[0] === (snapshotSource ?? source)!.key; } catch { /* legacy watermark */ }
-    let rebuild = !meta || meta.projection_schema_version !== this.schema || meta.source_path !== path
+    let rebuild = !meta || meta.projection_schema_version !== schema || meta.source_path !== path
       || !sameSource
       || meta.source_identity !== native.identity || !snapshotSource && meta.source_cursor > native.position
       || !await this.storage.exists(threadId);
@@ -653,7 +656,7 @@ export class TranscriptReadCache {
       const resources = await this.prepareImages(threadId, fresh, signal);
       await this.storage.append(threadId,fresh.reverse(),Number(max.seq??-1)+1,resources);
     }
-    await this.storage.finish(threadId,native.watermark,cursor,native.identity,path,meta?.epoch??randomUUID());
+    await this.storage.finish(threadId,native.watermark,cursor,native.identity,path,meta?.epoch??randomUUID(),schema);
     return { kind: rebuild ? "rebuild" : "increment", nativeBytes: bytes };
   }
   close(): Promise<void> {
