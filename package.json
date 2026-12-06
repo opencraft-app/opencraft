@@ -375,6 +375,7 @@
     "test:convergence": "node scripts/check/test-convergence.mjs",
     "smoke:valdi-workbench-sidebar": "tsx tests/shell/valdi-workbench-sidebar.browser.ts",
     "smoke:sidebar-row-geometry": "tsx tests/shell/sidebar-row-geometry.browser.ts",
+    "smoke:server-drawer-title": "tsx tests/shell/server-drawer-title.browser.ts",
     "smoke:assets": "tsx tests/extensions/assets-view.browser.ts",
     "test:assets-service": "node scripts/check/run-test-suite.mjs --runner=node-tsx tests/suites/assets-service.txt",
     "smoke:assets-default": "tsx tests/extensions/assets-default.browser.ts",
