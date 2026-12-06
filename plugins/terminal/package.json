@@ -22,7 +22,7 @@
     "@opencraft/i18n": "0.1.0"
   },
   "devDependencies": {
-    "@types/react": "~19.3.0",
+    "@types/react": "~19.3.3",
     "typescript": "^6.0.3",
     "@types/react-dom": "~19.3.0"
   }

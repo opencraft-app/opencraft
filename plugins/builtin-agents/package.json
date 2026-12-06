@@ -9,7 +9,7 @@
     "./server-connection-identity": "./src/server-connection-identity.ts"
   },
   "dependencies": {
-    "@lobehub/icons-static-svg": "^1.104.0",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@opencraft/app-host-protocol": "0.1.0",
     "@opencraft/appserver-client": "0.1.0",
     "@opencraft/appserver-protocol": "0.1.0",
@@ -27,7 +27,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "~19.3.0",
+    "@types/react": "~19.3.3",
     "typescript": "^6.0.3"
   },
   "scripts": {
