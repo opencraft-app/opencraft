@@ -389,12 +389,14 @@ pattern and `temp` cleanup. `npm ls glob --all` resolves only 14.0.6.
 
 `@deepseek-ai/dsh-client-connection` 0.1.1-rc.2 remains affected by
 [GHSA-8m2g-8cgm-3vcp](https://github.com/advisories/GHSA-8m2g-8cgm-3vcp). The
-2026-12-06 registry check still finds no 0.1.1 patch; the latest `next` engine
-0.2.2-rc.5 and `alpha` 0.2.3-alpha.4 still require the browser launch-token
-transport (client-connection 0.2.2-rc.5 contains `BrowserAuth`), and
-`apps/local-agent-host` still consumes `/api/events.mux`, `/api/events.host`
-and the dotted RPC names. The finding needs the coordinated engine migration,
-not a dependency-only override.
+2026-12-06 registry check still finds no 0.1.1 patch. The latest `next` engine
+0.2.2-rc.5 still uses the browser launch-token transport, while the `alpha`
+0.2.3-alpha.4 line replaces it with an authentication-provider registry and a
+generic Connection RPC transport; neither is compatible with
+`apps/local-agent-host`'s `/api/events.mux`/`/api/events.host` downlinks and
+dotted RPC names, and `@deepseek-ai/dsh-host-apiproxy` has no 0.2.x release.
+The finding needs the coordinated engine migration, not a dependency-only
+override.
 
 Verified in the target workspace with Node 26.7.0 and npm 11.19.0: frozen
 `npm ci --ignore-scripts` and `npm ci` (scripts enabled) exit 0 with the
