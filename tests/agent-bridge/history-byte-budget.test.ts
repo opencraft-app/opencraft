@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { HISTORY_PAGE_BYTE_BUDGET, HISTORY_ITEM_CHUNK_BYTES } from "@opencraft/appserver-protocol";
 import { CodexTranscriptHistory } from "../../apps/opencraft-daemon/src/codex-transcript-history.js";
 import { NATIVE_HISTORY_EXPORTER } from "../../packages/native-history-node/src/native-history-exporter.js";
+import { TranscriptCacheWorker } from "../../packages/native-history-node/src/transcript-cache-worker.js";
 import { materializeNativeTurn } from "../../packages/native-history-node/src/native-history-materializer.js";
 
 async function fixture(
@@ -220,16 +221,30 @@ test("one full history request observes the completed turn after the native proj
   assert.equal((await f.read()).data[0].status, "inProgress");
   await appendFile(join(f.home, "rollout.jsonl"),
     '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn"}}\n');
-  const page = f.read({ itemsView: "full" });
-  void page.catch(() => {});
-  await new Promise(resolve => setTimeout(resolve, 100));
-  const db = new DatabaseSync(join(f.home, "thread_history_1.sqlite"));
-  db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run("thread", "turn", "answer", "agentMessage", 1,
-    JSON.stringify({ id: "answer", type: "agentMessage", text: "warm reply" }));
-  db.close();
-  f.setTurnStatus("completed");
-  await f.advanceProjection();
-  const result = await page;
+  const headers = f.headers;
+  const checkProgress = TranscriptCacheWorker.prototype.assertNativeProgress;
+  let caughtUp = false;
+  t.mock.method(TranscriptCacheWorker.prototype, "assertNativeProgress", async function (
+    this: TranscriptCacheWorker, ...args: Parameters<typeof checkProgress>
+  ) {
+    try {
+      return await checkProgress.apply(this, args);
+    } catch (error) {
+      assert.equal((error as { code?: number }).code, -32073);
+      assert.equal(f.headers, headers, "no header was acquired while the projection lagged");
+      assert.equal(caughtUp, false);
+      const db = new DatabaseSync(join(f.home, "thread_history_1.sqlite"));
+      db.prepare("INSERT INTO thread_items VALUES(?,?,?,?,?,?)").run("thread", "turn", "answer", "agentMessage", 1,
+        JSON.stringify({ id: "answer", type: "agentMessage", text: "warm reply" }));
+      db.close();
+      f.setTurnStatus("completed");
+      await f.advanceProjection();
+      caughtUp = true;
+      throw error;
+    }
+  });
+  const result = await f.read({ itemsView: "full" });
+  assert.equal(caughtUp, true);
   assert.equal(result.data[0].status, "completed");
   assert.equal(result.data[0].items.at(-1).text, "warm reply");
 });
