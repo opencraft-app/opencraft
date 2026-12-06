@@ -209,17 +209,24 @@ export class PiDurableSession {
     this.storage = this.options.ephemeral ? new MemoryStorage() : await openNodeSqliteStorage(this.options.file);
     const models = this.options.models;
     const routeFetch = this.options.releaseSmokeModelFetch;
-    const scopedModels = routeFetch ? new Proxy(models, { get: (target, prop) => {
+    const scopedModels = new Proxy(models, { get: (target, prop) => {
       if (prop === "streamSimple") return (model: Parameters<typeof models.streamSimple>[0],
-        input: Parameters<typeof models.streamSimple>[1], options?: Parameters<typeof models.streamSimple>[2]) =>
-        target.streamSimple(model, input, { ...options, fetch: async (request, init) => {
-          const inputId = await this.liveInputId(context, true);
+        input: Parameters<typeof models.streamSimple>[1], options?: Parameters<typeof models.streamSimple>[2]) => {
+        // Associate retries with the run that made this SDK call, not a later live input.
+        const originalInput = this.liveInputId(context, true);
+        void originalInput.catch(() => {}); // Some adapters never reach fetch.
+        return target.streamSimple(model, input, { ...options, fetch: async (request, init) => {
+          const inputId = await originalInput;
           const send = options?.fetch ?? fetch;
-          return (inputId ? routeFetch(this.options.threadId, inputId, send) : send)(request, init);
+          if (inputId === null) return send(request, init);
+          if (!routeFetch || await this.liveInputId(context, true) !== inputId)
+            throw Error("Pi release smoke model is unavailable");
+          return routeFetch(this.options.threadId, inputId, send)(request, init);
         } });
+      };
       const value: unknown = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
-    } }) : models;
+    } });
     this.harness = await Harness.open(this.storage, { models: scopedModels, registry, settings: shellQueueModes, env: target => {
       const cwd = target.cwd ?? this.options.cwd;
       const snapshot = this.environmentSnapshot();

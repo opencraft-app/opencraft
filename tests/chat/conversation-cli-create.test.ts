@@ -33,7 +33,9 @@ import { projectedItemsPage, projectedTurnsPage } from "@opencraft/appserver-cli
 
 test("DSH creation accepts the native DSH default and refuses an older mixed Host with a different default", async t => {
   let defaultEngine = "dsh";
+  let scopedCatalog = true;
   let lostFirstResponse = false;
+  const model = "dsh-model:fixture:enabled";
   const nativeMethods: string[] = [];
   const host = new AppHostServer({ logicalClientRouting: true, physicalHostLifetime: "server",
     createTransport: () => new MemoryTransport({ server: { receive(raw, peer) {
@@ -41,10 +43,13 @@ test("DSH creation accepts the native DSH default and refuses an older mixed Hos
       if (id === undefined) return;
       if (method !== "initialize") nativeMethods.push(method);
       assert.equal(params?.opencraftExecutionEngine, undefined);
+      if (method === "thread/start" && params.model !== undefined) assert.equal(params.model, model);
       const result = method === "initialize" ? { capabilities: { extensions: {
         "opencraft/dsh-thread-start": { version: 1 },
         "opencraft/execution-engines": { version: 1, defaultEngine, providers: [{ id: "pi" }] },
-      } } } : method === "thread/start" ? { thread: { id: "native-dsh", ephemeral: false } } : { turn: { id: "first" } };
+        ...(scopedCatalog ? { "opencraft/scoped-model-catalog": { version: 1 } } : {}),
+      } } } : method === "model/list" ? { data: [{ model, agentId: "dsh" }], nextCursor: null }
+        : method === "thread/start" ? { thread: { id: "native-dsh", ephemeral: false } } : { turn: { id: "first" } };
       const outcome = method === "turn/start" && lostFirstResponse
         ? { error: { code: -32000, data: { resultUnknown: true } } } : { result };
       peer.send(JSON.stringify({ id, __opencraftClient, ...outcome }));
@@ -54,6 +59,16 @@ test("DSH creation accepts the native DSH default and refuses an older mixed Hos
   const execution = createRoutedConversationExecution(() => host, { machineId: "fixture", engines: ["dsh", "pi"] });
   const target = { serverId: "server:fixture:dsh", cwd: tmpdir() };
   const context = { sender: null, resourceOwner: { id: "fixture", assertCurrent() {} } };
+  assert.deepEqual(await execution.selectableManagedModels!(context), new Set([target.serverId]));
+  scopedCatalog = false;
+  assert.deepEqual(await execution.selectableManagedModels!(context), new Set());
+  await assert.rejects(execution.create!({ ...target, model }, "hello", "missing-catalog", context), { code: "unsupported_capability" });
+  assert.deepEqual(nativeMethods, ["model/list"]);
+  nativeMethods.length = 0;
+  scopedCatalog = true;
+  assert.equal((await execution.create!({ ...target, model }, "hello", "native-explicit-model", context)).firstMessageState, "submitted");
+  assert.deepEqual(nativeMethods, ["model/list", "thread/start", "turn/start"]);
+  nativeMethods.length = 0;
   assert.equal((await execution.create!(target, "hello", "native-default", context)).firstMessageState, "submitted");
   assert.deepEqual(nativeMethods, ["thread/start", "turn/start"]);
   defaultEngine = "pi";

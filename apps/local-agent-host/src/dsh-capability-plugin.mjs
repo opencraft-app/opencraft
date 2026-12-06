@@ -111,18 +111,25 @@ export async function apply(ctx, config) {
     const capabilities = new RemoteSessionCapabilities(dataDirectory, serverId);
     const active = new AsyncLocalStorage();
     const symbol = Symbol.for("opencraft.dsh.release-smoke.v1");
+    const isCanarySource = source => typeof source?.rpcId === "string" && source.rpcId.startsWith("opencraft-smoke-");
+    const originalInput = (events, start) => start < 0 ? undefined : events.slice(start + 1).find(event =>
+      event.type === "user/message" && ["user", "human"].includes(event.data.source?.kind))?.data.source;
     globalThis[symbol] = {
-      isCanarySource: source => typeof source?.rpcId === "string" && source.rpcId.startsWith("opencraft-smoke-"),
+      isCanarySource,
+      isCanaryTurn(session) {
+        const events = session.events;
+        const start = events.findLastIndex(event => event.type === "turn/start" || event.type === "turn/end");
+        return events[start]?.type === "turn/start" && isCanarySource(originalInput(events, start));
+      },
       // Bind only the actual model request in the current native generation.
       // The rpc id comes from the accepted user event, not the session id or latest prompt.
       stream(session, turn, source) {
         const sessionId = String(session.id ?? session.header.id);
         const events = session.events;
         const start = events.findLastIndex(event => event.type === "turn/start" && event.data.turn === turn);
-        const original = start < 0 ? undefined : events.slice(start + 1).find(event =>
-          event.type === "user/message" && ["user", "human"].includes(event.data.source?.kind));
-        const rpcId = original?.data?.source?.rpcId;
-        if (typeof rpcId !== "string" || !rpcId.startsWith("opencraft-smoke-")) return source();
+        const original = originalInput(events, start);
+        if (!isCanarySource(original)) return source();
+        const rpcId = original.rpcId;
         const proof = smokeInputs.get(rpcId);
         if (!proof || proof.sessionId !== sessionId || logicalThread(sessionId) !== proof.threadId)
           throw Error("DSH release smoke input association is unavailable");

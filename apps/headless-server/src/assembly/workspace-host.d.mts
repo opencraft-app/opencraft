@@ -215,6 +215,11 @@ export interface WorkspaceHostAssembly {
     anonymousDeployment: boolean;
     actorCollaboration: unknown;
     threadOrchestration: unknown;
+    releaseSmokeModel?: (
+      session: import("@opencraft/session-capabilities").CapabilitySession,
+      action: "admit" | "retire",
+      key: string,
+    ) => Promise<boolean>;
     /** Creates the listener (not yet listening); the root supplies its descriptor and CLI paths ahead of `handlers`. */
     createCapabilityMcp(
       registry: SessionCapabilities,

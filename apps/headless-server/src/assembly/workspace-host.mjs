@@ -495,11 +495,13 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       anonymousDeployment,
       actorCollaboration,
       threadOrchestration,
+      releaseSmokeModel,
       createCapabilityMcp,
       openExecutionCli,
       startCodexEngineHost,
     }) {
       capabilityMcp = createCapabilityMcp(capabilities, capabilityKey, capabilityBindings, {
+        ...(releaseSmokeModel ? { releaseSmokeModel } : {}),
         hostGit: async (session) => {
           if (
             session.serverId !== conversationExecution.serverForHost("opencraft-server", session.threadId) ||

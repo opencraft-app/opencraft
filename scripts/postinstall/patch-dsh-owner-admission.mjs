@@ -15,6 +15,10 @@ export const ownerAdmissionEdits = {
     // request for an automatic title is not part of the admitted generation.
     ['if (registration !== void 0 && !registration.closing) {\n\t\t\tconst messages = collectSessionTitleMessages', 'if (registration !== void 0 && !registration.closing && !globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.isCanarySource(event.data.source)) {\n\t\t\tconst messages = collectSessionTitleMessages'],
   ],
+  'dsh-compaction-basic': [
+    // Keep the canary's retained history intact and do not run auxiliary inference.
+    ['async compactIfNeeded(agent, trigger, signal) {\n', 'async compactIfNeeded(agent, trigger, signal) {\n\t\tif (globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.isCanaryTurn(agent.session)) return null;\n'],
+  ],
   'dsh-llm-deepseek': [
     ['...attributionHeaders(),\n\t\t\t"x-deepseek-harness-user-id"', '...attributionHeaders(),\n\t\t\t...globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.headers(connection.baseURL),\n\t\t\t"x-deepseek-harness-user-id"'],
   ],

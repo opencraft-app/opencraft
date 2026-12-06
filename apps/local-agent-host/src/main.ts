@@ -751,9 +751,9 @@ export async function startLocalAgentHost(
       ? {
           policy: rawInputs.policy,
           receipt: (threadId, inputId, includeCompletion) => options.ownerHandoff!.run(() => rawInputs.receipt(threadId, inputId, includeCompletion), true),
-          submit: (threadId, inputId, text, canAdmit, permissionSnapshot) =>
+          submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) =>
             options.ownerHandoff!.run(() =>
-              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot),
+              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot, releaseSmoke),
             ),
         }
       : rawInputs;
@@ -817,6 +817,8 @@ export async function startLocalAgentHost(
     drainThreads = async () => {
       await interrupted.close();
       await schedules?.close();
+      // No paced delta should reference the catalog once its owner drains.
+      adapter.stopPresentation();
       await drainLifecycle?.();
     };
     const restartBudget = new DshRestartBudget();

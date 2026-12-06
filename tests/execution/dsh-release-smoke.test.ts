@@ -99,20 +99,24 @@ test(
       await rm(directory, { recursive: true, force: true });
     });
     const notifications: any[] = [];
-    const pending = new Map<number, (value: any) => void>();
     let id = 0;
     const call = (method: string, params: object) =>
       new Promise<any>((accept, reject) => {
         const request = ++id;
+        const connection = socket!;
+        const receive = (raw: WebSocket.RawData) => {
+          const frame = JSON.parse(String(raw));
+          if (frame.id !== request) return;
+          clearTimeout(timer);
+          connection.off("message", receive);
+          frame.error ? reject(Error(frame.error.message)) : accept(frame.result);
+        };
         const timer = setTimeout(() => {
-          pending.delete(request);
+          connection.off("message", receive);
           reject(Error(method + " timed out"));
         }, 15_000);
-        pending.set(request, (frame) => {
-          clearTimeout(timer);
-          frame.error ? reject(Error(frame.error.message)) : accept(frame.result);
-        });
-        socket!.send(JSON.stringify({ id: request, method, params }));
+        connection.on("message", receive);
+        connection.send(JSON.stringify({ id: request, method, params }));
       });
     const open = async () => {
       host = await startLocalAgentHost({
@@ -126,11 +130,6 @@ test(
       socket.on("message", (raw) => {
         const frame = JSON.parse(String(raw));
         if (frame.method) notifications.push(frame);
-        const callback = pending.get(frame.id);
-        if (callback) {
-          pending.delete(frame.id);
-          callback(frame);
-        }
       });
       await once(socket, "open");
       await call("initialize", { clientInfo: { name: "native-dsh-test", version: "1" }, capabilities: {} });

@@ -116,6 +116,7 @@ export function callConversationHost(appHost, binding, requestId, method, params
                     : [-32600,-32601,-32602].includes(frame.error.code) ? {status:400} : {}
                   : {}) })); }
               if (frame.id === 'init') {
+                if (method === 'initialize' && !selectRequest && !followRequest) return finish(null, frame.result);
                 if(trustedOrchestration && method==='thread/name/set' && !submissionContext.orchestrationCanAdmit())
                   return finish(Object.assign(new Error('Orchestration delegation revoked'),{status:403}));
                 const selected = selectRequest?.(frame.result) ?? { method, params };
@@ -248,15 +249,22 @@ async function requireManagedModel(invoke, engine, model) {
   throw fault(503, 'model_catalog_unavailable');
 }
 
-function managedThreadStart(initialized, workspace, permission, engine, model) {
+function managedCreationCapabilities(initialized, engine) {
   const extensions = initialized?.capabilities?.extensions;
   const routing = extensions?.['opencraft/execution-engines'];
   const canSelectEngine = routing?.version === 1 && routing.threadStartRouting === true;
   const nativeDsh = engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version === 1
     && (routing === undefined || routing?.version === 1 && routing.defaultEngine === 'dsh');
-  if (model !== undefined && (!canSelectEngine || extensions?.['opencraft/scoped-model-catalog']?.version !== 1
-    || (engine === 'pi' && !routing.providers?.some(provider => provider.id === engine && provider.modelPrefix === 'pi:'))
-    || (engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version !== 1)))
+  const canSelectModel = (canSelectEngine || nativeDsh) && extensions?.['opencraft/scoped-model-catalog']?.version === 1
+    && (engine === 'pi'
+      ? Array.isArray(routing?.providers) && routing.providers.some(provider => provider?.id === engine && provider.modelPrefix === 'pi:')
+      : engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version === 1);
+  return { canSelectEngine, nativeDsh, canSelectModel };
+}
+
+function managedThreadStart(initialized, workspace, permission, engine, model) {
+  const { canSelectEngine, nativeDsh, canSelectModel } = managedCreationCapabilities(initialized, engine);
+  if (model !== undefined && !canSelectModel)
     throw fault(409, 'unsupported_capability');
   if (!canSelectEngine && !nativeDsh)
     throw fault(400, 'creation_rejected');
@@ -573,6 +581,14 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       ...(receipt.completion ? { completion: { version: 1, turnId: receipt.turnId, status: receipt.completion, text: '' } } : {}) };
   };
   return { ...primary, servers:descriptors, owns:serverId=>ports.has(serverId), serverForHost,
+    async selectableManagedModels(context) {
+      const managed = descriptors.filter(server => server.engine && supportsEmployeeCli(server.engine));
+      if (!managed.length) return new Set();
+      const initialized = await callConversationHost(getAppHost(), { hostId: agentHostId, threadId: '' },
+        'model-creation-capabilities', 'initialize', {}, context, 5_000).catch(() => undefined);
+      return new Set(managed.filter(server => managedCreationCapabilities(initialized, server.engine).canSelectModel)
+        .map(server => server.serverId));
+    },
     directory: () => ({instanceId:machineId, servers:descriptors.map(server => ({serverId:server.serverId,label:server.label,
       engine:server.engine ?? 'codex', connectionState: ['recovering','unavailable'].includes(getAppHost()?.hostExecutionState?.(server.hostId))
         ? 'unavailable' : getAppHost()?.hostState(server.hostId) === 'open' ? 'ready' : 'unknown',

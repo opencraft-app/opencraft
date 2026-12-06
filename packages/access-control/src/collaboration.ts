@@ -50,6 +50,7 @@ export interface ConversationExecutionPort {
   serverForThread?(threadId: string): string;
   discover?(search: string, cursor: string | null, suggestions?: { limit: number; sourceThreadId?: string }): Promise<{ conversations: { ref: ConversationRef; title: string; cwd?: string | null; updatedAt?: number }[]; nextCursor: string | null }>;
   directory?(): { instanceId: string; servers: ConversationServer[] };
+  selectableManagedModels?(context: TransportSubmissionContext): Promise<ReadonlySet<string>>;
   projects?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationProjectPage>;
   models?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationModelPage>;
   options?(ref: ConversationRef, context: TransportSubmissionContext): Promise<ConversationExecutionOptions>;
@@ -1169,7 +1170,16 @@ export class Collaboration {
       if (command === 'list' && input.reference !== undefined) this.assertAutomationListAccess(context, input.reference);
       return this.automations.command({ context }, command, input, args.idempotencyKey, assertCurrent);
     }
-    if (action === 'servers') { fields(args, []); return this.servers(context); }
+    if (action === 'servers') {
+      fields(args, []);
+      const directory = this.servers(context);
+      if (!this.execution.selectableManagedModels) return directory;
+      const selectable = await this.execution.selectableManagedModels({ ...submission,
+        sender: submission?.sender ?? null, actorContext: context });
+      const current = this.servers(context);
+      return { ...current, servers: current.servers.map(server => server.engine !== 'dsh' && server.engine !== 'pi' ? server
+        : { ...server, capabilities: { ...server.capabilities, createModel: selectable.has(server.serverId) } }) };
+    }
     if (action === 'projects') return this.projects(context, args, submission);
     if (action === 'models') return this.models(context, args, submission);
     if (action === 'activeThreads') return this.activeThreads(context, args, submission);

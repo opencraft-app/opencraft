@@ -575,7 +575,8 @@ export class DshAppServerAdapter {
     }
   }
 
-  async close(): Promise<void> { this.admission?.failAll(new Error("Local host closed")); this.abort.abort(); this.presentation.close(); this.interactions.close(); this.liveTools.clear(); this.latestTurns.clear(); this.sinks.clear(); await this.transcriptCache?.close(); }
+  stopPresentation(): void { this.presentation.close(); }
+  async close(): Promise<void> { this.admission?.failAll(new Error("Local host closed")); this.abort.abort(); this.stopPresentation(); this.interactions.close(); this.liveTools.clear(); this.latestTurns.clear(); this.sinks.clear(); await this.transcriptCache?.close(); }
 
   engineUnavailable(error: Error): void {
     this.interactions.markSourceUnavailable();

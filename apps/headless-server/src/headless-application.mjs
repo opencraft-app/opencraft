@@ -618,6 +618,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const capabilityKey=lateCapabilityKey.bind(await installation.openCapabilitySigningKey(fileKeyMaterial(dataDirectory)));
     const { capabilityMcp, connectedExecutionCli, codexEngineHost, bridgeSessionMcp } = await workspaceHost.openCapabilityMcp({
       capabilityKey, capabilityBindings, conversationExecution, anonymousDeployment, actorCollaboration, threadOrchestration,
+      releaseSmokeModel: releaseSmokeRouting
+        ? (session, action, key) => releaseSmokeRouting.manageHostRoute(actorCollaboration, session, action, key)
+        : undefined,
       createCapabilityMcp: (registry, key, bindings, handlers) => new SessionCapabilityMcp(registry, key, bindings, {
         descriptorPath:join(dataDirectory,'session-capabilities.json'), retainEndpoint: true,
         cliDirectory:options.threadCliDirectory ?? join(dataDirectory,'thread-cli'), ...handlers }),

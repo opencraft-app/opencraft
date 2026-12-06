@@ -416,7 +416,9 @@ export class PiEngine {
       if (delivered) return delivered;
       throw new Error("Pi queue changed or the thread is still active");
     }
+    const unavailableSmoke = item.releaseSmoke && !this.options.releaseSmokeModelFetch;
     try {
+      if (unavailableSmoke) throw Error("Pi release smoke model is unavailable");
       await this.refreshHostTools(session, item.clientId ?? undefined);
       const owner = this.queueOwners.get(item.id);
       if (owner) this.attach(session, owner);
@@ -447,6 +449,7 @@ export class PiEngine {
         if (session.active?.id === item.id && session.active._queueAdmission) session.active = undefined;
         await native.settleQueue(item.id, true);
       }
+      if (unavailableSmoke) await native.changeQueue("pause");
       await this.refresh(session); throw error;
     }
   }
