@@ -671,6 +671,13 @@ jobs:
       - run: npm run test:codex-core
         if: always() && steps.dependencies.outcome == 'success' && matrix.part == 'platform'
         timeout-minutes: 10
+      - name: Native Codex Goal maintenance
+        if: always() && steps.dependencies.outcome == 'success' && matrix.part == 'platform'
+        timeout-minutes: 5
+        run: |
+          npm ci --prefix runtime/codex --workspaces=false --no-audit --no-fund
+          native_cli=( "$PWD"/runtime/codex/node_modules/@openai/codex-linux-x64/vendor/*/bin/codex )
+          OPENCRAFT_TEST_NATIVE_CLI="${native_cli[0]}" node --import tsx --test --test-name-pattern='stock Native defers an active Goal' tests/execution/codex-core.test.ts
       - run: npm run test:agent-bridge
         if: always() && steps.dependencies.outcome == 'success' && matrix.part == 'platform'
         timeout-minutes: 10

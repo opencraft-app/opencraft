@@ -4048,9 +4048,10 @@ export class CodexEngineAdapter implements DuplexTransport {
     const timer = setTimeout(() => {
       this.goalContinuationTimers.delete(threadId);
       void this.withThreadOperation(threadId, async () => {
-        if (this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
+        if (this.admissionPaused() || this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
           || !this.activeGoalThreads.has(threadId) || this.activeTurns.has(threadId)) return;
-        if (this.bridgeThreadRequest(threadId)) {
+        const bridge = this.bridgeThreadRequest(threadId);
+        if (bridge) {
           if (await this.bridgeQueuePending(threadId)) return;
           const thread = record(record(await this.continuationRequest("thread/read", threadId, { includeTurns: false })).thread);
           if (thread.archived || thread.ephemeral || thread.canAcceptDirectInput === false ||
@@ -4060,9 +4061,12 @@ export class CodexEngineAdapter implements DuplexTransport {
         }
         const result = record(await this.continuationRequest("thread/goal/get", threadId));
         this.noteGoal(threadId, result.goal);
-        if (this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
+        const admit = () => !this.admissionPaused() && !this.closeOperation;
+        if (!admit() || this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
           || !this.activeGoalThreads.has(threadId) || this.activeTurns.has(threadId)) return;
-        await this.continuationRequest("thread/goal/set", threadId, { status: "active" });
+        const params = { threadId, status: "active" };
+        if (bridge) await bridge("thread/goal/set", params, admit);
+        else await this.requestPhysical("thread/goal/set", params, undefined, undefined, undefined, admit);
       }).catch(error => this.diagnostic({ event: "goal-continuation-failed", threadId, reason: errorMessage(error) }));
     }, 150);
     timer.unref();

@@ -13,7 +13,8 @@ import {
 } from "@opencraft/account-pool-host";
 
 import { observeOwnedChildExecution } from "@opencraft/execution-environment/native-execution-origin";
-import { nativeReady, removeStaleSocket } from "./native-process.js";
+import { nativeOwnerRequest, nativeReady, removeStaleSocket } from "./native-process.js";
+import { startGoalMaintenance } from "./goal-maintenance.js";
 import { startSplitCodexCore } from "./split-core.js";
 
 export interface CodexCoreOptions extends CodexAccountServiceOptions {
@@ -47,6 +48,7 @@ export async function startCodexCore(options: CodexCoreOptions) {
   let ownsControl = false;
   let ownsNative = false;
   let authSocket: WebSocket | null = null;
+  let goals: ReturnType<typeof startGoalMaintenance> | undefined;
   const server = createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");
     res.setHeader("cache-control", "no-store");
@@ -92,6 +94,7 @@ export async function startCodexCore(options: CodexCoreOptions) {
 
   const close = (): Promise<void> => closing ??= (async () => {
     health = null;
+    await goals?.close();
     authSocket?.terminate();
     if (ownsControl) await new Promise<void>(resolve => server.close(() => resolve()));
     if (child && child.exitCode === null && child.signalCode === null) {
@@ -153,6 +156,7 @@ export async function startCodexCore(options: CodexCoreOptions) {
     });
     await chmod(options.endpoint, 0o600);
     if (startupError) throw startupError;
+    goals = startGoalMaintenance(options.dataDirectory, (method, params) => nativeOwnerRequest(authSocket!, method, params));
     return { endpoint: options.endpoint, health, close };
   } catch (error) { await close(); throw error; }
 }

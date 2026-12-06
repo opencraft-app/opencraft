@@ -166,10 +166,20 @@ APP Server／单 `CODEX_HOME`。不中断升级的计划后继是 WorkspaceHost 
 
 维护准入由连接 Core 的本地 Codex Host 拥有：在该 Host 的 `dataDirectory` 创建
 `codex-admission.paused`，会立即拒绝新的 Thread/fork、Turn、队列输入、goal、独立命令和协作提交；
-移除文件恢复。现有 Turn、已接纳队列、goal 的执行与取消、查询及审批回复继续；只改变
+移除文件恢复。现有 Turn、已接纳队列、取消、查询及审批回复继续；只改变
 status 的 goal 暂停/完成仍允许，夹带 objective/budget 修改仍视为新提交。不靠断连接或
 杀进程排空。计划触发器保留 waiting 状态，在恢复准入后重试。该文件不放在
 Core 的临时 RuntimeDirectory，Core 重启不会意外恢复准入；正常 payload 安装不覆盖它。
+
+原生 Goal 会绕过 Host 的 RPC 准入自行续轮。Native AppServer owner 观察同一标记，
+优先对已加载会话执行 `thread/goal/set` 暂停，再检查持久会话目录。它不打断现有 Turn，
+也不改 objective 或 budget。标记建立与 Native 确认暂停之间不是原子操作，排空仍须核对实际
+Turn 和执行回执。移除标记后，owner 只激活它已确认暂停、且版本仍匹配的 Goal；
+原本已暂停的 Goal 不在清单中。owner 在数据目录以 `codex-maintenance-goals.json`
+保存暂停回执，重启不会清除回执或标记。Native 协议不公开 Goal UUID，因此清单按会话、
+创建时间和定义指纹识别 Goal，并核对暂停时的 Native 更新时间。未确认送达的暂停须人工
+核对，不自动激活。严格工作区授权仍适用：需要可信工作区授权的冷会话由原有入口加载，
+维护 owner 不自行越权加载。
 
 初始化的 `opencraft.codex-maintenance` capability 提供只读
 `opencraft/codex/maintenance/read`，返回准入状态、在途提交、排队输入、历史 unknown、
