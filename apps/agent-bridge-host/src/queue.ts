@@ -74,6 +74,13 @@ type PreparedLaunch = {
   sessionMcp?: Record<string, unknown> | null;
   permissions?: Record<string, unknown>;
 };
+type StagedStart = {
+  readonly result: Promise<unknown>;
+  settledAt?: number;
+};
+const startReceiptKey = (route: string, id: unknown) => JSON.stringify([route, id]);
+const STAGED_START_RETENTION_MS = 120_000;
+const STAGED_START_LIMIT = 1024;
 /** Dispatch and recovery must address the same durable receipt for a queue attempt. */
 export function queuedCommandId(
   kind: "start" | "steer",
@@ -106,6 +113,8 @@ export class HostQueue {
   private readonly listScopes = new Map<string, Set<string | null>>();
   private closed = false;
   private readonly prepared = new Map<string, PreparedLaunch>();
+  private readonly stagedStarts = new Map<string, StagedStart>();
+  private readonly stagingRoutes = new Set<string>();
   constructor(
     private readonly storage: Storage,
     private readonly port: HostQueuePort,
@@ -115,6 +124,8 @@ export class HostQueue {
   }
   close(): void {
     this.closed = true;
+    this.stagedStarts.clear();
+    this.stagingRoutes.clear();
   }
 
   private exclusive<T>(route: string, work: () => Promise<T>): Promise<T> {
@@ -324,10 +335,55 @@ export class HostQueue {
     }
   }
   async request(route: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (method === "thread/queue/start-result") {
+      const attempt = this.stagedStarts.get(startReceiptKey(route, params.startReceiptId));
+      if (!attempt) return { state: "missing" };
+      if (attempt.settledAt === undefined) return { state: "pending" };
+      try {
+        return { state: "accepted", result: await attempt.result };
+      } catch (error) {
+        const { code, kind, data } = object(error);
+        return typeof code === "number" && typeof kind === "string" && error instanceof Error
+          ? { state: "refused", error: { code, kind, data, message: error.message } }
+          : { state: "unknown" };
+      }
+    }
     if (method === "thread/queue/start-ready") {
       // Read the Host's custody before the Gateway reserves an execution.
       // Do not queue behind history reconciliation: a busy Thread needs no preparation.
-      return { ready: await this.port.isIdle(route) };
+      return {
+        ready: await this.port.isIdle(route) && !this.stagingRoutes.has(route),
+        retainsStartReceipts: true,
+      };
+    }
+    if (method === "thread/queue/start" && params.startReceiptId !== undefined) {
+      const { startReceiptId, ...staged } = params;
+      if (typeof startReceiptId !== "string" || !/^[0-9a-f-]{36}$/u.test(startReceiptId) ||
+          !object(staged.environmentLaunch).key)
+        throw new QueueRequestError(-32602, "Invalid queue start receipt");
+      const key = startReceiptKey(route, startReceiptId);
+      const previous = this.stagedStarts.get(key);
+      if (previous) return previous.result;
+      if (this.stagingRoutes.has(route))
+        throw new QueueRequestError(-32600, "Queued message is already being dispatched");
+      const now = Date.now();
+      for (const [key, value] of this.stagedStarts)
+        if (value.settledAt !== undefined && value.settledAt + STAGED_START_RETENTION_MS < now)
+          this.stagedStarts.delete(key);
+      if (this.stagedStarts.size >= STAGED_START_LIMIT)
+        throw new QueueRequestError(-32600, "Queue start receipts are busy");
+      // Keep the exact operation independent of the HTTP caller. A readback
+      // joins this promise; it never reclaims or dispatches the queue row.
+      const result = Promise.resolve().then(() => this.request(route, method, staged));
+      const attempt: StagedStart = { result };
+      this.stagedStarts.set(key, attempt);
+      this.stagingRoutes.add(route);
+      const settled = () => {
+        attempt.settledAt = Date.now();
+        this.stagingRoutes.delete(route);
+      };
+      void result.then(settled, settled);
+      return result;
     }
     if (method === "thread/queue/fail") {
       const id = typeof params.queuedSubmissionId === "string" ? params.queuedSubmissionId : "";

@@ -998,20 +998,54 @@ export class BridgeGatewaySession {
     };
   }
   /** Read the Host's start fence without asking it to claim an input. */
-  async queueStartReady(threadId: string): Promise<boolean | undefined> {
+  async queueStartReady(threadId: string): Promise<{ ready: boolean; retainsStartReceipts: boolean } | undefined> {
     try {
       const result = await this.rpc("/queue", {
         serverId: this.ports.serverId, threadId, method: "thread/queue/start-ready", params: {},
       });
-      const ready = record(result)?.ready;
+      const reply = record(result);
+      const ready = reply?.ready;
       if (typeof ready !== "boolean") throw Error("Invalid queue start readiness");
-      return ready;
+      return { ready, retainsStartReceipts: reply?.retainsStartReceipts === true };
     } catch (error) {
       // A Gateway restart can attach to an older, still-running Host. It
       // still enforces the authoritative idle check in thread/queue/start.
       const refusal = error as { code?: number; kind?: string } | null;
       if (refusal?.code === -32601 && refusal.kind === "unsupported") return undefined;
       throw error;
+    }
+  }
+
+  /** Wait for the original start when its private HTTP response is lost. */
+  async startQueued(threadId: string, params: Record<string, unknown>, retainsStartReceipts: boolean): Promise<unknown> {
+    if (!retainsStartReceipts) return this.queue(threadId, "thread/queue/start", params);
+    const startReceiptId = crypto.randomUUID();
+    try {
+      return await this.queue(threadId, "thread/queue/start", { ...params, startReceiptId });
+    } catch (cause) {
+      if (typeof (cause as { kind?: unknown } | null)?.kind === "string") throw cause;
+      // The Host may still be reading history or awaiting Native. Query the
+      // original owner without posting another start or staging a new lease.
+      const deadline = performance.now() + 75_000;
+      while (!this.closed && performance.now() < deadline) {
+        const reply = record(await this.rpc("/queue", {
+          serverId: this.ports.serverId, threadId, method: "thread/queue/start-result", params: { startReceiptId },
+        }).catch(() => null));
+        if (reply?.state === "accepted") {
+          // Match the direct queue reply: project committed Turn identities
+          // before the caller reads the result.
+          await this.pull().catch(() => {});
+          return reply.result;
+        }
+        if (reply?.state === "unknown") throw cause;
+        if (reply?.state === "refused") {
+          const error = record(reply.error);
+          if (typeof error?.message === "string" && typeof error.kind === "string" && typeof error.code === "number")
+            throw Object.assign(Error(error.message), { code: error.code, kind: error.kind, data: error.data });
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      throw cause;
     }
   }
 

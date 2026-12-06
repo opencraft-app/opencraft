@@ -801,13 +801,13 @@ test("real gateway process restart leaves independent Host/bridge PID and Turn r
   const startReady = () => rpc(descriptor.url, "/queue", {
     serverId: "server-1", threadId: "thread-1", method: "thread/queue/start-ready", params: {},
   });
-  assert.deepEqual(await startReady(), { ready: true });
+  assert.deepEqual(await startReady(), { ready: true, retainsStartReceipts: true });
   await rpc(descriptor.url, "/command", command("start", "turn/start", { hold: true }));
   await until(
     () => rpc(descriptor.url, "/command?id=start"),
     (r) => r.state === "accepted",
   );
-  assert.deepEqual(await startReady(), { ready: false });
+  assert.deepEqual(await startReady(), { ready: false, retainsStartReceipts: true });
   const refusedStart = await fetch(descriptor.url + "/queue", {
     method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({ serverId: "server-1", threadId: "thread-1", method: "thread/queue/start",
@@ -830,7 +830,7 @@ test("real gateway process restart leaves independent Host/bridge PID and Turn r
     () => rpc(descriptor.url, "/events?cursor=" + first.events.at(-1).seq),
     (events) => events.some((e: any) => e.payload.event?.kind === "turn.completed"),
   );
-  assert.deepEqual(await startReady(), { ready: true });
+  assert.deepEqual(await startReady(), { ready: true, retainsStartReceipts: true });
   gateway = child("gateway-process.ts", env);
   await once(gateway, "message");
   answer = once(gateway, "message");
