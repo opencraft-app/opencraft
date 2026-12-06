@@ -1,3 +1,4 @@
+import { startGoalMaintenance } from "./goal-maintenance.js";
 import { privateWorkspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy, type CodexExecutionSandbox, type CodexWorkspaceResolver } from "./execution-sandbox.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -85,6 +86,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
   let child: ChildProcessWithoutNullStreams | undefined;
   let control: Awaited<ReturnType<typeof startControlServer>> | undefined;
   let authSocket: Awaited<ReturnType<typeof nativeReady>> | undefined;
+  let goals: ReturnType<typeof startGoalMaintenance> | undefined;
   let admission: ExecutionAdmissionReader | undefined;
   let environment: CodexEnvironmentLaunch | undefined;
   let ownsNative = false, failed = false, ready = false;
@@ -114,7 +116,10 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     ready = false; clearInterval(healthTimer);
     lifecycle?.({event: "owner-stop", reason: "owner-close"});
     try {
-      await control?.close(); await relay?.close(); environment?.close(); await admission?.close(); authSocket?.terminate();
+      const closingGoals = goals?.close();
+      await control?.close(); await relay?.close(); environment?.close(); await admission?.close();
+      await closingGoals;
+      authSocket?.terminate();
       if (child && child.exitCode === null && child.signalCode === null) await new Promise<void>(resolve => {
         const timer = setTimeout(() => child?.kill("SIGKILL"), 2_000);
         child!.once("close", () => { clearTimeout(timer); resolve(); }); child!.kill("SIGTERM");
@@ -218,10 +223,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
         },
       });
     }
-    relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
-      history: { home: runtimeRoot, directory: dataDirectory },
-      ...(environment ? { environment } : {}),
-      ...(options.executionSandbox ? { requestPolicy: options.workspaceAuthoritySocket ? privateWorkspaceExecutionPolicy({
+    const requestPolicy = options.executionSandbox ? options.workspaceAuthoritySocket ? privateWorkspaceExecutionPolicy({
         socketPath: options.workspaceAuthoritySocket, token: options.authToken,
         readThread: threadId => nativeOwnerRequest(authSocket!, "thread/read", { threadId, includeTurns: false }),
         projectlessRoot: options.projectlessWorkspaceDirectory ?? join(dataDirectory, "projectless-workspaces"),
@@ -232,11 +234,19 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
         options.resolveWorkspace,
         (method, params) => nativeOwnerRequest(authSocket!, method, params, 50_000),
         async () => { if (!await executable()) throw new Error("Execution environment unavailable"); },
-      ) } : {}),
+      ) : undefined;
+    relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
+      history: { home: runtimeRoot, directory: dataDirectory },
+      ...(environment ? { environment } : {}),
+      ...(requestPolicy ? { requestPolicy } : {}),
     });
     options.signal?.throwIfAborted();
     if (failed) throw new Error("Codex AppServer exited during startup");
     if (!isNamedPipe(nativeSocket)) await chmod(nativeSocket, 0o600);
+    goals = startGoalMaintenance(dataDirectory, async (method, params) => {
+      const prepared = method === "thread/resume" && requestPolicy ? await requestPolicy(method, params) : params;
+      return nativeOwnerRequest(authSocket!, method, prepared);
+    }, { journalDirectory: runtimeOwnerRoot, restoreRuntime: !options.workspaceAuthoritySocket });
     ready = true;
     if (options.executionSandbox) {
       await executable();

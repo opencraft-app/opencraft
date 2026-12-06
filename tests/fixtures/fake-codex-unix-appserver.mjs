@@ -139,6 +139,17 @@ sockets.on("connection", socket => {
       thread.goalSetCount = (thread.goalSetCount ?? 0) + 1;
       send({ id, result: { goal: thread.goal } }); return;
     }
+    if (method === "fixture/restoreColdGoal") {
+      const thread = threads.get(params.threadId);
+      thread.status = { type: "notLoaded" };
+      for (const ids of subscriptions.values()) ids.delete(thread.id);
+      thread.goal = { ...thread.goal, status: "active" };
+      // Stock Native broadcasts a cold Goal update with no per-thread listener.
+      for (const client of subscriptions.keys()) client.send(JSON.stringify({
+        method: "thread/goal/updated", params: { threadId: thread.id, turnId: null, goal: thread.goal },
+      }));
+      send({ id, result: {} }); return;
+    }
     if (method === "fixture/goalSetCount") { send({ id, result: { count: threads.get(params.threadId)?.goalSetCount ?? 0 } }); return; }
     if (method === "turn/start") {
       const thread = threads.get(params.threadId);
@@ -168,7 +179,7 @@ sockets.on("connection", socket => {
       }
       if (!threads.has(params.threadId)) { send({ id, error: { code: -1, message: "Missing thread" } }); return; }
       subscribed.add(params.threadId);
-      if (process.env.FAKE_UNLOAD_ON_UNSUBSCRIBE) threads.get(params.threadId).status = { type: "idle" };
+      if (process.env.FAKE_UNLOAD_ON_UNSUBSCRIBE || threads.get(params.threadId).status.type === "notLoaded") threads.get(params.threadId).status = { type: "idle" };
       if (paginatedEmptyIndex) {
         const state = nativeStates.get(params.threadId);
         applySettings(state.settings, params);

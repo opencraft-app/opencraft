@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer as createTcpServer } from "node:net";
@@ -13,6 +13,7 @@ import { AccountPoolStore, acquireCodexWriter, CodexCoreControlClient } from "@o
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { startCodexCore, type CodexCoreOptions } from "../../apps/codex-core/src/main.js";
 import { startCodexAppServer } from "../../apps/codex-core/src/app-server.js";
+import { startGoalMaintenance } from "../../apps/codex-core/src/goal-maintenance.js";
 import { OPENCRAFT_HOST_STATE_MIGRATIONS, OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { CodexEngineAdapter } from "../../apps/opencraft-daemon/src/codex-engine-adapter.js";
 import { DatabaseSync } from "node:sqlite";
@@ -84,6 +85,104 @@ test("stock Native restart preserves a never-dispatched creation for its first i
     assert.equal(b.frames.filter(frame => frame.method === "turn/started" && frame.params.turn.id === started.turn.id).length, 1);
     assert.equal(modelPosts, 1, "the first input must reach the synthetic upstream exactly once");
   } finally { await replacement?.close(); await f.close(); }
+});
+
+for (const split of [false, true]) test(`stock Native defers an active Goal during maintenance and resumes once (split=${split})`, {
+  skip: !process.env.OPENCRAFT_TEST_NATIVE_CLI,
+}, async () => {
+  const requests = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const releases = requests.map(() => Promise.withResolvers<void>());
+  const awaitModel = async (index: number, timeoutMs: number) => {
+    const timer = new AbortController();
+    try { await Promise.race([requests[index]!.promise, delay(timeoutMs, undefined, { signal: timer.signal })]); }
+    finally { timer.abort(); }
+  };
+  let modelPosts = 0;
+  const f = await fixture(async options => ({ ...options,
+    executable: process.env.OPENCRAFT_TEST_NATIVE_CLI!,
+    ...(split ? { appServerEndpoint: join(options.runtimeDirectory, "app.sock") } : {}),
+    spawnAppServer: ({ args, cwd, env }) => spawn(process.env.OPENCRAFT_TEST_NATIVE_CLI!,
+      [...args, "-c", "features.goals=true"], { cwd, env, stdio: ["pipe", "pipe", "pipe"] }),
+    fetch: async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (init?.method !== "POST" || !url.pathname.endsWith("/responses")) return Response.json({ plan_type: "pro" });
+      const index = modelPosts++;
+      requests[index]?.resolve();
+      await releases[index]?.promise;
+      const item = { type: "message", id: `msg_goal_${index}`, role: "assistant", status: "completed",
+        content: [{ type: "output_text", text: "Still working", annotations: [] }] };
+      const response = { id: `resp_goal_${index}`, object: "response", status: "in_progress", output: [] };
+      const events = [{ type: "response.created", response },
+        { type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", content: [] } },
+        { type: "response.output_item.done", output_index: 0, item },
+        { type: "response.completed", response: { ...response, status: "completed", output: [item],
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } }];
+      return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""),
+        { headers: { "content-type": "text/event-stream" } });
+    },
+  }));
+  const flag = join(f.options.dataDirectory, "codex-admission.paused");
+  const objective = "Keep working until the fixture completes the goal";
+  let replacement: { close(): Promise<void> } | undefined;
+  try {
+    const a = await f.adapter(true);
+    const rpc = (method: string, params?: object) => a.rpc("browser", method, params);
+    await rpc("initialize", { clientInfo: { name: "stock-goal-maintenance", version: "1" }, capabilities: { experimentalApi: true } });
+    await mkdir(f.options.nativeCodexHomeDirectory!, { recursive: true });
+    const access = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({
+      exp: Math.floor(Date.now() / 1000) + 3600, "https://api.openai.com/auth": { chatgpt_account_id: "stock-fixture" },
+    })).toString("base64url")}.synthetic`;
+    await writeFile(join(f.options.nativeCodexHomeDirectory!, "auth.json"), JSON.stringify({ auth_mode: "chatgpt",
+      tokens: { access_token: access, refresh_token: "synthetic", account_id: "stock-fixture" } }));
+    await rpc("opencraft/codex/accounts/import");
+    const { thread: userPaused } = await rpc("thread/start", { cwd: f.root, ephemeral: false, model: "gpt-5.3-codex" });
+    await rpc("thread/goal/set", { threadId: userPaused.id, objective: "User paused this goal", status: "paused" });
+    const { thread } = await rpc("thread/start", { cwd: f.root, ephemeral: false, model: "gpt-5.3-codex" });
+    const { turn } = await rpc("turn/start", { threadId: thread.id, model: "gpt-5.3-codex",
+      input: [{ type: "text", text: "Begin synthetic work" }] });
+    await awaitModel(0, 5_000);
+    assert.equal(modelPosts, 1, "first model request did not arrive");
+    const { goal: original } = await rpc("thread/goal/set", { threadId: thread.id, objective, status: "active" });
+    assert.equal(original.status, "active");
+    await writeFile(flag, "maintenance\n");
+    const readGoal = () => rpc("thread/goal/get", { threadId: thread.id });
+    for (let n = 0; n < 250 && (await readGoal()).goal.status !== "paused"; n++) await delay(10);
+    const deferred = (await readGoal()).goal;
+    assert.equal(deferred.status, "paused", "maintenance must pause the original native Goal while its turn is in flight");
+    assert.equal(deferred.objective, objective);
+    assert.equal(deferred.createdAt, original.createdAt);
+    releases[0]!.resolve();
+    for (let n = 0; n < 250 && !a.frames.some(frame => frame.method === "turn/completed" && frame.params.turn.id === turn.id); n++) await delay(10);
+    assert.equal(a.frames.find(frame => frame.method === "turn/completed" && frame.params.turn.id === turn.id)?.params.turn.status, "completed");
+    await awaitModel(1, 500);
+    assert.equal(modelPosts, 1, "native Goal must not start a second model request under the fence");
+    assert.equal((await rpc("thread/read", { threadId: thread.id, includeTurns: false })).thread.status.type, "idle");
+    assert.equal((await rpc("opencraft/codex/maintenance/read")).pendingAdmissions, 0);
+    await a.engine.close();
+    if (split) {
+      await f.runtime!.close();
+      replacement = await startCodexAppServer({ ...f.options, endpoint: f.options.appServerEndpoint!, coreEndpoint: f.options.endpoint });
+    } else {
+      await f.core.close();
+      replacement = await startCodexCore(f.options);
+    }
+    const b = await f.adapter(true);
+    await b.rpc("browser", "initialize", { clientInfo: { name: "stock-goal-maintenance", version: "1" }, capabilities: { experimentalApi: true } });
+    assert.equal((await b.rpc("browser", "thread/goal/get", { threadId: thread.id })).goal.status, "paused");
+    assert.equal(modelPosts, 1, "a restart must not clear the maintenance pause");
+    await rm(flag);
+    await awaitModel(1, 10_000);
+    assert.equal(modelPosts, 2, "the original Goal must resume without a browser mutation");
+    const { goal } = await b.rpc("browser", "thread/goal/get", { threadId: thread.id });
+    assert.equal(goal.objective, objective);
+    assert.equal(goal.createdAt, original.createdAt);
+    assert.equal(goal.status, "active");
+    assert.equal((await b.rpc("browser", "thread/goal/get", { threadId: userPaused.id })).goal.status, "paused");
+    await b.rpc("browser", "thread/goal/set", { threadId: thread.id, status: "complete" });
+    releases[1]!.resolve();
+    await delay(350);
+    assert.equal(modelPosts, 2, "unpausing must not run duplicate continuations");
+  } finally { for (const release of releases) release.resolve(); await replacement?.close(); await f.close(); }
 });
 
 test("standalone Core records the real native process on execution leases across Host replacement", async () => {
@@ -484,7 +583,7 @@ async function fixture(configure?: (options: CodexCoreOptions) => Promise<CodexC
     }
     return { engine, rpc, frames };
   }
-  return { root, options, core, control, adapter, async close() {
+  return { root, options, core, runtime, control, adapter, async close() {
     await Promise.all(adapters.map(engine => engine.close()));
     await runtime?.close(); await core.close(); await rm(root, { recursive: true, force: true });
   } };
@@ -714,6 +813,100 @@ test("Headless restart restores native active Goal subscription before original 
     await b.rpc("b", "fixture/complete", { threadId: thread.id });
     for (let n = 0; n < 200 && (await b.rpc("b", "fixture/goalSetCount", { threadId: thread.id })).count < 2; n++) await delay(10);
     assert.equal((await b.rpc("b", "fixture/goalSetCount", { threadId: thread.id })).count, 2);
+  } finally { await f.close(); }
+});
+
+test("strict workspace Goal restore retains its receipt until Native observes the authorized load", async () => {
+  const root = await mkdtemp(join(temporaryDirectory, "oc-goal-workspace-"));
+  const marker = join(root, "codex-admission.paused");
+  const journal = join(root, "codex-maintenance-goals.json");
+  const goal = { threadId: "workspace-thread", objective: "synthetic", tokenBudget: null, createdAt: 1, updatedAt: 1, status: "active" };
+  let loaded = true, loads = 0, activations = 0;
+  const request = async (method: string, params: Record<string, unknown>) => {
+    if (method === "thread/list") return { data: [{ id: goal.threadId }] };
+    if (method === "thread/loaded/list") return { data: loaded ? [goal.threadId] : [] };
+    if (method === "thread/read") return { thread: { id: goal.threadId, status: { type: loaded ? "idle" : "notLoaded" } } };
+    if (method === "thread/goal/get") return { goal: { ...goal } };
+    if (method === "thread/resume") loads++;
+    if (method === "thread/goal/set") {
+      assert.equal(params.threadId, goal.threadId);
+      goal.status = String(params.status);
+      goal.updatedAt++;
+      if (goal.status === "active") activations++;
+      return { goal: { ...goal } };
+    }
+    throw new Error(`Unexpected request: ${method}`);
+  };
+  let maintenance: ReturnType<typeof startGoalMaintenance> | undefined;
+  const readReceipts = async () => JSON.parse(await readFile(journal, "utf8").catch(error => {
+    if (error.code === "ENOENT") return "[]";
+    throw error;
+  }));
+  try {
+    await writeFile(marker, "maintenance\n");
+    maintenance = startGoalMaintenance(root, request, { restoreRuntime: false });
+    for (let n = 0; n < 250 && !(await readReceipts()).some((entry: { revision: number | null }) => entry.revision !== null); n++) await delay(10);
+    assert.equal(goal.status, "paused");
+    assert.equal((await readReceipts()).length, 1);
+    await maintenance.close();
+    loaded = false;
+    maintenance = startGoalMaintenance(root, request, { restoreRuntime: false });
+    await rm(marker);
+    for (let n = 0; n < 250 && goal.status !== "active"; n++) await delay(10);
+    assert.equal(goal.status, "active");
+    await delay(550);
+    assert.equal((await readReceipts()).length, 1);
+    assert.equal(activations, 1);
+    assert.equal(loads, 0);
+    loaded = true;
+    for (let n = 0; n < 250 && (await readReceipts()).length > 0; n++) await delay(10);
+    assert.deepEqual(await readReceipts(), []);
+    assert.equal(activations, 1);
+  } finally { await maintenance?.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("a restored cold Goal uses the existing workspace Turn authority before continuing", async () => {
+  const f = await fixture();
+  let restoringThread: string | undefined;
+  let restores = 0;
+  const authorityCalls: Array<[string, string]> = [];
+  try {
+    const a = await f.adapter(true, () => {}, {
+      requiresWorkspaceResume: threadId => threadId === restoringThread,
+      finalizeNativeResume: async () => {},
+      collaboration: {
+        async command() {}, authorize() {}, started() {}, async tool() {},
+        workspaceTurnContext: async (threadId, turnId) => {
+          authorityCalls.push([threadId, turnId]);
+          return { sender: null, resourceOwner: { id: "original-owner", assertCurrent() {} } };
+        },
+      },
+      decorateNativeTransport: (native, admission) => ({
+        get status() { return native.status; },
+        connect: signal => native.connect(signal), close: () => native.close(),
+        subscribeMessage: listener => native.subscribeMessage(listener),
+        subscribeStatus: listener => native.subscribeStatus(listener),
+        async send(frame, signal, progress) {
+          const { id, method, params } = JSON.parse(frame);
+          if (method === "thread/resume" && params.threadId === restoringThread) {
+            assert.equal(admission(id)?.context().resourceOwner?.id, "original-owner");
+            restores++;
+          }
+          return native.send(frame, signal, progress);
+        },
+      }),
+    });
+    await a.rpc("host", "initialize");
+    const { thread } = await a.rpc("host", "thread/start", {});
+    const { turn } = await a.rpc("host", "turn/start", { threadId: thread.id, input: [{ type: "text", text: "synthetic" }] });
+    await a.rpc("host", "thread/goal/set", { threadId: thread.id, objective: "synthetic goal", status: "paused" });
+    await a.rpc("host", "fixture/complete", { threadId: thread.id });
+    restoringThread = thread.id;
+    await a.rpc("host", "fixture/restoreColdGoal", { threadId: thread.id });
+    for (let n = 0; n < 125 && (await a.rpc("host", "fixture/goalSetCount", { threadId: thread.id })).count < 2; n++) await delay(10);
+    assert.deepEqual(authorityCalls, [[thread.id, turn.id]]);
+    assert.equal(restores, 1);
+    assert.equal((await a.rpc("host", "fixture/goalSetCount", { threadId: thread.id })).count, 2);
   } finally { await f.close(); }
 });
 

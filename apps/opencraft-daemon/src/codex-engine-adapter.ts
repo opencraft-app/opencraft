@@ -2793,7 +2793,14 @@ export class CodexEngineAdapter implements DuplexTransport {
       this.ephemeralThreads.delete(threadId);
       this.cancelNativeRelease(threadId);
     }
-    if (message.method === "thread/goal/updated" && threadId) this.noteGoal(threadId, record(message.params).goal);
+    if (message.method === "thread/goal/updated" && threadId) {
+      const wasActive = this.activeGoalThreads.has(threadId);
+      this.noteGoal(threadId, record(message.params).goal);
+      // A paused Goal restored on a cold workspace cannot start in Native
+      // until the Host reloads the thread with the prior Turn's authority.
+      if (!wasActive && this.options.kind !== "remote" && this.options.requiresWorkspaceResume)
+        this.scheduleGoalContinuation(threadId);
+    }
     if (message.method === "thread/goal/cleared" && threadId) this.noteGoal(threadId, null);
     this.observeThreadIdentityNotification(message);
     if (this.messageSenders) message = projectThreadMessageNotification(this.projectSender, message);
@@ -4048,21 +4055,25 @@ export class CodexEngineAdapter implements DuplexTransport {
     const timer = setTimeout(() => {
       this.goalContinuationTimers.delete(threadId);
       void this.withThreadOperation(threadId, async () => {
-        if (this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
+        const admit = () => !this.closeOperation && !this.admissionPaused();
+        if (!admit() || this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
           || !this.activeGoalThreads.has(threadId) || this.activeTurns.has(threadId)) return;
-        if (this.bridgeThreadRequest(threadId)) {
+        const bridge = this.bridgeThreadRequest(threadId);
+        if (bridge) {
           if (await this.bridgeQueuePending(threadId)) return;
           const thread = record(record(await this.continuationRequest("thread/read", threadId, { includeTurns: false })).thread);
           if (thread.archived || thread.ephemeral || thread.canAcceptDirectInput === false ||
               !["idle", "notLoaded"].includes(string(record(thread.status).type))) return;
         } else {
-          if (this.queue?.firstAwaitingAdmission(threadId) || !await this.queueThreadIsIdle(threadId)) return;
+          if (this.queue?.firstAwaitingAdmission(threadId) || !await this.queueThreadIsIdle(threadId, false, undefined, undefined, admit)) return;
         }
         const result = record(await this.continuationRequest("thread/goal/get", threadId));
         this.noteGoal(threadId, result.goal);
-        if (this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
+        if (!admit() || this.recovery?.snapshot(threadId)?.handledReason === "execution_fault"
           || !this.activeGoalThreads.has(threadId) || this.activeTurns.has(threadId)) return;
-        await this.continuationRequest("thread/goal/set", threadId, { status: "active" });
+        const params = { threadId, status: "active" };
+        if (bridge) await bridge("thread/goal/set", params, admit);
+        else await this.requestPhysical("thread/goal/set", params, undefined, undefined, undefined, admit);
       }).catch(error => this.diagnostic({ event: "goal-continuation-failed", threadId, reason: errorMessage(error) }));
     }, 150);
     timer.unref();
@@ -4372,13 +4383,14 @@ export class CodexEngineAdapter implements DuplexTransport {
     return this.options.collaboration.workspaceTurnContext(threadId, turnId);
   }
 
-  private async queueThreadIsIdle(threadId: string, allowFailedThread = false, context?: TransportSubmissionContext, turnId?: string): Promise<boolean> {
+  private async queueThreadIsIdle(threadId: string, allowFailedThread = false, context?: TransportSubmissionContext, turnId?: string, admit?: () => boolean): Promise<boolean> {
     let status = await this.threadStatus(threadId);
     if (status === "notLoaded" || this.nativeCore && !this.nativeSubscribedThreads.has(threadId)) {
       // A core-kept active thread is loaded, but this new physical connection
       // still needs completion events for queue and Goal continuation.
       const workspaceContext = await this.workspaceResumeContext(threadId, context, turnId);
-      await this.requestPhysical("thread/resume", { threadId, excludeTurns: true }, 30_000, undefined, undefined, undefined, workspaceContext);
+      if (admit?.() === false) return false;
+      await this.requestPhysical("thread/resume", { threadId, excludeTurns: true }, 30_000, undefined, undefined, admit, workspaceContext);
       status = await this.threadStatus(threadId);
     }
     return status === "idle" || allowFailedThread && status === "systemError";
