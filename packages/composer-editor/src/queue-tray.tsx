@@ -85,6 +85,8 @@ export interface ComposerQueueTrayItem {
   /** Automatic recovery waits do not require a manual Resume action. */
   readonly resumable?: boolean;
   readonly pausedReason?: string | null;
+  /** A settled failure belongs to this message, not the queue's paused state. */
+  readonly terminalFailure?: boolean;
   readonly error?: string | null;
   readonly unconfirmedTargetTurnId?: string;
   readonly retryable?: boolean;
@@ -284,23 +286,29 @@ function SortableQueueItem({
           </QueueTooltip>
         ) : (
           <>
-            <QueueTooltip label={steerTooltip} portalContainer={portalContainer} disabled={steerDisabled}>
-              <button
-                className={isResponseInProgress ? "is-labelled is-steer" : "is-labelled"}
-                type="button"
-                aria-label={isResponseInProgress ? steerLabel : intl.formatMessage({ id: "chat.queue.start", defaultMessage: "Start queued message" })}
-                disabled={steerDisabled}
-                onClick={() => ignoreRejected(onSteer?.(item.id))}
-              >
-                {isResponseInProgress ? <CornerDownRight size={12} /> : <Play size={12} />}
-                <span>{isResponseInProgress ? intl.formatMessage({ id: "chat.queue.steerAction", defaultMessage: "Steer" }) : intl.formatMessage({ id: "chat.queue.sendAction", defaultMessage: "Send" })}</span>
-              </button>
-            </QueueTooltip>
-            <QueueTooltip label={editLabel} portalContainer={portalContainer} disabled={!item.actionable || busy}>
-              <button type="button" aria-label={editLabel} disabled={!item.actionable || busy} onClick={() => onEdit?.(item.id)}>
-                <Pencil size={12} />
-              </button>
-            </QueueTooltip>
+            {item.terminalFailure ? (
+              <span className="opencraft-composer-queue-item__delivery-status" role="status">{item.pausedReason}</span>
+            ) : (
+              <>
+                <QueueTooltip label={steerTooltip} portalContainer={portalContainer} disabled={steerDisabled}>
+                  <button
+                    className={isResponseInProgress ? "is-labelled is-steer" : "is-labelled"}
+                    type="button"
+                    aria-label={isResponseInProgress ? steerLabel : intl.formatMessage({ id: "chat.queue.start", defaultMessage: "Start queued message" })}
+                    disabled={steerDisabled}
+                    onClick={() => ignoreRejected(onSteer?.(item.id))}
+                  >
+                    {isResponseInProgress ? <CornerDownRight size={12} /> : <Play size={12} />}
+                    <span>{isResponseInProgress ? intl.formatMessage({ id: "chat.queue.steerAction", defaultMessage: "Steer" }) : intl.formatMessage({ id: "chat.queue.sendAction", defaultMessage: "Send" })}</span>
+                  </button>
+                </QueueTooltip>
+                <QueueTooltip label={editLabel} portalContainer={portalContainer} disabled={!item.actionable || busy}>
+                  <button type="button" aria-label={editLabel} disabled={!item.actionable || busy} onClick={() => onEdit?.(item.id)}>
+                    <Pencil size={12} />
+                  </button>
+                </QueueTooltip>
+              </>
+            )}
             <QueueTooltip label={deleteLabel} portalContainer={portalContainer} disabled={deleteDisabled}>
               <button type="button" aria-label={deleteLabel} disabled={deleteDisabled} onClick={() => ignoreRejected(onDelete?.(item.id))}>
                 <Trash2 size={12} />
@@ -336,7 +344,7 @@ export function ComposerQueueTray({
   );
   const sortableIds = items.map((item) => item.id);
   const reorderableIds = items.filter((item) => !item.unconfirmedTargetTurnId).map((item) => item.id);
-  const pausedReason = items.find((item) => !item.unconfirmedTargetTurnId && item.pausedReason)?.pausedReason ?? null;
+  const pausedReason = items.find((item) => !item.unconfirmedTargetTurnId && !item.terminalFailure && item.pausedReason)?.pausedReason ?? null;
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (over === null || active.id === over.id) return;

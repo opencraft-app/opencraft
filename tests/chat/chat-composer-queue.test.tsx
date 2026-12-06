@@ -138,6 +138,19 @@ test("a paused row without action authority cannot resume the queue", () => {
   assert.doesNotMatch(markup, /Resume/);
 });
 
+test("a definitive failure labels the affected message without pausing its neighbors", () => {
+  const markup = renderToStaticMarkup(
+    <ComposerQueueTray items={[
+      { ...pendingItem, id: "waiting", state: "queued", actionable: true },
+      { ...pendingItem, id: "failed", state: "failed", terminalFailure: true, pausedReason: "Not sent", deletable: true },
+    ]} isResponseInProgress={false} />,
+  );
+  assert.match(markup, /role="status">Not sent</u);
+  assert.doesNotMatch(markup, /opencraft-composer-queue-tray__heading|Resume/u);
+  assert.equal((markup.match(/aria-label="Start queued message"/gu) ?? []).length, 1);
+  assert.equal((markup.match(/aria-label="Delete queued message"/gu) ?? []).length, 2);
+});
+
 test("unconfirmed delivery offers only its status and retry, without a discard dialog", () => {
   const markup = renderToStaticMarkup(
     <ComposerQueueTray items={[{

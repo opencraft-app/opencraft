@@ -795,6 +795,8 @@ export interface ComposerQueuedSubmissionPresentation {
   /** Automatic recovery waits do not require a manual Resume action. */
   readonly resumable?: boolean;
   readonly pausedReason?: string | null;
+  /** A settled failure belongs to this message, not the queue's paused state. */
+  readonly terminalFailure?: boolean;
   readonly error?: string | null;
   readonly unconfirmedTargetTurnId?: string;
   readonly retryable?: boolean;

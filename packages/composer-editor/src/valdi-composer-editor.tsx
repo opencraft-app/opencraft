@@ -2332,7 +2332,7 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
                 id: "chat.queue.deliveryUnconfirmed",
                 defaultMessage: "Delivery unconfirmed",
               })
-        : undefined;
+        : item.terminalFailure ? item.pausedReason ?? undefined : undefined;
 
       const canReorderRow =
         Boolean(onReorderQueuedSubmissions) &&
@@ -2418,7 +2418,7 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
     }, [composerSnapshot.input.document, conversationReferences, projectionRevision, projectionSession]);
 
     const queuePausedReason =
-      serverQueuedMessages.find((item) => !item.unconfirmedTargetTurnId && item.pausedReason)?.pausedReason ?? null;
+      serverQueuedMessages.find((item) => !item.unconfirmedTargetTurnId && !item.terminalFailure && item.pausedReason)?.pausedReason ?? null;
     const queueCanResume = serverQueuedMessages.some(
       (item) => item.actionable && item.pausedReason && item.resumable !== false,
     );

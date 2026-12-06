@@ -51,9 +51,10 @@ export function queuedSubmissionPresentation(
 ): ComposerQueuedSubmissionPresentation {
   const deliveryState = !submission.local ? "server-queue" : submission.state === "submitting" ? "local-sending"
     : submission.state === "unknown" ? "local-unconfirmed" : submission.state === "failed" ? "local-failed" : "local-waiting";
+  const terminalFailure = submission.pausedReason === "delivery-rejected" && submission.state === "failed";
   const statusMessage = deliveryState === "local-sending"
     ? { id: "chat.outbox.sending", defaultMessage: "Sending…" }
-    : submission.pausedReason === "delivery-rejected" && submission.state === "failed"
+    : terminalFailure
     ? { id: "chat.outbox.failed", defaultMessage: "Not sent" }
     : submission.pausedReason === "execution-recovering"
     ? { id: "chat.queue.executionRecovering", defaultMessage: "Waiting for execution to recover" }
@@ -75,6 +76,7 @@ export function queuedSubmissionPresentation(
             ? { id: "chat.queue.pausedAfterFailure", defaultMessage: "Message not sent. Resume to try again." } : null;
   return {
     deliveryState,
+    terminalFailure,
     sender: queueSenderPresentation(submission.sender, avatars),
     id: submission.serverSubmissionId ?? submission.commandId,
     renderKey: submission.clientMessageId,

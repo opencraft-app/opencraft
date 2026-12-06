@@ -57,6 +57,7 @@ test("a terminal server rejection is visible as not sent without retry controls"
     actions: { edit: false, delete: true, start: false, reorder: false },
   }, true);
   assert.equal(row.pausedReason, "Not sent");
+  assert.equal(row.terminalFailure, true);
   assert.equal(row.state, "failed");
   assert.equal(row.resumable, false);
   assert.equal(row.steerable, false);
