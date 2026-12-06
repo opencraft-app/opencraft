@@ -3142,6 +3142,31 @@ test('managed queue restrictions survive refresh and reject unauthorized command
   runtime.dispose();
 });
 
+test('terminal Host rejections stay visible without entering the active queue order', async () => {
+  const reordered: string[][] = [];
+  const runtime = createReplicaConversationRuntime({
+    key: createConversationKey('local', 'thread-one'),
+    replica: new FakeReplica(threadView()),
+    commands: commands({
+      async reorderQueuedSubmissions(_key, ids) { reordered.push([...ids]); },
+    }),
+    history: { async loadOlder() {} },
+  });
+  const active = (id: string) => ({ id, clientUserMessageId: id, input: [], createdAt: 1, pausedReason: null,
+    actions: { edit: true, delete: true, start: true, reorder: true } });
+  runtime.replaceQueuedSubmissions([active('one'), active('two'), {
+    ...active('refused'), pausedReason: 'delivery-rejected',
+    actions: { edit: false, delete: true, start: false, reorder: false },
+  }]);
+  assert.deepEqual(runtime.getSnapshot().queuedSubmissions.map(row => [row.serverSubmissionId, row.state, row.actions?.reorder]), [
+    ['one', 'queued', true], ['two', 'queued', true], ['refused', 'failed', false],
+  ]);
+  await assert.rejects(runtime.startQueuedSubmission('refused'), /cannot be started/);
+  await runtime.reorderQueuedSubmissions(['two', 'one', 'refused']);
+  assert.deepEqual(reordered, [['two', 'one']]);
+  runtime.dispose();
+});
+
 test('input evidence stays separate from admission and late query cannot regress its facet or timeline identity', () => {
   const replica = new FakeReplica(threadView());
   const runtime = createReplicaConversationRuntime({ key: createConversationKey('local', 'thread-one'), replica, commands: commands(), history: { async loadOlder() {} } });

@@ -51,8 +51,11 @@ export function queuedSubmissionPresentation(
 ): ComposerQueuedSubmissionPresentation {
   const deliveryState = !submission.local ? "server-queue" : submission.state === "submitting" ? "local-sending"
     : submission.state === "unknown" ? "local-unconfirmed" : submission.state === "failed" ? "local-failed" : "local-waiting";
+  const terminalFailure = submission.pausedReason === "delivery-rejected" && submission.state === "failed";
   const statusMessage = deliveryState === "local-sending"
     ? { id: "chat.outbox.sending", defaultMessage: "Sending…" }
+    : terminalFailure
+    ? { id: "chat.outbox.failed", defaultMessage: "Not sent" }
     : submission.pausedReason === "execution-recovering"
     ? { id: "chat.queue.executionRecovering", defaultMessage: "Waiting for execution to recover" }
     : submission.pausedReason === "execution-fault-unconfirmed" || submission.pausedReason === "execution-interrupted"
@@ -73,6 +76,7 @@ export function queuedSubmissionPresentation(
             ? { id: "chat.queue.pausedAfterFailure", defaultMessage: "Message not sent. Resume to try again." } : null;
   return {
     deliveryState,
+    terminalFailure,
     sender: queueSenderPresentation(submission.sender, avatars),
     id: submission.serverSubmissionId ?? submission.commandId,
     renderKey: submission.clientMessageId,
@@ -82,7 +86,7 @@ export function queuedSubmissionPresentation(
     actionable: submission.serverSubmissionId !== null && submission.actions?.edit !== false,
     deletable: submission.serverSubmissionId !== null && submission.actions?.delete !== false,
     steerable: submission.actions?.start === false || ["execution-recovering", "execution-fault-unconfirmed", "execution-interrupted"].includes(submission.pausedReason ?? "") ? false : submission.steerable,
-    resumable: !submission.local && !["execution-recovering", "execution-fault-unconfirmed", "execution-interrupted", "session-tools-recovering"].includes(submission.pausedReason ?? ""),
+    resumable: !submission.local && submission.actions?.start !== false && !["execution-recovering", "execution-fault-unconfirmed", "execution-interrupted", "session-tools-recovering"].includes(submission.pausedReason ?? ""),
     dismissible: (submission.local === true && submission.state !== "submitting" && submission.state !== "unknown") || (submission.state === "failed" && submission.serverSubmissionId === null),
     reorderable: !submission.local && reorderable && submission.actions?.reorder !== false,
     editableContent: submission.localIntent ?? restoreQueuedInput(submission.input),

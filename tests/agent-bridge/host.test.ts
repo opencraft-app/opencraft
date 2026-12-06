@@ -872,8 +872,8 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
   await storage.call("settle", { id: "create", state: "accepted" });
 
   const cases = [
-    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
-    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
+    { clientId: "start-not-sent", kind: "start", target: "unknown", queueState: "closed", admission: "rejected", paused: "delivery-rejected" },
+    { clientId: "steer-not-sent", kind: "steer", target: "turn-id", queueState: "closed", admission: "rejected", paused: "delivery-rejected" },
     { clientId: "start-accepted", kind: "start", target: "unknown", queueState: "delivered", admission: "accepted", paused: null,
       result: { turn: { id: "new-turn" } }, recoveredTarget: "new-turn" },
     { clientId: "steer-accepted", kind: "steer", target: "turn-id", queueState: "steering", admission: "accepted", paused: null,
@@ -884,7 +884,8 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
       result: { turnId: "different-turn" } },
     { clientId: "invalid-start-ack", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed",
       result: { turn: { id: {} } } },
-    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "queued", admission: "rejected", paused: "delivery-failed" },
+    { clientId: "refusal-already-saved", kind: "start", target: "unknown", queueState: "closed", admission: "rejected", paused: "delivery-rejected" },
+    { clientId: "duplicate-already-saved", kind: "steer", target: "turn-id", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "maybe-sent", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
     { clientId: "other-revision", kind: "start", target: "unknown", queueState: "unknown", admission: "unknown", paused: "steer-delivery-unconfirmed" },
   ];
@@ -899,6 +900,11 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
     await admit(command(id, "turn/" + fixture.kind));
     if (fixture.clientId === "maybe-sent" || fixture.result) await storage.call("dispatch", { id });
     if (fixture.clientId === "refusal-already-saved") await storage.call("settle", { id, state: "rejected" });
+    if (fixture.clientId === "duplicate-already-saved") await storage.call("settle", {
+      id, state: "rejected", response: { jsonrpc: "2.0", id: "host-command:" + id,
+        error: { code: -32006, kind: "explicit-reject", message: "Input already pending",
+          data: { reason: "existing-steer-input" } } },
+    });
     if (fixture.terminal) await storage.call("queue", { method: "finishTurn", args: [route, fixture.target, "completed"] });
     if (fixture.result) await storage.call("settle", {
       id, state: "accepted", response: { jsonrpc: "2.0", id: "host-command:" + id, result: fixture.result },
@@ -913,7 +919,7 @@ test("queue recovery settles only receipts for the matching attempt", async (t) 
     assert.equal(recovered.state, fixture.queueState, fixture.clientId);
     assert.equal(recovered.pausedReason, fixture.paused, fixture.clientId);
     assert.equal(recovered.delivery.nativeAdmission, fixture.admission, fixture.clientId);
-    assert.equal(recovered.targetTurnId, fixture.queueState === "queued" ? null : fixture.recoveredTarget ?? fixture.target);
+    assert.equal(recovered.targetTurnId, fixture.admission === "rejected" ? null : fixture.recoveredTarget ?? fixture.target);
     if (fixture.terminal) assert.equal(recovered.delivery.execution, "completed");
     assert.equal(recovered.delivery.context, "unobserved");
     const receipt = await storage.call("query", { id: commandIds.get(fixture.clientId) });

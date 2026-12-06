@@ -1626,7 +1626,7 @@ export function createReplicaConversationRuntime(
           ...submission,
           ...(submission.sender === undefined && sender ? { sender: { ...sender } } : {}),
           ...(submission.actions ? { actions: { ...submission.actions,
-            reorder: submission.actions.reorder && ![...authoritativeQueue.values()].some(item => item.actions?.reorder === false) } } : {}),
+            reorder: submission.actions.reorder && ![...authoritativeQueue.values()].some(item => item.state !== "failed" && item.actions?.reorder === false) } } : {}),
           operation: queuePromotions.has(submission.clientMessageId) ? "starting" : submission.operation,
           steerable: submission.actions?.start !== false && (submission.serverSubmissionId !== null || (submission.state === "submitting"
             && replica.authoritative && replica.phase === "live" && submission.error === null)),
@@ -2108,7 +2108,8 @@ export function createReplicaConversationRuntime(
           serverSubmissionId: submission.id,
           input: [...submission.input],
           preview: queuedInputPreview(submission.input),
-          state: "queued",
+          state: submission.pausedReason === "delivery-rejected" && submission.actions?.start === false
+            ? "failed" : "queued",
           operation: previous?.operation ?? "idle",
           createdAt: submission.createdAt,
           pausedReason: submission.pausedReason,
@@ -2306,7 +2307,7 @@ export function createReplicaConversationRuntime(
       publish();
     },
     async reorderQueuedSubmissions(queuedSubmissionIds) {
-      if ([...authoritativeQueue.values()].some(item => item.actions?.reorder === false))
+      if ([...authoritativeQueue.values()].some(item => item.state !== "failed" && item.actions?.reorder === false))
         throw new Error("This queue cannot be reordered here");
       const previous = [...authoritativeQueue.entries()];
       const currentIds = previous.map(([id]) => id);
@@ -2331,7 +2332,7 @@ export function createReplicaConversationRuntime(
       try {
         await config.commands.reorderQueuedSubmissions(
           config.key,
-          queuedSubmissionIds,
+          queuedSubmissionIds.filter((id) => authoritativeQueue.get(id)?.state !== "failed"),
         );
         pendingQueueOrder = null;
       } catch (error) {
