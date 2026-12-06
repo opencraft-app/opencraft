@@ -257,7 +257,8 @@ export interface ConversationReturnProbe {
   background(now: number): void;
   foreground(now: number): boolean;
   offline(): void;
-  online(now: number): boolean;
+  online(now: number, retainPending?: boolean): boolean;
+  onlineRetryDelay(now: number): number | null;
 }
 
 export function createConversationReturnProbe(input: {
@@ -283,10 +284,14 @@ export function createConversationReturnProbe(input: {
       return admit(now);
     },
     offline() { disconnected = true; },
-    online(now) {
+    online(now, retainPending = false) {
       if (!disconnected) return false;
-      disconnected = false;
-      return admit(now);
+      const admitted = admit(now);
+      if (admitted || !retainPending) disconnected = false;
+      return admitted;
+    },
+    onlineRetryDelay(now) {
+      return disconnected ? Math.max(0, lastProbeAt + minimumProbeIntervalMs - now) : null;
     },
   };
 }

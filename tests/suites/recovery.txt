@@ -3,6 +3,7 @@ tests/chat/chat-hydration-cancellation.test.ts
 tests/chat/chat-stop-recovery.test.ts
 tests/chat/chat-view-read-lease.test.ts
 tests/chat/chat-workbench-resource-recovery.test.ts
+tests/chat/conversation-return-lifecycle.test.ts
 tests/chat/conversation-return-probe.test.ts
 tests/execution/recovery-dsh-chain.test.mjs
 tests/execution/recovery-policy.test.ts
