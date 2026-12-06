@@ -6,7 +6,8 @@ import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } 
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
-import { WebSocketServer } from "ws";
+import WebSocket, { WebSocketServer } from "ws";
+import { APP_HOST_PROTOCOL_VERSION } from "@opencraft/app-host-protocol/version";
 import { AppHostServer } from "@opencraft/app-host-server";
 import { createRoutedConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
@@ -23,6 +24,7 @@ import { GitExecutionAuthority } from "../../apps/headless-server/src/git-execut
 import { codexTurnAdmission } from "../../apps/headless-server/src/environment-launch-admission.js";
 import { createThreadParticipantsMetadata } from "@opencraft/plugin-thread-participants/server";
 import { THREAD_PARTICIPANTS_LIST } from "@opencraft/plugin-thread-participants/contract";
+import { createWorkbenchWebServer } from "../../apps/headless-server/src/serve-workbench-web.mjs";
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -915,6 +917,104 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
   let appHost = openAppHost();
   t.after(() => appHost.close());
+  await t.test("heartbeat detach and a lost private start reply preserve one queued execution", async rt => {
+    const { thread } = await rpc("resume-queue-thread", "thread/start", { cwd: root }, aliceContext);
+    const threadId = thread.id as string, inputId = "msg-resume-queue";
+    const queuedClaim = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const request = globalThis.fetch;
+    const storage = (bridgeHost as any).storage;
+    const call = storage.call.bind(storage);
+    storage.call = async (method: string, body: any) => {
+      if (method === "queue" && body.method === "claim" && JSON.parse(body.args[0])[1] === threadId) {
+        queuedClaim.resolve();
+        await release.promise;
+      }
+      return call(method, body);
+    };
+    let startRequests = 0, readbacks = 0;
+    globalThis.fetch = async (input, init) => {
+      if (input !== attachment.url + "/queue" || typeof init?.body !== "string") return request(input, init);
+      const body = JSON.parse(init.body);
+      if (body.threadId === threadId && body.method === "thread/queue/start-result") readbacks++;
+      if (body.threadId !== threadId || body.method !== "thread/queue/start" || ++startRequests > 2)
+        return request(input, init);
+      // The Host still owns this request even though the Gateway lost its response.
+      void request(input, init).then(response => response.body?.cancel(), () => {});
+      await queuedClaim.promise;
+      throw new DOMException("Synthetic private reply timeout", "TimeoutError");
+    };
+    const diagnostics: Array<{ event: string }> = [], peers: WebSocket[] = [];
+    rt.after(() => {
+      release.resolve();
+      globalThis.fetch = request;
+      storage.call = call;
+      for (const socket of peers) socket.terminate();
+    });
+    const web = await createWorkbenchWebServer({
+      root, appServerTarget: null, appHostResumeEnabled: true, webSocketHeartbeatIntervalMs: 100,
+      onAppHostDiagnostic: (entry: { event: string }) => diagnostics.push(entry),
+      appHostServer: { accept: (port: Parameters<AppHostServer["accept"]>[0], renderer: string) =>
+        appHost.accept(port, renderer, aliceContext), close() {} },
+    });
+    rt.after(() => web.close());
+    const addr = await web.listen({ host: "127.0.0.1", port: 0 }) as { port: number };
+    async function connect(resume: object, autoPong: boolean) {
+      const socket = new WebSocket(`ws://127.0.0.1:${addr.port}/apphost`, { autoPong });
+      peers.push(socket);
+      const frames: any[] = [];
+      socket.on("message", raw => frames.push(JSON.parse(String(raw))));
+      await new Promise<void>((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+      const send = (value: object) => socket.send(JSON.stringify(value));
+      send({ type: "hello", protocolVersion: APP_HOST_PROTOCOL_VERSION, rendererId: "queue-resume", resume });
+      await until(async () => frames[0], value => value !== undefined);
+      return { frames, send };
+    }
+    const first = await connect({ v: 1 }, false);
+    const grant = first.frames[0].capabilities.resume;
+    first.send({ type: "host/connect", requestId: "connect", hostId: "local-codex", leaseId: "queue-resume", seq: 1 });
+    const connected = await until(async () => first.frames.find(frame => frame.requestId === "connect"), Boolean);
+    const sendRpc = (id: string, method: string, params: object, seq: number) => ({
+      type: "host/send", requestId: id, hostId: "local-codex", leaseId: "queue-resume",
+      generation: connected.result.generation, frame: JSON.stringify({ id, method, params }), seq,
+    });
+    first.send(sendRpc("init", "initialize", {}, 2));
+    const reply = (frames: any[], id: string) => frames.filter(frame => frame.type === "host/frame")
+      .map(frame => JSON.parse(frame.frame)).find(frame => frame.id === id);
+    await until(async () => reply(first.frames, "init"), Boolean);
+    const add = sendRpc("queued", "thread/queue/add", {
+      threadId, clientUserMessageId: inputId, input: [{ type: "text", text: "queued before detach" }],
+    }, 3);
+    first.send(add);
+    await queuedClaim.promise;
+    await until(async () => diagnostics.map(entry => entry.event),
+      events => events.includes("heartbeat-timeout") && events.includes("resume-detached"));
+    const next = await connect({ v: grant.v, sessionId: grant.sessionId, token: grant.token, received: 0 }, true);
+    assert.equal(next.frames[0].type, "connection/resumed");
+    assert.equal(next.frames[0].received, 3);
+    next.send(add); // Retrying a numbered frame on resume must not queue it again.
+    const added = await until(async () => reply(next.frames, "queued"), Boolean);
+    next.send(sendRpc("start-after-resume", "thread/queue/start", {
+      threadId, queuedSubmissionId: added.result.queuedSubmission.id,
+    }, 4));
+    next.send(sendRpc("start-again", "thread/queue/start", {
+      threadId, queuedSubmissionId: added.result.queuedSubmission.id,
+    }, 5));
+    await until(async () => [startRequests, readbacks], ([starts, reads]) => starts > 2 || reads > 0);
+    release.resolve();
+
+    const db = new DatabaseSync(join(root, "codex", "opencraft-host-state.sqlite"), { readOnly: true });
+    try {
+      const leases = db.prepare("SELECT state,turn_id FROM execution_leases WHERE input_id=? ORDER BY generation");
+      const seen = await until(async () => [...sessions.values()].flatMap(s => s.turns)
+        .filter(turn => turn.items.some(item => item.clientId === inputId)), turns => turns.length > 0);
+      await until(async () => reply(next.frames, "start-again"), Boolean);
+      const rows = await until(async () => leases.all(inputId), rows => rows.every(row => row.state !== "pending" && row.state !== "active"));
+      assert.deepEqual(rows.map(row => [row.state, row.turn_id]), [["ended", seen[0]!.id]]);
+      assert.equal([...sessions.values()].flatMap(s => s.turns).flatMap(turn => turn.items)
+        .filter(item => item.clientId === inputId).length, 1);
+      assert.equal(startRequests, 1);
+    } finally { db.close(); }
+  });
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
   let finalChecks = 0;
   for (const threadId of [parentId, "historical-thread-without-bridge-owner"]) {

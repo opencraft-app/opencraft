@@ -484,7 +484,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const ready = await this.gateway.queueStartReady(threadId).catch(() => {
       throw Object.assign(Error("Queue start readiness is unavailable"), { code: -32006, kind: "explicit-reject" });
     });
-    if (ready === false) {
+    if (ready?.ready === false) {
       if (onlyHeld) return {};
       throw Object.assign(Error("Thread is not idle"), { code: -32600, kind: "explicit-reject" });
     }
@@ -509,13 +509,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         caller?.resourceOwner?.assertCurrent();
         preparation.assertCurrent?.();
       }
-      const started = object(await this.gateway.queue(threadId, "thread/queue/start", {
+      const started = object(await this.gateway.startQueued(threadId, {
         queuedSubmissionId: id,
         gitEnvironment: preparation.environment,
         environmentLaunch: preparation.delivery,
         sessionMcp: preparation.sessionMcp ?? null,
         ...(preparation.permissions ? { permissions: preparation.permissions } : {}),
-      }));
+      }, ready?.retainsStartReceipts === true));
       const turnId = text(object(started.turn).id) || text(started.turnId) || text(object(object(started.response).turn).id);
       this.bindReleaseSmokeTurn(threadId, inputId, turnId);
       preparation.settle(turnId ? "accepted" : "unknown", turnId || undefined);
@@ -1605,9 +1605,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       // Bridge history reads have no cancellable in-flight work in this Host.
       else if (method === "thread/history/cancel") result = { cancelled: false };
       else if (method.startsWith("thread/queue/")) {
-        if (method === "thread/queue/fail" || method === "thread/queue/start-ready")
+        if (method === "thread/queue/fail" || method === "thread/queue/start-ready" || method === "thread/queue/start-result")
           throw Object.assign(Error("Method unavailable for this bridge thread"), { code: -32601, kind: "explicit-reject" });
-        const { threadId: _, ownerHoldReason: _hold, ...params } = p;
+        const { threadId: _, ownerHoldReason: _hold, startReceiptId: _startReceipt, ...params } = p;
         const guarded = this.policy.queueGuard
           ? await this.policy
               .queueGuard(

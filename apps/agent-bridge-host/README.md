@@ -56,6 +56,11 @@ or new user-facing capability is registered.
   the prior receipt. The Gateway reads the attempt ID returned by admission.
   Pending, accepted and unknown attempts keep custody. The execution MCP
   configuration is launch material and does not affect that attempt's digest.
+- Staged starts on `POST /queue` can use a Gateway-issued start receipt ID when
+  `thread/queue/start-ready` advertises `retainsStartReceipts`. After losing the
+  HTTP response, the Gateway reads `thread/queue/start-result` for the same
+  route and receipt ID without sending another start. These short-lived receipts
+  follow the Host process; they do not replace durable native command custody.
 - `GET /events?cursor=N`: up to 256 ordered, durable canonical/callback events.
   `POST /ack` with `{cursor}` deletes only the acknowledged prefix. A cursor
   below retention or beyond the produced high watermark is rejected.
