@@ -92,6 +92,7 @@ export interface ClientSessionAssembly {
     conversationExecution: { serverForHost(hostId: string, threadId: string): string };
     signExecutionCli: (session: unknown) => unknown;
     operator: { readonly context: unknown };
+    isReleaseSmokeThread?(threadId: string): boolean;
     usageQueries: unknown;
     actorStore: { get(actorId: string): unknown };
     /** Only with a configured Hands terminal owner. */

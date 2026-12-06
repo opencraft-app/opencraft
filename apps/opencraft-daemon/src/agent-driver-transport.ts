@@ -21,7 +21,8 @@ export class AgentDriverSession {
     private readonly serverForThread: (threadId: string) => string,
     private readonly emitFrame: (frame: string) => void,
     private readonly signCli?: (session: import("@opencraft/session-capabilities").CapabilitySession) => string,
-    private readonly anonymousOperator?: () => TransportSubmissionContext["actorContext"]) {}
+    private readonly anonymousOperator?: () => TransportSubmissionContext["actorContext"],
+    private readonly isReleaseSmokeThread?: (threadId: string) => boolean) {}
   private emit(frame: string) { if (!this.closed) this.emitFrame(frame); }
   project(raw: string): string {
     const message = JSON.parse(raw);
@@ -73,6 +74,7 @@ export class AgentDriverSession {
     }
     // Renderer fields never confer execution identity, including on anonymous input.
     delete params.__opencraftExecutionCli;
+    delete params.__opencraftReleaseSmokeInput;
     if (actor && ["turn/start", "thread/queue/add", "turn/steer"].includes(message.method)) {
       const threadId = params.threadId;
       if (typeof threadId !== "string" || !threadId) throw new Error("Execution Thread required");
@@ -81,6 +83,7 @@ export class AgentDriverSession {
       this.collaboration.authorizeExecution(actor, threadId, inputId, params.input ?? [], this.serverForThread(threadId));
       if (message.method === "turn/start" && message.id !== undefined) this.pendingInputs.set(this.key(message), {threadId, inputId});
       message.params = { ...params, clientUserMessageId: inputId,
+        ...(message.method !== "turn/steer" && this.isReleaseSmokeThread?.(threadId) ? { __opencraftReleaseSmokeInput: true } : {}),
         ...(this.signCli && ["turn/start", "thread/queue/add"].includes(message.method) ? {__opencraftExecutionCli:this.signCli({serverId:this.serverForThread(threadId),threadId,execution:{inputId,executionId:randomUUID()}})} : {}) };
     }
     return JSON.stringify(message);
@@ -95,8 +98,8 @@ export class AgentDriverTransport implements DuplexTransport {
   constructor(private readonly inner: DuplexTransport, collaboration: Collaboration,
     serverForThread: (threadId: string) => string,
     signCli?: (session: import("@opencraft/session-capabilities").CapabilitySession) => string,
-    anonymousOperator?: () => TransportSubmissionContext["actorContext"]) {
-    this.session = new AgentDriverSession(collaboration, serverForThread, frame => this.emit(frame), signCli, anonymousOperator);
+    anonymousOperator?: () => TransportSubmissionContext["actorContext"], isReleaseSmokeThread?: (threadId: string) => boolean) {
+    this.session = new AgentDriverSession(collaboration, serverForThread, frame => this.emit(frame), signCli, anonymousOperator, isReleaseSmokeThread);
     this.unsubscribe = inner.subscribeMessage(raw => this.emit(this.session.project(raw)));
   }
   get status() { return this.inner.status; }

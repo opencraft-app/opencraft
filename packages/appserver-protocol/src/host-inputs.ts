@@ -15,5 +15,5 @@ export interface HostInputPolicy {
 export interface HostInputPort {
   policy?(threadId: string, legacyPermission?: string): Promise<HostInputPolicy>;
   receipt(threadId: string, inputId: string, includeCompletion?: boolean): Promise<HostInputReceipt | null>;
-  submit(threadId: string, inputId: string, text: string, canAdmit: () => boolean | Promise<boolean>, permissionSnapshot?: string): Promise<HostInputReceipt | null>;
+  submit(threadId: string, inputId: string, text: string, canAdmit: () => boolean | Promise<boolean>, permissionSnapshot?: string, releaseSmoke?: true): Promise<HostInputReceipt | null>;
 }

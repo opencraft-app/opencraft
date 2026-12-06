@@ -112,7 +112,7 @@ export function assembleClientSession() {
               threadId,
               includeTurns: false,
             }),
-          hostId === "local-codex" ? releaseSmokeCreationSpace : undefined,
+          LOCAL_HOSTS.includes(hostId) ? releaseSmokeCreationSpace : undefined,
         );
         return {
           async receive(frame) {
@@ -180,6 +180,7 @@ export function assembleClientSession() {
       conversationExecution,
       signExecutionCli,
       operator,
+      isReleaseSmokeThread,
       usageQueries,
       actorStore,
       terminalService,
@@ -200,6 +201,7 @@ export function assembleClientSession() {
             emit,
             signExecutionCli,
             operator.context,
+            isReleaseSmokeThread,
           ),
         createAppServerQuerySession: (emit) =>
           new TokenUsageQuerySession(usageQueries, emit, (actorId) => actorStore.get(actorId)),

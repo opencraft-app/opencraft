@@ -2,3 +2,4 @@ tests/execution/dsh-*.test.mjs
 tests/execution/dsh-*.test.ts
 tests/execution/local-agent-host.test.ts
 tests/execution/loopback-http.test.ts
+tests/execution/managed-release-smoke-gateway.test.ts

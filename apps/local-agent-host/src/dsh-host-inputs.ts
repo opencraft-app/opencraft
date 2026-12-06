@@ -17,7 +17,7 @@ export function dshHostInputs(adapter: DshAppServerAdapter, authority: DshExecut
       return { state: prior.turnId ? "delivered" : "unknown", turnId: prior.turnId ?? null,
         ...(includeCompletion && prior.turnId && completion ? { completion } : {}) };
     },
-    submit: (threadId, inputId, text, canAdmit, permissionSnapshot) => lifecycle.enqueue(threadId, async () => {
+    submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) => lifecycle.enqueue(threadId, async () => {
       const prior = await port.receipt(threadId, inputId); if (prior) return prior;
       lifecycle.assertOpen(threadId);
       const { thread } = await adapter.dispatch("thread/read", { threadId, includeTurns: false }) as any;
@@ -41,7 +41,7 @@ export function dshHostInputs(adapter: DshAppServerAdapter, authority: DshExecut
       let policyChanged = false;
       try {
         const { turn } = await adapter.dispatchOwned("turn/start", { threadId, clientUserMessageId: inputId,
-          input: [{ type: "text", text }] }, owner, inputId, permissionSnapshot === undefined ? canAdmit : async () => {
+          ...(releaseSmoke ? { __opencraftReleaseSmokeInput: true } : {}), input: [{ type: "text", text }] }, owner, inputId, permissionSnapshot === undefined ? canAdmit : async () => {
             policyChanged = !await policyMatches();
             return !policyChanged && await canAdmit();
           }) as any;

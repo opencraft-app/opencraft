@@ -121,7 +121,8 @@ export class PiEngine {
   private resolvedModels?: Awaited<ReturnType<typeof createPiModels>>;
   private readonly transcriptCache: ReturnType<typeof createPiTranscriptCache>;
   private readonly cliLeases = new Map<string, ExecutionCliLease>();
-  constructor(private readonly options: { legacyConversationSchedules?: false; executionCli?: ScopedExecutionCliPort; modelPolicyPath?: string; dataDirectory?: string; directory: string; cwd: string; executionEnvironment?: ExecutionEnvironmentRuntime; executionGit?:ExecutionGitPort; executionLaunch?: PiExecutionLaunchPort; modelDirectory?: string; models?: Awaited<ReturnType<typeof createPiModels>>; configuration?: PiModelConfiguration; sessionCapabilities?: SessionCapabilityPort; attachmentDirectory?: string; prepareAttachmentInput?: (threadId: string, input: Value[]) => Promise<Value[]>; admission?: { open(): boolean; run<T>(operation: () => Promise<T>, reconciliation?: boolean): Promise<T> } }) {
+  constructor(private readonly options: { legacyConversationSchedules?: false; executionCli?: ScopedExecutionCliPort; modelPolicyPath?: string; dataDirectory?: string; directory: string; cwd: string; executionEnvironment?: ExecutionEnvironmentRuntime; executionGit?:ExecutionGitPort; executionLaunch?: PiExecutionLaunchPort; modelDirectory?: string; models?: Awaited<ReturnType<typeof createPiModels>>; configuration?: PiModelConfiguration; sessionCapabilities?: SessionCapabilityPort;
+    releaseSmokeModelFetch?: (threadId: string, inputId: string, send?: typeof fetch) => typeof fetch; attachmentDirectory?: string; prepareAttachmentInput?: (threadId: string, input: Value[]) => Promise<Value[]>; admission?: { open(): boolean; run<T>(operation: () => Promise<T>, reconciliation?: boolean): Promise<T> } }) {
     // Delivered ENV has one owner and travels beside the Git grant of the same admission.
     if (options.executionLaunch && options.executionEnvironment) throw new Error("Execution ENV cannot have two owners");
     if (options.executionLaunch && !options.executionGit) throw new Error("Environment delivery requires the Git execution port");
@@ -266,6 +267,7 @@ export class PiEngine {
       const native = await PiDurableSession.open({ threadId: session.id, cwd: session.cwd, file: join(this.options.directory, `${session.id}.sqlite`),
         executionEnvironment: this.options.executionEnvironment, executionGit:this.options.executionGit, executionLaunch:this.options.executionLaunch, projectId: session.projectId ?? null,
         ephemeral: session.ephemeral, inherited: session.inherited, admissionOpen: this.admissionOpen, onPolicyDenied: error => this.notify("warning",{threadId:session.id,message:error.message}),
+        releaseSmokeModelFetch: this.options.releaseSmokeModelFetch,
         modelPolicyPath: this.options.modelPolicyPath, policyCatalog: () => this.models(), admitBackground: operation => this.admit(async () => {
           assertModelPolicy(this.options.modelPolicyPath, "pi", session.model, session.effort, await this.models());
           return operation();
@@ -414,7 +416,9 @@ export class PiEngine {
       if (delivered) return delivered;
       throw new Error("Pi queue changed or the thread is still active");
     }
+    const unavailableSmoke = item.releaseSmoke && !this.options.releaseSmokeModelFetch;
     try {
+      if (unavailableSmoke) throw Error("Pi release smoke model is unavailable");
       await this.refreshHostTools(session, item.clientId ?? undefined);
       const owner = this.queueOwners.get(item.id);
       if (owner) this.attach(session, owner);
@@ -432,7 +436,8 @@ export class PiEngine {
       const content = await this.withCli(session.id, item.id, item.clientId ?? "", preparedContent, item.executionCliCredential);
       await native.submit(content, { turnId: item.id, clientId: item.clientId, input: item.input,
         additionalContext: item.additionalContext, createdAtMs: item.createdAtMs,
-        ...(item.executionAdmission ? {executionAdmission:item.executionAdmission} : {}) }, item.id);
+        ...(item.executionAdmission ? {executionAdmission:item.executionAdmission} : {}),
+        ...(item.releaseSmoke ? { releaseSmoke: true } : {}) }, item.id);
       await native.settleQueue(item.id);
       this.queueOwners.delete(item.id);
       await this.refresh(session);
@@ -444,6 +449,7 @@ export class PiEngine {
         if (session.active?.id === item.id && session.active._queueAdmission) session.active = undefined;
         await native.settleQueue(item.id, true);
       }
+      if (unavailableSmoke) await native.changeQueue("pause");
       await this.refresh(session); throw error;
     }
   }
@@ -577,7 +583,7 @@ export class PiEngine {
         : submission.status === "done" ? "completed" : submission.status === "unanswered" ? "failed" : undefined;
       return { state: "delivered" as const, turnId, ...(completion ? { completion } : {}) };
     }, true),
-    submit: (threadId, inputId, text, canAdmit, permissionSnapshot) => this.admit(() => this.serialize(threadId, async () => {
+    submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) => this.admit(() => this.serialize(threadId, async () => {
       const prior = await this.inputs.receipt(threadId, inputId); if (prior) return prior;
       const session = await this.session(threadId);
       if (session.archived || session.ephemeral) return { state: "discarded", turnId: null };
@@ -589,7 +595,7 @@ export class PiEngine {
       if (!await canAdmit()) return null;
       const owner: EngineClient = { notify() {}, request: async () => { throw new Error("No browser tool owner"); } };
       try {
-        await this.handle("turn/start", { threadId, clientUserMessageId: inputId, input: [{ type: "text", text }] }, owner, () => this.admissionOpen() && canAdmit());
+        await this.handle("turn/start", { threadId, clientUserMessageId: inputId, ...(releaseSmoke ? { __opencraftReleaseSmokeInput: true } : {}), input: [{ type: "text", text }] }, owner, () => this.admissionOpen() && canAdmit());
         return await this.inputs.receipt(threadId, inputId) ?? { state: "unknown", turnId: null };
       } catch (error) {
         if (error instanceof ScheduleAdmissionDeferred) return null;
@@ -982,7 +988,9 @@ export class PiEngine {
       const content = await this.compileInput(params.input, additionalContext, session.cwd, model, session.id);
         const executionAdmission = queued ? queued.executionAdmission : (typeof params.__opencraftExecutionAdmission === "string" && params.__opencraftExecutionAdmission.length <= 128 ? params.__opencraftExecutionAdmission : undefined);
         const executionCliCredential = queued ? queued.executionCliCredential : (typeof params.__opencraftExecutionCli === "string" ? params.__opencraftExecutionCli : undefined);
-        const item: PiQueuedInput = { ...(executionCliCredential ? {executionCliCredential} : {}), ...(executionAdmission ? {executionAdmission} : {}), id: queued?.id ?? `${session.id}:turn:client:${clientId}`, clientId,
+        const releaseSmoke = queued?.releaseSmoke || params.__opencraftReleaseSmokeInput === true;
+        if (releaseSmoke && !this.options.releaseSmokeModelFetch) throw Error("Pi release smoke model is unavailable");
+        const item: PiQueuedInput = { ...(releaseSmoke ? { releaseSmoke: true } : {}), ...(executionCliCredential ? {executionCliCredential} : {}), ...(executionAdmission ? {executionAdmission} : {}), id: queued?.id ?? `${session.id}:turn:client:${clientId}`, clientId,
           input: params.input, content, additionalContext, createdAtMs: queued?.createdAtMs ?? Date.now(), state: "queued" };
         session.pendingRecovery = true; await this.save(session);
         const result = method === "thread/queue/add" ? await native.enqueue(item) : await native.changeQueue("update", item.id, item);
@@ -1050,6 +1058,8 @@ export class PiEngine {
         });
       });
       const { native } = prepared;
+      const releaseSmoke = params.__opencraftReleaseSmokeInput === true;
+      if (releaseSmoke && (!this.options.releaseSmokeModelFetch || !clientId)) throw Error("Pi release smoke model is unavailable");
       let content = prepared.content;
       const createdAtMs = Date.now();
       const turn: PiTurn = { id: turnId, items: [{ type: "userMessage", id: `${turnId}:user`, clientId, content: params.input }], itemsView: "full", status: "inProgress", error: null,
@@ -1073,7 +1083,7 @@ export class PiEngine {
         if (!canAdmit) this.attach(session, client);
         this.notify("turn/started", { threadId: session.id, turn });
         await native.submit(content, { turnId, clientId, input: params.input, additionalContext: params.additionalContext ?? null,
-          createdAtMs, turnTrigger: params.turnTrigger ?? null }, turnId);
+          createdAtMs, turnTrigger: params.turnTrigger ?? null, ...(releaseSmoke ? { releaseSmoke: true } : {}) }, turnId);
         await native.unpauseQueue();
         await this.refresh(session);
       } catch (error) { if (!(error instanceof ScheduleAdmissionDeferred)) this.fail(session, (error as Error).message); throw error; }

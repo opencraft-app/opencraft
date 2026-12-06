@@ -10,7 +10,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createPiModelConfiguration} from '../../apps/local-agent-host/src/model-config/pi-adapter.js';
 import {ModelConfigurationRepository, ModelCredentialRepository} from '../../apps/local-agent-host/src/model-config/repository.js';
-import { fileSecretStore } from "@opencraft/secret-storage/file";
+import { fileKeyMaterial, fileSecretStore } from "@opencraft/secret-storage/file";
+import { SessionCapabilities } from '@opencraft/session-capabilities';
+import { capabilitySigningKey, SessionCapabilityMcp } from '@opencraft/session-capabilities/mcp';
+import { RemoteSessionCapabilities } from '@opencraft/session-capabilities/remote';
 import {PiEngine, piModel} from '../../plugins/pi-engine/src/index.js';
 import {getSupportedThinkingLevels} from '@earendil-works/pi-ai/models';
 import type {ModelDocument} from '../../apps/local-agent-host/src/model-config/model-document.js';
@@ -163,4 +166,80 @@ test('Engine Host preserves an explicit missing model default and refreshes a la
   const selected = (await call('model/list')).data.filter((row: any) => row.isDefault);
   assert.equal(selected.length, 1); assert.equal(selected[0].model, piModel('custom-stable', 'arbitrary-model'));
   assert.equal((await call('config/read')).config.model_reasoning_effort, 'high');
+});
+
+test('Pi hands off only marked inputs to the private model fetch, including retained history after reopen', async t => {
+  const observed: Array<string | undefined> = [];
+  const leases = new Map<string, string>();
+  const admitted: Array<{threadId:string; inputId:string}> = [];
+  const server = createServer(async (request, response) => {
+    for await (const _chunk of request) { /* drain */ }
+    const key = request.headers['x-opencraft-release-smoke-route'];
+    observed.push(typeof key === 'string' ? leases.get(key) : undefined);
+    response.writeHead(200, {'content-type': 'text/event-stream'});
+    response.end('data: '+JSON.stringify({id:'pi-route-fixture', object:'chat.completion.chunk',
+      choices:[{index:0, delta:{role:'assistant', content:'fixture result'}, finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const document = seed(), address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
+  document.providers[0]!.baseUrl = origin + '/providers/custom-stable/v1';
+  document.providers[0]!.models[0]!.reasoningEfforts = false;
+  const f = await fixture(t, document);
+  await f.engine.close();
+  const serverId = 'server:test:pi';
+  const mcp = new SessionCapabilityMcp(new SessionCapabilities(), await capabilitySigningKey(fileKeyMaterial(f.dir)),
+    undefined, { descriptorPath: join(f.dir, 'session-capabilities.json'), releaseSmokeModel: async (session, action, key) => {
+      assert.equal(session.serverId, serverId);
+      const inputId = session.execution!.inputId!;
+      if (action === 'retire') { leases.delete(key); return false; }
+      admitted.push({threadId: session.threadId, inputId});
+      leases.set(key, inputId);
+      return true;
+    } });
+  await mcp.listen();
+  f.own(() => mcp.close());
+  const capabilities = new RemoteSessionCapabilities(f.dir, serverId);
+  const open = async () => {
+    const engine = new PiEngine({...f.config, directory:f.directory, cwd:f.dir,
+      releaseSmokeModelFetch: (threadId, inputId, send) => capabilities.modelFetch(threadId, inputId, origin, send),
+    });
+    f.own(() => engine.close());
+    await engine.start();
+    return engine;
+  };
+  let engine = await open();
+  const { thread } = await engine.request('thread/start', {model: piModel('custom-stable', 'arbitrary-model')}, client);
+  const threadId = thread.id;
+  const through = async (inputId: string, releaseSmoke: boolean) => {
+    const done = Promise.withResolvers<void>();
+    const unsubscribe = engine.subscribe((method, params) => {
+      if (method !== 'turn/completed' || params.threadId !== threadId) return;
+      if (params.turn.status === 'completed') done.resolve();
+      else done.reject(Error(params.turn.error?.message ?? params.turn.status));
+    });
+    const timer = setTimeout(() => done.reject(Error('Timed out waiting for Pi generation ' + inputId)), 7000);
+    try {
+      if (inputId === 'actor-input:old-thread-followup') {
+        assert.equal((await engine.inputs.submit(threadId, inputId, 'retained followup', () => true, undefined, true))?.state, 'delivered');
+      } else {
+        await engine.request('turn/start', {threadId, clientUserMessageId: inputId, input:[{type:'text', text:inputId}],
+          ...(releaseSmoke ? {__opencraftReleaseSmokeInput:true} : {})}, client);
+      }
+      await done.promise;
+    } finally { clearTimeout(timer); unsubscribe(); }
+  };
+  await through('first-fixture-input', true);
+  await engine.close();
+  engine = await open();
+  await through('actor-input:old-thread-followup', true);
+  await through('ordinary-input', false);
+  await assert.rejects(capabilities.modelFetch(threadId, 'wrong-proxy-origin', 'http://127.0.0.1:1')(
+    origin + '/providers/custom-stable/v1/chat/completions'), /requires the local model proxy/u);
+  assert.deepEqual(observed, ['first-fixture-input', 'actor-input:old-thread-followup', undefined]);
+  assert.deepEqual(admitted.map(value => [value.threadId, value.inputId]),
+    ['first-fixture-input', 'actor-input:old-thread-followup', 'wrong-proxy-origin'].map(inputId => [threadId, inputId]));
+  assert.equal(leases.size, 0);
 });

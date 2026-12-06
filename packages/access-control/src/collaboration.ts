@@ -42,6 +42,7 @@ export type InputMode = 'queue' | 'steer';
 export interface RunBinding { actorId: string; hostId: string; threadId: string; epoch: number; serverId?: string; mode?: InputMode }
 export interface ExecutionReceipt { id: string; state: string; targetTurnId: string | null; completion?: InputCompletion; reason?: 'steer_unavailable' }
 export interface ConversationExecutionPort {
+  serverForHost?(hostId: string, threadId: string): string;
   readonly serverId?: string;
   readonly hostId: string;
   owns?(serverId: string): boolean;
@@ -49,6 +50,7 @@ export interface ConversationExecutionPort {
   serverForThread?(threadId: string): string;
   discover?(search: string, cursor: string | null, suggestions?: { limit: number; sourceThreadId?: string }): Promise<{ conversations: { ref: ConversationRef; title: string; cwd?: string | null; updatedAt?: number }[]; nextCursor: string | null }>;
   directory?(): { instanceId: string; servers: ConversationServer[] };
+  selectableManagedModels?(context: TransportSubmissionContext): Promise<ReadonlySet<string>>;
   projects?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationProjectPage>;
   models?(serverId: string, cursor: string | null, context: TransportSubmissionContext): Promise<ConversationModelPage>;
   options?(ref: ConversationRef, context: TransportSubmissionContext): Promise<ConversationExecutionOptions>;
@@ -933,13 +935,15 @@ export class Collaboration {
     return {id:String(row.id),context,sourceThreadId:threadId,expiresAtMs:Number(row.expires_at)};
   }
   /** Server admission proof before a native Turn exists; never authorizes a CLI write. */
-  async admittedExecution(threadId:string,inputId:string):Promise<{turnId:string|null; actorId:string; expiresAt:number}> {
+  async admittedExecution(threadId:string,inputId:string, managedHost?:"opencraft-server"):Promise<{turnId:string|null; actorId:string; expiresAt:number}> {
     const storage=await this.#runtimeStorage();
     if(!storage.admission)throw new CollaborationError(503,'execution_admission_unavailable');
     const row=await storage.admission(threadId,inputId);
     if(!row || !this.#validDelegation(row))throw new CollaborationError(403,'execution_delegation_revoked');
     const context:ActorContext={actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)};
-    const serverId=this.execution.serverForThread?.(threadId)??this.execution.serverId;
+    const serverId=managedHost
+      ? this.execution.serverForHost?.(managedHost,threadId)
+      : this.execution.serverForThread?.(threadId)??this.execution.serverId;
     if(!serverId||!this.conversationAllowed(context,{serverId,threadId},'execution.delegate'))throw new CollaborationError(403,'conversation_action_denied');
     return {turnId:typeof row.turn_id==='string'?row.turn_id:null, actorId:context.actorId, expiresAt:context.expiresAt};
   }
@@ -1166,7 +1170,16 @@ export class Collaboration {
       if (command === 'list' && input.reference !== undefined) this.assertAutomationListAccess(context, input.reference);
       return this.automations.command({ context }, command, input, args.idempotencyKey, assertCurrent);
     }
-    if (action === 'servers') { fields(args, []); return this.servers(context); }
+    if (action === 'servers') {
+      fields(args, []);
+      const directory = this.servers(context);
+      if (!this.execution.selectableManagedModels) return directory;
+      const selectable = await this.execution.selectableManagedModels({ ...submission,
+        sender: submission?.sender ?? null, actorContext: context });
+      const current = this.servers(context);
+      return { ...current, servers: current.servers.map(server => server.engine !== 'dsh' && server.engine !== 'pi' ? server
+        : { ...server, capabilities: { ...server.capabilities, createModel: selectable.has(server.serverId) } }) };
+    }
     if (action === 'projects') return this.projects(context, args, submission);
     if (action === 'models') return this.models(context, args, submission);
     if (action === 'activeThreads') return this.activeThreads(context, args, submission);

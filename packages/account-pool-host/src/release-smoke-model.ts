@@ -145,7 +145,13 @@ export class ReleaseSmokeModelRoutes {
         previous.spaceId === value.spaceId
         ? "already-active"
         : false;
-    if (this.#active.size >= MAX_ACTIVE_ADMISSIONS) return false;
+    if (this.#active.size >= MAX_ACTIVE_ADMISSIONS) {
+      // An explicit managed key remains fail-closed even after its row is gone.
+      // Keep expired Codex rows: their session metadata has no explicit fixture marker.
+      for (const [key, active] of this.#active)
+        if (key.startsWith("managed:") && active.expiresAt <= now) this.#active.delete(key);
+      if (this.#active.size >= MAX_ACTIVE_ADMISSIONS) return false;
+    }
     this.#active.set(value.nativeThreadId, {
       nativeThreadId: value.nativeThreadId,
       inputId: value.inputId,

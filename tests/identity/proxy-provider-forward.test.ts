@@ -89,3 +89,44 @@ test("Chat Completions connections pass through natively for engine callers but 
   assert.equal(codex.status, 404);
   assert.equal(seen.length, 2);
 });
+
+test("managed release smoke grants match an authenticated engine and fail closed when retired", async t => {
+  const { parseReleaseSmokeModelScope, ReleaseSmokeModelRoutes } = await import("@opencraft/account-pool-host/release-smoke-model");
+  const normal = await fixture(t, fetch);
+  const actorId = "human://fixture/canary", spaceId = "fixture-space", endpoint = "http://127.0.0.1:19001/v1";
+  const scope = parseReleaseSmokeModelScope({ endpoint, spaces: [{ spaceId, actorIds: [actorId] }] });
+  const routes = new ReleaseSmokeModelRoutes(scope, "fixture-key", () => 100);
+  const key = "3".repeat(32);
+  const routeId = "managed:pi:" + key;
+  const seen: Array<{ url: string; auth: string | null; model: string }> = [];
+  const proxy = new CodexAccountPoolProxy({ store: normal.store, upstreamBaseUrl: "https://unused.invalid",
+    releaseSmokeModel: routes,
+    configuredResponses: {catalog: async () => [], resolve: async () =>
+      ({ baseUrl: "https://ordinary.invalid/v1", model: "real-model", protocol: "openai-completions", apiKey: "real-key" })},
+    fetch: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("x-opencraft-release-smoke-route"), null);
+      assert.equal(init?.redirect, "error");
+      seen.push({ url: String(url), auth: headers.get("authorization"), model: JSON.parse(String(init?.body)).model });
+      return new Response("fixture reply");
+    },
+  });
+  const pi = normal.store.issueHostToken("caller:pi");
+  const dsh = normal.store.issueHostToken("caller:dsh");
+  const assistant = normal.store.issueHostToken("caller:assistant");
+  const request = (token: string, marker?: string) => proxy.handle(post("/providers/provider/v1/chat/completions",
+    { authorization: "Bearer " + token, ...(marker ? { "x-opencraft-release-smoke-route": marker } : {}) },
+    { model: "existing", stream: true, messages: [] }));
+  assert.equal(routes.admit({ actorId, spaceId, nativeThreadId: routeId, inputId: "turn-input", expiresAt: 1000 }), "created");
+  assert.equal((await request(pi)).status, 200);
+  assert.equal((await request(dsh, key)).status, 403);
+  assert.equal((await request(assistant, key)).status, 403);
+  assert.equal((await request(pi, "7".repeat(32))).status, 403);
+  assert.equal((await request(pi, key)).status, 200);
+  routes.retire(routeId, "turn-input");
+  assert.equal((await request(pi, key)).status, 403);
+  assert.deepEqual(seen, [
+    { url: "https://ordinary.invalid/v1/chat/completions", auth: "Bearer real-key", model: "real-model" },
+    { url: endpoint + "/chat/completions", auth: "Bearer fixture-key", model: "smoke-v1" },
+  ]);
+});

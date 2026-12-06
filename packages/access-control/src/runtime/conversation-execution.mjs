@@ -116,6 +116,7 @@ export function callConversationHost(appHost, binding, requestId, method, params
                     : [-32600,-32601,-32602].includes(frame.error.code) ? {status:400} : {}
                   : {}) })); }
               if (frame.id === 'init') {
+                if (method === 'initialize' && !selectRequest && !followRequest) return finish(null, frame.result);
                 if(trustedOrchestration && method==='thread/name/set' && !submissionContext.orchestrationCanAdmit())
                   return finish(Object.assign(new Error('Orchestration delegation revoked'),{status:403}));
                 const selected = selectRequest?.(frame.result) ?? { method, params };
@@ -225,24 +226,58 @@ async function prepareCreation(invokeProject, { projectId, cwd }) {
 
 const supportsEmployeeCli = engine => !engine || engine === 'dsh' || engine === 'pi';
 
-function managedThreadStart(initialized, workspace, permission, engine) {
+function ownsManagedModel(engine, model) {
+  return typeof model === 'string' && model.startsWith(engine === 'pi' ? 'pi:' : 'dsh-model:');
+}
+
+async function requireManagedModel(invoke, engine, model) {
+  if (!ownsManagedModel(engine, model)) throw fault(400, 'creation_rejected');
+  let cursor = null;
+  const seen = new Set();
+  for (let page = 0; page < 20; page++) {
+    const result = await invoke('model/list', { cursor, limit: 100, includeHidden: false });
+    if (!Array.isArray(result?.data) || result.data.length > 100 || result.unavailableEngines?.includes(engine))
+      throw fault(503, 'model_catalog_unavailable');
+    if (result.data.some(row => row.model === model && ownsManagedModel(engine, row.model)
+      && row.agentId === engine
+      && row.hidden !== true && row.policySelectable !== false)) return;
+    if (result.nextCursor == null) throw fault(400, 'creation_rejected');
+    if (typeof result.nextCursor !== 'string' || seen.has(result.nextCursor)) break;
+    cursor = result.nextCursor;
+    seen.add(cursor);
+  }
+  throw fault(503, 'model_catalog_unavailable');
+}
+
+function managedCreationCapabilities(initialized, engine) {
   const extensions = initialized?.capabilities?.extensions;
   const routing = extensions?.['opencraft/execution-engines'];
   const canSelectEngine = routing?.version === 1 && routing.threadStartRouting === true;
   const nativeDsh = engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version === 1
     && (routing === undefined || routing?.version === 1 && routing.defaultEngine === 'dsh');
+  const canSelectModel = (canSelectEngine || nativeDsh) && extensions?.['opencraft/scoped-model-catalog']?.version === 1
+    && (engine === 'pi'
+      ? Array.isArray(routing?.providers) && routing.providers.some(provider => provider?.id === engine && provider.modelPrefix === 'pi:')
+      : engine === 'dsh' && extensions?.['opencraft/dsh-thread-start']?.version === 1);
+  return { canSelectEngine, nativeDsh, canSelectModel };
+}
+
+function managedThreadStart(initialized, workspace, permission, engine, model) {
+  const { canSelectEngine, nativeDsh, canSelectModel } = managedCreationCapabilities(initialized, engine);
+  if (model !== undefined && !canSelectModel)
+    throw fault(409, 'unsupported_capability');
   if (!canSelectEngine && !nativeDsh)
     throw fault(400, 'creation_rejected');
   return { method: 'thread/start', params: {
     ...workspace, permissions: permission,
     ...(engine === 'pi' ? { runtimeWorkspaceRoots: [workspace.cwd] } : {}),
-    ...(canSelectEngine ? { opencraftExecutionEngine: engine } : {}),
+    ...(model !== undefined ? { model } : canSelectEngine ? { opencraftExecutionEngine: engine } : {}),
   } };
 }
 
 async function createManagedConversation({
   getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
-  reference, rememberThread, engine, operationKey,
+  reference, rememberThread, engine, operationKey, model,
 }) {
   let ref = null, allocationError;
   let firstMessageState = 'unknown';
@@ -250,7 +285,7 @@ async function createManagedConversation({
     const result = await callConversationHost(getAppHost(), binding(''), 'create', 'thread/start', {}, context, 35_000,
       initialized => {
         assertCurrent();
-        return managedThreadStart(initialized, workspace, permission, engine);
+        return managedThreadStart(initialized, workspace, permission, engine, model);
       }, async result => {
         const allocated = reference(result);
         if (!allocated) return null;
@@ -270,6 +305,7 @@ async function createManagedConversation({
     if (!ref && error.status === 403) throw fault(403, 'creation_forbidden');
     if (!ref && error.status === 401) throw error;
     if (!ref && error.status === 400) throw fault(400, 'creation_rejected');
+    if (!ref && error.status === 409 && error.code === 'unsupported_capability') throw error;
   }
   return { operationKey, ref, creationState: ref ? 'created' : 'unknown', firstMessageState };
 }
@@ -424,10 +460,13 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       };
       let ref;
       if (engine) {
-        if (target.model !== undefined) throw fault(409, 'unsupported_capability');
+        if (target.model !== undefined) {
+          await requireManagedModel((method, params) => scoped(hostId, '', 'managed-model', method, params, 5000), engine, target.model);
+          assertCurrent();
+        }
         return createManagedConversation({
           getAppHost, binding, context, assertCurrent, workspace, permission, firstInput,
-          reference, rememberThread, engine, operationKey,
+          reference, rememberThread, engine, operationKey, model: target.model,
         });
       }
       try {
@@ -542,11 +581,19 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
       ...(receipt.completion ? { completion: { version: 1, turnId: receipt.turnId, status: receipt.completion, text: '' } } : {}) };
   };
   return { ...primary, servers:descriptors, owns:serverId=>ports.has(serverId), serverForHost,
+    async selectableManagedModels(context) {
+      const managed = descriptors.filter(server => server.engine && supportsEmployeeCli(server.engine));
+      if (!managed.length) return new Set();
+      const initialized = await callConversationHost(getAppHost(), { hostId: agentHostId, threadId: '' },
+        'model-creation-capabilities', 'initialize', {}, context, 5_000).catch(() => undefined);
+      return new Set(managed.filter(server => managedCreationCapabilities(initialized, server.engine).canSelectModel)
+        .map(server => server.serverId));
+    },
     directory: () => ({instanceId:machineId, servers:descriptors.map(server => ({serverId:server.serverId,label:server.label,
       engine:server.engine ?? 'codex', connectionState: ['recovering','unavailable'].includes(getAppHost()?.hostExecutionState?.(server.hostId))
         ? 'unavailable' : getAppHost()?.hostState(server.hostId) === 'open' ? 'ready' : 'unknown',
       capabilities:{metadata:true,read:supportsEmployeeCli(server.engine),boundedRead:supportsEmployeeCli(server.engine),
-        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),createModel:!server.engine,initialPermissionMode:supportsEmployeeCli(server.engine),
+        tailRead:supportsEmployeeCli(server.engine),create:supportsEmployeeCli(server.engine),createModel:supportsEmployeeCli(server.engine),initialPermissionMode:supportsEmployeeCli(server.engine),
         projectDiscovery:!server.engine,modelDiscovery:!server.engine && modelCatalog,executionOptions:!server.engine && modelCatalog,
         archive:!server.engine,unarchive:!server.engine,queue:true,steer:!server.engine,discoverFilters:!server.engine}}))}),
     prepareScheduledCreation(target, ...args) {

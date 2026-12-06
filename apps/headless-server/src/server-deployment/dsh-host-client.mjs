@@ -116,8 +116,8 @@ export async function attachDshHost(source, expectedDataDirectory, expectedMachi
     inputs: {
       policy: (threadId, legacyPermission) => input('policy', threadId, { legacyPermission }).catch(() => undefined),
       receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
-      submit: async (threadId, inputId, text, canAdmit, permissionSnapshot) =>
-        await canAdmit() ? input('submit', threadId, { inputId, text, permissionSnapshot }) : null,
+      submit: async (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) =>
+        await canAdmit() ? input('submit', threadId, { inputId, text, permissionSnapshot, ...(releaseSmoke ? { releaseSmoke } : {}) }) : null,
     },
     resolveWebsocketUrl: async () => (await read()).websocketUrl,
     getIdentity: async () => (await read()).identity,

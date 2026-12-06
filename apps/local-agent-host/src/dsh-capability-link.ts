@@ -112,6 +112,12 @@ export class DshCapabilityLink {
   async backgroundProof(threadId: string, messageId: string): Promise<{ originRpcId: string } | null> {
     return this.request("/background-proof", { sessionId: this.routing?.native(threadId) ?? threadId, messageId });
   }
+  async registerReleaseSmokeInput(threadId: string, rpcId: string, inputId: string) {
+    const sessionId = this.routing?.native(threadId) ?? threadId;
+    const result = await this.request("/release-smoke-input", { threadId, sessionId, rpcId, inputId });
+    if (result?.accepted !== true || sessionId !== (this.routing?.native(threadId) ?? threadId))
+      throw Error("DSH release smoke input could not be attached");
+  }
   async modelInfo(provider: string, model: string): Promise<any> {
     return this.request("/model-info", { provider, model });
   }

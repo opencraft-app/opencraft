@@ -14,7 +14,7 @@ import { CapabilityInvocationFault, CapabilitySessionAuthority, type CapabilityA
 
 const AUDIENCES = new Map<string, CapabilityRequestAudience>([
   ["/mcp", "mcp"], ["/admission", "session"], ["/orchestration", "session"], ["/thread-cli", "execution-cli"],
-  ["/execution-admission", "execution-cli"], ["/host-git", "host-git"], ["/host-environment", "host-environment"],
+  ["/execution-admission", "execution-cli"], ["/release-smoke-model", "release-smoke-model"], ["/host-git", "host-git"], ["/host-environment", "host-environment"],
 ]);
 interface McpClientSession {
   credential: string; server: Server; transport: StreamableHTTPServerTransport;
@@ -41,6 +41,7 @@ export class SessionCapabilityMcp {
   constructor(readonly capabilities: SessionCapabilities, private readonly key: Buffer, bindings?: CapabilityBindingStore,
     private readonly options: { descriptorPath?: string; retainEndpoint?: boolean; authorizeInput?: (session: CapabilitySession, inputId: string) => boolean;
       authorizeExecution?: (session:CapabilitySession)=>Promise<void>;
+      releaseSmokeModel?: (session: CapabilitySession, action: "admit" | "retire", key: string) => Promise<boolean>;
       orchestration?: (session: CapabilitySession, request: Record<string, unknown>) => Promise<unknown>;
       threadCli?: (session: CapabilitySession, request: Record<string,unknown>) => Promise<unknown>;
       hostGit?: (session: CapabilitySession) => Promise<unknown>;
@@ -199,6 +200,20 @@ export class SessionCapabilityMcp {
         response.end(JSON.stringify({ error: typeof error.code === "string" ? error.code : error.status===undefined ? "orchestration_outcome_unknown" : "orchestration_rejected" }));
       }
       return;
+    }
+    if (request.url === "/release-smoke-model") {
+      if (!authenticated.session?.execution?.inputId || !this.options.releaseSmokeModel) {
+        response.writeHead(403); response.end(); return;
+      }
+      const input = body as { action?: unknown; key?: unknown } | null;
+      if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 2
+        || (input.action !== "admit" && input.action !== "retire")
+        || typeof input.key !== "string" || !/^[a-f0-9]{32}$/u.test(input.key)) {
+        response.writeHead(400); response.end(); return;
+      }
+      const admitted = await this.options.releaseSmokeModel(authenticated.session, input.action, input.key);
+      response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      response.end(JSON.stringify({ admitted })); return;
     }
     if(request.url==='/execution-admission') {
       if(!authenticated.session?.execution || !this.options.authorizeExecution){response.writeHead(403);response.end();return;}

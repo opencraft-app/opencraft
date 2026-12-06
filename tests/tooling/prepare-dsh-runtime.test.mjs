@@ -46,10 +46,10 @@ async function fixture(t) {
     await writeFile(join(tool, "index.js"), bashGitEdit[0] + bashGitEnvironmentEdit[0]);
     const pi = join(runtime, "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib");
     await mkdir(pi, { recursive: true });
-    await writeFile(join(pi, "index.js"), providerLifecycleEdits.map(([before]) => before).join("\n"));
+    await writeFile(join(pi, "index.js"), [...providerLifecycleEdits, ...ownerAdmissionEdits["dsh-llm-pi-ai"]].map(([before]) => before).join("\n"));
     const native = join(runtime, "node_modules/@deepseek-ai/dsh-llm-deepseek/lib");
     await mkdir(native, { recursive: true });
-    await writeFile(join(native, "index.js"), nativeProviderLifecycleEdits.map(([before]) => before).join("\n"));
+    await writeFile(join(native, "index.js"), [...nativeProviderLifecycleEdits, ...ownerAdmissionEdits["dsh-llm-deepseek"]].map(([before]) => before).join("\n"));
   }
   return { root, runtime, install, installs: () => installs };
 }

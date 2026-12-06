@@ -99,6 +99,7 @@ export interface WorkspaceHostEngineInputs {
     text: string,
     admit: () => Promise<boolean>,
     permissionSnapshot?: string,
+    releaseSmoke?: true,
   ): Promise<{ state?: string; turnId?: string | null } | null | undefined>;
 }
 
@@ -182,6 +183,7 @@ export interface WorkspaceHostAssembly {
   openConversationExecution(options: {
     engines: readonly string[];
     engineHostDescriptor: string | undefined;
+    isReleaseSmokeThread?(threadId: string): boolean;
     machineIdentity: { machineId: string };
   }): WorkspaceHostConversationExecution & Record<string, unknown>;
   /** Refuses a configured vault owner without an Actor/lease handoff. */
@@ -213,6 +215,11 @@ export interface WorkspaceHostAssembly {
     anonymousDeployment: boolean;
     actorCollaboration: unknown;
     threadOrchestration: unknown;
+    releaseSmokeModel?: (
+      session: import("@opencraft/session-capabilities").CapabilitySession,
+      action: "admit" | "retire",
+      key: string,
+    ) => Promise<boolean>;
     /** Creates the listener (not yet listening); the root supplies its descriptor and CLI paths ahead of `handlers`. */
     createCapabilityMcp(
       registry: SessionCapabilities,

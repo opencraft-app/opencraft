@@ -575,7 +575,8 @@ export class DshAppServerAdapter {
     }
   }
 
-  async close(): Promise<void> { this.admission?.failAll(new Error("Local host closed")); this.abort.abort(); this.presentation.close(); this.interactions.close(); this.liveTools.clear(); this.latestTurns.clear(); this.sinks.clear(); await this.transcriptCache?.close(); }
+  stopPresentation(): void { this.presentation.close(); }
+  async close(): Promise<void> { this.admission?.failAll(new Error("Local host closed")); this.abort.abort(); this.stopPresentation(); this.interactions.close(); this.liveTools.clear(); this.latestTurns.clear(); this.sinks.clear(); await this.transcriptCache?.close(); }
 
   engineUnavailable(error: Error): void {
     this.interactions.markSourceUnavailable();
@@ -677,6 +678,8 @@ export class DshAppServerAdapter {
 
   private backgroundProofReader?: (threadId: string, messageId: string) => Promise<{ originRpcId: string } | null>;
   private readonly proofTails = new Map<string, Promise<void>>();
+  private releaseSmokeInput?: (threadId: string, rpcId: string, inputId: string) => Promise<void>;
+  setReleaseSmokeInput(register: NonNullable<DshAppServerAdapter["releaseSmokeInput"]>) { this.releaseSmokeInput = register; }
   setBackgroundProofReader(reader: NonNullable<DshAppServerAdapter["backgroundProofReader"]>) { this.backgroundProofReader = reader; }
   private onMuxFrame(frame: RecordValue): void {
     const threadId = string(frame.sessionId);
@@ -1341,7 +1344,7 @@ export class DshAppServerAdapter {
       try {
         await this.interruptSettling.get(sessionId);
         await this.ensureRuntime(sessionId);
-        pending = this.admission.begin(sessionId, owner, requestId, string(value.clientUserMessageId) || undefined);
+        pending = this.admission.begin(sessionId, owner, requestId, string(value.clientUserMessageId) || undefined, value.__opencraftReleaseSmokeInput === true);
         rejectUnsupportedPolicyOverrides(value, "sandboxPolicy");
         const selectedPermission = permissionSelection(value.permissions);
         if (selectedPermission !== undefined) {
@@ -1354,6 +1357,12 @@ export class DshAppServerAdapter {
         const content = await this.promptContent(sessionId, value.input);
         await this.selectModel(sessionId, value.model, value.effort);
         if (canAdmit && !await canAdmit()) throw new Error("Host input authorization changed before native admission");
+        if (value.__opencraftReleaseSmokeInput === true) {
+          if (!this.releaseSmokeInput || typeof value.clientUserMessageId !== "string" || !value.clientUserMessageId)
+            throw Error("DSH release smoke input is unavailable");
+          await this.releaseSmokeInput(sessionId, pending.rpcId, value.clientUserMessageId);
+          if (canAdmit && !await canAdmit()) throw new Error("Host input authorization changed before native admission");
+        }
         this.authority.assertConnected(owner);
         promptDispatched = true;
         await this.client.call("session.prompt", {
@@ -1437,7 +1446,7 @@ export class DshAppServerAdapter {
         if (!Array.isArray(value.input)) throw new Error("Queued input must be an array");
         const durable = this.authority!.queueStore.add(sessionId, messageId, owner.identity.id, value.input);
         if (!durable.created) return { queuedSubmission: { id: durable.submission.id, input: durable.submission.input, clientUserMessageId: messageId } };
-        const rpcId = this.admission!.reserveQueued(sessionId, owner, requestId, messageId);
+        const rpcId = this.admission!.reserveQueued(sessionId, owner, requestId, messageId, value.__opencraftReleaseSmokeInput === true);
         try { return await this.dispatchCommand(method, { ...value, nativeQueueRpcId: rpcId }); }
         catch (error) {
           // Preserve unknown dispatch outcomes. A later native echo or history
@@ -1727,7 +1736,12 @@ export class DshAppServerAdapter {
         if (clientUserMessageId === "") throw new Error("Queued submissions require clientUserMessageId");
         await this.assertInput(sessionId, value.input);
         const pending = this.waitForQueueItem(sessionId, clientUserMessageId);
+        const rpcId = string(value.nativeQueueRpcId) || clientUserMessageId;
         try {
+          if (value.__opencraftReleaseSmokeInput === true) {
+            if (!this.releaseSmokeInput) throw Error("DSH release smoke input is unavailable");
+            await this.releaseSmokeInput(sessionId, rpcId, clientUserMessageId);
+          }
           await this.client.call(
             "session.prompt",
             {
@@ -1737,7 +1751,7 @@ export class DshAppServerAdapter {
               clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             },
             undefined,
-            string(value.nativeQueueRpcId) || clientUserMessageId,
+            rpcId,
           );
         } catch (error) {
           pending.cancel();
