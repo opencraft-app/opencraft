@@ -180,6 +180,9 @@ Turn 和执行回执。移除标记后，owner 只激活它已确认暂停、且
 创建时间和定义指纹识别 Goal，并核对暂停时的 Native 更新时间。未确认送达的暂停须人工
 核对，不自动激活。严格工作区授权仍适用：需要可信工作区授权的冷会话由 Host 以既有轮次授权加载，
 维护 owner 保留回执直到加载成功，不自行越权加载。
+如果最新原生 Goal 轮次没有可验证的工作区委托，维护重启后 Goal 会保留 `active` 意图和回执，
+但不会自行开新轮次。会话 owner 或其他已有加载权限的入口需要重新加载该会话，才能继续；
+系统不会把上一轮的 Human 委托当成这条无归属轮次的权限。
 
 初始化的 `opencraft.codex-maintenance` capability 提供只读
 `opencraft/codex/maintenance/read`，返回准入状态、在途提交、排队输入、历史 unknown、
