@@ -11,6 +11,9 @@ import { canonicalRolloutPath, readRolloutIncrement, type NativeRolloutSource } 
 
 export const TRANSCRIPT_PROJECTION_SCHEMA = 2;
 export const TRANSCRIPT_IMAGE_RESOURCE_SCHEMA = 3;
+// SQLite-backed caches created before the projection fence preceded header
+// reads can have a current watermark paired with stale headers.
+const TRANSCRIPT_NATIVE_SQLITE_SCHEMA = 4;
 export class NativeItemPaginationUnsupported extends Error {}
 const DEFAULT_TRANSCRIPT_READ_TIMEOUT_MS = 30_000;
 export { TRANSCRIPT_CACHE_MIGRATIONS } from "./transcript-cache-schema.js";
@@ -222,7 +225,8 @@ export class TranscriptReadCache {
     options: { storageWorkerURL?: URL; projectionSchema?: number; pageBytes?: number; hydrationTurns?: number; itemReadScheduler?: NativeItemReadScheduler; measured?(event: { kind: "hit" | "rebuild" | "increment"; ms: number; nativeBytes: number }): void } = {}) {
     const cacheData = resolveCacheDataDirectory(dataDirectory);
     this.directory = join(cacheData, "cache", "transcripts");
-    this.schema = options.projectionSchema ?? (port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
+    this.schema = options.projectionSchema ?? (port.nativeSqliteItems ? TRANSCRIPT_NATIVE_SQLITE_SCHEMA
+      : port.prepareImageResources ? TRANSCRIPT_IMAGE_RESOURCE_SCHEMA : TRANSCRIPT_PROJECTION_SCHEMA);
     this.storage = new TranscriptCacheWorker(cacheData, this.schema, options.storageWorkerURL);
     this.itemReadScheduler = options.itemReadScheduler ?? new NativeItemReadScheduler();
     this.measured = options.measured;
