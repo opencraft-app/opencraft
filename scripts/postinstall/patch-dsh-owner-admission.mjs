@@ -17,6 +17,8 @@ export const ownerAdmissionEdits = {
   ],
   'dsh-compaction-basic': [
     // Keep the canary's retained history intact and do not run auxiliary inference.
+    // On the first pre-step the claimed input is not yet in session.events.
+    ['ctx.on("agent/pre-step", async ({ agent, signal }, next) => {\n', 'ctx.on("agent/pre-step", async ({ agent, signal, messages }, next) => {\n\t\t\tif (messages?.some(input => globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.isCanarySource(input.source))) return next();\n'],
     ['async compactIfNeeded(agent, trigger, signal) {\n', 'async compactIfNeeded(agent, trigger, signal) {\n\t\tif (globalThis[Symbol.for("opencraft.dsh.release-smoke.v1")]?.isCanaryTurn(agent.session)) return null;\n'],
   ],
   'dsh-llm-deepseek': [

@@ -104,11 +104,11 @@ export async function apply(ctx, config) {
   registerDshExecutionEnvironment(ctx, logicalThread, environmentRuntime,git,environmentLaunch);
   const smokeInputs = new Map();
   const releaseSmoke = config.releaseSmokeModel;
-  if (releaseSmoke) {
-    const { dataDirectory, serverId, proxyOrigin } = releaseSmoke;
-    if (!isAbsolute(dataDirectory) || !serverId.endsWith(":dsh") || !/^http:\/\/127\.0\.0\.1:[0-9]+$/u.test(proxyOrigin))
+  {
+    const { dataDirectory, serverId, proxyOrigin } = releaseSmoke ?? {};
+    if (releaseSmoke && (!isAbsolute(dataDirectory) || !serverId.endsWith(":dsh") || !/^http:\/\/127\.0\.0\.1:[0-9]+$/u.test(proxyOrigin)))
       throw Error("Invalid DSH release smoke attachment");
-    const capabilities = new RemoteSessionCapabilities(dataDirectory, serverId);
+    const capabilities = releaseSmoke ? new RemoteSessionCapabilities(dataDirectory, serverId) : null;
     const active = new AsyncLocalStorage();
     const symbol = Symbol.for("opencraft.dsh.release-smoke.v1");
     const isCanarySource = source => typeof source?.rpcId === "string" && source.rpcId.startsWith("opencraft-smoke-");
@@ -131,7 +131,7 @@ export async function apply(ctx, config) {
         if (!isCanarySource(original)) return source();
         const rpcId = original.rpcId;
         const proof = smokeInputs.get(rpcId);
-        if (!proof || proof.sessionId !== sessionId || logicalThread(sessionId) !== proof.threadId)
+        if (!capabilities || !proof || proof.sessionId !== sessionId || logicalThread(sessionId) !== proof.threadId)
           throw Error("DSH release smoke input association is unavailable");
         return (async function* () {
           const lease = await capabilities.prepareReleaseSmokeModel(proof.threadId, proof.inputId);

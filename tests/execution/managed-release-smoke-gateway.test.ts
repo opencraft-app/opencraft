@@ -13,6 +13,7 @@ import { CollaborationClient } from "@opencraft/appserver-client/collaboration";
 import { fileStateDocumentStore } from "@opencraft/document-storage/state-file";
 import { fileSecretStore } from "@opencraft/secret-storage/file";
 import { SERVER_SPACES_METHOD } from "@opencraft/appserver-protocol/server-spaces";
+import { RemoteSessionCapabilities } from "@opencraft/session-capabilities/remote";
 import { startHeadlessServer } from "../../apps/headless-server/src/headless-server.mjs";
 import { readDaemonMachineIdentity } from "../../apps/opencraft-daemon/src/machine-identity.js";
 import { startLocalAgentHost } from "../../apps/local-agent-host/src/main.js";
@@ -111,7 +112,7 @@ test(
           enabled: true,
           credentialRef: "FIXTURE_KEY",
           baseUrl: proxyOrigin + "/providers/fixture-provider/v1",
-          models: [{ id: "fixture", enabled: true, reasoningEfforts: false }],
+          models: [{ id: "fixture", enabled: true, reasoningEfforts: false, contextWindow: 2048, maxTokens: 256 }],
         },
       ],
     });
@@ -198,7 +199,11 @@ test(
       model: "dsh-model:fixture-provider:fixture",
       initialPermissionMode: "read-only" as const,
     };
-    const first = await client.create({ ...target, cwd }, "scoped first", "scoped-first");
+    const first = await client.create(
+      { ...target, cwd },
+      "scoped first " + "prior canary history ".repeat(375),
+      "scoped-first",
+    );
     assert.equal(first.firstMessageState, "submitted");
     assert.ok(first.ref);
     const readReplies = async (ref: NonNullable<typeof first.ref>, reply: string, count: number) => {
@@ -249,6 +254,19 @@ test(
     );
     assert.ok(routed[0]!.messages.includes("scoped first") && routed[1]!.messages.includes("scoped continuation"));
     assert.notEqual(routed[0]!.inputId, routed[1]!.inputId);
+    assert.equal(requests.length, 2, "retained canary history never invokes auxiliary ordinary inference");
+    const wrongOwner = new RemoteSessionCapabilities(dataDirectory, `server:${machine.machineId}:pi`);
+    const correctOwner = new RemoteSessionCapabilities(dataDirectory, serverId);
+    await assert.rejects(
+      wrongOwner.prepareReleaseSmokeModel(first.ref.threadId, routed[0]!.inputId),
+      /admission unavailable/i,
+    );
+    await assert.rejects(
+      correctOwner.prepareReleaseSmokeModel(first.ref.threadId, "unadmitted-input"),
+      /admission unavailable/i,
+    );
+    assert.equal(admissions.size, 0);
+    assert.equal(requests.length, 2);
     const ordinary = await client.create({ ...target, cwd: root }, "ordinary first", "ordinary-first");
     assert.ok(ordinary.ref);
     await readReplies(ordinary.ref, "ordinary reply", 1);
