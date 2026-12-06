@@ -146,6 +146,8 @@ jobs:
         if: always() && steps.dependencies.outcome == 'success' && matrix.suite == 'browser-smoke'
       - run: npm run smoke:queue-delivery-retry
         if: always() && steps.browser.outcome == 'success' && matrix.suite == 'browser-smoke'
+      - run: npm run smoke:server-drawer-title
+        if: always() && steps.browser.outcome == 'success' && matrix.suite == 'browser-smoke'
 
   security-checks:
     if: always()

@@ -11249,6 +11249,12 @@ html[data-window-host="browser"] body {
   visibility:hidden; pointer-events:none;
   &[data-present] {visibility:visible;pointer-events:auto;}
 }
+// Persistent Shell chrome keeps the leading titlebar band while the drawer is
+// open. Start the drawer's own header below that band so the Shell brand and
+// the Server title never share one corner; the brand stays a live control.
+.app-shell-root:has(> .shell-chrome-host > .app-shell-header__window-controls.shell-chrome) > .app-shell-server-drawer {
+  padding-block-start:calc(var(--shell-mobile-safe-top, 0px) + var(--height-toolbar));
+}
 .app-shell-root > .app-shell-row[data-server-drawer-present] {
   position:relative; z-index:1; overflow:clip; will-change:transform;
   border-start-start-radius:var(--radius-lg);border-end-start-radius:var(--radius-lg);
