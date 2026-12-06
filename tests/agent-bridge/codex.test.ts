@@ -112,7 +112,9 @@ test('Codex steer admission does not manufacture input evidence and stale never 
   assert.equal(events.filter(e => e.op === 'input.evidence').length, 0);
   assert.equal(bridge.query('route', 'input')?.state, 'accepted');
   bridge.notification('turn/completed', { threadId: 'native', turn: { id: 'turn', status: 'completed' } });
-  await assert.rejects(bridge.steer('route', { ...input, inputId: 'stale' }), (e: unknown) => e instanceof CodexBridgeError && e.kind === 'stale-target');
+  await assert.rejects(bridge.steer('route', { ...input, inputId: 'stale', clientRequestId: 'new-client' }),
+    (e: unknown) => e instanceof CodexBridgeError && e.kind === 'stale-target');
+  await assert.rejects(bridge.steer('route', input), { kind: 'unknown-outcome' });
   assert.equal(calls.length, 1);
 });
 
