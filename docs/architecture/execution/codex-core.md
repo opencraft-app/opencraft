@@ -178,8 +178,8 @@ Turn 和执行回执。移除标记后，owner 只激活它已确认暂停、且
 原本已暂停的 Goal 不在清单中。owner 在数据目录以 `codex-maintenance-goals.json`
 保存暂停回执，重启不会清除回执或标记。Native 协议不公开 Goal UUID，因此清单按会话、
 创建时间和定义指纹识别 Goal，并核对暂停时的 Native 更新时间。未确认送达的暂停须人工
-核对，不自动激活。严格工作区授权仍适用：需要可信工作区授权的冷会话由原有入口加载，
-维护 owner 不自行越权加载。
+核对，不自动激活。严格工作区授权仍适用：需要可信工作区授权的冷会话由 Host 以既有轮次授权加载，
+维护 owner 保留回执直到加载成功，不自行越权加载。
 
 初始化的 `opencraft.codex-maintenance` capability 提供只读
 `opencraft/codex/maintenance/read`，返回准入状态、在途提交、排队输入、历史 unknown、

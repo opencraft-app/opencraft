@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer as createTcpServer } from "node:net";
@@ -13,6 +13,7 @@ import { AccountPoolStore, acquireCodexWriter, CodexCoreControlClient } from "@o
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { startCodexCore, type CodexCoreOptions } from "../../apps/codex-core/src/main.js";
 import { startCodexAppServer } from "../../apps/codex-core/src/app-server.js";
+import { startGoalMaintenance } from "../../apps/codex-core/src/goal-maintenance.js";
 import { OPENCRAFT_HOST_STATE_MIGRATIONS, OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { CodexEngineAdapter } from "../../apps/opencraft-daemon/src/codex-engine-adapter.js";
 import { DatabaseSync } from "node:sqlite";
@@ -812,6 +813,100 @@ test("Headless restart restores native active Goal subscription before original 
     await b.rpc("b", "fixture/complete", { threadId: thread.id });
     for (let n = 0; n < 200 && (await b.rpc("b", "fixture/goalSetCount", { threadId: thread.id })).count < 2; n++) await delay(10);
     assert.equal((await b.rpc("b", "fixture/goalSetCount", { threadId: thread.id })).count, 2);
+  } finally { await f.close(); }
+});
+
+test("strict workspace Goal restore retains its receipt until Native observes the authorized load", async () => {
+  const root = await mkdtemp(join(temporaryDirectory, "oc-goal-workspace-"));
+  const marker = join(root, "codex-admission.paused");
+  const journal = join(root, "codex-maintenance-goals.json");
+  const goal = { threadId: "workspace-thread", objective: "synthetic", tokenBudget: null, createdAt: 1, updatedAt: 1, status: "active" };
+  let loaded = true, loads = 0, activations = 0;
+  const request = async (method: string, params: Record<string, unknown>) => {
+    if (method === "thread/list") return { data: [{ id: goal.threadId }] };
+    if (method === "thread/loaded/list") return { data: loaded ? [goal.threadId] : [] };
+    if (method === "thread/read") return { thread: { id: goal.threadId, status: { type: loaded ? "idle" : "notLoaded" } } };
+    if (method === "thread/goal/get") return { goal: { ...goal } };
+    if (method === "thread/resume") loads++;
+    if (method === "thread/goal/set") {
+      assert.equal(params.threadId, goal.threadId);
+      goal.status = String(params.status);
+      goal.updatedAt++;
+      if (goal.status === "active") activations++;
+      return { goal: { ...goal } };
+    }
+    throw new Error(`Unexpected request: ${method}`);
+  };
+  let maintenance: ReturnType<typeof startGoalMaintenance> | undefined;
+  const readReceipts = async () => JSON.parse(await readFile(journal, "utf8").catch(error => {
+    if (error.code === "ENOENT") return "[]";
+    throw error;
+  }));
+  try {
+    await writeFile(marker, "maintenance\n");
+    maintenance = startGoalMaintenance(root, request, { restoreRuntime: false });
+    for (let n = 0; n < 250 && !(await readReceipts()).some((entry: { revision: number | null }) => entry.revision !== null); n++) await delay(10);
+    assert.equal(goal.status, "paused");
+    assert.equal((await readReceipts()).length, 1);
+    await maintenance.close();
+    loaded = false;
+    maintenance = startGoalMaintenance(root, request, { restoreRuntime: false });
+    await rm(marker);
+    for (let n = 0; n < 250 && goal.status !== "active"; n++) await delay(10);
+    assert.equal(goal.status, "active");
+    await delay(550);
+    assert.equal((await readReceipts()).length, 1);
+    assert.equal(activations, 1);
+    assert.equal(loads, 0);
+    loaded = true;
+    for (let n = 0; n < 250 && (await readReceipts()).length > 0; n++) await delay(10);
+    assert.deepEqual(await readReceipts(), []);
+    assert.equal(activations, 1);
+  } finally { await maintenance?.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("a restored cold Goal uses the existing workspace Turn authority before continuing", async () => {
+  const f = await fixture();
+  let restoringThread: string | undefined;
+  let restores = 0;
+  const authorityCalls: Array<[string, string]> = [];
+  try {
+    const a = await f.adapter(true, () => {}, {
+      requiresWorkspaceResume: threadId => threadId === restoringThread,
+      finalizeNativeResume: async () => {},
+      collaboration: {
+        async command() {}, authorize() {}, started() {}, async tool() {},
+        workspaceTurnContext: async (threadId, turnId) => {
+          authorityCalls.push([threadId, turnId]);
+          return { sender: null, resourceOwner: { id: "original-owner", assertCurrent() {} } };
+        },
+      },
+      decorateNativeTransport: (native, admission) => ({
+        get status() { return native.status; },
+        connect: signal => native.connect(signal), close: () => native.close(),
+        subscribeMessage: listener => native.subscribeMessage(listener),
+        subscribeStatus: listener => native.subscribeStatus(listener),
+        async send(frame, signal, progress) {
+          const { id, method, params } = JSON.parse(frame);
+          if (method === "thread/resume" && params.threadId === restoringThread) {
+            assert.equal(admission(id)?.context().resourceOwner?.id, "original-owner");
+            restores++;
+          }
+          return native.send(frame, signal, progress);
+        },
+      }),
+    });
+    await a.rpc("host", "initialize");
+    const { thread } = await a.rpc("host", "thread/start", {});
+    const { turn } = await a.rpc("host", "turn/start", { threadId: thread.id, input: [{ type: "text", text: "synthetic" }] });
+    await a.rpc("host", "thread/goal/set", { threadId: thread.id, objective: "synthetic goal", status: "paused" });
+    await a.rpc("host", "fixture/complete", { threadId: thread.id });
+    restoringThread = thread.id;
+    await a.rpc("host", "fixture/restoreColdGoal", { threadId: thread.id });
+    for (let n = 0; n < 125 && (await a.rpc("host", "fixture/goalSetCount", { threadId: thread.id })).count < 2; n++) await delay(10);
+    assert.deepEqual(authorityCalls, [[thread.id, turn.id]]);
+    assert.equal(restores, 1);
+    assert.equal((await a.rpc("host", "fixture/goalSetCount", { threadId: thread.id })).count, 2);
   } finally { await f.close(); }
 });
 

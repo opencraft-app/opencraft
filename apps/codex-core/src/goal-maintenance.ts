@@ -140,6 +140,11 @@ export function startGoalMaintenance(
   const read = async (threadId: string) => goalFrom(await request("thread/goal/get", { threadId }), threadId);
   const set = async (threadId: string, status: "paused" | "active") =>
     goalFrom(await request("thread/goal/set", { threadId, status, origin: "automatic" }), threadId);
+  const isCold = async (threadId: string) => {
+    const thread = object(object(await request("thread/read", { threadId, includeTurns: false })).thread);
+    if (thread.id !== threadId) throw new Error("Native Thread status unavailable");
+    return object(thread.status).type === "notLoaded";
+  };
   const owns = (receipt: Receipt, goal: Goal | null) =>
     goal?.status === "paused" && receipt.identity === goal.identity && receipt.revision === goal.revision;
 
@@ -208,12 +213,19 @@ export function startGoalMaintenance(
             hadError = true;
             continue;
           }
+          const needsWorkspaceLoad = receipt.loaded && options.restoreRuntime === false;
+          if (
+            needsWorkspaceLoad &&
+            goal?.status === "active" &&
+            goal.identity === receipt.identity &&
+            (await isCold(threadId))
+          )
+            continue;
           if (owns(receipt, goal)) {
             // Only conversations that had a live runtime before maintenance
             // need one recreated after a Native process restart.
             if (receipt.loaded && options.restoreRuntime !== false) {
-              const thread = object(object(await request("thread/read", { threadId, includeTurns: false })).thread);
-              if (object(thread.status).type === "notLoaded" && !stopped && !(await fenced()))
+              if ((await isCold(threadId)) && !stopped && !(await fenced()))
                 await request("thread/resume", { threadId, excludeTurns: true });
             }
             const current = await read(threadId);
@@ -222,6 +234,9 @@ export function startGoalMaintenance(
               const resumed = await set(threadId, "active");
               if (resumed?.status !== "active" || resumed.identity !== receipt.identity)
                 throw new Error("Goal resume was not confirmed");
+              // The active notification wakes the authorized Host. Keep the
+              // receipt until Native confirms that Host loaded the conversation.
+              if (needsWorkspaceLoad && (await isCold(threadId))) continue;
             }
           }
           await save(threadId);
