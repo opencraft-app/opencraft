@@ -143,7 +143,7 @@ function schedule(value: unknown): AutomationSchedule {
 
 interface AutomationSessionCommands {
   /** Resolved Host, Human, and turn come from SessionCapabilities, not argv or tool arguments. */
-  enabled(session: CapabilitySession): boolean;
+  enabled(actorId?: string): boolean;
   refresh?(session: CapabilitySession): Promise<void>;
   destination(session: CapabilitySession): Promise<{ serverId: string; cwd: string | null }>;
   approve(
@@ -238,9 +238,12 @@ export function createAutomationCapability(commands: AutomationSessionCommands):
   return {
     id: "opencraft.automation",
     refresh: commands.refresh,
-    tools: (session) => (commands.enabled(session) ? AUTOMATION_SESSION_TOOLS : []),
+    tools: (session) => {
+      const actor = session.context?.actor;
+      return (!session.execution || actor) && commands.enabled(actor?.id) ? AUTOMATION_SESSION_TOOLS : [];
+    },
     async call(session, name, args, signal) {
-      if (!commands.enabled(session) || !session.context?.actor || !session.execution)
+      if (!session.context?.actor || !session.execution || !commands.enabled(session.context.actor.id))
         throw Error("automation_tool_unavailable");
       const tool = AUTOMATION_SESSION_TOOLS.find((candidate) => candidate.name === name);
       const input = record(args);
@@ -257,7 +260,7 @@ export function createAutomationCapability(commands: AutomationSessionCommands):
       if ("idempotencyKey" in request && !(await commands.approve(session, tool, request, signal)))
         return { error: "automation_approval_denied" };
       signal.throwIfAborted();
-      if (!commands.enabled(session)) return { error: "automation_connector_disabled" };
+      if (!commands.enabled(session.context.actor.id)) return { error: "automation_connector_disabled" };
       try {
         return await commands.execute(session, request, signal);
       } catch (error) {

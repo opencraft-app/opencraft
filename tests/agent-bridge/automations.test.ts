@@ -951,6 +951,7 @@ test('the automation connector schedules fresh conversations under the approving
   const { conversationCreationReceiptMethods } = await import('../../packages/storage-node/src/server/conversation-creation-receipts');
   const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
   const { checkAutomationSmoke } = await import('../../packages/session-capabilities/src/automation-smoke');
+  const { createBridgeSessionMcp } = await import('../../apps/opencraft-daemon/src/bridge-execution-admission');
   const { createAutomationCapability } = await import('../../packages/session-capabilities/src/automation');
   const { HeadlessConnectors } = await import('../../packages/connector-host/src/headless');
   const { ActorAccess } = await import('../../packages/access-control/src/actor-access');
@@ -1020,7 +1021,7 @@ test('the automation connector schedules fresh conversations under the approving
   connectors.attachAutomation();
   const live = new Map<string, string>();
   capabilities.resolveContext(async session => {
-    if (!session.execution) return undefined;
+    if (!session.execution) return { host: { id: 'host', engine: 'codex' } };
     const { context, directHuman } = await collaboration.executionContext(session.threadId, session.execution);
     return { host: { id: 'host', engine: 'codex' }, ...(directHuman ? {
       actor: { id: context.actorId, generation: context.generation, bindings: [] },
@@ -1033,7 +1034,7 @@ test('the automation connector schedules fresh conversations under the approving
     return context;
   };
   capabilities.register(createAutomationCapability({
-    enabled: s => connectors.automationEnabled(s.context?.actor?.id),
+    enabled: actorId => connectors.automationEnabled(actorId),
     destination: async () => ({ serverId, cwd: root }),
     approve: async (s, tool, request, signal) => connectors.approveAutomation(await source(s), s,
       { tool: tool.name, description: tool.description, arguments: request.arguments }, signal),
@@ -1051,6 +1052,12 @@ test('the automation connector schedules fresh conversations under the approving
   });
   await mcp.listen();
   await scheduler.start();
+  const bridge = createBridgeSessionMcp(mcp, threadId => ({ serverId, threadId }), session => capabilities.refresh(session));
+  const unbound = await bridge.prepareSessionMcp('author-thread');
+  assert.deepEqual((unbound.configuration?.tools as Record<string, unknown>).automation_create_new, { approval_mode: 'approve' });
+  unbound.settle?.('accepted');
+  bridge.close();
+
   const open = async (context: typeof author, threadId: string, suffix: string, automated = false) => {
     const execution = { inputId: 'input-' + suffix, turnId: 'turn-' + suffix, executionId: 'execution-' + suffix };
     collaboration.authorizeExecution(context, threadId, execution.inputId, [], serverId, automated);

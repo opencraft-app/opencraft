@@ -624,8 +624,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         return context;
       };
       capabilities.register(createAutomationCapability({
-        enabled: session => (!session.execution || !!session.context?.actor) &&
-          connectorService.automationEnabled(session.context?.actor.id),
+        enabled: actorId => connectorService.automationEnabled(actorId),
         refresh: async session => {
           if (session.context?.actor && session.execution) await automationSource(session, false).catch(() => undefined);
         },
