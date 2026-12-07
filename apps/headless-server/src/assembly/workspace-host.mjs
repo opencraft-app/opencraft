@@ -287,7 +287,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
      * explicit Host input submission recorded in the execution lease store.
      * Refuses engines this process cannot run before any engine starts.
      */
-    openConversationExecution({ engines, engineHostDescriptor, machineIdentity, isReleaseSmokeThread }) {
+    openConversationExecution({ engines, engineHostDescriptor, machineIdentity, isReleaseSmokeThread, readProjects }) {
       if (engines.some((engine) => !["dsh", "pi"].includes(engine)) && !engineHostDescriptor)
         throw new Error("ACP and Claude execution require an independent Engine Host descriptor");
       // Pi inside Main cannot host a receiver: delivered ENV must not reach this
@@ -297,6 +297,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       conversationExecution = createRoutedConversationExecution(() => appHost.current(), {
         machineId: machineIdentity.machineId,
         engines,
+        readProjects,
         modelCatalog: true,
         connectedAgentsOwner: engines.includes("dsh") ? "dsh" : undefined,
         getInputs: async (engine) => {
@@ -618,6 +619,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       createPiEngine,
       startPiEngineHost,
     }) {
+      if (engines.length === 0) return undefined;
       const startDsh = dshStart.bind(
         () =>
           (dshAgent ??= startDshAgent({
@@ -683,7 +685,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       observeOwnProcess,
       createExecutionRecovery,
     }) {
-      if (createThreadMetadata)
+      if (createThreadMetadata && agent)
         agentIdentity = createIdentityOverlay({
           resolveTarget: async () =>
             agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
@@ -697,6 +699,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       // The owner reports the execution's process identity over its endpoint (workspace-host-split
       // §3.4); only the in-process Pi engine is observed here, inside the Gateway itself.
       const resolveExecutionNative = async (threadId) => {
+        if (!agent) return null;
         try {
           if (agent.getExecutionIdentity) {
             const { pid, incarnation } = await agent.getExecutionIdentity(threadId);
@@ -709,6 +712,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
         }
       };
       executionObservation.bind({ store: executionStore, resolveNative: resolveExecutionNative });
+      if (!agent) return { agentIdentity, executionStore, resolveExecutionNative };
       const recovery = executionRecovery.bind(
         await createExecutionRecovery(async () =>
           agent.resolveWebsocketUrl ? agent.resolveWebsocketUrl() : agent.websocketUrl,

@@ -185,6 +185,7 @@ export interface WorkspaceHostAssembly {
     engineHostDescriptor: string | undefined;
     isReleaseSmokeThread?(threadId: string): boolean;
     machineIdentity: { machineId: string };
+    readProjects?: (params: import("@opencraft/appserver-protocol/generated/v2").ProjectListParams) => Promise<unknown>;
   }): WorkspaceHostConversationExecution & Record<string, unknown>;
   /** Refuses a configured vault owner without an Actor/lease handoff. */
   assertEnvironmentAdmission(): void;
@@ -258,7 +259,7 @@ export interface WorkspaceHostAssembly {
       piEngine: WorkspaceHostPiEngine;
       startDsh: () => Promise<WorkspaceHostDshAgent>;
     }): Promise<WorkspaceHostEngine>;
-  }): Promise<WorkspaceHostEngine>;
+  }): Promise<WorkspaceHostEngine | undefined>;
   openExecutionObservation(options: {
     /** The identity's Thread metadata owner; with it the overlay owns the lease store. */
     createThreadMetadata: unknown;

@@ -4,6 +4,22 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { initializeHeadlessCodexHost, maintainHeadlessCodexHost, maintainIndependentEngineHost } from '../../apps/headless-server/src/headless-host-readiness.mjs';
 import { AppHostServer } from '@opencraft/app-host-server';
 import { createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
+
+test('Codex-only catalog lists one engine and reads projects without the legacy Host', async () => {
+  const execution = createRoutedConversationExecution(() => undefined, {
+    machineId: 'fixture',
+    engines: [],
+    readProjects: async () => ({
+      data: [{ id: 'project', name: 'Project', roots: [{ path: '/work/project' }] }],
+      nextCursor: null,
+    }),
+  });
+  assert.deepEqual(execution.directory().servers.map(server => server.engine), ['codex']);
+  const page = await execution.projects('server:fixture:codex', null);
+  assert.deepEqual(page.projects.map(project => project.id), ['project']);
+  assert.equal(execution.owns('server:fixture:pi'), false);
+  assert.equal(execution.owns('server:fixture:dsh'), false);
+});
 import { MemoryTransport } from '@opencraft/appserver-transport-memory';
 
 function hostFixture() {

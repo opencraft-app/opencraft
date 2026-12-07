@@ -316,6 +316,7 @@ export function provisionedWorkspaces({
 }
 
 export async function openGatewayWorkspace({
+  codexOnly = false,
   dataDirectory,
   env = process.env,
   log = (value) => console.log(JSON.stringify(value)),
@@ -376,7 +377,7 @@ export async function openGatewayWorkspace({
     const sockets = await listenEndpoints({
       runtime,
       workspaceId: WORKSPACE_ID,
-      consumed: CONSUMED,
+      consumed: codexOnly ? Object.fromEntries(Object.entries(CONSUMED).filter(([name]) => name !== 'pi' && name !== 'dsh')) : CONSUMED,
       directory: runDirectory && join(runDirectory, "endpoints"),
       log,
       listeners,

@@ -72,6 +72,27 @@ test('running headless gateway resolves a new Host address on reconnect and reje
   }
 });
 
+test("Codex-only headless Gateway does not open a legacy AppServer", async () => {
+  const root = await mkdtemp(join(tmpdir(), 'opencraft-codex-only-'));
+  const webRoot = join(root, 'web');
+  await mkdir(webRoot);
+  await writeFile(join(webRoot, 'index.html'), '<html><head></head><body>fixture</body></html>');
+  await writeHeadlessVersion(webRoot);
+  let server;
+  try {
+    server = await startHeadlessServer({
+      root, webRoot, dataDirectory: join(root, 'data'), port: 0, engines: [], defaultEngine: 'codex',
+      startAgentHost: async () => assert.fail('the disabled DSH owner must not start'),
+    });
+    const health = await fetch(`${server.url}/__opencraft_health`);
+    assert.equal((await health.json()).appServerConfigured, false);
+    assert.equal((await fetch(server.url)).status, 200);
+  } finally {
+    await server?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("headless machine name supports operator configuration and CLI override", () => {
   assert.equal(parseHeadlessArguments([], { OPENCRAFT_MACHINE_NAME: "join服务器" }).machineName, "join服务器");
   assert.equal(parseHeadlessArguments(["--machine-name", "other"], { OPENCRAFT_MACHINE_NAME: "join服务器" }).machineName, "other");

@@ -82,6 +82,7 @@ import { ExecutionLeaseStore } from "@opencraft/opencraft-daemon/execution-lease
 import { ThreadIdentityDatabase } from "@opencraft/opencraft-daemon/thread-identity-database";
 import { observeNativeExecutionProcess, reportedExecutionProcess } from "@opencraft/opencraft-daemon/native-execution-origin";
 import { createWebSocketExecutionTurnInspector } from "@opencraft/opencraft-daemon/native-execution-inspector";
+import { ProjectRepository } from "@opencraft/local-agent-host/project-repository";
 import { AgentDriverTransport } from "@opencraft/opencraft-daemon/agent-driver-transport";
 import { WebSocketTransport } from "@opencraft/appserver-transport-websocket";
 import { WebSocket } from 'ws';
@@ -561,8 +562,10 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const engines = options.engines ?? ["dsh"];
     let releaseSmokeRouting;
     const isReleaseSmokeThread = threadId => releaseSmokeRouting?.isManagedThread(threadId) === true;
+    const projects = engines.length === 0 ? new ProjectRepository(fileStateDocumentStore(join(dataDirectory, "projects"))) : undefined;
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
-      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread });
+      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread,
+      ...(projects ? { readProjects: params => projects.list(params) } : {}) });
     const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces(defaultSpaceId, composition.shouldEnrollDefaultSpace);
     const releaseSmokeScope = await loadReleaseSmokeModelScope();
     if (releaseSmokeScope && (!options.codexCoreEndpoint || !options.codexCoreAuthToken
@@ -834,6 +837,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       transports: {
         channels: () => new ImChannelsAppServer(() => actorCollaboration),
         server: () => {
+          if (!agent) throw new Error("Legacy execution engines are disabled");
           const machine = new MachineIdentityTransport(machineIdentity,'OpenCraft',async () => {
             const engine = new WebSocketTransport({
               url: agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
