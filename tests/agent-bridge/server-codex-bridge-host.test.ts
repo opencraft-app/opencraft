@@ -57,6 +57,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const nativeSock = join(root, "native.sock");
   const relaySock = join(root, "relay.sock");
   const bridgeToken = "private-bridge-token-00000000000000000000";
+  const legacyLauncher = join(root, "missing-thread-cli");
 
   const nativeHome = join(root, "native-home");
   const rollout = (id: string, archived: boolean) =>
@@ -65,6 +66,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[]; env?: Record<string, string>; mcp?: { url?: string; enabled?: boolean }; permissions?: string | null; approvalPolicy?: string | null }>();
   let pauseUnarchive = async () => {};
   let pauseNativeResume: (() => Promise<void>) | undefined;
+  let refuseNativeConfiguration = false;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
   const sideChatInstructions = "Side chat fixture";
@@ -176,6 +178,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         return;
       }
       if (frame.method === "thread/resume") {
+        if (refuseNativeConfiguration && frame.params.config) {
+          refuseNativeConfiguration = false;
+          socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Native tool configuration refused" } }));
+          return;
+        }
         if (pauseNativeResume) {
           const pause = pauseNativeResume;
           pauseNativeResume = undefined;
@@ -470,16 +477,16 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     platform: "node",
     format: "cjs",
   });
-  const openBridgeHost = () => BridgeHost.open({
+  const openBridgeHost = (withShellCli = true) => BridgeHost.open({
     path: join(root, "engine-host.sqlite"),
     policy: { id: "server-single-stack-test", capacity: { cpuMillis: 16000, memoryBytes: 32 * 1024 ** 3 } },
     backend: localTestBackend(),
-    executionCli: {
+    ...(withShellCli ? { executionCli: {
       async issue(source: any) {
         assert.ok(String(source.credential).length > 0);
-        return { environment: { OPENCRAFT_THREAD_CLI: "fixture" }, async revoke() {} };
+        return { environment: { OPENCRAFT_THREAD_CLI: legacyLauncher }, async revoke() {} };
       },
-    },
+    } } : {}),
   });
   let bridgeHost = await openBridgeHost();
   let attachment = await attachGateway(bridgeHost, bridgeToken);
@@ -1501,5 +1508,53 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         turn.items.some((item) => item.type === "userMessage" && item.content?.some((part) => part.text === "server-restart-bob"))));
       assert.equal(nativeParent.permissions, "bob-sandbox");
     });
+  });
+
+  await t.test("split Codex admits direct and automatically queued inputs after removing a missing CLI launcher", async (rt) => {
+    const { thread } = await rpc("no-cli-create", "thread/start", { cwd: root }, aliceContext);
+    const ref = { threadId: thread.id };
+    const params = (clientUserMessageId: string) => ({ ...ref, clientUserMessageId,
+      input: [{ type: "text", text: clientUserMessageId }] });
+    const turnFor = (id: string) => [...sessions.values()].flatMap(native =>
+      native.turns.map(turn => ({ native, turn }))).find(({ turn }) =>
+      turn.items.some((item: { clientId?: string }) => item.clientId === id));
+    await rpc("no-cli-seed", "turn/start", params("legacy-cli-input"), aliceContext);
+    const before = await until(async () => turnFor("legacy-cli-input"), (entry) => entry?.turn.status === "completed");
+    assert.equal(before?.native.env?.OPENCRAFT_THREAD_CLI, legacyLauncher);
+    await assert.rejects(readFile(legacyLauncher), { code: "ENOENT" });
+    await host.close();
+    await attachment.close();
+    await bridgeHost.close();
+    bridgeHost = await openBridgeHost(false);
+    attachment = await attachGateway(bridgeHost, bridgeToken);
+    host = openGateway();
+    host.subscribeMessage(collectReplies);
+    await host.connect();
+    await rpc("no-cli-init", "initialize", {}, aliceContext);
+
+    // Required MCP/ENV configuration still fails closed and is not a shell CLI error.
+    refuseNativeConfiguration = true;
+    await assert.rejects(rpc("no-cli-config-failure", "turn/start", params("config-refused-input"), aliceContext),
+      (error: any) => error.message === "Execution configuration unavailable" &&
+        error.data?.submissionOutcome === "rejected" && error.data?.cliStage === undefined);
+    assert.equal(turnFor("config-refused-input"), undefined);
+
+    const completeDirect = Promise.withResolvers<void>();
+    rt.after(() => { completeDirect.resolve(); holdCompletion = undefined; });
+    holdCompletion = { id: "no-cli-direct-input", gate: completeDirect.promise };
+    const { turn } = await rpc("no-cli-direct", "turn/start", params("no-cli-direct-input"), aliceContext);
+    assert.ok(turn.id);
+    const queued = await rpc("no-cli-queue", "thread/queue/add", params("no-cli-queued-input"), bobContext);
+    assert.ok(queued.queuedSubmission.id);
+    const queueState = await rpc("no-cli-held", "thread/queue/list", ref, aliceContext);
+    assert.equal(queueState.data.find((row: { id: string }) => row.id === queued.queuedSubmission.id).pausedReason, "server-dispatch");
+    assert.equal(turnFor("no-cli-queued-input"), undefined);
+    completeDirect.resolve();
+    const arrived = await until(async () => turnFor("no-cli-queued-input"), (entry) => entry?.turn.status === "completed");
+    assert.equal(turnFor("no-cli-direct-input")?.turn.status, "completed");
+    assert.notEqual(arrived?.turn.id, turnFor("no-cli-direct-input")?.turn.id);
+    assert.equal(arrived?.native.env?.OPENCRAFT_THREAD_CLI, undefined);
+    assert.equal(arrived?.native.env?.OPENCRAFT_THREAD_CLI_CONNECTION, undefined);
+    assert.equal(arrived?.native.env?.BOB_ONLY, "bob-only-value", "queued input keeps required, acknowledged ENV");
   });
 });

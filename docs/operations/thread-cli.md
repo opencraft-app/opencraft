@@ -145,9 +145,12 @@ If the tools are missing, check **OpenCraft Automations** in Workbench's
 connector directory. Start a Human-initiated turn on the supported server
 after enabling it. The connector switch affects access from conversations,
 not the schedule of a previously approved task. Automated turns cannot
-create or manage tasks. Split-role servers do not install a shell CLI
-launcher for these turns. The authenticated employee SSH CLI below is a
-separate entry point.
+create or manage tasks. Split-role servers neither install a session shell
+CLI launcher nor require one to start a direct or queued Codex turn. Native
+MCP or execution environment setup can still refuse a turn before sending its
+input. A configuration refusal without an issued launcher is reported as
+`Execution configuration unavailable`, not as a CLI failure. The authenticated
+employee SSH CLI below is a separate entry point.
 
 ## Schedule a new Codex conversation over SSH
 
