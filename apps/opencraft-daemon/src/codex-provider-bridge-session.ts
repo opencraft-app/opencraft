@@ -193,6 +193,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         /** Queued turns stay Host-held until this Server stages the initiator's current environment. */
         readonly holdQueuedDispatch?: boolean;
         prepare(nativeThreadId: string, inputId: string, context: TransportSubmissionContext, publicThreadId: string): Promise<{
+          executionId?: string;
           environment: Readonly<Record<string, string>>;
           delivery?: CodexExecutionEnvironmentLaunch;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
@@ -210,6 +211,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         }>;
         notification(method: string, params: Record<string, unknown>): void;
       };
+      /** Declare session tools only after the owner has recorded the pending native lease. */
+      prepareAdmittedSessionMcp?(threadId: string, inputId: string, executionId: string): Promise<Record<string, unknown> | null>;
       /** Optional deployment-owned routing, after existing execution admission. */
       prepareReleaseSmokeModel?: (
         publicThreadId: string,
@@ -1449,6 +1452,14 @@ export class CodexProviderBridgeSession implements DuplexTransport {
             let preparedReleaseSmokeModel = false;
             let started: unknown;
             try {
+              let sessionMcp = opencraftSessionMcp;
+              if (opencraftExecutionAdmission && preparation?.executionId && this.policy.prepareAdmittedSessionMcp) {
+                try {
+                  sessionMcp = await this.policy.prepareAdmittedSessionMcp(threadId, String(requestKey), preparation.executionId);
+                } catch {
+                  throw Object.assign(Error("session_mcp_unavailable"), { kind: "explicit-reject" });
+                }
+              }
               if (this.policy.prepareReleaseSmokeModel)
                 preparedReleaseSmokeModel = await this.prepareReleaseSmokeModel(threadId, nativeThreadId, String(requestKey)).catch(() => {
                   throw Object.assign(Error("release_smoke_model_admission_unavailable"), { kind: "explicit-reject" });
@@ -1456,7 +1467,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               started = await this.gateway.command(threadId, commandId, "turn/start", {
                 native,
                 executionSource: opencraftExecutionAdmission,
-                ...(opencraftSessionMcp !== undefined ? { sessionMcp: opencraftSessionMcp } : {}),
+                ...(sessionMcp !== undefined ? { sessionMcp } : {}),
                 ...(preparation ? { gitEnvironment: preparation.environment } : {}),
                 ...(preparation?.delivery ? { environmentLaunch: preparation.delivery, environmentLaunchRequired: true } : {}),
               }, () => {

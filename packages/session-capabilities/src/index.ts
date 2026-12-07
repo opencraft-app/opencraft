@@ -35,6 +35,8 @@ export interface CapabilityExecutionContext {
   readonly host: CapabilityExecutionHost;
   readonly actor?: CapabilityActor;
   readonly lease?: CapabilityLease;
+  /** Native identity of an owned Bridge route, for the personal MCP lease lookup. */
+  readonly nativeCodex?: { readonly threadId: string; readonly turnId?: string } | null;
 }
 export interface CapabilitySession {
   readonly serverId: string; readonly threadId: string; readonly execution?: CapabilityExecution;
@@ -157,6 +159,9 @@ function freezeContext(context: CapabilityExecutionContext): CapabilityExecution
     host: Object.freeze({ id: context.host.id, engine: context.host.engine }),
     ...(context.actor ? { actor: Object.freeze({ id: context.actor.id, generation: context.actor.generation,
       bindings: Object.freeze(context.actor.bindings.map(binding => Object.freeze({ provider: binding.provider, subject: binding.subject }))) }) } : {}),
+    ...(context.nativeCodex === undefined ? {} : {
+      nativeCodex: context.nativeCodex === null ? null : Object.freeze({ ...context.nativeCodex }),
+    }),
     ...(context.lease ? { lease: Object.freeze({ inputId: context.lease.inputId, executionId: context.lease.executionId,
       generation: context.lease.generation, turnId: context.lease.turnId, incarnation: context.lease.incarnation }) } : {}),
   });
