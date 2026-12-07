@@ -27,11 +27,11 @@ const assistantRef=(value:unknown)=>{
   if(!result)throw new CollaborationError(400,'invalid_reference');
   return result;
 };
-const permissionSnapshot=(settings:Record<string,unknown>)=>JSON.stringify(canonical({permissions:settings.permissions,sandbox:settings.sandbox,approvalPolicy:settings.approvalPolicy,approvalsReviewer:settings.approvalsReviewer,runtimeWorkspaceRoots:settings.runtimeWorkspaceRoots,config:settings.config,cwd:settings.cwd}));
+const permissionSnapshot=(settings:Record<string,unknown>)=>JSON.stringify(canonical({permissions:settings.permissions,sandbox:settings.sandbox,approvalPolicy:settings.approvalPolicy,approvalsReviewer:settings.approvalsReviewer,runtimeWorkspaceRoots:settings.runtimeWorkspaceRoots,config:settings.config,cwd:settings.cwd,workspace:settings.workspace}));
 /** Preserve exactly the Codex policy observed by the broker's existing prepare port. */
 function scheduledCodexPermissions(settings: Record<string, unknown>): Record<string, unknown> {
   const { permissions, sandbox, approvalPolicy, approvalsReviewer, runtimeWorkspaceRoots, cwd } = settings;
-  const common = { approvalPolicy, approvalsReviewer, runtimeWorkspaceRoots, cwd };
+  const common = { approvalPolicy, approvalsReviewer, runtimeWorkspaceRoots, cwd, ...(settings.workspace === 'empty' ? { workspace: 'empty' } : {}) };
   if (typeof permissions === 'string') return { ...common, permissions };
   if (sandbox === 'read-only' || sandbox === 'danger-full-access')
     return { ...common, sandboxPolicy: { type: sandbox === 'read-only' ? 'readOnly' : 'dangerFullAccess' } };

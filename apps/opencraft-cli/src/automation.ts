@@ -10,7 +10,7 @@ import { CliError } from "./errors";
 
 export const automationHelp = `  automation create <ref-or-link> <prompt> --key <key>
     (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
-  automation create-new <prompt> --key <key> (--project <id> | --cwd <absolute-path>)
+  automation create-new <prompt> --key <key> (--project <id> | --cwd <absolute-path> | --empty-workspace)
     [--server <id>] [--model <model>] [--reasoning-effort <effort>]
     [--permission-mode <read-only|accept-edits|full>]
     (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
@@ -46,6 +46,7 @@ interface Options {
   model?: string;
   "reasoning-effort"?: string;
   "permission-mode"?: string;
+  "empty-workspace"?: boolean;
   revision?: string;
   conversation?: string;
   prompt?: string;
@@ -54,7 +55,7 @@ export const automationCommands: Record<string, { count: number; flags: (keyof O
   create: { count: 4, flags: ["at", "cron", "timezone", "key", "server"] },
   "create-new": {
     count: 3,
-    flags: ["at", "cron", "timezone", "key", "server", "project", "cwd", "model", "reasoning-effort", "permission-mode"],
+    flags: ["at", "cron", "timezone", "key", "server", "project", "cwd", "model", "reasoning-effort", "permission-mode", "empty-workspace"],
   },
   "create-script": { count: 2, flags: ["at", "cron", "timezone", "key", "host-id", "environment", "cwd", "argv"] },
   list: { count: 2, flags: ["project", "conversation", "server", "cursor", "limit"] },
@@ -129,8 +130,10 @@ export function automationRequest(
     }
     const prompt = readPrompt(command === "create" ? args[3]! : id);
     if (command === "create-new") {
-      if ((!options.project && !options.cwd) || options.project === "" || options.cwd === "")
-        throw new CliError(2, "AUTOMATION_DESTINATION_REQUIRED", "Choose --project or --cwd.");
+      const empty = options["empty-workspace"] === true;
+      if (empty ? options.project !== undefined || options.cwd !== undefined
+        : (!options.project && !options.cwd) || options.project === "" || options.cwd === "")
+        throw new CliError(2, "AUTOMATION_DESTINATION_REQUIRED", "Choose --project, --cwd or --empty-workspace.");
       if (options.cwd !== undefined && !options.cwd.startsWith("/"))
         throw new CliError(2, "INVALID_ARGUMENTS", "--cwd must be absolute on the Server.");
       const initialPermissionMode = options["permission-mode"];
@@ -142,6 +145,7 @@ export function automationRequest(
           serverId: resolveServer(servers),
           target: {
             kind: "new-conversation", prompt, projectId: options.project, cwd: options.cwd,
+            ...(empty ? { workspace: "empty" as const } : {}),
             model: options.model, reasoningEffort: options["reasoning-effort"], initialPermissionMode,
           },
           schedule,

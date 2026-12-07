@@ -73,6 +73,7 @@ export async function startContainerGateway(composition = {}, compositionSha256,
       automationSmokeDirectory: process.env.OPENCRAFT_GATEWAY_RUN_DIR || undefined,
       terminalOwner: { directory: join(home, 'terminal'), endpoint: workspace.sockets.terminal, tokenFile: workspace.tokenFiles.terminal },
       fileSystemOwner: { endpoint: workspace.sockets.files, tokenFile: workspace.tokenFiles.files },
+      managedCodexRoot: paths.managedCodexRoot,
       browserOwnerSocket: workspace.sockets.browser,
       ...(codexOnly ? { engines: [], defaultEngine: 'codex', engineHostDescriptor: undefined } : {
         legacyHostsOptional: true,

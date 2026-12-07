@@ -48,12 +48,13 @@ const tool = (
 export const AUTOMATION_SESSION_TOOLS = [
   tool(
     "create_new",
-    'Schedule a fresh OpenCraft conversation when the person asks for daily, weekly, timed, or reminder work (每天、每周、定时、提醒). For every morning at 9 Beijing time, use {"prompt":"Summarize recent changes","schedule":{"cron":"0 9 * * *","timezone":"Asia/Shanghai"},"key":"daily-summary-unique"}. Uses the current directory unless a workspace path or project is given. Each run opens a Codex conversation in the originating space. It inherits the source conversation’s current permission mode at creation unless you specify a lower initialPermissionMode.',
+    'Schedule a fresh OpenCraft conversation when the person asks for daily, weekly, timed, or reminder work (每天、每周、定时、提醒). For every morning at 9 Beijing time, use {"prompt":"Summarize recent changes","schedule":{"cron":"0 9 * * *","timezone":"Asia/Shanghai"},"key":"daily-summary-unique"}. Uses the current directory unless a workspace path or project is given, or you explicitly request workspace: "empty" on a server that supports fresh private workspaces. Each run opens a Codex conversation in the originating space. It inherits the source conversation’s current permission mode at creation unless you specify a lower initialPermissionMode.',
     {
       prompt: string,
       schedule: scheduleSchema,
       cwd: string,
       projectId: string,
+      workspace: { ...string, enum: ["empty"] },
       initialPermissionMode: { ...string, enum: ["read-only", "accept-edits", "full"] },
       ...key,
     },
@@ -158,9 +159,12 @@ async function requestFor(
       if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
         throw Error("invalid_automation_permission_mode");
       const resolved = await destination();
+      const empty = input.workspace === "empty";
+      if (empty ? projectId !== undefined || input.cwd !== undefined : input.workspace !== undefined)
+        throw Error("automation_destination_required");
       const project = projectId === undefined ? undefined : text(projectId);
-      const cwd = input.cwd === undefined ? (project ? undefined : (resolved.cwd ?? undefined)) : text(input.cwd, 4096);
-      if ((!project && !cwd) || (cwd && !cwd.startsWith("/"))) throw Error("automation_destination_required");
+      const cwd = input.cwd === undefined ? (project || empty ? undefined : (resolved.cwd ?? undefined)) : text(input.cwd, 4096);
+      if ((!empty && !project && !cwd) || (cwd && !cwd.startsWith("/"))) throw Error("automation_destination_required");
       return {
         command: "create",
         idempotencyKey: text(key, 128),
@@ -171,6 +175,7 @@ async function requestFor(
             prompt: text(input.prompt, 16384),
             ...(project ? { projectId: project } : {}),
             ...(cwd ? { cwd } : {}),
+            ...(empty ? { workspace: 'empty' as const } : {}),
             ...(initialPermissionMode === undefined ? {} : { initialPermissionMode }),
           },
           schedule: schedule(input.schedule),

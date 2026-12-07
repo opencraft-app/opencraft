@@ -50,6 +50,7 @@ import { EnvironmentMetadataTransport } from './environment-metadata-transport.t
 import { codexExecutionGit } from './codex-environment-launch.ts';
 import { composeHostTerminalSelector, createHandsTerminalService, HostTerminalSession, HostTerminalTransport } from './host-terminal-transport.js';
 import { createHostFileSystem } from './host-filesystem.js';
+import { authorizeManagedCodexSelection } from './managed-codex-workspaces.js';
 import { composeHostFileSelector, HostFileSystemSession, HostFileSystemTransport } from './host-filesystem-transport.js';
 import { HeadlessConnectors } from "@opencraft/connector-host/headless";
 import { codexBridgeCapabilityRoute } from "./capability-execution-context.ts";
@@ -331,6 +332,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     throw new Error('A server Codex Engine Host requires an existing Core endpoint and no external bridge configuration');
   if(options.codexBridgePrograms!==undefined&&options.codexRuntime!==undefined&&options.codexRuntime.nativeSocket===undefined)
     throw new Error('A server Codex Engine Host needs the workspace Codex runtime native endpoint');
+  if (options.managedCodexRoot !== undefined &&
+    (!isAbsolute(options.managedCodexRoot) || !options.fileSystemOwner || !options.codexBridgePrograms))
+    throw new Error('Managed Codex workspaces require the local Codex bridge and Hands file owner');
   const agentBridge=options.agentBridge??(options.agentBridgeFile?await readPrivateJson(options.agentBridgeFile):undefined);
   if(agentBridge!==undefined&&(!agentBridge||typeof agentBridge!=='object'||Array.isArray(agentBridge)))throw new Error('Invalid private agent bridge configuration');
   const scriptBridge = agentBridge?.automation;
@@ -419,6 +423,10 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   let account;
   let workspaceRouting;
   const fileSystem = options.fileSystemOwner ? createHostFileSystem(options.fileSystemOwner) : null;
+  const allocatePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : key =>
+    fileSystem.allocateCodexWorkspace(options.managedCodexRoot, createHash('sha256').update(key).digest('hex'));
+  const authorizePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : (input, receipt, readRetainedCwd) =>
+    authorizeManagedCodexSelection(options.managedCodexRoot, input, receipt, readRetainedCwd);
   let personalAssistantHost;
   const capabilities = new SessionCapabilities();
   let capabilitiesReadyResolve;
@@ -592,7 +600,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const isReleaseSmokeThread = threadId => releaseSmokeRouting?.isManagedThread(threadId) === true;
     const projects = engines.length === 0 || options.legacyHostsOptional ? new ProjectRepository(fileStateDocumentStore(join(dataDirectory, "projects"))) : undefined;
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
-      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread,
+      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread, allocatePrivateWorkspace, authorizePrivateWorkspace,
       ...(projects ? { readProjects: params => projects.list(params) } : {}) });
     const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces(defaultSpaceId, composition.shouldEnrollDefaultSpace);
     const releaseSmokeScope = await loadReleaseSmokeModelScope();
@@ -944,6 +952,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
             bridge: lateCodexBridge.get(),
             admission: serverCodexAdmission,
+            allocatePrivateWorkspace, authorizePrivateWorkspace,
             observeThreadIdentities: identities => { serverCodexIdentities = identities; },
             codexDataDirectory: join(dataDirectory, "codex"),
             artifactDirectory: join(dataDirectory, "artifacts"),
@@ -1127,6 +1136,8 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           nativeTool:codexBridgeConversationTools(actorCollaboration,codexNativeTool),creationTools:codexBridgeCreationTools,
           ...(codexEngineHost&&codexReader?{adoptExisting:true,newThreads:true,
             resolvePermissions:(selection,cwd)=>resolveCodexPermissions(codexReader,selection,cwd),
+            allocatePrivateWorkspace, authorizePrivateWorkspace,
+            readUnbridgedForkSource:threadId=>codexReader.request('thread/read',{threadId,includeTurns:false}),
             projectlessWorkspace:async()=>{
               const projectless=process.env.OPENCRAFT_CODEX_PROJECTLESS_DIR||join(dataDirectory,'codex','projectless-workspaces');
               await mkdir(projectless,{recursive:true,mode:0o700});

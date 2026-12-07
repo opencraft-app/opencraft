@@ -1,6 +1,8 @@
 import { ThreadCatalogPublisher } from "@opencraft/app-host-server/thread-catalog";
 import { HostInteractions, InteractionFault, InteractionResponseNotDispatched } from "@opencraft/app-host-server/interactions";
 import { createHash, randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { OPENCRAFT_DESKTOP_ATTACH } from "@opencraft/appserver-protocol/desktop";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
@@ -160,6 +162,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       projectHistory?: (method: string, params: Record<string, unknown>, result: unknown) => unknown;
       /** Local projection; archive authority and public identities remain with the Bridge Host. */
       readNativeHistory?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+      /** Read the admitted native Thread header if this bridge has not adopted it. */
+      readUnbridgedForkSource?: (threadId: string) => Promise<unknown>;
       /**
        * Trusted Host dispatcher for dynamic tools (as the local Host's nativeTool). Null leaves a
        * tool to the clients; domain authorization and effect receipts belong to the dispatcher.
@@ -259,6 +263,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       resolvePermissions?: (selection: string, cwd: unknown) => Promise<Record<string, unknown>>;
       /** A new private directory for a Thread created without a workspace ("temporary workspace"). */
       projectlessWorkspace?: () => Promise<string>;
+      allocatePrivateWorkspace?: (key: string) => Promise<string>;
+      authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string,
+        readRetainedCwd?: () => Promise<string | undefined>) => Promise<void>;
       /** Create every new Thread through the bridge, also for clients that do not ask for it. Off by default. */
       newThreads?: boolean;
       /** A request-scoped owner may drive event pulls itself. */
@@ -1176,6 +1183,30 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     )
       p = { ...p, agentBridge: { threadId: randomUUID(), clientRequestId: `implicit:${randomUUID()}` } };
     if (!client) throw Error("Logical client identity required");
+    const authorizeWorkspace = this.policy.authorizePrivateWorkspace;
+    const retainedOrchestrationAdmission = authorizeWorkspace && context.managedCodexSourceThreadId
+      ? context.orchestrationCanAdmit : undefined;
+    const rejectWorkspace = () => {
+      if (frame.id !== undefined) this.emit({ id: frame.id, error: { code: -32602,
+        message: "Managed Codex workspace selection rejected", data: { submissionOutcome: "rejected",
+          ...(context.managedCodexSourceThreadId ? { orchestrationRejected: true } : {}) } } }, client);
+    };
+    const checkWorkspace = async (sourceThreadId?: string) => {
+      if (!authorizeWorkspace) return true;
+      const readRetainedCwd = sourceThreadId && this.gateway.owns(sourceThreadId) ? async () => {
+        const metadata = object(await this.gateway.observe(sourceThreadId, { view: "thread", includeTurns: false }));
+        const cwd = object(metadata.thread).cwd;
+        return typeof cwd === "string" ? cwd : undefined;
+      } : undefined;
+      try {
+        await authorizeWorkspace(p, method === "thread/start" ? context.managedCodexWorkspace : undefined, readRetainedCwd);
+        if (retainedOrchestrationAdmission && !retainedOrchestrationAdmission()) throw Error("Orchestration delegation was revoked");
+      } catch { rejectWorkspace(); return false; }
+      context.resourceOwner?.assertCurrent();
+      return true;
+    };
+    if (authorizeWorkspace && method && ["thread/start", "command/exec", "process/spawn"].includes(method) &&
+        !await checkWorkspace(method === "thread/start" ? context.managedCodexSourceThreadId : undefined)) return;
     if (method === "initialize") {
       this.revokeClient(client);
       this.clients.set(client, {
@@ -1270,6 +1301,41 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context) : this.legacy.send(raw);
     }
     if (!optIn && method !== undefined) await this.prepareRoute(method, threadId, p.watch);
+    const bridged = !optIn && this.gateway.owns(threadId);
+    const usesForkPath = method === "thread/fork" && p.path != null && p.path !== "";
+    let checkedForkPath = false;
+    if (authorizeWorkspace && method === "thread/fork" && (usesForkPath || p.history != null)) {
+      try {
+        const header = object(object(bridged
+          ? await this.gateway.observe(threadId, { view: "thread", includeTurns: false })
+          : await this.policy.readUnbridgedForkSource?.(threadId)).thread);
+        if (typeof header.cwd !== "string" || !isAbsolute(header.cwd)) throw Error("Fork source is unavailable");
+        // Alternative history selectors stay available to ordinary Threads.
+        // They cannot transfer custody of a managed cwd or override the admitted source.
+        await authorizeWorkspace({ cwd: header.cwd });
+        if (usesForkPath) {
+          const requested = p.path, source = header.path;
+          if (typeof requested !== "string" || typeof source !== "string" || !isAbsolute(source))
+            throw Error("Fork rollout is unavailable");
+          if (requested !== source && await realpath(requested) !== await realpath(source))
+            throw Error("Fork rollout is not the admitted Thread");
+          // It names the same authorized rollout. Fork by ID so the native
+          // request and environment delivery cannot reselect the source.
+          checkedForkPath = true;
+          const { path: _verifiedPath, ...byThread } = p;
+          p = byThread;
+        }
+      } catch { rejectWorkspace(); return; }
+    }
+    if (authorizeWorkspace && method === "thread/resume" && !bridged && p.history != null) {
+      rejectWorkspace();
+      return;
+    }
+    // Owned resumes keep the stored cwd and drop all workspace overrides. Other
+    // requests can reuse the exact leaf from the admitted Thread's stored header.
+    if (authorizeWorkspace && method &&
+        (["thread/fork", "thread/settings/update", "turn/start", "turn/steer", "thread/queue/add"].includes(method) ||
+          (method === "thread/resume" && !bridged)) && !await checkWorkspace(bridged ? threadId : undefined)) return;
     // Maintenance pauses new work on bridge threads exactly as on legacy ones;
     // steering, reads and approvals of admitted work continue.
     const admission = (optIn || this.gateway.owns(threadId)) && isCodexAdmission(method, p);
@@ -1305,8 +1371,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         throw Error("Bridge thread has no retained owner; native fallback refused");
       if (typeof method === "string" && frame.id !== undefined)
         this.pending.set(JSON.stringify([client, frame.id]), { method, client, params: p });
-      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(raw, context);
-      return this.legacy.send(raw);
+      // Resume coordinators may echo a rollout path from metadata. Keep the
+      // authorized Thread ID as the sole source on opt-in fallback routes.
+      const outgoing = authorizeWorkspace && method === "thread/resume"
+        ? JSON.stringify({ ...frame, params: { ...p, path: null } })
+        : checkedForkPath ? JSON.stringify({ ...frame, params: p }) : raw;
+      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(outgoing, context);
+      return this.legacy.send(outgoing);
     }
     if (method === undefined) throw Error("Bridge request method required");
     const identity = this.clients.get(client);
@@ -1371,6 +1442,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       else context.resourceOwner?.assertCurrent();
       if (!context.commitExecution && ["turn/start", "turn/steer", "turn/interrupt"].includes(method))
         this.policy.beforeUserInput?.(method, threadId);
+      if (optIn && p.cwd == null && p.projectId == null && context.serverProjectId === undefined && this.policy.allocatePrivateWorkspace) {
+        if (!threadId || typeof requestKey !== "string" || !requestKey)
+          throw Error("Bridge thread and client request identities required");
+        const cwd = await this.policy.allocatePrivateWorkspace(commandId);
+        context.resourceOwner?.assertCurrent();
+        p = { ...p, cwd, runtimeWorkspaceRoots: [cwd] };
+      }
       if (typeof p.permissions === "string" && this.policy.resolvePermissions && !method.startsWith("thread/queue/")) {
         try {
           p = { ...p, ...(await this.policy.resolvePermissions(p.permissions, p.cwd)) };
@@ -1421,10 +1499,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         // its own project catalog and receives the resolved workspace instead.
         if (context.serverProjectId !== undefined && native.projectId === context.serverProjectId) delete native.projectId;
         try {
-          result = await command("session/create", {
+          result = await this.gateway.command(threadId, commandId, "session/create", {
             native,
             ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
-          });
+          }, retainedOrchestrationAdmission ? () => {
+            if (!retainedOrchestrationAdmission()) throw Object.assign(Error("Orchestration delegation was revoked"), { kind: "explicit-reject" });
+          } : undefined);
           const createdNative = this.gateway.nativeThread(threadId);
           if (creationEnvironment?.bind && createdNative) await creationEnvironment.bind(threadId, createdNative);
           void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});

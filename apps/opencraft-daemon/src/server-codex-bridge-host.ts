@@ -158,6 +158,9 @@ export interface ServerCodexBridgeHostOptions {
   readonly maintenanceReserves?: (threadId: string, turnId: string) => Promise<boolean>;
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;
+  readonly allocatePrivateWorkspace?: (key: string) => Promise<string>;
+  readonly authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string,
+    readRetainedCwd?: () => Promise<string | undefined>) => Promise<void>;
   readonly storageOpened?: (outcomes: readonly { name: string; outcome: DatabaseOutcome }[]) => void;
 }
 
@@ -542,8 +545,11 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
     readNativeHistory: (method, params) => readTranscript(method, params),
+    readUnbridgedForkSource: threadId => readTranscript("thread/read", { threadId, includeTurns: false }),
     admissionPaused: paused,
     resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
+    allocatePrivateWorkspace: options.allocatePrivateWorkspace,
+    authorizePrivateWorkspace: options.authorizePrivateWorkspace,
     projectlessWorkspace: async () => {
       const root =
         options.projectlessWorkspaceDirectory ||

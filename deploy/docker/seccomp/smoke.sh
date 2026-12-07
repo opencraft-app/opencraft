@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run inside non-root Hands, using a disposable directory on the real workspace mount.
+# Run inside Hands, using a disposable directory on the real workspace mount.
 set -eu
 workspace=${1:?workspace directory}
 codex=${OPENCRAFT_CODEX_EXECUTABLE:-/opt/opencraft/runtime/codex/bin/codex}
@@ -17,14 +17,20 @@ cd "$fixture/cwd"
 
 # Both sandbox invocations must execute the payload to completion. A bwrap
 # startup failure must never count as evidence that a write was denied.
+# Expansions belong to the shell running in the sandbox.
+# shellcheck disable=SC2016
 "$codex" sandbox -C "$PWD" -P :read-only -- /bin/sh -eu -c '
+  test "$(pwd -P)" = "$1"
   test "$(cat input)" = hands-sandbox-smoke
   if message=$(touch read-only-write 2>&1); then exit 1; fi
   case $message in *"Read-only file system"*) ;; *) printf "%s\n" "$message" >&2; exit 1;; esac
   test ! -e read-only-write
   echo read-only-ok
-'
+' sandbox "$PWD"
+# Expansions belong to the shell running in the sandbox.
+# shellcheck disable=SC2016
 "$codex" sandbox -C "$PWD" -P :workspace -- /bin/sh -eu -c '
+  test "$(pwd -P)" = "$1"
   test "$(cat input)" = hands-sandbox-smoke
   printf "%s\n" probe > workspace-write
   test "$(cat workspace-write)" = probe
@@ -35,4 +41,4 @@ cd "$fixture/cwd"
     test ! -e "$protected"
   done
   echo workspace-write-ok
-'
+' sandbox "$PWD"

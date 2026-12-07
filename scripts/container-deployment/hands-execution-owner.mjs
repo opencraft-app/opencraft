@@ -2,6 +2,7 @@ import { startHandsExecutionOwner } from '@opencraft/sandbox-node/hands-unix';
 import { handsResources } from './resources.mjs';
 import { mkdir } from 'node:fs/promises';
 import { deploymentPaths } from './paths.mjs';
+import { assertManagedCodexRoot, confirmedManagedCodexWorkspace } from '../../apps/headless-server/src/managed-codex-workspaces.ts';
 
 const required = name => {
   const value = process.env[name];
@@ -9,7 +10,8 @@ const required = name => {
   return value;
 };
 const tokenFile = required('OPENCRAFT_HANDS_EXECUTION_TOKEN');
-const projectlessWorkspace = deploymentPaths().codexProjectlessDirectory;
+const { codexProjectlessDirectory: projectlessWorkspace, managedCodexRoot } = deploymentPaths();
+if (managedCodexRoot) await assertManagedCodexRoot(managedCodexRoot);
 await mkdir(projectlessWorkspace, { recursive: true, mode: 0o700 });
 const owner = await startHandsExecutionOwner({
   endpoint: required('OPENCRAFT_HANDS_EXECUTION_SOCKET'),
@@ -17,6 +19,8 @@ const owner = await startHandsExecutionOwner({
   executable: required('OPENCRAFT_CODEX_EXECUTABLE'),
   workspace: required('OPENCRAFT_WORKSPACE_DIR'),
   projectlessWorkspace,
+  ...(managedCodexRoot ? { managedCodexWorkspace: { root: managedCodexRoot,
+    confirms: cwd => confirmedManagedCodexWorkspace(managedCodexRoot, cwd) } } : {}),
   resources: handsResources(),
   verifyCgroup: true,
 });

@@ -245,6 +245,29 @@ not a migration/data backup and does not restore instance plugins automatically.
 For the same-instance upgrade preserve its existing Hub identity; do not re-enroll
 or start a second Gateway against production identity while rehearsing.
 
+For an opt-in root Hands installation that needs native sandboxing of **new
+empty Codex workspaces**, use a separate absolute mount that does not overlap the
+legacy workspace, execution or platform state mounts. Prepare its new bind
+source as root-owned `0711`. Mount it at the same path in Hands (read/write),
+Gateway and Brain (read-only), and set `OPENCRAFT_HANDS_NEW_SESSION_ROOT` to
+that path on Hands and Gateway. This requires the local Codex bridge. Hands
+creates each private child as root with mode `0700`. A directory in an unmapped
+UID's private tree cannot be made accessible just by creating a root-owned
+child there.
+
+Linux requires `SETFCAP` for parent UID 0 mapping in this mode. If deployment
+policy permits that capability, add it to the opted-in root Hands only and
+retain the shipped seccomp profile. The default composition does not add it.
+Existing workspaces and explicit project paths are not moved or changed. An
+authorized thread operation can reuse its stored managed leaf, but cannot select
+the mount or another allocation. Forks from or into a managed workspace use the
+admitted thread ID, not a rollout path or embedded history. Ordinary project
+forks can still use the admitted thread's rollout path or history. The private
+directory mode protects against non-root OS identities. It does not add
+per-Actor read isolation to the built-in Codex profiles on a shared root executor.
+On an opted-in host, `automation create-new --empty-workspace` lets each
+occurrence use a fresh private workspace without providing a project or cwd.
+
 ## Configurable standard, not a machine clone
 
 `.40` is the verified deployment instance, not a hardcoded address/path/credential

@@ -6,7 +6,7 @@ if (process.argv.includes('--probe')) {
   const client = createHostFileSystem(options);
   try { await client.probe(); } finally { client.close(); }
 } else {
-  const owner = await startHostFileSystem(options);
+  const owner = await startHostFileSystem({ ...options, managedCodexRoot: paths.managedCodexRoot });
   let closing;
   const stop = () => closing ??= owner.close().then(() => { process.exitCode = 0; }, () => { process.exitCode = 1; });
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void stop(); });

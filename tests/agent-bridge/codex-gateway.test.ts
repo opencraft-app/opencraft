@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { authorizeManagedCodexSelection } from '../../apps/headless-server/src/managed-codex-workspaces.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { build } from 'esbuild';
 import { BridgeHost } from '../../apps/agent-bridge-host/src/host.js';
@@ -94,6 +95,64 @@ test('exclusive Codex bridge keeps passive legacy history reads on the native re
   assert.deepEqual(methods, ['initialize', ...passive]);
   await send('thread/read', { threadId: 'old-native-thread', watch: true });
   assert.deepEqual(releases, ['old-native-thread']);
+});
+
+test('unadopted forks forward ordinary sources without allowing a managed source or destination', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-unadopted-fork-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const managed = join(root, 'managed'), project = join(root, 'project');
+  const leaf = join(managed, 'thread-' + 'c'.repeat(64));
+  const projectHeader = { id: 'native-project-source', cwd: project, path: join(root, 'project-rollout.jsonl') };
+  const managedHeader = { id: 'native-managed-source', cwd: leaf, path: join(root, 'managed-rollout.jsonl') };
+  const releases: string[] = [], reads: string[] = [];
+  const forwarded: Record<string, unknown>[] = [], replies = new Map<string, any>();
+  let publishLegacy!: (raw: string) => void;
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' },
+    async connect() {}, async close() {},
+    subscribeStatus: () => () => {},
+    subscribeMessage(listener) { publishLegacy = listener; return () => {}; },
+    async send(raw) {
+      const frame = JSON.parse(raw);
+      if (frame.method === 'initialize') return;
+      assert.equal(frame.method, 'thread/fork');
+      forwarded.push(frame.params);
+      publishLegacy(JSON.stringify({ id: frame.id, [LOGICAL_CLIENT_FIELD]: 'fixture',
+        result: { thread: { id: `native-fork-${forwarded.length}`, cwd: project } } }));
+    },
+  }, publish => new BridgeGatewaySession({
+    serverId: 'fixture',
+    async request() { assert.fail('An unadopted source must not send a Bridge command'); },
+    inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+      async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+  }, publish), {
+    exclusive: true,
+    async releaseForAdoption(id) { releases.push(id); return false; },
+    async readUnbridgedForkSource(id) {
+      reads.push(id);
+      const thread = [projectHeader, managedHeader].find(header => header.id === id);
+      assert.ok(thread);
+      return { thread };
+    },
+    authorizePrivateWorkspace: (input, receipt, source) => authorizeManagedCodexSelection(managed, input, receipt, source),
+  });
+  t.after(() => session.close());
+  session.subscribeMessage(raw => { const frame = JSON.parse(raw); replies.set(frame.id, frame); });
+  const send = (id: string, method: string, params: Record<string, unknown> = {}) =>
+    session.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: 'fixture' }), { sender: null });
+  await send('init', 'initialize');
+  for (const [id, selector] of Object.entries({ path: { path: projectHeader.path }, history: { history: [] } })) {
+    await send(id, 'thread/fork', { threadId: projectHeader.id, ...selector });
+    assert.equal((await until(() => replies.get(id), Boolean)).result.thread.cwd, project);
+  }
+  assert.deepEqual(forwarded, [{ threadId: projectHeader.id }, { threadId: projectHeader.id, history: [] }]);
+  await send('from-managed', 'thread/fork', { threadId: managedHeader.id, path: managedHeader.path });
+  await send('to-managed', 'thread/fork', { threadId: projectHeader.id, cwd: leaf, history: [] });
+  for (const id of ['from-managed', 'to-managed'])
+    assert.equal((await until(() => replies.get(id), Boolean)).error.code, -32602);
+  assert.equal(forwarded.length, 2);
+  assert.deepEqual(reads, [projectHeader.id, projectHeader.id, managedHeader.id, projectHeader.id]);
+  assert.deepEqual(releases, reads);
 });
 
 test('collaboration references for a Bridge conversation use the authorized Host lane and public identity', async () => {
@@ -577,6 +636,14 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const permissionAnswers: unknown[] = [];
   const toolReplies: any[] = [], hostToolCalls: any[] = [];
   let startDynamicTools: any;
+  const allocatedKeys: string[] = [], nativeStartCwds: { cwd: string; runtimeWorkspaceRoots?: string[] }[] = [];
+  const managedRoot = join(root, 'root-hands-managed');
+  const allocatedCwd = join(managedRoot, 'thread-' + 'a'.repeat(64)), managedAlias = join(root, 'managed-alias');
+  await mkdir(allocatedCwd, { recursive: true });
+  await symlink(allocatedCwd, managedAlias);
+  const authorizePrivateWorkspace = (input: Record<string, unknown>, receipt?: string, readRetainedCwd?: () => Promise<string | undefined>) =>
+    authorizeManagedCodexSelection(managedRoot, input, receipt, readRetainedCwd);
+  let failWorkspaceAllocation = false;
   const creationTools = () => [{ type: 'function', name: 'host_declared', description: 'Host tool', inputSchema: { type: 'object' } }];
   const nativeTool = (context: any, tool: any, args: unknown) => tool.name === 'host_tool'
     ? (hostToolCalls.push({ context, tool, args }), Promise.resolve({ success: true, contentItems: [{ type: 'inputText', text: 'host answered' }] })) : null;
@@ -617,7 +684,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         else reply({});
         if (f.method === 'thread/archive') event('thread/archived', { threadId: f.params.threadId });
       }
-      if (f.method === 'thread/start') {if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
+      if (f.method === 'thread/start') {nativeStartCwds.push({cwd:f.params.cwd,runtimeWorkspaceRoots:f.params.runtimeWorkspaceRoots});if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
       if(f.method==='turn/start'&&f.params.clientUserMessageId==='initial-invalid'){socket.send(JSON.stringify({id:f.id,error:{code:-32602,message:'invalid input'}}));return;}
       if (f.method === 'turn/start' && f.params.clientUserMessageId === 'unknown-start') { socket.send(JSON.stringify({ id: f.id, error: { code: -32000, message: 'Opaque native failure' } })); return; }
       if (f.method === 'turn/start') {
@@ -748,7 +815,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
       async admit(threadId,inputId){return {serverId:'server',threadId,execution:{inputId,executionId:inputId}};},
       sign:scope=>'signed:'+scope.execution!.inputId,...(initial?{async prepareSessionMcp(){return {configuration:{url:'http://127.0.0.1:1/mcp',http_headers:{Authorization:'Bearer platform-mcp'}}};}}:{}),sessionMcp:async()=>({url:'http://127.0.0.1:1/mcp',http_headers:{Authorization:'Bearer platform-mcp'}}),started:()=>{serverStarted++;},rejectedBeforeStart:()=>{serverReset++;},
     }, {
-      admissionPaused: () => paused, nativeTool, creationTools,
+      admissionPaused: () => paused, nativeTool, creationTools, authorizePrivateWorkspace,
       ...(git ? { executionGit: {
         async prepare(nativeThreadId, inputId, context) {
           const actor = context.executionPrincipal?.subject;
@@ -764,7 +831,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         },
         notification(method, params) { gitEvents.push([method, params.threadId, params.turnId]); },
       } } : {}),
-    }):new CodexProviderBridge(legacy,options,{admissionPaused:()=>paused,nativeTool,creationTools,
+    }):new CodexProviderBridge(legacy,options,{admissionPaused:()=>paused,nativeTool,creationTools,authorizePrivateWorkspace,
       get readNativeHistory() {
         if (!refuseHistory) return undefined;
         return async (method, params) => {
@@ -785,6 +852,11 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
       senderAttribution: () => true,
       observeIdentityResult: (method, params, result, sender) => {
         identityCalls.push({method,threadId:params.threadId,createdId:(result as any).thread?.id,inputId:params.clientUserMessageId,sender});
+      },
+      async allocatePrivateWorkspace(key) {
+        allocatedKeys.push(key);
+        if (failWorkspaceAllocation) throw Error('fixture allocation failed');
+        return allocatedCwd;
       },
       adoptExisting:true,newThreads:true,releaseForAdoption:async threadId=>{releaseCalls.push(threadId);return releaseAnswer;},
       queueGuard:async(threadId,method,params,_context,find)=>{
@@ -819,6 +891,14 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const created = await request('thread/start', { cwd: root, approvalPolicy: 'never', sandbox: 'read-only', agentBridge: { threadId: 'bridge:codex:public-new', clientRequestId: 'create' },
     dynamicTools: [{ type: 'function', name: 'client_declared', description: 'Client tool', inputSchema: { type: 'object' } }, { type: 'function', name: 'host_declared', description: 'Shadowed', inputSchema: { type: 'object' } }] }, cli ? undefined : verifiedSender);
   assert.equal(created.thread.id, 'bridge:codex:public-new');
+  if (cli === true) {
+    for (const params of [{ cwd: managedRoot }, { cwd: allocatedCwd }, { cwd: managedAlias },
+      { cwd: root, runtimeWorkspaceRoots: [allocatedCwd] }]) {
+      await assert.rejects(request('thread/start', params), { code: -32602 });
+    }
+    assert.equal(nativeStartCwds.length, 1);
+    assert.equal(forwarded.some(f => f.method === 'thread/start'), false);
+  }
   if (!cli) {
     const threadId = created.thread.id;
     // A renderer that negotiated with the previous Gateway can still read
@@ -842,10 +922,17 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   if(!cli){
     // With newThreads, a client that does not ask for the bridge still creates its Thread there.
     // (The fixture native has one session, so the Host refuses binding a second; the creation still went to the bridge.)
+    assert.equal(allocatedKeys.length, 0, 'the explicit workspace did not allocate');
+    assert.equal(nativeStartCwds[0].cwd, root);
     const id = ++sequence;
-    await transport.send(JSON.stringify({ id, method: 'thread/start', params: { cwd: root }, [LOGICAL_CLIENT_FIELD]: 'client' }));
+    await transport.send(JSON.stringify({ id, method: 'thread/start', params: {}, [LOGICAL_CLIENT_FIELD]: 'client' }));
     const plain = await until(() => frames.find(f => f.id === id), Boolean);
     assert.match(plain.error?.data?.bridgeCommandId ?? '', /^bridge-mutation:/);
+    assert.equal(allocatedKeys.length, 1);
+    assert.deepEqual(nativeStartCwds[1], { cwd: allocatedCwd, runtimeWorkspaceRoots: [allocatedCwd] });
+    failWorkspaceAllocation = true;
+    await assert.rejects(request('thread/start', {}), /fixture allocation failed/u);
+    assert.equal(nativeStartCwds.length, 2, 'a missing receipt must not start the thread');
     assert.equal(forwarded.some(f => f.method === 'thread/start'), false);
   }
   if(String(cli).includes('contradiction')){

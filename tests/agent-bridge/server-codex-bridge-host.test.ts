@@ -21,6 +21,7 @@ import { COLLABORATION_METHOD, encodeConversationRef } from "@opencraft/appserve
 import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION } from "@opencraft/appserver-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
+import { authorizeManagedCodexSelection } from "../../apps/headless-server/src/managed-codex-workspaces.js";
 import { ExecutionLeaseStore, type ExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 import { EnvironmentLaunchIssuer } from "@opencraft/execution-environment/environment-delivery";
@@ -77,8 +78,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let staleActiveReadAfter: string | undefined;
   let staleActiveThread: string | undefined;
   let staleActiveReads = 0;
+  const busyForkSources = new Set<string>();
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
+  const forkSelectors: { path: unknown; history: unknown }[] = [];
   const sideChatInstructions = "Side chat fixture";
   const sideChatSettingsRequests: { threadId: string; collaborationMode: unknown }[] = [];
   let unarchiveFault: "before" | "after" | "after-confirmed" | undefined;
@@ -142,6 +145,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         const source = frame.method === "thread/fork" ? sessions.get(frame.params.threadId) : undefined;
         if (frame.method === "thread/fork") {
           lifecycleRequests.push(frame.method);
+          forkSelectors.push({ path: frame.params.path, history: frame.params.history });
           if (!source?.loaded) {
             socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Fork source is not loaded" } }));
             return;
@@ -248,7 +252,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           cwd: current.cwd,
           name: current.name ?? null,
           path: rollout(current.id, current.archived),
-          status: { type: staleActive ? "active" : current.loaded ? "idle" : "notLoaded" },
+          status: { type: staleActive || busyForkSources.has(current.id) ? "active" : current.loaded ? "idle" : "notLoaded" },
           turns: frame.params.includeTurns ? current.turns : [],
         };
         if (frame.params.includeTurns === false && pauseNativeMetadata) {
@@ -529,9 +533,15 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const scopedSessionInputs = new Map<string, string>();
   const retiredSessionInputs: [string, string][] = [];
   const mcpPreparedInputs = new Set<string>();
+  const managedWorkspace = join(root, "new-codex-workspaces");
+  const ordinaryCwd = join(managedWorkspace, "thread-" + "a".repeat(64));
+  const scheduledCwd = join(managedWorkspace, "thread-" + "b".repeat(64));
+  await Promise.all([mkdir(ordinaryCwd, { recursive: true }), mkdir(scheduledCwd, { recursive: true })]);
   let bridgeIdentities: ReturnType<import("../../apps/opencraft-daemon/src/codex-provider-bridge.js").CodexProviderBridge["threadIdentities"]>;
   const openGateway = () => createServerCodexBridgeHost({
     observeThreadIdentities: (identities) => { bridgeIdentities = identities; },
+    allocatePrivateWorkspace: async () => ordinaryCwd,
+    authorizePrivateWorkspace: (input, receipt, readRetainedCwd) => authorizeManagedCodexSelection(managedWorkspace, input, receipt, readRetainedCwd),
     coreEndpoint: coreSock,
     coreAuthToken: "core-token",
     bridge: {
@@ -738,6 +748,102 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.ok(nativeParent.env?.PERSONAL_ONLY?.length);
   assert.ok(nativeParent.env?.SHARED_KEY && nativeParent.env.SHARED_KEY.length > "synthetic-personal".length);
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 8);
+
+  await t.test("the server bridge admits only allocator-owned selection of a managed workspace", async () => {
+    const retained = await rpc("managed-ordinary", "thread/start", { model: "gpt-test" }, aliceActorOnly);
+    const threadId = retained.thread.id;
+    assert.equal(retained.thread.cwd, ordinaryCwd);
+    for (const [idx, cwd] of [managedWorkspace, ordinaryCwd, scheduledCwd].entries()) {
+      await assert.rejects(rpc(`managed-explicit-${idx}`, "thread/start", {
+        cwd, runtimeWorkspaceRoots: [cwd], managedCodexWorkspace: cwd, managedCodexSourceThreadId: threadId,
+      }, aliceActorOnly), { code: -32602 });
+    }
+    const scheduled = await rpc("managed-scheduled", "thread/start", {
+      cwd: scheduledCwd, runtimeWorkspaceRoots: [scheduledCwd],
+    }, { ...aliceActorOnly, managedCodexWorkspace: scheduledCwd });
+    assert.equal(scheduled.thread.cwd, scheduledCwd);
+    await assert.rejects(rpc("managed-settings-explicit", "thread/settings/update", {
+      threadId, cwd: managedWorkspace,
+    }, aliceActorOnly), { code: -32602 });
+    const header = await rpc("managed-header", "thread/read", { threadId, includeTurns: false }, aliceActorOnly);
+    assert.equal(typeof header.thread.path, "string");
+    const resumed = await rpc("managed-resume", "thread/resume", {
+      threadId, cwd: ordinaryCwd, path: header.thread.path, excludeTurns: true,
+    }, aliceActorOnly);
+    assert.equal(resumed.thread.cwd, ordinaryCwd);
+    await assert.rejects(rpc("managed-fork-by-path", "thread/fork", {
+      threadId, path: header.thread.path,
+    }, aliceActorOnly), { code: -32602 });
+    await assert.rejects(rpc("managed-fork-by-history", "thread/fork", {
+      threadId, history: [],
+    }, aliceActorOnly), { code: -32602 });
+    await assert.rejects(rpc("managed-fork-other", "thread/fork", {
+      threadId, cwd: scheduledCwd,
+    }, aliceActorOnly), { code: -32602 });
+    const fork = await rpc("managed-fork-own", "thread/fork", {
+      threadId, cwd: ordinaryCwd, workspaceFork: { kind: "side-chat", intentId: "managed-fork" }, excludeTurns: true,
+    }, aliceActorOnly);
+    assert.notEqual(fork.thread.id, threadId);
+    assert.equal(fork.thread.cwd, ordinaryCwd);
+    const input = [{ type: "text", text: "managed retained schedule" }];
+    await assert.rejects(rpc("managed-turn-other", "turn/start", { threadId, cwd: scheduledCwd,
+      clientUserMessageId: "managed-foreign-input", input }, aliceActorOnly), { code: -32602 });
+    const submitted = await rpc("managed-turn-own", "turn/start", { threadId, cwd: ordinaryCwd,
+      clientUserMessageId: "managed-retained-input", input }, aliceActorOnly);
+    assert.ok(submitted.turn.id);
+  });
+
+  await t.test("opted-in Hands preserves full-access project forks by path or history", async (rt) => {
+    const metadata = await rpc("project-fork-header", "thread/read", { threadId: parentId, includeTurns: false }, aliceActorOnly);
+    assert.equal(typeof metadata.thread.path, "string");
+    const selectors = [{ path: metadata.thread.path }, { history: [] }];
+    for (const [index, selector] of selectors.entries()) {
+      const reply = await rpc(`project-fork-selector-${index}`, "thread/fork", {
+        threadId: parentId, sandbox: "danger-full-access", ...selector,
+      }, aliceActorOnly);
+      assert.notEqual(reply.thread.id, parentId);
+      assert.equal(reply.thread.cwd, root);
+      assert.equal(reply.sandbox.type, "dangerFullAccess");
+      assert.deepEqual(forkSelectors.at(-1), { path: undefined, history: selector.history });
+    }
+    await assert.rejects(rpc("project-fork-managed-destination", "thread/fork", {
+      threadId: parentId, path: metadata.thread.path, cwd: ordinaryCwd,
+    }, aliceActorOnly), { code: -32602 });
+    const unrelatedPath = join(root, "unrelated-fixture-rollout.jsonl");
+    rt.after(() => rm(unrelatedPath, { force: true }));
+    await writeFile(unrelatedPath, "{}\n");
+    const before = forkSelectors.length;
+    await assert.rejects(rpc("project-fork-unrelated-path", "thread/fork", {
+      threadId: parentId, path: unrelatedPath,
+    }, aliceActorOnly), { code: -32602 });
+    assert.equal(forkSelectors.length, before, "an unrelated path must not silently fork the admitted thread");
+  });
+
+  await t.test("unadopted fork sources use the server's native metadata before reaching its read-only fallback", async (rt) => {
+    const seed = async (cwd: string) => {
+      const id = `native-${++seq}`, path = rollout(id, false);
+      sessions.set(id, { id, cwd, loaded: true, archived: false, turns: [] });
+      busyForkSources.add(id); // Exclusive Bridge adoption requires an idle source.
+      rt.after(async () => {
+        busyForkSources.delete(id);
+        sessions.delete(id);
+        await rm(path, { force: true });
+      });
+      await writeFile(path, JSON.stringify({ type: "session_meta", timestamp: "2026-11-30T00:00:00.000Z",
+        payload: { id, cwd, model_provider: "fixture-provider", history_mode: "paginated" } }) + "\n");
+      return { id, path };
+    };
+    const ordinary = await seed(root), managed = await seed(ordinaryCwd);
+    await assert.rejects(rpc("unadopted-project-fork", "thread/fork", {
+      threadId: ordinary.id, path: ordinary.path,
+    }, aliceActorOnly), { code: -32601, message: "This conversation is not available for that operation" });
+    await assert.rejects(rpc("unadopted-project-to-managed", "thread/fork", {
+      threadId: ordinary.id, cwd: ordinaryCwd, history: [],
+    }, aliceActorOnly), { code: -32602 });
+    await assert.rejects(rpc("unadopted-managed-fork", "thread/fork", {
+      threadId: managed.id, path: managed.path,
+    }, aliceActorOnly), { code: -32602 });
+  });
 
   await t.test("recoverable side chats apply their settings and resume through a new client", async () => {
     const extensions = init.capabilities.extensions;
@@ -1102,7 +1208,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       actorStore.close();
     });
     const serverId = "server:test:codex";
-    const { thread: managedParent } = await rpc("create-managed-parent", "thread/start", { cwd: root }, aliceContext);
+    const { thread: managedParent } = await rpc("create-managed-parent", "thread/start", {}, aliceContext);
+    assert.equal(managedParent.cwd, ordinaryCwd);
     const managedParentId = managedParent.id as string;
     service.authorizeExecution(owner, managedParentId, "managed-parent-input");
     service.executionStarted(managedParentId, "managed-parent-input", "managed-parent-turn");
@@ -1115,6 +1222,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       arguments: { title: "Managed collaboration child", prompt: "managed child initial input" } }) as { threadId: string };
     const ref = { serverId, threadId: child.threadId };
     const childNative = () => sessions.get(bridgeIdentities.toNative(child.threadId) ?? "");
+    assert.equal(childNative()?.cwd, ordinaryCwd);
     const hasInput = (marker: string) => childNative()?.turns.find(turn => turn.items?.some((item: any) =>
       item.type === "userMessage" && item.content?.some((part: any) => part.text.includes(marker))));
     await until(async () => hasInput("managed child initial input")?.status, status => status === "completed");
