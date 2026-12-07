@@ -151,6 +151,7 @@ export interface ServerCodexBridgeHostOptions {
     nativeThreadId: string,
     inputId: string,
   ) => Promise<{ created: boolean; retire: () => Promise<void> } | undefined>;
+  readonly recordAutomationSmoke?: (threadId: string, inputId: string, shell: Record<string, unknown>) => void;
   readonly modelViewer?: (context: TransportSubmissionContext) => string | null;
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;
@@ -753,6 +754,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     }),
     topology: options.collaboration?.topology,
     prepareReleaseSmokeModel: options.prepareReleaseSmokeModel,
+    recordAutomationSmoke: options.recordAutomationSmoke,
     releaseForAdoption: async () => true,
   });
 

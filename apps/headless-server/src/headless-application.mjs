@@ -928,6 +928,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             creationTools: codexBridgeCreationTools,
             filterGatewayModelCatalog: serverStorage.call.filterGatewayModelCatalog,
             prepareReleaseSmokeModel,
+            ...(automationReleaseSmoke ? { recordAutomationSmoke: bridgeSessionMcp.recordAutomationSmoke } : {}),
             modelViewer: context => context.actorContext && actorStore.isCurrent(context.actorContext)
               ? actorStore.get(context.actorContext.actorId)?.id ?? null : null,
             desktop,
