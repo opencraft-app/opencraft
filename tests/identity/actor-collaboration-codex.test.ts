@@ -335,7 +335,9 @@ test('actual Headless bundle persists authenticated messages, binds execution an
   await writeFile(join(webRoot, 'version.json'), JSON.stringify({ schemaVersion: 1, buildId: 'actor-loop-test', headlessServer: true, headlessHostId: 'opencraft-server' }));
   const wrapper = join(root, 'codex');
   const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
-  await writeFile(wrapper, '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(new URL("../fixtures/fake-codex-stdio-appserver.mjs", import.meta.url).pathname) + '\n', { mode: 0o700 });
+  // The built-in MCP refreshes the native configuration on a retained thread.
+  // Let this fixture retire its idle runtime when the last subscription leaves.
+  await writeFile(wrapper, '#!/bin/sh\nOPENCRAFT_TEST_UNLOAD_ON_UNSUBSCRIBE=1 exec ' + quote(process.execPath) + ' ' + quote(new URL("../fixtures/fake-codex-stdio-appserver.mjs", import.meta.url).pathname) + '\n', { mode: 0o700 });
   const store = new ActorStore(join(dataDirectory, 'actors.sqlite'));
   const a = store.createSession('A', 'operator'), b = store.createSession('B', 'operator');
   const ca = store.issueCredential(a.id, Date.now() + 60_000, 'operator'), cb = store.issueCredential(b.id, Date.now() + 60_000, 'operator');

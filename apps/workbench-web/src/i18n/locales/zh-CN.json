@@ -1,4 +1,7 @@
 {
+  "automation.connector.name": "OpenCraft 自动化",
+  "automation.connector.description": "在会话中设置和管理 OpenCraft 定时任务。",
+  "automation.connector.builtIn": "内置",
   "automation.title": "自动化",
   "automation.create": "新建自动化",
   "automation.edit": "编辑自动化",

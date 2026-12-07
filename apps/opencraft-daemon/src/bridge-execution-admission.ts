@@ -24,7 +24,7 @@ export interface BridgeExecutionAdmissionPort {
   admit(threadId:string,inputId:string,input:unknown[],context:TransportSubmissionContext):Promise<CapabilitySession>;
   sign(session:CapabilitySession):string;
   prepareSessionMcp?(threadId:string):Promise<PreparedBridgeMcp>;
-  completed?(threadId:string):void;
+  completed?(threadId:string,inputId:string):void;
   close?():void;
   rejectedBeforeStart?(threadId:string,inputId:string):void;
   sessionMcp?(session:CapabilitySession):Promise<Record<string,unknown>|null>;
@@ -97,7 +97,7 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
       this.port.started(threadId,input.inputId,turn.id);
     }else if(input.turnId===turn.id){
       this.inputs.delete(threadId);
-      this.port.completed?.(threadId);
+      this.port.completed?.(threadId,input.inputId);
     }
   }
   get status(){return this.inner.status;}
@@ -208,7 +208,7 @@ export function createBridgeSessionMcp(
 ) {
   type Reservation=ReturnType<typeof mcp.prepareExecution>;
   const pending=new Map<string,{reservation:Reservation;claims:number;retained:boolean}>();
-  const boundInputs=new Map<string,string>();
+  const boundInputs=new Map<string,{session:CapabilitySession; shell?:{ launcher:boolean; connection:boolean; pathEntry:boolean }}>();
   return {
     async prepareSessionMcp(threadId:string):Promise<PreparedBridgeMcp> {
       await refresh(scope(threadId));
@@ -229,20 +229,40 @@ export function createBridgeSessionMcp(
     },
     async sessionMcp(session:CapabilitySession) {
       await refresh(session);
-      const reservation=pending.get(session.threadId)?.reservation;
-      if(!reservation)return mcp.config(session);
-      reservation.bind(session);boundInputs.set(session.threadId,session.execution?.inputId??'');
+      const current=mcp.config(session);
+      let entry=pending.get(session.threadId);
+      if(!entry) {
+        if(!current)return null;
+        // Resumed conversations need the same revocable, execution-bound
+        // reservation as a first turn, not a stateless MCP token.
+        const reservation=mcp.prepareExecution({memoryOnly:true,scope:scope(session.threadId)});
+        try{reservation.bindThread(scope(session.threadId));}catch(error){reservation.cancel();throw error;}
+        entry={reservation,claims:0,retained:true};pending.set(session.threadId,entry);
+      }
+      const { reservation } = entry;
+      reservation.bind(session);boundInputs.set(session.threadId,{session});
       // Use current approval declarations with the reserved credential. The owner
       // rejects an uninstalled configuration change instead of losing approvals.
-      const tools=mcp.config(session)?.tools;
+      const tools=current?.tools ? {...reservation.configuration.tools as object,...current.tools as object} : undefined;
       return {...reservation.configuration,...(tools?{tools}:{} )};
     },
+    recordAutomationSmoke(threadId: string, inputId: string, shell: Record<string, unknown>) {
+      const entry=boundInputs.get(threadId);
+      const {launcher,connection,pathEntry}=shell;
+      if (entry?.session.execution?.inputId===inputId && typeof launcher==='boolean' &&
+          typeof connection==='boolean' && typeof pathEntry==='boolean') entry.shell={launcher,connection,pathEntry};
+    },
+    automationSmokeBinding(threadId: string) {
+      const entry=boundInputs.get(threadId), reservation=pending.get(threadId)?.reservation;
+      return entry?.shell && entry.session.execution?.inputId && reservation ? { ...entry, shell: entry.shell, configuration: reservation.configuration } : undefined;
+    },
     rejectedBeforeStart(threadId:string,inputId:string){
-      if(boundInputs.get(threadId)!==inputId)return;
+      if(boundInputs.get(threadId)?.session.execution?.inputId!==inputId)return;
       pending.get(threadId)?.reservation.resetBeforeStart();boundInputs.delete(threadId);
     },
     close(){for(const entry of pending.values())entry.reservation.cancel();pending.clear();boundInputs.clear();},
-    completed(threadId:string){
+    completed(threadId:string,inputId:string){
+      if(boundInputs.get(threadId)?.session.execution?.inputId!==inputId)return;
       const entry=pending.get(threadId);
       pending.delete(threadId);boundInputs.delete(threadId);entry?.reservation.cancel();
     },

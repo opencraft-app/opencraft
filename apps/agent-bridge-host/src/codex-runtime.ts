@@ -568,6 +568,7 @@ export class CodexBridgeRuntime {
           sessionMcp,
           launch,
           p.maintenanceTurnId === undefined ? undefined : identifier(p.maintenanceTurnId),
+          p.reportAutomationSmoke === true,
         );
       }
       case "turn/steer":

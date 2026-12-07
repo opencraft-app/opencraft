@@ -93,7 +93,11 @@ that each person reaches with their own token, from configuration only:
   (Host and Actor), asks the Worker's session reader for the owner, requires
   it to be the Actor core resolved, and sends that Actor's proof from
   `authorize` (for example `admitResource` of the workspace execution
-  service). A person with no token has an empty catalog.
+  service). A person with no token has an empty catalog. For Server Codex
+  Bridge, the Host configures MCP after recording the native pending lease.
+  Only the personal MCP lease query uses the Bridge owner's native Thread
+  and Turn mapping; collaboration and the MCP credential keep the public
+  session identity.
 
 ## Protocol and lifecycle
 

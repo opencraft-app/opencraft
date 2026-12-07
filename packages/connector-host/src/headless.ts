@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ActorAccess } from "@opencraft/access-control/actor-access";
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { CapabilitySession, SessionCapabilities } from "@opencraft/session-capabilities";
+import { AUTOMATION_CONNECTOR_ID, connectorDefinition, type ConnectorHostSnapshot, type ConnectorInstance } from "@opencraft/connector-core";
+import type { ConnectorWriteRequest } from "@opencraft/connector-runtime";
 import { ConnectorRuntime, ConnectorCapabilityRuntime, ConnectorApprovalQueue, ConnectorError, objectInput, CONNECTOR_SESSION_TOOLS, callConnectorTool } from "@opencraft/connector-runtime";
 import { periodicOwnerWork, timeoutOwnerWake, type OwnerWake, type PeriodicOwnerWork } from "@opencraft/owner-wake";
 import { ManagedConnectorService } from "./service";
@@ -17,7 +19,13 @@ interface Owner {
   catalog: ConnectorCapabilityRuntime;
   approvals: ConnectorApprovalQueue;
   registrations: Map<string, () => Promise<void>>;
+  automation?: ConnectorInstance;
 }
+const automationId = AUTOMATION_CONNECTOR_ID;
+const defaultAutomation: ConnectorInstance = Object.freeze({
+  id: automationId, definitionId: automationId, title: connectorDefinition(automationId).name,
+  revision: 0, enabled: true, values: {}, configuredFields: [], authorization: "configured", updatedAt: 0,
+});
 const sessionKey = (serverId: string, threadId: string) => JSON.stringify([serverId, threadId]);
 const text = (value: unknown) => { if (typeof value !== "string" || !value || value.length > 256) throw new ConnectorError("invalid-input"); return value; };
 const MANAGEMENT = new Set(["list", "save", "delete", "setEnabled", "probe", "oauth/start", "oauth/status", "oauth/cancel"]);
@@ -34,6 +42,7 @@ export class HeadlessConnectors {
    * owner wake-up; the check is armed only while a grant exists. */
   private grantCheck: PeriodicOwnerWork | null = null;
   private closed = false;
+  private automationSupported = false;
   constructor(private readonly directory: string, private readonly access: ActorAccess,
     private readonly hosts: Readonly<Record<string, string>>, capabilities: SessionCapabilities,
     private readonly admitted: (actorId: string) => boolean = () => true,
@@ -51,6 +60,24 @@ export class HeadlessConnectors {
       if (this.grant(session) !== grant) throw new ConnectorError("authorization-required");
       return value;
     } });
+  }
+  /** The composition opts in only when this installation owns automations. */
+  attachAutomation(): void { this.automationSupported = true; }
+  automationEnabled(actorId?: string): boolean {
+    return this.automationSupported && !this.closed && (this.owners.get(actorId ?? "")?.automation?.enabled ?? true);
+  }
+  prepareAutomation(context: ActorContext): boolean {
+    return this.automationSupported && this.current(context) && (this.owner(context).automation?.enabled ?? true);
+  }
+  async approveAutomation(context: ActorContext, session: CapabilitySession, request: Pick<ConnectorWriteRequest, "tool" | "description" | "arguments">,
+    signal: AbortSignal): Promise<boolean> {
+    const hostId = session.context?.host.id;
+    if (!hostId || !Object.hasOwn(this.hosts, hostId) || this.server(hostId, session.threadId) !== session.serverId
+      || !this.prepareAutomation(context)) return false;
+    const owner = this.owner(context);
+    const allowed = await owner.approvals.request({ ...request, hostId, threadId: session.threadId,
+      connectionId: automationId, connectorId: automationId, connectorTitle: defaultAutomation.title }, signal);
+    return allowed && this.prepareAutomation(context);
   }
   private granted() {
     if (this.grants.size && !this.closed) this.grantCheck ??= periodicOwnerWork(this.wake, 500, () => {
@@ -88,16 +115,24 @@ export class HeadlessConnectors {
       const physical = this.createPhysical(join(this.directory, createHash("sha256").update(context.actorId).digest("hex") + ".sqlite"));
       const approvals = new ConnectorApprovalQueue();
       const runtime = new ConnectorRuntime({ getSession: () => null, subscribe: () => () => {} }, 30000, { approvals, invocationTimeoutMs: 120000 });
-      owner = { physical, runtime, approvals, catalog: new ConnectorCapabilityRuntime(runtime), registrations: new Map() };
+      const automation = this.automationSupported
+        ? physical.list().instances.find(row => row.id === automationId) ?? defaultAutomation : undefined;
+      owner = { physical, runtime, approvals, catalog: new ConnectorCapabilityRuntime(runtime), registrations: new Map(), automation };
       this.owners.set(context.actorId, owner);
     }
     return owner;
   }
   private host(hostId: string) { if (!Object.hasOwn(this.hosts, hostId)) throw new ConnectorError("unavailable"); return this.hosts[hostId]!; }
   private server(hostId: string, threadId: string) { this.host(hostId); return this.resolveServer?.(hostId, threadId) ?? this.host(hostId); }
+  private catalog(owner: Owner): ConnectorHostSnapshot {
+    const snapshot = owner.physical.list();
+    const instances = snapshot.instances.filter(row => row.id !== automationId);
+    return { ...snapshot, instances: owner.automation ? [owner.automation, ...instances] : instances,
+      supportedDefinitions: owner.automation ? [automationId, ...snapshot.supportedDefinitions] : snapshot.supportedDefinitions };
+  }
   private state(context: ActorContext, hostId: string) {
     const owner = this.owner(context); this.host(hostId);
-    return { ...owner.physical.list(), connections: owner.runtime.getSnapshot().connections.filter(c => c.hostId === hostId),
+    return { ...this.catalog(owner), connections: owner.runtime.getSnapshot().connections.filter(c => c.hostId === hostId),
       selections: [...this.grants.entries()].filter(([key, g]) => g.context.actorId === context.actorId && g.hostId === hostId && this.grant({ serverId: this.server(hostId, g.threadId), threadId: g.threadId }) && this.grants.has(key)).map(([, g]) => ({ threadId: g.threadId, connectorIds: this.selectedIds(g) })),
       approvals: owner.approvals.getSnapshot().filter(a => a.hostId === hostId) };
   }
@@ -107,12 +142,31 @@ export class HeadlessConnectors {
     if (method === "state") return this.state(context, hostId);
     if (method.startsWith("connectors/managed/")) {
       if (!MANAGEMENT.has(method.slice("connectors/managed/".length))) throw new ConnectorError("unavailable");
+      if (method === "connectors/managed/list") return this.catalog(owner);
+      if (input.id === automationId) {
+        const previous = owner.automation;
+        if (method !== "connectors/managed/setEnabled" || !previous || typeof input.enabled !== "boolean")
+          throw new ConnectorError("unavailable");
+        if (input.revision !== previous.revision) throw new ConnectorHostError("conflict");
+        if (input.enabled === previous.enabled) return previous;
+        owner.automation = previous.revision === 0
+          ? owner.physical.database.save({ id: automationId, definitionId: automationId, title: previous.title,
+            expectedRevision: 0, values: {}, secrets: {} }, input.enabled)
+          : owner.physical.database.setEnabled(automationId, previous.revision, input.enabled);
+        if (!owner.automation.enabled)
+          for (const pending of owner.approvals.getSnapshot().filter(row => row.connectorId === automationId))
+            owner.approvals.respond(pending.id, false);
+        return owner.automation;
+      }
+      if (input.definitionId === automationId) throw new ConnectorError("unavailable");
       const value = await owner.physical.handle(method, input);
       if (!this.current(context)) throw new ConnectorError("authorization-required");
       return value;
     }
     if (method === "connect") {
-      const id = text(input.id), key = JSON.stringify([context.actorId, hostId, id]), operation = Symbol();
+      const id = text(input.id);
+      if (id === automationId) throw new ConnectorError("unavailable");
+      const key = JSON.stringify([context.actorId, hostId, id]), operation = Symbol();
       this.operations.set(key, operation);
       const row = owner.physical.list().instances.find(row => row.id === id);
       if (!row) throw new ConnectorError("unavailable");
@@ -167,7 +221,10 @@ export class HeadlessConnectors {
     }
     if (method === "approval") {
       const id = text(input.id), pending = owner.approvals.getSnapshot().find(a => a.id === id && a.hostId === hostId);
-      if (!pending || typeof input.allow !== "boolean" || !this.grant({ serverId: this.server(hostId, pending.threadId), threadId: pending.threadId })) throw new ConnectorError("authorization-required");
+      if (!pending || typeof input.allow !== "boolean" ||
+        (pending.connectorId === automationId ? !this.prepareAutomation(context)
+          : !this.grant({ serverId: this.server(hostId, pending.threadId), threadId: pending.threadId })))
+        throw new ConnectorError("authorization-required");
       owner.approvals.respond(id, input.allow); return this.state(context, hostId);
     }
     throw new ConnectorError("invalid-input");
@@ -176,7 +233,7 @@ export class HeadlessConnectors {
     const path = new URL(request.url ?? "/", "http://connectors.invalid").pathname;
     if (path !== "/__opencraft_connectors") return false;
     const send = (status: number, value: unknown) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "private, no-store", "x-content-type-options": "nosniff" }); response.end(JSON.stringify(value)); };
-    if (request.method === "GET") { send(200, { protocolVersion: 1, hosts: this.hosts }); return true; }
+    if (request.method === "GET") { send(200, { protocolVersion: 1, hosts: this.hosts, ...(this.automationSupported ? { automation: true } : {}) }); return true; }
     const context = this.access.authenticate(request);
     if (!context || !this.current(context)) { send(401, { error: "human_authentication_required" }); return true; }
     const origin = request.headers.origin, trusted = this.access.options.trustedOrigin?.(request);

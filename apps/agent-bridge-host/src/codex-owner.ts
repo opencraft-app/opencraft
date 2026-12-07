@@ -217,6 +217,17 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     this.pendingSettings.delete(threadId);
     this.uncertainConfigurations.delete(threadId);
   }
+  /** Only the policy the native owner acknowledged. Never expose a path or value. */
+  executionShellCli(threadId: string) {
+    const config = this.appliedConfigurations.get(threadId) ?? this.initialConfigurations.get(threadId)?.config;
+    if (!config) return undefined;
+    const env = config['shell_environment_policy.set'] as Record<string, unknown> | undefined;
+    return {
+      launcher: Object.hasOwn(env ?? {}, 'OPENCRAFT_THREAD_CLI'),
+      connection: Object.hasOwn(env ?? {}, 'OPENCRAFT_THREAD_CLI_CONNECTION'),
+      pathEntry: typeof env?.PATH === 'string' && env.PATH.split(':').some(path => /(?:^|\/)(?:connected-execution-cli|thread-cli|codex-bridge\/cli|execution\/cli)(?:\/|$)/u.test(path)),
+    };
+  }
   private receive(frame: unknown): void {
     if (!frame || typeof frame !== 'object' || Array.isArray(frame)) throw Error('Invalid native frame');
     const p = frame as Record<string, unknown>;

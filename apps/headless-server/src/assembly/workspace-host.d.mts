@@ -191,6 +191,7 @@ export interface WorkspaceHostAssembly {
   /** Refuses a configured vault owner without an Actor/lease handoff. */
   assertEnvironmentAdmission(): void;
   openBrowser(options: {
+    nativeCodex?: import("../capability-execution-context.js").CapabilityContextOwners["nativeCodex"];
     createRemoteBrowser(options: { ownerConnector?: () => Promise<unknown> }): WorkspaceHostClosable;
     /** The configured browser owner; without one, core-owned workspaces refuse and others use the built-in owner. */
     ownerConnector: (() => Promise<unknown>) | undefined;
@@ -229,7 +230,7 @@ export interface WorkspaceHostAssembly {
       bindings: unknown,
       handlers: Record<string, unknown>,
     ): WorkspaceHostClosable & { listen(): Promise<unknown>; readonly cliEndpoint: string };
-    openExecutionCli(options: { endpoint: string; key: unknown }): Promise<WorkspaceHostClosable>;
+    openExecutionCli?(options: { endpoint: string; key: unknown }): Promise<WorkspaceHostClosable>;
     /** Present only when the server runs its own Codex Engine Host. */
     startCodexEngineHost:
       ((options: { cliEndpoint: string }) => Promise<WorkspaceHostClosable & { bridge: unknown }>) | undefined;

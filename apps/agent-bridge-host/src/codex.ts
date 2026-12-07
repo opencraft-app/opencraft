@@ -27,6 +27,7 @@ export interface CodexOwnerPort {
     sessionMcp?: Record<string, unknown> | null,
     environmentLaunch?: CodexExecutionEnvironmentLaunch,
   ): Promise<void>;
+  executionShellCli?(threadId: string): { launcher: boolean; connection: boolean; pathEntry: boolean } | undefined;
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
   /** Passive history may use a separate connection from execution. */
   readHistory?(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -214,6 +215,7 @@ export class CodexBridge {
     sessionMcp?: Record<string, unknown> | null,
     environmentLaunch?: CodexExecutionEnvironmentLaunch,
     maintenanceTurnId?: string,
+    reportAutomationSmoke = false,
   ): Promise<unknown> {
     const session = this.session(threadId);
     if (session.activeTurn || session.starting || session.uncertainStart)
@@ -247,6 +249,7 @@ export class CodexBridge {
           environmentLaunch,
         );
       }
+      const shell = reportAutomationSmoke ? this.owner.executionShellCli?.(session.nativeId) : undefined;
       nativeStartAttempted = true;
       // Match mature native Codex Host: request reasoning summaries by default on
       // every turn/start (including Host queue and continuations) unless caller
@@ -263,7 +266,7 @@ export class CodexBridge {
           this.emit(threadId, [{ op: "turn.open", scope: { threadId }, nativeTurnId }]);
         }
       }
-      return result;
+      return shell ? { ...record(result), opencraftShellCliSmoke: shell } : result;
     } catch (error) {
       if (!nativeStartAttempted) {
         if (error instanceof CodexBridgeError && error.kind === "stale-target") throw error;

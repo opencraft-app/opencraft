@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserHeadlessConnectors } from '../../apps/workbench-web/src/runtime/headless-connectors';
 import { ManagedConnectorController } from '../../packages/workbench-runtime/src/connectors/managed-controller';
-import type { ConnectorManager } from '../../packages/workbench-runtime/src/connectors/manager';
+import { Context } from '@deepseek-ai/cordis';
+import { AUTOMATION_CONNECTOR_ID } from '@opencraft/connector-core';
+import { AuthenticationService, ConnectorRuntime, MemoryConnectorConfigurationStore, createConversationBindingStore } from '@opencraft/workbench-runtime';
+import { ConnectorManager } from '../../packages/workbench-runtime/src/connectors/manager';
 
 const state = { protocolVersion: 1, supportedDefinitions: [], instances: [], connections: [], selections: [], approvals: [] };
 const settled = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -217,4 +220,26 @@ test('discovery and state use the selected server context', async t => {
   t.mock.method(globalThis, 'fetch', async (input: unknown, init?: RequestInit) => { paths.push(String(input)); return Response.json(init?.method ? state : { protocolVersion: 1, hosts: { first: 'fixture' } }); });
   const remote = await BrowserHeadlessConnectors.open(); t.after(() => remote.dispose());
   await remote.refresh('first'); assert.deepEqual(paths, Array(2).fill('/servers/second/__opencraft_connectors'));
+});
+
+test('built-in automation is managed by the Host but does not appear as a connectable session integration', async t => {
+  const ctx = new Context();
+  const authentication = ctx.plugin(AuthenticationService);
+  await authentication;
+  const runtime = new ConnectorRuntime(ctx.authentication);
+  const builtIn = { id: AUTOMATION_CONNECTOR_ID, definitionId: AUTOMATION_CONNECTOR_ID,
+    title: 'OpenCraft Automations', revision: 0, enabled: true, values: {},
+    configuredFields: [], authorization: 'configured', updatedAt: 0 };
+  const other = { ...builtIn, id: 'user-docs', definitionId: 'tencent-docs', title: 'Documents' };
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => Response.json(init?.method
+    ? { ...state, supportedDefinitions: [AUTOMATION_CONNECTOR_ID, 'tencent-docs'], instances: [builtIn, other] }
+    : { protocolVersion: 1, automation: true, hosts: { first: 'fixture' } }));
+  const remote = await BrowserHeadlessConnectors.open();
+  const manager = await ConnectorManager.open(runtime, ctx.authentication, createConversationBindingStore(),
+    new MemoryConnectorConfigurationStore(), async () => { throw Error('Unexpected browser-owned connector'); }, remote);
+  t.after(async () => { await manager.dispose(); await runtime.dispose(); remote.dispose(); await authentication.dispose(); });
+  await remote.refresh('first');
+  await manager.managed.load('first');
+  assert.deepEqual(manager.managed.snapshot('first').data?.instances, [builtIn, other]);
+  assert.deepEqual(manager.getSnapshot().configuration.connectors.map(row => row.server), ['user-docs']);
 });

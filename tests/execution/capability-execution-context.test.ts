@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SessionCapabilities, type CapabilitySession } from "../../packages/session-capabilities/src/index.js";
 import {
+  codexBridgeCapabilityRoute,
   createCapabilityContextResolver,
   type CapabilityContextOwners,
 } from "../../apps/headless-server/src/capability-execution-context.js";
+import { createLateBinding } from "../../apps/headless-server/src/assembly/lifecycle.mjs";
 
 const tool = { name: "probe", description: "Probe", inputSchema: { type: "object" } };
 const signal = () => new AbortController().signal;
@@ -172,4 +174,33 @@ test("resolver omits parts core cannot verify instead of defaulting them", async
   await withoutLease({}, { ...run, execution: { inputId: "input", executionId: "other" } as typeof run.execution });
   await withoutLease({}, { ...run, execution: { inputId: "input", incarnation: "old" } as typeof run.execution });
   await withoutLease({ route: () => ({ hostId: "remote-host", engine: "codex" }) });
+});
+
+test("local Codex capabilities remain available before the retained listener's Bridge is bound", async () => {
+  const bridge = createLateBinding<{ serverId: string }>("Codex agent bridge");
+  const service = new SessionCapabilities();
+  const owner = {
+    owns: (threadId: string) => threadId === "bridge:codex:fixture",
+    toNative: () => "native-thread",
+    toNativeTurn: () => "native-turn",
+  };
+  service.resolveContext(createCapabilityContextResolver(owners({
+    route: () => ({ hostId: "local-codex", engine: "codex" }),
+    lease: undefined,
+    nativeCodex: codexBridgeCapabilityRoute(bridge, () => owner),
+  })));
+  service.register({
+    id: "probe",
+    tools: (session) => session.context?.actor ? [tool] : [],
+    call: async (session) => session.context?.nativeCodex ?? "ordinary",
+  });
+  const local = { serverId: "server:m:codex", threadId: "legacy", execution: { turnId: "turn" } };
+  await service.refresh(local);
+  assert.deepEqual(service.tools(local).map(({ name }) => name), [tool.name]);
+  assert.deepEqual((await service.call(local, tool.name, {}, signal())).contentItems, [{ type: 'inputText', text: '"ordinary"' }]);
+
+  bridge.bind({ serverId: local.serverId });
+  const bridged = { ...local, threadId: "bridge:codex:fixture" };
+  const result = await service.call(bridged, tool.name, {}, signal());
+  assert.deepEqual(result.contentItems, [{ type: 'inputText', text: '{"threadId":"native-thread","turnId":"native-turn"}' }]);
 });

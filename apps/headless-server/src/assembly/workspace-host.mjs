@@ -358,6 +358,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
      * resolver every provider reads the run's Host, Actor and lease from.
      */
     openBrowser({
+      nativeCodex,
       createRemoteBrowser,
       ownerConnector,
       conversationExecution,
@@ -454,6 +455,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
               return false;
             }
           },
+          nativeCodex,
           bindings: (actorId) => actorStore.bindings(actorId),
           lease: async (locator) => (humanGitExecution ? humanGitExecution.handoff(locator) : null),
         }),
@@ -596,7 +598,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
         },
       });
       await capabilityMcp.listen();
-      connectedExecutionCli = await openExecutionCli({ endpoint: capabilityMcp.cliEndpoint, key: capabilityKey });
+      connectedExecutionCli = await openExecutionCli?.({ endpoint: capabilityMcp.cliEndpoint, key: capabilityKey });
       if (startCodexEngineHost) {
         // After the capability listener: the Engine Host forwards its execution CLI (thread
         // spawn/tell/wait from a turn's shell) to this Server's /thread-cli, signed by its key.

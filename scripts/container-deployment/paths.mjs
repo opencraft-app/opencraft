@@ -92,7 +92,6 @@ export function deploymentPaths(env = process.env) {
     dataDirectory, runtimeDirectory, executionDirectory, executionContext, ...proxyConfiguration(env),
     environmentDelivery: delivery.environmentDelivery ?? null, environmentIssuerFile,
     terminalWorkspaceRoots,
-    threadCliDirectory: join(executionDirectory, 'cli'),
     terminalDirectory: join(executionDirectory, 'terminal'),
     terminalEndpoint: join(executionDirectory, 'terminal.sock'),
     terminalToken: join(executionDirectory, 'terminal.token'),

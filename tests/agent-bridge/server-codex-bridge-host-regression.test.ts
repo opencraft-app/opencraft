@@ -69,6 +69,7 @@ test.after(async () => {
 
 interface RegressionFixtureOptions {
   readonly separateRuntimeSocket?: boolean;
+  readonly automationSmoke?: Pick<Parameters<typeof createServerCodexBridgeHost>[0], "prepareReleaseSmokeModel" | "recordAutomationSmoke">;
   readonly createThreadMetadata?: Parameters<typeof createServerCodexBridgeHost>[0]["createThreadMetadata"];
   readonly seed?: (codexDirectory: string, root: string) => void | Promise<void>;
   readonly collaborationInput?: Parameters<typeof createServerCodexBridgeHost>[0]["collaborationInput"];
@@ -506,6 +507,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
     codexDataDirectory: codexDirectory,
     artifactDirectory: join(root, "artifacts"),
     collaborationInput: options.collaborationInput,
+    ...options.automationSmoke,
     ...(options.createThreadMetadata ? { createThreadMetadata: options.createThreadMetadata } : {}),
   });
   const policyPath = join(root, "model-usage-policy.sqlite");
@@ -598,6 +600,35 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
     },
   };
 }
+
+test("the split Codex host records native shell policy only for the exact release-smoke input", async (t) => {
+  const observed: unknown[] = [];
+  const f = await createRegressionFixture(t, {
+    automationSmoke: {
+      async prepareReleaseSmokeModel(_threadId: string, _nativeId: string, inputId: string) {
+        return inputId === "fixture-input" ? { created: true, async retire() {} } : undefined;
+      },
+      recordAutomationSmoke(...observation: unknown[]) {
+        observed.push(observation);
+      },
+    },
+  });
+  for (const inputId of ["regular-input", "fixture-input"]) {
+    const { thread } = await f.rpc(inputId + "-thread", "thread/start", { cwd: f.root, model: "gpt-test" });
+    const result = await f.rpc(inputId + "-turn", "turn/start", {
+      threadId: thread.id,
+      clientUserMessageId: inputId,
+      input: [{ type: "text", text: "Inspect current workspace" }],
+    });
+    assert.ok(result.turn.id);
+    assert.equal(Object.hasOwn(result, "opencraftShellCliSmoke"), false);
+    if (inputId === "fixture-input") {
+      assert.deepEqual(observed, [[thread.id, inputId, { launcher: true, connection: false, pathEntry: false }]]);
+    } else {
+      assert.deepEqual(observed, []);
+    }
+  }
+});
 
 test("historyReads obeys coreRuntime.nativeSocket and fence instead of account Core nativeSocket", async (t) => {
   const f = await createRegressionFixture(t, { separateRuntimeSocket: true });
