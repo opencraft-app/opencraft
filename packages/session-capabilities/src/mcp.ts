@@ -39,7 +39,7 @@ export class SessionCapabilityMcp {
   private readonly credentialInvocations = new Map<string, Set<AbortController>>();
   private readonly authority: CapabilitySessionAuthority;
   constructor(readonly capabilities: SessionCapabilities, private readonly key: Buffer, bindings?: CapabilityBindingStore,
-    private readonly options: { descriptorPath?: string; retainEndpoint?: boolean; authorizeInput?: (session: CapabilitySession, inputId: string) => boolean;
+    private readonly options: { descriptorPath?: string; retainEndpoint?: boolean; authorizeInput?: (session: CapabilitySession, inputId: string) => boolean | Promise<boolean>;
       authorizeExecution?: (session:CapabilitySession)=>Promise<void>;
       releaseSmokeModel?: (session: CapabilitySession, action: "admit" | "retire", key: string) => Promise<boolean>;
       orchestration?: (session: CapabilitySession, request: Record<string, unknown>) => Promise<unknown>;
@@ -222,10 +222,11 @@ export class SessionCapabilityMcp {
     }
     if (request.url === "/admission") {
       const inputId = (body as { inputId?: unknown } | null)?.inputId;
-      if (!authenticated.session || typeof inputId !== "string" || inputId.length > 512 || !inputId.startsWith("actor-input:")
+      if (!authenticated.session || typeof inputId !== "string" || inputId.length > 512 || !(inputId.startsWith("actor-input:") || /^maintenance:[a-f0-9]{64}$/u.test(inputId))
         || !body || typeof body !== "object" || Object.keys(body).some(key => key !== "inputId")) { response.writeHead(400); response.end(); return; }
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ allowed: this.options.authorizeInput?.(authenticated.session, inputId) === true })); return;
+      const allowed = await this.options.authorizeInput?.(authenticated.session, inputId) === true;
+      response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      response.end(JSON.stringify({ allowed })); return;
     }
     if (clientSession) {
       const frames = (Array.isArray(body) ? body : [body]) as ({ method?: unknown; id?: unknown } | null)[];

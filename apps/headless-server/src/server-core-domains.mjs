@@ -47,6 +47,10 @@ export function serverCoreDomains(owner, { identityFence } = {}) {
       capabilityBindings: () => capabilityBindings.snapshot(),
       /** Commits one write the projection already checked and applied. */
       applyCapabilityBinding: (write) => capabilityBindings.apply(write),
+      recordPlatformAdminAction: ({ actorId, serverId, threadId, action, executor }) => {
+        owner.database.prepare("INSERT INTO actor_collaboration_audit(id,action,actor_id,resource_id,detail,happened_at) VALUES(?,?,?,?,?,?)")
+          .run(crypto.randomUUID(), "platform-admin." + action, actorId, threadId, JSON.stringify({ serverId, executor }), Date.now());
+      },
       readConversationOwner: (threadId) => readConversationOwner.get(threadId) ?? null,
     },
     close: async () => {

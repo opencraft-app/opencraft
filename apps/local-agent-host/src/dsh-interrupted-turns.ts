@@ -1,13 +1,14 @@
-import { InterruptedTurnRecovery, RECOVERY_PROMPT } from "@opencraft/host-recovery";
+import { InterruptedTurnRecovery, isMaintenanceTurnReserved, RECOVERY_PROMPT } from "@opencraft/host-recovery";
 import type { DshAppServerAdapter } from "./dsh-appserver-adapter.js";
 import type { DshExecutionAuthority, DshExecutionOwner } from "./dsh-execution-authority.js";
 import type { ThreadLifecycle } from "./thread-lifecycle.js";
 
 export function dshInterruptedTurns(directory: string, adapter: DshAppServerAdapter, authority: DshExecutionAuthority,
-  lifecycle: ThreadLifecycle, prepare: (id: string) => Promise<void>, owner: DshExecutionOwner, admissionOpen: () => boolean = () => true) {
+  lifecycle: ThreadLifecycle, prepare: (id: string) => Promise<void>, owner: DshExecutionOwner, admissionOpen: () => boolean = () => true, maintenanceDirectory?: string) {
   const recovery = new InterruptedTurnRecovery(directory, {
     serialize: (id, operation) => lifecycle.enqueue(id, operation),
     inspect: async turn => {
+      if (maintenanceDirectory && await isMaintenanceTurnReserved(maintenanceDirectory, turn.threadId, turn.turnId)) return "handled";
       if (!adapter.runtimeReady) return "unknown";
       const thread = lifecycle.catalog.get(turn.threadId);
       if (!thread || thread.ephemeral || lifecycle.catalog.isArchived(turn.threadId) || authority.queueStore.pending(turn.threadId).length) return "handled";

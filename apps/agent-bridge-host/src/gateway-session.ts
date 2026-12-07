@@ -1132,6 +1132,20 @@ export class BridgeGatewaySession {
       return thread ? { ...value, thread: { ...thread, turns: [] } } : result;
     }, { turnId: params.turnId, metadataOnly });
   }
+  async turnStartReceipt(threadId: string, commandId: string): Promise<
+    { state: "accepted"; turnId: string } | { state: "failed" | "pending" | "unconfirmed" }
+  > {
+    const receipt = await this.rpc(`/command?id=${encodeURIComponent(commandId)}`) as Receipt | null;
+    if (!receipt) return { state: "failed" };
+    if (receipt.route !== JSON.stringify([this.ports.serverId, threadId])) {
+      throw Error("Bridge maintenance receipt route changed");
+    }
+    if (receipt.state === "accepted" && receipt.identities?.turn?.id)
+      return { state: "accepted", turnId: receipt.identities.turn.id };
+    if (receipt.state === "rejected") return { state: "failed" };
+    if (receipt.state === "unknown" || receipt.state === "accepted") return { state: "unconfirmed" };
+    return { state: "pending" };
+  }
   async command(
     threadId: string,
     commandId: string,

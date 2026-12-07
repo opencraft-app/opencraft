@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ScopedSqlDatabase } from "@opencraft/sql";
 import { openManagedDatabase, createSchemaValidator, nodeSqlDatabase, type DatabaseOutcome } from "@opencraft/sqlite-node";
@@ -8,6 +9,17 @@ import { boundedWakeTimer, timeoutWakeClock, type OwnerWakeTimer, type OwnerWake
 const schema = `CREATE TABLE interrupted_turns (thread_id TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;`;
 /** Published chain (`host-recovery`); the SQL text is checksummed and must never change. */
 export const INTERRUPTED_TURN_RECOVERY_MIGRATIONS = [{ version: 1, name: "interrupted-turn-recovery", sql: schema }] as const;
+/** Installation-owned reservation prevents two recovery owners for the same Turn. */
+export async function isMaintenanceTurnReserved(directory: string, threadId: string, turnId: string): Promise<boolean> {
+  try {
+    const active = JSON.parse(await readFile(join(directory, "maintenance-active-turns.json"), "utf8"));
+    if (!Array.isArray(active.entries)) throw Error("Invalid maintenance reservation");
+    return active.entries.some((row: { threadId: string; turnId: string }) => row.threadId === threadId && row.turnId === turnId);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
 export const RECOVERY_LIMIT = 3;
 export const RECOVERY_PROMPT = "Continue the task interrupted by a service restart. Check the existing results before repeating an interrupted command.";
 /** Positive evidence that no execution was accepted, unlike an unknown send. */

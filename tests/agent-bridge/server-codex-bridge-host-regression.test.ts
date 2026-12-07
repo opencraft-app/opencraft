@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { build } from "esbuild";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -24,6 +25,8 @@ import { OpenCraftHostQueue } from "../../apps/opencraft-daemon/src/opencraft-ho
 import { OpenCraftHostStateDatabase } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { OpenCraftMessageSenders } from "../../apps/opencraft-daemon/src/opencraft-message-senders.js";
 import type { CodexRuntimeEndpoints } from "../../apps/opencraft-daemon/src/codex-native-core-transport.js";
+import { openPlatformMaintenance } from "../../apps/headless-server/src/platform-maintenance-routing.mjs";
+import { ThreadAccessStore } from "@opencraft/access-control/thread-access";
 import { createProjectAutomations } from "../../apps/headless-server/src/project-automations.mjs";
 import { ActorAccess } from "../../packages/access-control/src/actor-access.js";
 import { ActorStore } from "../../packages/access-control/src/actors.js";
@@ -568,6 +571,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
   return {
     root,
     largeThread,
+    host,
     sessions,
     requests,
     warnings,
@@ -1559,11 +1563,24 @@ test("ServerCodexBridgeHost advertises thread-participants capabilities, resolve
   const started = await f.rpc("participants-start", "thread/start", { cwd: "/tmp", model: "gpt-test" }, alice);
   const bridgeThreadId = String(started.thread.id);
   assert.ok(bridgeThreadId.startsWith("bridge:codex:"));
-  await f.rpc("participants-turn-1", "turn/start", {
-    threadId: bridgeThreadId,
-    clientUserMessageId: "bridge-msg-1",
-    input: [{ type: "text", text: "hello from alice" }],
-  }, alice);
+  const completed = Promise.withResolvers<string>();
+  const unsubscribe = f.transport.subscribeMessage(raw => {
+    const frame = JSON.parse(raw);
+    if (frame.method === "turn/completed" && frame.params.threadId === bridgeThreadId) completed.resolve(frame.params.turn.id);
+  });
+  const timer = new AbortController();
+  try {
+    const { turn } = await f.rpc("participants-turn-1", "turn/start", {
+      threadId: bridgeThreadId,
+      clientUserMessageId: "bridge-msg-1",
+      input: [{ type: "text", text: "hello from alice" }],
+    }, alice);
+    // The start ACK can arrive before the Bridge has released the input lease.
+    assert.equal(await Promise.race([completed.promise, delay(5_000, null, { signal: timer.signal })]), turn.id);
+  } finally {
+    timer.abort();
+    unsubscribe();
+  }
   await f.rpc("participants-turn-2", "turn/start", {
     threadId: bridgeThreadId,
     clientUserMessageId: "bridge-msg-2",
@@ -1597,4 +1614,154 @@ test("ServerCodexBridgeHost advertises thread-participants capabilities, resolve
     await new Promise(resolve => setTimeout(resolve, 25));
   }
   assert.deepEqual(legacyParticipants?.participants, ["alice"]);
+});
+
+test("maintenance reconciles one landed Codex continuation under the recorded Human or the configured admin", async t => {
+  const fixture = await createRegressionFixture(t, {
+    holdNativeTurn: frame => !String(frame.params.clientUserMessageId).startsWith("maintenance:"),
+  });
+  const serverId = "server:test:codex";
+  const actors = new ActorStore(join(fixture.root, "maintenance-actors.sqlite"));
+  const human = (name: string) => actors.resolveHuman({ provider: "local", subject: name, displayName: name,
+    expiresAt: Date.now() + 60_000 })!;
+  const original = human("original"), revoked = human("revoked"), operator = human("operator");
+  const member = human("member"), replacement = human("replacement");
+  const access = new ThreadAccessStore(join(fixture.root, "maintenance-access.sqlite"), actors);
+  const targets: Array<{ ref: { serverId: string; threadId: string; turnId: string }; native: Frame }> = [];
+  const audits: Array<{ action: string; threadId: string }> = [];
+  const collaboration = new Collaboration(join(fixture.root, "maintenance-collaboration.sqlite"), actors, {
+    hostId: "local-codex", serverId,
+    async read(ref) {
+      assert.deepEqual(audits.at(-1), { action: "read", threadId: ref.threadId });
+      return { entries: [{ role: "user", text: "private result" }] };
+    },
+    async metadata(ref) {
+      assert.deepEqual(audits.at(-1), { action: "metadata", threadId: ref.threadId });
+      return { ref, title: "private metadata", projectId: null, cwd: null, runtime: "idle", currentTurnId: null,
+        recovery: null, attention: null, observedAt: Date.now() };
+    },
+    async discoverMetadata() { return { conversations: targets.map(({ ref }) => ({ ref, cwd: null, updatedAt: null })), nextCursor: null }; },
+    directory: () => ({ instanceId: "fixture", servers: [
+      { serverId, engine: "codex", label: "Codex fixture", connectionState: "ready",
+        capabilities: { metadata: true, read: true, queue: true, steer: true, discoverFilters: true } },
+    ] }),
+    async validate() {}, async receipt() { return null; },
+    async add() { return null; }, async steer() {}, async cancel() { return false; },
+  }, Date.now, () => true, undefined, (context, ref) => access.allows(ref.serverId, ref.threadId, context));
+  t.after(async () => { await collaboration.close(); access.close(); actors.close(); });
+  for (const author of [original, revoked, null]) {
+    const index = targets.length;
+    const { thread } = await fixture.rpc("new-" + index, "thread/start", { cwd: fixture.root });
+    const seenInput = "initial-" + index;
+    const { turn } = await fixture.rpc("start-" + index, "turn/start", {
+      threadId: thread.id, input: [{ type: "text", text: "private fixture input" }], clientUserMessageId: seenInput,
+    });
+    access.created(serverId, thread.id, author ?? original, "private");
+    if (author) {
+      collaboration.authorizeExecution(author, thread.id, seenInput);
+      collaboration.executionStarted(thread.id, seenInput, turn.id);
+    }
+    const native = [...fixture.sessions.values()].find(row => row.turns.some((item: Frame) =>
+      item.items.some((item: Frame) => item.clientId === seenInput)))!;
+    native.status = { type: "active" };
+    targets.push({ ref: { serverId, threadId: thread.id, turnId: turn.id }, native });
+  }
+  const admissions: Array<{ inputId: string; actorId: string }> = [];
+  const adminFor = (context: typeof operator) => ({
+    context,
+    assertCurrent() { assert.ok(actors.isCurrent(context)); },
+    async audit(ref: { threadId: string }, action: string) { audits.push({ action, threadId: ref.threadId }); },
+  });
+  const admin = adminFor(operator), replacementAdmin = adminFor(replacement);
+  collaboration.configurePlatformAdmin({
+    allows: context => [operator.actorId, replacement.actorId].includes(context.actorId) && actors.isCurrent(context),
+    audit: (_context, ref, action) => admin.audit(ref, action),
+    async maintenance() { throw Error("The fixture uses the journal directly"); },
+  });
+  await assert.rejects(collaboration.command(member, { action: "platformMaintenance", operation: "resume" }), /platform_admin_required/u);
+  for (const { ref } of targets) {
+    assert.match(JSON.stringify(await collaboration.command(operator, { action: "read",
+      reference: { serverId, threadId: ref.threadId } })), /private result/u);
+    assert.match(JSON.stringify(await collaboration.command(operator, { action: "metadata",
+      reference: { serverId, threadId: ref.threadId } })), /private metadata/u);
+    await assert.rejects(collaboration.command(member, { action: "read",
+      reference: { serverId, threadId: ref.threadId } }), /conversation_action_denied/u);
+  }
+  assert.deepEqual(audits, targets.flatMap(({ ref }) => ["read", "metadata"].map(action => ({ action, threadId: ref.threadId }))));
+  assert.deepEqual(await collaboration.command(operator, { action: "discover", metadataOnly: true, serverId }),
+    { conversations: [], nextCursor: null });
+  let explicitlyDeferred: string | undefined, awaitingReceipt = false, failDispatchAudit = true;
+  const service = () => openPlatformMaintenance({
+    dataDirectory: fixture.root, instanceId: "test-instance",
+    actorStore: actors, actorCollaboration: collaboration,
+    async auditPlatformAdmin(_context: unknown, ref: { threadId: string }, action: string) {
+      if (failDispatchAudit) { failDispatchAudit = false; throw Error("audit temporarily unavailable"); }
+      await admin.audit(ref, action);
+    },
+    async maintenanceHost() {
+      return {
+        maintenanceObserve: fixture.host.maintenanceObserve,
+        async maintenanceStart(threadId: string, turnId: string, inputId: string, context: Parameters<typeof fixture.host.maintenanceStart>[3]) {
+          const grant = await collaboration.admittedExecution(threadId, inputId);
+          if (threadId === targets[2]!.ref.threadId && !explicitlyDeferred) {
+            explicitlyDeferred = inputId;
+            return undefined;
+          }
+          assert.equal(context.actorContext?.actorId, grant.actorId);
+          admissions.push({ inputId, actorId: grant.actorId });
+          assert.equal(collaboration.usageSubmission(threadId, inputId)?.actorId, grant.actorId);
+          const newTurnId = await fixture.host.maintenanceStart(threadId, turnId, inputId, context);
+          if (grant.actorId === original.actorId) throw Error("simulated lost Gateway reply after Bridge accepted the command");
+          return newTurnId;
+        },
+        async maintenanceReceipt(threadId: string, turnId: string, inputId: string) {
+          if (threadId === targets[0]!.ref.threadId && !awaitingReceipt) {
+            awaitingReceipt = true;
+            return { state: "pending" };
+          }
+          return fixture.host.maintenanceReceipt(threadId, turnId, inputId);
+        },
+      };
+    },
+  });
+  const id = "1".repeat(32);
+  const abandoned = "2".repeat(32);
+  const before = service();
+  await before.register(abandoned, [targets[0]!.ref], admin);
+  assert.ok((await before.register(id, targets.map(target => target.ref), admin)).entries.every(entry => entry.status === "registered"));
+  await assert.rejects(before.resume(id, targets[0]!.ref, admin), /maintenance_restart_required/u);
+  actors.setEnabled(revoked.actorId, false, "fixture");
+  // Preserve the old Turn, as a hard stop does. The native connection reports
+  // that it is no longer active, then the Gateway reloads the window journal.
+  for (const { native } of targets) {
+    native.status = { type: "idle" };
+    native.turns.at(-1).status = "interrupted";
+    for (const socket of fixture.nativeWs.clients)
+      socket.send(JSON.stringify({ method: "turn/completed", params: { threadId: native.id, turn: native.turns.at(-1) } }));
+  }
+  const after = service();
+  assert.deepEqual(await after.resume(abandoned, targets[0]!.ref, admin),
+    { ...targets[0]!.ref, status: "failed", reason: "window_superseded" });
+  await assert.rejects(after.register("3".repeat(32), [], admin), /maintenance_window_unsettled/u);
+  await assert.rejects(after.resume(id, targets[0]!.ref, admin), /audit temporarily unavailable/u);
+  assert.equal(admissions.length, 0);
+  await assert.rejects(after.resume(id, targets[0]!.ref, admin), /maintenance_receipt_pending/u);
+  assert.equal((await service().read(id, admin)).entries[0]!.status, "resumed");
+  assert.equal(admissions.length, 1);
+  await assert.rejects(after.resume(id, targets[2]!.ref, admin), /maintenance_receipt_pending/u);
+  assert.ok(explicitlyDeferred);
+  await assert.rejects(collaboration.admittedExecution(targets[2]!.ref.threadId, explicitlyDeferred), /execution_delegation_revoked/u);
+  for (const [index, { ref }] of targets.entries()) {
+    const [receipt, duplicate] = await Promise.all([after.resume(id, ref, index === 2 ? replacementAdmin : admin), after.resume(id, ref, admin)]);
+    assert.equal(receipt.status, "resumed", JSON.stringify({ index, receipt }));
+    assert.ok("newTurnId" in receipt && receipt.newTurnId !== ref.turnId);
+    assert.deepEqual(receipt, duplicate);
+    assert.deepEqual(receipt.executor, index === 0 ? { source: "original", actorId: original.actorId }
+      : { source: "platform-admin", actorId: index === 2 ? replacement.actorId : operator.actorId });
+  }
+  assert.deepEqual((await service().read(id, admin)).entries.map(entry => entry.status), ["resumed", "resumed", "resumed"]);
+  assert.equal(admissions.length, 3);
+  assert.equal(fixture.requests.filter(frame => frame.method === "turn/start"
+    && String(frame.params.clientUserMessageId).startsWith("maintenance:")).length, 3);
+  assert.equal(audits.filter(event => event.action === "maintenance.resume").length, 11);
 });

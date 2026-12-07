@@ -30,6 +30,7 @@ test('Pi fence rejects RPC and IM; unknown release remains fenced',async t=>{
  await f.authority.fence(expected(f.authority));
  await assert.rejects(f.engine.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'forbidden'}]},client),/fenced/);
  await assert.rejects(f.engine.inputs.submit(thread.id,'im','forbidden',async()=>true),/fenced/);
+ await assert.rejects(f.engine.inputs.settleMaintenance!(thread.id,`maintenance:${'0'.repeat(64)}`),/fenced/);
  assert.equal(await f.engine.inputs.receipt(thread.id,'im'),null);
  await f.engine.request('turn/interrupt',{threadId:thread.id},client);
  assert.equal((await f.engine.handoffObservation()).activeCount,0);

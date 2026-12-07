@@ -155,6 +155,7 @@ export interface ServerCodexBridgeHostOptions {
   ) => Promise<{ created: boolean; retire: () => Promise<void> } | undefined>;
   readonly recordAutomationSmoke?: (threadId: string, inputId: string, shell: Record<string, unknown>) => void;
   readonly modelViewer?: (context: TransportSubmissionContext) => string | null;
+  readonly maintenanceReserves?: (threadId: string, turnId: string) => Promise<boolean>;
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;
   readonly storageOpened?: (outcomes: readonly { name: string; outcome: DatabaseOutcome }[]) => void;
@@ -175,7 +176,7 @@ function withCapturedPermission(context: TransportSubmissionContext, submission:
   };
 }
 
-export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOptions): CodexHostServices {
+export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOptions) {
   const directory = options.codexDataDirectory;
   const reader = new CodexNativeReader(options.coreEndpoint, options.coreAuthToken, 30_000, options.coreRuntime);
   const control = new CodexCoreControlClient(options.coreEndpoint, options.coreAuthToken);
@@ -819,6 +820,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         directory,
         clients,
         admissionOpen: () => !paused(),
+        maintenanceReserves: options.maintenanceReserves,
         accounts: async () => object(await control.accountRequest("opencraft/codex/accounts/list", {})).accounts,
         native: reader,
         identities,
@@ -945,7 +947,56 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     },
     (listener) => bridge.observeEvents(listener),
   );
-  return servicesRef;
+  return Object.assign(servicesRef, {
+    async maintenanceObserve(threadId: string) {
+      const { thread } = object(await servicesRef.request("thread/read", { threadId, includeTurns: false }));
+      const metadata = object(thread);
+      if (metadata.id !== threadId || metadata.ephemeral || metadata.archived) return null;
+      const page = object(await servicesRef.request("thread/turns/list", {
+        threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded",
+      }));
+      const latest = object(Array.isArray(page.data) ? page.data[0] : null);
+      if (typeof latest.id !== "string") return null;
+      const runtime = object(metadata.status).type;
+      const state = runtime === "active" && latest.status === "inProgress" ? "active"
+        : (runtime === "idle" || runtime === "notLoaded") && ["inProgress", "interrupted"].includes(String(latest.status))
+          ? "interrupted" : "finished";
+      return { id: latest.id, state } as const;
+    },
+    async maintenanceStart(threadId: string, turnId: string, inputId: string, context: TransportSubmissionContext) {
+      const started = object(object(await servicesRef.request("turn/start", {
+        threadId, input: [{ type: "text", text: "Continue the work interrupted by maintenance. Check existing results before repeating an interrupted command." }],
+        clientUserMessageId: inputId, ...codexClearedPermissionStart(),
+      }, 45_000, { ...context, maintenanceTurnId: turnId })).turn);
+      return text(started.id) || null;
+    },
+    async maintenanceReceipt(threadId: string, interruptedTurnId: string, inputId: string) {
+      const receipt = await bridge.maintenanceTurnReceipt(threadId, inputId);
+      if (receipt.state !== "unconfirmed") return receipt;
+      // A provider may have accepted the start without delivering its acknowledgement.
+      // Read summaries back to the exact predecessor; never search by prompt text.
+      let cursor: string | null = null;
+      for (let n = 0; n < 100; n++) {
+        const page: Value = object(await servicesRef.request("thread/turns/list", {
+          threadId, limit: 20, cursor, sortDirection: "desc", itemsView: "summary",
+        }));
+        if (!Array.isArray(page.data)) break;
+        for (const raw of page.data) {
+          const turn = object(raw);
+          if (turn.id === interruptedTurnId) {
+            const read = object(object(await servicesRef.request("thread/read", { threadId, includeTurns: false })).thread);
+            return { state: ["idle", "notLoaded"].includes(String(object(read.status).type)) ? "failed" : "pending" } as const;
+          }
+          if (!Array.isArray(turn.items) || turn.itemsView === "notLoaded") return { state: "pending" } as const;
+          if (typeof turn.id === "string" && originalExecutionInputIds({ items: turn.items }).includes(inputId))
+            return { state: "accepted", turnId: turn.id } as const;
+        }
+        if (typeof page.nextCursor !== "string" || page.nextCursor === cursor) break;
+        cursor = page.nextCursor;
+      }
+      return { state: "pending" } as const;
+    },
+  });
 }
 
 function codexThreadMetadataService(getIdentity: () => ThreadIdentity | undefined): CodexHostService {

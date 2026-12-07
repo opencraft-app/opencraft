@@ -131,6 +131,9 @@ export class OrchestrationRuntimeClient implements OrchestrationRuntimeStorage {
   admission(threadId: string, inputId: string): Promise<Record<string, unknown> | null> {
     return this.request("admission", { threadId, inputId });
   }
+  releaseMaintenanceExecution(threadId: string, inputId: string): Promise<boolean> {
+    return this.request("releaseMaintenanceExecution", { threadId, inputId });
+  }
   executionAuthority(
     threadId: string,
     execution: { inputId?: string; turnId?: string },

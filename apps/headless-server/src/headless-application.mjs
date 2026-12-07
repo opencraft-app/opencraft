@@ -117,6 +117,8 @@ import { startHeadlessRuntimePlugins, validateRuntimePluginOptions } from "./run
 import { installHeadlessExtensions, loadHeadlessExtensions, validateHeadlessExtensions } from "./headless-extensions.mjs";
 import { createHubController } from '@opencraft/hub-network/controller';
 import { startAccessOperator } from './access-operator.ts';
+import { MaintenanceConflict } from './maintenance-continuation.ts';
+import { openPlatformMaintenance, platformMaintenanceHost } from './platform-maintenance-routing.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -157,6 +159,9 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
   let sshRequireAccessKey = false;
   let accessControl = false;
   let accessOperator = false;
+  const platformAdminActors = env.OPENCRAFT_PLATFORM_ADMIN_ACTORS?.split(",").filter(Boolean) ?? [];
+  if (new Set(platformAdminActors).size !== platformAdminActors.length || platformAdminActors.some(id => !validPlatformAdminActor(id)))
+    throw Error("OPENCRAFT_PLATFORM_ADMIN_ACTORS requires comma-separated Human Actor IDs");
   const accessMemberProviders = [];
   let relayConnectFile;
   let humanAuthConfig;
@@ -211,6 +216,10 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
       accessControl = true;
     } else if (argument === '--access-operator') {
       accessOperator = true;
+    } else if (argument === '--platform-admin-actor') {
+      const actorId = argv[++index];
+      if (!validPlatformAdminActor(actorId) || platformAdminActors.includes(actorId)) throw Error("Expected a unique Human Actor ID");
+      platformAdminActors.push(actorId);
     } else if (argument === '--access-member-provider') {
       const provider = argv[++index];
       if (typeof provider !== 'string' || !/^[a-z][a-z0-9._-]{0,127}$/u.test(provider) || accessMemberProviders.includes(provider)) throw new Error('--access-member-provider requires a unique provider identifier');
@@ -269,6 +278,7 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
     ...(sshConfig ? { sshConfig } : {}),
     ...(accessControl ? { accessControl } : {}), ...(relayConnectFile ? { relayConnectFile } : {}),
     ...(accessOperator ? { accessOperator } : {}),
+    ...(platformAdminActors.length ? { platformAdminActors } : {}),
     ...(humanAuthConfig ? { humanAuthConfig } : {}),
     ...(localAccessFile ? { localAccessFile } : {}),
     ...(imConfigFile ? { imConfigFile } : {}),
@@ -277,6 +287,10 @@ export function parseHeadlessArguments(argv, env = process.env, getHomeDirectory
     ...(trustedInternalDesktop ? { desktopAccess: "trusted-internal" } : {}),
     ...(desktopControl ? { desktopControl: true } : {}),
     ...(sshServersFile ? { sshServersFile } : {}), ...(sshPublicAccess ? { sshPublicAccess: true } : {}), ...(sshAccessFile ? { sshAccessFile } : {}), ...(sshRequireAccessKey ? { sshRequireAccessKey: true } : {}) };
+}
+
+function validPlatformAdminActor(value) {
+  return typeof value === "string" && /^human:\/\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/u.test(value);
 }
 
 async function secureDataDirectory(path) {
@@ -543,6 +557,18 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       readSetupToken: humanConfiguration?.setupTokenFile ? () => readPrivateJson(humanConfiguration.setupTokenFile) : undefined,
       openLoginAdmission: loginAdmissionScope
         ? () => openLoginAdmissionPolicy({ ...loginAdmissionScope, path: join(dataDirectory, 'login-admission.sqlite') }) : undefined });
+    const platformAdmins = new Set(options.platformAdminActors ?? []);
+    if (platformAdmins.size && (!instanceAccess || [...platformAdmins].some(id => !validPlatformAdminActor(id))))
+      throw Error("Platform admin requires instance admission and Human Actor IDs");
+    const platformAdminAllowed = context => !lifecycle.closing() && platformAdmins.has(context?.actorId)
+      && actorStore.isCurrent(context) && actorStore.get(context.actorId)?.kind === "human"
+      && instanceAccess.admitsActor(context.actorId);
+    const auditPlatformAdmin = async (context, ref, action, executor) => {
+      if (!platformAdminAllowed(context)) throw new MaintenanceConflict(403, "platform_admin_required");
+      await serverStorage.call.recordPlatformAdminAction({ actorId: context.actorId,
+        serverId: ref.serverId, threadId: ref.threadId, action, executor });
+      if (!platformAdminAllowed(context)) throw new MaintenanceConflict(403, "platform_admin_required");
+    };
     if (options.accessOperator === true && !instanceAccess) throw new Error('--access-operator requires instance membership');
     const { assetsStorage, botAdmission, installedBotProvider, workspaceRouting: deliveryRouting, assetsService,
       gitExecutionOwner, humanGitExecution, environmentLaunch, environmentMetadata, codexEnvironmentLaunch } = await workspaceHost.openExecutionDelivery({
@@ -584,6 +610,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const { accessServerForHost } = clientSession.openAccessSessions({ machineIdentity, conversationExecution, threadAccess, threadNotes,
       serverSpaces, membership, actorStore, instanceAccess, identity, anonymousHandoff,
       releaseSmokeCreationSpace: releaseSmokeScope?.creationSpace,
+      platformAdmin: { allows: platformAdminAllowed, audit: auditPlatformAdmin },
     });
     const usesCodexBridgeHost = () => !!(lateCodexBridge.get() && options.codexCoreEndpoint
       && !hasCodexWorkspaceHooks(workspaceRouting ?? composition) && !options.createCodexTransport);
@@ -728,6 +755,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         dshCapabilityPlugin: options.dshCapabilityPlugin ?? join(root, "runtime/dsh/opencraft-capability-plugin.mjs"),
         runtimeDirectory: options.runtimeDirectory ?? join(root, "runtime"),
         dataDirectory: join(dataDirectory, "agent"),
+        maintenanceDirectory: dataDirectory,
         artifactDirectory: join(dataDirectory,"artifacts"),
         prepareArtifact,
         modelStorageDirectory: join(dataDirectory, "models"),
@@ -836,6 +864,17 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const codexCoreUsageControl = options.codexCoreEndpoint && options.codexCoreAuthToken
       ? new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken)
       : null;
+    let codexMaintenanceHost;
+    const maintenanceHost = platformMaintenanceHost({
+      conversationExecution,
+      appHost: () => clientSession.appHost.get(),
+      codexHost: () => codexMaintenanceHost,
+      engineInputs: engine => workspaceHost.maintenanceInputs(engine),
+    });
+    const maintenance = platformAdmins.size ? openPlatformMaintenance({
+      dataDirectory, instanceId: machineIdentity.machineId,
+      actorCollaboration, actorStore, auditPlatformAdmin, maintenanceHost,
+    }) : undefined;
     const appHostServer = clientSession.openAppHost({
       transports: {
         channels: () => new ImChannelsAppServer(() => actorCollaboration),
@@ -881,8 +920,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           started:(threadId,inputId,turnId)=>actorCollaboration.executionStarted(threadId,inputId,turnId),
         };
         if (usesCodexBridgeHost()) {
-          return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => createServerCodexBridgeHost({
+          return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => codexMaintenanceHost = createServerCodexBridgeHost({
             legacyConversationSchedules: false,
+            maintenanceReserves: maintenance?.reserves,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,
             ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
@@ -1113,6 +1153,25 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         }),
       },
       hostTransports, remoteServers, sshManagement: lateSshManagement });
+    actorCollaboration.configurePlatformAdmin({
+      allows: platformAdminAllowed,
+      audit: auditPlatformAdmin,
+      async maintenance(context, { operation, id, ...args }, submission) {
+        if (!maintenance) throw new MaintenanceConflict(503, "maintenance_host_unavailable");
+        const assertCurrent = () => {
+          submission?.resourceOwner?.assertCurrent();
+          if (!platformAdminAllowed(context)) throw new MaintenanceConflict(403, "platform_admin_required");
+        };
+        const admin = { context, assertCurrent, audit: (ref, action) => auditPlatformAdmin(context, ref, action) };
+        assertCurrent();
+        if (operation === "register" && Object.keys(args).length === 1 && Array.isArray(args.targets)) {
+          return maintenance.register(id, args.targets, admin);
+        }
+        if (operation === "read" && Object.keys(args).length === 0) return maintenance.read(id, admin);
+        if (operation === "resume" && Object.keys(args).length === 1) return maintenance.resume(id, args.target, admin);
+        throw new MaintenanceConflict(400, "invalid_maintenance_request");
+      },
+    });
     const { serverInformationService } = installation.openServerInformation(fileStateDocumentStore(dataDirectory));
     const { accountModelDefaultsService, threadReadReceiptsService, personalSshKeys, actorSshKeysService } = await installation.openPersonalServices({
       sshLogin: !!ingressConfiguration, workspaceOutputIdentity: composition.workspaceOutputIdentity,

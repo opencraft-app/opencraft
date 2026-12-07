@@ -54,6 +54,8 @@ export interface TransportSubmissionContext {
   readonly orchestrationCanAdmit?: () => boolean;
   /** Commit an already prepared Host-owned execution at the dispatch boundary. */
   readonly commitExecution?: () => boolean;
+  /** Exact interrupted Turn for the private, journaled deployment continuation. */
+  readonly maintenanceTurnId?: string;
 }
 
 export type TransportState =

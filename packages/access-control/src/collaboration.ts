@@ -1,3 +1,4 @@
+import { PLATFORM_COLLABORATION_ACTIONS } from "./thread-access.js";
 import { isAbsoluteHostPath } from './host-path.js';
 import { COLLABORATION_CAPABILITIES, CONVERSATION_TAIL_MAX_TURNS, type CollaborationCapabilities, type ConversationCreationLookup, type ConversationProjectPage, type ConversationModelPage, type ConversationExecutionOptions, isConversationInitialPermissionMode, type ConversationCreateTarget, type ConversationCreation, type ConversationHistory, type ConversationArchiveAction, type ConversationArchiveResult } from '@opencraft/appserver-protocol/collaboration';
 import type { TransportSubmissionContext } from '@opencraft/appserver-client/transport';
@@ -75,6 +76,11 @@ export interface ConversationExecutionPort {
   add(binding: RunBinding, requestId: string, input: string, canAdmit?: () => boolean, permissionSnapshot?: string): Promise<ExecutionReceipt | null>;
   steer(binding: RunBinding, requestId: string, queueId: string, expectedTurnId: string): Promise<void>;
   cancel(binding: RunBinding, requestId: string, queueId: string, origin?: QueueDiscardOrigin): Promise<boolean>;
+}
+interface PlatformConversationAdministration {
+  allows(context: ActorContext): boolean;
+  audit(context: ActorContext, ref: ConversationRef, action: string): Promise<void>;
+  maintenance(context: ActorContext, args: Record<string, unknown>, submission?: TransportSubmissionContext): Promise<unknown>;
 }
 export class CollaborationError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code === 'model_catalog_unavailable' ? 'Models are temporarily unavailable. Try again later.' : code); }
@@ -244,7 +250,7 @@ export class Collaboration {
   readonly #closeDatabase: () => void;
   /** Node file backing this service; companion Workers open it. Absent for in-memory or non-file storage. */
   readonly #storageLocation: string | undefined;
-  constructor(path: ServerDatabaseSource, readonly actors: ActorStore, private readonly executionPort?: ConversationExecutionPort, readonly now = Date.now, readonly admittedActor: (actorId: string) => boolean = () => true, private executionStorage?: Pick<OrchestrationRuntimeClient, "updateExecution"> & Partial<Pick<OrchestrationRuntimeClient,"admission"|"executionAuthority">>, readonly resourceAccess: (context: ActorContext, ref: ConversationRef) => boolean = () => true, private readonly creationReceipts?: ServerCoreStorage["call"],
+  constructor(path: ServerDatabaseSource, readonly actors: ActorStore, private readonly executionPort?: ConversationExecutionPort, readonly now = Date.now, readonly admittedActor: (actorId: string) => boolean = () => true, private executionStorage?: Pick<OrchestrationRuntimeClient, "updateExecution"> & Partial<Pick<OrchestrationRuntimeClient,"admission"|"executionAuthority"|"releaseMaintenanceExecution">>, readonly resourceAccess: (context: ActorContext, ref: ConversationRef) => boolean = () => true, private readonly creationReceipts?: ServerCoreStorage["call"],
     private readonly readConversationOwner?: (threadId: string) => Promise<{ serverId: string; ownerActorId: string } | null>,
     private readonly conversationCreator?: (serverId: string, threadId: string) => string | null) {
     if (executionPort !== undefined && (!executionPort || typeof executionPort.hostId !== 'string' || !executionPort.hostId.trim() || executionPort.hostId.length > 256 || /[\x00-\x1f]/u.test(executionPort.hostId))) throw new CollaborationError(500, 'execution_host_required');
@@ -377,12 +383,20 @@ export class Collaboration {
       return { ...result, replayed: false };
     });
   }
-  conversationAllowed(context: ActorContext, ref: ConversationRef, action: string): boolean {
-    if (!this.#conversationBaseAllowed(context,ref)) return false;
-    return this.#conversationOwnerAllowed(context,ref,action,this.orchestration.relation(ref.threadId));
+  #platformAdmin?: PlatformConversationAdministration;
+  configurePlatformAdmin(port: PlatformConversationAdministration) {
+    this.#platformAdmin = port;
   }
-  #conversationBaseAllowed(context:ActorContext,ref:ConversationRef) {
-    return !this.#closed && this.actors.isCurrent(context) && this.admittedActor(context.actorId) && this.#owns(ref.serverId) && this.resourceAccess(context,ref);
+  private platformAdminAllows(context: ActorContext): boolean {
+    return this.#platformAdmin?.allows(context) === true;
+  }
+  conversationAllowed(context: ActorContext, ref: ConversationRef, action: string): boolean {
+    const platform = action !== "conversation.discover" && this.platformAdminAllows(context);
+    if (!this.#conversationBaseAllowed(context, ref, platform)) return false;
+    return platform || this.#conversationOwnerAllowed(context,ref,action,this.orchestration.relation(ref.threadId));
+  }
+  #conversationBaseAllowed(context:ActorContext,ref:ConversationRef,platform = false) {
+    return !this.#closed && this.actors.isCurrent(context) && this.admittedActor(context.actorId) && this.#owns(ref.serverId) && (platform || this.resourceAccess(context,ref));
   }
   #conversationOwnerAllowed(context:ActorContext,ref:ConversationRef,action:string,owned:{serverId:string;ownerActorId:string}|null) {
     if (owned?.serverId === ref.serverId) return owned.ownerActorId === context.actorId || this.actors.can(context, encodeConversationRef(ref), action);
@@ -431,6 +445,7 @@ export class Collaboration {
   }
   async metadata(context: ActorContext, value: unknown) {
     const ref = this.#conversation(context, value, 'conversation.read');
+    if (this.#platformAdmin?.allows(context)) await this.#platformAdmin.audit(context, ref, "metadata");
     if (!this.execution.metadata) throw new CollaborationError(409, 'unsupported_capability');
     const result = await this.execution.metadata(ref);
     this.#conversation(context, ref, 'conversation.read');
@@ -491,6 +506,7 @@ export class Collaboration {
     const ref = this.#conversation(context, value, 'conversation.read');
     if (tail !== undefined && (!bounded || cursor !== null || !Number.isInteger(tail) || tail < 1 || tail > CONVERSATION_TAIL_MAX_TURNS))
       throw new CollaborationError(400, 'invalid_tail');
+    if (this.#platformAdmin?.allows(context)) await this.#platformAdmin.audit(context, ref, "read");
     let result: unknown;
     if (tail === undefined) {
       const read = bounded ? this.execution.readBounded : this.execution.read;
@@ -888,6 +904,9 @@ export class Collaboration {
    * not grant execution or statistics access, and never reads message bodies. */
   usageSubmission(threadId: string, inputId: string) {
     const origin=this.inputOrigin(threadId,inputId);
+    if (origin?.kind === "system" && origin.usageSourceKind === "human" && origin.delegatorActorId && origin.senderTurnId)
+      return { threadId, inputId, actorId: origin.delegatorActorId, actorKind: "human" as const,
+        mode: "start" as const, sourceKind: "human" as const, submittedAt: origin.createdAtMs };
     if (origin?.usageSourceKind==='system') return {threadId,inputId,actorId:origin.authorActorId,actorKind:'session' as const,
       mode:inputId.startsWith(ACTOR_INPUT_PREFIX)&&this.database.prepare('SELECT mode FROM actor_execution_requests WHERE id=? AND thread_id=?').get(inputId.slice(ACTOR_INPUT_PREFIX.length),threadId)?.mode==='steer'?'steer' as const:'start' as const,sourceKind:'system' as const,submittedAt:origin.createdAtMs};
     const authority=this.database.prepare("SELECT actor_id,created_at FROM conversation_authorities WHERE thread_id=? AND input_id=?").get(threadId,inputId);
@@ -931,7 +950,7 @@ export class Collaboration {
     const row=delegationId?this.database.prepare('SELECT * FROM conversation_authorities WHERE id=? AND thread_id=?').get(delegationId,threadId):this.#authority(threadId,turnId);
     if (!row) throw new CollaborationError(403,'execution_delegation_required');
     const context:ActorContext={actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)};
-    if (!this.#validDelegation(row) || !this.actors.allows(context,'execution.delegate')) throw new CollaborationError(403,'execution_delegation_revoked');
+    if (!this.#validDelegation(row) || !(this.platformAdminAllows(context) || this.actors.allows(context,'execution.delegate'))) throw new CollaborationError(403,'execution_delegation_revoked');
     return {id:String(row.id),context,sourceThreadId:threadId,expiresAtMs:Number(row.expires_at)};
   }
   /** Server admission proof before a native Turn exists; never authorizes a CLI write. */
@@ -972,10 +991,12 @@ export class Collaboration {
     const context:ActorContext=Object.freeze({actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)});
     const serverId=this.execution.serverForThread?.(threadId)??this.execution.serverId;
     const relation=row.execution_relation as {serverId:string;ownerActorId:string}|null;
-    if(!serverId||!this.#conversationBaseAllowed(context,{serverId,threadId})
-      || !this.#conversationOwnerAllowed(context,{serverId,threadId},'execution.delegate',relation))throw new CollaborationError(403,'conversation_action_denied');
+    const platform = this.platformAdminAllows(context);
+    if(!serverId||!this.#conversationBaseAllowed(context,{serverId,threadId},platform)
+      || !platform && !this.#conversationOwnerAllowed(context,{serverId,threadId},'execution.delegate',relation))throw new CollaborationError(403,'conversation_action_denied');
     return { context, authorityId: String(row.id), turnId: typeof row.turn_id === "string" ? row.turn_id : null,
       directHuman: row.direct_human === true,
+      originalTurn: row.original_turn === true,
       executionBinding: row.execution_binding };
   }
   #consumeToolBudget(authorityId: string): void {
@@ -1053,11 +1074,33 @@ export class Collaboration {
     if(row)return String(row.id);
     return expectedTurnId?String(this.#authority(threadId,expectedTurnId)?.id??'')||null:null;
   }
-  executionContinuing(threadId: string,fromTurnId: string,inputId: string): void {
+  executionContinuing(threadId: string,fromTurnId: string,inputId: string, chargeOriginal = false): void {
     const authority=this.#authority(threadId,fromTurnId);if(!authority)return;
     this.database.prepare('INSERT OR IGNORE INTO opencraft_input_authorities VALUES(?,?,?)').run(threadId,inputId,String(authority.id));
     this.recordInputOrigin(threadId,inputId,{kind:'system',clientMessageId:inputId,authorActorId:null,delegatorActorId:String(authority.actor_id),delegationId:String(authority.id),
-      senderConversation:null,senderTurnId:fromTurnId,operationId:null,replyExpectation:'none',delegationRevision:Number(authority.generation),usageSourceKind:'system',createdAtMs:this.now()});
+      senderConversation:null,senderTurnId:fromTurnId,operationId:null,replyExpectation:'none',delegationRevision:Number(authority.generation),usageSourceKind:chargeOriginal?'human':'system',createdAtMs:this.now()});
+  }
+  /** Called only while the maintenance journal proves the Host has no custody. */
+  async releaseMaintenanceExecution(threadId: string, inputId: string): Promise<void> {
+    const storage = await this.#runtimeStorage();
+    if (!storage.releaseMaintenanceExecution) throw new CollaborationError(503, 'execution_admission_unavailable');
+    if (!await storage.releaseMaintenanceExecution(threadId, inputId)) throw new CollaborationError(409, 'execution_authority_changed');
+  }
+  async prepareMaintenanceExecution(context: ActorContext, ref: ConversationRef & { turnId: string }, inputId: string, originalId: string | null): Promise<void> {
+    await this.releaseMaintenanceExecution(ref.threadId, inputId);
+    this.#transaction(() => {
+      if (originalId) {
+        const authority = this.#authority(ref.threadId, ref.turnId);
+        if (authority?.id !== originalId || !this.#validDelegation(authority)) throw new CollaborationError(403, 'execution_delegation_revoked');
+        this.executionContinuing(ref.threadId, ref.turnId, inputId, true);
+      } else {
+        // A maintenance prompt is a system input charged to the selected admin.
+        // It does not turn that admin into the conversation's participant or owner.
+        this.authorizeExecution(context, ref.threadId, inputId, [], ref.serverId, true);
+        const origin = this.inputOrigin(ref.threadId, inputId)!;
+        this.recordInputOrigin(ref.threadId, inputId, { ...origin, senderTurnId: ref.turnId, usageSourceKind: 'human' });
+      }
+    });
   }
   turnOrigin(threadId: string, turnId: string): OrchestrationMessageOrigin|null {
     return this.orchestration.turnOrigin(threadId,turnId);
@@ -1111,7 +1154,10 @@ export class Collaboration {
   }
   /** Current ledger facts, independent of the Native tool receipt's completion. */
   orchestrationView(context: ActorContext, threadId: string, calls: unknown): import('@opencraft/appserver-protocol/collaboration').ThreadOrchestrationView {
-    this.#conversation(context, {serverId:this.execution.serverId,threadId}, 'conversation.read');
+    const source = { serverId: this.execution.serverId!, threadId };
+    const allowsView = (ref: ConversationRef) => this.#conversationBaseAllowed(context, ref)
+      && this.#conversationOwnerAllowed(context, ref, "conversation.read", this.orchestration.relation(ref.threadId));
+    if (!allowsView(source)) throw new CollaborationError(403, "conversation_action_denied");
     if (!Array.isArray(calls) || calls.length > 100) throw new CollaborationError(400,'invalid_orchestration_calls');
     const views: import('@opencraft/appserver-protocol/collaboration').OrchestrationCallView[] = [];
     for (const value of calls) {
@@ -1120,7 +1166,7 @@ export class Collaboration {
       if (!operation) continue;
       const targets = operation.targetThreadId ? [operation.targetThreadId]
         : Array.isArray(operation.arguments.threadIds) ? operation.arguments.threadIds.filter((id): id is string => typeof id === 'string') : [];
-      const visible = targets.filter(id => this.conversationAllowed(context,{serverId:this.execution.serverId!,threadId:id},'conversation.read'));
+      const visible = targets.filter(id => allowsView({serverId:source.serverId,threadId:id}));
       const childRuntimeStatus = Object.fromEntries(visible.map(id => {
         const snapshot = this.orchestration.runtimeSnapshot(id), relation = this.orchestration.relation(id);
         // Runtime facts also cover ordinary authorized Threads without a parent relation.
@@ -1148,6 +1194,15 @@ export class Collaboration {
   }
   async command(context: ActorContext, body: Record<string, unknown>, submission?: TransportSubmissionContext) {
     const {action,...args} = body;
+    if (action === "platformMaintenance") {
+      if (!this.#platformAdmin?.allows(context)) throw new CollaborationError(403, "platform_admin_required");
+      return this.#platformAdmin.maintenance(context, args, submission);
+    }
+    if (typeof action === "string" && args.reference !== undefined && this.#platformAdmin?.allows(context)
+        && action !== "read" && action !== "metadata" && PLATFORM_COLLABORATION_ACTIONS.has(action)) {
+      await this.#platformAdmin.audit(context, this.#parseConversation(args.reference), action);
+      if (!this.#platformAdmin.allows(context)) throw new CollaborationError(403, "platform_admin_required");
+    }
     if (action === 'automation') {
       fields(args, ['command', 'arguments', 'idempotencyKey']);
       const command = text(args.command), input = record(args.arguments);

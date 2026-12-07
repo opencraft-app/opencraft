@@ -17,7 +17,7 @@ export function dshHostInputs(adapter: DshAppServerAdapter, authority: DshExecut
       return { state: prior.turnId ? "delivered" : "unknown", turnId: prior.turnId ?? null,
         ...(includeCompletion && prior.turnId && completion ? { completion } : {}) };
     },
-    submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) => lifecycle.enqueue(threadId, async () => {
+    submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke, maintenanceTurnId) => lifecycle.enqueue(threadId, async () => {
       const prior = await port.receipt(threadId, inputId); if (prior) return prior;
       lifecycle.assertOpen(threadId);
       const { thread } = await adapter.dispatch("thread/read", { threadId, includeTurns: false }) as any;
@@ -27,6 +27,13 @@ export function dshHostInputs(adapter: DshAppServerAdapter, authority: DshExecut
         : { state: "discarded" as const, reason: "steer_unavailable" as const, turnId };
       if (thread.status?.type === "active" || activeTurn) return rejectSteer(activeTurn?.turnId ?? null);
       if (authority.leases.get(threadId) || authority.queueStore.pending(threadId).length) return null;
+      if (maintenanceTurnId) {
+        const { data } = await adapter.dispatch("thread/turns/list", { threadId, limit: 1, itemsView: "notLoaded" }) as any;
+        const last = data?.[0];
+        if (last?.id !== maintenanceTurnId || !["interrupted", "inProgress", "failed"].includes(last?.status)
+          || last.status === "failed" && !String(last.error?.message).includes("no terminal record"))
+          return { state: "discarded", turnId: null };
+      }
       const { goal } = await adapter.dispatch("thread/goal/get", { threadId }) as any;
       if (goal?.status === "active" && goal?.execution?.activation === "armed") return null;
       if (!await canAdmit()) return null;

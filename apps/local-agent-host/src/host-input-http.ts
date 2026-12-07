@@ -26,20 +26,24 @@ export async function handleHostInput(request: IncomingMessage, response: Server
       send(200, { policy: await (ownerReceipts ? ownerReceipts.run(read, true) : read()) });
       return;
     }
-    const fields = body.action === "receipt" ? ["includeCompletion"] : ["text", "permissionSnapshot", "releaseSmoke"];
+    const fields = body.action === "receipt" ? ["includeCompletion"] : body.action === "settle" ? [] : ["text", "permissionSnapshot", "releaseSmoke", "maintenanceTurnId"];
     if (Object.keys(body).some(key => !["action", "threadId", "inputId", ...fields].includes(key))
-      || typeof body.inputId !== "string" || body.inputId.length > 512 || !body.inputId.startsWith("actor-input:")
-      || !["receipt", "submit"].includes(body.action)
+      || typeof body.inputId !== "string" || body.inputId.length > 512 || !(body.inputId.startsWith("actor-input:") || /^maintenance:[a-f0-9]{64}$/u.test(body.inputId))
+      || !["receipt", "settle", "submit"].includes(body.action)
+      || body.action === "settle" && (!inputs.settleMaintenance || !/^maintenance:[a-f0-9]{64}$/u.test(body.inputId))
       || body.includeCompletion !== undefined && body.includeCompletion !== true
       || body.releaseSmoke !== undefined && body.releaseSmoke !== true
+      || body.action === "submit" && (body.inputId.startsWith("maintenance:") !== (body.maintenanceTurnId !== undefined)
+        || body.maintenanceTurnId !== undefined && (typeof body.maintenanceTurnId !== "string" || !body.maintenanceTurnId || body.maintenanceTurnId.length > 512))
       || body.action === "submit" && (typeof body.text !== "string" || !body.text.length
         || body.permissionSnapshot !== undefined && (typeof body.permissionSnapshot !== "string" || !/^[a-f0-9]{64}$/u.test(body.permissionSnapshot)))) {
       send(400, { error: "invalid_input" }); return;
     }
     const execute = async () => {
     const finish = body.action === "submit" ? await ownerReceipts?.beginReceipt(body) : undefined;
-    const receipt = body.action === "receipt" ? await inputs.receipt(body.threadId, body.inputId, body.includeCompletion)
-      : await inputs.submit(body.threadId, body.inputId, body.text, () => authorize?.(body.threadId, body.inputId) ?? false, body.permissionSnapshot, body.releaseSmoke);
+    const receipt = body.action === "settle" ? await inputs.settleMaintenance!(body.threadId, body.inputId)
+      : body.action === "receipt" ? await inputs.receipt(body.threadId, body.inputId, body.includeCompletion)
+      : await inputs.submit(body.threadId, body.inputId, body.text, () => authorize?.(body.threadId, body.inputId) ?? false, body.permissionSnapshot, body.releaseSmoke, body.maintenanceTurnId);
     const result = {receipt};
     send(200, {...result,...(finish ? {ownerReceipt:await finish(result)} : {})});
     };

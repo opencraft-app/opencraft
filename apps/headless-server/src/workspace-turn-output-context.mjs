@@ -1,6 +1,8 @@
 /** The active Turn's original, bounded Human authority owns its output. */
-export async function workspaceTurnOutputContext({ collaboration, actors, threadId, turnId }) {
+export async function workspaceTurnOutputContext({ collaboration, actors, threadId, turnId, expectedAuthorityId }) {
   const stored = await collaboration.executionContext(threadId, { turnId });
+  if (expectedAuthorityId !== undefined && (!stored.originalTurn || stored.authorityId !== expectedAuthorityId))
+    throw Object.assign(Error("Original Turn authority changed"), { status: 403 });
   const context = Object.freeze({ ...stored.context });
   const assertCurrent = () => {
     const current = collaboration.delegation(threadId, turnId, stored.authorityId);

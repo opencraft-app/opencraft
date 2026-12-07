@@ -55,6 +55,7 @@ export interface ClientSessionAssembly {
     instanceAccess: { admitsActor(actorId: string): boolean; readonly [member: string]: unknown } | null | undefined;
     identity:
       { isThreadCreator?: (...args: never[]) => unknown; readonly [member: string]: unknown } | null | undefined;
+    platformAdmin?: import("@opencraft/access-control/thread-access").PlatformThreadAccess;
     /** Whether an anonymous deployment hands its local Hosts' Threads to the deployment operator now. */
     anonymousHandoff(): boolean;
     releaseSmokeCreationSpace?(actorId: string, cwd: unknown): string | undefined;
